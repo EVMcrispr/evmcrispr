@@ -180,6 +180,7 @@ export {
   type SimCallResult,
   type SimOpcode,
   type SimOpcodeResult,
+  type SimStateChanges,
   type SimulatedReceipt,
 } from "./utils/defineAction";
 export {
