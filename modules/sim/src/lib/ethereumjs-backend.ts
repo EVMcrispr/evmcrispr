@@ -46,6 +46,7 @@ import {
   HARDFORKS,
   type OpcodeSlot,
 } from "./ethereumjs-opcodes";
+import { withHegotaSchedule } from "./hegota-schedule";
 
 /**
  * RPCStateManager fetches accounts via eth_getProof, which load-balanced
@@ -552,7 +553,13 @@ export async function createEthereumJSBackend(
       isWarmedAddress(address: Uint8Array): boolean;
       addWarmedAddress(address: Uint8Array): void;
     };
-    if (journal.journalHeight === 0) vm.evm.journal.cleanJournal();
+    if (journal.journalHeight === 0) {
+      vm.evm.journal.cleanJournal();
+      // A slot's original value is its value when the action starts: what
+      // an earlier action read must not stand for it (runCall, unlike
+      // runTx, never clears these).
+      stateManager.originalStorageCache.clear();
+    }
     return {
       chainId,
       blockNumber: currentBlockNumber,
@@ -560,7 +567,17 @@ export async function createEthereumJSBackend(
       baseFee,
       transactionHash: syntheticTxHash(action, txCounter++),
       report,
-      async call({ caller, to, data, value, gas, isStatic, transferLogs }) {
+      async call({
+        caller,
+        to,
+        data,
+        value,
+        gas,
+        isStatic,
+        transferLogs,
+        schedule,
+        stateGas,
+      }) {
         opcodeSlot.failure = undefined;
         // EIP-7708 for this call only: the fork's own transactions keep the
         // forked chain's rules.
@@ -569,8 +586,9 @@ export async function createEthereumJSBackend(
         const addLogs = transferLogs && !common.isActivatedEIP(7708);
         if (addLogs) common.setEIPs([...eips, 7708]);
         let result: Awaited<ReturnType<typeof vm.evm.runCall>>;
-        try {
-          result = await vm.evm.runCall({
+        let stateGasUsed: bigint | undefined;
+        const runCall = () =>
+          vm.evm.runCall({
             caller: address(caller),
             to: address(to),
             data: hexToBytes(data),
@@ -580,6 +598,17 @@ export async function createEthereumJSBackend(
             skipNonceIncrement: true,
             block: makeBlockContext(),
           });
+        try {
+          if (schedule === "hegota") {
+            const run = await withHegotaSchedule(
+              vm.evm,
+              stateGas ?? 0n,
+              runCall,
+              (r) => !r.execResult.exceptionError,
+            );
+            result = run.result;
+            stateGasUsed = run.stateGasUsed;
+          } else result = await runCall();
         } finally {
           if (addLogs) common.setEIPs(eips);
         }
@@ -587,6 +616,10 @@ export async function createEthereumJSBackend(
         journal.addWarmedAddress(hexToBytes(caller));
         const error = result.execResult.exceptionError;
         return {
+          ...(stateGasUsed !== undefined && {
+            stateGasUsed,
+            gasRefund: error ? 0n : (result.execResult.gasRefund ?? 0n),
+          }),
           success: !error,
           returnData: bytesToHex(result.execResult.returnValue) as Hex,
           gasUsed: result.execResult.executionGasUsed,
