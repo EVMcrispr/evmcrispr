@@ -3,9 +3,13 @@ import type {
   WorkerEvml,
   WorkerEvmlClientConfig,
 } from "@evmcrispr/core/worker-client";
-import type { Action } from "@evmcrispr/sdk";
-import type { ActionHoldState, Entry } from "@evmcrispr/sdk/host";
-import type { WalletClient } from "viem";
+import type { Action, IModuleConstructor } from "@evmcrispr/sdk";
+import {
+  type ActionHoldState,
+  type Entry,
+  silentReport,
+} from "@evmcrispr/sdk/host";
+import type { Transport, WalletClient } from "viem";
 
 /** What the wallet answers to one request: a result, or an error to throw.
  *  Asked again on every attempt. */
@@ -56,6 +60,11 @@ export function fakeEvml(
   options: {
     hold?: boolean;
     resolveOnAbort?: boolean;
+    /** Modules whose actions `ctx.next` sends as the core does: through
+     *  the module's own `send`. */
+    modules?: IModuleConstructor[];
+    /** The run's transports, keyed by chain id, as the core passes them. */
+    transports?: Record<number, Transport>;
     simulation?: Partial<{
       success: boolean;
       actions: Action[];
@@ -139,8 +148,19 @@ export function fakeEvml(
           const action = step.action;
           const kind = "type" in action ? action.type : "transaction";
           const ctx = {
+            walletClient: client,
+            transports: options.transports,
+            report: silentReport,
+            onSent: () => {},
             onStatus: (state: ActionHoldState) => fake.statuses.push(state),
-            next: async (a: Action) => {
+            next: async (a: Action): Promise<unknown> => {
+              if ("type" in a && a.type === "module") {
+                const def = options.modules?.find(
+                  (m) => m.moduleName === a.module,
+                )?.actions?.[a.kind];
+                if (!def) throw new Error(`no module sends ${a.module}`);
+                return def.send(a, ctx);
+              }
               const result = await ask(
                 kind === "batched"
                   ? "wallet_sendCalls"
