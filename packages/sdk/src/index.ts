@@ -120,6 +120,7 @@ export {
   collectBlock,
   type PlainCall,
 } from "./utils/block";
+export { identifyChain } from "./utils/chain-identity";
 export {
   chainArgType,
   chainIdForName,

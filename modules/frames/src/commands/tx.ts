@@ -6,6 +6,7 @@ import type {
 import {
   defineCommand,
   ErrorException,
+  identifyChain,
   isSmartBatchAction,
   withSender,
   words,
@@ -151,11 +152,17 @@ export default defineCommand<Frames>({
   ],
   batchable: false,
   async run(module, { block }, { opts, interpreters, report }) {
-    // The default is the network's: the alt mempool where it has one.
-    const network = frameNetwork(await module.getChainId());
+    // The default is the network's: the alt mempool where it has one, and
+    // only on that network itself (a local node on its id has no sidecar).
+    const chainNow = await module.getChainId();
+    const network = frameNetwork(chainNow);
+    const onItself = async () =>
+      (await identifyChain(chainNow, await module.getClient())) !== "other";
     const mempool =
       opts.mempool ??
-      (network && !frameSidecarOf(network.chain) ? "canonical" : "alt");
+      ((!network || frameSidecarOf(network.chain)) && (await onItself())
+        ? "alt"
+        : "canonical");
     if (mempool !== "alt" && mempool !== "canonical")
       throw new ErrorException(
         `--mempool is alt or canonical, not ${mempool}.`,
