@@ -974,6 +974,17 @@ export function describeBackendSuite(
         expect((await call(sim)).success).toBe(true);
       });
 
+      it("knows the forked block's base fee; setBalance sets a balance", async () => {
+        const sim = await host("0x00");
+        const { baseFee } = await fetchForkBlock(
+          rpcUrl,
+          BigInt(FORK_BLOCK_NUMBER),
+        );
+        expect(sim.baseFee).toBe(baseFee);
+        await sim.setBalance(CALLER, 12345n);
+        expect(await sim.getBalance(CALLER)).toBe(12345n);
+      });
+
       it("a call leaves the caller's nonce; setNonce sets it", async () => {
         const sim = await host("0x00");
         const before = await sim.getNonce(CALLER);
