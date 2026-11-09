@@ -7,6 +7,7 @@ import type { Module } from "@evmcrispr/sdk";
 import { defineErrors, defineHelper, defineModule } from "@evmcrispr/sdk";
 import { createEvml } from "../../../../src/evml/tag";
 import { exposeEvmlWorker } from "../../../../src/worker/expose";
+import { Probe } from "./probe-module";
 
 const REFUSE_ERRORS = defineErrors({
   Refused: {
@@ -44,4 +45,4 @@ const Declaring = defineModule({
   helpers: { refuse: load(refuse), busy: load(busy) },
 });
 
-exposeEvmlWorker(createEvml().use(Http).use(Declaring));
+exposeEvmlWorker(createEvml().use(Http).use(Declaring).use(Probe));

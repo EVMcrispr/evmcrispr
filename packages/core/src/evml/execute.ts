@@ -1,6 +1,7 @@
 import type {
   Action,
   BatchedAction,
+  ModuleAction,
   Report,
   RpcAction,
   TerminalAction,
@@ -143,6 +144,9 @@ export type ActionHandlers = {
     ctx: ActionHandlerCtx,
   ): Promise<unknown>;
   batched(action: BatchedAction, ctx: ActionHandlerCtx): Promise<unknown>;
+  /** An action a module owns: the default loads the module and calls its
+   *  `send`. A host that gates wraps it and calls `ctx.next`. */
+  module(action: ModuleAction, ctx: ActionHandlerCtx): Promise<unknown>;
   wallet(action: WalletAction, ctx: ActionHandlerCtx): Promise<unknown>;
   rpc(action: RpcAction, ctx: ActionHandlerCtx): Promise<unknown>;
   terminal(action: TerminalAction, ctx: ActionHandlerCtx): Promise<unknown>;
@@ -515,6 +519,8 @@ export interface ExecutorEnv {
    *  a script that loads the module declaring it; without this, none is
    *  asked: a gateway sees every transaction it is asked to price. */
   gatewayFor?: (chainId: number) => string | undefined;
+  /** Where a module action's module is found. Without it, none is. */
+  registry?: ModuleRegistry;
 }
 
 /** EIP-5792's code for a batch the wallet will not take: too many calls. */
@@ -940,6 +946,19 @@ export function smartSubmission(
 
 export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
   return {
+    async module(action, ctx) {
+      const loader = env.registry?.get(action.module);
+      if (!loader)
+        throw new Error(
+          `No module "${action.module}" is loaded here to send its ${action.kind} actions: this host cannot send them`,
+        );
+      const def = (await loader()).default.actions?.[action.kind];
+      if (!def)
+        throw new Error(
+          `The ${action.module} module has no "${action.kind}" action to send`,
+        );
+      return def.send(action, ctx);
+    },
     async smartBatch(action, ctx) {
       if (
         action.chainId !== action.plan.chainId ||
@@ -1301,6 +1320,7 @@ export async function executeScript(
   // script that loads the module declaring it uses it.
   const loaded = collectScriptUsage(source)?.loaded ?? new Set<string>();
   const defaults = makeDefaultHandlers({
+    registry,
     account,
     maximizeGasLimit: options.maximizeGasLimit ?? false,
     gatewayFor: (chainId) => {
@@ -1318,6 +1338,8 @@ export async function executeScript(
         return defaults.smartBatch(action, ctx);
       case "batched":
         return defaults.batched(action, ctx);
+      case "module":
+        return defaults.module(action, ctx);
       case "wallet":
         return defaults.wallet(action, ctx);
       case "rpc":

@@ -28,11 +28,15 @@ export {
   type Action,
   type BatchedAction,
   isBatchedAction,
+  isModuleAction,
   isRpcAction,
   isSmartBatchAction,
   isTerminalAction,
   isTransactionAction,
   isWalletAction,
+  type ModuleAction,
+  type ModuleActionCall,
+  type ModuleActionDescription,
   type RpcAction,
   type TerminalAction,
   type TransactionAction,
@@ -166,6 +170,12 @@ export {
 } from "./utils/contract-verification";
 export { defineErrors } from "./utils/declaredErrors";
 export {
+  type DefinedModuleAction,
+  defineAction,
+  type ModuleActionDef,
+  type ModuleActionSendCtx,
+} from "./utils/defineAction";
+export {
   type CommandConfig,
   type CommandContext,
   defineCommand,
@@ -195,7 +205,7 @@ export { errorAbiFromSignature, errorSelector } from "./utils/error-signatures";
 export { type EventLog, fetchEventLogs } from "./utils/eventLogs";
 export { decodeNativeLog, NATIVE_LOG_ADDRESS } from "./utils/events";
 export { failureText } from "./utils/failure";
-export { chargedFees, unpaidFeeError } from "./utils/fees";
+export { chargedFees, type FeeFields, unpaidFeeError } from "./utils/fees";
 export { expWad, lnWad, log2, rpow } from "./utils/fixed";
 export {
   chainLabel,

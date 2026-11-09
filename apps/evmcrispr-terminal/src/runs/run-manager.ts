@@ -497,6 +497,9 @@ export function createRunManager(deps: RunDeps): RunManager {
         // A wallet request is sent in the form it is described in: what
         // the held action shows is the very value the wallet receives.
         wallet: (action, ctx) => gated(pass)(normaliseAction(action), ctx),
+        // A module's action is held like any action that reaches the wallet,
+        // then sent by its module: what it sends is what was reviewed.
+        module: gated(pass),
         // Endpoints a module asks to submit through are declared as the
         // module sees them; the browser can only use https.
         transaction: (action, ctx) => {
