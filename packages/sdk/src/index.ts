@@ -174,6 +174,12 @@ export {
   defineAction,
   type ModuleActionDef,
   type ModuleActionSendCtx,
+  type ModuleActionSimCtx,
+  moduleActionDef,
+  type SimCallResult,
+  type SimOpcode,
+  type SimOpcodeResult,
+  type SimulatedReceipt,
 } from "./utils/defineAction";
 export {
   type CommandConfig,

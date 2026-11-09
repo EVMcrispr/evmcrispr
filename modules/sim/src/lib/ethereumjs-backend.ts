@@ -1,4 +1,4 @@
-import { createCustomCommon, Hardfork, Mainnet } from "@ethereumjs/common";
+import { createCustomCommon, Mainnet } from "@ethereumjs/common";
 import { RPCBlockChain, RPCStateManager } from "@ethereumjs/statemanager";
 import type { Account, Address as EthjsAddress } from "@ethereumjs/util";
 import {
@@ -8,6 +8,7 @@ import {
   createAddressFromString,
   createZeroAddress,
   hexToBytes,
+  unpadBytes,
 } from "@ethereumjs/util";
 import type { VM } from "@ethereumjs/vm";
 import { createVM } from "@ethereumjs/vm";
@@ -18,10 +19,11 @@ import {
   ErrorException,
   isRpcAction,
   isTransactionAction,
+  type ModuleActionSimCtx,
   RevertError,
   unpaidFeeError,
 } from "@evmcrispr/sdk";
-import { custom, getAddress, keccak256 } from "viem";
+import { custom, getAddress, type Hex, keccak256 } from "viem";
 import {
   type BalanceChange,
   checkTxGas,
@@ -37,6 +39,12 @@ import {
   type SyntheticReceipt,
   syntheticTxHash,
 } from "./backend";
+import {
+  customOpcodes,
+  freeOpcodes,
+  HARDFORKS,
+  type OpcodeSlot,
+} from "./ethereumjs-opcodes";
 
 /**
  * RPCStateManager fetches accounts via eth_getProof, which load-balanced
@@ -112,18 +120,22 @@ class ProofFreeStateManager extends RPCStateManager {
     return code;
   }
 
+  /** A slot as ethereumjs's own state managers return it: leading zeros
+   *  stripped, an empty slot empty. EIP-8037's SSTORE state gas sees a slot
+   *  as empty (charging the new slot) only when it is. */
   override async getStorage(
     address: EthjsAddress,
     key: Uint8Array,
   ): Promise<Uint8Array> {
-    if (this._caches.storage?.get(address, key) !== undefined)
-      return super.getStorage(address, key);
+    const cached = this._caches.storage?.get(address, key);
+    if (cached !== undefined) return unpadBytes(cached);
     const params = [address.toString(), bytesToHex(key), this._blockTag];
     const value = hexToBytes(
       await rpcFetch(this._provider, "eth_getStorageAt", params, this.signal),
     );
-    await this.putStorage(address, key, value);
-    return value;
+    // Kept as read: it is no write for the trace.
+    await super.putStorage(address, key, value);
+    return unpadBytes(value);
   }
 }
 
@@ -139,13 +151,6 @@ function oneAtATime<T>(state: object, run: () => Promise<T>): Promise<T> {
   );
   return result;
 }
-
-/** The hardfork ethereumjs runs each of a fork's rules as. */
-const HARDFORKS: Record<ForkRules, Hardfork> = {
-  prague: Hardfork.Prague,
-  osaka: Hardfork.Osaka,
-  amsterdam: Hardfork.Amsterdam,
-};
 
 /** What a transaction pays before it runs, its calldata aside: 21,000
  *  until Amsterdam, then the base cost of EIP-2780 (12,000), with the
@@ -218,7 +223,16 @@ export async function createEthereumJSBackend(
     },
   };
 
-  let vm = await createVM({ common, stateManager, blockchain });
+  // A module action's simulation adds opcodes for the calls it runs.
+  const opcodeSlot: OpcodeSlot = {};
+  const newVM = () =>
+    createVM({
+      common,
+      stateManager,
+      blockchain,
+      evmOpts: { customOpcodes: customOpcodes(common, opcodeSlot) },
+    });
+  let vm = await newVM();
 
   function getCurrentTimestamp(): bigint {
     return baseTimestamp + timestampOffset;
@@ -255,7 +269,7 @@ export async function createEthereumJSBackend(
         // a hardfork needs (Amsterdam's access list) only when created.
         await oneAtATime(stateManager, async () => {
           common.setHardfork(HARDFORKS[now.rules]);
-          vm = await createVM({ common, stateManager, blockchain });
+          vm = await newVM();
           ({ rules, defaultGas } = now);
         });
       return;
@@ -473,7 +487,95 @@ export async function createEthereumJSBackend(
     },
   });
 
-  return { transport, handleAction };
+  const address = (a: string) => createAddressFromString(a);
+
+  function simContext(
+    action: Action,
+    { report }: Pick<ModuleActionSimCtx, "report">,
+  ): ModuleActionSimCtx {
+    // The action starts with nothing warm, as a transaction does; its calls
+    // then share what they warm (runCall keeps the journal's access sets).
+    // The EVM's Journal (its interface type leaves the warm sets out).
+    const journal = vm.evm.journal as unknown as {
+      journalHeight: number;
+      isWarmedAddress(address: Uint8Array): boolean;
+      addWarmedAddress(address: Uint8Array): void;
+    };
+    if (journal.journalHeight === 0) vm.evm.journal.cleanJournal();
+    return {
+      chainId,
+      blockNumber: currentBlockNumber,
+      timestamp: getCurrentTimestamp(),
+      transactionHash: syntheticTxHash(action, txCounter++),
+      report,
+      async call({ caller, to, data, value, gas, isStatic }) {
+        opcodeSlot.failure = undefined;
+        const result = await vm.evm.runCall({
+          caller: address(caller),
+          to: address(to),
+          data: hexToBytes(data),
+          value,
+          gasLimit: gas,
+          isStatic,
+          skipNonceIncrement: true,
+          block: makeBlockContext(),
+        });
+        journal.addWarmedAddress(hexToBytes(to));
+        journal.addWarmedAddress(hexToBytes(caller));
+        const error = result.execResult.exceptionError;
+        return {
+          success: !error,
+          returnData: bytesToHex(result.execResult.returnValue) as Hex,
+          gasUsed: result.execResult.executionGasUsed,
+          logs: (result.execResult.logs ?? []).map(
+            ([address, topics, data]) => ({
+              address: bytesToHex(address) as Hex,
+              topics: topics.map((t) => bytesToHex(t) as Hex),
+              data: bytesToHex(data) as Hex,
+            }),
+          ),
+          error: error ? (opcodeSlot.failure ?? error.error) : undefined,
+        };
+      },
+      checkpoint: () =>
+        oneAtATime(stateManager, () => vm.evm.journal.checkpoint()),
+      commit: () =>
+        oneAtATime(stateManager, () => vm.evm.journal.commit()),
+      revert: () =>
+        oneAtATime(stateManager, () => vm.evm.journal.revert()),
+      async getNonce(a) {
+        return (await stateManager.getAccount(address(a)))?.nonce ?? 0n;
+      },
+      async setNonce(a, nonce) {
+        await stateManager.modifyAccountFields(address(a), { nonce });
+      },
+      async getBalance(a) {
+        return (await stateManager.getAccount(address(a)))?.balance ?? 0n;
+      },
+      async getCode(a) {
+        return bytesToHex(await stateManager.getCode(address(a))) as Hex;
+      },
+      isWarm: (a) => journal.isWarmedAddress(hexToBytes(a)),
+      warm: (a) => journal.addWarmedAddress(hexToBytes(a)),
+      async withOpcodes(opcodes, run) {
+        const free = freeOpcodes(common);
+        for (const op of opcodes)
+          if (!free.has(op.opcode))
+            throw new ErrorException(
+              `${op.name} (0x${op.opcode.toString(16)}) is an opcode this backend already defines`,
+            );
+        const previous = opcodeSlot.table;
+        opcodeSlot.table = new Map(opcodes.map((op) => [op.opcode, op]));
+        try {
+          return await run();
+        } finally {
+          opcodeSlot.table = previous;
+        }
+      },
+    };
+  }
+
+  return { transport, handleAction, simContext };
 }
 
 async function handleEthCall(
@@ -540,6 +642,8 @@ async function handleGetStorageAt(
 ): Promise<string> {
   const addr = createAddressFromString(params[0]);
   const key = padToBytes32(hexToBytes(params[1]));
+  // A 32-byte word, as eth_getStorageAt answers (the state manager's
+  // storage has its leading zeros stripped).
   const value = await stateManager.getStorage(addr, key);
-  return bytesToHex(value);
+  return bytesToHex(padToBytes32(value));
 }

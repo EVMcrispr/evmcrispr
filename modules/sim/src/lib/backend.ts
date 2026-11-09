@@ -1,6 +1,7 @@
 import {
   type Action,
   ErrorException,
+  type ModuleActionSimCtx,
   type TransactionAction,
 } from "@evmcrispr/sdk";
 import type { Hex, Transport } from "viem";
@@ -61,6 +62,12 @@ export interface BalanceChange {
 export interface SimBackend {
   transport: Transport;
   handleAction(action: Action): Promise<SyntheticReceipt | undefined>;
+  /** What a module action's `simulate` runs on (its calls, checkpoints and
+   *  added opcodes). */
+  simContext?(
+    action: Action,
+    host: Pick<ModuleActionSimCtx, "report">,
+  ): ModuleActionSimCtx;
 }
 
 /** A stalled upstream (rate limiter that never responds, dead connection)
@@ -437,13 +444,21 @@ export function syntheticTxHash(
   };
   return keccak256(
     toHex(
-      JSON.stringify({
-        from: a.from,
-        to: a.to,
-        data: a.data,
-        value: a.value !== undefined ? String(a.value) : undefined,
-        counter,
-      }),
+      JSON.stringify(
+        {
+          from: a.from,
+          to: a.to,
+          data: a.data,
+          value: a.value !== undefined ? String(a.value) : undefined,
+          // A module action's own fields (bigints included).
+          data_:
+            (a as { type?: string }).type === "module"
+              ? (action as { data?: unknown }).data
+              : undefined,
+          counter,
+        },
+        (_, v) => (typeof v === "bigint" ? v.toString() : v),
+      ),
     ),
   );
 }

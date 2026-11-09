@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@ethereumjs/common": "^10.2.0",
+    "@ethereumjs/evm": "^10.2.0",
     "@ethereumjs/statemanager": "^10.2.0",
     "@ethereumjs/util": "^10.2.0",
     "@ethereumjs/vm": "^10.2.0",
