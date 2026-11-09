@@ -10,6 +10,7 @@ import {
   moduleChains,
 } from "@evmcrispr/modules/chains";
 import { isExperimentalEnabled } from "@evmcrispr/sdk";
+import { ALT_MEMPOOL_GATEWAY, altMempoolDevnet } from "@evmcrispr/viem-frames";
 import type { Chain, Transport } from "viem";
 import { defineChain, http } from "viem";
 import {
@@ -189,16 +190,30 @@ const moduleExtraChains: ChainDef[] = (moduleChains as ModuleChainDef[])
   .filter((def) => !chainConfig.some(([chain]) => chain.id === def.id))
   .map((def) => ({ ...def, rpcUrl: browserSafeUrl(def.rpcUrl) }));
 
+/** The alt-mempool devnet (EIP-8141 frame transactions), through its
+ *  gateway. Chain 1337 is also every local devnet's id, so it is never a
+ *  module chain: only the terminal declares it, and only with the
+ *  experimental flag on. Without it, 1337 stays viem's localhost. */
+const altMempoolChain: ChainDef = {
+  id: altMempoolDevnet.id,
+  key: "altMempoolDevnet",
+  name: altMempoolDevnet.name,
+  rpcUrl: ALT_MEMPOOL_GATEWAY,
+  nativeCurrency: altMempoolDevnet.nativeCurrency,
+  explorerUrl: altMempoolDevnet.blockExplorers.default.url,
+  testnet: true,
+};
+
 /** Chain ids that only experimental modules declare. */
 const experimentalChainIds = new Set(
   experimentalModuleChains.map((def) => def.id),
 );
 
-/** The terminal's networks, with or without the chains experimental
- *  modules declare. */
+/** The terminal's networks, with or without the experimental ones (the
+ *  alt-mempool devnet and the chains experimental modules declare). */
 export function networks(experimental: boolean) {
   const extraChains = experimental
-    ? moduleExtraChains
+    ? [...moduleExtraChains, altMempoolChain]
     : moduleExtraChains.filter((def) => !experimentalChainIds.has(def.id));
 
   const chains = [
