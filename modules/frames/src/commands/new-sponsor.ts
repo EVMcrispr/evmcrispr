@@ -6,7 +6,7 @@ import {
 } from "@evmcrispr/sdk";
 import { concatHex, encodeAbiParameters } from "viem";
 import type Frames from "..";
-import { frameSponsorBytecode } from "../contracts/artifacts";
+import { accountContracts } from "../addresses";
 import { deployInline, sendingChainId } from "../deploy";
 import { gasOption } from "../layout";
 
@@ -54,7 +54,8 @@ export default defineCommand<Frames>({
     const value = opts.fund === undefined ? 0n : gasOption(opts.fund, "--fund");
     const chainId = await sendingChainId(module);
     const initCode = concatHex([
-      frameSponsorBytecode,
+      // The current chain's build: the Hegota devnet's differs.
+      accountContracts(chainId).sponsorBytecode,
       encodeAbiParameters(
         [{ type: "address" }, { type: "address" }],
         [owner, sponsored],

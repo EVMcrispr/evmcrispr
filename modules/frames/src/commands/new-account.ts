@@ -7,13 +7,7 @@ import {
 } from "@evmcrispr/sdk";
 import { encodeFunctionData } from "viem";
 import type Frames from "..";
-import {
-  DETERMINISTIC_DEPLOYER,
-  deploymentTransactions,
-  FACTORY_ADDRESS,
-  IMPLEMENTATION_ADDRESS,
-  predictAccountAddress,
-} from "../addresses";
+import { accountContracts, DETERMINISTIC_DEPLOYER } from "../addresses";
 import { frameAccountFactoryAbi } from "../contracts/artifacts";
 import { sendingChainId } from "../deploy";
 import { saltValue } from "../salt";
@@ -60,23 +54,24 @@ export default defineCommand<Frames>({
     // The implementation and the factory, once per chain, each only when it
     // is missing (a chain left half-deployed is resumed). Gas is the
     // wallet's estimate: state gas makes fixed limits a guess.
-    const [implementation, factory] = deploymentTransactions();
-    const account = predictAccountAddress(owner, salt);
+    const contracts = accountContracts(chainId);
+    const [implementation, factory] = contracts.deploymentTransactions();
+    const account = contracts.predictAccountAddress(owner, salt);
     const steps: {
       what: string;
       address: Address;
       tx: TransactionAction;
     }[] = [];
-    if (!(await hasCode(IMPLEMENTATION_ADDRESS)))
+    if (!(await hasCode(contracts.implementation)))
       steps.push({
         what: "the account implementation",
-        address: IMPLEMENTATION_ADDRESS,
+        address: contracts.implementation,
         tx: implementation!,
       });
-    if (!(await hasCode(FACTORY_ADDRESS)))
+    if (!(await hasCode(contracts.factory)))
       steps.push({
         what: "the account factory",
-        address: FACTORY_ADDRESS,
+        address: contracts.factory,
         tx: factory!,
       });
     if (steps.length && !(await hasCode(DETERMINISTIC_DEPLOYER)))
@@ -88,7 +83,7 @@ export default defineCommand<Frames>({
         what: "the account",
         address: account,
         tx: {
-          to: FACTORY_ADDRESS,
+          to: contracts.factory,
           data: encodeFunctionData({
             abi: frameAccountFactoryAbi,
             functionName: "createAccount",
