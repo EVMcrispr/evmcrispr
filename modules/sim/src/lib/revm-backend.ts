@@ -8,9 +8,9 @@ import {
   isTransactionAction,
   type ModuleActionSimCtx,
   RevertError,
-  unpaidFeeError,
   type SimOpcode,
   type SimOpcodeResult,
+  unpaidFeeError,
 } from "@evmcrispr/sdk";
 import { custom, getAddress, keccak256, numberToHex } from "viem";
 import {
@@ -646,6 +646,7 @@ export async function createRevmBackend(
       chainId,
       blockNumber: fork.blockNumber(),
       timestamp: now,
+      baseFee,
       transactionHash: syntheticTxHash(action, txCounter++),
       report,
       async call({ caller, to, data, value, gas, isStatic }) {
@@ -717,6 +718,12 @@ export async function createRevmBackend(
       },
       async getBalance(address) {
         return BigInt(await readValue(() => fork.getBalance(address)));
+      },
+      async setBalance(address, balance) {
+        await prefetchAccounts([address]);
+        await execWithReplay(() =>
+          fork.setBalance(address, numberToHex(balance)),
+        );
       },
       async getCode(address) {
         return readValue(() => fork.getCode(address));

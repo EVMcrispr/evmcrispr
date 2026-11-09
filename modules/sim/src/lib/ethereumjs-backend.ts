@@ -506,6 +506,7 @@ export async function createEthereumJSBackend(
       chainId,
       blockNumber: currentBlockNumber,
       timestamp: getCurrentTimestamp(),
+      baseFee,
       transactionHash: syntheticTxHash(action, txCounter++),
       report,
       async call({ caller, to, data, value, gas, isStatic }) {
@@ -551,6 +552,9 @@ export async function createEthereumJSBackend(
       },
       async getBalance(a) {
         return (await stateManager.getAccount(address(a)))?.balance ?? 0n;
+      },
+      async setBalance(a, balance) {
+        await stateManager.modifyAccountFields(address(a), { balance });
       },
       async getCode(a) {
         return bytesToHex(await stateManager.getCode(address(a))) as Hex;
