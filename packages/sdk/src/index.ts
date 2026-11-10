@@ -181,6 +181,7 @@ export {
   type SimOpcode,
   type SimOpcodeResult,
   type SimStateChanges,
+  type SimStep,
   type SimulatedReceipt,
 } from "./utils/defineAction";
 export {
