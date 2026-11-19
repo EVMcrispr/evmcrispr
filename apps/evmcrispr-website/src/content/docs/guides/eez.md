@@ -6,9 +6,13 @@ experimental: true
 An EEZ L2 and its L1 share one sequencer, so a call can cross between
 them inside a single transaction: the far side executes atomically with the
 sending side, and its return value or revert comes back in the same
-transaction. The `eez` module ships the two chains of ChiadoX, the EEZ team's testnet
-(<https://chiadox.eez.dev>): `gnosisChiado` and `eezL2`, so `switch`
-reaches them by name. Gas on Chiado comes from its faucet
+transaction. The EEZ team runs two such pairs, and the `eez` module knows
+both: ChiadoX, a testnet (<https://chiadox.eez.dev>), where Gnosis Chiado
+(`gnosisChiado`) settles the rollup `eezL2`, and
+[RollupX](#rollupx), where Ethereum `mainnet` settles `rollupX`. The module
+declares the two rollups, so `switch` reaches them by name, and points
+Chiado and mainnet, which EVMcrispr already knows, at their composers. This
+guide uses ChiadoX. Gas on Chiado comes from its faucet
 (<https://faucet.chiadochain.net>); gas on `eezL2` is Chiado xDAI bridged
 over in the ChiadoX dashboard.
 
@@ -139,8 +143,9 @@ exec $minter mintBadge(address) @eez:proxy(eezL2 $badge)
 Two proxies are involved: the badge's proxy on L1, which the minter calls,
 and the minter's proxy on L2, which the badge sees as `msg.sender`. Both
 must exist before the call. The transaction that touches a proxy is an
-ordinary L1 transaction; the EEZ RPC hands it to the cross-chain ingress,
-and a receipt on L1 means the L2 effect was applied.
+ordinary L1 transaction, sent to the chain's composer (see
+[Fees and wallets](#fees-and-wallets)), which composes it with its L2 leg;
+a receipt on L1 means the L2 effect was applied.
 
 ## Calling across from the wallet
 
@@ -267,14 +272,43 @@ core's proxy here, and this core's proxy over there (`eez:deploy-proxy` from
 each chain).
 
 On its own such an assertion proves little: it earns its keep guarding a
-write in the same transaction. A browser wallet only batches on the chains
-it lists, and a devnet is not one of them, so `batch` is refused there. A
-Safe batches anywhere: `safe:execute` sends one ordinary transaction to the
-Safe, which runs the block atomically, cross-chain calls and assertions
-included. Like any on-chain helper, `@eez:on!` is welcome there: the read
-happens when the Safe executes, not when the transaction is built. The
-devnet has no canonical Safe contracts; the `safe` module carries its own
-deployment of them, at the same addresses on both chains.
+write in the same transaction. That transaction cannot be a wallet batch,
+`batch ( … )`: it carries no fees, so it cannot pay the settlement every
+cross-chain call owes the composer, and EVMcrispr refuses it on the EEZ
+chains before the wallet is asked. Two things can carry it.
+
+A smart account's batch, `batch !( … )`, is a single transaction from the
+account itself (see [smart batches](/guides/smart-batches/)). EVMcrispr
+marks it as crossing chains, so the composer prices it, and sends it without
+the `eth_call` it could not pass. Below, the transfer only goes out if the
+account still holds 0.01 xDAI on L2; the check and the transfer land
+together, or not at all:
+
+```evml
+load eez
+
+set $vitalik @ens(vitalik.eth)   # resolved on mainnet, before the batch
+
+switch gnosisChiado
+batch !(
+  send $vitalik --value 1e18
+  assert @eez:on!(eezL2 @balance!(ETH @me)) >= 0.01e18 "need at least 0.01 on EEZ L2"
+)
+```
+
+`@me` is the connected account, so the balance read on L2 is that
+address's own there. The account must be a smart account that runs smart
+batches on Chiado; `eez:on` cannot go inside one, since its calls leave
+through proxies as other accounts.
+
+A Safe works with any wallet: `safe:execute` sends one ordinary transaction
+to the Safe, which runs the block atomically, cross-chain calls (`eez:on`)
+and assertions included. Like any on-chain helper, `@eez:on!` is welcome
+there: the read happens when the Safe executes, not when the transaction is
+built. Neither ChiadoX chain has the canonical Safe contracts; the `safe`
+module carries its own deployment of them there, at the same addresses on
+both chains. On RollupX, a Safe lives on mainnet, with the canonical
+contracts; `rollupX` has none.
 
 That makes the Safe a fitting whale. Fund it on L2, then let it earn a
 badge from the [minter above](#calling-across-from-a-contract), on the
