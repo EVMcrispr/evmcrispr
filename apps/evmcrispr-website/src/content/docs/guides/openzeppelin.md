@@ -59,8 +59,8 @@ print "Safe can manage minters:" @acl:hasRole($token $adminRole $safe)
 print "Current minter is authorized:" @acl:hasRole($token MINTER_ROLE $minter)
 ```
 
-The [`acl:grant`](../reference/acl/commands/grant.md) and
-[`acl:revoke`](../reference/acl/commands/revoke.md) commands accept an
+The [`acl:grant`](/reference/acl/commands/grant/) and
+[`acl:revoke`](/reference/acl/commands/revoke/) commands accept an
 AccessControl role name or its exact `bytes32` identifier. Names such as
 `MINTER_ROLE` are hashed with keccak256; `DEFAULT_ADMIN_ROLE` maps to zero.
 If your contract uses a different identifier, pass its actual `bytes32` value,
@@ -93,10 +93,10 @@ safe:propose $safe (
 ) --origin "Rotate token minter"
 ```
 
-[`safe:propose`](../reference/safe/commands/propose.md) signs and submits the
+[`safe:propose`](/reference/safe/commands/propose/) signs and submits the
 transaction to the Safe Transaction Service. The remaining owners review and
 confirm it in the Safe UI. Once it has enough confirmations, execute there or
-with [`safe:execute`](../reference/safe/commands/execute.md), using the proposal's
+with [`safe:execute`](/reference/safe/commands/execute/), using the proposal's
 `safeTxHash` (not an Ethereum transaction hash):
 
 ```evml
@@ -171,7 +171,7 @@ address and skips the queue step below.
 ### Propose the role change
 
 For ERC20Votes or ERC721Votes governance, delegate voting power before the
-relevant snapshots; [`governor:delegate`](../reference/governor/commands/delegate.md)
+relevant snapshots; [`governor:delegate`](/reference/governor/commands/delegate/)
 can delegate to yourself or another voter. Follow the deployed Governor's
 proposal threshold, voting delay, and voting period.
 
@@ -210,7 +210,7 @@ print @governor:proposalState($governor $proposalId)
 governor:vote $governor $proposalId for --reason "Replace the retired minter"
 ```
 
-[`@governor:proposalState`](../reference/governor/helpers/proposalState.md)
+[`@governor:proposalState`](/reference/governor/helpers/proposalstate/)
 returns names such as `Pending`, `Active`, `Succeeded`, `Queued`, and `Executed`.
 Vote only while `Active`; proceed to queue only after voting ends successfully.
 
@@ -282,7 +282,7 @@ The `acl` module also supports these OpenZeppelin patterns:
   and `acl:schedule`, `acl:execute-scheduled`, and `acl:cancel-scheduled` handle
   delayed operations. Membership alone does not imply immediate execution.
 
-See the [ACL reference](../reference/acl/index.md) for the commands and
+See the [ACL reference](/reference/acl/) for the commands and
 OpenZeppelin's [access API](https://docs.openzeppelin.com/contracts/5.x/api/access)
 for the contract semantics. `acl:set-role-admin` applies to AccessManager;
 standard AccessControl only exposes `_setRoleAdmin` internally.
@@ -354,7 +354,7 @@ arguments. If V2 needs no initialization, omit the signature and arguments on
 a compatible v5 deployment. Approve and execute the Safe transaction using
 the same workflow as the role changes above.
 
-[`proxies:upgrade`](../reference/proxies/commands/upgrade.md) inspects ERC-1967
+[`proxies:upgrade`](/reference/proxies/commands/upgrade/) inspects ERC-1967
 slots when preparing the action: a contract admin is treated as a ProxyAdmin
 and receives `upgradeAndCall`; otherwise the UUPS path calls
 `upgradeToAndCall` on the proxy. This is routing, not upgrade validation.
