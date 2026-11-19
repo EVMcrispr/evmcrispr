@@ -87,7 +87,7 @@ set [$a $b $c $signals] @circom:proof($proof)
 exec $gate "admit(uint256[2],uint256[2][2],uint256[2],uint256[1])" $a $b $c $signals
 assert $gate::!{admitted(address)(bool) @me} == true "admission failed"
 
-switch eezL2
+switch chiadoX
 
 set $badgeSrc <<<SOL
 // SPDX-License-Identifier: MIT
@@ -107,15 +107,15 @@ eez:deploy-proxy $gate
 
 switch gnosisChiado
 eez:deploy-proxy $badge
-exec $gate mintBadge(address) @eez:proxy(eezL2 $badge)
+exec $gate mintBadge(address) @eez:proxy(chiadoX $badge)
 
-set $badges @eez:on(eezL2 $badge::{balanceOf(address)(uint256) @me})
+set $badges @eez:on(chiadoX $badge::{balanceOf(address)(uint256) @me})
 print "badges on the rollup:" $badges
 
-eez:on eezL2 (
+eez:on chiadoX (
   exec $badge setNote(string) "admitted on L1"
 )
-print "note on the rollup:" @eez:on(eezL2 $badge::{note(address)(string) @eez:proxy(gnosisChiado @me)})
+print "note on the rollup:" @eez:on(chiadoX $badge::{note(address)(string) @eez:proxy(gnosisChiado @me)})
 `;
 
 const badgeAbi = parseAbi([

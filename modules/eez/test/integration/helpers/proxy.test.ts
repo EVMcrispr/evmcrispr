@@ -26,7 +26,7 @@ describeHelper(
     cases: [
       {
         name: "resolves the proxy of a rollup contract on L1",
-        input: `@eez:proxy(eezL2 ${DEAD})`,
+        input: `@eez:proxy(chiadoX ${DEAD})`,
         validate: async (result) => {
           expect(isAddressEqual(result, await onChain(L2_ROLLUP_ID))).to.be
             .true;
@@ -59,7 +59,7 @@ describeHelper(
       {
         description:
           "Resolve where a rollup contract is reachable from L1, e.g. to pass it to another contract",
-        code: "switch gnosisChiado\nprint @eez:proxy(eezL2 0x000000000000000000000000000000000000dEaD)",
+        code: "switch gnosisChiado\nprint @eez:proxy(chiadoX 0x000000000000000000000000000000000000dEaD)",
         preamble: "load eez",
       },
     ],

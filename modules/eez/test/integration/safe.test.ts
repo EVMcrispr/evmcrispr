@@ -79,7 +79,7 @@ describe.skipIf(!devnet)("Safe on the EEZ devnet", () => {
 load contracts
 load safe
 
-switch eezL2
+switch chiadoX
 set $minterSrc <<<SOL
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
@@ -101,14 +101,14 @@ contract Badge {
   function mint(address to) external { require(msg.sender == minter, "only minter"); balanceOf[to] += 1; }
 }
 SOL
-contracts:deploy $badge @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(eezL2 $minter)]
+contracts:deploy $badge @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(chiadoX $minter)]
 eez:deploy-proxy $minter
 
-switch eezL2
+switch chiadoX
 eez:deploy-proxy $badge
 safe:new @me --salt ${salt} -> ProxyCreation(address indexed, address) [$safe _]
 send $safe --value 1e15
-set $minterOnChiado @eez:on(gnosisChiado @eez:proxy(eezL2 $minter))
+set $minterOnChiado @eez:on(gnosisChiado @eez:proxy(chiadoX $minter))
 safe:execute $safe --gas 1500000 (
   assert @balance!(ETH $safe) >= 1e15 "no stash on L2"
   assert @eez:on!(gnosisChiado $badge::!{minter()(address)}) == $minterOnChiado "the badge does not trust this minter"
@@ -172,7 +172,7 @@ load safe
 
 safe:new @me --salt ${salt} -> ProxyCreation(address indexed, address) [$safe _]
 safe:execute $safe (
-  assert @eez:on!(eezL2 @balance!(ETH ${FUNDED})) == 1 "impossible"
+  assert @eez:on!(chiadoX @balance!(ETH ${FUNDED})) == 1 "impossible"
 )`,
       );
     } catch (err) {

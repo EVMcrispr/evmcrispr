@@ -112,7 +112,7 @@ SOL
 switch gnosisChiado
 contracts:deploy $dai @contracts:solidity($mockSrc contract:Mock)
 
-switch eezL2
+switch chiadoX
 contracts:deploy $usdc @contracts:solidity($mockSrc contract:Mock)
 exec $usdc mint(address,uint256) ${bob.address} ${USDC_AMOUNT}
 
@@ -125,7 +125,7 @@ load contracts
 load governor
 load token
 
-switch eezL2
+switch chiadoX
 set $intentsSrc <<<SOL
 ${INTENTS_SRC}
 SOL
@@ -137,7 +137,7 @@ governor:timelock-schedule $op $intents 0 ${swapBlock({ ...w, intents: "$intents
 
 switch gnosisChiado
 eez:deploy-proxy $intents          # msg.sender of the DAI leg, and Bob's door in
-token:approve ${DAI_AMOUNT} ${w.dai} for @eez:proxy(eezL2 $intents)
+token:approve ${DAI_AMOUNT} ${w.dai} for @eez:proxy(chiadoX $intents)
 print "intents:" $intents`;
 
 /** Bob: approve on L2, execute from L1 through his proxy. */
@@ -145,11 +145,11 @@ const TAKE = (w: World) => `load eez
 load governor
 load token
 
-switch eezL2
+switch chiadoX
 token:approve ${USDC_AMOUNT} ${w.usdc} for ${w.intents}
 
 switch gnosisChiado
-eez:on eezL2 (
+eez:on chiadoX (
   governor:timelock-execute ${w.intents} ${swapBlock(w)}
 )`;
 
@@ -282,7 +282,7 @@ describe.skipIf(!devnet)(
       // simulates the leg as the rollup will and refuses before sending.
       const reason = await failure(runAs(alice, TAKE(scheduled())));
       expect(reason).toMatch(
-        /would revert on EEZ L2: assertion failed: only Bob/,
+        /would revert on ChiadoX: assertion failed: only Bob/,
       );
       expect(await balances(world)).toEqual({ bobDai: 0n, aliceUsdc: 0n });
     }, 300_000);

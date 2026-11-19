@@ -121,7 +121,7 @@ export async function eezConfigFor(
 
 /**
  * The rollup a target lives on: the other side of the current chain by
- * default, else what the caller named — a chain (`eezL2`, or its chain
+ * default, else what the caller named — a chain (`chiadoX`, or its chain
  * id) when the module knows that chain's rollup id, otherwise a bare
  * rollup id.
  */
@@ -161,7 +161,7 @@ export function rollupIdFor(value: unknown): bigint {
   const known = chainId !== undefined ? EEZ_CHAINS[chainId] : undefined;
   if (!known) {
     throw new ErrorException(
-      `unknown rollup "${text}" — pass a rollup id, or an EEZ chain (gnosisChiado, eezL2, mainnet, rollupX)`,
+      `unknown rollup "${text}" — pass a rollup id, or an EEZ chain (gnosisChiado, chiadoX, mainnet, rollupX)`,
     );
   }
   return known.rollupId;

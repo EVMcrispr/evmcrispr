@@ -8,12 +8,12 @@ them inside a single transaction: the far side executes atomically with the
 sending side, and its return value or revert comes back in the same
 transaction. The EEZ team runs two such pairs, and the `eez` module knows
 both: ChiadoX, a testnet (<https://chiadox.eez.dev>), where Gnosis Chiado
-(`gnosisChiado`) settles the rollup `eezL2`, and
+(`gnosisChiado`) settles the rollup `chiadoX`, and
 [RollupX](#rollupx), where Ethereum `mainnet` settles `rollupX`. The module
 declares the two rollups, so `switch` reaches them by name, and points
 Chiado and mainnet, which EVMcrispr already knows, at their composers. This
 guide uses ChiadoX. Gas on Chiado comes from its faucet
-(<https://faucet.chiadochain.net>); gas on `eezL2` is Chiado xDAI bridged
+(<https://faucet.chiadochain.net>); gas on `chiadoX` is Chiado xDAI bridged
 over in the ChiadoX dashboard.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
@@ -21,7 +21,7 @@ over in the ChiadoX dashboard.
 ```evml
 load eez
 
-switch eezL2
+switch chiadoX
 print "balance on L2:" @balance(ETH @me)
 ```
 
@@ -37,7 +37,7 @@ usually one that would fail once composed: the error gives the composer's
 own reason, or says it could not price it just then and to try again.
 
 A cross-chain transaction composes only when it reaches the composer. The
-`eezL2` network a wallet adds from EVMcrispr already points there. Chiado is
+`chiadoX` network a wallet adds from EVMcrispr already points there. Chiado is
 a network wallets know already, with its public RPC: to send cross-chain
 calls *from* Chiado with a browser wallet, add
 `https://chiadox.eez.dev/composer/l1` as an RPC for Chiado (chain id 10200)
@@ -48,7 +48,7 @@ in the wallet and select it. It serves ordinary Chiado traffic too.
 The EEZ team also runs RollupX (<https://rollupx.eez.dev>), a devnet
 settled on Ethereum mainnet: `mainnet` ↔ `rollupX`. Everything in this
 guide works there with those two chain names in place of `gnosisChiado`
-and `eezL2` (write the names: the eez commands and helpers refuse a bare
+and `chiadoX` (write the names: the eez commands and helpers refuse a bare
 `1`, which is easily meant for the rollup), but with real ETH: a cross-chain transaction pays about
 0.00015 ETH for its settlement, and EVMcrispr uses no quote above
 0.003 ETH. ETH reaches `rollupX` through the RollupX dashboard's bridge.
@@ -86,12 +86,12 @@ load eez
 
 set $registry 0x000000000000000000000000000000000000dEaD   # some contract on L1
 
-switch eezL2
+switch chiadoX
 # Its proxy on L2: deterministic, so usable before it exists —
 # as a constructor argument, for instance.
 print "proxy on L2:" @eez:proxy(gnosisChiado $registry)
 eez:deploy-proxy $registry
-print "stands in for:" @eez:target(eezL2 @eez:proxy(gnosisChiado $registry))
+print "stands in for:" @eez:target(chiadoX @eez:proxy(gnosisChiado $registry))
 ```
 
 ## Calling across from a contract
@@ -120,7 +120,7 @@ SOL
 contracts:deploy $minter @contracts:solidity($minterSrc)
 
 # ── L2: a badge only the minter's proxy may mint ──────────────────
-switch eezL2
+switch chiadoX
 set $badgeSrc <<<SOL
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
@@ -137,7 +137,7 @@ eez:deploy-proxy $minter                      # create the proxy the callback re
 # ── L1 → L2, in one transaction ───────────────────────────────
 switch gnosisChiado
 eez:deploy-proxy $badge                       # the Badge's proxy on L1
-exec $minter mintBadge(address) @eez:proxy(eezL2 $badge)
+exec $minter mintBadge(address) @eez:proxy(chiadoX $badge)
 ```
 
 Two proxies are involved: the badge's proxy on L1, which the minter calls,
@@ -159,7 +159,7 @@ load eez
 set $counter 0x000000000000000000000000000000000000bEEF   # a contract on L2
 
 switch gnosisChiado
-eez:on eezL2 (
+eez:on chiadoX (
   exec $counter setValue(uint256) 42
 )
 ```
@@ -177,12 +177,12 @@ load eez
 set $vault 0x000000000000000000000000000000000000bEEF   # a contract on L2
 
 switch gnosisChiado
-eez:on eezL2 (
+eez:on chiadoX (
   # msg.sender on L2 is @sender, the wallet's proxy there
   exec $vault setOwner(address) @sender
 )
 # The same proxy, computed on L2, from L1
-print "my proxy on L2:" @eez:on(eezL2 @eez:proxy(gnosisChiado @me))
+print "my proxy on L2:" @eez:on(chiadoX @eez:proxy(gnosisChiado @me))
 ```
 
 The composer's quote sizes the gas when the transaction is sent. The
@@ -205,7 +205,7 @@ set $counter 0x000000000000000000000000000000000000bEEF   # on L2
 set $treasury 0x000000000000000000000000000000000000dEaD  # on L1, open to L2 proxies only
 
 switch gnosisChiado
-eez:on eezL2 (
+eez:on chiadoX (
   exec $counter increment()
   eez:on gnosisChiado (
     # L1 → L2 → L1: back home, but as the L1 proxy of your L2 proxy
@@ -215,7 +215,7 @@ eez:on eezL2 (
 ```
 
 The quote covers every hop, and deeper nesting
-works the same way (`gnosisChiado` → `eezL2` → `gnosisChiado` → `eezL2`, and so on).
+works the same way (`gnosisChiado` → `chiadoX` → `gnosisChiado` → `chiadoX`, and so on).
 
 `switch` and contract deployments are not allowed inside the block: a proxy
 only forwards calls.
@@ -238,14 +238,14 @@ set $vault 0x000000000000000000000000000000000000bEEF   # on L2
 
 switch gnosisChiado
 safe:execute $safe (
-  eez:on eezL2 (
+  eez:on chiadoX (
     exec $vault setValue(uint256) 42
     exec $vault setOwner(address) @sender
   )
 )
 ```
 
-A wallet batch around the command, `batch ( eez:on eezL2 ( … ) )`, cannot
+A wallet batch around the command, `batch ( eez:on chiadoX ( … ) )`, cannot
 carry the fee each cross-chain call pays for its settlement, so it is
 refused on EEZ chains; so is a `batch` inside the block, which would only
 describe the sending wallet. `eez:on` does not run inside a smart account's
@@ -260,7 +260,7 @@ and returns the value, without a transaction:
 load eez
 
 switch gnosisChiado
-print "balance on L2:" @eez:on(eezL2 @balance(ETH @me))
+print "balance on L2:" @eez:on(chiadoX @balance(ETH @me))
 ```
 
 Inside an `assert`, the on-chain helpers `@eez:on!`, `@eez:proxy!` and
@@ -292,7 +292,7 @@ set $vitalik @ens(vitalik.eth)   # resolved on mainnet, before the batch
 switch gnosisChiado
 batch !(
   send $vitalik --value 1e18
-  assert @eez:on!(eezL2 @balance!(ETH @me)) >= 0.01e18 "need at least 0.01 on EEZ L2"
+  assert @eez:on!(chiadoX @balance!(ETH @me)) >= 0.01e18 "need at least 0.01 on ChiadoX"
 )
 ```
 
@@ -326,15 +326,15 @@ set $badge 0x000000000000000000000000000000000000bEEF    # the Badge on L2
 switch gnosisChiado
 safe:new @me -> ProxyCreation(address indexed, address) [$safe _]
 
-switch eezL2
+switch chiadoX
 send $safe --value 1e18                       # the Safe's stash on L2
 
 switch gnosisChiado
 safe:execute $safe (
-  assert @eez:on!(eezL2 @balance!(ETH $safe)) >= 1e18 "no stash on L2"
-  exec $minter mintBadge(address) @eez:proxy(eezL2 $badge)
+  assert @eez:on!(chiadoX @balance!(ETH $safe)) >= 1e18 "no stash on L2"
+  exec $minter mintBadge(address) @eez:proxy(chiadoX $badge)
 )
-print "badges:" @eez:on(eezL2 $badge::{balanceOf(address)(uint256) $safe})
+print "badges:" @eez:on(chiadoX $badge::{balanceOf(address)(uint256) $safe})
 ```
 
 The minter mints to `msg.sender`, and that is the Safe, so the badge lands
@@ -378,7 +378,7 @@ exec $gate "admit(uint256[2],uint256[2][2],uint256[2],uint256[1])" $a $b $c $sig
 # L2: the Badge is pinned to the Gate's proxy there
 contracts:deploy $badge @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $gate)]
 # L1 → L2: mint, atomically with this transaction
-exec $gate mintBadge(address) @eez:proxy(eezL2 $badge)
+exec $gate mintBadge(address) @eez:proxy(chiadoX $badge)
 ```
 
 The full composition, with every contract compiled, deployed and verified

@@ -103,7 +103,7 @@ describeCommand("on", {
   cases: [
     {
       name: "creates a missing proxy, then calls through it via the ingress",
-      script: `eez:on eezL2 (\n  exec ${fresh} setValue(uint256) 42\n)`,
+      script: `eez:on chiadoX (\n  exec ${fresh} setValue(uint256) 42\n)`,
       validate: async (actions) => {
         expect(actions).to.have.lengthOf(2);
         const [create, call] = actions as any[];
@@ -123,7 +123,7 @@ describeCommand("on", {
     },
     {
       name: "skips creation when the proxy already exists and honours the inner value and gas",
-      script: `eez:on eezL2 (\n  exec ${KNOWN} setValue(uint256) 7 --value 1 --gas 700000\n)`,
+      script: `eez:on chiadoX (\n  exec ${KNOWN} setValue(uint256) 7 --value 1 --gas 700000\n)`,
       timeout: 120_000,
       setup: ensureKnownProxy,
       validate: async (actions) => {
@@ -138,7 +138,7 @@ describeCommand("on", {
     },
     {
       name: "rewrites every call a loop produces",
-      script: `eez:on eezL2 (\n  loop $i of [1 2] (\n    exec ${KNOWN} setValue(uint256) $i\n  )\n)`,
+      script: `eez:on chiadoX (\n  loop $i of [1 2] (\n    exec ${KNOWN} setValue(uint256) $i\n  )\n)`,
       timeout: 120_000,
       setup: ensureKnownProxy,
       validate: async (actions) => {
@@ -157,7 +157,7 @@ describeCommand("on", {
       name: "creates each missing proxy once, however many calls target it",
       timeout: 120_000,
       script: [
-        "eez:on eezL2 (",
+        "eez:on chiadoX (",
         "  if true (",
         `    exec ${fresh2} setValue(uint256) 1`,
         "  )",
@@ -179,7 +179,7 @@ describeCommand("on", {
       name: "resolves helpers inside the block against the designated chain",
       // No `switch` inside: the block itself puts the script on the target
       // chain, so @eez:proxy computes with that chain's registry.
-      script: `eez:on eezL2 (\n  exec ${KNOWN} setOwner(address) @eez:proxy(gnosisChiado ${KNOWN})\n)`,
+      script: `eez:on chiadoX (\n  exec ${KNOWN} setOwner(address) @eez:proxy(gnosisChiado ${KNOWN})\n)`,
       timeout: 120_000,
       setup: ensureKnownProxy,
       validate: async (actions) => {
@@ -199,7 +199,7 @@ describeCommand("on", {
     },
     {
       name: "runs the block as the caller's proxy on the other chain",
-      script: `eez:on eezL2 (\n  exec ${KNOWN} setOwner(address) @sender\n)`,
+      script: `eez:on chiadoX (\n  exec ${KNOWN} setOwner(address) @sender\n)`,
       timeout: 120_000,
       setup: ensureKnownProxy,
       validate: async (actions) => {
@@ -223,7 +223,7 @@ describeCommand("on", {
       name: "routes a nested block back home through a proxy of a proxy",
       // L1 → L2 → L1: the inner block's call to KNOWN goes through KNOWN's
       // proxy on L2, and that proxy's own proxy on L1 is what we send to.
-      script: `eez:on eezL2 (\n  eez:on gnosisChiado (\n    exec ${KNOWN} setValue(uint256) 1\n  )\n)`,
+      script: `eez:on chiadoX (\n  eez:on gnosisChiado (\n    exec ${KNOWN} setValue(uint256) 1\n  )\n)`,
       timeout: 120_000,
       setup: async () => {
         await ensureFunded();
@@ -243,7 +243,7 @@ describeCommand("on", {
     },
     {
       name: "creates the missing proxies of a nested block on both chains",
-      script: `eez:on eezL2 (\n  eez:on gnosisChiado (\n    exec ${fresh4} setValue(uint256) 2\n  )\n)`,
+      script: `eez:on chiadoX (\n  eez:on gnosisChiado (\n    exec ${fresh4} setValue(uint256) 2\n  )\n)`,
       timeout: 120_000,
       setup: () => ensureFunded(),
       validate: async (actions) => {
@@ -286,9 +286,9 @@ describeCommand("on", {
       // L1 → L2 → L1 → L2: the devnet composes it (probed 2026-09-03 to
       // four hops); each hop adds the sending chain's overhead.
       script: [
-        "eez:on eezL2 (",
+        "eez:on chiadoX (",
         "  eez:on gnosisChiado (",
-        "    eez:on eezL2 (",
+        "    eez:on chiadoX (",
         `      exec ${KNOWN} setValue(uint256) 3`,
         "    )",
         "  )",
@@ -329,18 +329,18 @@ describeCommand("on", {
     },
     {
       name: "refuses a switch inside the block",
-      script: `eez:on eezL2 (\n  switch gnosisChiado\n  exec ${KNOWN} setValue(uint256) 1\n)`,
+      script: `eez:on chiadoX (\n  switch gnosisChiado\n  exec ${KNOWN} setValue(uint256) 1\n)`,
       error: "switch cannot be used inside eez:on",
     },
     {
       name: "refuses a deployment inside the block",
-      script: `load contracts\neez:on eezL2 (\n  contracts:deploy $value ${VALUE_BYTECODE}\n)`,
+      script: `load contracts\neez:on chiadoX (\n  contracts:deploy $value ${VALUE_BYTECODE}\n)`,
       error: "cannot deploy a contract inside eez:on",
     },
     {
       name: "refuses a batch inside the block: the wallet batch goes outside",
       script: [
-        "eez:on eezL2 (",
+        "eez:on chiadoX (",
         "  batch (",
         `    exec ${KNOWN} setValue(uint256) 2`,
         `    exec ${KNOWN} setValue(uint256) 3`,
@@ -354,7 +354,7 @@ describeCommand("on", {
     {
       description:
         "From L1, set a value on a rollup contract in one atomic transaction",
-      code: "switch gnosisChiado\neez:on eezL2 (\n  exec 0x000000000000000000000000000000000000bEEF setValue(uint256) 42\n)",
+      code: "switch gnosisChiado\neez:on chiadoX (\n  exec 0x000000000000000000000000000000000000bEEF setValue(uint256) 42\n)",
     },
   ],
 });

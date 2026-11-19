@@ -18,7 +18,7 @@ eez:on <chain> <block>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `chain` | `chain` | Build time | EEZ chain the block runs on (`eezL2`, or its chain id) |
+| `chain` | `chain` | Build time | EEZ chain the block runs on (`chiadoX`, or its chain id) |
 | `block` | `block` | Build time | Commands whose calls execute on that chain (`exec`, `if`, `loop`, other modules' commands) |
 
 ## Examples
@@ -26,7 +26,7 @@ eez:on <chain> <block>
 ```evml
 # From L1, set a value on a rollup contract in one atomic transaction
 switch gnosisChiado
-eez:on eezL2 (
+eez:on chiadoX (
   exec 0x000000000000000000000000000000000000bEEF setValue(uint256) 42
 )
 ```
@@ -41,12 +41,12 @@ An EEZ rollup and its L1 share one sequencer, so a call can cross between them i
 
 - Everything inside evaluates on the target chain: `exec` encodes against contracts there, `@token`, `@balance` and `::` reads resolve there, and so do the conditions of `if` and `loop`. Other modules' commands work too, as long as they produce plain contract calls.
 - `@sender` inside the block is the caller's own cross-chain proxy on the target chain, which is what contracts there see as `msg.sender`. `@me` stays the connected wallet.
-- Each distinct target gets its proxy created with a preceding transaction if nobody has yet; the calls follow, one sending-chain transaction each. To make several of them atomic, run the command through a Safe, `safe:execute $safe ( eez:on eezL2 ( … ) )`: one transaction, several cross-chain entries, from the Safe's proxy over there. A wallet batch, `batch ( eez:on … )`, cannot carry the fee each cross-chain call pays for its settlement, and is refused. A `batch` *inside* the block is refused: it would only describe the sending wallet, which the block is not about.
+- Each distinct target gets its proxy created with a preceding transaction if nobody has yet; the calls follow, one sending-chain transaction each. To make several of them atomic, run the command through a Safe, `safe:execute $safe ( eez:on chiadoX ( … ) )`: one transaction, several cross-chain entries, from the Safe's proxy over there. A wallet batch, `batch ( eez:on … )`, cannot carry the fee each cross-chain call pays for its settlement, and is refused. A `batch` *inside* the block is refused: it would only describe the sending wallet, which the block is not about.
 - Gas comes from the composer's quote when the transaction is sent: it composes the call, every hop included (the sending chain itself cannot estimate a cross-chain call). Each remote leg is also simulated on the other chain when the block is built, as the other chain will see it (from your proxy there): a leg that would revert stops the script before anything is sent, with the reason — a failed assertion by its message — and that simulation plus the protocol overhead is the gas limit used when no quote comes back. A leg that crosses chains again (a call to a proxy over there) cannot be simulated and gets a fixed budget. Pass `--gas` on the inner command to set the limit yourself; `--value` and `--from` on the inner command pass through as well.
 - Each call is priced by the chain's composer just before it is signed: a cross-chain call pays for its settlement through its priority fee, about 0.0005 xDAI on ChiadoX and 0.00015 ETH on RollupX; a quote above 0.01 xDAI or 0.003 ETH is not used. A far leg that would revert once composed cannot be priced, and the composer refuses the transaction before anything is mined: the error gives the composer's own reason, from its gas estimate, or says it could not price the call just then and to try again. The pre-flight above catches what can be simulated and names the reason; a revert deeper than one hop only shows up this way.
-- Blocks nest: `eez:on eezL2 ( eez:on gnosisChiado ( … ) )` goes L1 → L2 → L1 and comes back in the same transaction, through the proxy of a proxy. The inner block's calls are routed on the rollup first, then routed again from the sending chain; a proxy the inner block needs on the rollup is created first by a plain transaction there (the wallet switches to the rollup and back), since a cross-chain call cannot create one. Inside a Safe's block, where the wallet cannot switch, it must exist already: the error names the `eez:deploy-proxy` to run. Each extra hop adds the sending chain's overhead to the fallback estimate. The devnet composes at least six hops.
+- Blocks nest: `eez:on chiadoX ( eez:on gnosisChiado ( … ) )` goes L1 → L2 → L1 and comes back in the same transaction, through the proxy of a proxy. The inner block's calls are routed on the rollup first, then routed again from the sending chain; a proxy the inner block needs on the rollup is created first by a plain transaction there (the wallet switches to the rollup and back), since a cross-chain call cannot create one. Inside a Safe's block, where the wallet cannot switch, it must exist already: the error names the `eez:deploy-proxy` to run. Each extra hop adds the sending chain's overhead to the fallback estimate. The devnet composes at least six hops.
 - Not allowed inside the block: `switch` and contract deployments.
-- A cross-chain transaction composes only when it reaches the chain's EEZ composer (its gateway): EVMcrispr routes it there when it submits the transaction itself, while a browser wallet broadcasts through its own RPC for the chain, so that RPC must be the composer: the `eezL2` and `rollupX` networks it adds from EVMcrispr already do; for Chiado and mainnet add `https://chiadox.eez.dev/composer/l1` or `https://rollupx.eez.dev/composer/l1` as the chain's RPC. Ordinary transactions go through either.
+- A cross-chain transaction composes only when it reaches the chain's EEZ composer (its gateway): EVMcrispr routes it there when it submits the transaction itself, while a browser wallet broadcasts through its own RPC for the chain, so that RPC must be the composer: the `chiadoX` and `rollupX` networks it adds from EVMcrispr already do; for Chiado and mainnet add `https://chiadox.eez.dev/composer/l1` or `https://rollupx.eez.dev/composer/l1` as the chain's RPC. Ordinary transactions go through either.
 - A receipt on the sending chain means the cross-chain effect was applied atomically; the rollup's state reflects it a few seconds later.
 - A contract on the current chain whose code calls a proxy needs no special command: a plain `exec` reaches across the same way.
 

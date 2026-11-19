@@ -198,7 +198,7 @@ governor:propose $governor "Migrate treasury" (
   )
 )
 
-eez:on eezL2 (
+eez:on chiadoX (
   safe:batch $destinationSafe !(
     token:transfer @balance!($token @sender) $token to $recipient
   )

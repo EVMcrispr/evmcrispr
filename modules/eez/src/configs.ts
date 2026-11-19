@@ -6,13 +6,13 @@ export const configs: ConfigDef[] = [
     name: "registry",
     type: "address",
     description:
-      "EEZ registry on the current chain: the L1 `EEZ` contract or the rollup's `EEZL2` manager. Known for the ChiadoX testnet chains; set it to use another deployment (e.g. a local enclave).",
+      "EEZ registry on the current chain: the L1 `EEZ` contract or the rollup's `EEZL2` manager. Known for the ChiadoX and RollupX chains; set it to use another deployment (e.g. a local enclave).",
   },
   {
     name: "rollupId",
     type: "number",
     description:
-      "EEZ rollup id of the current chain (0 for L1). Known for the ChiadoX testnet chains.",
+      "EEZ rollup id of the current chain (0 for L1). Known for the ChiadoX and RollupX chains.",
   },
   {
     name: "faucetKey",

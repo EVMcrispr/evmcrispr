@@ -26,7 +26,7 @@ export default defineHelper<Eez>({
     {
       name: "chain",
       type: "chain",
-      description: "Chain the proxy lives on (`gnosisChiado`, `eezL2`)",
+      description: "Chain the proxy lives on (`gnosisChiado`, `chiadoX`)",
     },
     {
       name: "proxy",

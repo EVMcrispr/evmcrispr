@@ -91,7 +91,7 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
 
   it("reads the other chain through the proxy of the Assertions core there", async () => {
     const { operand, ctx } = await compileExpression(
-      `@eez:on!(eezL2 @balance!(ETH ${FUNDED}))`,
+      `@eez:on!(chiadoX @balance!(ETH ${FUNDED}))`,
       env,
     );
     const inner = await compileExpression(`@balance!(ETH ${FUNDED})`, {
@@ -114,7 +114,7 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
   });
 
   it("passes a constant through untouched", async () => {
-    const { operand, ctx } = await compileExpression("@eez:on!(eezL2 7)", env);
+    const { operand, ctx } = await compileExpression("@eez:on!(chiadoX 7)", env);
     expect(operand.kind).to.equal("const");
     expect(String((operand as { value: unknown }).value)).to.equal("7");
     expect(ctx.hints?.transact).to.not.be.true;
@@ -132,7 +132,7 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
 
   it("turns a standalone assert into a cross-chain transaction", async () => {
     const [crossChain] = await createInterpreter(
-      `load eez\nassert @eez:on!(eezL2 @balance!(ETH ${FUNDED})) > 0`,
+      `load eez\nassert @eez:on!(chiadoX @balance!(ETH ${FUNDED})) > 0`,
       undefined as never,
       { chainId: L1_ID },
     ).interpret();
@@ -162,7 +162,7 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
         }).interpret(`load eez\nbatch !(\n${body}\n)`)
       )[0] as { type: string; plan: { crossChain?: boolean } };
     const crossing = await compile(
-      `assert @eez:on!(eezL2 @balance!(ETH ${FUNDED})) > 0`,
+      `assert @eez:on!(chiadoX @balance!(ETH ${FUNDED})) > 0`,
     );
     expect(crossing.type).to.equal("smartBatch");
     expect(crossing.plan.crossChain).to.be.true;
@@ -183,7 +183,7 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
     await l2.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT });
 
     const result = await executeScript(
-      `load eez\nassert @eez:on!(eezL2 ${value}::!{value()(uint256)}) == ${expected}`,
+      `load eez\nassert @eez:on!(chiadoX ${value}::!{value()(uint256)}) == ${expected}`,
       evml.registry,
       {
         chainId: L1_ID,

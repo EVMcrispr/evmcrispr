@@ -40,7 +40,7 @@ describe.skipIf(!devnet)("Eez > end to end (hosted devnet)", () => {
     const expected = BigInt(Date.now());
 
     const result = await executeScript(
-      `load eez\neez:on eezL2 (\n  exec ${value} setValue(uint256) ${expected}\n)`,
+      `load eez\neez:on chiadoX (\n  exec ${value} setValue(uint256) ${expected}\n)`,
       evml.registry,
       {
         chainId: L1_ID,
@@ -143,7 +143,7 @@ describe.skipIf(!devnet)("Eez > end to end (hosted devnet)", () => {
     const result = await executeScript(
       [
         "load eez",
-        "eez:on eezL2 (",
+        "eez:on chiadoX (",
         "  eez:on gnosisChiado (",
         `    exec ${value} setValue(uint256) ${expected}`,
         "  )",

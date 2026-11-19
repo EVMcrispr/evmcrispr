@@ -46,13 +46,13 @@ describe("eez utils", () => {
   });
 
   it("names rollups by chain key, chain id or bare rollup id", () => {
-    expect(rollupIdFor("eezL2")).toBe(2n);
+    expect(rollupIdFor("chiadoX")).toBe(2n);
     expect(rollupIdFor("gnosisChiado")).toBe(0n);
     expect(rollupIdFor(699169)).toBe(2n);
     expect(rollupIdFor(7)).toBe(7n);
     expect(() => rollupIdFor("nowhere")).toThrow(/unknown rollup/);
     expect(() => resolveRollup(l1, "gnosisChiado")).toThrow(/itself/);
-    expect(resolveRollup(l1, "eezL2")).toBe(2n);
+    expect(resolveRollup(l1, "chiadoX")).toBe(2n);
   });
 
   it("defaults the rollup to the other side", () => {
@@ -288,7 +288,7 @@ describe("eez utils", () => {
         estimateCallGas(module, l1, 2n, target, "0x", proxy, {
           failOnRevert: true,
         }),
-      ).rejects.toThrow(/would revert on EEZ L2: assertion failed: only Bob/);
+      ).rejects.toThrow(/would revert on ChiadoX: assertion failed: only Bob/);
     });
 
     it("asks eth_call when the estimate drops the revert data of a leg that crosses again", async () => {
@@ -321,7 +321,7 @@ describe("eez utils", () => {
         estimateCallGas(module, l1, 2n, target, "0x", proxy, {
           failOnRevert: true,
         }),
-      ).rejects.toThrow(/would revert on EEZ L2/);
+      ).rejects.toThrow(/would revert on ChiadoX/);
     });
 
     it("describes a plain revert reason", async () => {
@@ -338,7 +338,7 @@ describe("eez utils", () => {
         estimateCallGas(module, l1, 2n, target, "0x", proxy, {
           failOnRevert: true,
         }),
-      ).rejects.toThrow(/would revert on EEZ L2: not admitted/);
+      ).rejects.toThrow(/would revert on ChiadoX: not admitted/);
     });
 
     it.each([

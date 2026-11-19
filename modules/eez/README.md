@@ -1,6 +1,6 @@
 # eez module
 
-Ethereum Economic Zone: call a contract on the other side of an EEZ rollup synchronously, through its deterministic cross-chain proxy. Point the script at an EEZ chain, then wrap ordinary commands in eez:on to run them on the rollup from L1 (or on L1 from the rollup); each call goes through the target's proxy, created on first use, and the transaction is priced and composed by the chain's EEZ composer. Knows the EEZ team's ChiadoX testnet (Gnosis Chiado and eezL2) and RollupX devnet (mainnet and rollupX).
+Ethereum Economic Zone: call a contract on the other side of an EEZ rollup synchronously, through its deterministic cross-chain proxy. Point the script at an EEZ chain, then wrap ordinary commands in eez:on to run them on the rollup from L1 (or on L1 from the rollup); each call goes through the target's proxy, created on first use, and the transaction is priced and composed by the chain's EEZ composer. Knows the EEZ team's ChiadoX testnet (Gnosis Chiado and chiadoX) and RollupX devnet (mainnet and rollupX).
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -14,8 +14,8 @@ Config variables are set with `set` (fully qualified, including the module prefi
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `$eez:registry` | `address` | — | EEZ registry on the current chain: the L1 `EEZ` contract or the rollup's `EEZL2` manager. Known for the ChiadoX testnet chains; set it to use another deployment (e.g. a local enclave). |
-| `$eez:rollupId` | `number` | — | EEZ rollup id of the current chain (0 for L1). Known for the ChiadoX testnet chains. |
+| `$eez:registry` | `address` | — | EEZ registry on the current chain: the L1 `EEZ` contract or the rollup's `EEZL2` manager. Known for the ChiadoX and RollupX chains; set it to use another deployment (e.g. a local enclave). |
+| `$eez:rollupId` | `number` | — | EEZ rollup id of the current chain (0 for L1). Known for the ChiadoX and RollupX chains. |
 | `$eez:faucetKey` | `bytes32` | — | Private key of a funded account that `eez:faucet` sends from. The hosted networks have none (their rollups are funded by bridging); set it for a devnet with a pre-funded key, such as a local enclave. |
 
 ## Chains
@@ -24,7 +24,7 @@ Networks this module ships. They are available to `switch` as soon as the module
 
 | Chain | Key | Id | RPC | Explorer |
 |-------|-----|----|-----|----------|
-| EEZ L2 (testnet) | `eezL2` | `699169` | <https://chiadox.eez.dev/composer/l2> | <https://chiadox.eez.dev/explorer> |
+| ChiadoX (testnet) | `chiadoX` | `699169` | <https://chiadox.eez.dev/composer/l2> | <https://chiadox.eez.dev/explorer> |
 | RollupX | `rollupX` | `696991` | <https://rollupx.eez.dev/composer/l2> | <https://rollupx.eez.dev/explorer> |
 
 ## Gateways

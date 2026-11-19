@@ -163,8 +163,8 @@ export interface ConfigDef {
  */
 export interface ChainDef {
   id: number;
-  /** Identifier scripts use wherever a chain is named (`switch eezL2`,
-   *  `@eez:on(eezL2 …)`), in the camelCase style of viem's chain names.
+  /** Identifier scripts use wherever a chain is named (`switch chiadoX`,
+   *  `@eez:on(chiadoX …)`), in the camelCase style of viem's chain names.
    *  Letters and digits only. */
   key: string;
   /** Human name, shown wherever a chain is labelled. */

@@ -33,7 +33,7 @@ export default defineHelper<Eez>({
     {
       name: "chain",
       type: "chain",
-      description: "Chain to evaluate on (`eezL2`, a viem name or a chain id)",
+      description: "Chain to evaluate on (`chiadoX`, a viem name or a chain id)",
     },
     {
       name: "expression",
@@ -74,7 +74,7 @@ export default defineHelper<Eez>({
     const [chainNode, exprNode] = node.args;
     if (!chainNode || !exprNode) {
       throw new ErrorException(
-        "@eez:on! expects a chain and an expression, e.g. @eez:on!(eezL2 @balance!(ETH @me))",
+        "@eez:on! expects a chain and an expression, e.g. @eez:on!(chiadoX @balance!(ETH @me))",
       );
     }
     const module = ctx.module as Eez;

@@ -31,7 +31,7 @@ export default defineCommand<Eez>({
     {
       name: "chain",
       type: "chain",
-      description: "EEZ chain the block runs on (`eezL2`, or its chain id)",
+      description: "EEZ chain the block runs on (`chiadoX`, or its chain id)",
     },
     {
       name: "block",

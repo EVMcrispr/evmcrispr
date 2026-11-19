@@ -60,7 +60,7 @@ describeHelper(
       {
         description:
           "From L1, read the connected account's balance on the rollup",
-        code: "switch gnosisChiado\nprint @eez:on(eezL2 @balance(ETH @me))",
+        code: "switch gnosisChiado\nprint @eez:on(chiadoX @balance(ETH @me))",
         preamble: "load eez",
       },
     ],

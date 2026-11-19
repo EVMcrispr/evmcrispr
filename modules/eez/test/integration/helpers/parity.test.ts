@@ -63,8 +63,8 @@ describeParity("@eez", {
   cases: [
     {
       name: "proxy of a rollup contract",
-      run: `@eez:proxy(eezL2 ${DEAD})`,
-      compile: `@eez:proxy!(eezL2 ${DEAD})`,
+      run: `@eez:proxy(chiadoX ${DEAD})`,
+      compile: `@eez:proxy!(chiadoX ${DEAD})`,
     },
     {
       name: "target of a registered proxy",
@@ -73,8 +73,8 @@ describeParity("@eez", {
     },
     {
       name: "round trip with a live target",
-      run: `@eez:proxy(eezL2 @eez:target(gnosisChiado ${knownProxy}))`,
-      compile: `@eez:proxy!(eezL2 @eez:target!(gnosisChiado ${knownProxy}))`,
+      run: `@eez:proxy(chiadoX @eez:target(gnosisChiado ${knownProxy}))`,
+      compile: `@eez:proxy!(chiadoX @eez:target!(gnosisChiado ${knownProxy}))`,
     },
     {
       name: "a non-proxy resolves to the zero address instead of failing",
@@ -86,8 +86,8 @@ describeParity("@eez", {
     {
       name: "refuses another chain's registry",
       helper: "target",
-      run: `@eez:target(eezL2 ${DEAD})`,
-      compile: `@eez:target!(eezL2 ${DEAD})`,
+      run: `@eez:target(chiadoX ${DEAD})`,
+      compile: `@eez:target!(chiadoX ${DEAD})`,
       refuses: "runs on",
     },
   ],

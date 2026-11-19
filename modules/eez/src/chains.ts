@@ -4,7 +4,7 @@ import type { ModuleChainDef } from "@evmcrispr/sdk";
 // the module. The EEZ team runs two networks (https://eez.dev), each an EEZ
 // rollup settled on a chain viem already knows:
 //
-// - ChiadoX (https://chiadox.eez.dev), a testnet: Gnosis Chiado ↔ `eezL2`.
+// - ChiadoX (https://chiadox.eez.dev), a testnet: Gnosis Chiado ↔ `chiadoX`.
 // - RollupX (https://rollupx.eez.dev), a devnet on Ethereum mainnet, with
 //   real ETH: `mainnet` ↔ `rollupX`.
 //
@@ -37,8 +37,8 @@ export const chains: ModuleChainDef[] = [
   },
   {
     id: 699169,
-    key: "eezL2",
-    name: "EEZ L2",
+    key: "chiadoX",
+    name: "ChiadoX",
     rpcUrl: "https://chiadox.eez.dev/composer/l2",
     explorerUrl: "https://chiadox.eez.dev/explorer",
     testnet: true,

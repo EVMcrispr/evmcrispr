@@ -23,7 +23,7 @@ export default defineHelper<Eez>({
     {
       name: "chain",
       type: "chain",
-      description: "Chain the target lives on (`gnosisChiado`, `eezL2`)",
+      description: "Chain the target lives on (`gnosisChiado`, `chiadoX`)",
     },
     {
       name: "target",
@@ -43,7 +43,7 @@ export default defineHelper<Eez>({
     const [chainNode, targetNode] = node.args;
     if (!chainNode || !targetNode) {
       throw new ErrorException(
-        "@eez:proxy! expects a chain and a target, e.g. @eez:proxy!(eezL2 $target)",
+        "@eez:proxy! expects a chain and a target, e.g. @eez:proxy!(chiadoX $target)",
       );
     }
     const module = ctx.module as Eez;

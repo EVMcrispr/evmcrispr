@@ -23,7 +23,7 @@ export default defineCommand<Eez>({
       name: "chain",
       type: ["string", "number"],
       description:
-        "Chain the target lives on (`--chain eezL2`), or a bare rollup id. Defaults to the other side of the current chain.",
+        "Chain the target lives on (`--chain chiadoX`), or a bare rollup id. Defaults to the other side of the current chain.",
     },
   ],
   async run(module, { target }, { opts }) {

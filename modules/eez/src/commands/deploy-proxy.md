@@ -24,7 +24,7 @@ eez:deploy-proxy <target>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `--chain` | `string \| number` | Build time | Chain the target lives on (`--chain eezL2`), or a bare rollup id. Defaults to the other side of the current chain. |
+| `--chain` | `string \| number` | Build time | Chain the target lives on (`--chain chiadoX`), or a bare rollup id. Defaults to the other side of the current chain. |
 
 ## Examples
 

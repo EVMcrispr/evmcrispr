@@ -24,8 +24,8 @@ describeCommand("switch", {
       },
     },
     {
-      name: "switches to eezL2 by key",
-      script: "switch eezL2",
+      name: "switches to chiadoX by key",
+      script: "switch chiadoX",
       validate: async (_actions, interpreter) => {
         expect(await interpreter.evm.getChainId()).to.equal(L2_ID);
       },
