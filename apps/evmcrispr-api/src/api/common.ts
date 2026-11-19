@@ -10,7 +10,6 @@ export interface ApiContext {
   store: ApiStore;
   fetch: Fetcher;
   now: () => number;
-  sleep: (ms: number) => Promise<unknown>;
 }
 
 export const YEAR = 365 * 24 * 60 * 60 * 1000;
@@ -250,6 +249,5 @@ export function createContext(options: Partial<ApiContext> = {}): ApiContext {
     store: options.store ?? new ApiStore(),
     fetch: options.fetch ?? ((url, init) => fetch(url, init)),
     now: options.now ?? Date.now,
-    sleep: options.sleep ?? Bun.sleep,
   };
 }

@@ -29,7 +29,6 @@ describe("one service, two exclusive hostnames", () => {
       "/search",
       "/extract",
       "/cors-proxy/https://example.com",
-      "/experimental-eez-rpc/eezL1",
     ];
     for (const method of ["GET", "POST", "OPTIONS"]) {
       for (const path of routes)

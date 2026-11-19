@@ -20,7 +20,6 @@ export function setup(fetch: Fetcher, env: ApiContext["env"] = {}) {
     fetch,
     env,
     now: () => now,
-    sleep: async () => {},
   });
   return {
     ...api,

@@ -32,7 +32,6 @@ separates interfaces; both remain public services.
 | GET | `/search?q=...&count=5` | Tavily search |
 | GET | `/extract?url=https://...` | Tavily Markdown extraction |
 | Any | `/cors-proxy/https://...` | Streaming proxy restricted to configured HTTPS origins and paths |
-| POST | `/experimental-eez-rpc/:key` | EEZ execution/front RPC routing, including Safe calls |
 
 Known API routes support OPTIONS. Contract/source accept `?sourcify` to try
 Sourcify first; `0`, `false`, `no` and `off` disable it. Verified source is
@@ -119,7 +118,7 @@ Rate limits use independent 600-second windows by default:
 | `TAVILY` | 60 | 600 |
 
 Each also accepts `*_WINDOW_SECS`. Cached contract lookups do not consume
-quota. `ALLOWED_ORIGINS`, `ALLOWED_TARGET_DOMAINS` and `EEZ_CHAINS` retain the
+quota. `ALLOWED_ORIGINS` and `ALLOWED_TARGET_DOMAINS` retain the
 Rust API's configuration formats. Origin checks protect browser use of
 pinning and Etherscan; they are not authentication for non-browser clients.
 

@@ -1,6 +1,5 @@
 import { type ApiContext, createContext, json, preflight } from "./common.js";
 import { abi, contract } from "./contracts.js";
-import { eez } from "./eez.js";
 import { etherscan } from "./etherscan.js";
 import { pin } from "./ipfs.js";
 import { corsProxy } from "./proxy.js";
@@ -15,11 +14,9 @@ export function createApi(options: Partial<ApiContext> = {}) {
       const path = new URL(req.url).pathname;
       const lookup = /^\/(abi|contract|source)\/([^/]+)\/([^/]+)$/.exec(path);
       const tokens = /^\/tokenlist\/([^/]+)$/.exec(path);
-      const rpc = /^\/experimental-eez-rpc\/([^/]+)\/?$/.exec(path);
       const known =
         lookup ||
         tokens ||
-        rpc ||
         path.startsWith("/cors-proxy/") ||
         ["/etherscan", "/ipfs/pin", "/search", "/extract", "/health"].includes(
           path,
@@ -52,7 +49,6 @@ export function createApi(options: Partial<ApiContext> = {}) {
           return await tavily(context, req, peer);
         if (path.startsWith("/cors-proxy/"))
           return await corsProxy(context, req);
-        if (rpc) return await eez(context, req, rpc[1]);
         return json(405, { error: "method not allowed" });
       } catch {
         return json(502, { error: "upstream request failed" });
