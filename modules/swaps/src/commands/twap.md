@@ -212,8 +212,12 @@ verifier is refused. Replacing a Safe's fallback handler is reviewed before
 signing, so the first TWAP of a Safe needs
 `--allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5` on
 `safe:execute` or `safe:propose`. It
-then raises its relayer allowance for the sell token by the order's total, so
-its other CoW orders keep theirs, and registers the order. Bought tokens go to
+then approves CoW's vault relayer for exactly the order's total (the total of
+every order the script gives the Safe for that token), unless the allowance
+already covers it, and registers the order. As in CoW Swap, the approve sets
+the allowance rather than adding to it: when it replaces an allowance the
+script's orders did not account for, the run logs it, since another CoW order
+of the Safe may have relied on it. Bought tokens go to
 `--to` or the Safe.
 
 Any other controller (a wallet, an Aragon agent) gets a dedicated 1-of-1 Safe

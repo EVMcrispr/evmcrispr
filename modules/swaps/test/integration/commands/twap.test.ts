@@ -677,6 +677,85 @@ describe("Swaps > TWAP on a Gnosis fork", () => {
     ).toBe(gnoHeld - (gnoHeld % 3n));
   }, 180000);
 
+  it("approves a Safe's own order exactly, keeping an allowance that covers it", async () => {
+    const deployment = safeDeployment(100);
+    const initializer = safeInitializer(
+      [controller],
+      1n,
+      deployment.fallbackHandler,
+    );
+    const bytecode = await client.readContract({
+      address: deployment.proxyFactory,
+      abi: safeFactoryAbi,
+      functionName: "proxyCreationCode",
+    });
+    const salt = BigInt(Date.now()) + 2n;
+    const outer = predictSafeAddress(deployment, bytecode, initializer, salt);
+    await send(encodeSafeDeployment(deployment, initializer, salt));
+    await send({
+      to: WXDAI,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "transfer",
+        args: [outer, total],
+      }),
+    });
+    const approveFromSafe = async (amount: bigint) => {
+      const nonce = await client.readContract({
+        address: outer,
+        abi: accountAbi,
+        functionName: "nonce",
+      });
+      await send(
+        encodeExecTransaction(
+          outer,
+          buildSafeTx(
+            [
+              {
+                to: WXDAI,
+                data: encodeFunctionData({
+                  abi: erc20Abi,
+                  functionName: "approve",
+                  args: [COW_VAULT_RELAYER, amount],
+                }),
+              },
+            ],
+            nonce,
+            deployment,
+          ),
+          preValidatedSignature(controller),
+        ),
+      );
+    };
+    const replaced = (logs: string[]) =>
+      logs.filter((line) => line.includes("allowed CoW's vault relayer"));
+
+    // An allowance that already covers the order is left as it is.
+    await approveFromSafe(5n * total);
+    const covered: string[] = [];
+    await run(
+      `load safe\nsafe:execute ${outer} ${allowHandler} (\n${script()}\n)`,
+      true,
+      covered,
+    );
+    expect(await allowance(outer)).toBe(5n * total);
+    expect(replaced(covered)).toEqual([]);
+
+    // A short one is set to the order's total, not raised by it, and the
+    // allowance it replaces is named.
+    await approveFromSafe(1n);
+    const short: string[] = [];
+    await run(
+      `load safe\nsafe:execute ${outer} (\n${script("$second")}\n)`,
+      true,
+      short,
+    );
+    expect(await allowance(outer)).toBe(total);
+    expect(replaced(short)).toEqual([
+      `${outer} allowed CoW's vault relayer 0.000000000000000001 WXDAI; this TWAP sets that allowance to 12 WXDAI, so another CoW order of the Safe selling WXDAI may no longer fill.`,
+    ]);
+  }, 180000);
+
   it("refuses reuse when RPC history is incomplete", async () => {
     const nonce = await client.readContract({
       address: first.account,

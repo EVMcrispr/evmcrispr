@@ -9,7 +9,11 @@ import {
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
 import type { Module, TransactionAction } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  tokenAmountFormatter,
+  tokenLabel,
+} from "@evmcrispr/sdk";
 import type { Address, Block, Hex, PublicClient } from "viem";
 import {
   ContractFunctionExecutionError,
@@ -21,7 +25,6 @@ import {
   getAddress,
   isAddressEqual,
   keccak256,
-  maxUint256,
   parseAbi,
   parseAbiParameters,
   sliceHex,
@@ -147,10 +150,10 @@ export const selfOwned = (ref: Pick<TwapReference, "account" | "controller">) =>
 /**
  * What a Safe needs before it can own a TWAP itself: CoW's
  * ExtensibleFallbackHandler, which answers the order signatures, with
- * ComposableCoW as the verifier of CoW's domain; then an allowance to the
- * vault relayer raised by the order's total, so the Safe's other CoW orders
- * keep theirs. Calls already planned in this run are not repeated; `commit`
- * records these once the order's actions are final.
+ * ComposableCoW as the verifier of CoW's domain; then, unless the vault
+ * relayer's allowance already covers it, an approve of exactly what this
+ * run's orders of the Safe sell. Calls already planned in this run are not
+ * repeated; `commit` records these once the order's actions are final.
  */
 export async function prepareOwnSafe(
   module: Swaps,
@@ -224,30 +227,54 @@ export async function prepareOwnSafe(
       });
     reserved.add(configured);
   }
-  // Orders planned earlier in this run raised the allowance already.
+  // The relayer's allowance is shared by every CoW order of the Safe. As
+  // CoW Swap does, one that covers what this run's orders sell is left
+  // alone, and a short one is set to exactly that, not raised on top of
+  // what was there: a leftover allowance is not kept alive by every order.
   const key = `${safe.toLowerCase()}:allowance:${token.toLowerCase()}`;
-  const planned = module.twapAllowances.get(client)?.get(key) ?? allowance;
-  const raised = planned + total;
-  if (raised <= maxUint256)
-    calls.push({
-      to: token,
-      data: encodeFunctionData({
-        abi: erc20Abi,
-        functionName: "approve",
-        args: [COW_VAULT_RELAYER, raised],
-      }),
-    });
+  const planned = module.twapAllowances.get(client)?.get(key) ?? {
+    allowance,
+    needed: 0n,
+  };
+  const needed = planned.needed + total;
+  const covered = planned.allowance >= needed;
+  let replaced: string | undefined;
+  if (!covered) {
+    // USDT-style tokens refuse to change one nonzero allowance to another.
+    if (planned.allowance > 0n) calls.push(approveCall(token, 0n));
+    calls.push(approveCall(token, needed));
+    // What the chain allowed beyond this run's orders, which may belong to
+    // an order of the Safe this script does not know.
+    const leftover = planned.allowance - planned.needed;
+    if (leftover > 0n) {
+      const fmt = await tokenAmountFormatter(module, token);
+      const symbol = await tokenLabel(module, token);
+      replaced = `${safe} allowed CoW's vault relayer ${fmt(allowance)}; this TWAP sets that allowance to ${fmt(needed)}, so another CoW order of the Safe selling ${symbol} may no longer fill.`;
+    }
+  }
   // Recorded only once the order's actions are returned: an order refused
   // after this (and skipped by a capture) leaves the next one its setup.
   const commit = () => {
     reserved.add(configured);
-    if (raised > maxUint256) return;
     const allowances = module.twapAllowances.get(client) ?? new Map();
     module.twapAllowances.set(client, allowances);
-    allowances.set(key, raised);
+    allowances.set(key, {
+      allowance: covered ? planned.allowance : needed,
+      needed,
+    });
+    if (replaced) module.context.log(replaced);
   };
   return { calls, commit };
 }
+
+const approveCall = (token: Address, amount: bigint): TransactionAction => ({
+  to: token,
+  data: encodeFunctionData({
+    abi: erc20Abi,
+    functionName: "approve",
+    args: [COW_VAULT_RELAYER, amount],
+  }),
+});
 
 /** The controller and slot an execution Safe was derived from, checked
  * against every current owner so an added owner does not hide it. A Safe
