@@ -29,6 +29,7 @@ import {
   assessCompeting,
   assessReviewState,
   assessSafeTx,
+  assessSafeTxEffects,
   blockedBy,
   enforceFindings,
   requiredOptions,
@@ -497,6 +498,61 @@ describe("Safe > utils > assess", () => {
       expect(assess(tx)[0].message).to.include(
         "a call target resolved at execution time",
       );
+    });
+  });
+
+  describe("what a transaction leaves the Safe with", () => {
+    const after = (tx: SafeTx) =>
+      assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), D, state)
+        .after;
+
+    it("is the state it was given when nothing touches it", () => {
+      expect(after(txOf([transfer, transfer]))).to.eql({ state });
+    });
+
+    it("lists owners in the order the Safe will", () => {
+      // A new owner goes first; a swapped one keeps its predecessor's place.
+      expect(
+        after(
+          txOf([
+            self("addOwnerWithThreshold", [C, 3n]),
+            self("swapOwner", [A, B, OTHER]),
+          ]),
+        ),
+      ).to.eql({ state: { ...state, owners: [C, A, OTHER], threshold: 3n } });
+      expect(after(txOf([self("removeOwner", [SENTINEL, A, 1n])]))).to.eql({
+        state: { ...state, owners: [B], threshold: 1n },
+      });
+    });
+
+    it("carries guards and the fallback handler", () => {
+      expect(
+        after(
+          txOf([
+            self("setGuard", [OTHER]),
+            self("setFallbackHandler", [zeroAddress]),
+          ]),
+        ),
+      ).to.eql({
+        state: { ...state, guard: OTHER, "fallback-handler": zeroAddress },
+      });
+    });
+
+    it("is unknown after a call that cannot be followed", () => {
+      expect(after(txOf([{ to: OTHER, data: "0x", operation: 1 }]))).to.eql({
+        unknown: `delegatecalls ${OTHER}, which cannot be followed`,
+      });
+      expect(after(txOf([{ to: SAFE, data: "0xdeadbeef" }]))).to.eql({
+        unknown: "makes the Safe call itself in a way that is not decoded",
+      });
+    });
+
+    it("is not told without the state to start from", () => {
+      const tx = txOf([transfer]);
+      expect(
+        assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), D)
+          .after,
+      ).to.equal(undefined);
     });
   });
 });

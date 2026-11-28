@@ -311,8 +311,8 @@
     "reason": "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch."
   },
   "safe/confirm-onchain": {
-    "kind": "incompatible",
-    "reason": "This command reads the Safe and the transaction service while building, so it cannot be compiled into an atomic batch."
+    "kind": "static",
+    "reason": "The Safe, the item and its approvals are read when the script is built, and the approval joins the smart batch as one fixed call."
   },
   "safe/confirm": {
     "kind": "incompatible",
@@ -334,8 +334,8 @@
     "kind": "runtime"
   },
   "safe/execute": {
-    "kind": "incompatible",
-    "reason": "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch."
+    "kind": "static",
+    "reason": "The Safe, its nonce and its signatures are read when the script is built, and the execution joins the smart batch as one fixed call. Its own block is an ordinary one: it takes no smart block and no value resolved on-chain."
   },
   "safe/install-delay": {
     "kind": "static",
@@ -354,8 +354,8 @@
     "reason": "Owners, threshold and salt determine the predicted Safe address."
   },
   "safe/propose-offline": {
-    "kind": "incompatible",
-    "reason": "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch."
+    "kind": "static",
+    "reason": "The Safe and its nonce are read when the script is built; the command only prepares JSON and adds no call. Its block takes no smart block and no value resolved on-chain."
   },
   "safe/propose": {
     "kind": "incompatible",

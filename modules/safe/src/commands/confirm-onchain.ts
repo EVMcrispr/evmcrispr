@@ -17,6 +17,13 @@ import {
 import { ALLOW_OPTS } from "../utils/assess";
 import { gateSignable } from "../utils/gate";
 import { resolveOwnerPath, signsAlone, signThrough } from "../utils/nested";
+import {
+  isApproved,
+  pendingOf,
+  pendingRefusal,
+  recordApproval,
+  recordExecution,
+} from "../utils/pending";
 import { logSafeSignable } from "../utils/sign";
 import {
   expectKind,
@@ -27,9 +34,9 @@ import {
 
 export default defineCommand<Safe>({
   smartSupport: {
-    kind: "incompatible",
+    kind: "static",
     reason:
-      "This command reads the Safe and the transaction service while building, so it cannot be compiled into an atomic batch.",
+      "The Safe, the item and its approvals are read when the script is built, and the approval joins the smart batch as one fixed call.",
   },
   name: "confirm-onchain",
   description:
@@ -77,9 +84,14 @@ export default defineCommand<Safe>({
       input.kind === "signable"
         ? input.signable
         : (await fetchQueuedSignable(module, chainId, safe, input)).signable;
-    // The review refuses a consumed nonce along with the other checks.
+    // The review refuses a consumed nonce along with the other checks,
+    // counting the executions already collected and not yet sent.
+    const pending = pendingOf(module, interpreters, chainId, safe);
+    const refusal = pendingRefusal(pending, safe);
+    if (refusal) throw new ErrorException(refusal);
     await gateSignable(module, signable, opts, "safe:confirm-onchain", {
       competing: input.kind === "txHash",
+      pending,
     });
     const hash = signableHashes(signable).finalHash;
 
@@ -88,18 +100,23 @@ export default defineCommand<Safe>({
     const account = await module.getSender();
     const path = await resolveOwnerPath(module, safe, account, opts.via);
     const approver = path[1] ?? account;
-    const approved = await client.readContract({
-      address: safe,
-      abi: safeAbi,
-      functionName: "approvedHashes",
-      args: [approver, hash],
-    });
+    const approved = isApproved(pending, approver, hash)
+      ? 1n
+      : await client.readContract({
+          address: safe,
+          abi: safeAbi,
+          functionName: "approvedHashes",
+          args: [approver, hash],
+        });
     if (approved > 0n) {
       module.context.log(`${approver} already confirmed ${hash} on-chain`);
       return [];
     }
     const approve = encodeAction(safe, "approveHash(bytes32)", [hash]);
-    if (path.length === 1) return [approve];
+    if (path.length === 1) {
+      recordApproval(module, interpreters, chainId, safe, approver, hash);
+      return [approve];
+    }
 
     // Through an owner Safe: it sends approveHash in a transaction of its
     // own, which the connected account can only complete alone.
@@ -116,12 +133,17 @@ export default defineCommand<Safe>({
       throw new ErrorException(
         "inside a Safe block, safe:confirm-onchain confirms as that Safe or one Safe it directly owns",
       );
+    // The owner Safe's confirmation is a transaction of its own, due after
+    // the executions of it already collected.
+    const ownerPending = pendingOf(module, interpreters, chainId, ownerSafe);
+    const ownerRefusal = pendingRefusal(ownerPending, ownerSafe);
+    if (ownerRefusal) throw new ErrorException(ownerRefusal);
     const confirmation = transactionSignable(
       chainId,
       ownerSafe,
       buildSafeTx(
         [approve],
-        await getSafeNonce(client, ownerSafe),
+        (await getSafeNonce(client, ownerSafe)) + ownerPending.executions,
         safeDeployment(chainId),
       ),
     );
@@ -144,6 +166,8 @@ export default defineCommand<Safe>({
             );
             return serviceSignature(chainId, owner, signature);
           })();
+    recordApproval(module, interpreters, chainId, safe, approver, hash);
+    recordExecution(module, interpreters, chainId, ownerSafe);
     return [
       encodeExecTransaction(
         ownerSafe,

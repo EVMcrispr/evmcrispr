@@ -5,13 +5,13 @@ import type Safe from "..";
 import { FALLBACK_HANDLER_STORAGE_SLOT } from "../addresses";
 import { getSlotAddress, safeAbi } from "../utils";
 import { safeReadParam } from "../utils/onchain";
+import { pendingForRead } from "../utils/pending";
 
 export default defineHelper<Safe>({
   name: "fallbackHandler",
   description:
     "Fallback handler address of a Safe, which answers the calls the Safe itself does not implement (the zero address when none is set).",
   returnType: "address",
-  batchable: false,
   args: [
     {
       name: "safe",
@@ -21,11 +21,22 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { safe }) {
-    return getSlotAddress(
-      await module.getClient(),
-      await module.resolveSafe(safe),
-      FALLBACK_HANDLER_STORAGE_SLOT,
+  async run(module, { safe }, { interpreters }) {
+    const target = await module.resolveSafe(safe);
+    // What the Safe commands already collected is not on the chain yet.
+    const pending = await pendingForRead(
+      module,
+      interpreters,
+      "fallbackHandler",
+      target,
+    );
+    return (
+      pending.state?.["fallback-handler"] ??
+      getSlotAddress(
+        await module.getClient(),
+        target,
+        FALLBACK_HANDLER_STORAGE_SLOT,
+      )
     );
   },
   compile: async (ctx, node) => {

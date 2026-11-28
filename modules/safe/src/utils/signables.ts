@@ -40,7 +40,7 @@ import {
 } from "../addresses";
 import {
   assessReviewState,
-  assessSafeTx,
+  assessSafeTxEffects,
   type DecodedCall,
   SAFE_SELF_ABI,
   type SafeState,
@@ -59,6 +59,7 @@ import {
   safeUint,
   stringifySafeTransaction,
 } from "./offline";
+import { isApproved, type PendingSafe } from "./pending";
 import {
   assertSafeVersion,
   getGuard,
@@ -730,7 +731,11 @@ export async function reviewSafeSignable(
   /** Account that will send execTransaction: an owner sending it needs no
    *  signature, as the Safe accepts `msg.sender` as its own approval. */
   executor?: Address,
+  /** What earlier commands collected for this Safe and have not sent: the
+   *  review starts from what they leave, not from the chain. */
+  pending?: PendingSafe,
 ) {
+  const earlier = pending?.executions ?? 0n;
   const signable = parseSafeSignable(input);
   const hashes = signableHashes(signable);
   const signers = await signableSigners(signable);
@@ -762,8 +767,8 @@ export async function reviewSafeSignable(
   if (client) {
     const version = await assertSafeVersion(client, signable.safe);
     const [owners, threshold, nonce] = await Promise.all([
-      getOwners(client, signable.safe),
-      getThreshold(client, signable.safe),
+      pending?.state?.owners ?? getOwners(client, signable.safe),
+      pending?.state?.threshold ?? getThreshold(client, signable.safe),
       signable.kind === "transaction"
         ? getSafeNonce(client, signable.safe)
         : undefined,
@@ -776,7 +781,7 @@ export async function reviewSafeSignable(
           FALLBACK_HANDLER_STORAGE_SLOT,
         ].map((slot) => getGuard(client, signable.safe, slot)),
       );
-      safeState = {
+      safeState = pending?.state ?? {
         owners,
         threshold,
         guard,
@@ -830,12 +835,14 @@ export async function reviewSafeSignable(
     for (const owner of owners) {
       if (usable.some((s) => s.owner.toLowerCase() === owner.toLowerCase()))
         continue;
-      const approved = await client.readContract({
-        address: signable.safe,
-        abi: validationAbi,
-        functionName: "approvedHashes",
-        args: [owner, hashes.finalHash],
-      });
+      const approved = isApproved(pending, owner, hashes.finalHash)
+        ? 1n
+        : await client.readContract({
+            address: signable.safe,
+            abi: validationAbi,
+            functionName: "approvedHashes",
+            args: [owner, hashes.finalHash],
+          });
       if (approved > 0n) {
         usable.push({ owner, signature: { type: "approved" } });
         checks.push({ owner, type: "approved", status: "valid" });
@@ -860,8 +867,9 @@ export async function reviewSafeSignable(
     );
     readiness = invalid
       ? "invalid-signatures"
-      : signable.kind === "transaction" && nonce !== signable.tx.nonce
-        ? nonce! > signable.tx.nonce
+      : signable.kind === "transaction" &&
+          nonce! + earlier !== signable.tx.nonce
+        ? nonce! + earlier > signable.tx.nonce
           ? "nonce-consumed"
           : "future-nonce"
         : BigInt(usable.length) < threshold
@@ -900,18 +908,17 @@ export async function reviewSafeSignable(
         };
   }
   const state = { readiness, chain, signatures: checks };
-  const findings = [
-    ...(signable.kind === "transaction"
-      ? assessSafeTx(
+  const effects =
+    signable.kind === "transaction"
+      ? assessSafeTxEffects(
           signable.safe,
           signable.tx,
           decodedCalls,
           safeDeployment(signable.chainId),
           safeState,
         )
-      : []),
-    ...assessReviewState(state),
-  ];
+      : undefined;
+  const findings = [...(effects?.findings ?? []), ...assessReviewState(state)];
   return {
     [signable.kind === "message" ? "safeMessage" : "safeTransaction"]: signable,
     typedData: signableTypedData(signable),
@@ -926,5 +933,7 @@ export async function reviewSafeSignable(
     ready,
     readiness,
     findings,
+    /** What the transaction leaves the Safe with (see `assessSafeTxEffects`). */
+    after: effects?.after,
   };
 }

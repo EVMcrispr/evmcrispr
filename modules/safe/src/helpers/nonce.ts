@@ -3,12 +3,13 @@ import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { getSafeNonce, safeAbi } from "../utils";
 import { safeReadParam } from "../utils/onchain";
+import { pendingForRead } from "../utils/pending";
 
 export default defineHelper<Safe>({
   name: "nonce",
-  description: "Current nonce of a Safe.",
+  description:
+    "Current nonce of a Safe: the one its next transaction takes, after the executions the script already collected.",
   returnType: "number",
-  batchable: false,
   args: [
     {
       name: "safe",
@@ -18,12 +19,13 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { safe }) {
+  async run(module, { safe }, { interpreters }) {
+    const target = await module.resolveSafe(safe);
+    // Each execution already collected and not yet sent takes a nonce.
+    const pending = await pendingForRead(module, interpreters, "nonce", target);
     return Num.fromBigInt(
-      await getSafeNonce(
-        await module.getClient(),
-        await module.resolveSafe(safe),
-      ),
+      (await getSafeNonce(await module.getClient(), target)) +
+        pending.executions,
     );
   },
   compile: async (ctx, node) => {

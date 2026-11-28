@@ -5,7 +5,8 @@ import {
   fieldItem,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
-import { findListPredecessor, getOwners } from "../utils";
+import { findListPredecessor } from "../utils";
+import { ownersAfterPending } from "../utils/pending";
 
 export default defineCommand<Safe>({
   smartSupport: { kind: "runtime" },
@@ -22,13 +23,13 @@ export default defineCommand<Safe>({
     },
   ],
   completions: { for: () => [fieldItem("for")] },
-  async run(module, { oldOwner, for: forKeyword, newOwner }) {
+  async run(module, { oldOwner, for: forKeyword, newOwner }, { interpreters }) {
     if (forKeyword !== "for") {
       throw new ErrorException(`expected keyword "for", got "${forKeyword}"`);
     }
     const safe = await module.resolveSafe();
 
-    const owners = await getOwners(await module.getClient(), safe);
+    const owners = await ownersAfterPending(module, interpreters, safe);
     const prevOwner = findListPredecessor(owners, oldOwner, "owner");
 
     return [

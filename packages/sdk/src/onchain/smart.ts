@@ -927,6 +927,24 @@ export function lowerSmartBatch(plan: SmartBatchPlan): TransactionAction[] {
 }
 
 const activeContexts = new WeakMap<Module, CompileCtx>();
+
+/** Run a part of a smart-batch line that is built ahead and not compiled:
+ *  a command that collects an ordinary block of its own (the transaction a
+ *  Safe executes) inside a smart batch. Its lines see no compile context,
+ *  so they read the chain and encode fixed calls as they do anywhere else. */
+export async function withoutSmartCompileContext<T>(
+  module: Module,
+  run: () => Promise<T>,
+): Promise<T> {
+  const suspended = activeContexts.get(module);
+  if (!suspended) return run();
+  activeContexts.delete(module);
+  try {
+    return await run();
+  } finally {
+    activeContexts.set(module, suspended);
+  }
+}
 export function getSmartCompileContext(module: Module): CompileCtx | undefined {
   return activeContexts.get(module);
 }

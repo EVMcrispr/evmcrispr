@@ -16,6 +16,7 @@ import type Safe from "..";
 import { safeDeployment } from "../addresses";
 import { resolveOwnerPath, signsAlone, signThrough } from "./nested";
 import { safeUint } from "./offline";
+import type { PendingSafe } from "./pending";
 import {
   assertSafeVersion,
   getOwners,
@@ -343,25 +344,30 @@ export async function rejectionSignable(
 }
 
 /** A rejection to execute at `nonce` (by default the on-chain nonce, the
- *  only one that can execute). An owner executing it for a Safe its approval
- *  completes needs nothing else; otherwise it carries the confirmations it
- *  collected on the Safe Transaction Service. */
+ *  only one that can execute; after `pending` executions, the nonce they
+ *  leave). An owner executing it
+ *  for a Safe its approval completes needs nothing else; otherwise it
+ *  carries the confirmations it collected on the Safe Transaction Service. */
 export async function executableRejection(
   module: Safe,
   safe: Address,
   nonce: unknown,
   executor: Address,
+  pending?: PendingSafe,
 ): Promise<SafeSignable> {
+  const earlier = pending?.executions ?? 0n;
   const client = await module.getClient();
-  const current = await getSafeNonce(client, safe);
+  const current = (await getSafeNonce(client, safe)) + earlier;
   const rejection = await rejectionSignable(module, safe, nonce ?? current);
   expectKind(rejection, "transaction");
   const at = rejection.tx.nonce;
   if (at > current)
     throw new ErrorException(
-      `a rejection executes at the current on-chain nonce ${current}; nonce ${at} still waits on ${at - current} earlier transaction${at - current === 1n ? "" : "s"}`,
+      `a rejection executes at the ${earlier ? "nonce the earlier executions reach" : "current on-chain nonce"} ${current}; nonce ${at} still waits on ${at - current} earlier transaction${at - current === 1n ? "" : "s"}`,
     );
-  if ((await reviewSafeSignable(rejection, client, {}, executor)).ready)
+  if (
+    (await reviewSafeSignable(rejection, client, {}, executor, pending)).ready
+  )
     return rejection;
   try {
     return (

@@ -23,6 +23,15 @@ Whether an address is an owner of a Safe.
 
 <!-- HAND-WRITTEN -->
 
+## Pending executions
+
+The value is the one the Safe will have once the Safe transactions the
+script already collected have run: the earlier `safe:execute` of a
+[batch](../../../std/src/commands/batch.md), or of a script that is only
+built. After a batch has collected other actions, or inside the Safe's own
+block after its first action, the read is refused like any build-time read:
+take it into a variable with `set` before them.
+
 ## Examples
 
 ```evml

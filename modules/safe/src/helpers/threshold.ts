@@ -3,12 +3,12 @@ import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { getThreshold, safeAbi } from "../utils";
 import { safeReadParam } from "../utils/onchain";
+import { pendingForRead } from "../utils/pending";
 
 export default defineHelper<Safe>({
   name: "threshold",
   description: "Signature threshold of a Safe.",
   returnType: "number",
-  batchable: false,
   args: [
     {
       name: "safe",
@@ -18,12 +18,18 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { safe }) {
+  async run(module, { safe }, { interpreters }) {
+    const target = await module.resolveSafe(safe);
+    // What the Safe commands already collected is not on the chain yet.
+    const pending = await pendingForRead(
+      module,
+      interpreters,
+      "threshold",
+      target,
+    );
     return Num.fromBigInt(
-      await getThreshold(
-        await module.getClient(),
-        await module.resolveSafe(safe),
-      ),
+      pending.state?.threshold ??
+        (await getThreshold(await module.getClient(), target)),
     );
   },
   compile: async (ctx, node) => {

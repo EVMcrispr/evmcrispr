@@ -55,7 +55,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [@safe:isOwner](src/helpers/isOwner.md) | `bool` | Whether an address is an owner of a Safe. |
 | [@safe:merge](src/helpers/merge.md) | `string` | Merge signatures into a Safe transaction or Safe message without network access: matching signed JSON, EOA signatures, or explicit contract signatures. Current authorization is checked by verify and execute. |
 | [@safe:modules](src/helpers/modules.md) | `array` | Enabled module addresses of a Safe. |
-| [@safe:nonce](src/helpers/nonce.md) | `number` | Current nonce of a Safe. |
+| [@safe:nonce](src/helpers/nonce.md) | `number` | Current nonce of a Safe: the one its next transaction takes, after the executions the script already collected. |
 | [@safe:owners](src/helpers/owners.md) | `array` | Owner addresses of a Safe. |
 | [@safe:queue](src/helpers/queue.md) | `array` | safeTxHashes of the trusted transactions queued on the Safe Transaction Service that can still execute (not executed, at the on-chain nonce or later), in nonce order, or with nonce:<n> only those at that nonce. |
 | [@safe:signature](src/helpers/signature.md) | `bytes` | Packed owner signatures of a Safe transaction or Safe message once enough owners have signed, e.g. the EIP-1271 signature a dapp asks for. |

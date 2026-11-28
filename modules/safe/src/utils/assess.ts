@@ -240,13 +240,38 @@ export function assessSafeTx(
   deployment: SafeDeployment,
   state?: SafeState,
 ): SafeFinding[] {
+  return assessSafeTxEffects(safe, tx, decodedCalls, deployment, state)
+    .findings;
+}
+
+/** What a Safe transaction leaves of the state it was judged against: the
+ *  state itself, or why it cannot be told from the transaction alone. */
+export type SafeStateAfter = { state: SafeState } | { unknown: string };
+
+/**
+ * `assessSafeTx`, with what the transaction leaves the Safe with when its
+ * current state is given. Only the calls followed here count: a call to
+ * another contract is taken not to reach back into the Safe (a module of
+ * the Safe could), and whatever cannot be followed makes the result unknown.
+ */
+export function assessSafeTxEffects(
+  safe: Address,
+  tx: SafeTx,
+  decodedCalls: DecodedCall[],
+  deployment: SafeDeployment,
+  state?: SafeState,
+): { findings: SafeFinding[]; after?: SafeStateAfter } {
   const findings: SafeFinding[] = [];
+  let unknown: string | undefined;
   const trusted = [
     deployment.multiSendCallOnly,
     deployment.migration,
     deployment.signMessageLib,
   ];
   let owners = state ? [...state.owners] : [];
+  // The same owners in the order the Safe will list them (`getOwners`): a
+  // new owner goes first, a swapped one takes its predecessor's place.
+  let listed = [...owners];
   let threshold = state?.threshold;
   const added: Address[] = [];
   const removed: Address[] = [];
@@ -285,6 +310,22 @@ export function assessSafeTx(
           path,
           message: `DELEGATECALL to ${call.to}, which is not MultiSendCallOnly, SafeMigration, SignMessageLib or a fully decoded MultiSend or ERC-8211 executor batch${call.decoded.reason ? ` (${call.decoded.reason})` : ""}: a delegatecall runs its code as the Safe and can take it over`,
         });
+      // A delegatecall runs as the Safe: its effect is known only where
+      // every call it makes is followed below, or where it writes none of
+      // the tracked state (SignMessageLib). The ERC-8211 executor resolves
+      // its calls on-chain, and a migration replaces the Safe's code.
+      if (isAddressEqual(call.to, deployment.migration))
+        unknown ??= "upgrades the Safe";
+      else if (isAddressEqual(call.to, COMPOSABLE_EXECUTOR_ADDRESS))
+        unknown ??= "runs a smart batch, whose calls are resolved on-chain";
+      else if (
+        [deployment.multiSend, deployment.multiSendCallOnly].some((a) =>
+          isAddressEqual(call.to, a),
+        )
+          ? call.decoded.status !== "decoded"
+          : !isAddressEqual(call.to, deployment.signMessageLib)
+      )
+        unknown ??= `delegatecalls ${call.to}, which cannot be followed`;
       if (isAddressEqual(call.to, deployment.migration)) {
         // SafeMigration's targets are immutables of the trusted deployment.
         const l2 = call.decoded.signature?.startsWith("migrateL2");
@@ -300,10 +341,13 @@ export function assessSafeTx(
       }
     } else if (isAddressEqual(call.to, safe)) {
       const self = selfCall(call.data);
+      if (!self && call.data !== "0x")
+        unknown ??= "makes the Safe call itself in a way that is not decoded";
       switch (self?.functionName) {
         case "addOwnerWithThreshold":
           added.push(self.args[0]);
           owners.push(self.args[0]);
+          listed.unshift(self.args[0]);
           threshold = self.args[1];
           thresholdSet = true;
           ownerPaths.push(path);
@@ -311,6 +355,7 @@ export function assessSafeTx(
         case "removeOwner":
           removed.push(self.args[1]);
           owners = owners.filter((o) => !isAddressEqual(o, self.args[1]));
+          listed = listed.filter((o) => !isAddressEqual(o, self.args[1]));
           threshold = self.args[2];
           thresholdSet = true;
           ownerPaths.push(path);
@@ -322,6 +367,9 @@ export function assessSafeTx(
             ...owners.filter((o) => !isAddressEqual(o, self.args[1])),
             self.args[2],
           ];
+          listed = listed.map((o) =>
+            isAddressEqual(o, self.args[1]) ? self.args[2] : o,
+          );
           ownerPaths.push(path);
           break;
         case "changeThreshold":
@@ -464,7 +512,22 @@ export function assessSafeTx(
       message: `pays a gas refund with ${parts.join(", ")}${token && receiver ? ": a known pattern for hiding a transfer of funds" : ""}`,
     });
   }
-  return findings;
+  const after: SafeStateAfter | undefined = !state
+    ? undefined
+    : unknown
+      ? { unknown }
+      : {
+          state: {
+            owners: listed,
+            threshold: threshold ?? state.threshold,
+            guard: slots.guard?.value ?? state.guard,
+            "module-guard":
+              slots["module-guard"]?.value ?? state["module-guard"],
+            "fallback-handler":
+              slots["fallback-handler"]?.value ?? state["fallback-handler"],
+          },
+        };
+  return { findings, after };
 }
 
 /** Checks of a review's chain state: nonce and signatures. */

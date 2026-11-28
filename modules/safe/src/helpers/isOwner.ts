@@ -5,12 +5,12 @@ import { getAbiItem, isAddressEqual } from "viem";
 import type Safe from "..";
 import { getOwners, safeAbi } from "../utils";
 import { safeTarget } from "../utils/onchain";
+import { pendingForRead } from "../utils/pending";
 
 export default defineHelper<Safe>({
   name: "isOwner",
   description: "Whether an address is an owner of a Safe.",
   returnType: "bool",
-  batchable: false,
   args: [
     { name: "owner", type: "address", description: "Address to check" },
     {
@@ -21,11 +21,18 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { owner, safe }) {
-    const owners = await getOwners(
-      await module.getClient(),
-      await module.resolveSafe(safe),
+  async run(module, { owner, safe }, { interpreters }) {
+    const target = await module.resolveSafe(safe);
+    // What the Safe commands already collected is not on the chain yet.
+    const pending = await pendingForRead(
+      module,
+      interpreters,
+      "isOwner",
+      target,
     );
+    const owners =
+      pending.state?.owners ??
+      (await getOwners(await module.getClient(), target));
     return owners.some((o) => isAddressEqual(o, owner));
   },
   compile: async (ctx, node) => {

@@ -8,12 +8,8 @@ import {
   smartRead,
 } from "@evmcrispr/sdk/onchain";
 import type Safe from "..";
-import {
-  findListPredecessor,
-  getOwners,
-  getThreshold,
-  toBigInt,
-} from "../utils";
+import { findListPredecessor, toBigInt } from "../utils";
+import { ownersAfterPending, thresholdAfterPending } from "../utils/pending";
 
 export default defineCommand<Safe>({
   smartSupport: { kind: "runtime" },
@@ -32,11 +28,10 @@ export default defineCommand<Safe>({
         "New signature threshold (defaults to the current one, capped at the remaining owner count)",
     },
   ],
-  async run(module, { owner }, { opts }) {
+  async run(module, { owner }, { opts, interpreters }) {
     const safe = await module.resolveSafe();
-    const client = await module.getClient();
 
-    const owners = await getOwners(client, safe);
+    const owners = await ownersAfterPending(module, interpreters, safe);
     const prevOwner = findListPredecessor(owners, owner, "owner");
 
     let threshold: SmartAmount;
@@ -47,7 +42,7 @@ export default defineCommand<Safe>({
     } else {
       const current = getSmartCompileContext(module)
         ? smartRead(module, safe, "getThreshold() returns (uint256)", [])
-        : await getThreshold(client, safe);
+        : await thresholdAfterPending(module, interpreters, safe);
       const remaining = BigInt(owners.length - 1);
       threshold = smartOperation(module, "min", current, remaining);
     }

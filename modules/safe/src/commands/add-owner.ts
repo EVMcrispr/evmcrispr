@@ -6,7 +6,8 @@ import {
   smartRead,
 } from "@evmcrispr/sdk/onchain";
 import type Safe from "..";
-import { getThreshold, toBigInt } from "../utils";
+import { toBigInt } from "../utils";
+import { thresholdAfterPending } from "../utils/pending";
 
 export default defineCommand<Safe>({
   smartSupport: { kind: "runtime" },
@@ -29,7 +30,7 @@ export default defineCommand<Safe>({
       description: "New signature threshold (defaults to the current one)",
     },
   ],
-  async run(module, { owner }, { opts }) {
+  async run(module, { owner }, { opts, interpreters }) {
     const safe = await module.resolveSafe();
 
     const threshold =
@@ -39,7 +40,7 @@ export default defineCommand<Safe>({
           : toBigInt(opts.threshold)
         : getSmartCompileContext(module)
           ? smartRead(module, safe, "getThreshold() returns (uint256)", [])
-          : await getThreshold(await module.getClient(), safe);
+          : await thresholdAfterPending(module, interpreters, safe);
 
     return [
       encodeAction(safe, "addOwnerWithThreshold(address,uint256)", [

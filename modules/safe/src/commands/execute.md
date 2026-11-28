@@ -6,7 +6,7 @@ Execute a Safe transaction on-chain from a command block, cancel (a rejection of
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
-Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch.
+Smart blocks: build-time inputs only. The Safe, its nonce and its signatures are read when the script is built, and the execution joins the smart batch as one fixed call. Its own block is an ordinary one: it takes no smart block and no value resolved on-chain.
 
 Accepts ordinary `(...)` and smart `!(...)` payload blocks. Smart blocks support explicit `@helper!` expressions and returned-value captures.
 
@@ -122,6 +122,105 @@ Only a safeTxHash contacts the service. A command block is built at the
 current on-chain nonce and authorized by on-chain confirmations and the
 executor itself; to add off-chain signatures, prepare it with
 [safe:propose-offline](propose-offline.md) and merge them into the JSON.
+
+## Inside a batch
+
+`safe:execute` can be one of the calls of a [batch](../../../std/src/commands/batch.md),
+so several Safe transactions are sent, and fail, together. The batch is
+built before any of it runs, so each execution of a Safe is taken one nonce
+after the previous one of the same Safe in the batch: a block is built at
+that nonce, and a queued or signed transaction must be the one due there.
+
+```evml
+load safe
+
+set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
+set $receiver 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
+
+batch (
+  safe:execute $mySafe (
+    exec @token(DAI) transfer(address,uint256) $receiver 100e18
+  )
+  safe:execute $mySafe (
+    exec @token(DAI) transfer(address,uint256) $receiver 50e18
+  )
+)
+```
+
+The same goes for what an execution changes. Each one is built and
+reviewed against the owners, threshold, guards and fallback handler the
+previous ones of the same Safe leave, and counts the on-chain confirmations
+([safe:confirm-onchain](confirm-onchain.md)) made earlier in the batch. So
+one batch can add an owner and then act on it, or confirm a transaction
+through an owner Safe and execute it:
+
+```evml
+load safe
+
+set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
+set $newOwner 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
+
+batch (
+  safe:execute $mySafe (
+    safe:add-owner $newOwner
+  ) --allow-new-owners $newOwner
+  safe:execute $mySafe (
+    safe:change-threshold 2
+  ) --allow-change-threshold-to 2
+)
+```
+
+[safe:propose-offline](propose-offline.md) fits in a batch too, and prepares
+its transaction at the nonce the batch has reached. The read helpers
+(`@safe:owners`, `@safe:threshold`, `@safe:nonce`, `@safe:isOwner`,
+`@safe:guard`, `@safe:fallbackHandler`) answer what the executions collected
+so far leave, not what the chain still holds.
+
+Only what the Safe commands collected is carried: a plain `exec` on the
+Safe earlier in the batch is not seen. And when an earlier execution cannot
+be followed (it upgrades the Safe, runs a smart block, or delegatecalls a
+contract that is not decoded), the next one of that Safe is refused, since
+what it would be built on cannot be told before the first one runs. A
+script that is only built, with nothing sending its transactions, carries
+all of this from one top-level `safe:execute` to the next as well.
+
+The executor is whoever sends the calls of the enclosing block, so inside
+another `safe:execute` it is that Safe, and an owner Safe executes the
+transaction of the Safe it owns:
+
+```evml
+load safe
+
+set $ownerSafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
+set $mySafe 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
+
+safe:execute $ownerSafe (
+  safe:execute $mySafe (
+    safe:change-threshold 2
+  ) --allow-change-threshold-to 2
+)
+```
+
+A smart batch (`batch !(...)`, or the smart block of another Safe) takes it
+as well, as one fixed call among its own. The execution is still built when
+the script is: its block is an ordinary one, which cannot be a smart block
+and cannot use a value the batch resolves on-chain, and `--gas` does not
+apply.
+
+```evml
+load safe
+
+set $ownerSafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
+set $mySafe 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
+
+safe:execute $ownerSafe !(
+  exec @token(DAI) "balanceOf(address) returns (uint256)" $ownerSafe -> [$balance]
+  exec @token(DAI) "transfer(address,uint256)" $mySafe $balance
+  safe:execute $mySafe (
+    safe:change-threshold 2
+  ) --allow-change-threshold-to 2
+)
+```
 
 ## See Also
 

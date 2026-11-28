@@ -6,7 +6,7 @@ Create an unsigned Safe transaction, rejection or Safe message without the Safe 
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
-Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch.
+Smart blocks: build-time inputs only. The Safe and its nonce are read when the script is built; the command only prepares JSON and adds no call. Its block takes no smart block and no value resolved on-chain.
 
 Accepts ordinary `(...)` and smart `!(...)` payload blocks. Smart blocks support explicit `@helper!` expressions and returned-value captures.
 
@@ -29,7 +29,7 @@ safe:propose-offline <variable> <safe> <proposal>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `--salt` | `bytes32` | Build time | Smart-batch storage salt for reproducible offline signing (block forms with !) |
-| `--nonce` | `number` | Build time | Safe nonce for a command block (defaults to the on-chain nonce), or of the pending transaction to cancel |
+| `--nonce` | `number` | Build time | Safe nonce for a command block (defaults to the on-chain nonce, after the executions the script already collected), or of the pending transaction to cancel |
 
 <!-- HAND-WRITTEN -->
 
@@ -37,6 +37,10 @@ Creates an unsigned Safe transaction or Safe message, binds its JSON to the
 variable and prints it, without the Safe Transaction Service. No wallet is
 needed, so anyone can prepare it, also during simulation. Owners then sign it
 with [safe:confirm-offline](confirm-offline.md).
+
+A command block is prepared at the Safe's next nonce: the on-chain one, after
+the [safe:execute](execute.md) transactions the script already collected. So
+it can sit in a batch between two executions, and be executed there.
 
 The Safe commands are named after where their result goes: the Safe
 Transaction Service (`propose`, `confirm`), a variable holding JSON

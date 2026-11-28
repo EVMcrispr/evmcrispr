@@ -6,7 +6,7 @@ Confirm a Safe transaction or Safe message on-chain with approveHash, as an owne
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
-Smart blocks: cannot be nested. This command reads the Safe and the transaction service while building, so it cannot be compiled into an atomic batch.
+Smart blocks: build-time inputs only. The Safe, the item and its approvals are read when the script is built, and the approval joins the smart batch as one fixed call.
 
 ## Syntax
 

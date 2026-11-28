@@ -2,7 +2,7 @@
 title: "@safe:nonce"
 ---
 
-Current nonce of a Safe.
+Current nonce of a Safe: the one its next transaction takes, after the executions the script already collected.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -21,6 +21,15 @@ Current nonce of a Safe.
 | `[safe]` | `address` | Safe address (defaults to the context Safe or connected account) |
 
 <!-- HAND-WRITTEN -->
+
+## Pending executions
+
+The value is the one the Safe will have once the Safe transactions the
+script already collected have run: the earlier `safe:execute` of a
+[batch](../../../std/src/commands/batch.md), or of a script that is only
+built. After a batch has collected other actions, or inside the Safe's own
+block after its first action, the read is refused like any build-time read:
+take it into a variable with `set` before them.
 
 ## Examples
 

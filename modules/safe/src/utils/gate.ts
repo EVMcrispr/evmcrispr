@@ -6,6 +6,7 @@ import {
   enforceFindings,
   type SafeFinding,
 } from "./assess";
+import type { PendingSafe } from "./pending";
 import { logSafeSignable } from "./sign";
 import { reviewSafeSignable, type SafeSignable } from "./signables";
 import { competingTransactions } from "./txService";
@@ -29,9 +30,12 @@ export async function gateSignable(
     competing = false,
     executor,
     enforce = true,
+    pending,
   }: {
     competing?: boolean;
     executor?: Address;
+    /** What earlier commands collected for the Safe and have not sent. */
+    pending?: PendingSafe;
     enforce?: boolean | ((report: SafeReview) => boolean | Promise<boolean>);
   },
 ): Promise<SafeReview & { findings: SafeFinding[]; enforced: boolean }> {
@@ -40,6 +44,7 @@ export async function gateSignable(
     await module.getClient(),
     {},
     executor,
+    pending,
   );
   const enforced =
     typeof enforce === "function" ? await enforce(report) : enforce;

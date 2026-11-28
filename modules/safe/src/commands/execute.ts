@@ -19,6 +19,7 @@ import {
 import { ALLOW_OPTS } from "../utils/assess";
 import { callsCrossChainProxy } from "../utils/crossChain";
 import { executorCompletes, gateSignable } from "../utils/gate";
+import { pendingOf, pendingRefusal, recordExecution } from "../utils/pending";
 import { executableRejection, isCancelKeyword } from "../utils/queue";
 import {
   expectKind,
@@ -28,14 +29,13 @@ import {
 
 export default defineCommand<Safe>({
   smartSupport: {
-    kind: "incompatible",
+    kind: "static",
     reason:
-      "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch.",
+      "The Safe, its nonce and its signatures are read when the script is built, and the execution joins the smart batch as one fixed call. Its own block is an ordinary one: it takes no smart block and no value resolved on-chain.",
   },
   name: "execute",
   description:
     "Execute a Safe transaction on-chain from a command block, cancel (a rejection of the pending transaction), the safeTxHash of a confirmed queued transaction, or signed Safe transaction JSON.",
-  batchable: false,
   createsBatchContext: true,
   args: [
     { name: "safe", type: "address", description: "Safe address" },
@@ -89,6 +89,12 @@ export default defineCommand<Safe>({
       !(input?.kind === "block" && input.block.smart)
     )
       throw new ErrorException("--salt requires a smart block (!(...))");
+    // A smart batch sends its calls together: none has a gas limit of its
+    // own. Refused before anything is built or recorded.
+    if (interpreters.batchContext?.smartState && opts.gas !== undefined)
+      throw new ErrorException(
+        "--gas does not apply inside a smart batch, whose calls are sent as one transaction",
+      );
     const client = await module.getClient();
 
     // Hash form: a queued transaction, rebuilt from the service data and
@@ -118,6 +124,12 @@ export default defineCommand<Safe>({
     // rejection the executor cannot authorize alone, contacts the Safe
     // Transaction Service.
     await assertSafeVersion(client, safe);
+    // The chain still answers what the Safe was before the executions
+    // already collected (a batch is built before it runs): this one is due
+    // after them, and is built and reviewed against what they leave.
+    const pending = pendingOf(module, interpreters, chainId, safe);
+    const refusal = pendingRefusal(pending, safe);
+    if (refusal) throw new ErrorException(refusal);
     const imported =
       queued ?? (input?.kind === "signable" ? input.signable : undefined);
     if (imported) expectKind(imported, "transaction");
@@ -129,20 +141,24 @@ export default defineCommand<Safe>({
             input.block,
             "safe:execute",
             interpreters,
-            { salt: opts.salt },
+            { salt: opts.salt, sentWithEnclosing: true },
           )
         : undefined;
     if (actions?.length === 0) return [];
-    const executor = await module.getConnectedAccount(true);
+    // Whoever calls execTransaction: the wallet, or inside a block the
+    // account the block's calls are sent from (a batch's sender, the Safe of
+    // an enclosing safe:execute).
+    const executor = await module.getSender();
+    const earlier = pending.executions;
     const signable = cancel
-      ? await executableRejection(module, safe, opts.nonce, executor)
+      ? await executableRejection(module, safe, opts.nonce, executor, pending)
       : (imported ??
         transactionSignable(
           chainId,
           safe,
           buildSafeTx(
             actions!,
-            await getSafeNonce(client, safe),
+            (await getSafeNonce(client, safe)) + earlier,
             safeDeployment(chainId),
           ),
         ));
@@ -154,11 +170,13 @@ export default defineCommand<Safe>({
       competing: cancel || input?.kind === "txHash",
       executor,
       enforce: executorCompletes,
+      pending,
     });
     if (!report.ready)
       throw new ErrorException(
-        `Safe transaction is not ready: ${report.readiness} (current on-chain nonce ${report.chain.nonce}; ${report.signatures.filter((s) => s.status === "valid").length} of ${report.chain.threshold} required owner signatures)${report.readiness === "insufficient-signatures" ? "; collect signatures with safe:confirm or safe:confirm-offline, or on-chain confirmations with safe:confirm-onchain" : ""}`,
+        `Safe transaction is not ready: ${report.readiness} (current on-chain nonce ${report.chain.nonce}${earlier ? `, after which ${earlier} earlier execution${earlier === 1n ? "" : "s"} of the Safe ${earlier === 1n ? "is" : "are"} collected here` : ""}; ${report.signatures.filter((s) => s.status === "valid").length} of ${report.chain.threshold} required owner signatures)${report.readiness === "insufficient-signatures" ? "; collect signatures with safe:confirm or safe:confirm-offline, or on-chain confirmations with safe:confirm-onchain" : ""}`,
       );
+    recordExecution(module, interpreters, chainId, safe, report.after);
     return [
       {
         ...encodeExecTransaction(

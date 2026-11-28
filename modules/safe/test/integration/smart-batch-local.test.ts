@@ -35,6 +35,7 @@ let wallet: ReturnType<typeof createWalletClient>;
 let safe: Address;
 let owner: Address;
 let transport: ReturnType<typeof http>;
+let deploySafe: (of: Address) => Promise<Address>;
 const tag = createEvml().use(Safe);
 const target = MOCK_TARGET_ADDRESS;
 const readAbi = parseAbi([
@@ -122,33 +123,38 @@ beforeAll(async () => {
   const singleton = (
     await client.waitForTransactionReceipt({ hash: singletonHash })
   ).contractAddress!;
-  const proxyHash = await wallet.deployContract({
-    account: owner,
-    chain: null,
-    abi: ProxyArtifact.abi,
-    bytecode: ProxyArtifact.bytecode as Hex,
-    args: [singleton],
-  });
-  safe = (await client.waitForTransactionReceipt({ hash: proxyHash }))
-    .contractAddress!;
-  const setup = await wallet.writeContract({
-    account: owner,
-    chain: null,
-    address: safe,
-    abi: SafeArtifact.abi,
-    functionName: "setup",
-    args: [
-      [owner],
-      1n,
-      zeroAddress,
-      "0x",
-      zeroAddress,
-      zeroAddress,
-      0n,
-      zeroAddress,
-    ],
-  });
-  await client.waitForTransactionReceipt({ hash: setup });
+  deploySafe = async (of: Address) => {
+    const proxyHash = await wallet.deployContract({
+      account: owner,
+      chain: null,
+      abi: ProxyArtifact.abi,
+      bytecode: ProxyArtifact.bytecode as Hex,
+      args: [singleton],
+    });
+    const deployed = (
+      await client.waitForTransactionReceipt({ hash: proxyHash })
+    ).contractAddress!;
+    const setup = await wallet.writeContract({
+      account: owner,
+      chain: null,
+      address: deployed,
+      abi: SafeArtifact.abi,
+      functionName: "setup",
+      args: [
+        [of],
+        1n,
+        zeroAddress,
+        "0x",
+        zeroAddress,
+        zeroAddress,
+        0n,
+        zeroAddress,
+      ],
+    });
+    await client.waitForTransactionReceipt({ hash: setup });
+    return deployed;
+  };
+  safe = await deploySafe(owner);
 });
 afterAll(() => process?.kill());
 
@@ -361,5 +367,107 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       `exec ${target} "setValue(uint256)" 256\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint8)" $x`,
     );
     expect((await submit(action)).status).toBe("reverted");
+  });
+
+  describe("safe:execute as a call of a smart batch", () => {
+    const nonceOf = (address: Address) =>
+      client.readContract({
+        address,
+        abi: SafeArtifact.abi,
+        functionName: "nonce",
+      }) as Promise<bigint>;
+
+    it("executes the Safe it owns between the batch's own calls", async () => {
+      const child = await deploySafe(safe);
+      const action = await compile(
+        `exec ${target} "setValue(uint256)" 5
+exec ${target} "getValue() returns (uint256)" -> [$x]
+safe:execute ${child} (
+  exec ${target} "setAddress(address)" @sender
+)
+safe:execute ${child} (
+  exec ${target} "setValue(uint256)" 11
+)
+exec ${target} "getValue() returns (uint256)" -> [$y]
+exec ${target} "setValue(uint256)" @calc!($x + $y)`,
+      );
+      expect((await submit(action)).status).toBe("success");
+      // Both executions ran, the second one nonce after the first, from the
+      // child Safe and in the order of the script: 5 + 11.
+      expect(await nonceOf(child)).toBe(2n);
+      expect(
+        (
+          await client.readContract({
+            address: target,
+            abi: readAbi,
+            functionName: "getAddress",
+          })
+        ).toLowerCase(),
+      ).toBe(child.toLowerCase());
+      expect(
+        await client.readContract({
+          address: target,
+          abi: readAbi,
+          functionName: "getValue",
+        }),
+      ).toBe(16n);
+    });
+
+    it("refuses a value the batch resolves on-chain inside the Safe's block", async () => {
+      const child = await deploySafe(safe);
+      await expect(
+        compile(
+          `exec ${target} "getValue() returns (uint256)" -> [$x]
+safe:execute ${child} (
+  exec ${target} "setValue(uint256)" $x
+)`,
+        ),
+      ).rejects.toThrow(
+        /runtime return values require a supported smart-command argument/,
+      );
+    });
+
+    it("refuses a smart block inside the smart batch", async () => {
+      const child = await deploySafe(safe);
+      await expect(
+        compile(
+          `safe:execute ${child} !(
+  exec ${target} "setValue(uint256)" 1
+)`,
+        ),
+      ).rejects.toThrow(/a smart block cannot sit inside a smart batch/);
+    });
+
+    it("joins a smart batch of the wallet's account as a fixed call", async () => {
+      const [action] = (await new Interpreter(tag.registry, {
+        account: owner,
+        chainId: 1,
+        transports: { 1: transport },
+      }).interpret(
+        `load safe
+batch !(
+  exec ${target} "setValue(uint256)" 3
+  safe:execute ${safe} (
+    exec ${target} "setValue(uint256)" 4
+  )
+)`,
+      )) as unknown as [
+        {
+          type: string;
+          from: Address;
+          plan: { steps: { kind: string; action?: TransactionAction }[] };
+        },
+      ];
+      expect(action.type).toBe("smartBatch");
+      expect(action.plan.steps.map((step) => step.kind)).toEqual([
+        "composable",
+        "transaction",
+      ]);
+      const call = action.plan.steps[1].action!;
+      expect(call.to!.toLowerCase()).toBe(safe.toLowerCase());
+      // Sent by the account: the Safe takes it as its owner's approval.
+      expect(call.from!.toLowerCase()).toBe(owner.toLowerCase());
+      expect(action.from.toLowerCase()).toBe(owner.toLowerCase());
+    });
   });
 });

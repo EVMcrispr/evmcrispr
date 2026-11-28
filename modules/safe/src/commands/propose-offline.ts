@@ -10,6 +10,7 @@ import {
   interpretSafeBlock,
 } from "../utils";
 import { safeUint, stringifySafeTransaction } from "../utils/offline";
+import { pendingOf, pendingRefusal } from "../utils/pending";
 import { isCancelKeyword, rejectionSignable } from "../utils/queue";
 import { logSafeSignable } from "../utils/sign";
 import {
@@ -21,14 +22,13 @@ import {
 
 export default defineCommand<Safe>({
   smartSupport: {
-    kind: "incompatible",
+    kind: "static",
     reason:
-      "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch.",
+      "The Safe and its nonce are read when the script is built; the command only prepares JSON and adds no call. Its block takes no smart block and no value resolved on-chain.",
   },
   name: "propose-offline",
   description:
     "Create an unsigned Safe transaction, rejection or Safe message without the Safe Transaction Service and bind its JSON to a variable, for owners to sign with safe:confirm-offline.",
-  batchable: false,
   createsBatchContext: true,
   args: [
     {
@@ -56,7 +56,7 @@ export default defineCommand<Safe>({
       name: "nonce",
       type: "number",
       description:
-        "Safe nonce for a command block (defaults to the on-chain nonce), or of the pending transaction to cancel",
+        "Safe nonce for a command block (defaults to the on-chain nonce, after the executions the script already collected), or of the pending transaction to cancel",
     },
   ],
   async run(
@@ -90,6 +90,11 @@ export default defineCommand<Safe>({
       );
     let signable: SafeSignable;
     if (input.kind === "block") {
+      // What earlier executions collected and have not sent: the block is
+      // built on what they leave, at the nonce after them.
+      const pending = pendingOf(module, interpreters, chainId, safe);
+      const refusal = pendingRefusal(pending, safe);
+      if (refusal) throw new ErrorException(refusal);
       const actions = await interpretSafeBlock(
         module,
         safe,
@@ -108,7 +113,7 @@ export default defineCommand<Safe>({
           actions,
           opts.nonce !== undefined
             ? safeUint(opts.nonce, "nonce")
-            : await getSafeNonce(client, safe),
+            : (await getSafeNonce(client, safe)) + pending.executions,
           safeDeployment(chainId),
         ),
       );
