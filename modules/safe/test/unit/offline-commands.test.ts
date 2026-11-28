@@ -297,6 +297,72 @@ describe("Safe > flows without the Safe Transaction Service", () => {
     ).toHaveLength(1);
   });
 
+  it("flow 6: an owner Safe's approval is reviewed by what it approves", async () => {
+    const ownerSafe = "0x4444444444444444444444444444444444444444";
+    const newOwner = "0x5555555555555555555555555555555555555555";
+    parentOwners = [ownerSafe, accounts[1].address];
+    ownerSafes.set(ownerSafe, {
+      owners: [accounts[0].address, accounts[2].address],
+      threshold: 2n,
+      nonce: 5n,
+    });
+    // Anyone prepares `safe`'s transaction and owner Safe B's approval of it.
+    const { binding } = await run(
+      `safe:propose-offline $inner ${safe} (
+  safe:add-owner ${newOwner}
+)
+safe:propose-offline $approval ${ownerSafe} (
+  safe:confirm-onchain ${safe} $inner --allow-new-owners ${newOwner}
+)`,
+      0,
+      false,
+    );
+    const inner = JSON.parse(binding("$inner"));
+    const approval = JSON.parse(binding("$approval"));
+    expect(approval.approves.map((a: any) => a.safeTxHash)).toEqual([
+      inner.safeTxHash,
+    ]);
+
+    // B's owners review the owner change they approve, in a run of their own.
+    const confirm = (json: unknown, allow = "") =>
+      run(
+        `safe:confirm-onchain ${ownerSafe} ${JSON.stringify(JSON.stringify(json))}${allow}`,
+      );
+    await expect(confirm(approval)).rejects.toThrow(
+      `on Safe ${safe}: adds owner ${newOwner}`,
+    );
+    const [action] = (
+      await confirm(approval, ` --allow-new-owners ${newOwner}`)
+    ).actions;
+    if (!isTransactionAction(action)) throw new Error("expected transaction");
+    expect(action.to).toBe(ownerSafe);
+
+    // Without the approved transaction, the bare hash blocks.
+    const { approves: _, ...bare } = approval;
+    await expect(confirm(bare)).rejects.toThrow(
+      `--allow-approved-hashes ${inner.safeTxHash}`,
+    );
+
+    const report = JSON.parse(
+      (
+        await run(
+          `set $report @safe:verify(${ownerSafe} ${JSON.stringify(JSON.stringify(approval))})`,
+          0,
+          false,
+        )
+      ).binding("$report"),
+    );
+    expect(report.verdict).toBe("blocked");
+    expect(report.requires).toEqual([`--allow-new-owners ${newOwner}`]);
+    expect(report.decodedCalls[0].decoded.approved).toMatchObject({
+      safe,
+      hash: inner.safeTxHash,
+      decodedCalls: [
+        { decoded: { signature: "addOwnerWithThreshold(address,uint256)" } },
+      ],
+    });
+  });
+
   it("flow 6: follows owner Safes up to three levels and asks --via when ambiguous", async () => {
     const [b, c, d] = [
       "0x4444444444444444444444444444444444444444",

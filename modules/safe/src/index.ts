@@ -1,7 +1,9 @@
 import type { Address, ModuleContext } from "@evmcrispr/sdk";
 import { defineModule } from "@evmcrispr/sdk";
+import type { Hex } from "viem";
 import { isAddressEqual } from "viem";
 import { commands, configs, events, helpers } from "./_generated";
+import type { SafeSignable } from "./utils/signables";
 
 export default class Safe extends defineModule(
   "safe",
@@ -17,10 +19,26 @@ export default class Safe extends defineModule(
    *  enclosing `safe:propose` / `safe:execute` block, if any, and whether
    *  a `safe:upgrade` earlier in that block will move it to v1.5.0. */
   #safeStack: { safe: Address; upgraded: boolean }[];
+  /** Items of other Safes confirmed with approveHash in this run, by
+   *  lowercase hash, so a transaction approving them can be reviewed and
+   *  carry them in its JSON. */
+  #approved: Map<string, SafeSignable>;
   constructor(context: ModuleContext) {
     super(context);
 
     this.#safeStack = [];
+    this.#approved = new Map();
+  }
+
+  /** Remember the item `hash` (its own hash) approves on its Safe. */
+  rememberApproved(hash: Hex, signable: SafeSignable): void {
+    this.#approved.set(hash.toLowerCase(), signable);
+  }
+
+  /** The item of `safe` with `hash` confirmed in this run, if any. */
+  approvedItem(safe: Address, hash: Hex): SafeSignable | undefined {
+    const item = this.#approved.get(hash.toLowerCase());
+    return item && isAddressEqual(item.safe, safe) ? item : undefined;
   }
 
   get currentSafe(): Address | undefined {

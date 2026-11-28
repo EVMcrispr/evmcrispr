@@ -1,6 +1,7 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { assertSafeVersion } from "../utils";
+import { approvedResolver } from "../utils/approved";
 import {
   assessCompeting,
   blockedBy,
@@ -20,10 +21,12 @@ const reportCall = ({
   operation,
   decoded,
 }: DecodedCall): unknown => {
-  const { args, inputs, calls, ...rest } = decoded as DecodedCall["decoded"] & {
-    args?: unknown[];
-    inputs?: { name?: string }[];
-  };
+  const { args, inputs, calls, approved, ...rest } =
+    decoded as DecodedCall["decoded"] & {
+      args?: unknown[];
+      inputs?: { name?: string }[];
+      approved?: { decodedCalls?: DecodedCall[] } & Record<string, unknown>;
+    };
   return {
     to,
     value,
@@ -39,6 +42,14 @@ const reportCall = ({
           }
         : {}),
       ...(calls ? { calls: calls.map(reportCall) } : {}),
+      ...(approved?.decodedCalls
+        ? {
+            approved: {
+              ...approved,
+              decodedCalls: approved.decodedCalls.map(reportCall),
+            },
+          }
+        : {}),
     },
   };
 };
@@ -101,7 +112,17 @@ export default defineHelper<Safe>({
     );
     const client = noRpc ? undefined : await module.getClient();
     if (client) await assertSafeVersion(client, safe);
-    const report = await reviewSafeSignable(signable, client, abis);
+    const report = await reviewSafeSignable(
+      signable,
+      client,
+      abis,
+      undefined,
+      undefined,
+      {
+        // With no-rpc:true, only what this run confirmed: no network at all.
+        resolveApproved: approvedResolver(module, { service: !noRpc }),
+      },
+    );
     // The same findings gate safe:confirm and safe:execute. Rivals at the
     // same nonce are only known for items fetched from the service.
     const findings = [

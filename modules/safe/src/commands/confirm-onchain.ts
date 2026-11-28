@@ -94,6 +94,8 @@ export default defineCommand<Safe>({
       pending,
     });
     const hash = signableHashes(signable).finalHash;
+    // A transaction carrying this approval is reviewed by what it approves.
+    module.rememberApproved(hash, signable);
 
     // approveHash counts for whoever sends it: the connected account, or an
     // enclosing Safe's block — directly or through an owner Safe.

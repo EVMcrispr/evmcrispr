@@ -39,12 +39,19 @@ import {
   safeDeployment,
 } from "../addresses";
 import {
+  APPROVE_HASH_ABI,
+  approvalCalls,
+  approvedHashOf,
   assessReviewState,
   assessSafeTxEffects,
   type DecodedCall,
+  liftedFinding,
   SAFE_SELF_ABI,
+  type SafeFinding,
   type SafeState,
   transferLabel,
+  unknownApproval,
+  unreadableApproval,
 } from "./assess";
 import { decodeComposableCalls } from "./composable";
 import {
@@ -103,7 +110,16 @@ interface SignableBase {
 }
 export type SafeSignable = SignableBase &
   (
-    | { kind: "transaction"; tx: SafeTx; safeTxHash: Hex }
+    | {
+        kind: "transaction";
+        tx: SafeTx;
+        safeTxHash: Hex;
+        /** Transactions and messages of other Safes this transaction
+         *  approves with approveHash, so the review can show what each
+         *  approval authorizes. Not covered by the safeTxHash: each one is
+         *  trusted only for the hash it hashes to. */
+        approves?: SafeSignable[];
+      }
     | {
         kind: "message";
         message: Hex;
@@ -403,12 +419,27 @@ export function parseSafeSignable(
       throw new ErrorException("safeMessageHash mismatch");
     return { ...signable, signatures };
   }
+  const { approves: rawApproves, ...rest } = p;
   const { tx } = importSafeTransaction(
-    stringifySafeTransaction({ ...p, signatures: [] }),
+    stringifySafeTransaction({ ...rest, signatures: [] }),
     Number(id),
     p.safe,
   );
-  return transactionSignable(Number(id), getAddress(p.safe), tx, signatures);
+  const signable = transactionSignable(
+    Number(id),
+    getAddress(p.safe),
+    tx,
+    signatures,
+  );
+  if (rawApproves === undefined) return signable;
+  if (!Array.isArray(rawApproves))
+    throw new ErrorException(
+      "approves must be an array of Safe transactions and Safe messages",
+    );
+  return {
+    ...signable,
+    approves: rawApproves.map((a: unknown) => parseSafeSignable(a, Number(id))),
+  } as SafeSignable;
 }
 export async function signableSigners(signable: SafeSignable) {
   const hash = signableHashes(signable).finalHash;
@@ -631,6 +662,14 @@ export function decodeSafeTxCalls(
           ...decodeLocalCall(SAFE_SELF_ABI, data),
         };
       } catch {}
+    } else if (operation === 0 && approvedHashOf(data)) {
+      // Another Safe's approveHash: what it approves is reviewed by
+      // reviewSafeSignable, which looks the hash up.
+      decoded = {
+        status: "decoded",
+        source: "safe",
+        ...decodeLocalCall(APPROVE_HASH_ABI, data),
+      };
     }
     const deployment = safeDeployment(signable.chainId);
     if (operation === 1 && isAddressEqual(to, deployment.migration)) {
@@ -725,6 +764,24 @@ export function decodeSafeTxCalls(
   ];
 }
 
+/** Finds the transaction or message of `safe` with `hash`, for a review of
+ *  an approval of it; undefined when it cannot. */
+export type ApprovedResolver = (
+  safe: Address,
+  hash: Hex,
+) => Promise<SafeSignable | undefined>;
+
+/** Approvals of approvals are followed this many levels deep. */
+const MAX_APPROVAL_DEPTH = 4;
+
+export interface ReviewOptions {
+  /** Looks up an approved hash the JSON does not carry. */
+  resolveApproved?: ApprovedResolver;
+  /** Approved items known from an enclosing review. */
+  approved?: SafeSignable[];
+  depth?: number;
+}
+
 export async function reviewSafeSignable(
   input: SafeSignable | string,
   client?: PublicClient,
@@ -735,6 +792,7 @@ export async function reviewSafeSignable(
   /** What earlier commands collected for this Safe and have not sent: the
    *  review starts from what they leave, not from the chain. */
   pending?: PendingSafe,
+  options: ReviewOptions = {},
 ) {
   const earlier = pending?.executions ?? 0n;
   const signable = parseSafeSignable(input);
@@ -920,7 +978,22 @@ export async function reviewSafeSignable(
           safeState,
         )
       : undefined;
-  const findings = [...(effects?.findings ?? []), ...assessReviewState(state)];
+  // What the transaction itself does, approvals of other Safes' items
+  // included: an approval is judged by what it authorizes.
+  const contentFindings: SafeFinding[] =
+    signable.kind === "transaction"
+      ? [
+          ...(effects?.findings ?? []),
+          ...(await reviewApprovals(
+            signable,
+            decodedCalls,
+            client,
+            abis,
+            options,
+          )),
+        ]
+      : [];
+  const findings = [...contentFindings, ...assessReviewState(state)];
   return {
     [signable.kind === "message" ? "safeMessage" : "safeTransaction"]: signable,
     typedData: signableTypedData(signable),
@@ -935,7 +1008,135 @@ export async function reviewSafeSignable(
     ready,
     readiness,
     findings,
+    /** The findings about what the item does, not its signatures or nonce. */
+    contentFindings,
     /** What the transaction leaves the Safe with (see `assessSafeTxEffects`). */
     after: effects?.after,
   };
+}
+
+/** Review what each approveHash on another Safe authorizes: the item is
+ *  taken from the JSON, an enclosing review or the resolver, only for the
+ *  hash it hashes to, and its findings become the approval's. An item that
+ *  cannot be found blocks until its hash is allowed. */
+async function reviewApprovals(
+  signable: Extract<SafeSignable, { kind: "transaction" }>,
+  decodedCalls: DecodedCall[],
+  client: PublicClient | undefined,
+  abis: Record<string, Abi>,
+  options: ReviewOptions,
+): Promise<SafeFinding[]> {
+  const calls = approvalCalls(signable.safe, decodedCalls);
+  if (!calls.length) return [];
+  const depth = options.depth ?? 0;
+  const known = [...(signable.approves ?? []), ...(options.approved ?? [])];
+  const matches = (item: SafeSignable | undefined, safe: Address, hash: Hex) =>
+    !!item &&
+    item.chainId === signable.chainId &&
+    isAddressEqual(item.safe, safe) &&
+    signableHashes(item).finalHash.toLowerCase() === hash.toLowerCase();
+  const findings: SafeFinding[] = [];
+  for (const { call, path, safe, hash } of calls) {
+    if (!hash) {
+      findings.push(unreadableApproval(path, safe));
+      continue;
+    }
+    if (depth >= MAX_APPROVAL_DEPTH) {
+      findings.push(
+        unknownApproval(
+          path,
+          safe,
+          hash,
+          `more than ${MAX_APPROVAL_DEPTH} approvals deep`,
+        ),
+      );
+      continue;
+    }
+    let item = known.find((k) => matches(k, safe, hash));
+    if (!item && options.resolveApproved) {
+      const found = await options
+        .resolveApproved(safe, hash)
+        .catch(() => undefined);
+      if (matches(found, safe, hash)) item = found;
+    }
+    if (!item) {
+      findings.push(
+        unknownApproval(
+          path,
+          safe,
+          hash,
+          "a transaction or message this review could not find (not carried in the JSON's approves, nor queued on the Safe Transaction Service)",
+        ),
+      );
+      continue;
+    }
+    let inner: Awaited<ReturnType<typeof reviewSafeSignable>>;
+    try {
+      inner = await reviewSafeSignable(
+        item,
+        client,
+        abis,
+        undefined,
+        undefined,
+        {
+          ...options,
+          approved: known,
+          depth: depth + 1,
+        },
+      );
+    } catch (e) {
+      findings.push(
+        unknownApproval(
+          path,
+          safe,
+          hash,
+          `which could not be reviewed (${(e as Error).message})`,
+        ),
+      );
+      continue;
+    }
+    call.decoded.approved = {
+      safe,
+      kind: item.kind,
+      hash,
+      ...(item.kind === "message"
+        ? {
+            message: item.message,
+            ...(item.content !== undefined ? { content: item.content } : {}),
+          }
+        : { decodedCalls: inner.decodedCalls }),
+    };
+    findings.push(
+      ...inner.contentFindings.map((f) => liftedFinding(path, safe, f)),
+    );
+  }
+  return findings;
+}
+
+/** `signable` with the items it approves on other Safes that `lookup`
+ *  knows, and the ones those approve, carried in `approves`. */
+export function withApproved(
+  signable: SafeSignable,
+  lookup: (safe: Address, hash: Hex) => SafeSignable | undefined,
+): SafeSignable {
+  if (signable.kind !== "transaction") return signable;
+  const carried = [...(signable.approves ?? [])];
+  const has = (item: SafeSignable) =>
+    carried.some(
+      (c) => signableHashes(c).finalHash === signableHashes(item).finalHash,
+    );
+  const visit = (item: SafeSignable, depth: number) => {
+    if (item.kind !== "transaction" || depth >= MAX_APPROVAL_DEPTH) return;
+    for (const { safe, hash } of approvalCalls(
+      item.safe,
+      decodeSafeTxCalls(item),
+    )) {
+      const found = hash && lookup(safe, hash);
+      if (!found || has(found)) continue;
+      carried.push(found);
+      visit(found, depth + 1);
+    }
+  };
+  visit(signable, 0);
+  return carried.length ? { ...signable, approves: carried } : signable;
 }

@@ -49,7 +49,10 @@ Transaction Service (`propose`, `confirm`), a variable holding JSON
 
 The JSON contains `chainId`, `safe`, `signatures`, `version: 1` and `kind`,
 plus `tx` and `safeTxHash` for a transaction, or `message`, `safeMessageHash`
-and the original `content` for a message. Numeric transaction fields are
+and the original `content` for a message. A transaction that approves another
+Safe's transaction or message (a [safe:confirm-onchain](confirm-onchain.md) in
+the block) also carries it in `approves`, so its review can show what the
+approval authorizes; each entry counts only for the hash it hashes to. Numeric transaction fields are
 decimal strings. Share the complete JSON rather than the block: rebuilding a
 block later can produce a different transaction if a helper read changed.
 

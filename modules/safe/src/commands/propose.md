@@ -39,6 +39,7 @@ safe:propose <safe> <proposal>
 | `--allow-guard-to` | `address \| string` | Build time | Transaction guard the transaction may leave the Safe with (none removes it) |
 | `--allow-module-guard-to` | `address \| string` | Build time | Module guard the transaction may leave the Safe with (none removes it) |
 | `--allow-fallback-handler-to` | `address \| string` | Build time | Fallback handler the transaction may leave the Safe with (none removes it) |
+| `--allow-approved-hashes` | `bytes32 \| array` | Build time | Hashes the transaction may approve on another Safe although the review could not find what they authorize |
 | `--allow-gas-refund` | `bool` | Build time | Sign or execute despite a gas refund (gasPrice, gasToken or refundReceiver set) |
 | `--allow-competing` | `bool` | Build time | Sign or execute although other transactions are queued at the same nonce |
 

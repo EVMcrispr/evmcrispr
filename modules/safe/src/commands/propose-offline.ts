@@ -18,6 +18,7 @@ import {
   contentMessageSignable,
   type SafeSignable,
   transactionSignable,
+  withApproved,
 } from "../utils/signables";
 
 export default defineCommand<Safe>({
@@ -121,6 +122,9 @@ export default defineCommand<Safe>({
       await assertSafeVersion(await module.getClient(), safe);
       signable = contentMessageSignable(chainId, safe, input.content);
     }
+    // Carry what its approvals of other Safes' items approve, so whoever
+    // reviews the JSON sees it.
+    signable = withApproved(signable, (s, h) => module.approvedItem(s, h));
     logSafeSignable(module, signable);
     const output = stringifySafeTransaction(signable);
     bindSafeOutput(module, variable, output);

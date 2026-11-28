@@ -251,6 +251,31 @@ Safe starts: `safe:propose` refuses one that needs more than your signature,
 so collect its signatures here and then post the JSON with
 `safe:propose $safe $tx`.
 
+A multisig owner Safe can also confirm on-chain: its own transaction calls
+`approveHash` on the Safe it owns. Prepare it with `safe:confirm-onchain`
+inside the owner Safe's block, and its owners confirm it like any other
+transaction:
+
+```evml novalidate
+safe:propose-offline $tx $safe (
+  safe:add-owner $newOwner
+)
+safe:propose-offline $approval $ownerSafe (
+  safe:confirm-onchain $safe $tx --allow-new-owners $newOwner
+)
+```
+
+```evml novalidate
+safe:confirm-onchain $ownerSafe $approval --allow-new-owners $newOwner
+```
+
+An approval is reviewed by what it approves. `$approval` carries `$tx` in its
+`approves` field, trusted only for the hash it hashes to, and `$tx`'s findings
+become the approval's: each owner of the owner Safe names the new owner, as
+if signing `$tx` itself. Without `approves`, the review looks the hash up on
+the other Safe's Transaction Service queue. A hash it cannot find blocks
+until `--allow-approved-hashes <hash>` names it.
+
 ## Sign messages offline
 
 Dapps ask a Safe to sign off-chain messages (EIP-1271), such as a login or an

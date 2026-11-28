@@ -1067,7 +1067,7 @@ describe("Safe > integration", () => {
     // Flow 6a: the owner Safe's confirmation, queued on its own service queue.
     serviceState.reset();
     const queued = await run(
-      `load safe\n${prepare}\nsafe:propose ${ownerSafe} (\n  safe:confirm-onchain ${parent} $tx --allow-change-threshold-to 1\n)`,
+      `load safe\n${prepare}\nsafe:propose ${ownerSafe} (\n  safe:confirm-onchain ${parent} $tx --allow-change-threshold-to 1\n) --allow-change-threshold-to 1`,
       ownerA,
     );
     const parentTx = JSON.parse(

@@ -46,13 +46,19 @@ Each fact appears once:
 - `decodedCalls`: the call tree, decoded with `abi:`, the Safe's own
   management functions, SafeMigration and the MultiSend layout, with
   arguments by name. No explorer, selector-registry or ENS lookups: unknown
-  calldata stays `unverified`, and only then is its `data` shown
+  calldata stays `unverified`, and only then is its `data` shown. An
+  `approveHash` on another Safe shows what it approves under `approved`: that
+  Safe's transaction (its `decodedCalls`) or message, taken from the JSON's
+  `approves` or the other Safe's Transaction Service queue, and only when it
+  hashes to the approved hash
 - `findings`: each check that fired, its severity (`block` or `notice`), the
   `--allow-*` option that lifts it and the `values` (addresses or threshold)
   that option must name: delegatecalls to unknown contracts, owners added or
   removed, the new threshold, modules enabled, the transaction guard, module
-  guard and fallback handler it sets, gas refunds and competing
-  transactions; notices for SafeMigration upgrades, modules disabled, and
+  guard and fallback handler it sets, gas refunds, competing transactions,
+  and approved hashes it could not find; the findings of an approved
+  transaction, as the approval's own (path `calls[0].approved.calls[0]`);
+  notices for SafeMigration upgrades, modules disabled, and
   nonce or signature problems. Owners, threshold, guards and the handler are
   compared with the Safe's current state (call by call with `no-rpc:true`)
 - `verdict` (`pass` or `blocked`) and `requires`: what `safe:confirm`,

@@ -35,6 +35,7 @@ safe:confirm-onchain <safe> <target>
 | `--allow-guard-to` | `address \| string` | Build time | Transaction guard the transaction may leave the Safe with (none removes it) |
 | `--allow-module-guard-to` | `address \| string` | Build time | Module guard the transaction may leave the Safe with (none removes it) |
 | `--allow-fallback-handler-to` | `address \| string` | Build time | Fallback handler the transaction may leave the Safe with (none removes it) |
+| `--allow-approved-hashes` | `bytes32 \| array` | Build time | Hashes the transaction may approve on another Safe although the review could not find what they authorize |
 | `--allow-gas-refund` | `bool` | Build time | Sign or execute despite a gas refund (gasPrice, gasToken or refundReceiver set) |
 | `--allow-competing` | `bool` | Build time | Sign or execute although other transactions are queued at the same nonce |
 
@@ -64,7 +65,16 @@ send when you complete it alone (its threshold, and those below it, are 1).
 When it needs more signatures, queue its confirmation with
 [safe:confirm](confirm.md) instead.
 
-Inside another Safe's block, the enclosing Safe is the one confirming.
+Inside another Safe's block, the enclosing Safe is the one confirming. The
+transaction that block becomes carries what it approves (in the JSON of
+[safe:propose-offline](propose-offline.md), its `approves`), and is reviewed
+by it: whoever signs or executes the enclosing Safe's transaction names the
+same owners, threshold or delegatecalls with `--allow-*` options, since
+approving is signing. An approval of a hash the review cannot find, in the
+JSON or on the other Safe's Transaction Service queue, is refused until
+`--allow-approved-hashes <hash>` names it. One whose hash cannot be read from
+the transaction, such as an argument of a smart batch resolved at execution
+time, is always refused.
 
 ## Examples
 

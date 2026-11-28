@@ -1,5 +1,6 @@
 import type { Address } from "@evmcrispr/sdk";
 import type Safe from "..";
+import { approvedResolver } from "./approved";
 import {
   type AllowOpts,
   assessCompeting,
@@ -45,6 +46,7 @@ export async function gateSignable(
     {},
     executor,
     pending,
+    { resolveApproved: approvedResolver(module) },
   );
   const enforced =
     typeof enforce === "function" ? await enforce(report) : enforce;

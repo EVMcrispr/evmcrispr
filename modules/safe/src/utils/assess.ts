@@ -39,6 +39,7 @@ export type AllowFlag =
   | "allow-guard-to"
   | "allow-module-guard-to"
   | "allow-fallback-handler-to"
+  | "allow-approved-hashes"
   | "allow-gas-refund"
   | "allow-competing";
 
@@ -95,6 +96,12 @@ export const ALLOW_OPTS = [
       "Fallback handler the transaction may leave the Safe with (none removes it)",
   },
   {
+    name: "allow-approved-hashes",
+    type: ["bytes32", "array"],
+    description:
+      "Hashes the transaction may approve on another Safe although the review could not find what they authorize",
+  },
+  {
     name: "allow-gas-refund",
     type: "bool",
     description:
@@ -112,10 +119,15 @@ export const ALLOW_OPTS = [
 export type AllowOpts = Partial<Record<AllowFlag, unknown>>;
 
 /** How an option names what it allows: addresses, one address or `none`,
- *  a threshold, or nothing. */
-const kindOf = (flag: AllowFlag): "list" | "slot" | "number" | "bool" => {
+ *  hashes, a threshold, or nothing. */
+const kindOf = (
+  flag: AllowFlag,
+): "list" | "slot" | "hashes" | "number" | "bool" => {
   const { type } = ALLOW_OPTS.find((o) => o.name === flag)!;
-  if (Array.isArray(type)) return type.includes("array") ? "list" : "slot";
+  if (Array.isArray(type)) {
+    if ((type as string[]).includes("bytes32")) return "hashes";
+    return type.includes("array") ? "list" : "slot";
+  }
   return type === "number" ? "number" : "bool";
 };
 
@@ -136,6 +148,7 @@ export interface SafeFinding {
     | "nonce-consumed"
     | "future-nonce"
     | "unverified-call"
+    | "approved-hash"
     | "signature";
   /** A blocking finding stops a gated command unless `allow` lifts it; one
    *  without `allow` cannot be overridden. */
@@ -163,6 +176,99 @@ export const SAFE_SELF_ABI = parseAbi([
 ]);
 
 const SELF_SELECTORS = new Set(SAFE_SELF_ABI.map((f) => toFunctionSelector(f)));
+
+/** A Safe's approveHash, as one Safe calls it on another it owns. */
+export const APPROVE_HASH_ABI = parseAbi([
+  "function approveHash(bytes32 hashToApprove)",
+]);
+const APPROVE_HASH_SELECTOR = toFunctionSelector(APPROVE_HASH_ABI[0]);
+
+/** The hash `data` approves, when it is an approveHash call. */
+export function approvedHashOf(data: Hex): Hex | undefined {
+  if (data.slice(0, 10).toLowerCase() !== APPROVE_HASH_SELECTOR) return;
+  try {
+    return decodeFunctionData({ abi: APPROVE_HASH_ABI, data }).args[0];
+  } catch {
+    return;
+  }
+}
+
+/** The approveHash calls a transaction of `safe` makes on other Safes, with
+ *  their paths in `decodedCalls`. Any call with the approveHash selector
+ *  counts, so one whose hash cannot be read (calldata that is not a whole
+ *  call, or arguments resolved at execution time) has no `hash`. */
+export function approvalCalls(
+  safe: Address,
+  decodedCalls: DecodedCall[],
+): { call: DecodedCall; path: string; safe: Address; hash?: Hex }[] {
+  const found: {
+    call: DecodedCall;
+    path: string;
+    safe: Address;
+    hash?: Hex;
+  }[] = [];
+  const walk = (call: DecodedCall, path: string) => {
+    if (
+      call.operation === 0 &&
+      call.data.slice(0, 10).toLowerCase() === APPROVE_HASH_SELECTOR &&
+      !isAddressEqual(call.to, safe)
+    ) {
+      const runtime = (call.decoded.runtime as string[] | undefined) ?? [];
+      found.push({
+        call,
+        path,
+        safe: call.to,
+        hash: runtime.includes("data") ? undefined : approvedHashOf(call.data),
+      });
+    }
+    call.decoded.calls?.forEach((c, i) => {
+      walk(c, `${path}.calls[${i}]`);
+    });
+  };
+  decodedCalls.forEach((c, i) => {
+    walk(c, `calls[${i}]`);
+  });
+  return found;
+}
+
+/** An approval whose hash cannot be read: no option can name what it
+ *  approves, so it is refused. */
+export const unreadableApproval = (
+  path: string,
+  safe: Address,
+): SafeFinding => ({
+  check: "approved-hash",
+  severity: "block",
+  path,
+  message: `approves a hash on Safe ${safe} that cannot be read from the transaction (its calldata is not a whole approveHash call, or the hash is resolved at execution time): what it authorizes cannot be reviewed`,
+});
+
+/** An approval whose transaction or message the review could not find. */
+export const unknownApproval = (
+  path: string,
+  safe: Address,
+  hash: Hex,
+  reason: string,
+): SafeFinding => ({
+  check: "approved-hash",
+  severity: "block",
+  allow: "allow-approved-hashes",
+  values: [hash],
+  path,
+  message: `approves ${hash} on Safe ${safe}, ${reason}: what it authorizes is not reviewed`,
+});
+
+/** A finding of the transaction an approval authorizes on `safe`, as a
+ *  finding of the transaction that approves it: approving is signing it. */
+export const liftedFinding = (
+  path: string,
+  safe: Address,
+  f: SafeFinding,
+): SafeFinding => ({
+  ...f,
+  path: `${path}.approved${f.path ? `.${f.path}` : ""}`,
+  message: `on Safe ${safe}: ${f.message}`,
+});
 
 const selfCall = (data: Hex) => {
   if (!SELF_SELECTORS.has(data.slice(0, 10).toLowerCase() as Hex)) return;
@@ -650,10 +756,12 @@ export function requiredOptions(blocking: SafeFinding[]): string[] {
         list.push(
           kindOf(f.allow) === "number"
             ? v
-            : isAddressEqual(v as Address, zeroAddress) &&
-                kindOf(f.allow) === "slot"
-              ? "none"
-              : getAddress(v),
+            : kindOf(f.allow) === "hashes"
+              ? v.toLowerCase()
+              : isAddressEqual(v as Address, zeroAddress) &&
+                  kindOf(f.allow) === "slot"
+                ? "none"
+                : getAddress(v),
         );
     values.set(f.allow, list);
   }
