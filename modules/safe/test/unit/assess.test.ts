@@ -502,12 +502,65 @@ describe("Safe > utils > assess", () => {
   });
 
   describe("what a transaction leaves the Safe with", () => {
+    const known = { ...state, modules: false };
     const after = (tx: SafeTx) =>
       assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), D, state)
         .after;
 
     it("is the state it was given when nothing touches it", () => {
-      expect(after(txOf([transfer, transfer]))).to.eql({ state });
+      expect(after(txOf([transfer, transfer]))).to.eql({ state: known });
+    });
+
+    it("is unknown after a call to another contract once a module is enabled", () => {
+      // A module can change the Safe from inside any call the Safe makes.
+      const reason = `calls ${OTHER} while the Safe has a module enabled, which can change the Safe from inside that call`;
+      const tx = txOf([transfer]);
+      expect(
+        assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), D, {
+          ...state,
+          modules: true,
+        }).after,
+      ).to.eql({ unknown: reason });
+      // Enabled by the transaction itself, before the call.
+      expect(after(txOf([self("enableModule", [TOKEN]), transfer]))).to.eql({
+        unknown: reason,
+      });
+      // Enabling alone is followed, and remembered for what comes next.
+      expect(after(txOf([self("enableModule", [TOKEN])]))).to.eql({
+        state: { ...known, modules: true },
+      });
+    });
+
+    it("is unknown once a module is enabled and the Safe runs a guard or pays a refund", () => {
+      // Nothing here calls another contract, but the Safe itself does.
+      const effects = (tx: SafeTx, from: SafeState) =>
+        assessSafeTxEffects(
+          SAFE,
+          tx,
+          decodeSafeTxCalls(signableOf(tx)),
+          D,
+          from,
+        ).after;
+      const own = self("changeThreshold", [1n]);
+      const guarded = { ...state, guard: OTHER };
+      const guardReason = `runs the guard ${OTHER} while the Safe has a module enabled, which can change the Safe from inside that call`;
+      expect(effects(txOf([own]), { ...guarded, modules: true })).to.eql({
+        unknown: guardReason,
+      });
+      // The guard runs again after a module the transaction enables.
+      expect(effects(txOf([self("enableModule", [TOKEN])]), guarded)).to.eql({
+        unknown: guardReason,
+      });
+      expect(
+        effects(txOf([own], { gasPrice: 1n }), { ...state, modules: true }),
+      ).to.eql({
+        unknown:
+          "pays a gas refund while the Safe has a module enabled, which can change the Safe from inside that payment",
+      });
+      // Without a module, a guard and a refund are followed as before.
+      expect(effects(txOf([own], { gasPrice: 1n }), guarded)).to.eql({
+        state: { ...guarded, threshold: 1n, modules: false },
+      });
     });
 
     it("lists owners in the order the Safe will", () => {
@@ -519,9 +572,9 @@ describe("Safe > utils > assess", () => {
             self("swapOwner", [A, B, OTHER]),
           ]),
         ),
-      ).to.eql({ state: { ...state, owners: [C, A, OTHER], threshold: 3n } });
+      ).to.eql({ state: { ...known, owners: [C, A, OTHER], threshold: 3n } });
       expect(after(txOf([self("removeOwner", [SENTINEL, A, 1n])]))).to.eql({
-        state: { ...state, owners: [B], threshold: 1n },
+        state: { ...known, owners: [B], threshold: 1n },
       });
     });
 
@@ -534,7 +587,7 @@ describe("Safe > utils > assess", () => {
           ]),
         ),
       ).to.eql({
-        state: { ...state, guard: OTHER, "fallback-handler": zeroAddress },
+        state: { ...known, guard: OTHER, "fallback-handler": zeroAddress },
       });
     });
 

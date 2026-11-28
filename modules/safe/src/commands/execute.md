@@ -178,8 +178,11 @@ so far leave, not what the chain still holds.
 
 Only what the Safe commands collected is carried: a plain `exec` on the
 Safe earlier in the batch is not seen. And when an earlier execution cannot
-be followed (it upgrades the Safe, runs a smart block, or delegatecalls a
-contract that is not decoded), the next one of that Safe is refused, since
+be followed (it upgrades the Safe, runs a smart block, delegatecalls a
+contract that is not decoded, or, while the Safe has a module enabled,
+calls another contract, runs the Safe's guard or pays a gas refund, any of
+which lets the module change the Safe from inside that call), the
+next one of that Safe is refused, since
 what it would be built on cannot be told before the first one runs. A
 script that is only built, with nothing sending its transactions, carries
 all of this from one top-level `safe:execute` to the next as well.

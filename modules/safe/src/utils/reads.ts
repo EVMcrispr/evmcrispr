@@ -97,6 +97,25 @@ export const getModules = async (
   return modules;
 };
 
+/** Whether a Safe has at least one module enabled. A Safe that does not
+ *  answer is taken to have one: the careful side for whoever asks. */
+export const hasModules = async (
+  client: PublicClient,
+  safe: Address,
+): Promise<boolean> => {
+  try {
+    const [page] = await client.readContract({
+      address: safe,
+      abi: safeAbi,
+      functionName: "getModulesPaginated",
+      args: [SENTINEL, 1n],
+    });
+    return page.length > 0;
+  } catch {
+    return true;
+  }
+};
+
 /** The address a Safe keeps in one of its storage slots (its guard, its
  *  singleton, its fallback handler). */
 export const getSlotAddress = async (

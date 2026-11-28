@@ -61,6 +61,8 @@ const transport = custom({
       approvedHashes: approvals.has(String(args?.[0]).toLowerCase()) ? 1n : 0n,
       nonce: other ? (other.nonce ?? 0n) : nonce,
       getThreshold: other ? other.threshold : threshold,
+      // No module enabled on any of these Safes.
+      getModulesPaginated: [[], "0x0000000000000000000000000000000000000001"],
       getOwners: other
         ? other.owners
         : (parentOwners ?? accounts.slice(0, 2).map((a) => a.address)),

@@ -438,6 +438,37 @@ safe:execute ${safe} (
     ).rejects.toThrow(/cannot observe the effects of earlier actions/);
   });
 
+  it("refuses to build on a call a module of the Safe could act from", async () => {
+    const safe = await newSafe(owner, 20n);
+    const enabled = await compile(
+      `safe:execute ${safe} (
+  exec ${safe} "enableModule(address)" ${stranger}
+) --allow-new-modules ${stranger}`,
+    );
+    await submit(enabled.actions[0] as TransactionAction);
+    // The first execution calls another contract: a module could change
+    // the Safe from inside it, so the second has nothing sure to build on.
+    await expect(
+      compile(
+        `batch (
+  safe:execute ${safe} (
+    send ${stranger} --value 0
+  )
+  safe:execute ${safe} (
+    send ${stranger} --value 0
+  )
+)`,
+      ),
+    ).rejects.toThrow(/while the Safe has a module enabled/);
+    // One execution alone builds as before.
+    const { actions } = await compile(
+      `safe:execute ${safe} (
+  send ${stranger} --value 0
+)`,
+    );
+    expect(actions).toHaveLength(1);
+  });
+
   it("joins a smart batch as a fixed call", async () => {
     const safe = await newSafe(owner, 8n);
     const { actions } = await compile(

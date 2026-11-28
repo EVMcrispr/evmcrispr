@@ -219,6 +219,10 @@ export interface SafeState {
   guard: Address;
   "module-guard": Address;
   "fallback-handler": Address;
+  /** Whether the Safe has a module enabled. A module acts on the Safe
+   *  without its owners, from inside any call the Safe makes to another
+   *  contract: what such a call leaves cannot be told. */
+  modules?: boolean;
 }
 
 const includes = (list: Address[], a: Address) =>
@@ -250,9 +254,11 @@ export type SafeStateAfter = { state: SafeState } | { unknown: string };
 
 /**
  * `assessSafeTx`, with what the transaction leaves the Safe with when its
- * current state is given. Only the calls followed here count: a call to
- * another contract is taken not to reach back into the Safe (a module of
- * the Safe could), and whatever cannot be followed makes the result unknown.
+ * current state is given. Only the calls followed here count, and whatever
+ * cannot be followed makes the result unknown: a delegatecall that is not
+ * decoded, and, once the Safe has a module enabled, any call to another
+ * contract, since a module can change the Safe from inside it. The calls
+ * to its guard and the payment of a refund count among those.
  */
 export function assessSafeTxEffects(
   safe: Address,
@@ -263,6 +269,7 @@ export function assessSafeTxEffects(
 ): { findings: SafeFinding[]; after?: SafeStateAfter } {
   const findings: SafeFinding[] = [];
   let unknown: string | undefined;
+  let modules = state?.modules ?? false;
   const trusted = [
     deployment.multiSendCallOnly,
     deployment.migration,
@@ -378,6 +385,7 @@ export function assessSafeTxEffects(
           ownerPaths.push(path);
           break;
         case "enableModule":
+          modules = true;
           findings.push({
             check: "new-module",
             severity: "block",
@@ -405,7 +413,8 @@ export function assessSafeTxEffects(
           setSlot("fallback-handler", self.args[0], path);
           break;
       }
-    }
+    } else if (modules)
+      unknown ??= `calls ${call.to} while the Safe has a module enabled, which can change the Safe from inside that call`;
     if (call.decoded.status === "unverified" && call.data !== "0x")
       findings.push({
         check: "unverified-call",
@@ -512,6 +521,16 @@ export function assessSafeTxEffects(
       message: `pays a gas refund with ${parts.join(", ")}${token && receiver ? ": a known pattern for hiding a transfer of funds" : ""}`,
     });
   }
+  // The Safe also calls out around the calls of the transaction: its guard
+  // before and after them, and whoever is paid the refund. A module can act
+  // from inside those as from inside any other call.
+  if (state && modules) {
+    if (!isAddressEqual(state.guard, zeroAddress))
+      unknown ??= `runs the guard ${state.guard} while the Safe has a module enabled, which can change the Safe from inside that call`;
+    if (price)
+      unknown ??=
+        "pays a gas refund while the Safe has a module enabled, which can change the Safe from inside that payment";
+  }
   const after: SafeStateAfter | undefined = !state
     ? undefined
     : unknown
@@ -525,6 +544,7 @@ export function assessSafeTxEffects(
               slots["module-guard"]?.value ?? state["module-guard"],
             "fallback-handler":
               slots["fallback-handler"]?.value ?? state["fallback-handler"],
+            modules,
           },
         };
   return { findings, after };

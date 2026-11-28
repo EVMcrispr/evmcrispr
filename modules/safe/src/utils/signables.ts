@@ -66,6 +66,7 @@ import {
   getOwners,
   getSafeNonce,
   getThreshold,
+  hasModules,
 } from "./reads";
 import {
   getSafeDomain,
@@ -787,6 +788,7 @@ export async function reviewSafeSignable(
         guard,
         "module-guard": moduleGuard,
         "fallback-handler": fallbackHandler,
+        modules: await hasModules(client, signable.safe),
       };
     }
     chain = {
