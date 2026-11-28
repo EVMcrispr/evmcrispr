@@ -100,6 +100,12 @@ export default defineCommand<Swaps, typeof TWAP_ERRORS>({
         "Skip external quote, valuation and service checks; requires --min and is mandatory inside sim:fork",
     },
     {
+      name: "allow-small-parts",
+      type: "bool",
+      description:
+        "Create the order even when a part is worth less than the network minimum order value; every other live check still runs",
+    },
+    {
       name: "using",
       type: "twap-venue",
       description: "TWAP provider (default: CoWSwap)",
@@ -161,6 +167,9 @@ export default defineCommand<Swaps, typeof TWAP_ERRORS>({
       throw new ErrorException(
         "TWAP creation inside sim:fork requires explicit --offline with --min",
       );
+    const allowSmallParts =
+      opts["allow-small-parts"] !== undefined &&
+      coerceBoolean(opts["allow-small-parts"]);
     const protection =
       opts["price-protection"] === undefined
         ? undefined
@@ -239,7 +248,9 @@ export default defineCommand<Swaps, typeof TWAP_ERRORS>({
     const chainId = await module.getChainId();
     const preflight = offline
       ? undefined
-      : await twapPreflight(chainId, schedule, owner, block.timestamp, fail);
+      : await twapPreflight(chainId, schedule, owner, block.timestamp, fail, {
+          allowSmallParts,
+        });
     if (preflight && protection !== undefined)
       schedule.minPartLimit = protectedMinimum(preflight.netBuy, protection);
     const params = provider.buildParams(schedule, salt);

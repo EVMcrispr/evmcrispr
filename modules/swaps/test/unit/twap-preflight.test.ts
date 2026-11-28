@@ -38,13 +38,17 @@ const validTo = 1900000000;
  *  captures by name. */
 const fail = createFail(TWAP_ERRORS, 'command "twap"');
 const quoteUrl = "https://api.cow.fi/xdai/api/v1/quote";
-const preflight = (changes: Partial<TwapSchedule> = {}) =>
+const preflight = (
+  changes: Partial<TwapSchedule> = {},
+  options?: { allowSmallParts?: boolean },
+) =>
   twapPreflight(
     100,
     { ...schedule, ...changes },
     SOME_ADDRESS,
     1800000000n,
     fail,
+    options,
   );
 const response = () => ({
   verified: true,
@@ -159,10 +163,20 @@ describe("TWAP > live preflight", () => {
       () => preflight({ partSellAmount: 10n ** 17n }),
       { name: "BelowMinimum", fields: { minimum: 1_000000n } },
       "a part worth 0.1 USDC on Gnosis",
-      /1 USDC-equivalent minimum/,
+      /1 USDC-equivalent minimum; --allow-small-parts true/,
     );
     // The field is the minimum in USDC base units, not the notional value.
     expect(declared.fields.minimum).toBe(TWAP_NETWORKS[100].minimumUsdc);
+  });
+
+  it("allows a part below the network minimum when the script waives it, still quoted and valued", async () => {
+    cowState.reset();
+    const result = await preflight(
+      { partSellAmount: 10n ** 17n },
+      { allowSmallParts: true },
+    );
+    expect(result.notionalUsdc).toBe("0.1");
+    expect(cowState.quoteRequests).toHaveLength(1);
   });
 
   // Semantic rejections CoW documents for POST /api/v1/quote, with the status

@@ -143,6 +143,27 @@ describe("TWAP > creation preflight", () => {
     ).toBe("1000000");
   }, 120000);
 
+  it("creates an order with parts below the minimum under --allow-small-parts, keeping the live quote", async () => {
+    const small = `swaps:twap $order 3e17 ${WXDAI} to ${GNO} --parts 3 --every 3600 --price-protection 0.01`;
+    const { actions } = await run(`${small} --allow-small-parts true`);
+    const schedule = decodeSchedule(plannedTwap(actions).params);
+    expect(schedule.partSellAmount).toBe(10n ** 17n);
+    expect(schedule.minPartLimit).toBe(
+      protectedMinimum(COW_MOCK_BUY_AMOUNT, 1n),
+    );
+    expect(cowState.quoteRequests.at(-1)).toMatchObject({
+      sellAmountBeforeFee: "100000000000000000",
+      priceQuality: "verified",
+    });
+    // An explicit false is the default: the minimum still applies.
+    await expectDeclaredFailure(
+      () => run(`${small} --allow-small-parts false`),
+      { name: "BelowMinimum", fields: { minimum: 1_000000 } },
+      "a part worth 0.1 USDC",
+      /1 USDC-equivalent minimum/,
+    );
+  }, 120000);
+
   it("refuses an order CoW declines to quote with NoQuote", async () => {
     server.use(
       http.post("https://api.cow.fi/xdai/api/v1/quote", () =>

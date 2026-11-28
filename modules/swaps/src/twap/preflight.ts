@@ -143,6 +143,7 @@ export async function twapPreflight(
   owner: Address,
   timestamp: bigint,
   fail: TwapFail,
+  { allowSmallParts = false }: { allowSmallParts?: boolean } = {},
 ) {
   if (schedule.t < MIN_PART_INTERVAL)
     throw new ErrorException(
@@ -186,11 +187,13 @@ export async function twapPreflight(
   // native_price is native atoms per token atom, so decimals cancel. All
   // reference USDC contracts in the support manifest use six decimals.
   const usdc = Num(schedule.partSellAmount).mul(sellPrice).div(usdcPrice);
-  if (usdc.lt(Num(network.minimumUsdc)))
+  // The minimum is a policy of CoW's frontend, not of its contracts or its
+  // orderbook, so the script may waive it and keep every other check.
+  if (!allowSmallParts && usdc.lt(Num(network.minimumUsdc)))
     fail(
       "BelowMinimum",
       { minimum: network.minimumUsdc },
-      `TWAP part is below the ${network.minimumUsdc / 1000000n} USDC-equivalent minimum`,
+      `TWAP part is below the ${network.minimumUsdc / 1000000n} USDC-equivalent minimum; --allow-small-parts true creates the order anyway`,
     );
   if (quote.expiration <= Date.now())
     throw new ErrorException("CoW TWAP quote expired during validation");

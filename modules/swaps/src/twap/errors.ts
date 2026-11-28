@@ -27,7 +27,8 @@ export const TWAP_ERRORS = defineErrors({
     ],
   },
   BelowMinimum: {
-    description: "A part is worth less than the network's minimum order value",
+    description:
+      "A part is worth less than the network's minimum order value and --allow-small-parts is not set",
     fields: [
       {
         name: "minimum",

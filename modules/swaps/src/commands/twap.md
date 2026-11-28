@@ -33,6 +33,7 @@ swaps:twap <variable> <amount> <tokenIn> <to> <tokenOut>
 | `--min` | `number` | Build time | Total minimum output if all parts fill; rounded up per part (exclusive with --price-protection) |
 | `--price-protection` | `number` | Build time | Maximum decrease from a fresh per-part quote, in percent (0 to 99.99, exact basis points); freezes a fixed price limit |
 | `--offline` | `bool` | Build time | Skip external quote, valuation and service checks; requires --min and is mandatory inside sim:fork |
+| `--allow-small-parts` | `bool` | Build time | Create the order even when a part is worth less than the network minimum order value; every other live check still runs |
 | `--using` | `twap-venue` | Build time | TWAP provider (default: CoWSwap) |
 | `--start` | `number` | Build time | Unix start timestamp; omitted or 0 starts when the registration transaction is mined |
 | `--window` | `number` | Build time | Validity of each part in seconds; omitted or 0 uses the full interval |
@@ -48,7 +49,7 @@ Failures this command declares. Capture them by name with the refusal arrows `-?
 | `SameToken()` | The sell and buy token are the same |
 | `NoBalance()` | The funder holds none of the sell token |
 | `Unfunded(uint256)` | The sell amount is below the requested number of parts, so a part would sell nothing |
-| `BelowMinimum(uint256)` | A part is worth less than the network's minimum order value |
+| `BelowMinimum(uint256)` | A part is worth less than the network's minimum order value and --allow-small-parts is not set |
 | `NoQuote()` | CoW declines to quote this token or order under a documented rejection code |
 
 **`Unfunded(uint256)` fields**
@@ -155,6 +156,17 @@ Online checks require intervals of at least five minutes and a minimum part
 value of 1,000 USDC on Ethereum or 1 USDC on Gnosis, Polygon, Base, and Arbitrum.
 Valuation uses CoW's native-token prices with rational arithmetic. These policies
 are pinned to the [reviewed frontend revision](https://github.com/cowprotocol/cowswap/blob/ee249c2bf3a427765c602e83004f08a291c8d92f/apps/cowswap-frontend/src/modules/twap/const.ts).
+
+The minimum part value is a rule of CoW's interface, not of its contracts.
+**`--allow-small-parts true`** waives it and nothing else: the quote, its
+verification, the valuation and the service checks still run, and
+`--price-protection` still works. Whether solvers fill a small part is a
+separate matter, most of all on Ethereum, where gas can outweigh it.
+
+```evml
+load swaps
+swaps:twap $order 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true
+```
 
 For deliberate offline encoding, use **`--offline true --min <amount>`**.
 Boolean options in this DSL take an explicit value. This mode skips external
