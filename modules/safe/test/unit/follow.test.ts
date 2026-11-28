@@ -31,6 +31,10 @@ const log = (topic: Hex, hash: Hex, blockNumber: bigint): FakeLog => ({
 
 let chain: {
   head: bigint;
+  /** Heads answered by the next polls, before settling on `head`. */
+  heads: bigint[];
+  /** How many blocks ahead of the block asked the node's state answers. */
+  stateLead: bigint;
   /** Block at which the Safe's nonce moved past the proposal's. */
   usedAt: bigint;
   logs: FakeLog[];
@@ -44,9 +48,9 @@ let service: { isExecuted: boolean; transactionHash: Hex | null };
 let fetchSpy: ReturnType<typeof spyOn>;
 
 const client = {
-  getBlockNumber: async () => chain.head,
+  getBlockNumber: async () => chain.heads.shift() ?? chain.head,
   readContract: async ({ blockNumber }: { blockNumber: bigint }) =>
-    blockNumber >= chain.usedAt ? 6n : 5n,
+    blockNumber + chain.stateLead >= chain.usedAt ? 6n : 5n,
   getLogs: async ({
     fromBlock,
     toBlock,
@@ -137,6 +141,8 @@ const follow = (fromBlock: bigint, chainId = 100) => {
 beforeEach(() => {
   chain = {
     head: 110n,
+    heads: [],
+    stateLead: 0n,
     usedAt: 105n,
     logs: [],
     indexedBelow: 1_000_000n,
@@ -187,6 +193,19 @@ describe("Safe > utils > followProposal", () => {
     const { ended } = await follow(100n, 987_654_321);
     expect(ended.detail).toBe(`Executed in ${EXEC_TX}`);
     expect(ended.links.Transaction).toBeUndefined();
+  });
+
+  it("finds an execution mined after the block the nonce was read at", async () => {
+    // The node answers a read pinned to block 104 with the state of 105,
+    // where the execution landed in between (anvil does for its head, and
+    // so can a load-balanced RPC): the nonce is seen used one block early.
+    chain.logs = [log(SUCCESS, HASH, 105n)];
+    chain.heads = [104n];
+    chain.head = 105n;
+    chain.stateLead = 1n;
+    const { outcome, ended } = await follow(100n);
+    expect(outcome).toEqual({ kind: "confirmed", receipt: EXEC_TX });
+    expect(ended.state).toBe("done");
   });
 
   it("does not conclude replaced while the RPC's log index lags", async () => {

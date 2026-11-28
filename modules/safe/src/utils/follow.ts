@@ -61,9 +61,9 @@ export async function followProposal(
   let outcome: ActionOutcome | undefined;
   // The last block at which the proposal's nonce was still unused.
   let unusedAt = input.fromBlock;
-  // Once the nonce is used: the head block it was first seen used at (the
-  // execution is in [unusedAt, usedBy]), the next block left to search,
-  // and whether the whole range already missed once.
+  // Once the nonce is used: the latest head block read since it was seen
+  // used (the execution is in [unusedAt, usedBy]), the next block left to
+  // search, and whether the whole range already missed once.
   let usedBy: bigint | undefined;
   let searchFrom = input.fromBlock;
   let missedOnce = false;
@@ -136,6 +136,12 @@ export async function followProposal(
         }
       }
       if (usedBy !== undefined) {
+        // A node can answer a read pinned to a block with the state of a
+        // later one (its head moved in between, or another node of a
+        // balancer answered): the execution may then sit after the block
+        // the nonce was first seen used at. Each poll searches up to its
+        // own head.
+        if (block > usedBy) usedBy = block;
         const last = usedBy;
         // Walk the range window by window; every window before the last
         // is searched once. The last is searched again on later polls,
