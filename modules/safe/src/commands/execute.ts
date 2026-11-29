@@ -16,12 +16,13 @@ import {
   interpretSafeBlock,
   smartPlanFor,
 } from "../utils";
-import { ALLOW_OPTS } from "../utils/assess";
+import { ALLOW_OPTS, HASH_OPT } from "../utils/assess";
 import { callsCrossChainProxy } from "../utils/crossChain";
 import { executorCompletes, gateSignable } from "../utils/gate";
 import { pendingOf, pendingRefusal, recordExecution } from "../utils/pending";
 import { executableRejection, isCancelKeyword } from "../utils/queue";
 import {
+  expectHash,
   expectKind,
   type SafeSignable,
   transactionSignable,
@@ -66,6 +67,7 @@ export default defineCommand<Safe>({
       description:
         "Gas limit of the execTransaction call, for calls the RPC cannot estimate (e.g. cross-chain ones)",
     },
+    HASH_OPT,
     ...ALLOW_OPTS,
   ],
   async run(module, { safe, proposal }, { opts, interpreters, node }) {
@@ -163,6 +165,7 @@ export default defineCommand<Safe>({
           ),
         ));
     expectKind(signable, "transaction");
+    expectHash(signable, opts.hash);
     // The executor's own approval makes executing the act that authorizes
     // the transaction: it is reviewed then, and refused on blocking
     // findings, whoever wrote it.

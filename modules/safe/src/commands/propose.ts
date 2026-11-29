@@ -12,7 +12,7 @@ import {
   interpretSafeBlock,
   smartPlanFor,
 } from "../utils";
-import { ALLOW_OPTS } from "../utils/assess";
+import { ALLOW_OPTS, HASH_OPT } from "../utils/assess";
 import { followProposal } from "../utils/follow";
 import { gateSignable } from "../utils/gate";
 import { safeUint } from "../utils/offline";
@@ -24,6 +24,7 @@ import {
 } from "../utils/queue";
 import {
   contentMessageSignable,
+  expectHash,
   type SafeSignable,
   transactionSignable,
 } from "../utils/signables";
@@ -73,6 +74,7 @@ export default defineCommand<Safe>({
       description:
         "Owner Safe to sign through, when you own several owner Safes",
     },
+    HASH_OPT,
     ...ALLOW_OPTS,
   ],
   async run(module, { safe, proposal }, { opts, interpreters, node }) {
@@ -81,6 +83,7 @@ export default defineCommand<Safe>({
     // a delegate's vouches for it in the Safe web app. Both are reviewed.
     if (isCancelKeyword(node.args[1])) {
       const rejection = await rejectionSignable(module, safe, opts.nonce);
+      expectHash(rejection, opts.hash);
       const proposedBy = await resolveProposer(module, safe, opts.via);
       await gateSignable(module, rejection, opts, "safe:propose", {
         competing: true,
@@ -142,6 +145,7 @@ export default defineCommand<Safe>({
                 safeDeployment(chainId),
               ),
             );
+    expectHash(signable, opts.hash);
     if (signable.kind === "message" && signable.content === undefined)
       throw new ErrorException(
         "this Safe message has no text or typed-data content (it signs another Safe's signing bytes), which the Safe Transaction Service cannot accept; collect its signatures with safe:confirm-offline",

@@ -30,6 +30,7 @@ safe:execute <safe> <proposal>
 | `--salt` | `bytes32` | Build time | Smart-batch storage salt for reproducible offline signing (block forms with !) |
 | `--nonce` | `number` | Build time | Nonce of the pending transaction to cancel (defaults to the on-chain nonce, the only one that can execute) |
 | `--gas` | `number` | Build time | Gas limit of the execTransaction call, for calls the RPC cannot estimate (e.g. cross-chain ones) |
+| `--hash` | `bytes32` | Build time | safeTxHash (or safeMessageHash) the transaction or message must have: when it differs the command stops before signing or sending anything |
 | `--allow-delegate-call-to` | `address \| array` | Build time | Contracts the transaction may delegatecall besides MultiSendCallOnly, SafeMigration, SignMessageLib and fully decoded MultiSend or ERC-8211 batches |
 | `--allow-new-owners` | `address \| array` | Build time | Owners the transaction may add |
 | `--allow-removed-owners` | `address \| array` | Build time | Owners the transaction may remove |

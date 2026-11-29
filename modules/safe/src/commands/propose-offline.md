@@ -30,6 +30,7 @@ safe:propose-offline <variable> <safe> <proposal>
 |------|------|------------|-------------|
 | `--salt` | `bytes32` | Build time | Smart-batch storage salt for reproducible offline signing (block forms with !) |
 | `--nonce` | `number` | Build time | Safe nonce for a command block (defaults to the on-chain nonce, after the executions the script already collected), or of the pending transaction to cancel |
+| `--hash` | `bytes32` | Build time | safeTxHash (or safeMessageHash) the transaction or message must have: when it differs the command stops before signing or sending anything |
 
 <!-- HAND-WRITTEN -->
 

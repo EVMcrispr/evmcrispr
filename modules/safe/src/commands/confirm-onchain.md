@@ -19,7 +19,7 @@ safe:confirm-onchain <safe> <target>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `safe` | `address` | Build time | Safe address |
-| `target` | `bytes32 \| string` | Build time | safeTxHash of a queued transaction (safeMessageHash with --message), or Safe transaction or Safe message JSON |
+| `target` | `block \| bytes32 \| string` | Build time | Commands composing the transaction to confirm, the safeTxHash of a queued transaction (safeMessageHash with --message), or Safe transaction or Safe message JSON |
 
 ## Options
 
@@ -27,6 +27,8 @@ safe:confirm-onchain <safe> <target>
 |------|------|------------|-------------|
 | `--message` | `bool` | Build time | The hash is a safeMessageHash, not a safeTxHash |
 | `--via` | `address` | Build time | Owner Safe to confirm through, when you own several owner Safes |
+| `--nonce` | `number` | Build time | Safe nonce of the transaction a command block composes (defaults to the on-chain nonce, after the executions the script already collected) |
+| `--hash` | `bytes32` | Build time | safeTxHash (or safeMessageHash) the transaction or message must have: when it differs the command stops before signing or sending anything |
 | `--allow-delegate-call-to` | `address \| array` | Build time | Contracts the transaction may delegatecall besides MultiSendCallOnly, SafeMigration, SignMessageLib and fully decoded MultiSend or ERC-8211 batches |
 | `--allow-new-owners` | `address \| array` | Build time | Owners the transaction may add |
 | `--allow-removed-owners` | `address \| array` | Build time | Owners the transaction may remove |
@@ -53,6 +55,38 @@ reviewed, like [safe:confirm](confirm.md). A queued hash is fetched from the
 service and must hash back to itself, and other transactions queued at the
 same nonce block it unless `--allow-competing` is set. It refuses non-owners
 and consumed nonces, and does nothing if the owner already confirmed.
+
+## A command block
+
+Instead of a hash or JSON, the transaction can be written where it is
+confirmed: a block of commands, like the one of
+[safe:propose](propose.md), composed at `--nonce` (the on-chain nonce by
+default). Nothing is fetched, so the transaction need not be queued anywhere
+yet, and it is reviewed like any other.
+
+`--hash` names the hash the transaction must have. When the commands, the
+nonce or the Safe make another one, the command stops before anything is
+signed or sent. It is how a script that follows a written procedure checks
+that it rebuilt the transaction the procedure lists. Every command that
+builds a Safe transaction or message takes it.
+
+```evml
+load safe
+
+set $safe 0x5afe3855358e112b5647b952709e6165e1c1eeee
+set $ownerSafe 0x4444444444444444444444444444444444444444
+set $newOwner 0x5555555555555555555555555555555555555555
+
+# The owner Safe queues its approval of a transaction that adds an owner.
+safe:propose $ownerSafe (
+  safe:confirm-onchain $safe (
+    safe:add-owner $newOwner --threshold 2
+  ) --nonce 9 --allow-new-owners $newOwner
+) --nonce 61 --allow-new-owners $newOwner
+```
+
+With `--hash <safeTxHash>` after each `--nonce`, neither Safe's transaction
+can be another than the expected one.
 
 ## Owner Safes
 

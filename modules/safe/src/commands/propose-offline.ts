@@ -9,6 +9,7 @@ import {
   getSafeNonce,
   interpretSafeBlock,
 } from "../utils";
+import { HASH_OPT } from "../utils/assess";
 import { safeUint, stringifySafeTransaction } from "../utils/offline";
 import { pendingOf, pendingRefusal } from "../utils/pending";
 import { isCancelKeyword, rejectionSignable } from "../utils/queue";
@@ -16,6 +17,7 @@ import { logSafeSignable } from "../utils/sign";
 import {
   bindSafeOutput,
   contentMessageSignable,
+  expectHash,
   type SafeSignable,
   transactionSignable,
   withApproved,
@@ -59,6 +61,7 @@ export default defineCommand<Safe>({
       description:
         "Safe nonce for a command block (defaults to the on-chain nonce, after the executions the script already collected), or of the pending transaction to cancel",
     },
+    HASH_OPT,
   ],
   async run(
     module,
@@ -68,6 +71,7 @@ export default defineCommand<Safe>({
     const chainId = await module.getChainId();
     if (isCancelKeyword(node.args[2])) {
       const rejection = await rejectionSignable(module, safe, opts.nonce);
+      expectHash(rejection, opts.hash);
       logSafeSignable(module, rejection);
       const output = stringifySafeTransaction(rejection);
       bindSafeOutput(module, variable, output);
@@ -122,6 +126,7 @@ export default defineCommand<Safe>({
       await assertSafeVersion(await module.getClient(), safe);
       signable = contentMessageSignable(chainId, safe, input.content);
     }
+    expectHash(signable, opts.hash);
     // Carry what its approvals of other Safes' items approve, so whoever
     // reviews the JSON sees it.
     signable = withApproved(signable, (s, h) => module.approvedItem(s, h));

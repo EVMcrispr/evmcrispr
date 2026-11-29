@@ -11,12 +11,14 @@ import {
   fetchQueuedSignable,
   getSafeNonce,
   getThreshold,
+  interpretSafeBlock,
   preValidatedSignature,
   safeAbi,
 } from "../utils";
-import { ALLOW_OPTS } from "../utils/assess";
+import { ALLOW_OPTS, HASH_OPT } from "../utils/assess";
 import { gateSignable } from "../utils/gate";
 import { resolveOwnerPath, signsAlone, signThrough } from "../utils/nested";
+import { safeUint } from "../utils/offline";
 import {
   isApproved,
   pendingOf,
@@ -26,7 +28,9 @@ import {
 } from "../utils/pending";
 import { logSafeSignable } from "../utils/sign";
 import {
+  expectHash,
   expectKind,
+  type SafeSignable,
   serviceSignature,
   signableHashes,
   transactionSignable,
@@ -41,13 +45,14 @@ export default defineCommand<Safe>({
   name: "confirm-onchain",
   description:
     "Confirm a Safe transaction or Safe message on-chain with approveHash, as an owner or through an owner Safe you complete alone, instead of signing it off-chain.",
+  createsBatchContext: true,
   args: [
     { name: "safe", type: "address", description: "Safe address" },
     {
       name: "target",
-      type: ["bytes32", "string"],
+      type: ["block", "bytes32", "string"],
       description:
-        "safeTxHash of a queued transaction (safeMessageHash with --message), or Safe transaction or Safe message JSON",
+        "Commands composing the transaction to confirm, the safeTxHash of a queued transaction (safeMessageHash with --message), or Safe transaction or Safe message JSON",
     },
   ],
   opts: [
@@ -62,6 +67,13 @@ export default defineCommand<Safe>({
       description:
         "Owner Safe to confirm through, when you own several owner Safes",
     },
+    {
+      name: "nonce",
+      type: "number",
+      description:
+        "Safe nonce of the transaction a command block composes (defaults to the on-chain nonce, after the executions the script already collected)",
+    },
+    HASH_OPT,
     ...ALLOW_OPTS,
   ],
   async run(module, { safe, target }, { opts, interpreters }) {
@@ -73,22 +85,52 @@ export default defineCommand<Safe>({
     });
     acceptSafeInput(
       input,
-      ["txHash", "messageHash", "signable"],
+      ["block", "txHash", "messageHash", "signable"],
       "safe:confirm-onchain",
     );
+    if (input.kind !== "block" && opts.nonce !== undefined)
+      throw new ErrorException(
+        "--nonce only applies to a command block; a queued transaction or Safe transaction JSON fixes its own",
+      );
     const client = await module.getClient();
     await assertSafeVersion(client, safe);
-    // Confirm only what the fetched data hashes to: a bare hash would hide
-    // what the approval authorizes.
-    const signable =
-      input.kind === "signable"
-        ? input.signable
-        : (await fetchQueuedSignable(module, chainId, safe, input)).signable;
     // The review refuses a consumed nonce along with the other checks,
     // counting the executions already collected and not yet sent.
     const pending = pendingOf(module, interpreters, chainId, safe);
     const refusal = pendingRefusal(pending, safe);
     if (refusal) throw new ErrorException(refusal);
+    let signable: SafeSignable;
+    if (input.kind === "block") {
+      // The transaction is the one these commands compose, at this nonce:
+      // nothing is fetched, so it need not be queued anywhere yet.
+      const actions = await interpretSafeBlock(
+        module,
+        safe,
+        input.block,
+        "safe:confirm-onchain",
+        interpreters,
+      );
+      if (actions.length === 0) return [];
+      signable = transactionSignable(
+        chainId,
+        safe,
+        buildSafeTx(
+          actions,
+          opts.nonce !== undefined
+            ? safeUint(opts.nonce, "nonce")
+            : (await getSafeNonce(client, safe)) + pending.executions,
+          safeDeployment(chainId),
+        ),
+      );
+    }
+    // Confirm only what the fetched data hashes to: a bare hash would hide
+    // what the approval authorizes.
+    else
+      signable =
+        input.kind === "signable"
+          ? input.signable
+          : (await fetchQueuedSignable(module, chainId, safe, input)).signable;
+    expectHash(signable, opts.hash);
     await gateSignable(module, signable, opts, "safe:confirm-onchain", {
       competing: input.kind === "txHash",
       pending,

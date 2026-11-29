@@ -6,11 +6,11 @@ import {
   classifySafeInput,
   fetchQueuedSignable,
 } from "../utils";
-import { ALLOW_OPTS } from "../utils/assess";
+import { ALLOW_OPTS, HASH_OPT } from "../utils/assess";
 import { gateSignable } from "../utils/gate";
 import { walletSignSafeSignable } from "../utils/nested";
 import { stringifySafeTransaction } from "../utils/offline";
-import { bindSafeOutput, kindLabel } from "../utils/signables";
+import { bindSafeOutput, expectHash, kindLabel } from "../utils/signables";
 
 export default defineCommand<Safe>({
   smartSupport: {
@@ -48,6 +48,7 @@ export default defineCommand<Safe>({
       description:
         "Owner Safe to sign through, when you own several owner Safes",
     },
+    HASH_OPT,
     ...ALLOW_OPTS,
   ],
   async run(module, { variable, safe, signable: arg }, { opts, interpreters }) {
@@ -67,6 +68,7 @@ export default defineCommand<Safe>({
       input.kind === "signable"
         ? input.signable
         : (await fetchQueuedSignable(module, chainId, safe, input)).signable;
+    expectHash(signable, opts.hash);
     // Competing transactions are only known to the service.
     await gateSignable(module, signable, opts, "safe:confirm-offline", {
       competing: input.kind === "txHash",

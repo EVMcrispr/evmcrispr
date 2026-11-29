@@ -284,6 +284,16 @@ export function parseContractSignatureBlob(
 /** User-facing name of a signable: Safe transaction or Safe message. */
 export const kindLabel = (signable: { kind?: unknown }) =>
   signable.kind === "message" ? "Safe message" : "Safe transaction";
+/** Throw unless `signable` has the hash the script expects (`--hash`).
+ *  Called before a command signs, posts or returns anything for it. */
+export function expectHash(signable: SafeSignable, expected: unknown): void {
+  if (expected === undefined) return;
+  const hash = signableHashes(signable).finalHash;
+  if (hash.toLowerCase() === String(expected).toLowerCase()) return;
+  throw new ErrorException(
+    `this ${kindLabel(signable)} hashes to ${hash}, not to the ${expected} that --hash expects. Nothing was signed or sent.`,
+  );
+}
 /** Throw unless `signable` is of `kind`, naming both kinds in the error. */
 export function expectKind<K extends SafeSignable["kind"]>(
   signable: SafeSignable,

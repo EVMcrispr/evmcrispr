@@ -342,7 +342,6 @@ safe:propose-offline $approval ${ownerSafe} (
     await expect(confirm(bare)).rejects.toThrow(
       `--allow-approved-hashes ${inner.safeTxHash}`,
     );
-
     const report = JSON.parse(
       (
         await run(
@@ -361,6 +360,152 @@ safe:propose-offline $approval ${ownerSafe} (
         { decoded: { signature: "addOwnerWithThreshold(address,uint256)" } },
       ],
     });
+  });
+
+  it("--hash stops a command whose transaction is not the expected one", async () => {
+    const prepared = await prepare();
+    const { safeTxHash } = JSON.parse(prepared);
+    const other = `0x${"ab".repeat(32)}`;
+    const json = JSON.stringify(prepared);
+    // The expected hash changes nothing.
+    expect(
+      (
+        await run(
+          `safe:propose-offline $tx ${safe} ${block} --hash ${safeTxHash}`,
+          0,
+          false,
+        )
+      ).binding("$tx"),
+    ).toBe(prepared);
+    expect(
+      (await run(`safe:confirm-onchain ${safe} ${json} --hash ${safeTxHash}`))
+        .actions,
+    ).toHaveLength(1);
+    // Another one stops every command that builds or takes the transaction,
+    // before the wallet is asked for anything.
+    threshold = 1n;
+    for (const script of [
+      `safe:propose-offline $tx ${safe} ${block} --hash ${other}`,
+      `safe:propose-offline $tx ${safe} ${block} --nonce 8 --hash ${safeTxHash}`,
+      `safe:propose-offline $tx ${safe} cancel --nonce 7 --hash ${safeTxHash}`,
+      `safe:propose-offline $tx ${safe} "hello" --hash ${safeTxHash}`,
+      `safe:confirm-offline $out ${safe} ${json} --hash ${other}`,
+      `safe:confirm-onchain ${safe} ${json} --hash ${other}`,
+      `safe:confirm-onchain ${safe} ${block} --hash ${other}`,
+      `safe:execute ${safe} ${block} --hash ${other}`,
+      `safe:execute ${safe} ${json} --hash ${other}`,
+    ]) {
+      const actions: Action[] = [];
+      await expect(
+        run(script).then((r) => actions.push(...r.actions)),
+      ).rejects.toThrow(
+        /hashes to 0x[0-9a-f]{64}, not to the 0x[0-9a-f]{64} that --hash expects/,
+      );
+      expect(actions).toHaveLength(0);
+    }
+    expect(
+      (await run(`safe:execute ${safe} ${block} --hash ${safeTxHash}`)).actions,
+    ).toHaveLength(1);
+  });
+
+  it("confirms on-chain the transaction a command block composes", async () => {
+    const prepared = JSON.parse(await prepare());
+    const approved = async (script: string, signer = 0) => {
+      const [action] = (await run(script, signer)).actions;
+      if (!isTransactionAction(action)) throw new Error("expected transaction");
+      expect(action.to).toBe(safe);
+      return decodeFunctionData({
+        abi: parseAbi(["function approveHash(bytes32)"]),
+        data: action.data!,
+      }).args[0];
+    };
+    // The same commands at the same nonce are the same transaction.
+    expect(await approved(`safe:confirm-onchain ${safe} ${block}`)).toBe(
+      prepared.safeTxHash,
+    );
+    const later = JSON.parse(
+      (
+        await run(
+          `safe:propose-offline $tx ${safe} ${block} --nonce 9`,
+          0,
+          false,
+        )
+      ).binding("$tx"),
+    );
+    expect(later.safeTxHash).not.toBe(prepared.safeTxHash);
+    expect(
+      await approved(
+        `safe:confirm-onchain ${safe} ${block} --nonce 9 --hash ${later.safeTxHash}`,
+      ),
+    ).toBe(later.safeTxHash);
+
+    // It is reviewed like any other: an owner change needs its --allow-*.
+    const newOwner = "0x5555555555555555555555555555555555555555";
+    const addOwner = `(\n  safe:add-owner ${newOwner}\n)`;
+    await expect(
+      run(`safe:confirm-onchain ${safe} ${addOwner}`),
+    ).rejects.toThrow(`adds owner ${newOwner}`);
+    await approved(
+      `safe:confirm-onchain ${safe} ${addOwner} --allow-new-owners ${newOwner}`,
+    );
+    await expect(
+      run(`safe:confirm-onchain ${safe} ${block}`, 2),
+    ).rejects.toThrow("not an owner");
+    await expect(
+      run(
+        `safe:confirm-onchain ${safe} ${JSON.stringify(JSON.stringify(prepared))} --nonce 9`,
+      ),
+    ).rejects.toThrow("--nonce only applies to a command block");
+  });
+
+  it("an owner Safe approves a block-composed transaction, both hashes expected", async () => {
+    const ownerSafe = "0x4444444444444444444444444444444444444444";
+    const newOwner = "0x5555555555555555555555555555555555555555";
+    parentOwners = [ownerSafe, accounts[1].address];
+    ownerSafes.set(ownerSafe, {
+      owners: [accounts[0].address, accounts[2].address],
+      threshold: 2n,
+      nonce: 5n,
+    });
+    // The long way: both transactions rebuilt offline to read their hashes.
+    const long = await run(
+      `safe:propose-offline $inner ${safe} (
+  safe:add-owner ${newOwner}
+) --nonce 9
+safe:propose-offline $approval ${ownerSafe} (
+  safe:confirm-onchain ${safe} $inner --allow-new-owners ${newOwner}
+) --nonce 61`,
+      0,
+      false,
+    );
+    const inner = JSON.parse(long.binding("$inner"));
+    const approval = JSON.parse(long.binding("$approval"));
+
+    // One statement: the approved transaction is composed where it is
+    // approved, and neither Safe's transaction may be another.
+    const short = (innerHash: string, outerHash: string) =>
+      run(
+        `safe:propose-offline $approval ${ownerSafe} (
+  safe:confirm-onchain ${safe} (
+    safe:add-owner ${newOwner}
+  ) --nonce 9 --hash ${innerHash} --allow-new-owners ${newOwner}
+) --nonce 61 --hash ${outerHash}`,
+        0,
+        false,
+      );
+    expect(
+      JSON.parse(
+        (await short(inner.safeTxHash, approval.safeTxHash)).binding(
+          "$approval",
+        ),
+      ),
+    ).toEqual(approval);
+    await expect(
+      short(approval.safeTxHash, approval.safeTxHash),
+    ).rejects.toThrow(`hashes to ${inner.safeTxHash}`);
+    await expect(short(inner.safeTxHash, inner.safeTxHash)).rejects.toThrow(
+      `hashes to ${approval.safeTxHash}`,
+    );
   });
 
   it("flow 6: follows owner Safes up to three levels and asks --via when ambiguous", async () => {

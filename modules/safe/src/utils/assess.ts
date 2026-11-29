@@ -115,6 +115,18 @@ export const ALLOW_OPTS = [
   },
 ] satisfies (OptDef & { name: AllowFlag })[];
 
+/**
+ * The hash a script expects the transaction or message it builds to have.
+ * Checked before the review, so nothing is signed, posted or sent for
+ * anything else. Literal, so the docs generator can read it.
+ */
+export const HASH_OPT = {
+  name: "hash",
+  type: "bytes32",
+  description:
+    "safeTxHash (or safeMessageHash) the transaction or message must have: when it differs the command stops before signing or sending anything",
+} satisfies OptDef;
+
 /** The allow options as a command receives them. */
 export type AllowOpts = Partial<Record<AllowFlag, unknown>>;
 
