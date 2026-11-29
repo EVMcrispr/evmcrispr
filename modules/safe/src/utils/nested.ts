@@ -6,7 +6,6 @@ import type Safe from "..";
 import { getOwners, getSafeVersion, getThreshold } from "./reads";
 import { logSafeSignable, requestSafeSignature } from "./sign";
 import {
-  kindLabel,
   mergeSafeSignables,
   messageSignable,
   nestedPayload,
@@ -14,6 +13,7 @@ import {
   type SafeSignature,
   usesHashEip1271,
 } from "./signables";
+import { confirmInSimulation } from "./simulated";
 
 /** Owner Safes are followed this many levels deep. */
 export const MAX_OWNER_SAFE_DEPTH = 3;
@@ -161,16 +161,24 @@ export async function walletSignSafeSignable(
     executionPlan,
   }: { via?: Address; executionPlan?: SmartBatchPlan } = {},
 ): Promise<SafeSignable> {
-  if (interpreters.simulation)
-    throw new ErrorException(
-      `${commandName} cannot request wallet signatures during simulation; use safe:propose-offline for an unsigned ${kindLabel(signable)}`,
+  const account = await module.getConnectedAccount(true);
+  const path = await resolveOwnerPath(module, signable.safe, account, via);
+  // A simulation holds no keys: the slot the signature would fill is
+  // confirmed on the fork, and the JSON goes on without a signature for it.
+  if (interpreters.simulation) {
+    if (!(await signsAlone(await module.getClient(), path)))
+      throw new ErrorException(
+        `owner Safe ${path[1]} needs more signatures than yours, and a simulation cannot collect them in JSON: confirm with safe:confirm, which queues the owner Safe's approval for its owners to confirm and execute`,
+      );
+    await confirmInSimulation(
+      module,
+      interpreters,
+      signable,
+      path[1] ?? account,
+      commandName,
     );
-  const path = await resolveOwnerPath(
-    module,
-    signable.safe,
-    await module.getConnectedAccount(true),
-    via,
-  );
+    return signable;
+  }
   const { signature } = await signThrough(
     module,
     interpreters,

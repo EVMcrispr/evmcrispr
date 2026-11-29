@@ -27,6 +27,7 @@ import {
   type SafeSignable,
   transactionSignable,
 } from "../utils/signables";
+import { markSimulatedExecuted } from "../utils/simulated";
 
 export default defineCommand<Safe>({
   smartSupport: {
@@ -180,6 +181,8 @@ export default defineCommand<Safe>({
         `Safe transaction is not ready: ${report.readiness} (current on-chain nonce ${report.chain.nonce}${earlier ? `, after which ${earlier} earlier execution${earlier === 1n ? "" : "s"} of the Safe ${earlier === 1n ? "is" : "are"} collected here` : ""}; ${report.signatures.filter((s) => s.status === "valid").length} of ${report.chain.threshold} required owner signatures)${report.readiness === "insufficient-signatures" ? "; collect signatures with safe:confirm or safe:confirm-offline, or on-chain confirmations with safe:confirm-onchain" : ""}`,
       );
     recordExecution(module, interpreters, chainId, safe, report.after);
+    // The simulated service sees the execution, as the real one would.
+    if (interpreters.simulation) markSimulatedExecuted(module, signable);
     return [
       {
         ...encodeExecTransaction(

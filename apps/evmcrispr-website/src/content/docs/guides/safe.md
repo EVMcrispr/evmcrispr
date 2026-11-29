@@ -595,6 +595,31 @@ sim:fork --as $owner (
 )
 ```
 
+A Safe that needs several owners is rehearsed with the commands the owners
+will run. Inside the fork, `safe:propose` queues the transaction on a
+service the simulation keeps for itself, and each confirmation is written to
+the Safe as an on-chain approval, with no signature and nothing posted:
+
+```evml
+load sim
+load safe
+load lang
+
+set $safe 0x1111111111111111111111111111111111111111
+set $alice 0x5555555555555555555555555555555555555555
+set $bob 0x6666666666666666666666666666666666666666
+
+sim:fork --as $alice (
+  safe:propose $safe (
+    safe:change-threshold 1
+  ) --allow-change-threshold-to 1
+  set $hash @lang:at(@safe:queue($safe) 0)
+  switch --as $bob
+  safe:confirm $safe $hash --allow-change-threshold-to 1
+  safe:execute $safe $hash --allow-change-threshold-to 1
+)
+```
+
 A successful simulation shows that the registration succeeded and the order is
 valid. It does not show that solvers will fill future parts. For multisig
 Safes, verify the hashes on each signer's device, as described above; the

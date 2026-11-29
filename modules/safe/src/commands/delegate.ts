@@ -5,6 +5,10 @@ import type Safe from "..";
 import { getOwners } from "../utils";
 import { requestTypedDataSignature } from "../utils/sign";
 import {
+  addSimulatedDelegate,
+  removeSimulatedDelegate,
+} from "../utils/simulated";
+import {
   addDelegate,
   delegateTypedData,
   getDelegates,
@@ -94,21 +98,27 @@ async function add(
   const expires = opts.expires !== undefined ? Number(opts.expires) : undefined;
   if (expires !== undefined && !(expires * 1000 > Date.now()))
     throw new ErrorException("--expires must be a future Unix timestamp");
-  const { signature } = await requestTypedDataSignature(
-    module,
-    interpreters,
-    delegateTypedData(chainId, delegate),
-    "safe:delegate",
-  );
-  await addDelegate(module, chainId, {
+  const delegation = {
     safe,
     delegate,
     delegator: owner,
-    signature,
     label: opts.label ?? "evmcrispr",
     expiryDate:
       expires !== undefined ? new Date(expires * 1000).toISOString() : null,
-  });
+  };
+  // In a simulation the delegate is the simulated service's: nothing is
+  // signed and nothing is posted.
+  if (interpreters.simulation)
+    addSimulatedDelegate(module, chainId, delegation);
+  else {
+    const { signature } = await requestTypedDataSignature(
+      module,
+      interpreters,
+      delegateTypedData(chainId, delegate),
+      "safe:delegate",
+    );
+    await addDelegate(module, chainId, { ...delegation, signature });
+  }
   module.context.log(
     `${delegate} can now propose transactions of Safe ${safe} for ${owner}${expires !== undefined ? ` until ${new Date(expires * 1000).toISOString()}` : ""}, without confirming them`,
   );
@@ -137,18 +147,22 @@ async function remove(
     throw new ErrorException(
       `${delegate} is not a delegate of Safe ${safe} that ${account} can remove`,
     );
-  const { signature } = await requestTypedDataSignature(
-    module,
-    interpreters,
-    delegateTypedData(chainId, delegate),
-    "safe:delegate",
-  );
-  for (const d of delegations)
-    await removeDelegate(module, chainId, delegate, {
-      safe: d.safe,
-      delegator: d.delegator,
-      signature,
-    });
+  if (interpreters.simulation)
+    for (const d of delegations) removeSimulatedDelegate(module, chainId, d);
+  else {
+    const { signature } = await requestTypedDataSignature(
+      module,
+      interpreters,
+      delegateTypedData(chainId, delegate),
+      "safe:delegate",
+    );
+    for (const d of delegations)
+      await removeDelegate(module, chainId, delegate, {
+        safe: d.safe,
+        delegator: d.delegator,
+        signature,
+      });
+  }
   module.context.log(
     `${delegate} can no longer propose transactions of Safe ${safe} for ${delegations.map((d) => d.delegator).join(", ")}`,
   );

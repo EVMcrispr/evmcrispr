@@ -31,6 +31,11 @@ safe:delegate <action> <safe> <delegate>
 
 <!-- HAND-WRITTEN -->
 
+In a simulation nothing is signed or posted: the delegate is added to, or
+removed from, the Safe Transaction Service the simulation keeps for itself
+(see [safe:propose](propose.md#in-a-simulation)), and the real one is left
+as it is.
+
 ## Examples
 
 ```evml

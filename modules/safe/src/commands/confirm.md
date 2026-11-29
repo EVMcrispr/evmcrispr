@@ -55,6 +55,10 @@ and nothing is sent.
 A 32-byte hash is read as a safeTxHash; pass `--message` for a
 safeMessageHash.
 
+In a simulation the confirmation is written on the fork as an on-chain
+approval, without a signature: see
+[safe:propose](propose.md#in-a-simulation).
+
 ## Owner Safes
 
 When your wallet owns the Safe through an **owner Safe** — a Safe that is

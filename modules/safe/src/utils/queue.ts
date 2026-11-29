@@ -34,6 +34,7 @@ import {
   signableSigners,
   transactionSignable,
 } from "./signables";
+import { confirmInSimulation, recordSimulated } from "./simulated";
 import {
   activeDelegations,
   confirmMessage,
@@ -146,6 +147,12 @@ export async function postToService(
 ): Promise<void> {
   const { chainId, safe } = signable;
   const client = await module.getClient();
+  if (interpreters.simulation)
+    return proposeInSimulation(module, interpreters, signable, {
+      commandName,
+      via,
+      proposedBy,
+    });
   const postable: { owner: Address; signature: Hex }[] = [];
   let pending = 0;
   if (signable.signatures.length) {
@@ -243,6 +250,62 @@ export async function postToService(
   );
 }
 
+/** `postToService` in a simulation: the item is queued on the simulated
+ *  service with the signatures it carries, and where the wallet would have
+ *  signed as an owner, the acting account's confirmation is recorded on the
+ *  fork. Who may propose is decided as it is for the real service. */
+async function proposeInSimulation(
+  module: Safe,
+  interpreters: NodesInterpreters,
+  signable: SafeSignable,
+  {
+    commandName,
+    via,
+    proposedBy,
+  }: { commandName: string; via?: Address; proposedBy?: Proposer },
+): Promise<void> {
+  const { safe } = signable;
+  const label = `Safe ${signable.kind} ${itemHash(signable)}${signable.kind === "transaction" ? ` (nonce ${signable.tx.nonce})` : ""}`;
+  if (signable.signatures.length) {
+    recordSimulated(module, signable);
+    module.context.log(
+      `Simulation: proposed ${label} with the signatures it carries. Nothing is posted to the Safe Transaction Service.`,
+    );
+    return;
+  }
+  if (proposedBy?.kind === "delegate") {
+    if (signable.kind !== "transaction")
+      throw new ErrorException(
+        "a delegate cannot propose a Safe message: the service takes messages signed by an owner only",
+      );
+    recordSimulated(module, signable);
+    module.context.log(
+      `Simulation: proposed ${label} as delegate of ${proposedBy.delegator}, with no confirmation. Nothing is posted to the Safe Transaction Service.`,
+    );
+    return;
+  }
+  const account = await module.getConnectedAccount(true);
+  const path =
+    proposedBy?.kind === "owner"
+      ? proposedBy.path
+      : await resolveOwnerPath(module, safe, account, via);
+  if (!(await signsAlone(await module.getClient(), path)))
+    throw new ErrorException(
+      `owner Safe ${path[1]} needs more signatures than yours, so it cannot propose alone: prepare the item with safe:propose-offline, collect the signatures with safe:confirm-offline, then post it with safe:propose`,
+    );
+  recordSimulated(module, signable);
+  module.context.log(
+    `Simulation: proposed ${label}. Nothing is posted to the Safe Transaction Service.`,
+  );
+  await confirmInSimulation(
+    module,
+    interpreters,
+    signable,
+    path[1] ?? account,
+    commandName,
+  );
+}
+
 /** Confirm an item queued on the service, as the connected wallet through
  *  `path`. When the wallet completes every owner Safe alone, the signature
  *  is posted directly (off-chain, no gas). Otherwise the first owner Safe
@@ -260,6 +323,23 @@ export async function confirmThroughPath(
   }: { commandName: string; origin: string; proposal?: boolean },
 ): Promise<void> {
   const client = await module.getClient();
+  // In a simulation the queue is the simulated service's, and the slot the
+  // wallet's signature would fill is confirmed on the fork.
+  if (interpreters.simulation && proposal) recordSimulated(module, signable);
+  if (interpreters.simulation && (await signsAlone(client, path))) {
+    if (proposal)
+      module.context.log(
+        `Simulation: proposed Safe transaction ${itemHash(signable)} to the queue of Safe ${signable.safe}. Nothing is posted to the Safe Transaction Service.`,
+      );
+    await confirmInSimulation(
+      module,
+      interpreters,
+      signable,
+      path[1] ?? (await module.getConnectedAccount(true)),
+      commandName,
+    );
+    return;
+  }
   if (await signsAlone(client, path)) {
     const { owner, signature } = await signThrough(
       module,

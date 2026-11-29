@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { ActionOutcome, BoxHandle } from "@evmcrispr/sdk";
+import { createOffchainOverlay } from "@evmcrispr/sdk";
 import { encodeAbiParameters, type Hex, keccak256, toHex } from "viem";
 import type Safe from "../../src";
 import { followProposal } from "../../src/utils/follow";
@@ -77,6 +78,8 @@ const client = {
 
 const module = {
   getClient: async () => client,
+  // Nothing is simulated here: the service is the only queue.
+  offchain: createOffchainOverlay(),
   getConfigBinding: (key: string) =>
     key === "serviceUrl" ? "http://service.test" : undefined,
 } as unknown as Safe;

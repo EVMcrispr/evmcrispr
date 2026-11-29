@@ -83,7 +83,9 @@ export default defineCommand<Safe>({
     const output = stringifySafeTransaction(signed);
     bindSafeOutput(module, variable, output);
     module.context.log(
-      `Signed ${kindLabel(signed)} (${signed.signatures.length} signature${signed.signatures.length === 1 ? "" : "s"}):`,
+      interpreters.simulation
+        ? `Simulation: the ${kindLabel(signed)} JSON carries no signature for this confirmation, which is on the fork:`
+        : `Signed ${kindLabel(signed)} (${signed.signatures.length} signature${signed.signatures.length === 1 ? "" : "s"}):`,
     );
     module.context.log(output);
     return [];

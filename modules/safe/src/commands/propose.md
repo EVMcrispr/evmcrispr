@@ -69,6 +69,48 @@ Transaction Service (`propose`, `confirm`), a variable holding JSON
 (`propose-offline`, `confirm-offline`), or the chain (`confirm-onchain`,
 `execute`). See the [Safe guide](/guides/safe/) for the complete flows.
 
+## In a simulation
+
+Inside [sim:fork](../../../sim/src/commands/fork.md) nothing is posted and no
+wallet signs. The proposal is queued on a Safe Transaction Service the
+simulation keeps for itself, where [safe:confirm](confirm.md),
+[safe:execute](execute.md) and [@safe:queue](../helpers/queue.md) find it
+next to what the real service lists, and it is gone when the fork ends.
+
+A confirmation cannot be a signature there, since the fork impersonates
+accounts and holds no keys. It is written into the Safe's storage on the
+fork as the on-chain approval the Safe counts the same way (what
+[safe:confirm-onchain](confirm-onchain.md) leaves), with no transaction, and
+the run says so. The acting account proposes and confirms as it would for
+real: `switch --as` to another owner for the next confirmation.
+
+```evml
+load sim
+load safe
+load lang
+
+set $safe 0x1111111111111111111111111111111111111111
+set $alice 0x5555555555555555555555555555555555555555
+set $bob 0x6666666666666666666666666666666666666666
+
+sim:fork --as $alice (
+  safe:propose $safe (
+    safe:change-threshold 1
+  ) --allow-change-threshold-to 1
+  set $hash @lang:at(@safe:queue($safe) 0)
+  switch --as $bob
+  safe:confirm $safe $hash --allow-change-threshold-to 1
+  safe:execute $safe $hash --allow-change-threshold-to 1
+)
+```
+
+The execution is the real `execTransaction`, checked by the Safe against
+those approvals. Messages are confirmed the same way, and the Safe answers
+EIP-1271 for them on the fork. [safe:confirm-offline](confirm-offline.md)
+confirms the same way too, leaving the JSON without a signature, and
+[safe:delegate](delegate.md) adds and removes delegates of the simulated
+service only. What the simulation does not rehearse is the signing itself.
+
 ## Following the proposal
 
 In the terminal and the CLI, the proposal stays open as a status box:

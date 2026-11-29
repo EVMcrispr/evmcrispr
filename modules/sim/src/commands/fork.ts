@@ -546,6 +546,12 @@ export default defineCommand<Sim>({
           await addNativeBalance(address, amountHex);
           return undefined;
         }
+        // A module that writes fork storage does not know the backend.
+        if (action.method === "sim_setStorageAt")
+          return execAction(
+            { ...action, method: `${prefix}_setStorageAt` },
+            { relayScan: false },
+          );
         if (
           action.method === "evm_increaseTime" &&
           (mode === "anvil" || mode === "hardhat")

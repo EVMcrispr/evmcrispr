@@ -70,8 +70,13 @@ signatures the service cannot hold.
 The connected account must be a current owner, directly or through owner
 Safes, and the Safe must be >=1.3.0.
 Read the hashes your wallet will show with [@safe:verify](../helpers/verify.md)
-before signing. Signing needs a real wallet,
-so it is refused during simulation.
+before signing.
+
+Signing needs a real wallet. In a simulation the confirmation is written on
+the fork as an on-chain approval (see
+[safe:propose](propose.md#in-a-simulation)) and the JSON goes on without a
+signature for it: it still executes in that simulation, where the Safe
+counts the approvals, and carries nothing to use outside it.
 
 ## Owner Safes
 
