@@ -46,7 +46,13 @@ export async function gateSignable(
     {},
     executor,
     pending,
-    { resolveApproved: approvedResolver(module) },
+    {
+      resolveApproved: approvedResolver(module),
+      // A safe:confirm-onchain of this run was reviewed where it stands,
+      // with its own --allow-* options: the command around it does not ask
+      // for them again.
+      reviewed: (safe, hash) => !!module.approvedItem(safe, hash),
+    },
   );
   const enforced =
     typeof enforce === "function" ? await enforce(report) : enforce;

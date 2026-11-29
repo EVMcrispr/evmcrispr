@@ -82,7 +82,7 @@ safe:propose $ownerSafe (
   safe:confirm-onchain $safe (
     safe:add-owner $newOwner --threshold 2
   ) --nonce 9 --allow-new-owners $newOwner
-) --nonce 61 --allow-new-owners $newOwner
+) --nonce 61
 ```
 
 With `--hash <safeTxHash>` after each `--nonce`, neither Safe's transaction
@@ -104,7 +104,10 @@ transaction that block becomes carries what it approves (in the JSON of
 [safe:propose-offline](propose-offline.md), its `approves`), and is reviewed
 by it: whoever signs or executes the enclosing Safe's transaction names the
 same owners, threshold or delegatecalls with `--allow-*` options, since
-approving is signing. An approval of a hash the review cannot find, in the
+approving is signing. The command around a `safe:confirm-onchain` does not
+ask for them again: they are named once, where it stands, and the others who
+confirm or execute the enclosing transaction later name them in their own
+scripts. An approval of a hash the review cannot find, in the
 JSON or on the other Safe's Transaction Service queue, is refused until
 `--allow-approved-hashes <hash>` names it. One whose hash cannot be read from
 the transaction, such as an argument of a smart batch resolved at execution

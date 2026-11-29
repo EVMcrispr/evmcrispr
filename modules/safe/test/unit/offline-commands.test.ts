@@ -458,6 +458,28 @@ safe:propose-offline $approval ${ownerSafe} (
     ).rejects.toThrow("--nonce only applies to a command block");
   });
 
+  it("what a nested confirm-onchain allows is not asked again around it", async () => {
+    const ownerSafe = "0x4444444444444444444444444444444444444444";
+    const newOwner = "0x5555555555555555555555555555555555555555";
+    parentOwners = [ownerSafe, accounts[1].address];
+    ownerSafes.set(ownerSafe, {
+      owners: [accounts[0].address],
+      threshold: 1n,
+      nonce: 5n,
+    });
+    const nested = (allow = "") =>
+      run(`safe:execute ${ownerSafe} (
+  safe:confirm-onchain ${safe} (
+    safe:add-owner ${newOwner}
+  )${allow}
+)`);
+    // The owner change is allowed where it is confirmed, once.
+    await expect(nested()).rejects.toThrow("safe:confirm-onchain refused");
+    expect(
+      (await nested(` --allow-new-owners ${newOwner}`)).actions,
+    ).toHaveLength(1);
+  });
+
   it("an owner Safe approves a block-composed transaction, both hashes expected", async () => {
     const ownerSafe = "0x4444444444444444444444444444444444444444";
     const newOwner = "0x5555555555555555555555555555555555555555";

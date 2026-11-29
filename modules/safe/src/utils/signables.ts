@@ -787,6 +787,10 @@ const MAX_APPROVAL_DEPTH = 4;
 export interface ReviewOptions {
   /** Looks up an approved hash the JSON does not carry. */
   resolveApproved?: ApprovedResolver;
+  /** Whether the item with `hash` on `safe` was already reviewed, and what
+   *  it does allowed, where it was confirmed: its findings then stand as
+   *  notices, not as something to allow a second time. */
+  reviewed?: (safe: Address, hash: Hex) => boolean;
   /** Approved items known from an enclosing review. */
   approved?: SafeSignable[];
   depth?: number;
@@ -1116,8 +1120,15 @@ async function reviewApprovals(
           }
         : { decodedCalls: inner.decodedCalls }),
     };
+    const reviewed = options.reviewed?.(safe, hash);
     findings.push(
-      ...inner.contentFindings.map((f) => liftedFinding(path, safe, f)),
+      ...inner.contentFindings.map((f) =>
+        liftedFinding(
+          path,
+          safe,
+          reviewed ? { ...f, severity: "notice" as const } : f,
+        ),
+      ),
     );
   }
   return findings;
