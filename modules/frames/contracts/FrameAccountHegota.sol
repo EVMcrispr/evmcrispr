@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.28;
+pragma solidity ^0.8.28;
 
-import {HegotaSupport, Devnet, Scope, TxParam} from "@forshtat/hegota-support/contracts/HegotaSupport.sol";
+import {Scope, TXPARAM_SIG_HASH, approve, txparam} from "./FrameOpcodes.sol";
 import {
     IERC7579AccountConfig,
     IERC7579Execution,
@@ -24,11 +24,10 @@ import {ERC7739} from "@openzeppelin/contracts/utils/cryptography/signers/draft-
 /// implementation and used through clones made by FrameAccountFactory; each clone carries its owner as its
 /// immutable argument. An ERC-7579 account as far as single and batch execution and executor modules go;
 /// ERC-1271 through ERC-7739, so a signature made for one account is not valid for another of the same owner.
-/// The same account built for the Hegota devnet (hegota-support's EIP7906_WORKSHOP), where ethrex numbers
-/// SIGDATACOPY 0xba (0xb5 is EIP-8272's RECENTROOTREFLOAD there), an opcode hegota-support 0.0.1 has no helper
-/// for: the account deploys its own.
+/// The same account built for the Hegota devnet, where ethrex numbers SIGDATACOPY 0xba (0xb5 is EIP-8272's
+/// RECENTROOTREFLOAD there). The compiler emits 0xb5 for its builtin and inline assembly has no `verbatim`, so
+/// this one opcode stays in a helper contract the account deploys.
 contract FrameAccountHegota is
-    HegotaSupport(Devnet.EIP7906_WORKSHOP),
     EIP712("EVMcrispr Frame Account", "1"),
     ERC7739,
     ERC721Holder,
@@ -52,8 +51,7 @@ contract FrameAccountHegota is
 
     mapping(address module => bool) private _executors;
 
-    /// SIGDATACOPY at 0xba, called like hegota-support's helpers: abi.encode(dataOffset, length, signatureIndex)
-    /// in, the bytes out. Runtime: SIGDATACOPY(0, dataOffset, length, signatureIndex); RETURN(0, length).
+    /// SIGDATACOPY at 0xba: abi.encode(dataOffset, length, signatureIndex) in, the bytes out. Runtime: SIGDATACOPY(0, dataOffset, length, signatureIndex); RETURN(0, length).
     address private immutable _SIG_DATA_COPY_0XBA = _deploySigDataCopy();
 
     function _deploySigDataCopy() private returns (address helper) {
@@ -93,7 +91,7 @@ contract FrameAccountHegota is
 
     /// The VERIFY frame lands here, with the scope its flags allow (execution, or execution and payment).
     function verify(uint8 scope) external {
-        bytes32 sigHash = bytes32(txparam(TxParam.SIG_HASH));
+        bytes32 sigHash = bytes32(txparam(TXPARAM_SIG_HASH));
         bytes memory signature = _sigdatacopy(0, 65, 0);
         bytes32 digest = _hashTypedDataV4(keccak256(abi.encode(FRAME_TRANSACTION_TYPEHASH, sigHash)));
         // Only the canonical form of a signature (low s, v 27 or 28), as OpenZeppelin's ECDSA checks.

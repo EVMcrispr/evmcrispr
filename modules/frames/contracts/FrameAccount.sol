@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.28;
+pragma solidity ^0.8.28;
 
-import {HegotaSupport, Devnet, Scope, TxParam} from "@forshtat/hegota-support/contracts/HegotaSupport.sol";
+import {Scope, TXPARAM_SIG_HASH, approve, sigdatacopy, txparam} from "./FrameOpcodes.sol";
 import {
     IERC7579AccountConfig,
     IERC7579Execution,
@@ -25,7 +25,6 @@ import {ERC7739} from "@openzeppelin/contracts/utils/cryptography/signers/draft-
 /// immutable argument. An ERC-7579 account as far as single and batch execution and executor modules go;
 /// ERC-1271 through ERC-7739, so a signature made for one account is not valid for another of the same owner.
 contract FrameAccount is
-    HegotaSupport(Devnet.ERC8421_WORKSHOP),
     EIP712("EVMcrispr Frame Account", "1"),
     ERC7739,
     ERC721Holder,
@@ -64,7 +63,7 @@ contract FrameAccount is
 
     /// The VERIFY frame lands here, with the scope its flags allow (execution, or execution and payment).
     function verify(uint8 scope) external {
-        bytes32 sigHash = bytes32(txparam(TxParam.SIG_HASH));
+        bytes32 sigHash = bytes32(txparam(TXPARAM_SIG_HASH));
         bytes memory signature = sigdatacopy(0, 65, 0);
         bytes32 digest = _hashTypedDataV4(keccak256(abi.encode(FRAME_TRANSACTION_TYPEHASH, sigHash)));
         // Only the canonical form of a signature (low s, v 27 or 28), as OpenZeppelin's ECDSA checks.

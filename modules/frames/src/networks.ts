@@ -131,7 +131,7 @@ export function isPostTxNetwork(chainId: number): boolean {
 }
 
 /** Whether `chainId`'s network runs the Hegota devnet's client build, whose
- *  frame opcodes and contracts differ (hegota-support's EIP7906_WORKSHOP). */
+ *  frame opcodes and contracts differ (SIGDATACOPY at 0xba). */
 export function isHegotaBuild(chainId: number): boolean {
   const network = frameNetwork(chainId);
   return (

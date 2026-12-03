@@ -208,9 +208,11 @@ for (const [backend, create] of [
         ok(result, `${who}'s verify frame`);
         // Set by APPROVE during the call (narrowed to undefined above).
         expect(ctx.approved as number | undefined).toBe(f.flags);
-        // It ran calls the rules look at (the clone's DELEGATECALL, the
-        // signature's reads), and broke none.
-        expect(result.steps?.length).toBeGreaterThan(0);
+        // The account ran calls the rules look at (the clone's DELEGATECALL,
+        // its argument's code read, ecrecover) and broke none; the sponsor
+        // ran none at all: TXPARAM and APPROVE are opcodes in its own code.
+        if (i === 0) expect(result.steps?.length).toBeGreaterThan(0);
+        else expect(result.steps).toEqual([]);
         expect(
           await traceViolation(result.steps ?? [], {
             sender: account,

@@ -95,7 +95,7 @@ function contractsOf(
   };
 }
 
-/** The tracer devnets' build (hegota-support's ERC8421_WORKSHOP). */
+/** The tracer devnets' build (SIGDATACOPY at 0xb5, the EIP's number). */
 const TRACER = contractsOf(frameAccountBytecode, frameSponsorBytecode);
 /** The Hegota devnet's build (EIP7906_WORKSHOP, SIGDATACOPY at 0xba). */
 const HEGOTA = contractsOf(
