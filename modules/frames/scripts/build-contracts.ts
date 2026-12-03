@@ -1,4 +1,4 @@
-// Compiles contracts/*.sol (resolving hegota-support and OpenZeppelin) and writes the committed
+// Compiles contracts/*.sol (with the frame-opcode solc, resolving OpenZeppelin) and writes the committed
 // src/contracts/artifacts.ts. Run: bun run build:contracts
 import { readFileSync, writeFileSync } from "node:fs";
 import { compileFrameContract } from "./compile";
@@ -7,7 +7,7 @@ const contracts = [
   ["FrameAccount", "frameAccount"],
   ["FrameSponsor", "frameSponsor"],
   ["FrameAccountFactory", "frameAccountFactory"],
-  // The Hegota devnet's builds (hegota-support's EIP7906_WORKSHOP).
+  // The Hegota devnet's builds (SIGDATACOPY at 0xba).
   ["FrameAccountHegota", "frameAccountHegota"],
   ["FrameSponsorHegota", "frameSponsorHegota"],
 ] as const;

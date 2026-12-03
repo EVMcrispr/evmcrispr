@@ -1,73 +1,81 @@
-// Compiles one of the module's contracts with solc-js 0.8.28, resolving
-// imports from @forshtat/hegota-support and @openzeppelin/contracts (the
-// only two sources it accepts). The settings are the ones hegota-support's
-// own compileSolidity uses, so a contract that imports only hegota-support
-// compiles to the same bytecode either way.
+// Compiles one of the module's contracts with the frame-opcode solc
+// (scripts/solc.ts), so APPROVE, TXPARAM and SIGDATACOPY are the opcodes
+// themselves in the contract's own code. Imports resolve from the
+// module's contracts/ and from @openzeppelin/contracts, the only two
+// sources it accepts; every source is read here and handed to the
+// compiler, which reads no file itself.
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Abi, Hex } from "viem";
+import { frameSolc } from "./solc";
 
 const require = createRequire(import.meta.url);
 
-/** The directory of the package `name`, found from one of its files. */
-function packageRoot(entry: string, marker: string): string {
-  let dir = dirname(require.resolve(entry));
-  while (!existsSync(join(dir, marker))) {
-    const up = dirname(dir);
-    if (up === dir) throw new Error(`cannot find ${marker} above ${entry}`);
-    dir = up;
-  }
-  return dir;
+const CONTRACTS = join(dirname(fileURLToPath(import.meta.url)), "../contracts");
+const OPENZEPPELIN = "@openzeppelin/contracts/";
+
+/** The file behind a source unit name, or why there is none. */
+function read(unit: string): string {
+  const file = unit.startsWith(OPENZEPPELIN)
+    ? join(
+        dirname(require.resolve("@openzeppelin/contracts/package.json")),
+        unit.slice(OPENZEPPELIN.length),
+      )
+    : !unit.includes("/")
+      ? join(CONTRACTS, unit)
+      : undefined;
+  if (!file)
+    throw new Error(
+      `cannot import "${unit}": only "./…" in contracts/ and "${OPENZEPPELIN}…" resolve`,
+    );
+  if (!existsSync(file)) throw new Error(`no such file: ${unit}`);
+  return readFileSync(file, "utf8");
 }
 
-const ROOTS: [prefix: string, root: () => string][] = [
-  [
-    "@forshtat/hegota-support/",
-    () =>
-      packageRoot(
-        "@forshtat/hegota-support/solidity",
-        "contracts/HegotaSupport.sol",
-      ),
-  ],
-  [
-    "@openzeppelin/contracts/",
-    () => dirname(require.resolve("@openzeppelin/contracts/package.json")),
-  ],
-];
+const IMPORT = /^\s*import\s+(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']\s*;/gm;
 
-function findImports(path: string): { contents: string } | { error: string } {
-  for (const [prefix, root] of ROOTS) {
-    if (!path.startsWith(prefix)) continue;
-    const file = join(root(), path.slice(prefix.length));
-    return existsSync(file)
-      ? { contents: readFileSync(file, "utf8") }
-      : { error: `no such file: ${path}` };
+/** `source` and everything it imports, by source unit name. */
+function closure(
+  unit: string,
+  source: string,
+  sources: Record<string, { content: string }> = {},
+): Record<string, { content: string }> {
+  sources[unit] = { content: source };
+  for (const [, path] of source.matchAll(IMPORT)) {
+    const imported = path!.startsWith(".")
+      ? posix.normalize(posix.join(posix.dirname(unit), path!))
+      : path!;
+    if (imported.startsWith("../"))
+      throw new Error(`cannot import "${path}" from ${unit}`);
+    if (!(imported in sources)) closure(imported, read(imported), sources);
   }
-  return {
-    error: `cannot import "${path}": only ${ROOTS.map(([p]) => `"${p}…"`).join(" and ")} resolve`,
-  };
+  return sources;
 }
 
 export function compileFrameContract(
   name: string,
   source: string,
 ): { abi: Abi; bytecode: Hex } {
-  const solc = require("solc");
-  const out = JSON.parse(
-    solc.compile(
-      JSON.stringify({
-        language: "Solidity",
-        sources: { [`${name}.sol`]: { content: source } },
-        settings: {
-          evmVersion: "cancun",
-          optimizer: { enabled: true, runs: 200 },
-          outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
-        },
-      }),
-      { import: findImports },
-    ),
-  ) as {
+  const input = JSON.stringify({
+    language: "Solidity",
+    sources: closure(`${name}.sol`, source),
+    settings: {
+      evmVersion: "cancun+eip8141",
+      optimizer: { enabled: true, runs: 200 },
+      outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
+    },
+  });
+  const run = spawnSync(frameSolc(), ["--standard-json"], {
+    input,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (run.status !== 0)
+    throw new Error(`solc failed: ${run.error?.message ?? run.stderr}`);
+  const out = JSON.parse(run.stdout) as {
     errors?: { severity: string; formattedMessage: string }[];
     contracts?: Record<
       string,

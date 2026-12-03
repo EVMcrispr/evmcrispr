@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.28;
+pragma solidity ^0.8.28;
 
-import {HegotaSupport, Devnet, Scope, TxParam} from "@forshtat/hegota-support/contracts/HegotaSupport.sol";
+import {Scope, TXPARAM_SENDER, approve, txparam} from "./FrameOpcodes.sol";
 
 /// pays the gas of one account's frame transactions. Funded by plain transfers; its owner can withdraw.
 /// No storage and no BALANCE (banned for an unstaked payer during validation).
-contract FrameSponsor is HegotaSupport(Devnet.ERC8421_WORKSHOP) {
+contract FrameSponsor {
     address public immutable owner;
     address public immutable sponsored;
 
@@ -19,7 +19,7 @@ contract FrameSponsor is HegotaSupport(Devnet.ERC8421_WORKSHOP) {
 
     /// The pay frame lands here.
     function verify() external {
-        require(address(uint160(txparam(TxParam.SENDER))) == sponsored, "not sponsored");
+        require(address(uint160(txparam(TXPARAM_SENDER))) == sponsored, "not sponsored");
         approve(Scope.PAYMENT);
     }
 
