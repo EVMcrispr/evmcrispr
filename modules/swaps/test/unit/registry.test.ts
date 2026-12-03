@@ -31,6 +31,7 @@ describe("Swaps > venues > registry", () => {
     expect(Object.keys(VENUES)).to.have.members([
       "delora",
       "uniswap",
+      "uniswapapi",
       "uniswapv4",
       "uniswapv3",
       "uniswapv2",

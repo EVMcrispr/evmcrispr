@@ -15,6 +15,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `$swaps:deloraApiKey` | `string` | — | API key for the Delora swap venue. |
+| `$swaps:uniswapApiKey` | `string` | — | API key for the UniswapAPI swap venue (Uniswap's Trading API), from the Uniswap developer portal. |
 
 ## Commands
 

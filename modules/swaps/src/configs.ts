@@ -7,4 +7,10 @@ export const configs: ConfigDef[] = [
     type: "string",
     description: "API key for the Delora swap venue.",
   },
+  {
+    name: "uniswapApiKey",
+    type: "string",
+    description:
+      "API key for the UniswapAPI swap venue (Uniswap's Trading API), from the Uniswap developer portal.",
+  },
 ];

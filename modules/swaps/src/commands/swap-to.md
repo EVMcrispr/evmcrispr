@@ -30,7 +30,7 @@ swaps:swap-to <amountOut> <tokenOut> <from> <tokenIn>
 | `--fee` | `number` | Build time | Explicit single-pool V3/V4 fee tier; required when a runtime amount cannot be quoted |
 | `--max` | `number` | Runtime in smart blocks | Maximum input in base units (overrides --slippage) |
 | `--slippage` | `number` | Build time | Maximum slippage vs. the quote, in percent (default 0.5) |
-| `--using` | `swap-venue` | Build time | Venue: Delora, Uniswap, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, Balancer, or CoWSwap (default: the best venue available on the chain) |
+| `--using` | `swap-venue` | Build time | Venue: Delora, Uniswap, UniswapAPI, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, Balancer, or CoWSwap (default: the best venue available on the chain) |
 | `--to` | `address` | Runtime in smart blocks | Recipient of the output (defaults to the connected account) |
 | `--deadline` | `number` | Runtime in smart blocks | Unix timestamp after which the swap reverts (default: 20 minutes after the latest block; 7 days for a CoWSwap order a contract pre-signs) |
 | `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
@@ -88,10 +88,19 @@ Every quote is read from the chain, so a fork is routed like a live chain.
 `UniswapV2`, `UniswapV3` and `UniswapV4` search the same way within their
 own version.
 
+`--using UniswapAPI` asks Uniswap's Trading API, the router behind the
+app, which may also split an order between routes. It needs an API key
+from the Uniswap developer portal, set with `set $swaps:uniswapApiKey
+"<key>"`. Its swaps are on-chain only (an order the API would fill off-chain
+needs a signature and is refused) and use no Permit2 signature: the sender
+approves the API's proxy, so a Safe or any other contract can swap through
+it. `--min` and `--slippage` set the API's own bound, never looser than
+asked.
+
 ## Inside a simulation
 
-`sim:fork` picks the same venue a live run would. Delora and Balancer
-quote against the live chain, not the fork, so their route does not see
+`sim:fork` picks the same venue a live run would. Delora, UniswapAPI and
+Balancer quote against the live chain, not the fork, so their route does not see
 the fork's own changes (balances set with `sim:set-balance`, earlier
 swaps); it runs on the fork against the router's bounds like any call.
 

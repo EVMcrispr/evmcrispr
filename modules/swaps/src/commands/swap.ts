@@ -69,7 +69,7 @@ export default defineCommand<Swaps>({
       name: "using",
       type: "swap-venue",
       description:
-        "Venue: Delora, Uniswap, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, Balancer, or CoWSwap (default: the best venue available on the chain)",
+        "Venue: Delora, Uniswap, UniswapAPI, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, Balancer, or CoWSwap (default: the best venue available on the chain)",
     },
     {
       name: "to",

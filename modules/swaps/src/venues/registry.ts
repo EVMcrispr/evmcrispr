@@ -7,6 +7,7 @@ import honeyswap from "./honeyswap";
 import sushiswap from "./sushiswap";
 import type { VenueAdapter } from "./types";
 import uniswap from "./uniswap";
+import uniswapApi from "./uniswap-api";
 import uniswapV2 from "./uniswap-v2";
 import uniswapV3 from "./uniswap-v3";
 import uniswapV4 from "./uniswap-v4";
@@ -16,6 +17,7 @@ export const VENUES: Record<string, VenueAdapter> = Object.fromEntries(
   [
     delora,
     uniswap,
+    uniswapApi,
     uniswapV4,
     uniswapV3,
     uniswapV2,
