@@ -1,5 +1,7 @@
 import { chainLabel, ErrorException } from "@evmcrispr/sdk";
-import type { Address } from "viem";
+import type { Address, Hex } from "viem";
+import { concat, encodePacked, hashTypedData } from "viem";
+import type { CowOrderReading } from "./cowWatch";
 
 export const COW_SETTLEMENT: Address =
   "0x9008D19f58AAbD9eD0D60971565AA8510560ab41";
@@ -17,6 +19,11 @@ export const COW_NETWORKS: Record<number, string> = {
   8453: "base",
   42161: "arbitrum_one",
 };
+
+/** How the owner authorises an order: an EIP-712 signature from an EOA, or
+ *  `setPreSignature` on the settlement sent by the owner itself, which is
+ *  how a contract (a Safe, a DAO) places one. */
+export type CowSigningScheme = "eip712" | "presign";
 
 const ZERO_APP_DATA =
   "0x0000000000000000000000000000000000000000000000000000000000000000";
@@ -90,6 +97,7 @@ export async function fetchCowQuote(
     kind: "sell" | "buy";
     amount: bigint;
     validTo: number;
+    signingScheme: CowSigningScheme;
   },
 ): Promise<CowQuote> {
   const res = await post(`${baseUrl(chainId)}/quote`, {
@@ -102,7 +110,7 @@ export async function fetchCowQuote(
       ? { sellAmountBeforeFee: params.amount.toString() }
       : { buyAmountAfterFee: params.amount.toString() }),
     validTo: params.validTo,
-    signingScheme: "eip712",
+    signingScheme: params.signingScheme,
   });
   if (!res.ok) {
     const body = (await res.text()).slice(0, 200);
@@ -114,6 +122,32 @@ export async function fetchCowQuote(
   return quote;
 }
 
+const ORDER_TYPES = {
+  Order: [
+    { name: "sellToken", type: "address" },
+    { name: "buyToken", type: "address" },
+    { name: "receiver", type: "address" },
+    { name: "sellAmount", type: "uint256" },
+    { name: "buyAmount", type: "uint256" },
+    { name: "validTo", type: "uint32" },
+    { name: "appData", type: "bytes32" },
+    { name: "feeAmount", type: "uint256" },
+    { name: "kind", type: "string" },
+    { name: "partiallyFillable", type: "bool" },
+    { name: "sellTokenBalance", type: "string" },
+    { name: "buyTokenBalance", type: "string" },
+  ],
+} as const;
+
+function orderDomain(chainId: number) {
+  return {
+    name: "Gnosis Protocol",
+    version: "v2",
+    chainId,
+    verifyingContract: COW_SETTLEMENT,
+  } as const;
+}
+
 export function buildOrderTypedData(chainId: number, order: CowOrder): string {
   return JSON.stringify({
     types: {
@@ -123,28 +157,10 @@ export function buildOrderTypedData(chainId: number, order: CowOrder): string {
         { name: "chainId", type: "uint256" },
         { name: "verifyingContract", type: "address" },
       ],
-      Order: [
-        { name: "sellToken", type: "address" },
-        { name: "buyToken", type: "address" },
-        { name: "receiver", type: "address" },
-        { name: "sellAmount", type: "uint256" },
-        { name: "buyAmount", type: "uint256" },
-        { name: "validTo", type: "uint32" },
-        { name: "appData", type: "bytes32" },
-        { name: "feeAmount", type: "uint256" },
-        { name: "kind", type: "string" },
-        { name: "partiallyFillable", type: "bool" },
-        { name: "sellTokenBalance", type: "string" },
-        { name: "buyTokenBalance", type: "string" },
-      ],
+      ...ORDER_TYPES,
     },
     primaryType: "Order",
-    domain: {
-      name: "Gnosis Protocol",
-      version: "v2",
-      chainId,
-      verifyingContract: COW_SETTLEMENT,
-    },
+    domain: orderDomain(chainId),
     message: {
       sellToken: order.sellToken,
       buyToken: order.buyToken,
@@ -162,11 +178,38 @@ export function buildOrderTypedData(chainId: number, order: CowOrder): string {
   });
 }
 
+/** The uid the settlement knows an order by: its EIP-712 digest, its owner
+ *  and its validTo. Computed here so what a contract pre-signs is the order
+ *  it was shown, whatever the orderbook answers. */
+export function cowOrderUid(
+  chainId: number,
+  order: CowOrder,
+  owner: Address,
+): Hex {
+  const digest = hashTypedData({
+    domain: orderDomain(chainId),
+    types: ORDER_TYPES,
+    primaryType: "Order",
+    message: {
+      ...order,
+      appData: (order.appData || ZERO_APP_DATA) as Hex,
+      sellTokenBalance: order.sellTokenBalance,
+      buyTokenBalance: order.buyTokenBalance,
+    },
+  });
+  return concat([
+    digest,
+    encodePacked(["address", "uint32"], [owner, order.validTo]),
+  ]);
+}
+
 export async function postOrder(
   chainId: number,
   order: CowOrder,
   from: Address,
-  signature: `0x${string}`,
+  signingScheme: CowSigningScheme,
+  /** The EIP-712 signature; a pre-signed order carries its owner's address. */
+  signature: Hex,
 ): Promise<string> {
   const res = await post(`${baseUrl(chainId)}/orders`, {
     sellToken: order.sellToken,
@@ -181,7 +224,7 @@ export async function postOrder(
     partiallyFillable: order.partiallyFillable,
     sellTokenBalance: order.sellTokenBalance,
     buyTokenBalance: order.buyTokenBalance,
-    signingScheme: "eip712",
+    signingScheme,
     signature,
     from,
   });
@@ -192,6 +235,37 @@ export async function postOrder(
     );
   }
   return (await res.json()) as string;
+}
+
+/** An order's status and what it executed, as the orderbook reports it. */
+export async function fetchCowOrder(
+  chainId: number,
+  uid: string,
+): Promise<CowOrderReading> {
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl(chainId)}/orders/${uid}`, {
+      headers: { Accept: "application/json" },
+    });
+  } catch (err) {
+    throw new ErrorException(
+      `CoWSwap request failed: ${err instanceof Error ? err.message : err}`,
+    );
+  }
+  if (!res.ok)
+    throw new ErrorException(
+      `CoWSwap order lookup failed (HTTP ${res.status}): ${(await res.text()).slice(0, 200)}`,
+    );
+  const body = (await res.json()) as {
+    status: CowOrderReading["status"];
+    executedSellAmount: string;
+    executedBuyAmount: string;
+  };
+  return {
+    status: body.status,
+    executedSellAmount: BigInt(body.executedSellAmount),
+    executedBuyAmount: BigInt(body.executedBuyAmount),
+  };
 }
 
 const EXPLORER_PREFIXES: Record<number, string> = {

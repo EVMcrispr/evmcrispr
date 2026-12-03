@@ -10,8 +10,10 @@ import type Swaps from "..";
  * - "api": quote/calldata come from an HTTP service, quoted against the
  *   live chain: inside sim:fork the route does not see the fork's own
  *   changes, and runs there against the router's bounds like any call.
- * - "intent": signs an order via a wallet action and posts it off-chain;
- *   never picked implicitly and rejected inside batches and forks.
+ * - "intent": posts an order off-chain, signed by the sender's wallet or,
+ *   for a contract sender, pre-signed by the actions it returns; never
+ *   picked implicitly. Inside a fork the order is not posted but filled on
+ *   the fork (see lib/cowSim).
  */
 export type VenueKind = "onchain" | "api" | "intent";
 
@@ -48,6 +50,8 @@ export interface SwapRequest extends Omit<QuoteRequest, "amount"> {
   recipient: Address | RuntimeValue;
   /** Unix timestamp. */
   deadline: SmartAmount;
+  /** Whether --deadline gave it, or the command's default did. */
+  deadlineGiven?: boolean;
   skipApproval?: boolean;
   /** Reuse when the command already quoted this request. */
   quote?: Quote;
@@ -61,6 +65,9 @@ export interface SwapPlan {
   approvalAmount?: SmartAmount;
   /** Actions to run after any auto-approve action ([] for intent venues). */
   actions: Action[];
+  /** Called with all the swap's actions, approval included: an intent
+   *  venue follows its order from them. */
+  follow?(actions: Action[]): void;
 }
 
 export interface VenueAdapter {

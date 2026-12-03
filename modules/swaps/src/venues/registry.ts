@@ -1,6 +1,5 @@
 import type { Module } from "@evmcrispr/sdk";
 import { chainLabel, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
-import { activeSimMode } from "../utils/sim";
 import balancer from "./balancer";
 import cowswap from "./cowswap";
 import delora from "./delora";
@@ -41,7 +40,7 @@ export const DEFAULT_ORDER: VenueAdapter[] = [
 
 /**
  * Pick the venue for a swap or quote: the --using value when given
- * (validated against the current chain, sim mode, and exact-out support),
+ * (validated against the current chain and exact-out support),
  * otherwise the first venue in DEFAULT_ORDER that fits.
  */
 export async function resolveVenue(
@@ -50,7 +49,6 @@ export async function resolveVenue(
   { exactOut = false }: { exactOut?: boolean } = {},
 ): Promise<VenueAdapter> {
   const chainId = await module.getChainId();
-  const sim = activeSimMode(module);
 
   if (name !== undefined) {
     const venue = VENUES[name.toLowerCase()];
@@ -63,13 +61,6 @@ export async function resolveVenue(
     if (!venue.supports(chainId)) {
       throw new ErrorException(
         `${venue.name} is not available on ${chainLabel(chainId)}`,
-      );
-    }
-    // A fork changes nothing off-chain: an intent venue would place a
-    // real order on the live orderbook.
-    if (sim && venue.kind === "intent") {
-      throw new ErrorException(
-        `${venue.name} places a real order on its orderbook and cannot run inside a simulation`,
       );
     }
     if (exactOut && !venue.supportsExactOut) {

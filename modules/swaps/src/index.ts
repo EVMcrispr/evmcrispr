@@ -2,6 +2,7 @@ import { defineModule } from "@evmcrispr/sdk";
 import { commands, configs, helpers } from "./_generated";
 import { types } from "./argTypes";
 import type { TwapReference } from "./twap/types";
+import type { SimCowOrder } from "./venues/lib/cowSim";
 
 export default class Swaps extends defineModule(
   "swaps",
@@ -24,4 +25,7 @@ export default class Swaps extends defineModule(
   /** Orders created in this run, by `chainId:orderHash`, so they resolve
    * before their registration is mined. */
   readonly twapOrders = new Map<string, TwapReference>();
+  /** CoWSwap orders simulated in this run, by lowercased uid, until the
+   * fork's stand-in solver fills them. */
+  readonly simCowOrders = new Map<string, SimCowOrder>();
 }

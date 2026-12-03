@@ -92,11 +92,10 @@ describe("Swaps > venues > registry", () => {
     );
   });
 
-  it("refuses intent venues under a sim fork, which would place a real order", async () => {
-    await expectRejection(
-      () => resolveVenue(stubModule(100, "anvil"), "CoWSwap"),
-      "CoWSwap places a real order on its orderbook and cannot run inside a simulation",
-    );
+  it("lets a sim fork use CoWSwap, whose orders the fork fills itself", async () => {
+    expect(
+      (await resolveVenue(stubModule(100, "anvil"), "CoWSwap")).name,
+    ).to.eq("CoWSwap");
   });
 
   it("errors when no venue covers the chain", async () => {

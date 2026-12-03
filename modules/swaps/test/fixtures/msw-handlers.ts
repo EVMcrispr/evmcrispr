@@ -111,6 +111,16 @@ export const swapServiceHandlers = [
     cowState.orders.push(await request.json());
     return HttpResponse.json(COW_MOCK_UID, { status: 201 });
   }),
+  // An order's status: the last one posted, filled at its limit, so the
+  // box that follows it ends at once.
+  http.get("https://api.cow.fi/xdai/api/v1/orders/:uid", () => {
+    const order = cowState.orders.at(-1);
+    return HttpResponse.json({
+      status: "fulfilled",
+      executedSellAmount: order?.sellAmount ?? "0",
+      executedBuyAmount: order?.buyAmount ?? "0",
+    });
+  }),
 
   http.get(
     "https://api.cow.fi/:network/api/v1/token/:token/native_price",

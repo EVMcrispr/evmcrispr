@@ -83,7 +83,7 @@ export default defineCommand<Swaps>({
       runtime: true,
       type: "number",
       description:
-        "Unix timestamp after which the swap reverts (default: 20 minutes after the latest block)",
+        "Unix timestamp after which the swap reverts (default: 20 minutes after the latest block; 7 days for a CoWSwap order a contract pre-signs)",
     },
     {
       name: "no-approve",
@@ -94,9 +94,6 @@ export default defineCommand<Swaps>({
   completions: {
     from: () => [fieldItem("from")],
   },
-  batchable: (_args, opts) =>
-    String(opts.using ?? "").toLowerCase() !== "cowswap" ||
-    "CoWSwap signs and posts an off-chain order and cannot run inside a batch",
   async run(
     module,
     { amountOut, tokenOut, from, tokenIn },
@@ -132,9 +129,11 @@ export default defineCommand<Swaps>({
     const owner = await module.getSender();
     const recipient = opts.to ?? owner;
     const venue = await resolveVenue(module, opts.using, { exactOut: true });
-    if (interpreters.batchContext && venue.kind === "intent") {
+    // A smart batch sends its steps from its own executor, so an order
+    // cannot be signed or pre-signed by its owner from inside one.
+    if (interpreters.batchContext?.smart && venue.kind === "intent") {
       throw new ErrorException(
-        `${venue.name} signs and posts an off-chain order and cannot run inside a ${interpreters.batchContext.name}`,
+        `${venue.name} places an off-chain order and cannot run inside a ${interpreters.batchContext.name}`,
       );
     }
 
@@ -192,6 +191,7 @@ export default defineCommand<Swaps>({
         slippageBps,
         recipient,
         deadline,
+        deadlineGiven: opts.deadline !== undefined,
         skipApproval:
           opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]),
         quote,
@@ -214,6 +214,8 @@ export default defineCommand<Swaps>({
         )),
       );
     }
-    return [...actions, ...plan.actions];
+    const result = [...actions, ...plan.actions];
+    plan.follow?.(result);
+    return result;
   },
 });

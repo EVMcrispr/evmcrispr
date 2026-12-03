@@ -1,22 +1,102 @@
-import { ErrorException } from "@evmcrispr/sdk";
-import { zeroAddress } from "viem";
-import type { CowOrder } from "./lib/cowApi";
+import type { Action, NodesInterpreters } from "@evmcrispr/sdk";
+import {
+  compactAmount,
+  ErrorException,
+  encodeAction,
+  tokenMeta,
+} from "@evmcrispr/sdk";
+import type { Address, Hex } from "viem";
+import { formatUnits, zeroAddress } from "viem";
+import type Swaps from "..";
+import { activeSimMode } from "../utils/sim";
+import type { CowOrder, CowSigningScheme } from "./lib/cowApi";
 import {
   buildOrderTypedData,
   COW_NATIVE_BUY,
   COW_NETWORKS,
+  COW_SETTLEMENT,
   COW_VAULT_RELAYER,
+  cowOrderUid,
   explorerLink,
+  fetchCowOrder,
   fetchCowQuote,
   postOrder,
 } from "./lib/cowApi";
-import type { VenueAdapter } from "./types";
+import { registerSimCowSolver, simCowFill } from "./lib/cowSim";
+import { watchCowOrder } from "./lib/cowWatch";
+import type { SwapRequest, VenueAdapter } from "./types";
 import { requireConcreteSwap } from "./types";
 
 const MAX_UINT32 = 0xffffffff;
 
+/** A pre-signed order's default lifetime: its owner (a Safe collecting
+ *  signatures, a DAO voting) may make it valid long after it is placed.
+ *  The orderbook sets no maximum for pre-signed orders. */
+const PRESIGN_VALIDITY = 7n * 24n * 3600n;
+
 function toValidTo(deadline: bigint): number {
   return deadline > BigInt(MAX_UINT32) ? MAX_UINT32 : Number(deadline);
+}
+
+/** A contract owner (a Safe, a DAO, a smart wallet) cannot sign the order:
+ *  it pre-signs it on-chain instead. An EIP-7702-delegated EOA (code
+ *  0xef0100…) still signs as an EOA. */
+async function signingSchemeFor(
+  module: Swaps,
+  owner: Address,
+): Promise<CowSigningScheme> {
+  const code = await (await module.getClient()).getCode({ address: owner });
+  return code && code !== "0x" && !code.startsWith("0xef0100")
+    ? "presign"
+    : "eip712";
+}
+
+/**
+ * Opens the order's box once the swap's actions are known: titled with
+ * what it trades ("CoWSwap 100 WXDAI → GNO"), following the approval and
+ * any pre-signature, then the orderbook until the order ends.
+ */
+async function orderBox(
+  module: Swaps,
+  interpreters: NodesInterpreters,
+  req: SwapRequest & { amount: bigint },
+  order: CowOrder,
+  uid: Hex,
+  { presign, posted }: { presign: boolean; posted: boolean },
+): Promise<(actions: Action[]) => void> {
+  const [sell, buy] = await Promise.all([
+    tokenMeta(module, req.tokenIn),
+    tokenMeta(module, req.tokenOut),
+  ]);
+  const tokens = sell && buy ? { sell, buy } : undefined;
+  const amount = (value: bigint, decimals: number) =>
+    compactAmount(formatUnits(value, decimals));
+  const title = !tokens
+    ? `CoWSwap order ${uid.slice(0, 10)}…`
+    : req.kind === "exactIn"
+      ? `CoWSwap ${amount(req.amount, tokens.sell.decimals)} ${tokens.sell.symbol} → ${tokens.buy.symbol}`
+      : `CoWSwap ${tokens.sell.symbol} → ${amount(req.amount, tokens.buy.decimals)} ${tokens.buy.symbol}`;
+  return (actions) => {
+    const box = interpreters.box?.({
+      title,
+      detail: presign
+        ? "Waiting for its owner to pre-sign it"
+        : "Open, waiting for a solver",
+      follows: actions,
+      ...(posted
+        ? { links: { "CoW Explorer": explorerLink(req.chainId, uid) } }
+        : {}),
+    });
+    box?.watch((watch) =>
+      watchCowOrder(box, watch, {
+        read: () => fetchCowOrder(req.chainId, uid),
+        presign,
+        validTo: order.validTo,
+        order,
+        tokens,
+      }),
+    );
+  };
 }
 
 const cowswap: VenueAdapter = {
@@ -42,6 +122,7 @@ const cowswap: VenueAdapter = {
       kind: req.kind === "exactIn" ? "sell" : "buy",
       amount: req.amount,
       validTo: toValidTo(block.timestamp + 1200n),
+      signingScheme: await signingSchemeFor(module, from),
     });
     // The fee is taken from the sell side, so the total spend is
     // sellAmount + feeAmount for both order kinds.
@@ -59,25 +140,31 @@ const cowswap: VenueAdapter = {
         "CoWSwap cannot sell the native token; wrap it first with swaps:wrap",
       );
     }
-    const { actionCallback } = interpreters;
-    if (!actionCallback) {
-      throw new ErrorException(
-        "CoWSwap orders require an execution context with wallet access",
-      );
-    }
-
     const owner = req.from;
-    const client = await module.getClient();
-    const code = await client.getCode({ address: owner });
-    // EIP-7702-delegated EOAs (code 0xef0100...) can still sign as EOAs;
-    // only true smart-contract accounts need EIP-1271.
-    if (code && code !== "0x" && !code.startsWith("0xef0100")) {
-      throw new ErrorException(
-        "the connected account is a smart contract; CoWSwap EIP-712 orders need an EOA signer (EIP-1271 signing is not supported yet)",
-      );
+    const signingScheme = await signingSchemeFor(module, owner);
+    const simulated = activeSimMode(module) !== null;
+    const { actionCallback } = interpreters;
+    if (signingScheme === "eip712") {
+      // The sender signs the order off-chain while the script is built:
+      // inside a batch it would be placed before the batch is sent.
+      if (interpreters.batchContext) {
+        throw new ErrorException(
+          `CoWSwap signs and posts an off-chain order and cannot run inside a ${interpreters.batchContext.name}`,
+        );
+      }
+      if (!actionCallback && !simulated) {
+        throw new ErrorException(
+          "CoWSwap orders require an execution context with wallet access",
+        );
+      }
     }
 
-    const validTo = toValidTo(req.deadline);
+    const validTo = toValidTo(
+      signingScheme === "presign" && !req.deadlineGiven
+        ? (await (await module.getClient()).getBlock()).timestamp +
+            PRESIGN_VALIDITY
+        : req.deadline,
+    );
     const buyToken =
       req.tokenOut === zeroAddress ? COW_NATIVE_BUY : req.tokenOut;
     const quote = await fetchCowQuote(req.chainId, {
@@ -88,6 +175,7 @@ const cowswap: VenueAdapter = {
       kind: req.kind === "exactIn" ? "sell" : "buy",
       amount: req.amount,
       validTo,
+      signingScheme,
     });
 
     // Orders must carry feeAmount 0 with the quoted fee folded into the
@@ -110,22 +198,107 @@ const cowswap: VenueAdapter = {
       buyTokenBalance: quote.buyTokenBalance,
     };
 
-    const signature = (await actionCallback({
+    if (simulated) {
+      // Nothing is signed or posted: the fork's stand-in solver fills the
+      // order at its limit once it is valid (see lib/cowSim).
+      const sim = {
+        chainId: req.chainId,
+        uid: cowOrderUid(req.chainId, order, owner),
+        owner,
+        order,
+      };
+      const approval = {
+        approvalTarget: COW_VAULT_RELAYER,
+        approvalAmount: order.sellAmount,
+      };
+      const follow = await orderBox(module, interpreters, req, order, sim.uid, {
+        presign: signingScheme === "presign",
+        posted: false,
+      });
+      if (signingScheme === "presign") {
+        module.simCowOrders.set(sim.uid.toLowerCase(), sim);
+        registerSimCowSolver(module);
+        return {
+          ...approval,
+          follow,
+          actions: [
+            encodeAction(COW_SETTLEMENT, "setPreSignature(bytes,bool)", [
+              sim.uid,
+              true,
+            ]),
+          ],
+        };
+      }
+      // An account's order is valid once signed; the fill follows its
+      // approval, as the swap cannot be inside a batch.
+      return {
+        ...approval,
+        follow,
+        actions: await simCowFill(module, sim, { standInSignature: true }),
+      };
+    }
+
+    if (signingScheme === "presign") {
+      // The order is posted now but only valid once the owner, sending
+      // the actions below, approves the relayer and pre-signs its uid.
+      const uid = cowOrderUid(req.chainId, order, owner);
+      const posted = await postOrder(
+        req.chainId,
+        order,
+        owner,
+        "presign",
+        owner,
+      );
+      if (posted.toLowerCase() !== uid.toLowerCase()) {
+        throw new ErrorException(
+          `the CoWSwap orderbook answered ${posted}, which is not the uid of the order to pre-sign (${uid})`,
+        );
+      }
+      return {
+        approvalTarget: COW_VAULT_RELAYER,
+        approvalAmount: order.sellAmount,
+        follow: await orderBox(module, interpreters, req, order, uid, {
+          presign: true,
+          posted: true,
+        }),
+        actions: [
+          encodeAction(COW_SETTLEMENT, "setPreSignature(bytes,bool)", [
+            uid,
+            true,
+          ]),
+        ],
+      };
+    }
+
+    const signature = (await actionCallback!({
       type: "wallet",
       method: "eth_signTypedData_v4",
       params: [owner, buildOrderTypedData(req.chainId, order)],
     })) as `0x${string}`;
 
-    const orderUid = await postOrder(req.chainId, order, owner, signature);
-    module.context.log(
-      `Placed CoWSwap order ${orderUid}: ${explorerLink(req.chainId, orderUid)}`,
+    const orderUid = await postOrder(
+      req.chainId,
+      order,
+      owner,
+      "eip712",
+      signature,
     );
-
     // The only on-chain action left is the sell-token approval (handled by
     // the command's auto-approve); the order itself settles off-chain.
     return {
       approvalTarget: COW_VAULT_RELAYER,
       approvalAmount: order.sellAmount,
+      follow: await orderBox(
+        module,
+        interpreters,
+        req,
+        order,
+        orderUid as Hex,
+        {
+          presign: false,
+          posted: true,
+        },
+      ),
       actions: [],
     };
   },
