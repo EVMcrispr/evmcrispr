@@ -26,7 +26,8 @@ export default defineCommand<Cow>({
     {
       name: "tokenIn",
       type: "address",
-      description: "ERC-20 token to sell (wrap the native token first)",
+      description:
+        "Token to sell; the zero address sells the native token through CoW's EthFlow contract",
     },
     { name: "to", type: "command", description: "Keyword `to`" },
     {

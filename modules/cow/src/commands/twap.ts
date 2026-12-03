@@ -44,6 +44,7 @@ import type { TwapReference, TwapSchedule } from "../twap/types";
 import { watchTwap } from "../twap/watch";
 import { buildApprovalActions } from "../utils/approval";
 import { activeSimMode } from "../utils/sim";
+import { isContract, isNative, wrapAction, wrappedNative } from "../utils/wrap";
 
 export default defineCommand<Cow, typeof TWAP_ERRORS>({
   smartSupport: {
@@ -66,7 +67,12 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       description:
         "Total sell amount in base units, or the keyword `max` for the funder's whole balance; rounded down to a multiple of --parts, the remainder stays with the funder",
     },
-    { name: "tokenIn", type: "address", description: "ERC-20 token to sell" },
+    {
+      name: "tokenIn",
+      type: "address",
+      description:
+        "Token to sell; the zero address sells the native token, wrapped in the same transaction",
+    },
     { name: "to", type: "command", description: "Keyword `to`" },
     { name: "tokenOut", type: "address", description: "ERC-20 token to buy" },
   ],
@@ -135,17 +141,25 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
   },
   async run(
     module,
-    { variable, amount, tokenIn, to, tokenOut },
+    { variable, amount, tokenIn: given, to, tokenOut },
     { opts, fail, interpreters },
   ) {
     if (to !== "to")
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     // Both tokens are parsed here, so this order is refused before any
     // provider, quote or balance work a loop would otherwise pay for.
-    if (isAddressEqual(tokenIn, tokenOut))
+    if (isAddressEqual(given, tokenOut))
       fail(
         "SameToken",
-        `${await tokenLabel(module, tokenIn)} cannot be sold for itself`,
+        `${await tokenLabel(module, given)} cannot be sold for itself`,
+      );
+    // The native token is sold as its wrapped token, deposited by the funder
+    // in the transaction that registers the order.
+    const native = isNative(given);
+    const tokenIn = native ? wrappedNative(await module.getChainId()) : given;
+    if (native && isAddressEqual(tokenIn, tokenOut))
+      throw new ErrorException(
+        "selling the native token for its wrapped token is a wrap: use swaps:wrap",
       );
     for (const name of ["parts", "every"]) {
       if (opts[name] === undefined)
@@ -175,15 +189,21 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     // `max` sells whatever the funder holds when the script builds. Inside
     // a Safe block that is the balance before the block executes, so two
     // `max` orders for one token would double count and revert on-chain.
+    if (amount === "max" && native && !(await isContract(client, controller)))
+      throw new ErrorException(
+        "`max` of the native token would leave the account nothing to pay gas with; give the amount to sell",
+      );
     const requested =
-      amount === "max"
-        ? await client.readContract({
-            address: tokenIn,
-            abi: erc20Abi,
-            functionName: "balanceOf",
-            args: [controller],
-          })
-        : integer(amount, "<amount>");
+      amount !== "max"
+        ? integer(amount, "<amount>")
+        : native
+          ? await client.getBalance({ address: controller })
+          : await client.readContract({
+              address: tokenIn,
+              abi: erc20Abi,
+              functionName: "balanceOf",
+              args: [controller],
+            });
     const parts = integer(opts.parts, "--parts");
     const min = opts.min === undefined ? undefined : integer(opts.min, "--min");
     if (parts < 2n) throw new ErrorException("--parts must be at least 2");
@@ -331,6 +351,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
           ),
         ]
       : [...(setup?.calls ?? []), provider.create(params)];
+    if (native) actions.unshift(wrapAction(chainId, total));
     setup?.commit();
     // Follows the order until its schedule ends. `client` is the order's
     // chain, even if the script switches chains afterwards.

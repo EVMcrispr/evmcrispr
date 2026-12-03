@@ -1,4 +1,8 @@
-import type { Action, NodesInterpreters } from "@evmcrispr/sdk";
+import type {
+  Action,
+  NodesInterpreters,
+  TransactionAction,
+} from "@evmcrispr/sdk";
 import {
   compactAmount,
   ErrorException,
@@ -7,14 +11,18 @@ import {
 } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import {
+  encodeFunctionData,
   formatUnits,
   isAddressEqual,
   keccak256,
+  parseAbi,
   stringToHex,
   zeroAddress,
 } from "viem";
 import type Cow from "..";
+import { buildApprovalActions } from "../utils/approval";
 import { activeSimMode } from "../utils/sim";
+import { isContract, wrappedNative } from "../utils/wrap";
 import type { CowOrder, CowQuote, CowSigningScheme } from "./api";
 import {
   buildOrderTypedData,
@@ -23,6 +31,7 @@ import {
   COW_SETTLEMENT,
   COW_VAULT_RELAYER,
   cowOrderUid,
+  ETH_FLOW,
   explorerLink,
   fetchCowOrder,
   fetchCowQuote,
@@ -50,12 +59,15 @@ export interface OrderRequest {
   deadline: bigint;
   /** Whether --deadline gave it, or the command's default did. */
   deadlineGiven?: boolean;
+  /** --no-approve: the owner has approved the relayer itself. */
+  skipApproval?: boolean;
 }
 
 export interface OrderPlan {
-  /** The CoW vault relayer, to approve for the sell token. */
-  approvalTarget: Address;
-  approvalAmount: bigint;
+  /** The CoW vault relayer, for the command to approve for the sell token
+   *  in its actions; absent when nothing is left to approve. */
+  approvalTarget?: Address;
+  approvalAmount?: bigint;
   actions: Action[];
   /** Called with all the order's actions, approval included, to open the
    *  box that follows the order. */
@@ -81,12 +93,11 @@ function toValidTo(deadline: bigint): number {
 /** A contract owner (a Safe, a DAO, a smart wallet) cannot sign the order:
  *  it pre-signs it on-chain instead. An EIP-7702-delegated EOA (code
  *  0xef0100…) still signs as an EOA. */
-async function signingSchemeFor(
+export async function signingSchemeFor(
   module: Cow,
   owner: Address,
 ): Promise<CowSigningScheme> {
-  const code = await (await module.getClient()).getCode({ address: owner });
-  return code && code !== "0x" && !code.startsWith("0xef0100")
+  return (await isContract(await module.getClient(), owner))
     ? "presign"
     : "eip712";
 }
@@ -102,7 +113,11 @@ async function orderBox(
   req: OrderRequest,
   order: CowOrder,
   uid: Hex,
-  { presign, posted }: { presign: boolean; posted: boolean },
+  {
+    presign,
+    posted,
+    onchain = false,
+  }: { presign: boolean; posted: boolean; onchain?: boolean },
 ): Promise<(actions: Action[]) => void> {
   const [sell, buy] = await Promise.all([
     tokenMeta(module, req.tokenIn),
@@ -129,8 +144,13 @@ async function orderBox(
     });
     box?.watch((watch) =>
       watchCowOrder(box, watch, {
-        read: () => fetchCowOrder(req.chainId, uid),
+        read: () => fetchCowOrder(req.chainId, uid, { onchain }),
         presign,
+        failure: onchain
+          ? "Not placed"
+          : presign
+            ? "Not pre-signed"
+            : "Approval failed",
         validTo: order.validTo,
         order,
         tokens,
@@ -176,7 +196,7 @@ export function checkQuote(
 export const supportsChain = (chainId: number) => chainId in COW_NETWORKS;
 
 const NATIVE_SELL =
-  "CoWSwap cannot sell the native token; wrap it first with swaps:wrap";
+  "CoWSwap orders sell an ERC-20; the native token is wrapped before an order is placed";
 
 /** What CoW's orderbook quotes for an order, its fee included. */
 export async function quoteOrder(
@@ -188,14 +208,14 @@ export async function quoteOrder(
     from?: Address;
   },
 ): Promise<OrderQuote> {
-  if (req.tokenIn === zeroAddress) {
-    throw new ErrorException(NATIVE_SELL);
-  }
+  // The native token is priced as its wrapped token, which an order sells.
+  const sellToken =
+    req.tokenIn === zeroAddress ? wrappedNative(req.chainId) : req.tokenIn;
   const from = req.from ?? (await module.getConnectedAccount(true));
   const client = await module.getClient();
   const block = await client.getBlock();
   const quote = await fetchCowQuote(req.chainId, {
-    sellToken: req.tokenIn,
+    sellToken,
     buyToken: req.tokenOut === zeroAddress ? COW_NATIVE_BUY : req.tokenOut,
     from,
     receiver: from,
@@ -348,6 +368,12 @@ export async function placeOrder(
     };
   }
 
+  // CoW simulates a transfer of the sell token when the order is posted,
+  // and rejects an account's order the relayer may not move: its approval
+  // is sent, and mined, before the order is signed.
+  if (!req.skipApproval)
+    await approveBeforePosting(module, actionCallback!, req, order.sellAmount);
+
   const signature = (await actionCallback!({
     type: "wallet",
     method: "eth_signTypedData_v4",
@@ -361,15 +387,150 @@ export async function placeOrder(
     "eip712",
     signature,
   );
-  // The only on-chain action left is the sell-token approval (handled by
-  // the command's auto-approve); the order itself settles off-chain.
+  // Nothing is left to send: the approval is mined and the order settles
+  // off-chain.
   return {
-    approvalTarget: COW_VAULT_RELAYER,
-    approvalAmount: order.sellAmount,
     follow: await orderBox(module, interpreters, req, order, orderUid as Hex, {
       presign: false,
       posted: true,
     }),
     actions: [],
+  };
+}
+
+/** Sends the relayer approval an account's order needs and waits for it to
+ *  be mined. Nothing is sent when the allowance already covers it. */
+async function approveBeforePosting(
+  module: Cow,
+  actionCallback: NonNullable<NodesInterpreters["actionCallback"]>,
+  req: OrderRequest,
+  amount: bigint,
+): Promise<void> {
+  const approvals = await buildApprovalActions(
+    module,
+    req.tokenIn,
+    req.from,
+    COW_VAULT_RELAYER,
+    amount,
+  );
+  for (const approval of approvals) {
+    const tx = { ...(approval as TransactionAction), chainId: req.chainId };
+    const result = await actionCallback(tx);
+    const receipt =
+      typeof result === "string"
+        ? await (await module.getClient()).waitForTransactionReceipt({
+            hash: result as Hex,
+          })
+        : (result as { status?: string } | undefined);
+    if (receipt?.status !== "success")
+      throw new ErrorException(
+        "the relayer approval was not confirmed, so the order was not posted: CoW rejects an order the relayer may not move",
+      );
+  }
+}
+
+const ethFlowAbi = parseAbi([
+  "struct EthFlowOrder { address buyToken; address receiver; uint256 sellAmount; uint256 buyAmount; bytes32 appData; uint256 feeAmount; uint32 validTo; bool partiallyFillable; int64 quoteId; }",
+  "function createOrder(EthFlowOrder order) payable returns (bytes32)",
+]);
+
+/**
+ * Sell the native token through CoW's EthFlow contract: one call that
+ * carries the amount, from an account or a contract alike. EthFlow owns the
+ * order, wraps the amount when a solver settles it, and refunds it to the
+ * owner if it expires (`invalidateOrder`). Nothing is signed or posted: the
+ * orderbook indexes the order from the transaction. Inside sim:fork the
+ * stand-in solver fills it once the call has run.
+ */
+export async function placeEthFlowOrder(
+  module: Cow,
+  req: OrderRequest,
+  interpreters: NodesInterpreters,
+): Promise<OrderPlan> {
+  if (req.kind !== "exactIn" || req.tokenIn !== zeroAddress)
+    throw new ErrorException("EthFlow only sells the native token");
+  if (req.tokenOut === zeroAddress)
+    throw new ErrorException("<tokenIn> and <tokenOut> are the same token");
+  const wrapped = wrappedNative(req.chainId);
+  const contract = await isContract(await module.getClient(), req.from);
+  const validTo = toValidTo(
+    contract && !req.deadlineGiven
+      ? (await (await module.getClient()).getBlock()).timestamp +
+          PRESIGN_VALIDITY
+      : req.deadline,
+  );
+  const quote = await fetchCowQuote(req.chainId, {
+    sellToken: wrapped,
+    buyToken: req.tokenOut,
+    from: req.from,
+    receiver: req.recipient,
+    kind: "sell",
+    amount: req.amount,
+    validTo,
+    signingScheme: "eip1271",
+    onchainOrder: true,
+  });
+  checkQuote(quote, { ...req, tokenIn: wrapped }, req.tokenOut);
+
+  // The order the settlement sees: EthFlow sells the wrapped token, owns
+  // the order, and keeps the owner's deadline to itself.
+  const order: CowOrder = {
+    sellToken: wrapped,
+    buyToken: req.tokenOut,
+    receiver: req.recipient,
+    sellAmount: req.amount,
+    buyAmount: req.limit,
+    validTo: MAX_UINT32,
+    appData: quote.appData,
+    feeAmount: 0n,
+    kind: "sell",
+    partiallyFillable: false,
+    sellTokenBalance: "erc20",
+    buyTokenBalance: "erc20",
+  };
+  const uid = cowOrderUid(req.chainId, order, ETH_FLOW);
+  const action: TransactionAction = {
+    to: ETH_FLOW,
+    data: encodeFunctionData({
+      abi: ethFlowAbi,
+      functionName: "createOrder",
+      args: [
+        {
+          buyToken: req.tokenOut,
+          receiver: req.recipient,
+          sellAmount: req.amount,
+          buyAmount: req.limit,
+          appData: quote.appData as Hex,
+          feeAmount: 0n,
+          validTo,
+          partiallyFillable: false,
+          quoteId: BigInt(quote.id ?? 0),
+        },
+      ],
+    }),
+    value: req.amount,
+  };
+
+  const simulated = activeSimMode(module) !== null;
+  if (simulated) {
+    module.simCowOrders.set(uid.toLowerCase(), {
+      chainId: req.chainId,
+      uid,
+      owner: ETH_FLOW,
+      order,
+      ethFlow: { owner: req.from },
+    });
+    registerSimCowSolver(module);
+  }
+  return {
+    actions: [action],
+    follow: await orderBox(
+      module,
+      interpreters,
+      req,
+      { ...order, validTo },
+      uid,
+      { presign: false, posted: !simulated, onchain: true },
+    ),
   };
 }

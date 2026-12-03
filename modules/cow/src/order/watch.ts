@@ -50,6 +50,8 @@ export async function watchCowOrder(
     read: () => Promise<CowOrderReading>;
     /** A contract's order, valid once pre-signed. */
     presign: boolean;
+    /** What the box says when the transaction it follows fails. */
+    failure?: string;
     validTo: number;
     /** The order's own amounts: what a simulated fill trades. */
     order: { sellAmount: bigint; buyAmount: bigint };
@@ -60,7 +62,7 @@ export async function watchCowOrder(
   if (outcome.kind === "not-sent") return box.done("Prepared, not sent");
   if (outcome.kind !== "confirmed" && outcome.kind !== "unknown")
     return box.fail(
-      `${options.presign ? "Not pre-signed" : "Approval failed"}: ${outcome.reason}`,
+      `${options.failure ?? (options.presign ? "Not pre-signed" : "Approval failed")}: ${outcome.reason}`,
     );
   if (simulated) {
     const trade = traded(

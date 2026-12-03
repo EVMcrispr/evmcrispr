@@ -20,7 +20,7 @@ cow:twap <variable> <amount> <tokenIn> <to> <tokenOut>
 |------|------|------------|-------------|
 | `variable` | `variable` | Build time | Variable to bind the order hash to |
 | `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the funder's whole balance; rounded down to a multiple of --parts, the remainder stays with the funder |
-| `tokenIn` | `address` | Build time | ERC-20 token to sell |
+| `tokenIn` | `address` | Build time | Token to sell; the zero address sells the native token, wrapped in the same transaction |
 | `to` | `command` | Build time | Keyword `to` |
 | `tokenOut` | `address` | Build time | ERC-20 token to buy |
 
@@ -175,11 +175,9 @@ Inside `sim:fork`, offline mode is mandatory and no production CoW API is called
 
 ```evml
 load sim
-load swaps
 sim:fork --using anvil (
   sim:set-balance @me 100e18
-  swaps:wrap 12e18
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true
+  cow:twap $order 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true
 )
 ```
 
@@ -224,8 +222,13 @@ whose sole owner it is. The command creates that execution Safe if needed,
 approves funding, and encodes
 a Safe transaction that pulls the full sell amount, approves CoW's relayer, and
 registers the order. Bought tokens go directly to `--to` or the controller.
-The source wallet's fallback handler is not changed. Only ERC-20 tokens are
-supported; use wrapped native tokens.
+The source wallet's fallback handler is not changed.
+
+The order sells and buys ERC-20s. The native token (the zero address) is sold
+as its wrapped token: the funder deposits the amount first, in the same
+transaction or Safe transaction that registers the order. `max` of the native
+token is the funder's whole native balance, which only a contract may sell: an
+account pays its gas in it, so it names the amount.
 
 Execution Safes use the canonical Safe v1.5.0 L2 singleton. Their fallback
 handler is CoW's ExtensibleFallbackHandler, with the CoW settlement domain

@@ -11,7 +11,7 @@ import {
 } from "viem";
 import type Cow from "..";
 import type { CowOrder } from "./api";
-import { COW_NATIVE_BUY, COW_NETWORKS, COW_SETTLEMENT } from "./api";
+import { COW_NATIVE_BUY, COW_NETWORKS, COW_SETTLEMENT, ETH_FLOW } from "./api";
 
 /**
  * Inside sim:fork nothing reaches the orderbook: a CoWSwap order is filled
@@ -28,6 +28,9 @@ export interface SimCowOrder {
   uid: Hex;
   owner: Address;
   order: CowOrder;
+  /** An EthFlow order: EthFlow owns it and signs it (EIP-1271); `owner` is
+   *  who created it, whose createOrder call makes it fillable. */
+  ethFlow?: { owner: Address };
 }
 
 const SIM_SOLVER: Address = getAddress(
@@ -41,6 +44,7 @@ const abi = parseAbi([
   "function addSolver(address solver)",
   "function balanceOf(address) view returns (uint256)",
   "function setPreSignature(bytes orderUid, bool signed)",
+  "function wrapAll()",
   "event PreSignature(address indexed owner, bytes orderUid, bool signed)",
   "function settle(address[] tokens, uint256[] clearingPrices, (uint256 sellTokenIndex, uint256 buyTokenIndex, address receiver, uint256 sellAmount, uint256 buyAmount, uint32 validTo, bytes32 appData, uint256 feeAmount, uint256 flags, uint256 executedAmount, bytes signature)[] trades, (address target, uint256 value, bytes callData)[][3] interactions)",
 ]);
@@ -49,9 +53,16 @@ const PRE_SIGNATURE_TOPIC = keccak256(
   toHex("PreSignature(address,bytes,bool)"),
 );
 
-/** GPv2 trade flags: kind, fill-or-kill, balances, pre-signed. */
-function tradeFlags(order: CowOrder): bigint {
-  let flags = 3n << 5n; // signing scheme: pre-sign
+const ORDER_PLACEMENT_TOPIC = keccak256(
+  toHex(
+    "OrderPlacement(address,(address,address,address,uint256,uint256,uint32,bytes32,uint256,bytes32,bool,bytes32,bytes32),(uint8,bytes),bytes)",
+  ),
+);
+
+/** GPv2 trade flags: kind, fill-or-kill, balances, and the signing scheme
+ *  (pre-sign, or EIP-1271 for an EthFlow order). */
+function tradeFlags(order: CowOrder, eip1271: boolean): bigint {
+  let flags = (eip1271 ? 2n : 3n) << 5n;
   if (order.kind === "buy") flags |= 1n;
   if (order.partiallyFillable) flags |= 2n;
   if (order.sellTokenBalance === "external") flags |= 2n << 2n;
@@ -68,7 +79,7 @@ function tradeFlags(order: CowOrder): bigint {
  */
 export async function simCowFill(
   module: Module,
-  { uid, owner, order }: SimCowOrder,
+  { uid, owner, order, ethFlow }: SimCowOrder,
   { standInSignature }: { standInSignature: boolean },
 ): Promise<Action[]> {
   const client = await module.getClient();
@@ -155,12 +166,30 @@ export async function simCowFill(
             validTo: order.validTo,
             appData: order.appData as Hex,
             feeAmount: order.feeAmount,
-            flags: tradeFlags(order),
+            flags: tradeFlags(order, !!ethFlow),
             executedAmount: 0n,
+            // EIP-1271: the owner's address, then its signature data, which
+            // EthFlow does not read.
             signature: owner,
           },
         ],
-        [[], [], []],
+        // EthFlow holds the native token: a solver wraps it first.
+        [
+          ethFlow
+            ? [
+                {
+                  target: ETH_FLOW,
+                  value: 0n,
+                  callData: encodeFunctionData({
+                    abi,
+                    functionName: "wrapAll",
+                  }),
+                },
+              ]
+            : [],
+          [],
+          [],
+        ],
       ],
     }),
   });
@@ -190,31 +219,52 @@ export function registerSimCowSolver(module: Cow): void {
     | undefined;
   if (!sim?.mode || typeof sim.registerRelayHandler !== "function") return;
 
-  const pending = (log: { topics: Hex[]; data: Hex }, chainId: number) => {
+  /** The orders a log makes fillable: the one a pre-signature names, or
+   *  the EthFlow orders its sender created. */
+  const pending = (
+    log: { topics: Hex[]; data: Hex },
+    chainId: number,
+  ): SimCowOrder[] => {
+    if (log.topics[0]?.toLowerCase() === ORDER_PLACEMENT_TOPIC) {
+      const sender = `0x${log.topics[1]?.slice(26)}`.toLowerCase();
+      return [...module.simCowOrders.values()].filter(
+        (o) =>
+          o.chainId === chainId && o.ethFlow?.owner.toLowerCase() === sender,
+      );
+    }
     const { orderUid, signed } = decodePreSignature(log);
     const order = module.simCowOrders.get(orderUid.toLowerCase());
-    return signed && order?.chainId === chainId ? order : undefined;
+    return signed && order?.chainId === chainId && !order.ethFlow
+      ? [order]
+      : [];
   };
 
   sim.registerRelayHandler({
     id: "cow",
     sourceEvents: (chainId: number) =>
       chainId in COW_NETWORKS
-        ? [{ topic: PRE_SIGNATURE_TOPIC, address: COW_SETTLEMENT }]
+        ? [
+            { topic: PRE_SIGNATURE_TOPIC, address: COW_SETTLEMENT },
+            { topic: ORDER_PLACEMENT_TOPIC, address: ETH_FLOW },
+          ]
         : [],
     parse: async (
       log: { topics: Hex[]; data: Hex },
       { srcChainId }: { srcChainId: number },
-    ) => (pending(log, srcChainId) ? { dstChainId: srcChainId } : null),
+    ) => (pending(log, srcChainId).length ? { dstChainId: srcChainId } : null),
     buildDelivery: async (
       _module: Module,
       log: { topics: Hex[]; data: Hex },
       { dstChainId }: { dstChainId: number },
     ) => {
-      const order = pending(log, dstChainId);
-      if (!order) return [];
-      module.simCowOrders.delete(order.uid.toLowerCase());
-      return simCowFill(module, order, { standInSignature: false });
+      const actions: Action[] = [];
+      for (const order of pending(log, dstChainId)) {
+        module.simCowOrders.delete(order.uid.toLowerCase());
+        actions.push(
+          ...(await simCowFill(module, order, { standInSignature: false })),
+        );
+      }
+      return actions;
     },
   });
 }

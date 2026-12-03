@@ -58,8 +58,9 @@ stays valid for 7 days, not 20 minutes, so a Safe can collect its owners'
 signatures and another owner can execute the proposal later; the orderbook
 sets no limit to it.
 
-CoW never sells the native token: wrap it first with `swaps:wrap`. It can
-buy it (`--to` then receives the native currency).
+A buy order pays with an ERC-20: to pay with the native token, wrap it
+first with `swaps:wrap`. An order can buy the native token (`--to` then
+receives the native currency).
 
 Because the order settles later, an `assert` on a balance right after the
 command sees the balance before the trade.

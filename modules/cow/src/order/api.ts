@@ -7,6 +7,10 @@ export const COW_SETTLEMENT: Address =
   "0x9008D19f58AAbD9eD0D60971565AA8510560ab41";
 export const COW_VAULT_RELAYER: Address =
   "0xC92E8bdf79f0507f65a392b0ab4667716BFE0110";
+/** CoW's EthFlow contract: it holds the native token an order sells and
+ *  owns the order (EIP-1271), the same address on every chain CoW serves
+ *  (code, wrapped token and settlement checked on each). */
+export const ETH_FLOW: Address = "0xbA3cB449bD2B4ADddBc894D8697F5170800EAdeC";
 /** Order sentinel for buying the native token (the settlement unwraps). */
 export const COW_NATIVE_BUY: Address =
   "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
@@ -29,6 +33,8 @@ const ZERO_APP_DATA =
   "0x0000000000000000000000000000000000000000000000000000000000000000";
 
 export interface CowQuote {
+  /** The orderbook's id for the quote, which an EthFlow order cites. */
+  id?: number;
   sellToken: Address;
   buyToken: Address;
   receiver: Address;
@@ -97,7 +103,9 @@ export async function fetchCowQuote(
     kind: "sell" | "buy";
     amount: bigint;
     validTo: number;
-    signingScheme: CowSigningScheme;
+    /** eip1271 with `onchainOrder` is an EthFlow order's quote. */
+    signingScheme: CowSigningScheme | "eip1271";
+    onchainOrder?: boolean;
   },
 ): Promise<CowQuote> {
   const res = await post(`${baseUrl(chainId)}/quote`, {
@@ -111,6 +119,9 @@ export async function fetchCowQuote(
       : { buyAmountAfterFee: params.amount.toString() }),
     validTo: params.validTo,
     signingScheme: params.signingScheme,
+    ...(params.onchainOrder
+      ? { onchainOrder: true, verificationGasLimit: 0 }
+      : {}),
   });
   if (!res.ok) {
     const body = (await res.text()).slice(0, 200);
@@ -118,8 +129,8 @@ export async function fetchCowQuote(
       `CoWSwap quote failed (HTTP ${res.status}): ${body}`,
     );
   }
-  const { quote } = (await res.json()) as { quote: CowQuote };
-  return quote;
+  const { quote, id } = (await res.json()) as { quote: CowQuote; id?: number };
+  return { ...quote, id };
 }
 
 const ORDER_TYPES = {
@@ -241,6 +252,9 @@ export async function postOrder(
 export async function fetchCowOrder(
   chainId: number,
   uid: string,
+  /** An order placed on-chain: the orderbook lists it once it has indexed
+   *  the transaction, and until then it is open. */
+  { onchain = false }: { onchain?: boolean } = {},
 ): Promise<CowOrderReading> {
   let res: Response;
   try {
@@ -252,6 +266,8 @@ export async function fetchCowOrder(
       `CoWSwap request failed: ${err instanceof Error ? err.message : err}`,
     );
   }
+  if (res.status === 404 && onchain)
+    return { status: "open", executedSellAmount: 0n, executedBuyAmount: 0n };
   if (!res.ok)
     throw new ErrorException(
       `CoWSwap order lookup failed (HTTP ${res.status}): ${(await res.text()).slice(0, 200)}`,

@@ -53,7 +53,13 @@ import {
 import { TWAP_NETWORKS } from "../../../src/twap/networks";
 import { findReference } from "../../../src/twap/reference";
 import type { TwapReference } from "../../../src/twap/types";
-import { GNO, plannedTwap, plannedTwaps, WXDAI } from "../../fixtures";
+import {
+  GNO,
+  plannedTwap,
+  plannedTwaps,
+  WXDAI,
+  ZERO_ADDRESS,
+} from "../../fixtures";
 
 const tradeAbi = parseAbi([
   "struct Params { address handler; bytes32 salt; bytes staticInput; }",
@@ -870,6 +876,32 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     );
   });
 
+  it("wraps the native token it sells first, and funds the order's Safe with the wrapped token", async () => {
+    const { interpreter, actions } = await run(
+      script().replace(WXDAI, ZERO_ADDRESS),
+    );
+    const deposit = actions[0] as TransactionAction;
+    expect(deposit.to).toBe(WXDAI);
+    expect(deposit.data).toBe(toFunctionSelector("function deposit()"));
+    expect(deposit.value).toBe(total);
+    const ref = await reference(interpreter);
+    expect(decodeSchedule(ref.params).sellToken).toBe(WXDAI);
+    expect(await balance(ref.account)).toBe(total);
+  }, 120000);
+
+  it("refuses `max` of the native token from an account, which pays its gas in it", async () => {
+    const error = await run(
+      script().replace(`${total} ${WXDAI}`, `max ${ZERO_ADDRESS}`),
+      false,
+    ).then(
+      () => undefined,
+      (e: Error) => e,
+    );
+    expect(error?.message).toContain(
+      "`max` of the native token would leave the account nothing to pay gas with",
+    );
+  });
+
   it("refuses to sell a token for itself before reading anything", async () => {
     await expectDeclaredFailure(
       () => run(script().replace(GNO, WXDAI), false),
@@ -1012,6 +1044,21 @@ describe("Cow > TWAP on a Gnosis fork", () => {
   it("creates a TWAP inside sim:fork without wallet signing or live API submission", async () => {
     const { interpreter } = await run(
       `load sim\nsim:fork --using anvil (\n  sim:set-balance @me 100e18\n  swaps:wrap 12e18\n  ${script()}\n  set $simStatus @cow:twapStatus($order)\n)`,
+      false,
+    );
+    const status = JSON.parse(
+      interpreter.bindingsManager.getBindingValue(
+        "$simStatus",
+        BindingsSpace.USER,
+      ) as string,
+    );
+    expect(status.registered).toBe(true);
+    expect(status.remainingSellBalance).toBe(total.toString());
+  }, 120000);
+
+  it("creates a TWAP for the native token inside sim:fork, with no wrap before it", async () => {
+    const { interpreter } = await run(
+      `load sim\nsim:fork --using anvil (\n  sim:set-balance @me 100e18\n  ${script().replace(WXDAI, ZERO_ADDRESS)}\n  set $simStatus @cow:twapStatus($order)\n)`,
       false,
     );
     const status = JSON.parse(

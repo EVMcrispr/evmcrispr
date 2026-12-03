@@ -19,10 +19,12 @@ import type { Address, Hex, WalletClient } from "viem";
 import {
   concat,
   decodeFunctionData,
+  encodeFunctionData,
   encodePacked,
   hashTypedData,
   keccak256,
   parseAbi,
+  toFunctionSelector,
   toHex,
 } from "viem";
 import { gnosis } from "viem/chains";
@@ -36,6 +38,7 @@ import { GNO, WXDAI, ZERO_ADDRESS } from "../../fixtures";
 import {
   COW_MOCK_BUY_AMOUNT,
   COW_MOCK_FEE,
+  COW_MOCK_UID,
   cowState,
 } from "../../fixtures/msw-handlers";
 import { server } from "../../setup";
@@ -53,6 +56,40 @@ const settlementAbi = parseAbi([
 ]);
 
 const AMOUNT = 100n * 10n ** 18n;
+const ETH_FLOW: Address = "0xbA3cB449bD2B4ADddBc894D8697F5170800EAdeC";
+const ethFlowAbi = parseAbi([
+  "struct EthFlowOrder { address buyToken; address receiver; uint256 sellAmount; uint256 buyAmount; bytes32 appData; uint256 feeAmount; uint32 validTo; bool partiallyFillable; int64 quoteId; }",
+  "function createOrder(EthFlowOrder order) payable returns (bytes32)",
+]);
+
+/** The test wallet's WXDAI allowance to CoW's relayer. */
+const relayerAllowance = (owner: Address) =>
+  getPublicClient().readContract({
+    address: WXDAI,
+    abi: parseAbi([
+      "function allowance(address,address) view returns (uint256)",
+    ]),
+    functionName: "allowance",
+    args: [owner, VAULT_RELAYER],
+  });
+
+/** Sets the test wallet's WXDAI allowance to CoW's relayer (0 by default). */
+async function revokeRelayer(owner: Address, amount = 0n) {
+  const wallet = getWalletClients().find(
+    (w) => w.account!.address.toLowerCase() === owner.toLowerCase(),
+  )!;
+  const hash = await wallet.sendTransaction({
+    account: wallet.account!,
+    chain: gnosis,
+    to: WXDAI,
+    data: encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "approve",
+      args: [VAULT_RELAYER, amount],
+    }),
+  });
+  await getPublicClient().waitForTransactionReceipt({ hash });
+}
 
 /** Stands for a Safe: the Safe L2 v1.3.0 singleton on Gnosis. Pre-signing
  *  keys on the owner having code, and any contract owner is one. */
@@ -108,11 +145,6 @@ describeCommand("sell (no wallet)", {
       error: "require an execution context with wallet access",
     },
     {
-      name: "should refuse to sell the native token",
-      script: `cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 1`,
-      error: "cannot sell the native token",
-    },
-    {
       name: "should be rejected inside a batch",
       script: `batch (
   cow:sell 100e18 ${WXDAI} to ${GNO} --min 1
@@ -144,8 +176,28 @@ describe("Cow > commands > sell > with wallet", () => {
     evm.switchChainId(gnosis.id);
 
     let typedData: any;
+    const events: string[] = [];
     const actionCallback = async (action: Action) => {
+      if (!isWalletAction(action) && (action as any).to) {
+        // A host sends the transaction and answers once it is mined.
+        const tx = action as { to: Address; data: Hex; value?: bigint };
+        events.push(`send ${tx.data.slice(0, 10)}`);
+        const hash = await walletClient.sendTransaction({
+          account,
+          chain: gnosis,
+          to: tx.to,
+          data: tx.data,
+          value: tx.value,
+        });
+        const receipt = await getPublicClient().waitForTransactionReceipt({
+          hash,
+        });
+        if (receipt.status !== "success")
+          throw new Error(`reverted on the fork: ${tx.data.slice(0, 10)}`);
+        return receipt;
+      }
       if (isWalletAction(action) && action.method === "eth_signTypedData_v4") {
+        events.push("sign");
         typedData = JSON.parse(action.params[1]);
         return walletClient.signTypedData({
           account,
@@ -162,27 +214,44 @@ describe("Cow > commands > sell > with wallet", () => {
       account,
       evm,
       actionCallback,
+      events,
       getTypedData: () => typedData,
       boxes: () => [...boxes.values()],
     };
   }
 
-  it("signs and posts a sell order, returning only the relayer approval", async () => {
-    const { account, evm, actionCallback, getTypedData } = createRunner();
+  it("sends the relayer approval and waits for it before signing and posting the order", async () => {
+    const { account, evm, actionCallback, events, getTypedData } =
+      createRunner();
+    await revokeRelayer(account.address);
+    let postedAfter: string[] = [];
+    server.use(
+      http.post(
+        "https://api.cow.fi/xdai/api/v1/orders",
+        async ({ request }) => {
+          postedAfter = [...events];
+          cowState.orders.push(await request.json());
+          return HttpResponse.json(COW_MOCK_UID, { status: 201 });
+        },
+      ),
+    );
 
     const actions = await evm.interpret(
       `load swaps\nload cow
 cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`,
       actionCallback,
     );
+    server.resetHandlers();
 
-    // Only on-chain action: approve the vault relayer for the full sell
-    // amount (quote sellAmount + fee folded back in).
-    expect(actions).to.have.length(1);
-    const approve = actions[0] as { to: string; data: `0x${string}` };
-    expect(approve.to).to.eq(WXDAI);
-    const approval = decodeFunctionData({ abi: erc20Abi, data: approve.data });
-    expect(approval.args).to.eql([VAULT_RELAYER, AMOUNT]);
+    // CoW checks the relayer's allowance when the order is posted, so the
+    // approval is mined first and nothing is left to send afterwards.
+    expect(actions).to.have.length(0);
+    expect(events).to.eql([
+      `send ${toFunctionSelector("approve(address,uint256)")}`,
+      "sign",
+    ]);
+    expect(postedAfter).to.eql(events);
+    expect(await relayerAllowance(account.address)).to.eq(AMOUNT);
     expect(cowState.quoteRequests[0].signingScheme).to.eq("eip712");
     expect(cowState.quoteRequests[0]).not.to.have.property("priceQuality");
     expect(cowState.quoteRequests[0]).not.to.have.property("onchainOrder");
@@ -261,8 +330,78 @@ cow:sell 100e18 ${WXDAI} to ${GNO}`,
     );
   });
 
+  it("posts at once when the relayer's allowance already covers the order", async () => {
+    const { account, evm, actionCallback, events } = createRunner();
+    await revokeRelayer(account.address, AMOUNT);
+
+    await evm.interpret(
+      `load swaps\nload cow
+cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`,
+      actionCallback,
+    );
+
+    expect(events).to.eql(["sign"]);
+    expect(cowState.orders).to.have.length(1);
+  });
+
+  it("sells the native token through EthFlow: one createOrder carrying it, nothing signed or posted", async () => {
+    const { account, evm, actionCallback, events } = createRunner();
+
+    const actions = await evm.interpret(
+      `load swaps\nload cow
+cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17`,
+      actionCallback,
+    );
+
+    // The run sends the createOrder call itself (on the fork): nothing is
+    // approved, signed or posted.
+    expect(events).to.eql([
+      `send ${toFunctionSelector("createOrder((address,address,uint256,uint256,bytes32,uint256,uint32,bool,int64))")}`,
+    ]);
+    expect(cowState.orders).to.have.length(0);
+    const quote = cowState.quoteRequests[0];
+    expect(quote.sellToken).to.eq(WXDAI);
+    expect(quote.from.toLowerCase()).to.eq(account.address.toLowerCase());
+    expect(quote.signingScheme).to.eq("eip1271");
+    expect(quote.onchainOrder).to.eq(true);
+
+    expect(actions).to.have.length(1);
+    const create = actions[0] as { to: Address; data: Hex; value: bigint };
+    expect(create.to).to.eq(ETH_FLOW);
+    expect(create.value).to.eq(10n ** 18n);
+    const { functionName, args } = decodeFunctionData({
+      abi: ethFlowAbi,
+      data: create.data,
+    });
+    expect(functionName).to.eq("createOrder");
+    expect(args[0]).to.include({
+      buyToken: GNO,
+      sellAmount: 10n ** 18n,
+      buyAmount: 5n * 10n ** 17n,
+      feeAmount: 0n,
+      partiallyFillable: false,
+    });
+    expect(args[0].receiver.toLowerCase()).to.eq(account.address.toLowerCase());
+  });
+
+  it("refuses to pay a buy order with the native token", async () => {
+    const { evm, actionCallback } = createRunner();
+    const error = await evm
+      .interpret(
+        `load swaps\nload cow
+cow:buy 1e18 ${GNO} from ${ZERO_ADDRESS} --max 2e18`,
+        actionCallback,
+      )
+      .then(
+        () => undefined,
+        (e: Error) => e,
+      );
+    expect(error?.message).to.contain("cow:buy pays with an ERC-20");
+  });
+
   it("places buy orders for exact-output swaps capped by --max", async () => {
     const { evm, actionCallback } = createRunner();
+    await revokeRelayer(walletClient.account!.address);
 
     const actions = await evm.interpret(
       `load swaps\nload cow
@@ -270,12 +409,10 @@ cow:buy 1e18 ${GNO} from ${WXDAI} --max 150e18`,
       actionCallback,
     );
 
-    expect(actions).to.have.length(1);
-    const approval = decodeFunctionData({
-      abi: erc20Abi,
-      data: (actions[0] as any).data,
-    });
-    expect(approval.args).to.eql([VAULT_RELAYER, 150n * 10n ** 18n]);
+    expect(actions).to.have.length(0);
+    expect(await relayerAllowance(walletClient.account!.address)).to.eq(
+      150n * 10n ** 18n,
+    );
 
     const order = cowState.orders[0];
     expect(order.kind).to.eq("buy");
@@ -373,6 +510,30 @@ batch (
     });
     expect(presign.functionName).to.eq("setPreSignature");
     expect(presign.args).to.eql([orderUid(order, CONTRACT_OWNER), true]);
+  });
+
+  it("sells the native token through EthFlow, in the contract's own call", async () => {
+    const { evm, actionCallback } = contractRunner();
+
+    const actions = await evm.interpret(
+      `load swaps\nload cow
+batch (
+  cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17
+)`,
+      actionCallback,
+    );
+
+    expect(cowState.orders).to.have.length(0);
+    expect(cowState.quoteRequests[0].from).to.eq(CONTRACT_OWNER);
+    const calls = (actions[0] as BatchedAction).actions;
+    expect(calls).to.have.length(1);
+    expect(calls[0].to).to.eq(ETH_FLOW);
+    expect(calls[0].value).to.eq(10n ** 18n);
+    const { args } = decodeFunctionData({
+      abi: ethFlowAbi,
+      data: calls[0].data as Hex,
+    });
+    expect(args[0].receiver).to.eq(CONTRACT_OWNER);
   });
 
   it("refuses a uid from the orderbook that is not the order's own", async () => {
@@ -531,6 +692,23 @@ sim:fork --using anvil (
     );
   });
 
+  it("fills an account's native sell through EthFlow on the fork", async () => {
+    const { walletRequests, boxes } = await simulate(`load sim
+load swaps\nload cow
+sim:fork --using anvil (
+  sim:set-balance @me 10e18
+  set $gno @balance(${GNO} @me)
+  cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17
+  sim:expect @bool(@balance(${GNO} @me) == @num($gno + 5e17))
+)`);
+
+    expect(walletRequests).to.have.length(0);
+    expect(cowState.orders).to.have.length(0);
+    const box = boxes.find((b) => b.title.startsWith("CoWSwap"));
+    expect(box?.title).to.eq("CoWSwap 1 XDAI → GNO");
+    expect(box?.state).to.eq("done");
+  });
+
   it("fills a Safe's order once the Safe has pre-signed it on the fork", async () => {
     const { walletRequests, boxes } = await simulate(`load sim
 load swaps\nload cow
@@ -561,6 +739,28 @@ sim:fork --using anvil (
     expect(box?.detail).to.eq(
       "Filled at its limit (simulated): 100 WXDAI → 0.5 GNO",
     );
+  });
+
+  it("fills a Safe's native sell through EthFlow on the fork", async () => {
+    const { boxes } = await simulate(`load sim
+load swaps\nload cow
+load safe
+sim:fork --using anvil (
+  set $salt ${Date.now()}
+  set $safe @safe:address(@me $salt)
+  safe:new @me --salt $salt
+  sim:set-balance $safe 100e18
+  set $gno @balance(${GNO} $safe)
+  safe:execute $safe (
+    cow:sell 100e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17
+  )
+  sim:expect @bool(@balance(${GNO} $safe) == @num($gno + 5e17))
+  sim:expect @bool(@balance(${ZERO_ADDRESS} $safe) == 0)
+  sim:expect @bool(@balance(${WXDAI} $safe) == 0)
+)`);
+
+    const box = boxes.find((b) => b.title.startsWith("CoWSwap"));
+    expect(box?.state).to.eq("done");
   });
 });
 
