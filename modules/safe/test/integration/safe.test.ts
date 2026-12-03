@@ -5,6 +5,7 @@ import {
   BindingsSpace,
   isTransactionAction,
   isWalletAction,
+  truncateAddress,
 } from "@evmcrispr/sdk";
 import {
   expect,
@@ -1817,6 +1818,20 @@ describe("Safe > integration", () => {
       );
       expect(await readSlot(legacy, moduleGuardSlot)).to.equal(moduleGuardMock);
     });
+  });
+
+  it("says when the sender is not an owner of the Safe it executes on", async () => {
+    const solo = await deploy141(handler141, deploySalt + 30n);
+    const error = await run(
+      `load safe\nsafe:execute ${solo} (\n  exec ${solo} changeThreshold(uint256) 1\n) --allow-change-threshold-to 1`,
+      ownerB,
+    ).then(
+      () => null,
+      (err) => err,
+    );
+    expect(String(error?.message)).to.include(
+      `0 of 1 required owner signatures; the sender ${truncateAddress(ownerB)} is not an owner of this Safe, so it cannot sign by sending the transaction`,
+    );
   });
 
   it("rejects delegate-exec outside a propose/exec block", async () => {

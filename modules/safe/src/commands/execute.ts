@@ -2,6 +2,7 @@ import {
   defineCommand,
   ErrorException,
   isTransactionAction,
+  truncateAddress,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { safeDeployment } from "../addresses";
@@ -176,10 +177,20 @@ export default defineCommand<Safe>({
       enforce: executorCompletes,
       pending,
     });
-    if (!report.ready)
+    if (!report.ready) {
+      // The sender counts as a signature only as an owner: say so when it
+      // is not one, which is why a 1-of-1 Safe would not execute.
+      const notOwner =
+        report.readiness === "insufficient-signatures" &&
+        !report.chain.owners?.some(
+          (o) => o.toLowerCase() === executor.toLowerCase(),
+        )
+          ? `; the sender ${truncateAddress(executor)} is not an owner of this Safe, so it cannot sign by sending the transaction`
+          : "";
       throw new ErrorException(
-        `Safe transaction is not ready: ${report.readiness} (current on-chain nonce ${report.chain.nonce}${earlier ? `, after which ${earlier} earlier execution${earlier === 1n ? "" : "s"} of the Safe ${earlier === 1n ? "is" : "are"} collected here` : ""}; ${report.signatures.filter((s) => s.status === "valid").length} of ${report.chain.threshold} required owner signatures)${report.readiness === "insufficient-signatures" ? "; collect signatures with safe:confirm or safe:confirm-offline, or on-chain confirmations with safe:confirm-onchain" : ""}`,
+        `Safe transaction is not ready: ${report.readiness} (current on-chain nonce ${report.chain.nonce}${earlier ? `, after which ${earlier} earlier execution${earlier === 1n ? "" : "s"} of the Safe ${earlier === 1n ? "is" : "are"} collected here` : ""}; ${report.signatures.filter((s) => s.status === "valid").length} of ${report.chain.threshold} required owner signatures${notOwner})${report.readiness === "insufficient-signatures" ? "; collect signatures with safe:confirm or safe:confirm-offline, or on-chain confirmations with safe:confirm-onchain" : ""}`,
       );
+    }
     recordExecution(module, interpreters, chainId, safe, report.after);
     // The simulated service sees the execution, as the real one would.
     if (interpreters.simulation) markSimulatedExecuted(module, signable);
