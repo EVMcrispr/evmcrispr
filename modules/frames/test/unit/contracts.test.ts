@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { toFunctionSelector } from "viem";
 import { compileFrameContract } from "../../scripts/compile";
+import { hasFrameSolc } from "../../scripts/solc";
 import {
   frameAccountAbi,
   frameAccountBytecode,
@@ -15,32 +16,40 @@ import {
 const source = (name: string) =>
   readFileSync(new URL(`../../contracts/${name}.sol`, import.meta.url), "utf8");
 
-describe("frame > contracts", () => {
-  it("the committed bytecode matches a fresh compile", () => {
-    const account = compileFrameContract(
-      "FrameAccount",
-      source("FrameAccount"),
-    );
-    const sponsor = compileFrameContract(
-      "FrameSponsor",
-      source("FrameSponsor"),
-    );
-    const factory = compileFrameContract(
-      "FrameAccountFactory",
-      source("FrameAccountFactory"),
-    );
-    expect(factory.bytecode).toBe(frameAccountFactoryBytecode);
-    expect(factory.abi).toEqual(frameAccountFactoryAbi as never);
-    expect(account.bytecode).toBe(frameAccountBytecode);
-    expect(account.abi).toEqual(frameAccountAbi as never);
-    expect(sponsor.bytecode).toBe(frameSponsorBytecode);
-    expect(sponsor.abi).toEqual(frameSponsorAbi as never);
-    // Three solc compiles: about 5.5 s, past the default 5 s.
-  }, 30_000);
+// The compiler is a native binary, released for macOS arm64 and Linux x64:
+// elsewhere these two run when FRAMES_SOLC names a build of it.
+const compiles = it.skipIf(!hasFrameSolc());
 
-  it("resolves OpenZeppelin imports and refuses any other source", () => {
+describe("frame > contracts", () => {
+  compiles(
+    "the committed bytecode matches a fresh compile",
+    () => {
+      const account = compileFrameContract(
+        "FrameAccount",
+        source("FrameAccount"),
+      );
+      const sponsor = compileFrameContract(
+        "FrameSponsor",
+        source("FrameSponsor"),
+      );
+      const factory = compileFrameContract(
+        "FrameAccountFactory",
+        source("FrameAccountFactory"),
+      );
+      expect(factory.bytecode).toBe(frameAccountFactoryBytecode);
+      expect(factory.abi).toEqual(frameAccountFactoryAbi as never);
+      expect(account.bytecode).toBe(frameAccountBytecode);
+      expect(account.abi).toEqual(frameAccountAbi as never);
+      expect(sponsor.bytecode).toBe(frameSponsorBytecode);
+      expect(sponsor.abi).toEqual(frameSponsorAbi as never);
+      // The first run downloads the compiler (10 to 16 MB).
+    },
+    120_000,
+  );
+
+  compiles("resolves OpenZeppelin imports and refuses any other source", () => {
     const uses = (path: string) =>
-      `// SPDX-License-Identifier: MIT\npragma solidity 0.8.28;\nimport "${path}";\ncontract Probe {}\n`;
+      `// SPDX-License-Identifier: MIT\npragma solidity ^0.8.28;\nimport "${path}";\ncontract Probe {}\n`;
     expect(
       compileFrameContract(
         "Probe",

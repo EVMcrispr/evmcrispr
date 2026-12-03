@@ -39,7 +39,7 @@ const DELEGATECALL = `0xff${"00".repeat(31)}` as Hex;
 const EXECUTOR = compileFrameContract(
   "ProbeExecutor",
   `// SPDX-License-Identifier: MIT
-pragma solidity 0.8.28;
+pragma solidity ^0.8.28;
 interface IAccount { function executeFromExecutor(bytes32, bytes calldata) external payable returns (bytes[] memory); }
 contract ProbeExecutor {
   function onInstall(bytes calldata) external {}
