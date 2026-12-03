@@ -8,13 +8,13 @@ import { mnemonicToAccount } from "viem/accounts";
 import { arbitrum, base, gnosis, mainnet, polygon } from "viem/chains";
 import { getEndpoint } from "../../../../../scripts/anvil-config";
 import { WRAPPED_NATIVE } from "../../../../swaps/src/addresses";
-import { cowTwap } from "../../../src/twap/cow";
+import { COW_FALLBACK, cowTwap } from "../../../src/twap/cow";
 import { TWAP_NETWORKS } from "../../../src/twap/networks";
 import { findReference } from "../../../src/twap/reference";
 
 describe("TWAP > five-network deployment and lifecycle smoke", () => {
   for (const chain of [mainnet, gnosis, polygon, base, arbitrum]) {
-    it(`deploys, registers, cancels, recovers and reuses on ${chain.name}`, async () => {
+    it(`registers and cancels a Safe's order on ${chain.name}`, async () => {
       // An independent local node keeps multi-chain tests from resetting the
       // shared Gnosis fork under other suites. No transactions go upstream.
       const endpoint =
@@ -104,20 +104,36 @@ describe("TWAP > five-network deployment and lifecycle smoke", () => {
               BindingsSpace.USER,
             ),
           );
-        const ref = await readRef(await run(`swaps:wrap 2e18\n${create}`));
+        // A new Safe of the wallet, holding what the order sells.
+        const setup = await run(
+          [
+            "load safe",
+            `set $salt ${Date.now()}`,
+            "set $safe @safe:address(@me $salt)",
+            "safe:new @me --salt $salt",
+            "swaps:wrap 2e18",
+            `exec ${WRAPPED_NATIVE[chain.id]} "transfer(address,uint256)" $safe 2e18`,
+          ].join("\n"),
+        );
+        const safe = setup.bindingsManager.getBindingValue(
+          "$safe",
+          BindingsSpace.USER,
+        ) as string;
+        const fromSafe = (body: string) =>
+          `load safe\nsafe:execute ${safe} --allow-fallback-handler-to ${COW_FALLBACK} (\n${body}\n)`;
+        const ref = await readRef(await run(fromSafe(create)));
+        expect(ref.owner.toLowerCase()).toBe(safe.toLowerCase());
         const status = await cowTwap.status(client as any, ref);
         expect(status.registered).toBe(true);
         expect(status.filled).toBe("none");
         expect(status.remainingSellBalance).toBe("2000000000000000000");
-        const arg = ref.orderHash;
-        await run(`cow:twap-cancel ${arg}\ncow:twap-recover ${arg}`);
-        const recovered = await cowTwap.status(client as any, ref);
-        expect(recovered.registered).toBe(false);
-        expect(recovered.cancelled).toBe(true);
-        expect(recovered.start).toBe(status.start);
-        expect(recovered.remainingSellBalance).toBe("0");
-        expect(recovered.allowance).toBe("0");
-        expect((await readRef(await run(create))).account).toBe(ref.account);
+        await run(fromSafe(`cow:twap-cancel ${ref.orderHash}`));
+        const cancelled = await cowTwap.status(client as any, ref);
+        expect(cancelled.registered).toBe(false);
+        expect(cancelled.cancelled).toBe(true);
+        expect(cancelled.start).toBe(status.start);
+        // What it did not sell never left the Safe.
+        expect(cancelled.remainingSellBalance).toBe("2000000000000000000");
       } finally {
         node.kill();
         await node.exited;

@@ -2,7 +2,7 @@
 title: "cow:twap-cancel"
 ---
 
-Cancel a CoW TWAP and revoke its sell-token allowance. Cancellation takes effect when mined; use twap-recover afterwards to return unused tokens. An order a Safe owns itself is only removed: its tokens never left the Safe, and the allowance its other CoW orders share stays.
+Cancel a CoW TWAP from the Safe that owns it. Cancellation takes effect when mined; what the order has not sold never left the Safe, and the relayer allowance its other CoW orders share stays.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -24,20 +24,18 @@ cow:twap-cancel <order>
 
 ## Example
 
-Using the order hash `cow:twap` bound to `$order`:
+Using the order hash `cow:twap` bound to `$order`, from the Safe that owns it:
 
 ```evml novalidate
-cow:twap-cancel $order
+safe:execute $safe (
+  cow:twap-cancel $order
+)
 ```
 
-Run from the original controller context and chain. This removes the parent
-conditional order and revokes its sell-token allowance in one Safe transaction.
-Already filled parts are unaffected. Cancellation becomes effective when mined,
-including invalidation of previously generated signatures for unfilled parts.
+Run from that Safe on the order's chain; from anything else the command is
+refused. It removes the conditional order. Already filled parts are
+unaffected. Cancellation becomes effective when mined, including invalidation
+of previously generated signatures for unfilled parts.
 
-A Safe that owns the order itself only removes it: its tokens never left the
-Safe, and the relayer allowance stays, as the Safe's other CoW orders share it.
-
-Unused tokens remain in the execution Safe. After cancellation has been mined,
-run `cow:twap-recover $order` in a separate transaction. Do not combine a
-pending cancellation and a balance-based recovery in the same encoded batch.
+What the order had not sold never left the Safe, so there is nothing to
+recover. The relayer allowance stays, as the Safe's other CoW orders share it.

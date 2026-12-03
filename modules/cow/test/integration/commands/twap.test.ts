@@ -33,16 +33,10 @@ import {
   parseAbi,
   stringToHex,
   toFunctionSelector,
-  toHex,
   zeroHash,
 } from "viem";
 import { gnosis } from "viem/chains";
 import { buildOrderTypedData, COW_VAULT_RELAYER } from "../../../src/order/api";
-import {
-  accountAbi,
-  accountHistory,
-  inspectAccount,
-} from "../../../src/twap/account";
 import {
   COMPOSABLE_COW,
   cowAbi,
@@ -56,7 +50,7 @@ import type { TwapReference } from "../../../src/twap/types";
 import {
   GNO,
   plannedTwap,
-  plannedTwaps,
+  safeCalls,
   WXDAI,
   ZERO_ADDRESS,
 } from "../../fixtures";
@@ -73,6 +67,8 @@ describe("Cow > TWAP on a Gnosis fork", () => {
   const client = getPublicClient();
   const wallet = getWalletClients()[6];
   const controller = wallet.account!.address;
+  // The Safe the orders are placed from: the controller is its only owner.
+  let safe: Address;
   let first: TwapReference;
   let signature: Hex;
   let digest: Hex;
@@ -83,6 +79,38 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     "--allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5";
   const script = (name = "$order", extra = "") =>
     `cow:twap ${name} ${total} ${WXDAI} to ${GNO} --parts 3 --every 3600 --min 4 --offline true ${extra}`;
+  /** The body run from the Safe, one Safe transaction. */
+  const inSafe = (body: string, owner = safe) =>
+    `load safe\nsafe:execute ${owner} ${allowHandler} (\n${body}\n)`;
+  const safeNonceAbi = parseAbi(["function nonce() view returns (uint256)"]);
+  let saltCount = 0n;
+  /** A new 1-of-1 Safe of the controller, holding `funds` WXDAI. */
+  async function newSafe(funds = total): Promise<Address> {
+    const deployment = safeDeployment(100);
+    const initializer = safeInitializer(
+      [controller],
+      1n,
+      deployment.fallbackHandler,
+    );
+    const bytecode = await client.readContract({
+      address: deployment.proxyFactory,
+      abi: safeFactoryAbi,
+      functionName: "proxyCreationCode",
+    });
+    const salt = BigInt(Date.now()) * 1000n + saltCount++;
+    const address = predictSafeAddress(deployment, bytecode, initializer, salt);
+    await send(encodeSafeDeployment(deployment, initializer, salt));
+    if (funds > 0n)
+      await send({
+        to: WXDAI,
+        data: encodeFunctionData({
+          abi: erc20Abi,
+          functionName: "transfer",
+          args: [address, funds],
+        }),
+      });
+    return address;
+  }
 
   async function send(action: TransactionAction) {
     const hash = await wallet.sendTransaction({
@@ -158,28 +186,31 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       value: 100n * 10n ** 18n,
     });
     await client.waitForTransactionReceipt({ hash });
+    safe = await newSafe(4n * total);
   });
 
-  it("deploys, funds and registers an EOA-controlled Safe with a mining-time start", async () => {
-    const { interpreter } = await run(script());
+  it("refuses an account: a TWAP is owned by a Safe", async () => {
+    await expect(run(script(), false)).rejects.toThrow(
+      `cow:twap places an order a Safe owns, and ${controller} is not a Safe: run it inside safe:execute`,
+    );
+  });
+
+  it("registers a Safe's order with a mining-time start, its tokens staying in the Safe", async () => {
+    const held = await balance(safe);
+    const { interpreter, actions } = await run(inSafe(script()));
+    // One Safe transaction: nothing deployed, nothing moved.
+    expect(actions.length).toBe(1);
     first = await reference(interpreter);
-    expect(first.controller).toBe(controller);
-    expect(first.account).not.toBe(controller);
-    expect(
-      await client.readContract({
-        address: first.account,
-        abi: accountAbi,
-        functionName: "getOwners",
-      }),
-    ).toEqual([controller]);
-    expect(await balance(first.account)).toBe(total);
-    expect(await allowance(first.account)).toBe(total);
+    expect(first.owner).toBe(safe);
+    expect(await balance(safe)).toBe(held);
+    expect(await allowance(safe)).toBe(total);
     const state = await cowTwap.status(client, first);
     expect(state.registered).toBe(true);
     expect(state.schedule).toBe("active");
     expect(state.filled).toBe("none");
     expect(BigInt(state.start!)).toBe((await client.getBlock()).timestamp);
     expect(decodeSchedule(first.params).minPartLimit).toBe(2n);
+    expect(decodeSchedule(first.params).receiver).toBe(safe);
     expect(
       await client.readContract({
         address: COMPOSABLE_COW,
@@ -195,7 +226,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       address: COMPOSABLE_COW,
       abi: tradeAbi,
       functionName: "getTradeableOrderWithSignature",
-      args: [first.account, first.params, "0x", []],
+      args: [first.owner, first.params, "0x", []],
     });
     signature = sig;
     const typed = JSON.parse(
@@ -209,7 +240,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     digest = hashTypedData(typed);
     expect(
       await client.readContract({
-        address: first.account,
+        address: first.owner,
         abi: tradeAbi,
         functionName: "isValidSignature",
         args: [digest, signature],
@@ -217,7 +248,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     ).toBe("0x1626ba7e");
     expect(order.sellAmount).toBe(total / 3n);
     expect(order.buyAmount).toBe(2n);
-    expect(order.receiver).toBe(controller);
+    expect(order.receiver).toBe(safe);
     await client.request({
       method: "evm_increaseTime" as any,
       params: [3600] as any,
@@ -227,71 +258,13 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       address: COMPOSABLE_COW,
       abi: tradeAbi,
       functionName: "getTradeableOrderWithSignature",
-      args: [first.account, first.params, "0x", []],
+      args: [first.owner, first.params, "0x", []],
     });
     expect(next.validTo).toBe(order.validTo + 3600);
   }, 120000);
 
-  it("reserves different accounts for two orders encoded in one script", async () => {
-    const { actions } = await run(
-      `batch (\n${script("$one")}\n${script("$two")}\n)`,
-      false,
-    );
-    const [one, two] = plannedTwaps(actions);
-    expect(one.account).not.toBe(two.account);
-    expect(one.account).not.toBe(first.account);
-    expect(actions.length).toBeGreaterThan(0);
-  }, 120000);
-
-  it("refuses recovery while live, cancels signatures, then recovers funds", async () => {
-    await expect(run(`cow:twap-recover ${first.orderHash}`)).rejects.toThrow(
-      "still live",
-    );
-    await run(`cow:twap-cancel ${first.orderHash}`);
-    expect(await allowance(first.account)).toBe(0n);
-    await expect(
-      client.readContract({
-        address: first.account,
-        abi: tradeAbi,
-        functionName: "isValidSignature",
-        args: [digest, signature],
-      }),
-    ).rejects.toThrow();
-    const before = await balance(controller);
-    await run(`cow:twap-recover ${first.orderHash}`);
-    expect(await balance(first.account)).toBe(0n);
-    expect(await balance(controller)).toBe(before + total);
-  }, 120000);
-
-  it("reuses the cleaned Safe and distinguishes expiry from fills", async () => {
-    const { interpreter } = await run(script());
-    const reused = await reference(interpreter);
-    expect(reused.account).toBe(first.account);
-    await client.request({
-      method: "evm_increaseTime" as any,
-      params: [10800] as any,
-    });
-    await client.request({ method: "evm_mine" as any });
-    const { interpreter: statusInterpreter } = await run(
-      `set $status @cow:twapStatus(${reused.orderHash})`,
-      false,
-    );
-    const state = JSON.parse(
-      statusInterpreter.bindingsManager.getBindingValue(
-        "$status",
-        BindingsSpace.USER,
-      ) as string,
-    );
-    expect(state.schedule).toBe("expired");
-    expect(state.filled).toBe("none");
-    expect(state.remainingSellBalance).toBe(total.toString());
-    // Expiry alone does not clear approvals, so the next order uses a new Safe.
-    const { actions } = await run(script(), false);
-    expect(plannedTwap(actions).account).not.toBe(first.account);
-    await run(`cow:twap-recover ${reused.orderHash}`);
-  }, 120000);
-
-  it("rejects wrong controllers and unknown order hashes", async () => {
+  it("cancels only from the Safe that owns the order, which keeps its tokens", async () => {
+    // Neither another account nor the Safe's own owner, outside the Safe.
     const stranger = new Interpreter(evml.registry, {
       account: getWalletClients()[7].account!.address,
       transports: getTransports(),
@@ -302,138 +275,58 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       stranger.interpret(
         `load swaps\nload cow\ncow:twap-cancel ${first.orderHash}`,
       ),
-    ).rejects.toThrow("original controller");
+    ).rejects.toThrow(`TWAP is cancelled by the Safe that owns it, ${safe}`);
+    await expect(
+      run(`cow:twap-cancel ${first.orderHash}`, false),
+    ).rejects.toThrow("the Safe that owns it");
     const params = { ...first.params, salt: zeroHash };
-    await expect(run(`cow:twap-cancel ${orderHash(params)}`)).rejects.toThrow(
-      "was not found on Gnosis",
-    );
     await expect(
-      run(`cow:twap-cancel '${JSON.stringify(first)}'`),
+      run(inSafe(`cow:twap-cancel ${orderHash(params)}`), false),
+    ).rejects.toThrow("was not found on Gnosis");
+    await expect(
+      run(inSafe(`cow:twap-cancel '${JSON.stringify(first)}'`), false),
     ).rejects.toThrow("<order> must be a bytes32 hex string");
-  }, 120000);
 
-  it("rejects incompatible thresholds, handlers, verifiers, guards and modules", async () => {
-    const blockNumber = await client.getBlockNumber();
-    for (const [fn, value] of [
-      ["getThreshold", 2n],
-      ["getModulesPaginated", [[controller], controller]],
-      ["domainVerifiers", controller],
-      ["swapGuards", controller],
-      ["roots", toHex(1n, { size: 32 })],
-    ] as const) {
-      const altered = {
-        ...client,
-        readContract: async (args: any) =>
-          args.functionName === fn ? value : client.readContract(args),
-      };
-      await expect(
-        inspectAccount(
-          altered as any,
-          first.account,
-          controller,
-          100,
-          blockNumber,
-        ),
-      ).rejects.toThrow("incompatible");
-    }
-    for (const name of [
-      "fallback_manager.handler.address",
-      "guard_manager.guard.address",
-    ]) {
-      const slot = keccak256(stringToHex(name));
-      const altered = {
-        ...client,
-        getStorageAt: async (args: any) =>
-          args.slot === slot
-            ? toHex(BigInt(controller), { size: 32 })
-            : client.getStorageAt(args),
-      };
-      await expect(
-        inspectAccount(
-          altered as any,
-          first.account,
-          controller,
-          100,
-          blockNumber,
-        ),
-      ).rejects.toThrow("incompatible");
-    }
-  }, 120000);
-
-  it("rejects undispatched order creation even with a complete Safe nonce history", async () => {
-    const nonce = await client.readContract({
-      address: first.account,
-      abi: accountAbi,
-      functionName: "nonce",
-    });
-    const privateHistory = {
-      ...client,
-      getLogs: async (args: any) => {
-        const logs = await client.getLogs(args);
-        if (args.address !== first.account) return logs;
-        return logs.map((log, index) =>
-          index === 0
-            ? {
-                ...log,
-                args: {
-                  ...(log as any).args,
-                  to: COMPOSABLE_COW,
-                  operation: 0,
-                  data: encodeFunctionData({
-                    abi: cowAbi,
-                    functionName: "create",
-                    args: [first.params, false],
-                  }),
-                },
-              }
-            : log,
-        );
-      },
-    };
+    const held = await balance(safe);
+    await run(inSafe(`cow:twap-cancel ${first.orderHash}`));
     await expect(
-      accountHistory(
-        privateHistory as any,
-        first.account,
-        controller,
-        100,
-        nonce,
-        await client.getBlockNumber(),
-      ),
-    ).rejects.toThrow("Private or custom conditional order");
+      client.readContract({
+        address: first.owner,
+        abi: tradeAbi,
+        functionName: "isValidSignature",
+        args: [digest, signature],
+      }),
+    ).rejects.toThrow();
+    expect((await cowTwap.status(client, first)).cancelled).toBe(true);
+    // What it had not sold never left the Safe.
+    expect(await balance(safe)).toBe(held);
   }, 120000);
 
-  it("skips an account whose owner configuration has changed", async () => {
-    const nonce = await client.readContract({
-      address: first.account,
-      abi: accountAbi,
-      functionName: "nonce",
+  it("distinguishes expiry from fills", async () => {
+    const { interpreter } = await run(inSafe(script()));
+    const ref = await reference(interpreter);
+    await client.request({
+      method: "evm_increaseTime" as any,
+      params: [10800] as any,
     });
-    await send(
-      encodeExecTransaction(
-        first.account,
-        buildSafeTx(
-          [
-            {
-              to: first.account,
-              data: encodeFunctionData({
-                abi: parseAbi([
-                  "function addOwnerWithThreshold(address owner, uint256 threshold)",
-                ]),
-                functionName: "addOwnerWithThreshold",
-                args: [getWalletClients()[7].account!.address, 1n],
-              }),
-            },
-          ],
-          nonce,
-        ),
-        preValidatedSignature(controller),
-      ),
+    await client.request({ method: "evm_mine" as any });
+    const { interpreter: statusInterpreter } = await run(
+      `set $status @cow:twapStatus(${ref.orderHash})`,
+      false,
     );
-    const { actions } = await run(script(), false);
-    expect(plannedTwap(actions).account).not.toBe(first.account);
+    const state = JSON.parse(
+      statusInterpreter.bindingsManager.getBindingValue(
+        "$status",
+        BindingsSpace.USER,
+      ) as string,
+    );
+    expect(state.schedule).toBe("expired");
+    expect(state.filled).toBe("none");
+    expect(state.remainingSellBalance).toBe((await balance(safe)).toString());
+    await run(inSafe(`cow:twap-cancel ${ref.orderHash}`));
   }, 120000);
 
-  it("lets an enclosing Safe own the order itself, without a new Safe", async () => {
+  it("registers two orders in one Safe transaction, setting the handler once", async () => {
     const deployment = safeDeployment(100);
     const initializer = safeInitializer(
       [controller],
@@ -445,17 +338,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       abi: safeFactoryAbi,
       functionName: "proxyCreationCode",
     });
-    const salt = BigInt(Date.now());
-    const outer = predictSafeAddress(deployment, bytecode, initializer, salt);
-    await send(encodeSafeDeployment(deployment, initializer, salt));
-    await send({
-      to: WXDAI,
-      data: encodeFunctionData({
-        abi: erc20Abi,
-        functionName: "transfer",
-        args: [outer, total],
-      }),
-    });
+    const outer = await newSafe();
     const { interpreter, actions } = await run(
       `load safe\nsafe:execute ${outer} ${allowHandler} (\n${script()}\n${script("$second")}\n)`,
     );
@@ -474,9 +357,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     const ref = await reference(interpreter);
     const second = await reference(interpreter, "$second");
     for (const order of [ref, second]) {
-      expect(order.controller).toBe(outer);
-      expect(order.account).toBe(outer);
-      expect(order.slot).toBeNull();
+      expect(order.owner).toBe(outer);
       expect(decodeSchedule(order.params).receiver).toBe(outer);
       expect(
         await client.readContract({
@@ -532,15 +413,11 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     expect(status.cancelled).toBe(false);
     expect(status.evidence.reasons).toEqual([]);
 
-    // Another Safe registers a copy of the order: the controller's own
+    // Another Safe registers a copy of the order: the owner's own
     // registration still resolves, so the copy cannot block managing it.
-    const copier = predictSafeAddress(
-      deployment,
-      bytecode,
-      initializer,
-      salt + 7n,
-    );
-    await send(encodeSafeDeployment(deployment, initializer, salt + 7n));
+    const salt = BigInt(Date.now()) * 1000n + 999n;
+    const copier = predictSafeAddress(deployment, bytecode, initializer, salt);
+    await send(encodeSafeDeployment(deployment, initializer, salt));
     await send(
       encodeExecTransaction(
         copier,
@@ -566,9 +443,9 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     ).rejects.toThrow("several");
     const mine = await findReference(client, 100, ref.orderHash, {
       external: false,
-      controller: outer,
+      owner: outer,
     });
-    expect(mine.account).toBe(outer);
+    expect(mine.owner).toBe(outer);
 
     await run(
       `load safe\nsafe:execute ${outer} (\ncow:twap-cancel ${ref.orderHash}\n)`,
@@ -577,39 +454,11 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     expect(cancelled.registered).toBe(false);
     expect(cancelled.cancelled).toBe(true);
     expect(await allowance(outer)).toBe(2n * total);
-    await expect(
-      run(
-        `load safe\nsafe:execute ${outer} (\ncow:twap-recover ${ref.orderHash}\n)`,
-        false,
-      ),
-    ).rejects.toThrow("nothing to recover");
     expect(await balance(outer)).toBe(total);
   }, 120000);
 
   it("registers a loop of `max` orders as one Safe transaction, skipping what it cannot sell", async () => {
-    const deployment = safeDeployment(100);
-    const initializer = safeInitializer(
-      [controller],
-      1n,
-      deployment.fallbackHandler,
-    );
-    const bytecode = await client.readContract({
-      address: deployment.proxyFactory,
-      abi: safeFactoryAbi,
-      functionName: "proxyCreationCode",
-    });
-    const salt = BigInt(Date.now()) + 1n;
-    const outer = predictSafeAddress(deployment, bytecode, initializer, salt);
-    await send(encodeSafeDeployment(deployment, initializer, salt));
-    // Two tokens the Safe can sell, plus two it deliberately refuses.
-    await send({
-      to: WXDAI,
-      data: encodeFunctionData({
-        abi: erc20Abi,
-        functionName: "transfer",
-        args: [outer, total],
-      }),
-    });
+    const outer = await newSafe();
     await run(
       `swaps:swap 1e18 ${WXDAI} to ${GNO} --min 1 --only [honeyswap] --to ${outer}`,
     );
@@ -645,7 +494,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       data: only.data!,
     });
     expect((args[0] as string).toLowerCase()).toBe(
-      deployment.multiSendCallOnly.toLowerCase(),
+      safeDeployment(100).multiSendCallOnly.toLowerCase(),
     );
     expect(args[3]).toBe(1);
     // A mining-time start registers through createWithContext, each one a
@@ -683,32 +532,11 @@ describe("Cow > TWAP on a Gnosis fork", () => {
   }, 180000);
 
   it("approves a Safe's own order exactly, keeping an allowance that covers it", async () => {
-    const deployment = safeDeployment(100);
-    const initializer = safeInitializer(
-      [controller],
-      1n,
-      deployment.fallbackHandler,
-    );
-    const bytecode = await client.readContract({
-      address: deployment.proxyFactory,
-      abi: safeFactoryAbi,
-      functionName: "proxyCreationCode",
-    });
-    const salt = BigInt(Date.now()) + 2n;
-    const outer = predictSafeAddress(deployment, bytecode, initializer, salt);
-    await send(encodeSafeDeployment(deployment, initializer, salt));
-    await send({
-      to: WXDAI,
-      data: encodeFunctionData({
-        abi: erc20Abi,
-        functionName: "transfer",
-        args: [outer, total],
-      }),
-    });
+    const outer = await newSafe();
     const approveFromSafe = async (amount: bigint) => {
       const nonce = await client.readContract({
         address: outer,
-        abi: accountAbi,
+        abi: safeNonceAbi,
         functionName: "nonce",
       });
       await send(
@@ -726,7 +554,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
               },
             ],
             nonce,
-            deployment,
+            safeDeployment(100),
           ),
           preValidatedSignature(controller),
         ),
@@ -761,29 +589,10 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     ]);
   }, 180000);
 
-  it("refuses reuse when RPC history is incomplete", async () => {
-    const nonce = await client.readContract({
-      address: first.account,
-      abi: accountAbi,
-      functionName: "nonce",
-    });
-    const incomplete = { ...client, getLogs: async () => [] };
-    await expect(
-      accountHistory(
-        incomplete as any,
-        first.account,
-        controller,
-        100,
-        nonce,
-        await client.getBlockNumber(),
-      ),
-    ).rejects.toThrow("Incomplete Safe execution history");
-  }, 120000);
-
   it("honors fixed starts and narrow trading windows", async () => {
     const start = (await client.getBlock()).timestamp + 600n;
     const { interpreter } = await run(
-      script("$order", `--start ${start} --window 60`),
+      inSafe(script("$order", `--start ${start} --window 60`)),
     );
     const ref = await reference(interpreter);
     expect((await cowTwap.status(client, ref)).schedule).toBe("scheduled");
@@ -792,7 +601,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
         address: COMPOSABLE_COW,
         abi: tradeAbi,
         functionName: "getTradeableOrderWithSignature",
-        args: [ref.account, ref.params, "0x", []],
+        args: [ref.owner, ref.params, "0x", []],
       }),
     ).rejects.toThrow();
     for (const [offset, state] of [
@@ -811,7 +620,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
         address: COMPOSABLE_COW,
         abi: tradeAbi,
         functionName: "getTradeableOrderWithSignature",
-        args: [ref.account, ref.params, "0x", []],
+        args: [ref.owner, ref.params, "0x", []],
       });
       if (state === "between-windows") await expect(read).rejects.toThrow();
       else
@@ -819,88 +628,85 @@ describe("Cow > TWAP on a Gnosis fork", () => {
           Number(start + (offset / 3600n) * 3600n + 59n),
         );
     }
-    await run(`cow:twap-cancel ${ref.orderHash}`);
-    await run(`cow:twap-recover ${ref.orderHash}`);
+    await run(inSafe(`cow:twap-cancel ${ref.orderHash}`));
   }, 120000);
 
   it("floors an indivisible amount to a multiple of --parts and logs the dust", async () => {
     const logs: string[] = [];
     const odd = total + 1n;
+    const outer = await newSafe(odd);
     const { actions } = await run(
-      script().replace(total.toString(), odd.toString()),
+      inSafe(script().replace(total.toString(), odd.toString()), outer),
       false,
       logs,
     );
     const schedule = decodeSchedule(plannedTwap(actions).params);
     expect(schedule.partSellAmount).toBe(total / 3n);
     expect(schedule.n).toBe(3n);
-    const funded = actions
-      .filter(isTransactionAction)
-      .map((a) => a.data ?? "0x")
-      .join("");
-    expect(funded).toContain(total.toString(16));
-    expect(funded).not.toContain(odd.toString(16));
+    const approved = (actions[0] as TransactionAction).data!;
+    expect(approved).toContain(total.toString(16));
+    expect(approved).not.toContain(odd.toString(16));
     expect(logs).toContainEqual(
       expect.stringContaining(
-        "1 base unit of WXDAI (0.000000000000000001 WXDAI) stays with the funder",
+        "1 base unit of WXDAI (0.000000000000000001 WXDAI) stays in the Safe",
       ),
     );
   });
 
-  it("sells the funder's whole balance with `max`, floored to --parts", async () => {
-    const held = await balance(controller);
+  it("sells the Safe's whole balance with `max`, floored to --parts", async () => {
+    const held = await balance(safe);
     expect(held).toBeGreaterThan(0n);
     const { actions } = await run(
-      script().replace(total.toString(), "max"),
+      inSafe(script().replace(total.toString(), "max")),
       false,
     );
     const schedule = decodeSchedule(plannedTwap(actions).params);
     expect(schedule.partSellAmount).toBe(held / 3n);
     expect(schedule.n).toBe(3n);
-    // A funder without the token has nothing to sell.
-    const empty = getWalletClients()[8].account!.address;
-    const bare = new Interpreter(evml.registry, {
-      account: empty,
-      transports: getTransports(),
-      follow: false,
-    });
-    bare.switchChainId(100);
+    // A Safe without the token has nothing to sell.
+    const empty = await newSafe(0n);
     await expectDeclaredFailure(
       () =>
-        bare.interpret(
-          `load swaps\nload cow\n${script().replace(total.toString(), "max")}`,
-        ),
+        run(inSafe(script().replace(total.toString(), "max"), empty), false),
       { name: "NoBalance" },
-      "`max` for a funder holding none of the token",
+      "`max` for a Safe holding none of the token",
       /holds no balance to sell/,
     );
-  });
+  }, 120000);
 
-  it("wraps the native token it sells first, and funds the order's Safe with the wrapped token", async () => {
+  it("wraps the native token the Safe sells in the transaction that registers the order", async () => {
+    const outer = await newSafe(0n);
+    await send({ to: outer, value: 2n * total });
     const { interpreter, actions } = await run(
-      script().replace(WXDAI, ZERO_ADDRESS),
+      inSafe(script().replace(WXDAI, ZERO_ADDRESS), outer),
     );
-    const deposit = actions[0] as TransactionAction;
+    expect(actions.length).toBe(1);
+    const { args } = decodeFunctionData({
+      abi: parseAbi([
+        "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) payable returns (bool)",
+      ]),
+      data: (actions[0] as TransactionAction).data!,
+    });
+    const [deposit] = safeCalls(args[0], args[2], args[3]);
     expect(deposit.to).toBe(WXDAI);
     expect(deposit.data).toBe(toFunctionSelector("function deposit()"));
     expect(deposit.value).toBe(total);
     const ref = await reference(interpreter);
     expect(decodeSchedule(ref.params).sellToken).toBe(WXDAI);
-    expect(await balance(ref.account)).toBe(total);
-  }, 120000);
-
-  it("refuses `max` of the native token from an account, which pays its gas in it", async () => {
-    const error = await run(
-      script().replace(`${total} ${WXDAI}`, `max ${ZERO_ADDRESS}`),
+    expect(await balance(outer)).toBe(total);
+    expect(await client.getBalance({ address: outer })).toBe(total);
+    // `max` wraps and sells all the Safe holds of the native token.
+    const all = await run(
+      inSafe(
+        script("$all").replace(`${total} ${WXDAI}`, `max ${ZERO_ADDRESS}`),
+        outer,
+      ),
       false,
-    ).then(
-      () => undefined,
-      (e: Error) => e,
     );
-    expect(error?.message).toContain(
-      "`max` of the native token would leave the account nothing to pay gas with",
+    expect(decodeSchedule(plannedTwap(all.actions).params).partSellAmount).toBe(
+      total / 3n,
     );
-  });
+  }, 120000);
 
   it("refuses to sell a token for itself before reading anything", async () => {
     await expectDeclaredFailure(
@@ -915,13 +721,16 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     // Below --parts base units: the command fails before any action exists.
     const tooSmall = script().replace(total.toString(), "2");
     await expectDeclaredFailure(
-      () => run(tooSmall, false),
+      () => run(inSafe(tooSmall), false),
       { name: "Unfunded", fields: { parts: 3 } },
       "an amount below --parts base units",
       /at least --parts base units/,
     );
     // A clause carries either a destructure or a flag, so pin both in turn.
-    const refused = await run(`${tooSmall} -?/> Unfunded [$parts]`, false);
+    const refused = await run(
+      inSafe(`${tooSmall} -?/> Unfunded [$parts]`),
+      false,
+    );
     expect(refused.actions).toEqual([]);
     expect(
       refused.interpreter.bindingsManager.getBindingValue(
@@ -929,7 +738,10 @@ describe("Cow > TWAP on a Gnosis fork", () => {
         BindingsSpace.USER,
       ),
     ).toBe("3");
-    const flagged = await run(`${tooSmall} -?/> Unfunded $skipped`, false);
+    const flagged = await run(
+      inSafe(`${tooSmall} -?/> Unfunded $skipped`),
+      false,
+    );
     expect(flagged.actions).toEqual([]);
     expect(
       flagged.interpreter.bindingsManager.getBindingValue(
@@ -940,7 +752,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     // A valid order inside a collecting block (no send context) is handed
     // through untouched and the flag reads false.
     const prepared = await run(
-      `${script("$order", "-?/> Unfunded $skipped")}`,
+      inSafe(script("$order", "-?/> Unfunded $skipped")),
       false,
     );
     expect(prepared.actions.length).toBeGreaterThan(0);
@@ -965,108 +777,50 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       [script().replace("--every 3600", "--every 0.5"), "integer"],
       [script().replace(total.toString(), "12.5"), "integer"],
     ])
-      await expect(run(source, false)).rejects.toThrow(message);
+      await expect(run(inSafe(source), false)).rejects.toThrow(message);
   });
 
-  it("registers and manages orders from an actual Aragon Agent", async () => {
-    // Existing Gnosis Aragon app; permission changes are confined to this fork.
-    const agent = "0x01d9c9ca040e90feb47c7513d9a3574f6e1317bd";
-    const acl = "0xded166f3222bef8621b6cbce21b6ef95bed16442";
-    const role = keccak256(stringToHex("RUN_SCRIPT_ROLE"));
-    const aclAbi = parseAbi([
-      "function getPermissionManager(address app, bytes32 role) view returns (address)",
-      "function grantPermission(address entity, address app, bytes32 role)",
-    ]);
-    const manager = await client.readContract({
-      address: acl,
-      abi: aclAbi,
-      functionName: "getPermissionManager",
-      args: [agent, role],
-    });
-    const snapshot = await client.request({ method: "evm_snapshot" as any });
-    try {
-      await client.request({
-        method: "anvil_setBalance" as any,
-        params: [manager, toHex(10n ** 18n)] as any,
-      });
-      await client.request({
-        method: "anvil_impersonateAccount" as any,
-        params: [manager] as any,
-      });
-      const hash = (await client.request({
-        method: "eth_sendTransaction" as any,
-        params: [
-          {
-            from: manager,
-            to: acl,
-            data: encodeFunctionData({
-              abi: aclAbi,
-              functionName: "grantPermission",
-              args: [controller, agent, role],
-            }),
-            gas: "0x1e8480",
-          },
-        ],
-      })) as Hex;
-      expect((await client.waitForTransactionReceipt({ hash })).status).toBe(
-        "success",
-      );
-      await client.request({
-        method: "anvil_stopImpersonatingAccount" as any,
-        params: [manager] as any,
-      });
-      await send({
-        to: WXDAI,
-        data: encodeFunctionData({
-          abi: erc20Abi,
-          functionName: "transfer",
-          args: [agent, total],
-        }),
-      });
-      const forward = (body: string) =>
-        `load aragonos\naragonos:forward ${agent} (\n${body}\n)`;
-      const { interpreter } = await run(forward(script()));
-      const ref = await reference(interpreter);
-      expect(ref.controller.toLowerCase()).toBe(agent);
-      expect(decodeSchedule(ref.params).receiver.toLowerCase()).toBe(agent);
-      expect(await balance(ref.account)).toBe(total);
-      await run(forward(`cow:twap-cancel ${ref.orderHash}`));
-      await run(forward(`cow:twap-recover ${ref.orderHash}`));
-      expect(await balance(ref.account)).toBe(0n);
-    } finally {
-      await client.request({
-        method: "evm_revert" as any,
-        params: [snapshot] as any,
-      });
-    }
-  }, 120000);
-
-  it("creates a TWAP inside sim:fork without wallet signing or live API submission", async () => {
-    const { interpreter } = await run(
-      `load sim\nsim:fork --using anvil (\n  sim:set-balance @me 100e18\n  swaps:wrap 12e18\n  ${script()}\n  set $simStatus @cow:twapStatus($order)\n)`,
-      false,
-    );
-    const status = JSON.parse(
+  /** Inside the fork, a new Safe of the controller: one deployed on the
+   *  test chain is not on the fork. */
+  const simSafe = (body: string, funding: string) =>
+    [
+      "load sim",
+      "sim:fork --using anvil (",
+      "  sim:set-balance @me 100e18",
+      `  set $salt ${Date.now()}`,
+      "  set $safe @safe:address(@me $salt)",
+      "  safe:new @me --salt $salt",
+      `  ${funding}`,
+      `  safe:execute $safe ${allowHandler} (`,
+      `    ${body}`,
+      "  )",
+      "  set $simStatus @cow:twapStatus($order)",
+      ")",
+    ].join("\n");
+  const simStatus = (interpreter: Interpreter) =>
+    JSON.parse(
       interpreter.bindingsManager.getBindingValue(
         "$simStatus",
         BindingsSpace.USER,
       ) as string,
     );
+
+  it("creates a TWAP inside sim:fork without wallet signing or live API submission", async () => {
+    const { interpreter } = await run(
+      `load safe\n${simSafe(script(), `swaps:wrap 12e18\n  exec ${WXDAI} "transfer(address,uint256)" $safe 12e18`)}`,
+      false,
+    );
+    const status = simStatus(interpreter);
     expect(status.registered).toBe(true);
     expect(status.remainingSellBalance).toBe(total.toString());
   }, 120000);
 
   it("creates a TWAP for the native token inside sim:fork, with no wrap before it", async () => {
     const { interpreter } = await run(
-      `load sim\nsim:fork --using anvil (\n  sim:set-balance @me 100e18\n  ${script().replace(WXDAI, ZERO_ADDRESS)}\n  set $simStatus @cow:twapStatus($order)\n)`,
+      `load safe\n${simSafe(script().replace(WXDAI, ZERO_ADDRESS), "send $safe --value 12e18")}`,
       false,
     );
-    const status = JSON.parse(
-      interpreter.bindingsManager.getBindingValue(
-        "$simStatus",
-        BindingsSpace.USER,
-      ) as string,
-    );
+    const status = simStatus(interpreter);
     expect(status.registered).toBe(true);
     expect(status.remainingSellBalance).toBe(total.toString());
   }, 120000);

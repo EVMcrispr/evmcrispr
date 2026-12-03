@@ -26,11 +26,8 @@ export interface TwapReference {
   version: 1;
   provider: "CoWSwap";
   chainId: number;
-  controller: Address;
-  /** The controller itself when its own Safe owns the order. */
-  account: Address;
-  /** The execution Safe's slot; `null` when the controller owns the order. */
-  slot: number | null;
+  /** The Safe that owns the order and holds what it sells. */
+  owner: Address;
   params: ConditionalOrderParams;
   orderHash: Hex;
 }

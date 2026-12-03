@@ -1,6 +1,13 @@
 import "../../setup";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
+  encodeSafeDeployment,
+  predictSafeAddress,
+  safeDeployment,
+  safeFactoryAbi,
+  safeInitializer,
+} from "@evmcrispr/module-safe/transactions";
+import {
   BindingsSpace,
   type BoxSnapshot,
   isTransactionAction,
@@ -13,7 +20,7 @@ import {
 } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import { concatHex, encodeFunctionData, erc20Abi, parseAbi, toHex } from "viem";
 import { gnosis } from "viem/chains";
 import { COW_SETTLEMENT } from "../../../src/order/api";
@@ -52,6 +59,8 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
   const client = getPublicClient();
   const wallet = getWalletClients()[9];
   const owner = wallet.account!.address;
+  // The Safe the orders are placed from; the wallet is its only owner.
+  let safe: Address;
   let snapshot: Hex;
   let ref: TwapReference;
   let start: bigint;
@@ -59,6 +68,20 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
   let firstFillTx: Hex;
   const total = 12n * 10n ** 18n;
   const refArg = () => ref.orderHash;
+  const twapLine = `cow:twap $order ${total} ${WXDAI} to ${GNO} --parts 3 --every 60 --min 6 --offline true`;
+  /** The body run from the Safe. */
+  const fromSafe = (body: string) =>
+    `load safe\nsafe:execute ${safe} --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (\n${body}\n)`;
+  /** Moves `amount` WXDAI from the wallet to the Safe. */
+  const fund = (amount: bigint) =>
+    send({
+      to: WXDAI,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "transfer",
+        args: [safe, amount],
+      }),
+    });
 
   async function send(action: TransactionAction, success = true) {
     const hash = await wallet.sendTransaction({
@@ -97,7 +120,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
       address: COMPOSABLE_COW,
       abi: tradeableAbi,
       functionName: "getTradeableOrderWithSignature",
-      args: [target.account, target.params, "0x", []],
+      args: [target.owner, target.params, "0x", []],
     });
     return {
       sellTokenIndex: 0n,
@@ -110,7 +133,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
       feeAmount: order.feeAmount,
       flags: 64n,
       executedAmount: 0n,
-      signature: concatHex([target.account, signature]),
+      signature: concatHex([target.owner, signature]),
     };
   }
   const settle = (
@@ -183,6 +206,23 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     await run(
       `swaps:wrap 50e18\nswaps:swap 1e18 ${WXDAI} to ${GNO} --min 1 --only [honeyswap] --to ${COW_SETTLEMENT}`,
     );
+    const deployment = safeDeployment(100);
+    const initializer = safeInitializer(
+      [owner],
+      1n,
+      deployment.fallbackHandler,
+    );
+    const bytecode = await client.readContract({
+      address: deployment.proxyFactory,
+      abi: safeFactoryAbi,
+      functionName: "proxyCreationCode",
+    });
+    const salt = BigInt(Date.now());
+    safe = predictSafeAddress(deployment, bytecode, initializer, salt);
+    await send(encodeSafeDeployment(deployment, initializer, salt));
+    // Exactly one order's worth: what is left after its fills is what was
+    // donated.
+    await fund(total);
   }, 120000);
   afterAll(async () => {
     if (snapshot)
@@ -194,14 +234,13 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
   afterEach(() => server.resetHandlers());
 
   it("registers a schedule and distinguishes no fills from a missing history", async () => {
-    const interpreter = await run(
-      `cow:twap $order ${total} ${WXDAI} to ${GNO} --parts 3 --every 60 --min 6 --offline true`,
-    );
+    const interpreter = await run(fromSafe(twapLine));
     ref = await findReference(
       client,
       100,
       interpreter.bindingsManager.getBindingValue("$order", BindingsSpace.USER),
     );
+    expect(ref.owner).toBe(safe);
     const state = await cowTwap.status(client, ref);
     start = BigInt(state.start!);
     expect(state.filled).toBe("none");
@@ -247,9 +286,6 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
         params: [saved] as any,
       });
     }
-    await expect(run(`cow:twap-recover ${refArg()}`)).rejects.toThrow(
-      "not proven fully filled",
-    );
   }, 120000);
 
   it("does not trust API completion, duplicates, or an empty balance", async () => {
@@ -306,7 +342,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
               items: [
                 {
                   chainId: 100,
-                  owner: ref.account,
+                  owner: ref.owner,
                   hash: ref.orderHash,
                   txHash: registration.transactionHash,
                   status: "Completed",
@@ -333,7 +369,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
               buyAmount: "2",
               feeAmount: "0",
               uid: partUid(ref, start, 0n),
-              owner: ref.account,
+              owner: ref.owner,
               signingScheme: "eip1271",
               status: "fulfilled",
             },
@@ -382,7 +418,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
       data: encodeFunctionData({
         abi: erc20Abi,
         functionName: "transfer",
-        args: [ref.account, 1n],
+        args: [ref.owner, 1n],
       }),
     });
     for (let part = 1n; part < 3n; part++) {
@@ -395,13 +431,14 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     expect(state.filledParts).toBe(3);
     expect(state.remainingSellBalance).toBe("1");
     expect(state.executedSellAmount).toBe(total.toString());
-    await run(`cow:twap-recover ${refArg()}`);
-    const recovered = await cowTwap.status(client, ref);
-    expect(recovered.registered).toBe(false);
-    expect(recovered.filled).toBe("complete");
-    expect(recovered.start).toBe(start.toString());
-    expect(recovered.remainingSellBalance).toBe("0");
-    expect(recovered.allowance).toBe("0");
+    // Removing a filled order keeps its history; the donation stays.
+    await run(fromSafe(`cow:twap-cancel ${refArg()}`));
+    const removed = await cowTwap.status(client, ref);
+    expect(removed.registered).toBe(false);
+    expect(removed.filled).toBe("complete");
+    expect(removed.start).toBe(start.toString());
+    expect(removed.remainingSellBalance).toBe("1");
+    expect(removed.allowance).toBe("0");
   }, 120000);
 
   it("preserves fill history after expired fill-counter storage is freed", async () => {
@@ -445,17 +482,16 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     expect((await cowTwap.status(client, ref)).filled).toBe("complete");
   }, 120000);
 
-  it("invalidates a generated signature on cancellation and keeps previous orders isolated during reuse", async () => {
+  it("invalidates a generated signature on cancellation and keeps the Safe's earlier order isolated", async () => {
     const previous = ref;
-    const interpreter = await run(
-      `cow:twap $order ${total} ${WXDAI} to ${GNO} --parts 3 --every 60 --min 6 --offline true`,
-    );
+    await fund(total);
+    const interpreter = await run(fromSafe(twapLine));
     ref = await findReference(
       client,
       100,
       interpreter.bindingsManager.getBindingValue("$order", BindingsSpace.USER),
     );
-    expect(ref.account).toBe(previous.account);
+    expect(ref.owner).toBe(previous.owner);
     const pending = await trade();
     // Both CoW services are down: the order hash resolves from recent
     // blocks and nothing else is asked of the API.
@@ -471,13 +507,12 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
         return new HttpResponse(null, { status: 503 });
       }),
     );
-    await run(`cow:twap-cancel ${refArg()}`);
+    await run(fromSafe(`cow:twap-cancel ${refArg()}`));
     await send(settle(pending), false);
     expect((await cowTwap.status(client, ref)).filled).toBe("none");
     expect((await cowTwap.status(client, previous)).filled).toBe("complete");
-    await run(`cow:twap-recover ${refArg()}`);
     expect(orderbookCalls).toBe(0);
-    expect(indexerCalls).toBe(2);
+    expect(indexerCalls).toBe(1);
   }, 120000);
 
   it("discards evidence if the observation block is reorganized", async () => {
@@ -524,10 +559,8 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
           changed = () => predicate() && resolve();
           changed();
         });
-      const running = run(
-        `cow:twap $order ${total} ${WXDAI} to ${GNO} --parts 3 --every 60 --min 6 --offline true`,
-        interpreter,
-      );
+      await fund(total);
+      const running = run(fromSafe(twapLine), interpreter);
       await until(() => twapBox()?.detail === "Executed 0/3");
       // Shown only after its registration confirmed: after every
       // transaction box, never before.

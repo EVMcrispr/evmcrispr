@@ -1,9 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  encodeMultiSendCall,
-  safeDeployment,
-} from "@evmcrispr/module-safe/transactions";
-import type { Module, TransactionAction } from "@evmcrispr/sdk";
+import type { Module } from "@evmcrispr/sdk";
 import { Num } from "@evmcrispr/sdk";
 import {
   concatHex,
@@ -16,7 +12,6 @@ import {
   zeroAddress,
   zeroHash,
 } from "viem";
-import { accountSalt, unpackAccountCalls } from "../../src/twap/account";
 import {
   cowAbi,
   cowTwap,
@@ -147,41 +142,5 @@ describe("Cow > TWAP encoding and validation", () => {
       resolveTwap({ ...module, getChainId: async () => 10 } as Module),
     ).rejects.toThrow("not available");
     expect([1, 100, 137, 8453, 42161].every(cowTwap.supports)).toBe(true);
-  });
-
-  it("separates execution accounts by owner, chain and slot", () => {
-    const salts = [
-      accountSalt(1, receiver, 0),
-      accountSalt(100, receiver, 0),
-      accountSalt(1, receiver, 1),
-      accountSalt(1, sellToken, 0),
-    ];
-    expect(new Set(salts).size).toBe(4);
-  });
-
-  it("unpacks call-only batches and refuses delegatecalls and malformed payloads", () => {
-    const calls: TransactionAction[] = [
-      { to: sellToken, data: "0x1234" as const },
-      { to: buyToken, data: "0x" as const },
-    ];
-    expect(
-      unpackAccountCalls(
-        safeDeployment(1).multiSendCallOnly,
-        encodeMultiSendCall(calls),
-        1,
-        1,
-      ),
-    ).toEqual(calls);
-    expect(() => unpackAccountCalls(receiver, "0x", 1, 1)).toThrow(
-      "delegatecall",
-    );
-    expect(() =>
-      unpackAccountCalls(
-        safeDeployment(1).multiSendCallOnly,
-        encodeMultiSendCall([{ ...calls[0], operation: 1 }]),
-        1,
-        1,
-      ),
-    ).toThrow("Invalid MultiSend");
   });
 });

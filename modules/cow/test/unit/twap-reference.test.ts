@@ -2,14 +2,7 @@ import "../setup";
 import { afterEach, describe, expect, it } from "bun:test";
 import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import type { PublicClient } from "viem";
-import {
-  BaseError,
-  ContractFunctionExecutionError,
-  encodeAbiParameters,
-  encodeEventTopics,
-  padHex,
-  zeroHash,
-} from "viem";
+import { encodeAbiParameters, encodeEventTopics, padHex, zeroHash } from "viem";
 import {
   COMPOSABLE_COW,
   cowAbi,
@@ -102,12 +95,11 @@ describe("TWAP > order hash resolution", () => {
     expect(calls).toHaveLength(19);
   });
 
-  it("names a verified order that another app's account registered", async () => {
+  it("resolves a verified order whichever app registered it", async () => {
     const txHash = `0x${"ab".repeat(32)}` as const;
     indexed([{ owner: receiver, ...params, hash, txHash }]);
     const chain = {
       ...emptyChain(),
-      // The receipt confirms the row, but the owner is not a Safe.
       getTransactionReceipt: async () => ({
         status: "success",
         logs: [
@@ -117,18 +109,10 @@ describe("TWAP > order hash resolution", () => {
           },
         ],
       }),
-      readContract: async ({ functionName }: { functionName: string }) => {
-        if (functionName === "getOwners")
-          throw new ContractFunctionExecutionError(new BaseError("revert"), {
-            abi: [],
-            functionName,
-          });
-        return "0x";
-      },
     } as unknown as PublicClient;
-    await expect(findReference(chain, 100, hash)).rejects.toThrow(
-      `TWAP order ${hash} exists, but TWAP account ${receiver} was not created by cow:twap`,
-    );
+    const ref = await findReference(chain, 100, hash);
+    expect(ref.owner).toBe(receiver);
+    expect(ref.orderHash).toBe(hash);
   });
 
   it("skips indexer rows whose params do not hash to the order", async () => {

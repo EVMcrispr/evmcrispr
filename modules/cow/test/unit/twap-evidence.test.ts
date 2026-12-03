@@ -40,9 +40,7 @@ const ref: TwapReference = {
   version: 1,
   provider: "CoWSwap",
   chainId: 100,
-  controller: SOME_ADDRESS,
-  account: SOME_ADDRESS,
-  slot: 0,
+  owner: SOME_ADDRESS,
   params,
   orderHash: orderHash(params),
 };
@@ -70,7 +68,7 @@ function receipt(index = 0n, sell = 4n, buy = 3n): TransactionReceipt {
         topics: encodeEventTopics({
           abi: settlementAbi,
           eventName: "Trade",
-          args: { owner: ref.account },
+          args: { owner: ref.owner },
         }),
         data: encodeAbiParameters(
           parseAbiParameters("address,address,uint256,uint256,uint256,bytes"),
@@ -86,9 +84,9 @@ describe("TWAP > settlement evidence", () => {
     "matches production registration and child UID on chain $reference.chainId",
     (fixture) => {
       // Captured independently from canonical registration receipts and published
-      // CoW orderbook children. The fixture accounts are external upstream Safes,
-      // not EVMcrispr execution accounts; only the protocol encoding is compared.
-      const reference = fixture.reference as TwapReference;
+      // CoW orderbook children. The fixture owners are external upstream Safes;
+      // only the protocol encoding is compared.
+      const reference = fixture.reference as unknown as TwapReference;
       const start = BigInt(fixture.start);
       const index = BigInt(fixture.part);
       expect(partUid(reference, start, index)).toBe(fixture.uid as Hex);
@@ -107,7 +105,7 @@ describe("TWAP > settlement evidence", () => {
       uidPart({ ...ref, chainId: 1 }, start, partUid(ref, start, 2n)),
     ).toBeNull();
     expect(
-      uidPart({ ...ref, account: GNO }, start, partUid(ref, start, 2n)),
+      uidPart({ ...ref, owner: GNO }, start, partUid(ref, start, 2n)),
     ).toBeNull();
     expect(uidPart(ref, start + 1n, partUid(ref, start, 2n))).toBeNull();
     expect(uidPart(ref, start, zeroHash)).toBeNull();

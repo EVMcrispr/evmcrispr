@@ -1,3 +1,4 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
   coerceBoolean,
@@ -9,23 +10,8 @@ import {
   tokenLabel,
   tokenMeta,
 } from "@evmcrispr/sdk";
-import {
-  encodeFunctionData,
-  erc20Abi,
-  formatUnits,
-  isAddressEqual,
-  toHex,
-} from "viem";
+import { erc20Abi, formatUnits, isAddressEqual, toHex } from "viem";
 import type Cow from "..";
-import { COW_VAULT_RELAYER } from "../order/api";
-import {
-  type AccountPlan,
-  executeAccount,
-  isSafeAccount,
-  prepareAccount,
-  prepareOwnSafe,
-  revalidateAccount,
-} from "../twap/account";
 import {
   DEFAULT_APP_DATA,
   integer,
@@ -40,11 +26,11 @@ import {
 } from "../twap/preflight";
 import { rememberReference } from "../twap/reference";
 import { resolveTwap } from "../twap/registry";
+import { isSafeAccount, prepareOwnSafe } from "../twap/safe";
 import type { TwapReference, TwapSchedule } from "../twap/types";
 import { watchTwap } from "../twap/watch";
-import { buildApprovalActions } from "../utils/approval";
 import { activeSimMode } from "../utils/sim";
-import { isContract, isNative, wrapAction, wrappedNative } from "../utils/wrap";
+import { isNative, wrapAction, wrappedNative } from "../utils/wrap";
 
 export default defineCommand<Cow, typeof TWAP_ERRORS>({
   smartSupport: {
@@ -54,7 +40,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
   },
   name: "twap",
   description:
-    "Sell tokens in equal timed parts through CoW. A Safe @sender owns the order itself; any other @sender gets a reusable Safe it controls. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit.",
+    "Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit.",
   args: [
     {
       name: "variable",
@@ -65,13 +51,13 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       name: "amount",
       type: ["command", "number"],
       description:
-        "Total sell amount in base units, or the keyword `max` for the funder's whole balance; rounded down to a multiple of --parts, the remainder stays with the funder",
+        "Total sell amount in base units, or the keyword `max` for the Safe's whole balance; rounded down to a multiple of --parts, the remainder stays in the Safe",
     },
     {
       name: "tokenIn",
       type: "address",
       description:
-        "Token to sell; the zero address sells the native token, wrapped in the same transaction",
+        "Token to sell; the zero address sells the native token, which the Safe wraps in the same transaction",
     },
     { name: "to", type: "command", description: "Keyword `to`" },
     { name: "tokenOut", type: "address", description: "ERC-20 token to buy" },
@@ -126,7 +112,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     {
       name: "to",
       type: "address",
-      description: "Recipient of bought tokens (default: @sender)",
+      description: "Recipient of bought tokens (default: the Safe)",
     },
     {
       name: "salt",
@@ -153,7 +139,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
         "SameToken",
         `${await tokenLabel(module, given)} cannot be sold for itself`,
       );
-    // The native token is sold as its wrapped token, deposited by the funder
+    // The native token is sold as its wrapped token, deposited by the Safe
     // in the transaction that registers the order.
     const native = isNative(given);
     const tokenIn = native ? wrappedNative(await module.getChainId()) : given;
@@ -183,26 +169,28 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       opts["price-protection"] === undefined
         ? undefined
         : protectionBps(opts["price-protection"]);
-    const provider = await resolveTwap(module, undefined, true);
-    const controller = await module.getSender();
+    const owner = await module.getSender();
     const client = await module.getClient();
-    // `max` sells whatever the funder holds when the script builds. Inside
+    // ComposableCoW orders are answered by a Safe's fallback handler: the
+    // Safe owns the order and keeps what it sells until each part fills.
+    if (!(await isSafeAccount(client, owner)))
+      throw new ErrorException(
+        `cow:twap places an order a Safe owns, and ${owner} is not a Safe: run it inside safe:execute <safe> ( … ), with the tokens to sell in the Safe`,
+      );
+    const provider = await resolveTwap(module, undefined, true);
+    // `max` sells whatever the Safe holds when the script builds. Inside
     // a Safe block that is the balance before the block executes, so two
     // `max` orders for one token would double count and revert on-chain.
-    if (amount === "max" && native && !(await isContract(client, controller)))
-      throw new ErrorException(
-        "`max` of the native token would leave the account nothing to pay gas with; give the amount to sell",
-      );
     const requested =
       amount !== "max"
         ? integer(amount, "<amount>")
         : native
-          ? await client.getBalance({ address: controller })
+          ? await client.getBalance({ address: owner })
           : await client.readContract({
               address: tokenIn,
               abi: erc20Abi,
               functionName: "balanceOf",
-              args: [controller],
+              args: [owner],
             });
     const parts = integer(opts.parts, "--parts");
     const min = opts.min === undefined ? undefined : integer(opts.min, "--min");
@@ -210,7 +198,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     if (amount === "max" && requested === 0n)
       fail(
         "NoBalance",
-        `${await tokenLabel(module, tokenIn)}: ${controller} holds no balance to sell`,
+        `${await tokenLabel(module, tokenIn)}: ${owner} holds no balance to sell`,
       );
     if (requested === 0n || min === 0n)
       throw new ErrorException("<amount> and --min must be greater than zero");
@@ -221,22 +209,22 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
         "<amount> must be at least --parts base units so every part sells something",
       );
     // Every TWAP part sells the same amount, so the total must split into
-    // equal integer parts. Round down instead of rejecting: a wallet balance
-    // almost never divides evenly, and the remainder never leaves the funder.
+    // equal integer parts. Round down instead of rejecting: a balance almost
+    // never divides evenly, and the remainder stays in the Safe.
     const dust = requested % parts;
     const total = requested - dust;
     if (dust > 0n) {
       const fmt = await tokenAmountFormatter(module, tokenIn);
       const symbol = await tokenLabel(module, tokenIn);
       module.context.log(
-        `TWAP sells ${fmt(total)}: ${dust} base unit${dust === 1n ? "" : "s"} of ${symbol} (${fmt(dust)}) stays with the funder because ${parts} equal parts cannot include it.`,
+        `TWAP sells ${fmt(total)}: ${dust} base unit${dust === 1n ? "" : "s"} of ${symbol} (${fmt(dust)}) stays in the Safe because ${parts} equal parts cannot include it.`,
       );
     }
     const block = await client.getBlock();
     const schedule: TwapSchedule = {
       sellToken: tokenIn,
       buyToken: tokenOut,
-      receiver: opts.to ?? controller,
+      receiver: opts.to ?? owner,
       partSellAmount: total / parts,
       minPartLimit: min === undefined ? 1n : (min + parts - 1n) / parts,
       t0: integer(opts.start ?? "0", "--start"),
@@ -248,18 +236,6 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     validateSchedule(schedule, block.timestamp);
     await provider.requireDeployment(module);
     const salt = opts.salt ?? toHex(crypto.getRandomValues(new Uint8Array(32)));
-    // A Safe owns its order itself: nothing is deployed and nothing moves.
-    const own = await isSafeAccount(client, controller);
-    const account = own
-      ? undefined
-      : await prepareAccount(
-          module,
-          controller,
-          min === undefined
-            ? undefined
-            : orderHash(provider.buildParams(schedule, salt)),
-        );
-    const owner = account?.account ?? controller;
     const chainId = await module.getChainId();
     const preflight = offline
       ? undefined
@@ -274,32 +250,14 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       version: 1,
       provider: "CoWSwap",
       chainId,
-      controller,
-      account: owner,
-      slot: account?.slot ?? null,
+      owner,
       params,
       orderHash: hash,
     };
-    const setup = account
-      ? undefined
-      : await prepareOwnSafe(module, controller, tokenIn, total);
-    const funding = account
-      ? await buildApprovalActions(
-          module,
-          tokenIn,
-          controller,
-          account.account,
-          total,
-        )
-      : [];
-    const latest = account
-      ? await revalidateAccount(module, controller, account, hash)
-      : await client.getBlock();
-    validateSchedule(schedule, latest.timestamp);
+    const setup = await prepareOwnSafe(module, owner, tokenIn, total);
+    validateSchedule(schedule, (await client.getBlock()).timestamp);
     if (preflight && preflight.expiration <= Date.now())
-      throw new ErrorException(
-        "CoW TWAP quote expired during account validation; retry",
-      );
+      throw new ErrorException("CoW TWAP quote expired while preparing; retry");
     if (preflight) {
       if (schedule.minPartLimit > preflight.netBuy)
         module.context.log(
@@ -309,26 +267,6 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       module.context.log(
         "TWAP offline mode: external quote, valuation and service checks were explicitly skipped.",
       );
-    const calls = (account: AccountPlan) => [
-      ...account.configure,
-      {
-        to: tokenIn,
-        data: encodeFunctionData({
-          abi: erc20Abi,
-          functionName: "transferFrom",
-          args: [controller, account.account, total],
-        }),
-      },
-      {
-        to: tokenIn,
-        data: encodeFunctionData({
-          abi: erc20Abi,
-          functionName: "approve",
-          args: [COW_VAULT_RELAYER, total],
-        }),
-      },
-      provider.create(params),
-    ];
     rememberReference(module, ref);
     module.bindingsManager.setBinding(
       variable,
@@ -338,21 +276,9 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       undefined,
       true,
     );
-    const actions = account
-      ? [
-          ...account.deploy,
-          ...funding,
-          executeAccount(
-            chainId,
-            account.account,
-            controller,
-            account.nonce,
-            calls(account),
-          ),
-        ]
-      : [...(setup?.calls ?? []), provider.create(params)];
+    const actions: Action[] = [...setup.calls, provider.create(params)];
     if (native) actions.unshift(wrapAction(chainId, total));
-    setup?.commit();
+    setup.commit();
     // Follows the order until its schedule ends. `client` is the order's
     // chain, even if the script switches chains afterwards.
     const [sell, buy] = await Promise.all([

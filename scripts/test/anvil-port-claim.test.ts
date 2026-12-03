@@ -87,7 +87,7 @@ describe("a run under with-anvil", () => {
       [
         "bun",
         "-e",
-        `require("node:fs").writeFileSync(${JSON.stringify(out)}, process.env.${ANVIL_PORT_ENV} + " " + require("node:fs").readFileSync(${JSON.stringify(anvilPortLock(0)).replace("0.lock", '" + process.env.' + ANVIL_PORT_ENV + ' + ".lock')}, "utf8"))`,
+        `require("node:fs").writeFileSync(${JSON.stringify(out)}, process.env.${ANVIL_PORT_ENV} + " " + require("node:fs").readFileSync(${JSON.stringify(anvilPortLock(0)).replace("0.lock", `" + process.env.${ANVIL_PORT_ENV} + ".lock`)}, "utf8"))`,
       ],
       { startAnvil: false },
     );

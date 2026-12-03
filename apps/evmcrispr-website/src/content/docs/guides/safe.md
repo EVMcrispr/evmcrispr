@@ -503,9 +503,10 @@ print @safe:guard($safe module:true)
 ## Run a TWAP order from a Safe
 
 The `cow` module's [`cow:twap`](/reference/cow/commands/twap/) splits a
-large sell into equal parts executed over time by CoW Protocol. Inside a Safe
-block the Safe is the controller, the funder, and the default recipient of
-the bought tokens, so a TWAP order becomes one Safe transaction:
+large sell into equal parts executed over time by CoW Protocol. A TWAP is
+always placed by a Safe: the Safe owns the order, keeps what it sells until
+each part fills, and receives the bought tokens unless `--to` says otherwise.
+The order is one Safe transaction:
 
 ```evml
 load safe
@@ -513,7 +514,7 @@ load cow
 
 set $safe 0x1111111111111111111111111111111111111111
 
-safe:propose $safe (
+safe:propose $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
   cow:twap $order 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --price-protection 1
 ) --origin "Sell DAI for WETH over 12 hours"
 print $order
@@ -526,13 +527,16 @@ or window expires and does not roll over to the next one. The schedule starts
 when the Safe transaction is **mined**, not when it is proposed, so a slow
 confirmation shifts the whole schedule.
 
-The transaction moves the sell amount into a dedicated 1-of-1 execution Safe
-owned by your Safe. It then approves CoW's relayer and registers the
-conditional order. CoW's watchtower submits each part when its time comes.
-Your Safe's fallback handler and modules are not changed. The same command
-works with `safe:execute`, and the proposal is reviewed when owners confirm
-it, like any other queued transaction (or at once, when your signature alone
-authorizes it).
+The first TWAP of a Safe sets its fallback handler to CoW's
+ExtensibleFallbackHandler, which answers the parts' signatures, and delegates
+CoW's settlement domain to ComposableCoW; replacing the handler is reviewed,
+hence `--allow-fallback-handler-to`. The transaction then approves CoW's
+relayer for what the order sells and registers the conditional order. Nothing
+leaves the Safe until a part fills. CoW's watchtower submits each part when
+its time comes. The same command works with `safe:execute`, and the proposal
+is reviewed when owners confirm it, like any other queued transaction (or at
+once, when your signature alone authorizes it). From an account, `cow:twap`
+is refused: create a Safe with `safe:new`, fund it, and run the order from it.
 
 `$order` holds the order hash. Every later command takes it, and it is all
 you need to keep: the rest is read back from CoW's order indexer and the
@@ -552,25 +556,14 @@ separates on-chain registration, fills proven by settlement events, and
 finality. A successful proposal on its own is not proof that the order was
 registered.
 
-To stop an active order, cancel it from the Safe. After the cancellation is
-mined, or after the schedule has ended, recover the unsold tokens in a
-**separate** transaction:
+To stop an active order, cancel it from the Safe. What it had not sold is
+still in the Safe, so there is nothing to recover:
 
 ```evml novalidate
 safe:propose $safe (
   cow:twap-cancel $order
 )
 ```
-
-```evml novalidate
-safe:propose $safe (
-  cow:twap-recover $order
-)
-```
-
-Recovery reads the execution Safe's balance while it builds the transaction.
-Do not combine it with a pending cancellation, and rebuild the proposal if it
-waits in the queue while fills are still settling.
 
 ## Combining with simulation
 
@@ -588,7 +581,7 @@ set $safe 0x1111111111111111111111111111111111111111
 set $owner 0x5555555555555555555555555555555555555555
 
 sim:fork --as $owner (
-  safe:execute $safe (
+  safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
     cow:twap $order 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --min 3e18 --offline true
   )
   print @cow:twapStatus($order)

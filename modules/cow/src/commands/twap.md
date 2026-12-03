@@ -2,7 +2,7 @@
 title: "cow:twap"
 ---
 
-Sell tokens in equal timed parts through CoW. A Safe @sender owns the order itself; any other @sender gets a reusable Safe it controls. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit.
+Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -19,8 +19,8 @@ cow:twap <variable> <amount> <tokenIn> <to> <tokenOut>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `variable` | `variable` | Build time | Variable to bind the order hash to |
-| `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the funder's whole balance; rounded down to a multiple of --parts, the remainder stays with the funder |
-| `tokenIn` | `address` | Build time | Token to sell; the zero address sells the native token, wrapped in the same transaction |
+| `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the Safe's whole balance; rounded down to a multiple of --parts, the remainder stays in the Safe |
+| `tokenIn` | `address` | Build time | Token to sell; the zero address sells the native token, which the Safe wraps in the same transaction |
 | `to` | `command` | Build time | Keyword `to` |
 | `tokenOut` | `address` | Build time | ERC-20 token to buy |
 
@@ -36,7 +36,7 @@ cow:twap <variable> <amount> <tokenIn> <to> <tokenOut>
 | `--allow-small-parts` | `bool` | Build time | Create the order even when a part is worth less than the network minimum order value; every other live check still runs |
 | `--start` | `number` | Build time | Unix start timestamp; omitted or 0 starts when the registration transaction is mined |
 | `--window` | `number` | Build time | Validity of each part in seconds; omitted or 0 uses the full interval |
-| `--to` | `address` | Build time | Recipient of bought tokens (default: @sender) |
+| `--to` | `address` | Build time | Recipient of bought tokens (default: the Safe) |
 | `--salt` | `bytes32` | Build time | Order salt (default: fresh random bytes32) |
 
 ## Errors
@@ -46,7 +46,7 @@ Failures this command declares. Capture them by name with the refusal arrows `-?
 | Error | Description |
 |-------|-------------|
 | `SameToken()` | The sell and buy token are the same |
-| `NoBalance()` | The funder holds none of the sell token |
+| `NoBalance()` | The Safe holds none of the sell token |
 | `Unfunded(uint256)` | The sell amount is below the requested number of parts, so a part would sell nothing |
 | `BelowMinimum(uint256)` | A part is worth less than the network's minimum order value and --allow-small-parts is not set |
 | `NoQuote()` | CoW declines to quote this token or order under a documented rejection code |
@@ -68,25 +68,81 @@ Failures this command declares. Capture them by name with the refusal arrows `-?
 ## Examples
 
 ```evml
-load swaps
+load safe
+load cow
 
-# Sell 12 WXDAI in three hourly parts; each filled part buys at least 0.01 GNO.
-cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16
+set $safe 0x1111111111111111111111111111111111111111
+
+# Sell 12 WXDAI of the Safe in three hourly parts; each filled part buys at
+# least 0.01 GNO.
+safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
+  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16
+)
 
 print @cow:twapStatus($order)
 ```
 
+## From a Safe
+
+A TWAP is placed by a Safe, which owns the order and keeps what it sells: each
+part is taken from the Safe only when it fills. Run the command inside
+`safe:execute` or `safe:propose`, where `@sender` is the Safe. Anywhere else,
+from an account or an Aragon agent, it is refused. An account that has no Safe
+creates one once and funds it:
+
+```evml
+load safe
+load cow
+
+set $salt 1
+set $safe @safe:address(@me $salt)
+safe:new @me --salt $salt
+exec @token(WXDAI) "transfer(address,uint256)" $safe 12e18
+
+safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
+  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16
+)
+```
+
+A DAO places its TWAP from a Safe it controls, through that Safe.
+
+If the Safe's fallback handler is not yet CoW's ExtensibleFallbackHandler, the
+Safe transaction sets it and delegates the CoW settlement domain to
+ComposableCoW; a Safe that already delegates that domain to another verifier is
+refused. Replacing a Safe's fallback handler is reviewed before signing, so
+the first TWAP of a Safe needs
+`--allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5` on `safe:execute` or `safe:propose`. The
+transaction then approves CoW's vault relayer for exactly the order's total
+(the total of every order the script gives the Safe for that token), unless
+the allowance already covers it, and registers the order. As in CoW Swap, the
+approve sets the allowance rather than adding to it: when it replaces an
+allowance the script's orders did not account for, the run logs it, since
+another CoW order of the Safe may have relied on it. Bought tokens go to
+`--to` or the Safe.
+
+The order sells and buys ERC-20s. The native token (the zero address) is sold
+as its wrapped token: the Safe deposits the amount in the same transaction
+that registers the order, and `max` of the native token wraps all the Safe
+holds of it.
+
+The command reads quotes and service data but does not sign or submit child
+orders: it returns ordinary calls of the Safe, so it works in proposals and
+chain-fork simulations. CoW's watchtower observes the registration event and
+submits the individual orders later. A successful simulation demonstrates
+registration and validity, not future solver fills.
+
+## Amounts and refusals
+
 `--min` is the total minimum **if all parts fill**. It is divided by the number
 of parts and rounded upward. Every part sells the same amount, so the sell
 amount is rounded **down** to a multiple of the part count; the few base units
-left over never leave the funder, and the log reports them. The keyword `max`
-sells the funder's whole balance, read when the script builds — inside a Safe
-block that is the balance before the block executes, so keep one `max` order
-per token.
+left over stay in the Safe, and the log reports them. The keyword `max`
+sells the Safe's whole balance, read when the script builds: the balance
+before the Safe transaction executes, so keep one `max` order per token.
 
 An order the command deliberately will not create fails before any action
 exists, under one of the names in **Errors** above: `SameToken` for the buy
-token itself, `NoBalance` for a token the funder does not hold, `Unfunded` for
+token itself, `NoBalance` for a token the Safe does not hold, `Unfunded` for
 an amount below `--parts` base units, `BelowMinimum` for a part below the
 network's minimum order value, and `NoQuote` when CoW declines to quote the
 token or the order. Capturing those names skips exactly those orders and lets
@@ -96,7 +152,7 @@ this sells everything a Safe holds in one transaction:
 
 ```evml
 load safe
-load swaps
+load cow
 load token
 
 set $safe 0x1111111111111111111111111111111111111111
@@ -113,8 +169,11 @@ safe:execute $safe (
 A refusal carries its fields, so a script can read the limit it missed:
 
 ```evml
-load swaps
-cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 -?/> BelowMinimum [$minimum]
+load safe
+load cow
+safe:execute 0x1111111111111111111111111111111111111111 (
+  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 -?/> BelowMinimum [$minimum]
+)
 ```
 
 Parts are sell orders and cannot be partially filled.
@@ -125,10 +184,10 @@ every part executes.
 ## Live validation and price protection
 
 Specify exactly one of `--min` or `--price-protection`. Online creation requires
-a fresh, unexpired, verified CoW quote for **one part**, with the execution Safe
-as its ERC-1271 owner and the selected recipient. Invalid quotes, unsupported
+a fresh, unexpired, verified CoW quote for **one part**, with the Safe as its
+ERC-1271 owner and the selected recipient. Invalid quotes, unsupported
 tokens, insufficient fee coverage, missing liquidity, unavailable valuations,
-or unavailable service checks stop encoding before funding actions are returned.
+or unavailable service checks stop encoding before any action is returned.
 This TWAP quote path does not change spot-swap quoting or wallet signing.
 
 `NoQuote` is raised only for the documented rejection codes with which CoW
@@ -141,8 +200,11 @@ verify or does not match the requested order are **not** declared: they stop
 the script even under a `-?/> NoQuote` capture.
 
 ```evml
-load swaps
-cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 0.50
+load safe
+load cow
+safe:execute 0x1111111111111111111111111111111111111111 (
+  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 0.50
+)
 ```
 
 Protection accepts 0–99.99 percent in exact basis points. Each part's minimum is
@@ -163,21 +225,33 @@ verification, the valuation and the service checks still run, and
 separate matter, most of all on Ethereum, where gas can outweigh it.
 
 ```evml
-load swaps
-cow:twap $order 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true
+load safe
+load cow
+safe:execute 0x1111111111111111111111111111111111111111 (
+  cow:twap $order 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true
+)
 ```
 
 For deliberate offline encoding, use **`--offline true --min <amount>`**.
 Boolean options in this DSL take an explicit value. This mode skips external
 quote, valuation, and service checks and prints that fact. Contract, schedule,
-network allowlist, and account checks still run against the selected chain.
-Inside `sim:fork`, offline mode is mandatory and no production CoW API is called.
+network allowlist, and Safe checks still run against the selected chain.
+Inside `sim:fork`, offline mode is mandatory and no production CoW API is
+called. A Safe deployed after the fork's block is not on the fork, so the
+example creates one inside it:
 
 ```evml
+load safe
+load cow
 load sim
 sim:fork --using anvil (
   sim:set-balance @me 100e18
-  cow:twap $order 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true
+  set $safe @safe:address(@me 1)
+  safe:new @me --salt 1
+  send $safe --value 12e18
+  safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
+    cow:twap $order 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true
+  )
 )
 ```
 
@@ -186,89 +260,16 @@ the time the script is encoded or a proposal is signed. `--start` selects a fixe
 Unix timestamp instead. `--window` limits each part's trading window; its default
 of zero means the complete `--every` interval. All times are seconds.
 
-## Wallets and DAOs
-
-The controller, funder, and default recipient are `@sender`. At top level this
-is the connected wallet. Within `safe:execute` or `safe:propose` it is the outer
-Safe; within an Aragon forwarding block it is the final forwarding account.
-That account must be able to execute arbitrary calls and hold the sell tokens.
-
-```evml
-load safe
-load swaps
-safe:propose 0x1111111111111111111111111111111111111111 --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-  cow:twap $order 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --min 4e18
-)
-```
-
-When `@sender` is a Safe, the Safe owns the order itself: nothing is deployed
-and no tokens move. If the Safe's fallback handler is not yet CoW's
-ExtensibleFallbackHandler, the block sets it and delegates the CoW settlement
-domain to ComposableCoW; a Safe that already delegates that domain to another
-verifier is refused. Replacing a Safe's fallback handler is reviewed before
-signing, so the first TWAP of a Safe needs
-`--allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5` on
-`safe:execute` or `safe:propose`. It
-then approves CoW's vault relayer for exactly the order's total (the total of
-every order the script gives the Safe for that token), unless the allowance
-already covers it, and registers the order. As in CoW Swap, the approve sets
-the allowance rather than adding to it: when it replaces an allowance the
-script's orders did not account for, the run logs it, since another CoW order
-of the Safe may have relied on it. Bought tokens go to
-`--to` or the Safe.
-
-Any other controller (a wallet, an Aragon agent) gets a dedicated 1-of-1 Safe
-whose sole owner it is. The command creates that execution Safe if needed,
-approves funding, and encodes
-a Safe transaction that pulls the full sell amount, approves CoW's relayer, and
-registers the order. Bought tokens go directly to `--to` or the controller.
-The source wallet's fallback handler is not changed.
-
-The order sells and buys ERC-20s. The native token (the zero address) is sold
-as its wrapped token: the funder deposits the amount first, in the same
-transaction or Safe transaction that registers the order. `max` of the native
-token is the funder's whole native balance, which only a contract may sell: an
-account pays its gas in it, so it names the amount.
-
-Execution Safes use the canonical Safe v1.5.0 L2 singleton. Their fallback
-handler is CoW's ExtensibleFallbackHandler, with the CoW settlement domain
-delegated to ComposableCoW. The TWAP command reads quotes and service data but
-does not sign or submit child orders: it returns ordinary transaction actions,
-so it works inside Safe/DAO batches and chain-fork simulations. CoW's watchtower observes
-the registration event and submits the individual orders later. A successful
-simulation demonstrates registration and validity, not future solver fills.
-
-## Reuse and recovery
-
-This section is about execution Safes; a Safe that owns its orders needs none
-of it. The command checks up to 32 deterministic account slots per controller and
-chain. It reuses an idle account only when its proxy, singleton, sole owner,
-threshold, fallback handler, domain verifier, modules, guards, and prior token
-allowances match expectations. A live order or an uncleared allowance selects
-another account. Separate commands in one interpretation reserve different
-accounts, including when their transactions have not yet executed.
-
-Reuse requires complete Safe execution and CoW order history, including archive
-reads. Unknown calls, private orders, missing logs, or unavailable history make
-an account ineligible. A fresh account is used instead. Completed or expired
-orders should be cleaned up with `cow:twap-recover`; an active schedule can
-first be stopped with `cow:twap-cancel`.
-
-Compatibility is checked again after external API and history calls. Quotes
-neither reserve liquidity nor validate future account state. Independently
-prepared proposals do not reserve accounts on-chain.
+Quotes neither reserve liquidity nor validate the Safe's future state.
 Re-simulate delayed governance proposals immediately before execution, and
-rebuild them if the account state has changed. Account configuration changes
-can also prevent the convenience management commands from recognizing it;
-its controller retains ordinary Safe control.
+rebuild them if the Safe has changed.
 
 ## The order hash
 
 `$order` is bound to the order's **hash** (a `bytes32`); `print $order` shows
 it. The order's status box links to its owner's page on CoW Explorer,
 where the parts appear as CoW's watchtower submits them. The hash is the only
-thing `@cow:twapStatus`, `@cow:twapParts`, `cow:twap-cancel` and
-`cow:twap-recover` take. In another session, set it again with
+thing `@cow:twapStatus`, `@cow:twapParts` and `cow:twap-cancel` take. In another session, set it again with
 `set $order <the hash>` and switch to the order's chain.
 
 Everything else is read back from the chain. The lookup asks CoW's
@@ -276,15 +277,15 @@ programmatic-order indexer first; an order it has not indexed yet, or any
 order while it is unavailable, is found by scanning roughly the last six hours
 of blocks. Either way the result is verified on-chain before use: the
 parameters must hash to the order, the registration event must be in a
-successful transaction, and its owner must be a Safe: one `cow:twap`
-derives from its controller, or the controller itself. An order that is older than six hours and missing
+successful transaction, and its owner is the Safe that registered it. When
+several Safes registered the same order, the one running the command is
+chosen. An order that is older than six hours and missing
 from the indexer cannot be found. Within the script that created it, the hash
 resolves before the registration is mined. A successful encoding or proposal
 is not proof that the order was registered.
 
 `--salt` makes order encoding reproducible. Otherwise a cryptographically random
-salt distinguishes otherwise identical orders. The same conditional order is
-not recreated in a previously used execution account.
+salt distinguishes otherwise identical orders.
 
 ## Following the order
 
@@ -329,8 +330,8 @@ and ends at once as registered, since forks do not execute parts.
 | Finality | The evidence is at or below the RPC's finalized block; otherwise pending or unknown. |
 
 Use `@cow:twapStatus($order)` and `@cow:twapParts($order 0 100)` to inspect
-these separately. API outages do not prevent on-chain cancellation or recovery
-of an order registered in the last six hours.
+these separately. API outages do not prevent on-chain cancellation of an order
+registered in the last six hours.
 There is no scheduler, automatic submission, or background monitor in EVMcrispr.
 Neither a quote nor a successful simulation guarantees future liquidity,
 watchtower availability, or execution of every part.
@@ -343,8 +344,9 @@ ERC-1271 children, observation dates, and upstream revisions. Removing a network
 from creation support preserves management of existing references. Bytecode
 deployment alone is not service-availability evidence.
 
-The integration remains experimental. Funding, reuse, and recovery require
-independent security review; tests and upstream audits do not audit this integration.
+The integration remains experimental. The Safe configuration it writes
+requires independent security review; tests and upstream audits do not audit
+this integration.
 
 ## Protocol references
 

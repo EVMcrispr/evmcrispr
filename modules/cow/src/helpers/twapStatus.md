@@ -33,7 +33,7 @@ print @cow:twapStatus($order)
 The result is a JSON string. See [the order hash](../commands/twap.md#the-order-hash)
 for how the order is looked up.
 Amounts and timestamps are decimal strings. Call it outside batches that
-already contain actions; the controller need not be connected.
+already contain actions; the Safe's owners need not be connected.
 
 | Field | Meaning |
 | --- | --- |

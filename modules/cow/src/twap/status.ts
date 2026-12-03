@@ -43,14 +43,14 @@ export async function twapSnapshot(
       address: s.sellToken,
       abi: erc20Abi,
       functionName: "balanceOf",
-      args: [ref.account],
+      args: [ref.owner],
       blockNumber: block.number,
     }),
     client.readContract({
       address: s.sellToken,
       abi: erc20Abi,
       functionName: "allowance",
-      args: [ref.account, COW_VAULT_RELAYER],
+      args: [ref.owner, COW_VAULT_RELAYER],
       blockNumber: block.number,
     }),
     client.getBlock({ blockTag: "finalized" }).catch(() => null),
@@ -89,7 +89,7 @@ export async function twapSnapshot(
         );
         if (
           !entry ||
-          String(row.owner).toLowerCase() !== ref.account.toLowerCase() ||
+          String(row.owner).toLowerCase() !== ref.owner.toLowerCase() ||
           row.signingScheme !== "eip1271" ||
           !["open", "fulfilled", "expired", "cancelled"].includes(
             String(row.status),

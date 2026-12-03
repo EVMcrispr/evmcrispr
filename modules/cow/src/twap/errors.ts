@@ -13,7 +13,7 @@ export const TWAP_ERRORS = defineErrors({
     description: "The sell and buy token are the same",
   },
   NoBalance: {
-    description: "The funder holds none of the sell token",
+    description: "The Safe holds none of the sell token",
   },
   Unfunded: {
     description:

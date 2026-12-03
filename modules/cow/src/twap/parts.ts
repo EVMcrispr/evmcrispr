@@ -36,7 +36,7 @@ export function partUid(ref: TwapReference, start: bigint, index: bigint): Hex {
   const order = partOrder(ref, start, index);
   return concatHex([
     hashTypedData(JSON.parse(buildOrderTypedData(ref.chainId, order))),
-    ref.account,
+    ref.owner,
     toHex(order.validTo, { size: 4 }),
   ]).toLowerCase() as Hex;
 }

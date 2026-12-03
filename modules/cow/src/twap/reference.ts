@@ -3,7 +3,6 @@ import type { Address, Hex, PublicClient } from "viem";
 import { decodeEventLog, getAddress, isAddressEqual, isHash } from "viem";
 import type Cow from "..";
 import { activeSimMode } from "../utils/sim";
-import { locateAccount } from "./account";
 import { programmaticOrder } from "./api";
 import { COMPOSABLE_COW, cowAbi, decodeSchedule, orderHash } from "./cow";
 import { TWAP_NETWORKS } from "./networks";
@@ -20,20 +19,16 @@ export function parseOrderHash(value: unknown): Hex {
 }
 
 /** Builds the reference cow:twap would have held, from chain data alone. */
-async function toReference(
-  client: PublicClient,
+function toReference(
   chainId: number,
   { account, params }: Registered,
-): Promise<TwapReference> {
+): TwapReference {
   decodeSchedule(params);
-  const { controller, slot } = await locateAccount(client, chainId, account);
   return {
     version: 1,
     provider: "CoWSwap",
     chainId,
-    controller,
-    account,
-    slot,
+    owner: getAddress(account),
     params,
     orderHash: orderHash(params),
   };
@@ -134,19 +129,18 @@ const getCreated = (client: PublicClient, fromBlock: bigint, toBlock: bigint) =>
 /** One registration per order hash; the same params under two accounts
  * would make every later action ambiguous. */
 async function single(
-  client: PublicClient,
   chainId: number,
   hash: Hex,
   found: Registered[],
-  controller?: Address,
+  owner?: Address,
 ): Promise<TwapReference | undefined> {
   const refs: TwapReference[] = [];
   let refusal: ErrorException | undefined;
   for (const registered of found) {
-    if (refs.some((ref) => isAddressEqual(ref.account, registered.account)))
+    if (refs.some((ref) => isAddressEqual(ref.owner, registered.account)))
       continue;
     try {
-      refs.push(await toReference(client, chainId, registered));
+      refs.push(toReference(chainId, registered));
     } catch (error) {
       // Registered by an account cow:twap did not create, or with params
       // it would not encode. RPC failures still surface.
@@ -161,21 +155,16 @@ async function single(
     );
   // Anyone can register the same params from their own Safe, so a copy
   // must not make the order unmanageable: the caller's own registration
-  // wins, then one in an execution Safe (which only its controller can make).
-  const narrowed = [
-    (ref: TwapReference) =>
-      controller !== undefined && isAddressEqual(ref.controller, controller),
-    (ref: TwapReference) => ref.slot !== null,
-  ].reduce((current, keep) => {
-    if (current.length < 2) return current;
-    const kept = current.filter(keep);
-    return kept.length ? kept : current;
-  }, refs);
-  if (narrowed.length > 1)
+  // wins.
+  const own =
+    refs.length > 1 && owner !== undefined
+      ? refs.filter((ref) => isAddressEqual(ref.owner, owner))
+      : refs;
+  if (own.length > 1 || (own.length === 0 && refs.length > 1))
     throw new ErrorException(
-      `TWAP order ${hash} is registered by several cow:twap accounts`,
+      `TWAP order ${hash} is registered by several Safes; run the command from the one that owns it`,
     );
-  return narrowed[0];
+  return own[0];
 }
 
 /**
@@ -189,11 +178,11 @@ export async function findReference(
   order: unknown,
   {
     external = true,
-    controller,
+    owner,
   }: {
     external?: boolean;
-    /** Preferred when several accounts registered the same order. */
-    controller?: Address;
+    /** Preferred when several Safes registered the same order. */
+    owner?: Address;
   } = {},
 ): Promise<TwapReference> {
   const hash = parseOrderHash(order);
@@ -210,17 +199,16 @@ export async function findReference(
       indexer = "was unavailable";
     }
     if (indexed) {
-      const ref = await single(client, chainId, hash, indexed, controller);
+      const ref = await single(chainId, hash, indexed, owner);
       if (ref) return ref;
       indexer = "does not list it";
     }
   }
   const ref = await single(
-    client,
     chainId,
     hash,
     await recentRegistrations(client, chainId, hash),
-    controller,
+    owner,
   );
   if (ref) return ref;
   throw new ErrorException(
@@ -238,7 +226,7 @@ export async function resolveReference(
   if (cached) return cached;
   return findReference(await module.getClient(), chainId, order, {
     external: !activeSimMode(module),
-    controller: await module.getSender().catch(() => undefined),
+    owner: await module.getSender().catch(() => undefined),
   });
 }
 

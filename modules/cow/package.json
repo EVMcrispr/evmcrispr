@@ -1,7 +1,7 @@
 {
   "name": "@evmcrispr/module-cow",
   "version": "0.11.1",
-  "description": "CoW Protocol orders: sell or buy at a limit through CoW's solvers, signed by a wallet or pre-signed by a Safe or DAO, and TWAP orders run from reusable Safe accounts, followed in status boxes until they settle.",
+  "description": "CoW Protocol orders: sell or buy at a limit through CoW's solvers, signed by a wallet or pre-signed by a Safe or DAO, and TWAP orders a Safe places and owns, followed in status boxes until they settle.",
   "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",
@@ -24,10 +24,10 @@
     }
   },
   "dependencies": {
-    "@evmcrispr/sdk": "workspace:^",
-    "@evmcrispr/module-safe": "workspace:^"
+    "@evmcrispr/sdk": "workspace:^"
   },
   "devDependencies": {
+    "@evmcrispr/module-safe": "workspace:*",
     "@evmcrispr/test-utils": "workspace:*"
   },
   "peerDependencies": {

@@ -160,10 +160,6 @@
     "kind": "static",
     "reason": "The concrete order identifies its hash and settlement contract."
   },
-  "cow/twap-recover": {
-    "kind": "static",
-    "reason": "The concrete order determines the recovery actions and settlement contract."
-  },
   "cow/twap": {
     "kind": "static",
     "reason": "Order scheduling, hashing and signed/offline order artifacts require concrete amounts and bounds."

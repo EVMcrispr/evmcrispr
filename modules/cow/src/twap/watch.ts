@@ -208,7 +208,7 @@ export async function watchTwap(
       const executed = executedText(s);
       const unknown = s.filled === "unknown";
       const reason = s.evidence?.reasons?.[0] ?? "fill history unavailable";
-      // Completion first: recovering a finished order also removes it.
+      // Completion first: a finished order may be removed afterwards.
       if (s.filled === "complete") {
         box.update({ steps, progress });
         box.done(executed);

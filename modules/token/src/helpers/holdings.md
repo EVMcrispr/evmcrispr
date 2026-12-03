@@ -64,12 +64,17 @@ with `@balance`, or a command's own `max` keyword:
 
 ```evml
 load token
+load safe
 load cow
 
+set $safe 0x1111111111111111111111111111111111111111
 set $usdc @token(USDC)
+set $tokens @token:holdings($safe)
 
-loop $token of @token:holdings(@me) (
-  cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded -?/> NoQuote
+safe:execute $safe (
+  loop $token of $tokens (
+    cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded -?/> NoQuote
+  )
 )
 ```
 

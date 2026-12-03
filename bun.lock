@@ -235,10 +235,10 @@
       "name": "@evmcrispr/module-cow",
       "version": "0.11.1",
       "dependencies": {
-        "@evmcrispr/module-safe": "workspace:^",
         "@evmcrispr/sdk": "workspace:^",
       },
       "devDependencies": {
+        "@evmcrispr/module-safe": "workspace:*",
         "@evmcrispr/test-utils": "workspace:*",
       },
       "peerDependencies": {

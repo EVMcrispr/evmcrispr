@@ -114,7 +114,10 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
   });
 
   it("passes a constant through untouched", async () => {
-    const { operand, ctx } = await compileExpression("@eez:on!(chiadoX 7)", env);
+    const { operand, ctx } = await compileExpression(
+      "@eez:on!(chiadoX 7)",
+      env,
+    );
     expect(operand.kind).to.equal("const");
     expect(String((operand as { value: unknown }).value)).to.equal("7");
     expect(ctx.hints?.transact).to.not.be.true;

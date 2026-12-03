@@ -133,7 +133,7 @@ export async function requireCode(
 
 export async function readOrderState(
   client: PublicClient,
-  ref: Pick<TwapReference, "account" | "params" | "orderHash">,
+  ref: Pick<TwapReference, "owner" | "params" | "orderHash">,
   blockNumber?: bigint,
 ) {
   const schedule = decodeSchedule(ref.params);
@@ -142,14 +142,14 @@ export async function readOrderState(
       address: COMPOSABLE_COW,
       abi: cowAbi,
       functionName: "singleOrders",
-      args: [ref.account, ref.orderHash],
+      args: [ref.owner, ref.orderHash],
       blockNumber,
     }),
     client.readContract({
       address: COMPOSABLE_COW,
       abi: cowAbi,
       functionName: "cabinet",
-      args: [ref.account, ref.orderHash],
+      args: [ref.owner, ref.orderHash],
       blockNumber,
     }),
   ]);

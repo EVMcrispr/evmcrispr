@@ -1,27 +1,9 @@
 import type { Block, Hex, PublicClient, TransactionReceipt } from "viem";
-import {
-  decodeEventLog,
-  decodeFunctionData,
-  isAddressEqual,
-  isHash,
-  parseAbi,
-} from "viem";
+import { decodeEventLog, isAddressEqual, isHash, parseAbi } from "viem";
 import { COW_SETTLEMENT } from "../order/api";
-import {
-  accountAbi,
-  accountHistory,
-  selfOwned,
-  unpackAccountCalls,
-} from "./account";
 import { accountTrades, indexedOrders } from "./api";
-import {
-  COMPOSABLE_COW,
-  cowAbi,
-  decodeSchedule,
-  orderHash,
-  TIMESTAMP_FACTORY,
-} from "./cow";
-import { birthBlock, pagedLogs } from "./logs";
+import { COMPOSABLE_COW, cowAbi, decodeSchedule, orderHash } from "./cow";
+import { pagedLogs } from "./logs";
 import { uidPart } from "./parts";
 import type { TwapReference } from "./types";
 
@@ -80,7 +62,7 @@ const registeredAt = (
     address: COMPOSABLE_COW,
     abi: cowAbi,
     functionName: "singleOrders",
-    args: [ref.account, ref.orderHash],
+    args: [ref.owner, ref.orderHash],
     blockNumber,
   });
 
@@ -100,14 +82,14 @@ async function firstBlock(
 }
 
 /**
- * A Safe that owns its order runs any calls through any route, so its
- * execution history proves nothing; ComposableCoW does. Only the Safe can
+ * Where and when the order was registered. A Safe runs any calls through
+ * any route, so its execution history proves nothing; ComposableCoW does. Only the Safe can
  * have registered it (`ConditionalOrderCreated` names `msg.sender`), and the
  * handler reads its mining-time start from the cabinet the registration
  * wrote. The registration is the newest creation event, read newest blocks
  * first; a removal is found by bisection between it and the head.
  */
-async function findOwnRegistration(
+export async function findRegistration(
   client: PublicClient,
   ref: TwapReference,
   block: ObservationBlock,
@@ -122,7 +104,7 @@ async function findOwnRegistration(
       logs = await client.getLogs({
         address: COMPOSABLE_COW,
         event: cowAbi[8],
-        args: { owner: ref.account },
+        args: { owner: ref.owner },
         fromBlock: from,
         toBlock: to,
         strict: true,
@@ -148,7 +130,7 @@ async function findOwnRegistration(
     await client.getLogs({
       address: COMPOSABLE_COW,
       event: cowAbi[8],
-      args: { owner: ref.account },
+      args: { owner: ref.owner },
       fromBlock: createdIn,
       toBlock: createdIn,
       strict: true,
@@ -165,7 +147,7 @@ async function findOwnRegistration(
       address: COMPOSABLE_COW,
       abi: cowAbi,
       functionName: "cabinet",
-      args: [ref.account, ref.orderHash],
+      args: [ref.owner, ref.orderHash],
       blockNumber: createdIn,
     });
     start = BigInt(cabinet);
@@ -193,156 +175,6 @@ async function findOwnRegistration(
       blockNumber: removedIn,
       logIndex: Number.MAX_SAFE_INTEGER,
     };
-  }
-  return registration;
-}
-
-/** A v1 reference predates mining: recover context from the actual Safe call,
- * not the indexer's timestamp or the cabinet, which remove() clears. */
-export async function findRegistration(
-  client: PublicClient,
-  ref: TwapReference,
-  block: ObservationBlock,
-): Promise<Registration> {
-  if (selfOwned(ref)) return findOwnRegistration(client, ref, block);
-  const nonce = await client.readContract({
-    address: ref.account,
-    abi: accountAbi,
-    functionName: "nonce",
-    blockNumber: block.number,
-  });
-  await accountHistory(
-    client,
-    ref.account,
-    ref.controller,
-    ref.chainId,
-    nonce,
-    block.number,
-  );
-  const birth = await birthBlock(client, ref.account, block.number);
-  const page = await pagedLogs(
-    (fromBlock, toBlock) =>
-      client.getLogs({
-        address: COMPOSABLE_COW,
-        event: cowAbi[8],
-        args: { owner: ref.account },
-        fromBlock,
-        toBlock,
-        strict: true,
-      }),
-    birth,
-    block.number,
-  );
-  if (!page.complete) throw new Error(page.reason!);
-  const matching = page.logs.filter(
-    (log) => orderHash(log.args.params) === ref.orderHash,
-  );
-  if (matching.length !== 1)
-    throw new Error("Missing or ambiguous TWAP registration history");
-  const created = matching[0];
-  const receipt = await canonicalReceipt(
-    client,
-    created.transactionHash,
-    block,
-  );
-  if (receipt.blockHash !== created.blockHash)
-    throw new Error("Registration was reorganized");
-  let found = false;
-  const schedule = decodeSchedule(ref.params);
-  for (const log of receipt.logs.filter((log) =>
-    isAddressEqual(log.address, ref.account),
-  )) {
-    let tx;
-    try {
-      tx = decodeEventLog({
-        abi: accountAbi,
-        eventName: "SafeMultiSigTransaction",
-        topics: log.topics,
-        data: log.data,
-      }).args;
-    } catch {
-      continue;
-    }
-    for (const call of unpackAccountCalls(
-      tx.to,
-      tx.data,
-      tx.operation,
-      ref.chainId,
-    )) {
-      if (!isAddressEqual(call.to!, COMPOSABLE_COW)) continue;
-      const decoded = decodeFunctionData({ abi: cowAbi, data: call.data! });
-      if (
-        decoded.functionName !== "create" &&
-        decoded.functionName !== "createWithContext"
-      )
-        continue;
-      if (orderHash(decoded.args[0]) !== ref.orderHash) continue;
-      if (
-        schedule.t0 === 0n &&
-        (decoded.functionName !== "createWithContext" ||
-          !isAddressEqual(decoded.args[1], TIMESTAMP_FACTORY) ||
-          decoded.args[2] !== "0x")
-      )
-        throw new Error(
-          "TWAP mining-time context is not the canonical timestamp factory",
-        );
-      found = true;
-    }
-  }
-  if (!found)
-    throw new Error("Registration is not backed by a verified Safe execution");
-  const start =
-    schedule.t0 ||
-    (await client.getBlock({ blockNumber: created.blockNumber })).timestamp;
-  const registration: Registration = {
-    start,
-    blockNumber: created.blockNumber,
-    logIndex: created.logIndex,
-    transactionHash: created.transactionHash,
-  };
-  const executions = await pagedLogs(
-    (fromBlock, toBlock) =>
-      client.getLogs({
-        address: ref.account,
-        event: accountAbi[6],
-        fromBlock,
-        toBlock,
-        strict: true,
-      }),
-    created.blockNumber,
-    block.number,
-  );
-  if (!executions.complete) throw new Error(executions.reason!);
-  let activated = false;
-  for (const log of executions.logs) {
-    const tx = log.args;
-    for (const call of unpackAccountCalls(
-      tx.to,
-      tx.data,
-      tx.operation,
-      ref.chainId,
-    )) {
-      if (!isAddressEqual(call.to!, COMPOSABLE_COW)) continue;
-      const decoded = decodeFunctionData({ abi: cowAbi, data: call.data! });
-      if (
-        (decoded.functionName === "create" ||
-          decoded.functionName === "createWithContext") &&
-        log.transactionHash === created.transactionHash &&
-        orderHash(decoded.args[0]) === ref.orderHash
-      )
-        activated = true;
-      if (
-        activated &&
-        decoded.functionName === "remove" &&
-        decoded.args[0] === ref.orderHash
-      ) {
-        await canonicalReceipt(client, log.transactionHash, block);
-        registration.removed = before(created, log)
-          ? { blockNumber: log.blockNumber, logIndex: log.logIndex }
-          : { blockNumber: created.blockNumber, logIndex: created.logIndex };
-        return registration;
-      }
-    }
   }
   return registration;
 }
@@ -376,7 +208,7 @@ export function receiptFills(
     const index = uidPart(ref, registration.start, trade.orderUid);
     if (
       index === null ||
-      !isAddressEqual(trade.owner, ref.account) ||
+      !isAddressEqual(trade.owner, ref.owner) ||
       !isAddressEqual(trade.sellToken, schedule.sellToken) ||
       !isAddressEqual(trade.buyToken, schedule.buyToken)
     )
@@ -452,12 +284,12 @@ export async function collectEvidence(
     try {
       for (let offset = 0; offset < 1000; offset += 100) {
         if (signal?.aborted) break;
-        const rows = await indexedOrders(ref.chainId, ref.account, offset);
+        const rows = await indexedOrders(ref.chainId, ref.owner, offset);
         if (
           rows.some(
             (row) =>
               row.chainId === ref.chainId &&
-              String(row.owner).toLowerCase() === ref.account.toLowerCase() &&
+              String(row.owner).toLowerCase() === ref.owner.toLowerCase() &&
               row.hash === ref.orderHash &&
               row.txHash === registration.transactionHash,
           )
@@ -474,7 +306,7 @@ export async function collectEvidence(
     try {
       for (let offset = 0; offset < 1000; offset += 100) {
         if (signal?.aborted) break;
-        const trades = await accountTrades(ref.chainId, ref.account, offset);
+        const trades = await accountTrades(ref.chainId, ref.owner, offset);
         const hashes = new Set(
           trades
             .filter(
@@ -506,7 +338,7 @@ export async function collectEvidence(
       client.getLogs({
         address: COW_SETTLEMENT,
         event: settlementAbi[0],
-        args: { owner: ref.account },
+        args: { owner: ref.owner },
         fromBlock,
         toBlock,
         strict: true,

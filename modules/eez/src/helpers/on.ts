@@ -33,7 +33,8 @@ export default defineHelper<Eez>({
     {
       name: "chain",
       type: "chain",
-      description: "Chain to evaluate on (`chiadoX`, a viem name or a chain id)",
+      description:
+        "Chain to evaluate on (`chiadoX`, a viem name or a chain id)",
     },
     {
       name: "expression",
