@@ -502,19 +502,19 @@ print @safe:guard($safe module:true)
 
 ## Run a TWAP order from a Safe
 
-The `swaps` module's [`swaps:twap`](/reference/swaps/commands/twap/) splits a
+The `cow` module's [`cow:twap`](/reference/cow/commands/twap/) splits a
 large sell into equal parts executed over time by CoW Protocol. Inside a Safe
 block the Safe is the controller, the funder, and the default recipient of
 the bought tokens, so a TWAP order becomes one Safe transaction:
 
 ```evml
 load safe
-load swaps
+load cow
 
 set $safe 0x1111111111111111111111111111111111111111
 
 safe:propose $safe (
-  swaps:twap $order 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --price-protection 1
+  cow:twap $order 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --price-protection 1
 ) --origin "Sell DAI for WETH over 12 hours"
 print $order
 ```
@@ -540,11 +540,11 @@ chain. To check progress in another session, set it again and read the order
 status:
 
 ```evml
-load swaps
+load cow
 
 set $order 0x187b95c91c6d307d05c1860c32116b8859ffb8bc77f670dc6ec0b0454034810e
-print @swaps:twapStatus($order)
-print @swaps:twapParts($order 0 12)
+print @cow:twapStatus($order)
+print @cow:twapParts($order 0 12)
 ```
 
 Replace the hash with the one your command printed. The status
@@ -558,13 +558,13 @@ mined, or after the schedule has ended, recover the unsold tokens in a
 
 ```evml novalidate
 safe:propose $safe (
-  swaps:twap-cancel $order
+  cow:twap-cancel $order
 )
 ```
 
 ```evml novalidate
 safe:propose $safe (
-  swaps:twap-recover $order
+  cow:twap-recover $order
 )
 ```
 
@@ -582,16 +582,16 @@ Safe and execute the block. TWAP orders need `--offline true` with a fixed
 ```evml
 load sim
 load safe
-load swaps
+load cow
 
 set $safe 0x1111111111111111111111111111111111111111
 set $owner 0x5555555555555555555555555555555555555555
 
 sim:fork --as $owner (
   safe:execute $safe (
-    swaps:twap $order 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --min 3e18 --offline true
+    cow:twap $order 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --min 3e18 --offline true
   )
-  print @swaps:twapStatus($order)
+  print @cow:twapStatus($order)
 )
 ```
 

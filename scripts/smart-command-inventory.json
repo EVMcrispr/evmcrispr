@@ -148,6 +148,26 @@
     "kind": "incompatible",
     "reason": "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch."
   },
+  "cow/buy": {
+    "kind": "incompatible",
+    "reason": "Signed off-chain intent orders cannot execute within the atomic transaction."
+  },
+  "cow/sell": {
+    "kind": "incompatible",
+    "reason": "Signed off-chain intent orders cannot execute within the atomic transaction."
+  },
+  "cow/twap-cancel": {
+    "kind": "static",
+    "reason": "The concrete order identifies its hash and settlement contract."
+  },
+  "cow/twap-recover": {
+    "kind": "static",
+    "reason": "The concrete order determines the recovery actions and settlement contract."
+  },
+  "cow/twap": {
+    "kind": "static",
+    "reason": "Order scheduling, hashing and signed/offline order artifacts require concrete amounts and bounds."
+  },
   "eez/deploy-proxy": {
     "kind": "static",
     "reason": "The destination chain and proxy address are derived at build time."
@@ -535,18 +555,6 @@
   },
   "swaps/swap": {
     "kind": "runtime"
-  },
-  "swaps/twap-cancel": {
-    "kind": "static",
-    "reason": "The concrete order identifies its hash and settlement contract."
-  },
-  "swaps/twap-recover": {
-    "kind": "static",
-    "reason": "The concrete order determines the recovery actions and settlement contract."
-  },
-  "swaps/twap": {
-    "kind": "static",
-    "reason": "Order scheduling, hashing and signed/offline order artifacts require concrete amounts and bounds."
   },
   "swaps/unwrap": {
     "kind": "runtime"

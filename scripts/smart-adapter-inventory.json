@@ -39,11 +39,6 @@
     "reason": "The external routing API needs concrete quote and transaction inputs.",
     "tests": "modules/swaps/test/unit/smart-batch.test.ts"
   },
-  "swaps/CoWSwap": {
-    "kind": "incompatible",
-    "reason": "Signed off-chain intent orders cannot execute within the atomic transaction.",
-    "tests": "modules/swaps/test/unit/smart-batch.test.ts"
-  },
   "lending/AaveV3": {
     "kind": "runtime",
     "fields": "amount, recipient, on-behalf-of, collateral token, e-mode category",

@@ -132,7 +132,7 @@ describe("Test utils > declared error expectations", () => {
       const declared = await expectDeclaredFailure(
         refuse,
         { name: "BelowMinimum", fields: { minimum: 1000n } },
-        "swaps:twap",
+        "cow:twap",
       );
       expect(declared.errorName).toBe("BelowMinimum");
     });
@@ -141,14 +141,14 @@ describe("Test utils > declared error expectations", () => {
       await expectDeclaredFailure(
         refuse,
         { name: "BelowMinimum" },
-        "swaps:twap",
+        "cow:twap",
         /worth less than/,
       );
       await expect(
         expectDeclaredFailure(
           refuse,
           { name: "BelowMinimum" },
-          "swaps:twap",
+          "cow:twap",
           "a different message",
         ),
       ).rejects.toThrow();
@@ -159,10 +159,10 @@ describe("Test utils > declared error expectations", () => {
         expectDeclaredFailure(
           async () => "fine",
           { name: "BelowMinimum" },
-          "swaps:twap",
+          "cow:twap",
         ),
       ).rejects.toThrow(
-        /Expected swaps:twap to fail with declared error "BelowMinimum", but it succeeded/,
+        /Expected cow:twap to fail with declared error "BelowMinimum", but it succeeded/,
       );
     });
 
@@ -171,7 +171,7 @@ describe("Test utils > declared error expectations", () => {
         expectDeclaredFailure(
           () => Promise.reject(new Error("connection refused")),
           { name: "BelowMinimum" },
-          "swaps:twap",
+          "cow:twap",
         ),
       ).rejects.toThrow(/no declared error.*connection refused/s);
     });
@@ -222,12 +222,12 @@ describe("Test utils > declared error expectations", () => {
     it("describeCommand rejects an uncovered declared error", () => {
       expect(() =>
         describeCommand("twap", {
-          module: "swaps",
+          module: "cow",
           declaredErrors: ERRORS,
           errorCases: [
             {
               name: "refuses the same token",
-              script: "swaps:twap ...",
+              script: "cow:twap ...",
               declared: { name: "SameToken" },
             },
           ],
@@ -248,8 +248,8 @@ describe("Test utils > declared error expectations", () => {
     it("describeCommand rejects a case with no expectation at all", () => {
       expect(() =>
         describeCommand("twap", {
-          module: "swaps",
-          errorCases: [{ name: "refuses", script: "swaps:twap ..." } as never],
+          module: "cow",
+          errorCases: [{ name: "refuses", script: "cow:twap ..." } as never],
         }),
       ).toThrow(/refuses.*`error`.*`declared`/s);
     });

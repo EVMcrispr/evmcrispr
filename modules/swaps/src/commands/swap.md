@@ -30,9 +30,9 @@ swaps:swap <amount> <tokenIn> <to> <tokenOut>
 | `--fee` | `number` | Build time | Explicit single-pool V3/V4 fee tier; required when a runtime amount cannot be quoted |
 | `--min` | `number` | Runtime in smart blocks | Minimum output in base units (overrides --slippage) |
 | `--slippage` | `number` | Build time | Maximum slippage vs. the quote, in percent (default 0.5) |
-| `--using` | `swap-venue` | Build time | Venue: Delora, Uniswap, UniswapAPI, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, Balancer, or CoWSwap (default: the best venue available on the chain) |
+| `--using` | `swap-venue` | Build time | Venue: Delora, Uniswap, UniswapAPI, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, or Balancer (default: the best venue available on the chain) |
 | `--to` | `address` | Runtime in smart blocks | Recipient of the output (defaults to the connected account) |
-| `--deadline` | `number` | Runtime in smart blocks | Unix timestamp after which the swap reverts (default: 20 minutes after the latest block; 7 days for a CoWSwap order a contract pre-signs) |
+| `--deadline` | `number` | Runtime in smart blocks | Unix timestamp after which the swap reverts (default: 20 minutes after the latest block) |
 | `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
 
 ## Examples
@@ -49,33 +49,6 @@ swaps:swap 1e18 0x0000000000000000000000000000000000000000 to 0x9C58BAcC331c9aa8
 ```
 
 <!-- HAND-WRITTEN -->
-
-## CoWSwap orders
-
-`--using CoWSwap` places an order on the CoW orderbook instead of
-swapping in a transaction. An account signs its order off-chain when the
-script runs, so its swap cannot go inside a batch. A contract (a Safe in
-`safe:execute`, a DAO, a smart wallet) cannot sign: its order is posted
-pre-signed, and the block gains the relayer approval and a
-`setPreSignature` call on the settlement. The order can only be filled once
-the contract has sent them, and it lapses at its deadline if it never does.
-Without `--deadline`, a pre-signed order stays valid for 7 days, not 20
-minutes, so a Safe can collect its owners' signatures and another owner can
-execute the proposal later; the orderbook sets no limit to it.
-
-The order's status box ("CoWSwap 100 WXDAI → GNO") follows it on the
-orderbook until it ends: waiting for its owner to pre-sign it, open with
-the time left before it expires, then filled (what it sold and bought, and
-the price), cancelled or expired. It links to the order on CoW Explorer.
-
-Inside `sim:fork` nothing is signed or posted. The quote still comes from
-the live orderbook, the account's own calls run on the fork as they would
-live, and a stand-in solver fills the order through the settlement
-contract, at its limit: the worst price the order accepts. A contract's
-order is filled once its `setPreSignature` has run on the fork; an
-account's right after its approval. The settlement checks what it checks
-live (the pre-signature, the relayer allowance, the balance, `--deadline`),
-so a script that would leave its order unfillable fails in the simulation.
 
 ## Uniswap routes
 

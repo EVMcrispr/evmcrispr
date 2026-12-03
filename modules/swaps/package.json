@@ -1,7 +1,7 @@
 {
   "name": "@evmcrispr/module-swaps",
   "version": "0.11.1",
-  "description": "Token swaps across DEXes, plus CoW TWAP orders from wallets and DAOs through reusable Safe accounts, with quotes, approvals, wrap/unwrap, and provider selection.",
+  "description": "Token swaps on Uniswap-compatible pools (Uniswap V2/V3/V4, SushiSwap, Honeyswap), routed on-chain through common tokens and ranked after gas, plus wrap/unwrap and quotes.",
   "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",
@@ -24,8 +24,7 @@
     }
   },
   "dependencies": {
-    "@evmcrispr/sdk": "workspace:^",
-    "@evmcrispr/module-safe": "workspace:^"
+    "@evmcrispr/sdk": "workspace:^"
   },
   "devDependencies": {
     "@evmcrispr/test-utils": "workspace:*"

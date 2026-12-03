@@ -30,7 +30,7 @@ import { lineHelpers } from "../astWalk";
  *  diagnostics and completions need from it. */
 export interface ErrorDeclarationOwner {
   readonly kind: DeclaredErrorOwnerKind;
-  /** Display label: `swaps:twap`, `set`, `@token:holdings`, `@me`. */
+  /** Display label: `cow:twap`, `set`, `@token:holdings`, `@me`. */
   readonly label: string;
   /** The definition's normalized `errors` block; absent when it declares
    *  nothing (hand-built definitions, EVML-defined modules). */

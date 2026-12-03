@@ -219,7 +219,7 @@ function normalizeError(
  * a definition yields exactly the metadata an inline declaration would.
  *
  * @param label how to name the definition in error messages, e.g.
- *   `command "swaps:twap"`.
+ *   `command "cow:twap"`.
  */
 export function normalizeDeclaredErrors(
   errors: DeclaredErrors | undefined,

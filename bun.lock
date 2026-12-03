@@ -12,6 +12,7 @@
         "@evmcrispr/module-bridges": "workspace:*",
         "@evmcrispr/module-circom": "workspace:*",
         "@evmcrispr/module-contracts": "workspace:*",
+        "@evmcrispr/module-cow": "workspace:*",
         "@evmcrispr/module-crypto": "workspace:*",
         "@evmcrispr/module-eez": "workspace:*",
         "@evmcrispr/module-ens": "workspace:*",
@@ -221,6 +222,20 @@
       "name": "@evmcrispr/module-contracts",
       "version": "0.11.1",
       "dependencies": {
+        "@evmcrispr/sdk": "workspace:^",
+      },
+      "devDependencies": {
+        "@evmcrispr/test-utils": "workspace:*",
+      },
+      "peerDependencies": {
+        "viem": "^2.56.8",
+      },
+    },
+    "modules/cow": {
+      "name": "@evmcrispr/module-cow",
+      "version": "0.11.1",
+      "dependencies": {
+        "@evmcrispr/module-safe": "workspace:^",
         "@evmcrispr/sdk": "workspace:^",
       },
       "devDependencies": {
@@ -482,7 +497,6 @@
       "name": "@evmcrispr/module-swaps",
       "version": "0.11.1",
       "dependencies": {
-        "@evmcrispr/module-safe": "workspace:^",
         "@evmcrispr/sdk": "workspace:^",
       },
       "devDependencies": {
@@ -616,6 +630,7 @@
         "@evmcrispr/module-bridges": "workspace:^",
         "@evmcrispr/module-circom": "workspace:^",
         "@evmcrispr/module-contracts": "workspace:^",
+        "@evmcrispr/module-cow": "workspace:^",
         "@evmcrispr/module-crypto": "workspace:^",
         "@evmcrispr/module-eez": "workspace:^",
         "@evmcrispr/module-ens": "workspace:^",
@@ -961,6 +976,8 @@
     "@evmcrispr/module-circom": ["@evmcrispr/module-circom@workspace:modules/circom"],
 
     "@evmcrispr/module-contracts": ["@evmcrispr/module-contracts@workspace:modules/contracts"],
+
+    "@evmcrispr/module-cow": ["@evmcrispr/module-cow@workspace:modules/cow"],
 
     "@evmcrispr/module-crypto": ["@evmcrispr/module-crypto@workspace:modules/crypto"],
 

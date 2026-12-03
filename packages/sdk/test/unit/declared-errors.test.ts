@@ -271,7 +271,7 @@ describe("ABI derivation", () => {
 });
 
 describe("fail / DeclaredError", () => {
-  const fail = createFail(SHARED, 'command "swaps:twap"');
+  const fail = createFail(SHARED, 'command "cow:twap"');
 
   it("throws a DeclaredError carrying name, fields, data and message", () => {
     const err = failed(fail, "BelowMinimum", { minimum: 500n }, "too small");

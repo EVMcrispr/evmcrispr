@@ -69,7 +69,7 @@ export default defineCommand<Swaps>({
       name: "using",
       type: "swap-venue",
       description:
-        "Venue: Delora, Uniswap, UniswapAPI, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, Balancer, or CoWSwap (default: the best venue available on the chain)",
+        "Venue: Delora, Uniswap, UniswapAPI, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, or Balancer (default: the best venue available on the chain)",
     },
     {
       name: "to",
@@ -83,7 +83,7 @@ export default defineCommand<Swaps>({
       runtime: true,
       type: "number",
       description:
-        "Unix timestamp after which the swap reverts (default: 20 minutes after the latest block; 7 days for a CoWSwap order a contract pre-signs)",
+        "Unix timestamp after which the swap reverts (default: 20 minutes after the latest block)",
     },
     {
       name: "no-approve",

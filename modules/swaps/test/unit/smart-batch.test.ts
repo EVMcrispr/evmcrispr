@@ -76,8 +76,5 @@ describe("smart swap builders", () => {
         `swaps:swap @balance!(${token} @sender) ${token} to ${other} --using Balancer --min 1 --deadline 9999999999`,
       ),
     ).rejects.toThrow("build-time");
-    await expect(
-      compile(`swaps:swap 1 ${token} to ${other} --using CoWSwap --min 1`),
-    ).rejects.toThrow("cannot run inside");
   });
 });

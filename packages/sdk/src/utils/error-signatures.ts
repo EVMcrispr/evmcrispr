@@ -22,7 +22,7 @@ export interface DeclaredErrorEntry {
   readonly description: string;
   /** Whether a command or a helper declared it. */
   readonly ownerKind: DeclaredErrorOwnerKind;
-  /** The owner's display label, e.g. `swaps:twap` or `@token:holdings`. */
+  /** The owner's display label, e.g. `cow:twap` or `@token:holdings`. */
   readonly ownerLabel: string;
 }
 

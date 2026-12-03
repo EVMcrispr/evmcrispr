@@ -1,7 +1,6 @@
 import type { Module } from "@evmcrispr/sdk";
 import { chainLabel, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
 import balancer from "./balancer";
-import cowswap from "./cowswap";
 import delora from "./delora";
 import honeyswap from "./honeyswap";
 import sushiswap from "./sushiswap";
@@ -24,14 +23,11 @@ export const VENUES: Record<string, VenueAdapter> = Object.fromEntries(
     honeyswap,
     sushiswap,
     balancer,
-    cowswap,
   ].map((v) => [v.name.toLowerCase(), v]),
 );
 
 /** Preference order for implicit venue selection: the Delora aggregator
- *  where it serves the chain, then on-chain venues, then other APIs.
- *  Intent venues (CoWSwap) are deliberately excluded: they sign and post
- *  orders, so the user must opt in with --using. */
+ *  where it serves the chain, then on-chain venues, then other APIs. */
 export const DEFAULT_ORDER: VenueAdapter[] = [
   delora,
   uniswap,

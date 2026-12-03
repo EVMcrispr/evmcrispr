@@ -55,6 +55,7 @@
     "@evmcrispr/module-bridges": "workspace:*",
     "@evmcrispr/module-circom": "workspace:*",
     "@evmcrispr/module-contracts": "workspace:*",
+    "@evmcrispr/module-cow": "workspace:*",
     "@evmcrispr/module-crypto": "workspace:*",
     "@evmcrispr/module-eez": "workspace:*",
     "@evmcrispr/module-ens": "workspace:*",

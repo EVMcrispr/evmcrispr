@@ -48,7 +48,7 @@ const HELPER_ERRORS = defineErrors({
 
 const commandEntries = declaredErrorEntries(
   "command",
-  "swaps:twap",
+  "cow:twap",
   normalizeDeclaredErrors(COMMAND_ERRORS),
 );
 const helperEntries = declaredErrorEntries(
@@ -62,7 +62,7 @@ const COMMAND_ONLY = commandEntries;
 /** The command's declarations plus a helper's, `Shared` colliding. */
 const UNION = [...commandEntries, ...helperEntries];
 
-const commandFail = createFail(COMMAND_ERRORS, 'command "swaps:twap"');
+const commandFail = createFail(COMMAND_ERRORS, 'command "cow:twap"');
 const helperFail = createFail(HELPER_ERRORS, 'helper "@token:holdings"');
 
 const TOKEN = "0x000000000000000000000000000000000000dEaD" as const;
@@ -478,7 +478,7 @@ describe("resolveErrorCaptures — signature selection", () => {
     const twice = [
       ...declaredErrorEntries(
         "command",
-        "swaps:twap",
+        "cow:twap",
         normalizeDeclaredErrors(COMMAND_ERRORS),
       ),
       ...declaredErrorEntries(
@@ -507,7 +507,7 @@ describe("resolveErrorCaptures — invalid captures are script errors", () => {
     const thrown = await caught(result);
     expect(thrown).toBeInstanceOf(ErrorException);
     expect((thrown as Error).message).toMatch(/more than one signature/);
-    expect((thrown as Error).message).toContain("swaps:twap");
+    expect((thrown as Error).message).toContain("cow:twap");
     expect((thrown as Error).message).toContain("@token:holdings");
   });
 

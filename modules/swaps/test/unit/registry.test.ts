@@ -38,7 +38,6 @@ describe("Swaps > venues > registry", () => {
       "honeyswap",
       "sushiswap",
       "balancer",
-      "cowswap",
     ]);
   });
 
@@ -54,7 +53,7 @@ describe("Swaps > venues > registry", () => {
     expect((await resolveVenue(stubModule(1), undefined)).name).to.eq("Delora");
   });
 
-  it("never defaults to intent venues and skips venues without exact-out", async () => {
+  it("skips venues without exact-out", async () => {
     // Exact-out: Delora is skipped, Gnosis falls through to Honeyswap.
     expect(
       (await resolveVenue(stubModule(100), undefined, { exactOut: true })).name,
@@ -92,12 +91,6 @@ describe("Swaps > venues > registry", () => {
     expect((await resolveVenue(stubModule(100, "anvil"), "Delora")).name).to.eq(
       "Delora",
     );
-  });
-
-  it("lets a sim fork use CoWSwap, whose orders the fork fills itself", async () => {
-    expect(
-      (await resolveVenue(stubModule(100, "anvil"), "CoWSwap")).name,
-    ).to.eq("CoWSwap");
   });
 
   it("errors when no venue covers the chain", async () => {

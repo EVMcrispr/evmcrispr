@@ -1,0 +1,89 @@
+---
+title: "cow:sell"
+---
+
+Place a CoW order that sells an exact amount of one token for at least --min of another (or --slippage under CoW's quote, default 0.5%). Solvers fill it later, not in this transaction. An account signs it; a Safe, DAO or other contract pre-signs it on-chain. Approves CoW's vault relayer automatically.
+
+⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
+
+Smart blocks: cannot be nested. Signed off-chain intent orders cannot execute within the atomic transaction.
+
+## Syntax
+
+```evml
+cow:sell <amount> <tokenIn> <to> <tokenOut>
+```
+
+## Arguments
+
+| Name | Type | Evaluation | Description |
+|------|------|------------|-------------|
+| `amount` | `number` | Build time | Amount of tokenIn to sell, in base units (wei) |
+| `tokenIn` | `address` | Build time | ERC-20 token to sell (wrap the native token first) |
+| `to` | `command` | Build time | Keyword `to` |
+| `tokenOut` | `address` | Build time | Token to buy (the zero address buys the native token) |
+
+## Options
+
+| Name | Type | Evaluation | Description |
+|------|------|------------|-------------|
+| `--min` | `number` | Build time | Minimum output in base units (overrides --slippage) |
+| `--slippage` | `number` | Build time | Maximum shortfall from CoW's quote, in percent (default 0.5) |
+| `--to` | `address` | Build time | Recipient of the output (defaults to the sender) |
+| `--deadline` | `number` | Build time | Unix timestamp the order is valid until (default: 20 minutes after the latest block; 7 days for an order a contract pre-signs) |
+| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+
+<!-- HAND-WRITTEN -->
+
+## Examples
+
+```evml
+load cow
+
+# Sell 100 WXDAI for at least 0.5 GNO (on Gnosis)
+cow:sell 100e18 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d to 0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb --min 5e17
+```
+
+## How an order is placed
+
+An order is not a swap in this transaction: it goes to the CoW orderbook,
+and a solver settles it later, at the order's limit or better, or never.
+An account signs its order off-chain when the script runs, so the command
+cannot go inside a batch. A contract (a Safe in `safe:execute`, a DAO, a
+smart wallet) cannot sign: its order is posted pre-signed, and the block
+gains the relayer approval and a `setPreSignature` call on the settlement.
+The order can only be filled once the contract has sent them, and it lapses
+at its deadline if it never does. Without `--deadline`, a pre-signed order
+stays valid for 7 days, not 20 minutes, so a Safe can collect its owners'
+signatures and another owner can execute the proposal later; the orderbook
+sets no limit to it.
+
+CoW never sells the native token: wrap it first with `swaps:wrap`. It can
+buy it (`--to` then receives the native currency).
+
+Because the order settles later, an `assert` on a balance right after the
+command sees the balance before the trade.
+
+## The order's box
+
+The order's status box ("CoWSwap 100 WXDAI → GNO") follows it on the
+orderbook until it ends: waiting for its owner to pre-sign it, open with
+the time left before it expires, then filled (what it sold and bought, and
+the price), cancelled or expired. It links to the order on CoW Explorer.
+
+## Inside a simulation
+
+Inside `sim:fork` nothing is signed or posted. The quote still comes from
+the live orderbook, the account's own calls run on the fork as they would
+live, and a stand-in solver fills the order through the settlement
+contract, at its limit: the worst price the order accepts. A contract's
+order is filled once its `setPreSignature` has run on the fork; an
+account's right after its approval. The settlement checks what it checks
+live (the pre-signature, the relayer allowance, the balance, `--deadline`),
+so a script that would leave its order unfillable fails in the simulation.
+
+## See Also
+
+- [cow:buy](buy.md): the same order, buying an exact amount.
+- [cow:twap](twap.md): an order sold in timed parts.
+- [swaps:swap](../../../swaps/src/commands/swap.md): a swap that settles in this transaction.

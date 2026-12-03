@@ -41,7 +41,7 @@ never by matching message text:
 
 ```evml novalidate
 loop $token of @token:holdings(@sender) (
-  swaps:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded
+  cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded
 )
 ```
 
@@ -52,7 +52,7 @@ A declared error carries its fields the same way a contract's custom error
 does, so the destructure works identically, and `_` skips a field:
 
 ```evml novalidate
-swaps:twap $order max $gno to $usdc --parts 4 --every 1800 --min 1 -?/> BelowMinimum [$minimum]
+cow:twap $order max $gno to $usdc --parts 4 --every 1800 --min 1 -?/> BelowMinimum [$minimum]
 ```
 
 A **bare** name after a refusal arrow is resolved **only** against the
@@ -116,7 +116,7 @@ an ordinary failure the command raises itself. `-?/> $e` turns `"true"`, and
 
 ```evml novalidate
 loop $token of @token:holdings(@sender) (
-  swaps:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> $skipped
+  cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> $skipped
 )
 ```
 
@@ -151,7 +151,7 @@ other lines are let through:
 
 ```evml
 load safe
-load swaps
+load cow
 load token
 
 set $safe 0x1111111111111111111111111111111111111111
@@ -160,7 +160,7 @@ set $tokens @token:holdings($safe)
 
 safe:execute $safe (
   loop $token of $tokens (
-    swaps:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded
+    cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded
   )
 )
 ```
