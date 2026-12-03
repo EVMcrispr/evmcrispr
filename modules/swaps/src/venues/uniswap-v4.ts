@@ -1,13 +1,11 @@
 import { ErrorException, encodeAction } from "@evmcrispr/sdk";
-import {
-  amountParam,
-  isRuntimeValue,
-  smartOperation,
-} from "@evmcrispr/sdk/onchain";
+import { amountParam, smartOperation } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import { PERMIT2, UNISWAP_V4, V4_FEE_TIERS } from "../addresses";
+import { buildUniversalSwap } from "./lib/route/universal";
+import { routeFor, searchUniswap } from "./lib/route/venue";
 import type { V4Route } from "./lib/v4";
-import { buildV4Swap, quoteV4, toPoolKey } from "./lib/v4";
+import { buildV4Swap, toPoolKey } from "./lib/v4";
 import type { VenueAdapter } from "./types";
 
 const MAX_UINT48 = (1n << 48n) - 1n;
@@ -19,11 +17,11 @@ const uniswapV4: VenueAdapter = {
   supports: (chainId) => chainId in UNISWAP_V4,
 
   async quote(module, req) {
-    return quoteV4(module, "UniswapV4", UNISWAP_V4, req);
+    return searchUniswap(module, "UniswapV4", ["v4"], req);
   },
 
   async buildSwap(module, req) {
-    let route = req.quote?.route as V4Route | undefined;
+    let route: V4Route | undefined;
     if (req.fee !== undefined) {
       const tier = V4_FEE_TIERS.find(([fee]) => fee === req.fee);
       if (!tier)
@@ -38,16 +36,14 @@ const uniswapV4: VenueAdapter = {
       };
     }
     if (!route) {
-      if (isRuntimeValue(req.amount))
-        throw new ErrorException(
-          "runtime V4 swaps require --fee and an explicit --min/--max bound",
-        );
-      route = (
-        await quoteV4(module, "UniswapV4", UNISWAP_V4, {
-          ...req,
-          amount: req.amount,
-        })
-      ).route as V4Route;
+      // A searched route, through the Universal Router like any V4 swap.
+      const found = await routeFor(module, "UniswapV4", ["v4"], req);
+      return buildUniversalSwap(
+        UNISWAP_V4[req.chainId].universalRouter,
+        found,
+        req,
+        module,
+      );
     }
     const deployment = UNISWAP_V4[req.chainId];
     const plan = buildV4Swap(deployment, route, req, module);

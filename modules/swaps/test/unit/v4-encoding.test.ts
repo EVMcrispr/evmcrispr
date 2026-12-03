@@ -9,6 +9,7 @@ import {
   zeroAddress,
 } from "viem";
 import { PERMIT2, UNISWAP_V4 } from "../../src/addresses";
+import type { FoundRoute } from "../../src/venues/lib/route/search";
 import type { V4Route } from "../../src/venues/lib/v4";
 import { buildV4Swap } from "../../src/venues/lib/v4";
 import type { SwapRequest } from "../../src/venues/types";
@@ -159,15 +160,20 @@ describe("Swaps > venues > v4 encoding", () => {
   });
 
   it("prepends a Permit2 approval for ERC20 input via the adapter", async () => {
-    const route: V4Route = {
-      poolKey: {
-        currency0: USDC as Address,
-        currency1: WETH as Address,
-        fee: 500,
-        tickSpacing: 10,
-        hooks: zeroAddress,
-      },
-      zeroForOne: true,
+    // A searched route, as the adapter's quote carries it.
+    const route: FoundRoute = {
+      hops: [
+        {
+          protocol: "v4",
+          tokenIn: USDC as Address,
+          tokenOut: WETH as Address,
+          fee: 500,
+          tickSpacing: 10,
+        },
+      ],
+      amountIn: 1000_000000n,
+      amountOut: 6n * 10n ** 17n,
+      gas: 0n,
     };
     const plan = await uniswapV4.buildSwap(
       {} as any,

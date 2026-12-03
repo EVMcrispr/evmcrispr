@@ -30,7 +30,7 @@ swaps:swap-to <amountOut> <tokenOut> <from> <tokenIn>
 | `--fee` | `number` | Build time | Explicit single-pool V3/V4 fee tier; required when a runtime amount cannot be quoted |
 | `--max` | `number` | Runtime in smart blocks | Maximum input in base units (overrides --slippage) |
 | `--slippage` | `number` | Build time | Maximum slippage vs. the quote, in percent (default 0.5) |
-| `--using` | `swap-venue` | Build time | Venue: Delora, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, Balancer, or CoWSwap (default: the best venue available on the chain) |
+| `--using` | `swap-venue` | Build time | Venue: Delora, Uniswap, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, Balancer, or CoWSwap (default: the best venue available on the chain) |
 | `--to` | `address` | Runtime in smart blocks | Recipient of the output (defaults to the connected account) |
 | `--deadline` | `number` | Runtime in smart blocks | Unix timestamp after which the swap reverts (default: 20 minutes after the latest block; 7 days for a CoWSwap order a contract pre-signs) |
 | `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
@@ -70,6 +70,23 @@ order is filled once its `setPreSignature` has run on the fork; an
 account's right after its approval. The settlement checks what it checks
 live (the pre-signature, the relayer allowance, the balance, `--deadline`),
 so a script that would leave its order unfillable fails in the simulation.
+
+## Uniswap routes
+
+`--using Uniswap` routes the way the Uniswap app does, short of splitting
+an order: every path from the input to the output through the chain's
+common tokens (on Ethereum WETH, USDC, USDT, DAI and WBTC), up to three
+hops, each hop on the pool that gives the most among the V2 pair, the V3
+fee tiers and the hookless V4 pools. Paths are ranked by what they deliver
+once their gas is paid. A route may mix versions: it then runs through the
+Universal Router, which approves through Permit2. A route on V2 or V3 alone
+runs through that version's own router. An exact-output swap stays on one
+version. A pool that cannot take the whole amount is skipped: its quote is
+what part of the input would fetch, and the router would leave the rest.
+Every quote is read from the chain, so a fork is routed like a live chain.
+
+`UniswapV2`, `UniswapV3` and `UniswapV4` search the same way within their
+own version.
 
 ## Inside a simulation
 

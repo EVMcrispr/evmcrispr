@@ -5,11 +5,11 @@ import {
   smartDataAction,
   smartFunctionData,
 } from "@evmcrispr/sdk/onchain";
-import type { Address, PublicClient } from "viem";
+import type { Address } from "viem";
 import { encodePacked, parseAbi, zeroAddress } from "viem";
 import type Swaps from "../..";
 import type { V3Deployment } from "../../addresses";
-import { V3_FEE_TIERS, WRAPPED_NATIVE } from "../../addresses";
+import { WRAPPED_NATIVE } from "../../addresses";
 import type {
   Quote,
   QuoteRequest,
@@ -17,17 +17,11 @@ import type {
   SwapRequest,
   VenueAdapter,
 } from "../types";
+import { bestRoute, searchRoutes } from "./route/search";
 
 // SwapRouter02 sentinel: recipient meaning "the router itself" (used to
 // hold WETH for a trailing unwrapWETH9 call).
 const ADDRESS_THIS: Address = "0x0000000000000000000000000000000000000002";
-
-// QuoterV2 functions are state-mutating-but-revert by design; declaring
-// them `view` lets readContract drive them through eth_call.
-const quoterAbi = parseAbi([
-  "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) view returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
-  "function quoteExactOutputSingle((address tokenIn, address tokenOut, uint256 amount, uint24 fee, uint160 sqrtPriceLimitX96) params) view returns (uint256 amountIn, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
-]);
 
 const routerAbi = parseAbi([
   "function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)",
@@ -43,50 +37,6 @@ const routerAbi = parseAbi([
 export interface V3Route {
   tokens: Address[];
   fees: number[];
-}
-
-interface LegQuote {
-  fee: number;
-  amount: bigint;
-}
-
-/** Best single-pool quote for one hop, scanning the standard fee tiers.
- *  Returns null when no tier has a pool/liquidity. */
-async function quoteLeg(
-  client: PublicClient,
-  quoter: Address,
-  tokenIn: Address,
-  tokenOut: Address,
-  amount: bigint,
-  kind: "exactIn" | "exactOut",
-): Promise<LegQuote | null> {
-  let best: LegQuote | null = null;
-  for (const fee of V3_FEE_TIERS) {
-    try {
-      if (kind === "exactIn") {
-        const [amountOut] = await client.readContract({
-          address: quoter,
-          abi: quoterAbi,
-          functionName: "quoteExactInputSingle",
-          args: [
-            { tokenIn, tokenOut, amountIn: amount, fee, sqrtPriceLimitX96: 0n },
-          ],
-        });
-        if (!best || amountOut > best.amount) best = { fee, amount: amountOut };
-      } else {
-        const [amountIn] = await client.readContract({
-          address: quoter,
-          abi: quoterAbi,
-          functionName: "quoteExactOutputSingle",
-          args: [{ tokenIn, tokenOut, amount, fee, sqrtPriceLimitX96: 0n }],
-        });
-        if (!best || amountIn < best.amount) best = { fee, amount: amountIn };
-      }
-    } catch {
-      // No pool (or no liquidity) at this fee tier.
-    }
-  }
-  return best;
 }
 
 export async function quoteV3(
@@ -108,7 +58,6 @@ export async function quoteV3(
       `${venueName} router ${deployment.router} has no code on ${chainLabel(req.chainId)}`,
     );
   }
-
   const wrapped = WRAPPED_NATIVE[req.chainId];
   if (
     !wrapped &&
@@ -118,86 +67,26 @@ export async function quoteV3(
       `no wrapped-native token known for ${chainLabel(req.chainId)}`,
     );
   }
-  const tokenIn = req.tokenIn === zeroAddress ? wrapped : req.tokenIn;
-  const tokenOut = req.tokenOut === zeroAddress ? wrapped : req.tokenOut;
 
-  // Direct pool first.
-  const direct = await quoteLeg(
-    client,
-    deployment.quoter,
-    tokenIn,
-    tokenOut,
-    req.amount,
-    req.kind,
+  const sources = { v3: deployment };
+  const routes = await searchRoutes(module, sources, req);
+  const best = await bestRoute(
+    module,
+    sources,
+    req,
+    routes,
+    () => V3_ROUTER_GAS,
+    venueName,
   );
-  if (direct) {
-    const route: V3Route = { tokens: [tokenIn, tokenOut], fees: [direct.fee] };
-    return req.kind === "exactIn"
-      ? { amountIn: req.amount, amountOut: direct.amount, route }
-      : { amountIn: direct.amount, amountOut: req.amount, route };
-  }
-
-  // Fallback: hop through the wrapped native token (best tier per leg).
-  if (tokenIn !== wrapped && tokenOut !== wrapped) {
-    if (req.kind === "exactIn") {
-      const leg1 = await quoteLeg(
-        client,
-        deployment.quoter,
-        tokenIn,
-        wrapped,
-        req.amount,
-        "exactIn",
-      );
-      const leg2 =
-        leg1 &&
-        (await quoteLeg(
-          client,
-          deployment.quoter,
-          wrapped,
-          tokenOut,
-          leg1.amount,
-          "exactIn",
-        ));
-      if (leg1 && leg2) {
-        const route: V3Route = {
-          tokens: [tokenIn, wrapped, tokenOut],
-          fees: [leg1.fee, leg2.fee],
-        };
-        return { amountIn: req.amount, amountOut: leg2.amount, route };
-      }
-    } else {
-      const leg2 = await quoteLeg(
-        client,
-        deployment.quoter,
-        wrapped,
-        tokenOut,
-        req.amount,
-        "exactOut",
-      );
-      const leg1 =
-        leg2 &&
-        (await quoteLeg(
-          client,
-          deployment.quoter,
-          tokenIn,
-          wrapped,
-          leg2.amount,
-          "exactOut",
-        ));
-      if (leg1 && leg2) {
-        const route: V3Route = {
-          tokens: [tokenIn, wrapped, tokenOut],
-          fees: [leg1.fee, leg2.fee],
-        };
-        return { amountIn: leg1.amount, amountOut: req.amount, route };
-      }
-    }
-  }
-
-  throw new ErrorNotFound(
-    `${venueName} has no liquidity path from ${req.tokenIn} to ${req.tokenOut}`,
-  );
+  const route: V3Route = {
+    tokens: [best.hops[0].tokenIn, ...best.hops.map((h) => h.tokenOut)],
+    fees: best.hops.map((h) => h.fee),
+  };
+  return { amountIn: best.amountIn, amountOut: best.amountOut, route };
 }
+
+/** Gas SwapRouter02 adds to a route's swaps. */
+const V3_ROUTER_GAS = 30_000n;
 
 /** Pack a V3 route as the router expects: token(20) fee(3) token(20)...
  *  exactOutput paths are encoded in reverse (output token first). */

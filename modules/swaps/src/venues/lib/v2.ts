@@ -4,7 +4,7 @@ import {
   encodeAction,
   tokenLabel,
 } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
+import { amountParam, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, PublicClient } from "viem";
 import { parseAbiItem, zeroAddress } from "viem";
 import type Swaps from "../..";
@@ -17,19 +17,16 @@ import type {
   SwapRequest,
   VenueAdapter,
 } from "../types";
+import { bestRoute, searchRoutes } from "./route/search";
 
 const getPairAbi = parseAbiItem(
   "function getPair(address tokenA, address tokenB) view returns (address pair)",
 );
-const getAmountsOutAbi = parseAbiItem(
-  "function getAmountsOut(uint256 amountIn, address[] path) view returns (uint256[] amounts)",
-);
-const getAmountsInAbi = parseAbiItem(
-  "function getAmountsIn(uint256 amountOut, address[] path) view returns (uint256[] amounts)",
-);
 
 interface ResolvedRoute {
-  path: Address[];
+  /** The paths that exist: the direct pair, the hop through the wrapped
+   *  native token, or both. */
+  paths: Address[][];
   deployment: V2Deployment;
   wrapped: Address;
 }
@@ -70,8 +67,9 @@ async function pairExists(
   return pair !== zeroAddress;
 }
 
-/** Direct pair if it exists, else a hop through the wrapped native token. */
-async function findPath(
+/** The direct pair and the hop through the wrapped native token, those
+ *  that exist. */
+async function findPaths(
   module: Swaps,
   client: PublicClient,
   venueName: string,
@@ -79,20 +77,20 @@ async function findPath(
   wrapped: Address | undefined,
   tokenIn: Address,
   tokenOut: Address,
-): Promise<Address[]> {
+): Promise<Address[][]> {
   const { factory } = deployment;
-  if (await pairExists(client, factory, tokenIn, tokenOut)) {
-    return [tokenIn, tokenOut];
-  }
+  const paths: Address[][] = [];
+  if (await pairExists(client, factory, tokenIn, tokenOut))
+    paths.push([tokenIn, tokenOut]);
   if (
     wrapped &&
     tokenIn !== wrapped &&
     tokenOut !== wrapped &&
     (await pairExists(client, factory, tokenIn, wrapped)) &&
     (await pairExists(client, factory, wrapped, tokenOut))
-  ) {
-    return [tokenIn, wrapped, tokenOut];
-  }
+  )
+    paths.push([tokenIn, wrapped, tokenOut]);
+  if (paths.length) return paths;
   throw new ErrorNotFound(
     `${venueName} has no liquidity path from ${await tokenLabel(module, tokenIn)} to ${await tokenLabel(module, tokenOut)}`,
   );
@@ -103,6 +101,7 @@ async function resolveRoute(
   venueName: string,
   deployments: Record<number, V2Deployment>,
   req: Pick<QuoteRequest, "chainId" | "tokenIn" | "tokenOut">,
+  { listPaths = true }: { listPaths?: boolean } = {},
 ): Promise<ResolvedRoute> {
   const client = await module.getClient();
   const deployment = await requireDeployment(
@@ -122,7 +121,8 @@ async function resolveRoute(
   }
   const pathIn = req.tokenIn === zeroAddress ? wrapped : req.tokenIn;
   const pathOut = req.tokenOut === zeroAddress ? wrapped : req.tokenOut;
-  const path = await findPath(
+  if (!listPaths) return { paths: [], deployment, wrapped };
+  const paths = await findPaths(
     module,
     client,
     venueName,
@@ -131,34 +131,37 @@ async function resolveRoute(
     pathIn,
     pathOut,
   );
-  return { path, deployment, wrapped };
+  return { paths, deployment, wrapped };
 }
 
-async function quoteRoute(
-  client: PublicClient,
-  router: Address,
-  path: Address[],
+/** The searched route through this venue's pairs, as a token path. */
+async function searchedRoute(
+  module: Swaps,
+  venueName: string,
+  deployment: V2Deployment,
   req: QuoteRequest,
-): Promise<Quote> {
-  if (req.kind === "exactIn") {
-    const amounts = await client.readContract({
-      address: router,
-      abi: [getAmountsOutAbi],
-      functionName: "getAmountsOut",
-      args: [req.amount, path],
-    });
-    return { amountIn: req.amount, amountOut: amounts[amounts.length - 1] };
-  }
-  const amounts = await client.readContract({
-    address: router,
-    abi: [getAmountsInAbi],
-    functionName: "getAmountsIn",
-    args: [req.amount, path],
-  });
-  return { amountIn: amounts[0], amountOut: req.amount };
+): Promise<Quote & { route: Address[] }> {
+  const sources = { v2: deployment };
+  const routes = await searchRoutes(module, sources, req);
+  const best = await bestRoute(
+    module,
+    sources,
+    req,
+    routes,
+    () => V2_ROUTER_GAS,
+    venueName,
+  );
+  return {
+    amountIn: best.amountIn,
+    amountOut: best.amountOut,
+    route: [best.hops[0].tokenIn, ...best.hops.map((h) => h.tokenOut)],
+  };
 }
 
-function encodeSwap(
+/** Gas a V2 router adds to a route's swaps. */
+const V2_ROUTER_GAS = 30_000n;
+
+export function buildV2Swap(
   router: Address,
   path: Address[],
   req: SwapRequest,
@@ -246,23 +249,38 @@ export function makeV2Venue(
     supports: (chainId) => chainId in deployments,
 
     async quote(module, req) {
-      const { path, deployment } = await resolveRoute(
+      const { deployment } = await resolveRoute(
         module,
         name,
         deployments,
         req,
+        {
+          listPaths: false,
+        },
       );
-      const client = await module.getClient();
-      const quote = await quoteRoute(client, deployment.router, path, req);
-      return { ...quote, route: path };
+      return searchedRoute(module, name, deployment, req);
     },
 
     async buildSwap(module, req) {
-      const path =
-        (req.quote?.route as Address[] | undefined) ??
-        (await resolveRoute(module, name, deployments, req)).path;
+      let path = req.quote?.route as Address[] | undefined;
+      if (!path) {
+        const amount = req.amount;
+        const runtime = isRuntimeValue(amount);
+        const { paths, deployment } = await resolveRoute(
+          module,
+          name,
+          deployments,
+          req,
+          { listPaths: runtime },
+        );
+        // A runtime amount cannot be quoted: the first path that exists.
+        path = isRuntimeValue(amount)
+          ? paths[0]
+          : (await searchedRoute(module, name, deployment, { ...req, amount }))
+              .route;
+      }
       const deployment = deployments[req.chainId];
-      return encodeSwap(deployment.router, path, req);
+      return buildV2Swap(deployment.router, path, req);
     },
   };
 }

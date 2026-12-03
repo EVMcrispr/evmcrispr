@@ -1,4 +1,3 @@
-import { chainLabel, ErrorNotFound } from "@evmcrispr/sdk";
 import {
   isRuntimeValue,
   type RuntimeValue,
@@ -10,8 +9,7 @@ import type { Address } from "viem";
 import { encodePacked, parseAbi, parseAbiParameters, zeroAddress } from "viem";
 import type Swaps from "../..";
 import type { V4Deployment } from "../../addresses";
-import { V4_FEE_TIERS } from "../../addresses";
-import type { Quote, QuoteRequest, SwapPlan, SwapRequest } from "../types";
+import type { SwapPlan, SwapRequest } from "../types";
 
 // V4 addresses native ETH directly as currency address(0): a poolKey's
 // currencies are sorted numerically, so ETH is always currency0.
@@ -29,15 +27,6 @@ const SWEEP = 0x04;
 
 /** UniversalRouter sentinel for "the caller of execute()". */
 const MSG_SENDER: Address = "0x0000000000000000000000000000000000000001";
-
-// The quoter functions are state-mutating-but-revert by design; declaring
-// them `view` lets readContract drive them through eth_call.
-const quoterAbi = parseAbi([
-  "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }",
-  "struct QuoteExactSingleParams { PoolKey poolKey; bool zeroForOne; uint128 exactAmount; bytes hookData; }",
-  "function quoteExactInputSingle(QuoteExactSingleParams params) view returns (uint256 amountOut, uint256 gasEstimate)",
-  "function quoteExactOutputSingle(QuoteExactSingleParams params) view returns (uint256 amountIn, uint256 gasEstimate)",
-]);
 
 const routerAbi = parseAbi([
   "function execute(bytes commands, bytes[] inputs, uint256 deadline) payable",
@@ -78,63 +67,6 @@ export function toPoolKey(
     tickSpacing,
     hooks: zeroAddress,
   } satisfies PoolKey;
-}
-
-/** Best hookless pool across the standard fee tiers (single-hop only:
- *  hooked pools and multi-hop routing need an off-chain router). */
-export async function quoteV4(
-  module: Swaps,
-  venueName: string,
-  deployments: Record<number, V4Deployment>,
-  req: QuoteRequest,
-): Promise<Quote> {
-  const client = await module.getClient();
-  const deployment = deployments[req.chainId];
-  if (!deployment) {
-    throw new ErrorNotFound(
-      `${venueName} is not deployed on ${chainLabel(req.chainId)}`,
-    );
-  }
-  const code = await client.getCode({ address: deployment.universalRouter });
-  if (!code || code === "0x") {
-    throw new ErrorNotFound(
-      `${venueName} router ${deployment.universalRouter} has no code on ${chainLabel(req.chainId)}`,
-    );
-  }
-
-  let best: { route: V4Route; amount: bigint } | null = null;
-  for (const [fee, tickSpacing] of V4_FEE_TIERS) {
-    const poolKey = toPoolKey(req.tokenIn, req.tokenOut, fee, tickSpacing);
-    const zeroForOne =
-      poolKey.currency0.toLowerCase() === req.tokenIn.toLowerCase();
-    try {
-      const [amount] = await client.readContract({
-        address: deployment.quoter,
-        abi: quoterAbi,
-        functionName:
-          req.kind === "exactIn"
-            ? "quoteExactInputSingle"
-            : "quoteExactOutputSingle",
-        args: [
-          { poolKey, zeroForOne, exactAmount: req.amount, hookData: "0x" },
-        ],
-      });
-      const better =
-        !best ||
-        (req.kind === "exactIn" ? amount > best.amount : amount < best.amount);
-      if (better) best = { route: { poolKey, zeroForOne }, amount };
-    } catch {
-      // No pool (or no liquidity) at this fee tier.
-    }
-  }
-  if (!best) {
-    throw new ErrorNotFound(
-      `${venueName} has no hookless pool from ${req.tokenIn} to ${req.tokenOut} on the standard fee tiers`,
-    );
-  }
-  return req.kind === "exactIn"
-    ? { amountIn: req.amount, amountOut: best.amount, route: best.route }
-    : { amountIn: best.amount, amountOut: req.amount, route: best.route };
 }
 
 export function buildV4Swap(
