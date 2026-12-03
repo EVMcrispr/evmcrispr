@@ -282,12 +282,16 @@ export default defineCommand<Sim>({
             seq: relaySeq++,
             note: parsed.note,
           });
-          module.context.log(
-            `Queued ${handler.id} transfer ${chainLabel(srcChainId)} → ${chainLabel(parsed.dstChainId)}` +
-              (parsed.note ? ` (${parsed.note})` : ""),
-          );
+          if (parsed.dstChainId !== srcChainId)
+            module.context.log(
+              `Queued ${handler.id} transfer ${chainLabel(srcChainId)} → ${chainLabel(parsed.dstChainId)}` +
+                (parsed.note ? ` (${parsed.note})` : ""),
+            );
         }
       }
+      // What happens off-chain on this same chain (a solver filling an
+      // order) follows the transaction at once.
+      await drainDeliveries(srcChainId);
     };
 
     const drainDeliveries = async (dstChainId: number): Promise<void> => {
@@ -301,9 +305,10 @@ export default defineCommand<Sim>({
           (h) => h.id === delivery.handlerId,
         );
         if (!handler) continue;
-        module.context.log(
-          `Delivering ${delivery.handlerId} transfer from ${chainLabel(delivery.srcChainId)}`,
-        );
+        if (delivery.srcChainId !== dstChainId)
+          module.context.log(
+            `Delivering ${delivery.handlerId} transfer from ${chainLabel(delivery.srcChainId)}`,
+          );
         const actions = await handler.buildDelivery(module, delivery.log, {
           srcChainId: delivery.srcChainId,
           dstChainId,

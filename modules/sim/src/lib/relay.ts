@@ -38,7 +38,9 @@ export interface RelayHandler {
   /**
    * Decode a matched log into its destination chain. Runs while the SOURCE
    * fork is still active (reads through `module.getClient()` see source
-   * state). Return null to ignore the log.
+   * state). Return null to ignore the log. A destination equal to the
+   * source is delivered right after the transaction that emitted the log
+   * (what happens off-chain on the same chain, such as a solver's fill).
    */
   parse(
     log: ReceiptLog,
