@@ -1,91 +1,45 @@
 import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
-import { parseUnits, toHex, zeroAddress } from "viem";
-import { GNO, WXDAI } from "../fixtures";
 
-/** Fake Delora execution target returned by the mocked quotes. */
-export const DELORA_TARGET = "0x1111111111111111111111111111111111111111";
-export const DELORA_DATA = "0xdeadbeef";
-/** Mocked Delora rate: outputAmount = amount * RATE. */
-export const DELORA_RATE = 2n;
-
-export const deloraState = {
-  requests: [] as Record<string, string>[],
-  reset() {
-    this.requests = [];
-  },
-};
-
-export const balancerState = {
-  queries: [] as string[],
-  reset() {
-    this.queries = [];
-  },
-};
-
-export const BALANCER_POOL_ID =
-  "0x8189c4c96826d016a99986394103dfa9ae41e7ee0002000000000000000000aa";
-/** Mocked Balancer SOR rate: returnAmount = amount * RATE (exact-in). */
-export const BALANCER_RATE = 3n;
+/** A pool route Uniswap's Trading API answers with (mainnet, recorded
+ *  2026-12-03): 1 ETH to USDC, split between two V4 pools. */
+export const UNISWAP_API_ROUTE = [
+  [
+    {
+      type: "v4-pool",
+      address:
+        "0x00b9edc1583bf6ef09ff3a09f6c23ecb57fd7d0bb75625717ec81eed181e22d7",
+      tokenIn: { address: "0x0000000000000000000000000000000000000000" },
+      tokenOut: { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+      fee: "100",
+      tickSpacing: "1",
+      hooks: "0x0000000000000000000000000000000000000000",
+      amountIn: "300000000000000000",
+      amountOut: "484332853",
+    },
+  ],
+  [
+    {
+      type: "v4-pool",
+      address:
+        "0x21c67e77068de97969ba93d4aab21826d33ca12bb9f565d8496e8fda8a82ca27",
+      tokenIn: { address: "0x0000000000000000000000000000000000000000" },
+      tokenOut: { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+      fee: "500",
+      tickSpacing: "10",
+      hooks: "0x0000000000000000000000000000000000000000",
+      amountIn: "700000000000000000",
+      amountOut: "1129103988",
+    },
+  ],
+];
 
 export const swapServiceHandlers = [
-  // Delora aggregator: deterministic 1:2 rate, minOutput derived from the
-  // requested slippage exactly like the real API.
-  http.get("https://api.delora.build/v1/quotes", ({ request }) => {
-    const url = new URL(request.url);
-    const params = Object.fromEntries(url.searchParams.entries());
-    deloraState.requests.push(params);
-
-    const amount = BigInt(params.amount);
-    const slippageBps = BigInt(Math.round(Number(params.slippage) * 10000));
-    const output = amount * DELORA_RATE;
-    const minOutput = output - (output * slippageBps) / 10000n;
-    const nativeIn = params.originCurrency === zeroAddress;
-
-    return HttpResponse.json({
-      inputAmount: amount.toString(),
-      outputAmount: output.toString(),
-      minOutputAmount: minOutput.toString(),
-      adapter: "TEST",
-      calldata: {
-        to: DELORA_TARGET,
-        data: DELORA_DATA,
-        value: nativeIn ? toHex(amount) : "0x00",
-      },
-      approvalAddress: DELORA_TARGET,
-      fees: { total: { amount: "0" }, breakdown: [] },
-      warnings: [],
-    });
-  }),
-
-  // Balancer SOR (GraphQL, arguments inlined in the query string).
-  http.post("https://api-v3.balancer.fi/", async ({ request }) => {
-    const { query } = (await request.json()) as { query: string };
-    balancerState.queries.push(query);
-
-    const human = query.match(/swapAmount: "([\d.]+)"/)?.[1] ?? "0";
-    const exactOut = query.includes("EXACT_OUT");
-    const raw = parseUnits(human, 18); // WXDAI and GNO both use 18 decimals
-    const returnAmount = exactOut ? raw / BALANCER_RATE : raw * BALANCER_RATE;
-
-    return HttpResponse.json({
-      data: {
-        sorGetSwapPaths: {
-          swapAmountRaw: raw.toString(),
-          returnAmountRaw: returnAmount.toString(),
-          swaps: [
-            {
-              // GIVEN_IN steps carry the input amount, GIVEN_OUT steps the
-              // output amount — both equal the exact (raw) side here.
-              poolId: BALANCER_POOL_ID,
-              assetInIndex: 0,
-              assetOutIndex: 1,
-              amount: raw.toString(),
-              userData: "0x",
-            },
-          ],
-          tokenAddresses: [WXDAI.toLowerCase(), GNO.toLowerCase()],
-        },
-      },
-    });
-  }),
+  http.post("https://trade-api.gateway.uniswap.org/v1/quote", ({ request }) =>
+    request.headers.get("x-api-key")
+      ? HttpResponse.json({
+          routing: "CLASSIC",
+          quote: { route: UNISWAP_API_ROUTE },
+        })
+      : HttpResponse.json({ detail: "Unauthorized" }, { status: 401 }),
+  ),
 ];

@@ -1,42 +1,32 @@
 {
-  "swaps/UniswapV2": {
+  "swaps/uniswap-v2": {
     "kind": "runtime",
     "fields": "amount, limit, recipient, deadline",
-    "buildTime": "chain, tokens and route",
+    "buildTime": "chain, tokens and the route given with --via",
     "tests": "modules/swaps/test/unit/smart-batch.test.ts"
   },
-  "swaps/SushiSwap": {
+  "swaps/uniswap-v3": {
     "kind": "runtime",
     "fields": "amount, limit, recipient, deadline",
-    "buildTime": "chain, tokens and route",
+    "buildTime": "chain, tokens and the route given with --via",
     "tests": "modules/swaps/test/unit/smart-batch.test.ts"
   },
-  "swaps/Honeyswap": {
+  "swaps/uniswap-v4": {
     "kind": "runtime",
     "fields": "amount, limit, recipient, deadline",
-    "buildTime": "chain, tokens and route",
+    "buildTime": "chain, tokens and the route given with --via",
     "tests": "modules/swaps/test/unit/smart-batch.test.ts"
   },
-  "swaps/UniswapV3": {
+  "swaps/sushiswap-v2": {
     "kind": "runtime",
     "fields": "amount, limit, recipient, deadline",
-    "buildTime": "chain, tokens, route and explicit fee tier",
+    "buildTime": "chain, tokens and the route given with --via",
     "tests": "modules/swaps/test/unit/smart-batch.test.ts"
   },
-  "swaps/UniswapV4": {
+  "swaps/honeyswap": {
     "kind": "runtime",
     "fields": "amount, limit, recipient, deadline",
-    "buildTime": "chain, tokens, route and explicit fee tier",
-    "tests": "modules/swaps/test/unit/smart-batch.test.ts"
-  },
-  "swaps/Delora": {
-    "kind": "static",
-    "reason": "The external route service needs concrete quote and transaction inputs.",
-    "tests": "modules/swaps/test/unit/smart-batch.test.ts"
-  },
-  "swaps/Balancer": {
-    "kind": "static",
-    "reason": "The external routing API needs concrete quote and transaction inputs.",
+    "buildTime": "chain, tokens and the route given with --via",
     "tests": "modules/swaps/test/unit/smart-batch.test.ts"
   },
   "lending/AaveV3": {

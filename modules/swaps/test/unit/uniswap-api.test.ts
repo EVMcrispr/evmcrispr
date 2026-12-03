@@ -1,49 +1,68 @@
 import { afterEach, describe, it } from "bun:test";
+import { Num } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
 import type Swaps from "../../src";
-import uniswapApi from "../../src/venues/uniswap-api";
+import { fetchUniswapRoute } from "../../src/route/uniswap-api";
+import { viaPaths } from "../../src/route/via";
 
-const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address;
+const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address;
 const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599" as Address;
-const SAFE = "0xE6C742d8D5838A84Cc7DaaeFD6415d4E83E93466" as Address;
-const PROXY = "0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9" as Address;
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address;
+const HOOK = "0x0000000000000000000000000000000000004444" as Address;
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-/** The Trading API: each quote answers with `quote(body)`; every request
- *  is recorded with its headers. */
-function api({
-  routing = "CLASSIC",
-  output = 1_924_241n,
-}: {
-  routing?: string;
-  output?: bigint;
-} = {}) {
-  const requests: { path: string; headers: Headers; body: any }[] = [];
-  globalThis.fetch = (async (url: string, init: RequestInit) => {
-    const path = new URL(url).pathname.replace("/v1", "");
-    const body = JSON.parse(String(init.body));
-    requests.push({ path, headers: new Headers(init.headers), body });
-    if (path === "/quote") {
-      const min =
-        (output * BigInt(10_000 - body.slippageTolerance * 100)) / 10_000n;
-      return Response.json({
-        routing,
-        quote: {
-          input: { amount: body.amount, maximumAmount: body.amount },
-          output: { amount: output.toString(), minimumAmount: min.toString() },
-          slippage: body.slippageTolerance,
-        },
-      });
-    }
-    return Response.json({
-      swap: { to: PROXY, data: "0x2894adf9", value: "0x00" },
+const token = (address: Address) => ({ address });
+
+// Routes shaped as the API answers them (mainnet, 2026-12-03).
+const SPLIT = [
+  [
+    {
+      type: "v3-pool",
+      address: "0xe12959C09E80F3228c52C517CF70ea6Eb13D5e10",
+      tokenIn: token(WETH),
+      tokenOut: token(USDC),
+      fee: "100",
+      amountIn: "3000000000000000000",
+    },
+    {
+      type: "v3-pool",
+      address: "0xccEeF8a17d01E0097bD1AB51687754C86456363B",
+      tokenIn: token(USDC),
+      tokenOut: token(WBTC),
+      fee: "100",
+      amountOut: "8926188",
+    },
+  ],
+  [
+    {
+      type: "v4-pool",
+      address: "0x21c6",
+      tokenIn: token(zeroAddress),
+      tokenOut: token(WBTC),
+      fee: "500",
+      tickSpacing: "10",
+      hooks: HOOK,
+      amountIn: "17000000000000000000",
+      amountOut: "50564979",
+    },
+  ],
+];
+
+/** The Trading API, answering every quote with `route`. */
+function api(route: unknown, routing = "CLASSIC") {
+  const requests: { headers: Headers; body: any }[] = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    requests.push({
+      headers: new Headers(init.headers),
+      body: JSON.parse(String(init.body)),
     });
+    return Response.json({ routing, quote: { route } });
   }) as typeof fetch;
   return requests;
 }
@@ -51,80 +70,90 @@ function api({
 const module = (key: string | null = "test-key") =>
   ({ getConfigBinding: () => key }) as unknown as Swaps;
 
-const swapRequest = (limit: bigint) =>
-  ({
-    chainId: 1,
-    tokenIn: DAI,
-    tokenOut: WBTC,
-    amount: 1000n * 10n ** 18n,
-    kind: "exactIn",
-    from: SAFE,
-    recipient: SAFE,
-    limit,
-    slippageBps: 50,
-    deadline: 1_900_000_000n,
-  }) as any;
+const req = {
+  chainId: 1,
+  tokenIn: zeroAddress,
+  tokenOut: WBTC,
+  amount: 20n * 10n ** 18n,
+  kind: "exactIn" as const,
+};
 
-describe("Swaps > venues > UniswapAPI", () => {
+describe("Swaps > @swaps:uniswapRoute", () => {
   it("asks for its key when none is set", async () => {
-    api();
-    const error = await uniswapApi.quote(module(null), swapRequest(0n)).then(
+    api(SPLIT);
+    const error = await fetchUniswapRoute(module(null), req).then(
       () => undefined,
       (e) => e,
     );
     expect(error?.message).to.contain("set $swaps:uniswapApiKey");
   });
 
-  it("asks for on-chain routes without Permit2, with its key", async () => {
-    const requests = api();
-    const quote = await uniswapApi.quote(module(), swapRequest(0n));
-    expect(quote.amountOut).to.eq(1_924_241n);
-    const [{ headers, body }] = requests;
+  it("asks for a pool route over every version, with its key", async () => {
+    const request = api(SPLIT);
+    await fetchUniswapRoute(module(), req);
+    const [{ headers, body }] = request;
     expect(headers.get("x-api-key")).to.eq("test-key");
-    expect(headers.get("x-permit2-disabled")).to.eq("true");
     expect(body).to.include({
       type: "EXACT_INPUT",
-      swapper: SAFE,
+      amount: "20000000000000000000",
       routingPreference: "BEST_PRICE",
     });
     expect(body.protocols).to.deep.eq(["V2", "V3", "V4"]);
   });
 
-  it("refuses an order that needs a signature", async () => {
-    api({ routing: "DUTCH_V2" });
-    const error = await uniswapApi.quote(module(), swapRequest(0n)).then(
+  it("returns a split route as paths weighed by what each takes", async () => {
+    api(SPLIT);
+    const via = await fetchUniswapRoute(module(), req);
+    const paths = viaPaths(via);
+    expect(paths.map((p) => p.share)).to.deep.eq([
+      3n * 10n ** 18n,
+      17n * 10n ** 18n,
+    ]);
+    expect(paths[0].pools).to.deep.eq([
+      { pool: "0xe12959C09E80F3228c52C517CF70ea6Eb13D5e10" },
+      { pool: "0xccEeF8a17d01E0097bD1AB51687754C86456363B" },
+    ]);
+    expect(paths[1].pools).to.deep.eq([
+      {
+        in: zeroAddress,
+        out: WBTC,
+        fee: Num.fromBigInt(500n),
+        tickSpacing: Num.fromBigInt(10n),
+        hooks: HOOK,
+      },
+    ]);
+  });
+
+  it("returns one path as its pools", async () => {
+    api([SPLIT[0]]);
+    const via = await fetchUniswapRoute(module(), req);
+    expect(via).to.deep.eq([
+      [["pool", "0xe12959C09E80F3228c52C517CF70ea6Eb13D5e10"]],
+      [["pool", "0xccEeF8a17d01E0097bD1AB51687754C86456363B"]],
+    ]);
+    expect(viaPaths(via)).to.have.length(1);
+  });
+
+  it("refuses an answer that is an order, not a pool route", async () => {
+    api(undefined, "DUTCH_V2");
+    const error = await fetchUniswapRoute(module(), req).then(
       () => undefined,
       (e) => e,
     );
     expect(error?.message).to.contain(
-      "DUTCH_V2 order, which needs a signature",
+      "DUTCH_V2 quote, which has no pool route",
     );
   });
 
-  it("asks again with the tolerance that keeps its minimum within --min, and approves its proxy", async () => {
-    const requests = api();
-    const limit = 1_900_000n; // 1.2597% under the quote: asked at 1.25%, rounded down
-    const plan = await uniswapApi.buildSwap(
-      module(),
-      swapRequest(limit),
-      {} as any,
+  it("refuses a split exact output, which a swap cannot run", async () => {
+    api(SPLIT);
+    const error = await fetchUniswapRoute(module(), {
+      ...req,
+      kind: "exactOut",
+    }).then(
+      () => undefined,
+      (e) => e,
     );
-    const quotes = requests.filter((r) => r.path === "/quote");
-    expect(quotes.map((q) => q.body.slippageTolerance)).to.deep.eq([0.5, 1.25]);
-    const swap = requests.find((r) => r.path === "/swap");
-    expect(swap?.body.deadline).to.eq(1_900_000_000);
-    expect(plan.approvalTarget).to.eq(PROXY);
-    expect(plan.approvalAmount).to.eq(1000n * 10n ** 18n);
-    expect((plan.actions[0] as any).to).to.eq(PROXY);
-  });
-
-  it("pays a native input as the swap's value, with nothing to approve", async () => {
-    api();
-    const plan = await uniswapApi.buildSwap(
-      module(),
-      { ...swapRequest(1n), tokenIn: zeroAddress },
-      {} as any,
-    );
-    expect(plan.approvalTarget).to.be.undefined;
+    expect(error?.message).to.contain("split this exact-output route");
   });
 });

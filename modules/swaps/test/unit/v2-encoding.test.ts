@@ -2,8 +2,8 @@ import { describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
 import type { Address } from "viem";
 import { decodeFunctionData, parseAbi } from "viem";
-import honeyswap from "../../src/venues/honeyswap";
-import type { SwapRequest } from "../../src/venues/types";
+import { buildV2Swap } from "../../src/route/v2";
+import type { SwapRequest } from "../../src/types";
 import {
   GNO,
   HONEYSWAP_ROUTER,
@@ -21,11 +21,13 @@ const routerAbi = parseAbi([
   "function swapTokensForExactETH(uint256 amountOut, uint256 amountInMax, address[] path, address to, uint256 deadline) returns (uint256[] amounts)",
 ]);
 
-// buildSwap only touches the module when no quoted route is provided, so a
-// bare stub suffices for pure encoding tests.
-const stubModule = {} as any;
+type Request = SwapRequest & { quote: { route: Address[] } };
 
-function baseRequest(overrides: Partial<SwapRequest>): SwapRequest {
+/** The swap of a request through Honeyswap's router, on its quoted path. */
+const build = (req: Request) =>
+  buildV2Swap(HONEYSWAP_ROUTER as Address, req.quote.route, req);
+
+function baseRequest(overrides: Partial<Request>): Request {
   return {
     chainId: 100,
     tokenIn: WXDAI as Address,
@@ -34,23 +36,16 @@ function baseRequest(overrides: Partial<SwapRequest>): SwapRequest {
     kind: "exactIn",
     from: SOME_ADDRESS as Address,
     limit: 95n,
-    slippageBps: 50,
     recipient: SOME_ADDRESS as Address,
     deadline: 1234567890n,
-    quote: {
-      amountIn: 100n,
-      amountOut: 97n,
-      route: [WXDAI, GNO] as Address[],
-    },
+    quote: { route: [WXDAI, GNO] as Address[] },
     ...overrides,
   };
 }
 
-describe("Swaps > venues > v2 encoding", () => {
-  it("encodes exact-in token-to-token swaps", async () => {
-    const plan = await honeyswap.buildSwap(stubModule, baseRequest({}), {
-      interpreters: {} as any,
-    });
+describe("Swaps > v2 encoding", () => {
+  it("encodes exact-in token-to-token swaps", () => {
+    const plan = build(baseRequest({}));
     expect(plan.approvalTarget).to.eq(HONEYSWAP_ROUTER);
     expect(plan.approvalAmount).to.eq(100n);
     expect(plan.actions).to.have.length(1);
@@ -66,11 +61,9 @@ describe("Swaps > venues > v2 encoding", () => {
     expect(args).to.eql([100n, 95n, [WXDAI, GNO], SOME_ADDRESS, 1234567890n]);
   });
 
-  it("encodes exact-out token-to-token swaps approving the max input", async () => {
-    const plan = await honeyswap.buildSwap(
-      stubModule,
+  it("encodes exact-out token-to-token swaps approving the max input", () => {
+    const plan = build(
       baseRequest({ kind: "exactOut", amount: 97n, limit: 105n }),
-      { interpreters: {} as any },
     );
     expect(plan.approvalAmount).to.eq(105n);
 
@@ -83,14 +76,12 @@ describe("Swaps > venues > v2 encoding", () => {
     expect(args?.[1]).to.eq(105n);
   });
 
-  it("encodes native-in swaps with value and no approval", async () => {
-    const plan = await honeyswap.buildSwap(
-      stubModule,
+  it("encodes native-in swaps with value and no approval", () => {
+    const plan = build(
       baseRequest({
         tokenIn: ZERO_ADDRESS as Address,
-        quote: { amountIn: 100n, amountOut: 97n, route: [WXDAI, GNO] },
+        quote: { route: [WXDAI, GNO] },
       }),
-      { interpreters: {} as any },
     );
     expect(plan.approvalTarget).to.be.undefined;
     expect((plan.actions[0] as any).value).to.eq(100n);
@@ -102,15 +93,13 @@ describe("Swaps > venues > v2 encoding", () => {
     expect(functionName).to.eq("swapExactETHForTokens");
   });
 
-  it("encodes native-out swaps through the ETH variant", async () => {
-    const plan = await honeyswap.buildSwap(
-      stubModule,
+  it("encodes native-out swaps through the ETH variant", () => {
+    const plan = build(
       baseRequest({
         tokenIn: GNO as Address,
         tokenOut: ZERO_ADDRESS as Address,
-        quote: { amountIn: 100n, amountOut: 97n, route: [GNO, WXDAI] },
+        quote: { route: [GNO, WXDAI] },
       }),
-      { interpreters: {} as any },
     );
     const { functionName } = decodeFunctionData({
       abi: routerAbi,
@@ -119,17 +108,15 @@ describe("Swaps > venues > v2 encoding", () => {
     expect(functionName).to.eq("swapExactTokensForETH");
   });
 
-  it("encodes exact-out native-in swaps sending the max input as value", async () => {
-    const plan = await honeyswap.buildSwap(
-      stubModule,
+  it("encodes exact-out native-in swaps sending the max input as value", () => {
+    const plan = build(
       baseRequest({
         kind: "exactOut",
         tokenIn: ZERO_ADDRESS as Address,
         amount: 97n,
         limit: 105n,
-        quote: { amountIn: 100n, amountOut: 97n, route: [WXDAI, GNO] },
+        quote: { route: [WXDAI, GNO] },
       }),
-      { interpreters: {} as any },
     );
     expect((plan.actions[0] as any).value).to.eq(105n);
     const { functionName } = decodeFunctionData({

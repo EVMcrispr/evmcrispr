@@ -41,7 +41,7 @@ for (const name of Object.keys(inventory))
     throw new Error(`Remove stale smart command inventory entry ${name}`);
 console.log(`Smart-batch classifications verified for ${seen.size} commands.`);
 
-const { VENUES } = await import("../modules/swaps/src/venues/registry");
+const { SOURCE_NAMES } = await import("../modules/swaps/src/sources");
 const { ADAPTERS: lending } = await import(
   "../modules/lending/src/adapters/registry"
 );
@@ -55,7 +55,7 @@ const { default: adapterInventory } = await import(
   "./smart-adapter-inventory.json"
 );
 const adapters = [
-  ...Object.values(VENUES).map((a) => `swaps/${a.name}`),
+  ...SOURCE_NAMES.map((name) => `swaps/${name}`),
   ...Object.values(lending).map((a) => `lending/${a.name}`),
   ...Object.values(bridges).map((a) => `bridges/${a.name}`),
   ...governance.map((a) => `aragonosx/${a.id}`),

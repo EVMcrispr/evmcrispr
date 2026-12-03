@@ -85,13 +85,13 @@ export async function checkSmartCommandFields(
         Number(/--(?:admin|allowance)\b/.test(b.script)) -
         Number(/--(?:admin|allowance)\b/.test(a.script)),
     );
-  // Runtime swaps need explicit bounds; the ordinary quote fixture remains covered separately.
-  if (config.module === "swaps")
-    candidates.sort(
-      (a, b) =>
-        Number(/--(?:min|max)\b/.test(b.script)) -
-        Number(/--(?:min|max)\b/.test(a.script)),
-    );
+  // A runtime swap needs its route given (--via) and an explicit bound;
+  // the ordinary quote fixture remains covered separately.
+  if (config.module === "swaps") {
+    const runtimeReady = (script: string) =>
+      Number(/--via\b/.test(script) && /--(?:min|max)\b/.test(script));
+    candidates.sort((a, b) => runtimeReady(b.script) - runtimeReady(a.script));
+  }
   const c = candidates.find(
     (c) =>
       !/sim:fork/.test(c.script) &&

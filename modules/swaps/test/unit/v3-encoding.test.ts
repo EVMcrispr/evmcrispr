@@ -3,8 +3,8 @@ import { expect } from "@evmcrispr/test-utils";
 import type { Address } from "viem";
 import { decodeFunctionData, encodePacked, parseAbi } from "viem";
 import { UNISWAP_V3 } from "../../src/addresses";
-import { buildV3Swap, type V3Route } from "../../src/venues/lib/v3";
-import type { SwapRequest } from "../../src/venues/types";
+import { buildV3Swap, type V3Route } from "../../src/route/v3";
+import type { SwapRequest } from "../../src/types";
 import { SOME_ADDRESS, ZERO_ADDRESS } from "../fixtures";
 
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
@@ -33,7 +33,6 @@ function baseRequest(overrides: Partial<SwapRequest>): SwapRequest {
     kind: "exactIn",
     from: SOME_ADDRESS as Address,
     limit: 990n,
-    slippageBps: 50,
     recipient: SOME_ADDRESS as Address,
     deadline: 1234567890n,
     ...overrides,
@@ -54,7 +53,7 @@ function decodeMulticall(action: any) {
   };
 }
 
-describe("Swaps > venues > v3 encoding", () => {
+describe("Swaps > v3 encoding", () => {
   it("wraps a single-hop exact-in swap in multicall(deadline, ...)", () => {
     const route: V3Route = { tokens: [USDC, DAI], fees: [100] };
     const plan = buildV3Swap(deployment, route, baseRequest({}));

@@ -2,7 +2,7 @@
 title: "swaps:swap-to"
 ---
 
-Buy an exact amount of a token, spending as little as possible of another. The input is capped by --max, or --slippage applied to a quote (default 0.5%). Unspent input is refunded by the venue.
+Buy an exact amount of a token, spending as little as possible of another, on the best route across the chain's Uniswap-compatible pools. The input is capped by --max, or --slippage applied to a quote (default 0.5%). Unspent input is refunded by the router.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -27,10 +27,10 @@ swaps:swap-to <amountOut> <tokenOut> <from> <tokenIn>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `--fee` | `number` | Build time | Explicit single-pool V3/V4 fee tier; required when a runtime amount cannot be quoted |
 | `--max` | `number` | Runtime in smart blocks | Maximum input in base units (overrides --slippage) |
 | `--slippage` | `number` | Build time | Maximum slippage vs. the quote, in percent (default 0.5) |
-| `--using` | `swap-venue` | Build time | Venue: Delora, Uniswap, UniswapAPI, UniswapV4, UniswapV3, UniswapV2, Honeyswap, SushiSwap, or Balancer (default: the best venue available on the chain) |
+| `--only` | `array` | Build time | Sources to search, like [uniswap sushiswap] or [uniswap-v3]: a family name covers all its versions (default: every source on the chain) |
+| `--via` | `array` | Build time | The route to swap through instead of a searched one: an array of pools ([pool:<address>] for a V2 or V3 pool, [out:<token> fee:<n> tickSpacing:<n> hooks:<address>] for a V4 pool), or of split paths [share:<weight> hops:[...]], as @swaps:uniswapRoute returns |
 | `--to` | `address` | Runtime in smart blocks | Recipient of the output (defaults to the connected account) |
 | `--deadline` | `number` | Runtime in smart blocks | Unix timestamp after which the swap reverts (default: 20 minutes after the latest block) |
 | `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
@@ -39,42 +39,61 @@ swaps:swap-to <amountOut> <tokenOut> <from> <tokenIn>
 
 ```evml
 # Buy exactly 1 GNO with WXDAI on Honeyswap (Gnosis), spending at most the quote plus 0.5%
-swaps:swap-to 1e18 0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb from 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d --using Honeyswap
+swaps:swap-to 1e18 0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb from 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d --only [honeyswap]
 ```
 
 <!-- HAND-WRITTEN -->
 
-## Uniswap routes
+## Where a swap finds its route
 
-`--using Uniswap` routes the way the Uniswap app does, short of splitting
-an order: every path from the input to the output through the chain's
-common tokens (on Ethereum WETH, USDC, USDT, DAI and WBTC), up to three
-hops, each hop on the pool that gives the most among the V2 pair, the V3
-fee tiers and the hookless V4 pools. Paths are ranked by what they deliver
-once their gas is paid. A route may mix versions: it then runs through the
-Universal Router, which approves through Permit2. A route on V2 or V3 alone
-runs through that version's own router. An exact-output swap stays on one
-version. A pool that cannot take the whole amount is skipped: its quote is
-what part of the input would fetch, and the router would leave the rest.
-Every quote is read from the chain, so a fork is routed like a live chain.
+A swap searches every Uniswap-compatible source deployed on the chain:
+Uniswap's V2, V3 and V4 pools, SushiSwap's V2 pairs and Honeyswap's. It
+tries every path from the input to the output through the chain's common
+tokens (on Ethereum WETH, USDC, USDT, DAI and WBTC), up to three hops, each
+hop on the pool that gives the most, and ranks the paths by what they
+deliver once their gas is paid. A pool that cannot take the whole amount
+is skipped. Every quote is read from the chain, so a fork is routed like a
+live chain, with its own balances and earlier swaps.
 
-`UniswapV2`, `UniswapV3` and `UniswapV4` search the same way within their
-own version.
+A route may mix Uniswap's versions: it then runs through the Universal
+Router, which approves through Permit2. Any other route stays on one
+source and runs through that source's own router: no router runs
+SushiSwap's pairs and Uniswap's pools together. An exact output stays on
+one source and, on Uniswap, one version, and takes one path.
 
-`--using UniswapAPI` asks Uniswap's Trading API, the router behind the
-app, which may also split an order between routes. It needs an API key
-from the Uniswap developer portal, set with `set $swaps:uniswapApiKey
-"<key>"`. Its swaps are on-chain only (an order the API would fill off-chain
-needs a signature and is refused) and use no Permit2 signature: the sender
-approves the API's proxy, so a Safe or any other contract can swap through
-it. `--min` and `--slippage` set the API's own bound, never looser than
-asked.
+`--only` narrows the search: `--only [sushiswap]` names a family (all its
+versions), `--only [uniswap-v3]` one version. Without it, every source on
+the chain is searched.
 
-## Inside a simulation
+## A route given with `--via`
 
-`sim:fork` picks the same venue a live run would. Delora, UniswapAPI and
-Balancer quote against the live chain, not the fork, so their route does not see
-the fork's own changes (balances set with `sim:set-balance`, earlier
-swaps); it runs on the fork against the router's bounds like any call.
+`--via` swaps through the pools it names instead of searching:
+
+```evml
+# Buy through a V3 pool, then a V4 pool
+swaps:swap-to 1e6 @token(WBTC) from @token(WETH) --via [[pool:0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640] [out:@token(WBTC) fee:500 tickSpacing:10 hooks:0x0000000000000000000000000000000000000000]]
+```
+
+A V2 pair or a V3 pool is given by its address (`[pool:<address>]`, or the
+bare address); it must be the pool its factory knows, and the factory one
+of the chain's sources. A V4 pool is given by its key: the token it pays
+out, its fee, its tick spacing and its hooks (`in:` too, when it takes the
+other form of the native currency than the one the path holds); it must
+be initialised. A split route sells an exact input only: `swap-to` takes one path.
+
+A pool with hooks runs the hooks contract during the swap: name only
+hooks you trust.
+
+## Amounts known when the script runs
+
+Inside a smart batch, the amount, the bound, the recipient and the
+deadline may come from earlier calls (`@balance!(...)`, captured
+outputs). The route cannot be searched then: give it with `--via`, and
+the bound with `--max`.
 
 ## See Also
+
+- [swaps:swap](swap.md)
+- [@swaps:quote](../helpers/quote.md)
+- [@swaps:uniswapRoute](../helpers/uniswapRoute.md)
+- [cow:buy](../../../cow/src/commands/buy.md): an order on CoW Protocol instead of a swap in this transaction.

@@ -3,8 +3,30 @@ import { expect } from "@evmcrispr/test-utils";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
 import type Swaps from "../../src";
-import { UNISWAP_V2, UNISWAP_V3, UNISWAP_V4 } from "../../src/addresses";
-import { searchUniswap } from "../../src/venues/lib/route/venue";
+import {
+  HONEYSWAP,
+  SUSHISWAP_V2,
+  UNISWAP_V2,
+  UNISWAP_V3,
+  UNISWAP_V4,
+} from "../../src/addresses";
+import { buildRoute, findRoute } from "../../src/route/build";
+import { selectSources } from "../../src/sources";
+import type { QuoteRequest } from "../../src/types";
+
+/** The search over Uniswap's versions, as `--only` picks them. */
+async function searchUniswap(
+  module: Swaps,
+  versions: ("v2" | "v3" | "v4")[],
+  req: QuoteRequest,
+) {
+  const quote = await findRoute(
+    module,
+    req,
+    versions.map((v) => `uniswap-${v}`),
+  );
+  return { ...quote, route: quote.route.paths[0] };
+}
 
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address;
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address;
@@ -106,7 +128,7 @@ const exactIn = (tokenIn: Address, tokenOut: Address, amount: bigint) => ({
 const k = (a: Address, b: Address, fee?: number) =>
   `${a}>${b}${fee === undefined ? "" : `@${fee}`}`.toLowerCase();
 
-describe("Swaps > venues > Uniswap route search", () => {
+describe("Swaps > route search", () => {
   it("mixes versions: each hop on the pool that gives the most", async () => {
     const module = chain({
       v3: { [k(DAI, USDC, 100)]: [1000n * 10n ** 6n] },
@@ -115,7 +137,6 @@ describe("Swaps > venues > Uniswap route search", () => {
     });
     const { route, amountOut } = await searchUniswap(
       module,
-      "Uniswap",
       ["v2", "v3", "v4"],
       exactIn(DAI, WBTC, 1000n * 10n ** 18n),
     );
@@ -139,7 +160,6 @@ describe("Swaps > venues > Uniswap route search", () => {
     });
     const { route } = await searchUniswap(
       module,
-      "Uniswap",
       ["v2", "v3", "v4"],
       exactIn(TOKEN, WBTC, 10n ** 18n),
     );
@@ -159,14 +179,12 @@ describe("Swaps > venues > Uniswap route search", () => {
     };
     const cheap = await searchUniswap(
       chain(pools, 0n),
-      "Uniswap",
       ["v3"],
       exactIn(DAI, WBTC, 1000n * 10n ** 18n),
     );
     expect(cheap.route.hops).to.have.length(2);
     const priced = await searchUniswap(
       chain(pools, 10n ** 9n),
-      "Uniswap",
       ["v3"],
       exactIn(DAI, WBTC, 1000n * 10n ** 18n),
     );
@@ -187,14 +205,12 @@ describe("Swaps > venues > Uniswap route search", () => {
     };
     const free = await searchUniswap(
       chain(pools, 0n),
-      "Uniswap",
       ["v3", "v4"],
       exactIn(DAI, WBTC, 1000n * 10n ** 18n),
     );
     expect(free.route.hops.map((h) => h.protocol)).to.deep.eq(["v3", "v4"]);
     const priced = await searchUniswap(
       chain(pools, 10n ** 9n),
-      "Uniswap",
       ["v3", "v4"],
       exactIn(DAI, WBTC, 1000n * 10n ** 18n),
     );
@@ -207,7 +223,6 @@ describe("Swaps > venues > Uniswap route search", () => {
     };
     const { amountOut } = await searchUniswap(
       chain(pools, 0n, 3),
-      "Uniswap",
       ["v2", "v3", "v4"],
       exactIn(DAI, WBTC, 10n ** 18n),
     );
@@ -221,13 +236,13 @@ describe("Swaps > venues > Uniswap route search", () => {
     });
     const { route } = await searchUniswap(
       module,
-      "Uniswap",
       ["v2", "v3", "v4"],
       exactIn(ETH, USDC, 10n ** 18n),
     );
     expect(route.hops).to.deep.eq([
       {
         protocol: "v4",
+        source: "uniswap-v4",
         tokenIn: ETH,
         tokenOut: USDC,
         fee: 500,
@@ -243,7 +258,6 @@ describe("Swaps > venues > Uniswap route search", () => {
     });
     const { route } = await searchUniswap(
       module,
-      "Uniswap",
       ["v3", "v4"],
       exactIn(DAI, WBTC, 1000n * 10n ** 18n),
     );
@@ -256,22 +270,16 @@ describe("Swaps > venues > Uniswap route search", () => {
       v4: { [k(USDC, WBTC, 500)]: [900n * 10n ** 6n] },
       v2: { [k(DAI, WBTC)]: [1100n * 10n ** 18n] },
     });
-    const { route } = await searchUniswap(
-      module,
-      "Uniswap",
-      ["v2", "v3", "v4"],
-      {
-        ...exactIn(DAI, WBTC, 1_000_000n),
-        kind: "exactOut",
-      },
-    );
+    const { route } = await searchUniswap(module, ["v2", "v3", "v4"], {
+      ...exactIn(DAI, WBTC, 1_000_000n),
+      kind: "exactOut",
+    });
     expect(route.hops.map((h) => h.protocol)).to.deep.eq(["v2"]);
   });
 
   it("says when no pool of any version connects the tokens", async () => {
     const error = await searchUniswap(
       chain({}),
-      "Uniswap",
       ["v2", "v3", "v4"],
       exactIn(DAI, WBTC, 10n ** 18n),
     ).then(
@@ -279,7 +287,109 @@ describe("Swaps > venues > Uniswap route search", () => {
       (e) => e,
     );
     expect(error?.message).to.match(
-      /Uniswap has no liquidity path from .* to .* on/,
+      /uniswap-v2, uniswap-v3, uniswap-v4 has no liquidity path from .* to .* on/,
+    );
+  });
+});
+
+describe("Swaps > sources", () => {
+  const GNO = "0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb" as Address;
+  const WXDAI = "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d" as Address;
+
+  /** Gnosis, where SushiSwap and Honeyswap each quote GNO for WXDAI. */
+  function gnosis(out: { sushi?: bigint; honey?: bigint }) {
+    const client = {
+      getCode: async () => "0x60",
+      getGasPrice: async () => 0n,
+      multicall: async ({ contracts }: { contracts: any[] }) =>
+        contracts.map((c) => {
+          const [amount, path] = c.args ?? [];
+          const direct =
+            path?.length === 2 &&
+            path[0].toLowerCase() === WXDAI.toLowerCase() &&
+            path[1].toLowerCase() === GNO.toLowerCase();
+          const hit =
+            c.address === SUSHISWAP_V2[100].router
+              ? out.sushi
+              : c.address === HONEYSWAP[100].router
+                ? out.honey
+                : undefined;
+          return direct && hit !== undefined
+            ? { status: "success", result: [amount, hit] }
+            : { status: "failure" };
+        }),
+    };
+    return { getClient: async () => client } as unknown as Swaps;
+  }
+  const req = {
+    chainId: 100,
+    tokenIn: WXDAI,
+    tokenOut: GNO,
+    amount: 100n * 10n ** 18n,
+    kind: "exactIn" as const,
+  };
+
+  it("searches every V2 fork on the chain in one pass", async () => {
+    const { route } = await findRoute(gnosis({ sushi: 5n, honey: 7n }), req);
+    expect(route.paths[0].hops[0].source).to.eq("honeyswap");
+    const other = await findRoute(gnosis({ sushi: 9n, honey: 7n }), req);
+    expect(other.route.paths[0].hops[0].source).to.eq("sushiswap-v2");
+  });
+
+  it("searches only the sources --only names, a family covering its versions", async () => {
+    const { route } = await findRoute(gnosis({ sushi: 5n, honey: 7n }), req, [
+      "sushiswap",
+    ]);
+    expect(route.paths[0].hops[0].source).to.eq("sushiswap-v2");
+  });
+
+  it("swaps a route on one fork through that fork's own router", async () => {
+    const { route } = await findRoute(gnosis({ honey: 7n }), req);
+    const plan = buildRoute(gnosis({}), route, {
+      ...req,
+      from: WXDAI,
+      recipient: WXDAI,
+      limit: 1n,
+      deadline: 1n,
+    });
+    expect((plan.actions[0] as { to: Address }).to).to.eq(
+      HONEYSWAP[100].router,
+    );
+  });
+
+  it("refuses a route that mixes forks no router runs together", () => {
+    const hop = (source: string, tokenIn: Address, tokenOut: Address) => ({
+      protocol: "v2" as const,
+      source,
+      tokenIn,
+      tokenOut,
+      fee: 3000,
+      tickSpacing: 0,
+    });
+    expect(() =>
+      buildRoute(
+        gnosis({}),
+        {
+          paths: [
+            {
+              hops: [
+                hop("sushiswap-v2", WXDAI, USDC),
+                hop("honeyswap", USDC, GNO),
+              ],
+            },
+          ],
+        },
+        { ...req, from: WXDAI, recipient: WXDAI, limit: 1n, deadline: 1n },
+      ),
+    ).to.throw("cannot use sushiswap-v2's pools");
+  });
+
+  it("names the sources --only takes, and those on the chain", () => {
+    expect(() => selectSources(100, ["quantumswap"])).to.throw(
+      "--only takes honeyswap, sushiswap, sushiswap-v2, uniswap, uniswap-v2, uniswap-v3, uniswap-v4; got quantumswap",
+    );
+    expect(() => selectSources(100, ["uniswap"])).to.throw(
+      "uniswap is not deployed on Gnosis (available: honeyswap, sushiswap, sushiswap-v2)",
     );
   });
 });

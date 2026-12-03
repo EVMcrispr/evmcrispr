@@ -7,9 +7,10 @@ import { mainnet } from "viem/chains";
 import { anvilUrl } from "../../../../scripts/anvil-config";
 import type Swaps from "../../src";
 import { UNISWAP_V4 } from "../../src/addresses";
-import type { FoundRoute, Hop } from "../../src/venues/lib/route/search";
-import { buildUniversalSwap } from "../../src/venues/lib/route/universal";
-import type { SwapRequest } from "../../src/venues/types";
+import type { Hop, SwapRoute } from "../../src/route/search";
+import { buildUniversalSwap } from "../../src/route/universal";
+import { resolveVia } from "../../src/route/via";
+import type { SwapRequest } from "../../src/types";
 
 /**
  * Hand-built routes through the Universal Router encoder, executed on a
@@ -33,6 +34,7 @@ const erc20 = parseAbi([
 
 const v2 = (tokenIn: Address, tokenOut: Address): Hop => ({
   protocol: "v2",
+  source: "uniswap-v2",
   tokenIn,
   tokenOut,
   fee: 3000,
@@ -40,6 +42,7 @@ const v2 = (tokenIn: Address, tokenOut: Address): Hop => ({
 });
 const v3 = (tokenIn: Address, tokenOut: Address, fee: number): Hop => ({
   protocol: "v3",
+  source: "uniswap-v3",
   tokenIn,
   tokenOut,
   fee,
@@ -48,18 +51,15 @@ const v3 = (tokenIn: Address, tokenOut: Address, fee: number): Hop => ({
 // The hookless 0.05% pools: ETH/USDC and USDC/WBTC.
 const v4 = (tokenIn: Address, tokenOut: Address): Hop => ({
   protocol: "v4",
+  source: "uniswap-v4",
   tokenIn,
   tokenOut,
   fee: 500,
   tickSpacing: 10,
 });
 
-const route = (hops: Hop[]): FoundRoute => ({
-  hops,
-  amountIn: 0n,
-  amountOut: 0n,
-  gas: 0n,
-});
+const route = (hops: Hop[] | SwapRoute): SwapRoute =>
+  Array.isArray(hops) ? { paths: [{ hops }] } : hops;
 
 let client: PublicClient;
 const wallet = createWalletClient({
@@ -93,7 +93,7 @@ async function send(tx: { to: Address; data?: `0x${string}`; value?: bigint }) {
 /** Run a swap through the encoder; what the swapper spent, what the
  *  recipient received, and what each intermediate left in the router. */
 async function swap(
-  hops: Hop[],
+  hops: Hop[] | SwapRoute,
   req: Pick<SwapRequest, "tokenIn" | "tokenOut" | "amount" | "kind" | "limit">,
   intermediates: Address[] = [],
 ) {
@@ -101,7 +101,6 @@ async function swap(
     chainId: 1,
     from: SWAPPER,
     recipient: SWAPPER,
-    slippageBps: 50,
     deadline: 2n ** 40n,
     ...req,
   } as SwapRequest;
@@ -263,5 +262,105 @@ describe("Swaps > Universal Router routes on a mainnet fork", () => {
     expect(r.received).to.eq(100_000n);
     expect(r.spent > 0n && r.spent < limit).to.be.true;
     expect(r.leftInRouter).to.deep.eq([0n, 0n]);
+  }, 60_000);
+
+  it("splits an input between two paths and sweeps what both deliver", async () => {
+    // The DAI to sell.
+    await swap([v4(ETH, USDC), v3(USDC, WETH, 500), v2(WETH, DAI)], {
+      tokenIn: ETH,
+      tokenOut: DAI,
+      amount: 10n ** 18n,
+      kind: "exactIn",
+      limit: 1n,
+    });
+    const amount = 1000n * 10n ** 18n;
+    const r = await swap(
+      {
+        paths: [
+          { share: 1n, hops: [v3(DAI, USDC, 100), v4(USDC, WBTC)] },
+          { share: 1n, hops: [v2(DAI, WETH), v3(WETH, WBTC, 500)] },
+        ],
+      },
+      { tokenIn: DAI, tokenOut: WBTC, amount, kind: "exactIn", limit: 1n },
+      [DAI, USDC, WETH, WBTC],
+    );
+    expect(r.spent).to.eq(amount);
+    expect(r.received > 0n).to.be.true;
+    expect(r.leftInRouter).to.deep.eq([0n, 0n, 0n, 0n]);
+  }, 60_000);
+
+  it("splits native ETH between a V4 ETH pool and a V3 WETH pool", async () => {
+    const amount = 10n ** 18n;
+    const r = await swap(
+      {
+        paths: [
+          { share: 3n, hops: [v4(ETH, USDC)] },
+          { share: 1n, hops: [v3(WETH, USDC, 500)] },
+        ],
+      },
+      { tokenIn: ETH, tokenOut: USDC, amount, kind: "exactIn", limit: 1n },
+      [ETH, WETH, USDC],
+    );
+    expect(r.spent).to.eq(amount);
+    expect(r.received > 0n).to.be.true;
+    expect(r.leftInRouter).to.deep.eq([0n, 0n, 0n]);
+  }, 60_000);
+
+  it("holds a split route to the swap's minimum, over what all paths deliver", async () => {
+    const error = await swap(
+      {
+        paths: [
+          { share: 1n, hops: [v4(ETH, USDC)] },
+          { share: 1n, hops: [v3(WETH, USDC, 500)] },
+        ],
+      },
+      {
+        tokenIn: ETH,
+        tokenOut: USDC,
+        amount: 10n ** 16n,
+        kind: "exactIn",
+        limit: 10n ** 12n, // a million USDC for 0.01 ETH
+      },
+    ).then(
+      () => undefined,
+      (e) => e,
+    );
+    expect(error).to.not.be.undefined;
+  }, 60_000);
+
+  it("checks --via pools against the chain: a V3 pool by its factory, a V4 pool by its state", async () => {
+    const module = { getClient: async () => client } as unknown as Swaps;
+    const { paths } = await resolveVia(module, 1, ETH, WBTC, [
+      [
+        ["out", USDC],
+        ["fee", 500n],
+        ["tickSpacing", 10n],
+      ],
+      [
+        ["out", WBTC],
+        ["fee", 500n],
+        ["tickSpacing", 10n],
+      ],
+    ]);
+    expect(paths[0].hops.map((h) => h.tokenOut)).to.deep.eq([USDC, WBTC]);
+    const v3Route = await resolveVia(module, 1, ETH, WBTC, [
+      "0x4585FE77225b41b697C938B018E2Ac67Ac5a20c0",
+    ]);
+    expect(v3Route.paths[0].hops[0]).to.include({
+      source: "uniswap-v3",
+      tokenIn: WETH,
+      fee: 500,
+    });
+    const error = await resolveVia(module, 1, ETH, USDC, [
+      [
+        ["out", USDC],
+        ["fee", 4321n],
+        ["tickSpacing", 7n],
+      ],
+    ]).then(
+      () => undefined,
+      (e) => e.message,
+    );
+    expect(error).to.contain("there is no V4 pool");
   }, 60_000);
 });

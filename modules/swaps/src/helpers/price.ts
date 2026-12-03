@@ -1,8 +1,7 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import type { Address } from "viem";
+import { defineHelper, Num } from "@evmcrispr/sdk";
 import { parseAbiItem, zeroAddress } from "viem";
 import type Swaps from "..";
-import { resolveVenue } from "../venues/registry";
+import { quoteFor } from "../utils/quote";
 
 const decimalsAbi = parseAbiItem("function decimals() view returns (uint8)");
 
@@ -10,7 +9,7 @@ export default defineHelper<Swaps>({
   name: "price",
   batchable: false,
   description:
-    "Spot price of 1 whole tokenA, expressed in base units of tokenB (the venue quote for selling 1 tokenA). Compare it against @token:amount(tokenB ...) values.",
+    "Spot price of 1 whole tokenA, expressed in base units of tokenB (the quote for selling 1 tokenA). Compare it against @token:amount(tokenB ...) values.",
   returnType: "number",
   args: [
     { name: "tokenA", type: "address", description: "Token being priced" },
@@ -20,16 +19,21 @@ export default defineHelper<Swaps>({
       description: "Token the price is denominated in",
     },
     {
-      name: "venue",
-      type: "swap-venue",
-      optional: true,
-      description: "Venue to quote (default: the best venue on the chain)",
+      name: "only",
+      type: "array",
+      namedOnly: true,
+      description:
+        "Sources to search, like [uniswap sushiswap] (default: every source on the chain)",
+    },
+    {
+      name: "via",
+      type: "array",
+      namedOnly: true,
+      description:
+        "A route to quote instead of a searched one, as swap's --via takes it",
     },
   ],
-  async run(module, { tokenA, tokenB, venue }) {
-    const adapter = await resolveVenue(module, venue);
-    const chainId = await module.getChainId();
-
+  async run(module, { tokenA, tokenB, only, via }) {
     let decimals: number;
     if (tokenA === zeroAddress) {
       const chain = await module.getChain();
@@ -42,21 +46,11 @@ export default defineHelper<Swaps>({
         functionName: "decimals",
       });
     }
-
-    let from: Address | undefined;
-    try {
-      from = await module.getConnectedAccount();
-    } catch {
-      // Pricing works without a connected account on on-chain venues.
-    }
-    const quote = await adapter.quote(module, {
-      chainId,
-      tokenIn: tokenA,
-      tokenOut: tokenB,
-      amount: 10n ** BigInt(decimals),
-      kind: "exactIn",
-      from,
-    });
-    return quote.amountOut.toString();
+    const quote = await quoteFor(
+      module,
+      { tokenIn: tokenA, tokenOut: tokenB, amount: 10n ** BigInt(decimals) },
+      { only, via },
+    );
+    return Num.fromBigInt(quote.amountOut);
   },
 });

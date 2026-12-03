@@ -181,7 +181,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
       });
     }
     await run(
-      `swaps:wrap 50e18\nswaps:swap 1e18 ${WXDAI} to ${GNO} --min 1 --using Honeyswap --to ${COW_SETTLEMENT}`,
+      `swaps:wrap 50e18\nswaps:swap 1e18 ${WXDAI} to ${GNO} --min 1 --only [honeyswap] --to ${COW_SETTLEMENT}`,
     );
   }, 120000);
   afterAll(async () => {

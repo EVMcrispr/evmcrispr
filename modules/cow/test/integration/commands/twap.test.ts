@@ -605,7 +605,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       }),
     });
     await run(
-      `swaps:swap 1e18 ${WXDAI} to ${GNO} --min 1 --using Honeyswap --to ${outer}`,
+      `swaps:swap 1e18 ${WXDAI} to ${GNO} --min 1 --only [honeyswap] --to ${outer}`,
     );
     const gnoHeld = await client.readContract({
       address: GNO,

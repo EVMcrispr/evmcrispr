@@ -1,23 +1,13 @@
-import { chainLabel, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
 import {
-  isRuntimeValue,
   type RuntimeValue,
   smartDataAction,
   smartFunctionData,
 } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { encodePacked, parseAbi, zeroAddress } from "viem";
-import type Swaps from "../..";
-import type { V3Deployment } from "../../addresses";
-import { WRAPPED_NATIVE } from "../../addresses";
-import type {
-  Quote,
-  QuoteRequest,
-  SwapPlan,
-  SwapRequest,
-  VenueAdapter,
-} from "../types";
-import { bestRoute, searchRoutes } from "./route/search";
+import type Swaps from "..";
+import type { V3Deployment } from "../addresses";
+import type { SwapPlan, SwapRequest } from "../types";
 
 // SwapRouter02 sentinel: recipient meaning "the router itself" (used to
 // hold WETH for a trailing unwrapWETH9 call).
@@ -38,55 +28,6 @@ export interface V3Route {
   tokens: Address[];
   fees: number[];
 }
-
-export async function quoteV3(
-  module: Swaps,
-  venueName: string,
-  deployments: Record<number, V3Deployment>,
-  req: QuoteRequest,
-): Promise<Quote> {
-  const client = await module.getClient();
-  const deployment = deployments[req.chainId];
-  if (!deployment) {
-    throw new ErrorNotFound(
-      `${venueName} is not deployed on ${chainLabel(req.chainId)}`,
-    );
-  }
-  const code = await client.getCode({ address: deployment.router });
-  if (!code || code === "0x") {
-    throw new ErrorNotFound(
-      `${venueName} router ${deployment.router} has no code on ${chainLabel(req.chainId)}`,
-    );
-  }
-  const wrapped = WRAPPED_NATIVE[req.chainId];
-  if (
-    !wrapped &&
-    (req.tokenIn === zeroAddress || req.tokenOut === zeroAddress)
-  ) {
-    throw new ErrorNotFound(
-      `no wrapped-native token known for ${chainLabel(req.chainId)}`,
-    );
-  }
-
-  const sources = { v3: deployment };
-  const routes = await searchRoutes(module, sources, req);
-  const best = await bestRoute(
-    module,
-    sources,
-    req,
-    routes,
-    () => V3_ROUTER_GAS,
-    venueName,
-  );
-  const route: V3Route = {
-    tokens: [best.hops[0].tokenIn, ...best.hops.map((h) => h.tokenOut)],
-    fees: best.hops.map((h) => h.fee),
-  };
-  return { amountIn: best.amountIn, amountOut: best.amountOut, route };
-}
-
-/** Gas SwapRouter02 adds to a route's swaps. */
-const V3_ROUTER_GAS = 30_000n;
 
 /** Pack a V3 route as the router expects: token(20) fee(3) token(20)...
  *  exactOutput paths are encoded in reverse (output token first). */
@@ -230,51 +171,5 @@ export function buildV3Swap(
         nativeIn ? inputAmount : undefined,
       ),
     ],
-  };
-}
-
-/** Build a VenueAdapter for a UniswapV3-style deployment set. */
-export function makeV3Venue(
-  name: string,
-  deployments: Record<number, V3Deployment>,
-): VenueAdapter {
-  return {
-    name,
-    kind: "onchain",
-    supportsExactOut: true,
-    supports: (chainId) => chainId in deployments,
-
-    async quote(module, req) {
-      return quoteV3(module, name, deployments, req);
-    },
-
-    async buildSwap(module, req) {
-      let route = req.quote?.route as V3Route | undefined;
-      if (req.fee !== undefined) {
-        if (!Number.isInteger(req.fee) || req.fee < 0 || req.fee >= 2 ** 24)
-          throw new ErrorException("--fee must fit uint24");
-        const wrapped = WRAPPED_NATIVE[req.chainId];
-        route = {
-          tokens: [
-            req.tokenIn === zeroAddress ? wrapped : req.tokenIn,
-            req.tokenOut === zeroAddress ? wrapped : req.tokenOut,
-          ],
-          fees: [req.fee],
-        };
-      }
-      if (!route) {
-        if (isRuntimeValue(req.amount))
-          throw new ErrorException(
-            "runtime V3 swaps require --fee and an explicit --min/--max bound",
-          );
-        route = (
-          await quoteV3(module, name, deployments, {
-            ...req,
-            amount: req.amount,
-          })
-        ).route as V3Route;
-      }
-      return buildV3Swap(deployments[req.chainId], route, req, module);
-    },
   };
 }

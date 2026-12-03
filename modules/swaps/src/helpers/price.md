@@ -2,7 +2,7 @@
 title: "@swaps:price"
 ---
 
-Spot price of 1 whole tokenA, expressed in base units of tokenB (the venue quote for selling 1 tokenA). Compare it against @token:amount(tokenB ...) values.
+Spot price of 1 whole tokenA, expressed in base units of tokenB (the quote for selling 1 tokenA). Compare it against @token:amount(tokenB ...) values.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,7 +11,7 @@ Spot price of 1 whole tokenA, expressed in base units of tokenB (the venue quote
 ## Syntax
 
 ```evml
-@swaps:price(tokenA tokenB venue?)
+@swaps:price(tokenA tokenB only:<value> via:<value>)
 ```
 
 ## Arguments
@@ -20,14 +20,11 @@ Spot price of 1 whole tokenA, expressed in base units of tokenB (the venue quote
 |------|------|-------------|
 | `tokenA` | `address` | Token being priced |
 | `tokenB` | `address` | Token the price is denominated in |
-| `[venue]` | `swap-venue` | Venue to quote (default: the best venue on the chain) |
+| `only:` | `array` | Sources to search, like [uniswap sushiswap] (default: every source on the chain) |
+| `via:` | `array` | A route to quote instead of a searched one, as swap's --via takes it |
 
 <!-- HAND-WRITTEN -->
 
-## Examples
-
-```evml
-# TODO: add examples
-```
-
 ## See Also
+
+- [@swaps:quote](quote.md): the same quote for any amount.

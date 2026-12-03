@@ -1,42 +1,42 @@
 import { chainLabel, ErrorNotFound, tokenLabel } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
 import { parseAbi, zeroAddress } from "viem";
-import type Swaps from "../../..";
-import type {
-  V2Deployment,
-  V3Deployment,
-  V4Deployment,
-} from "../../../addresses";
+import type Swaps from "..";
 import {
   BASE_TOKENS,
   V3_FEE_TIERS,
   V4_FEE_TIERS,
   WRAPPED_NATIVE,
-} from "../../../addresses";
+} from "../addresses";
+import type { Protocol, RouteSources } from "../sources";
+
+export type { Protocol, RouteSources } from "../sources";
 
 /**
- * Route search across Uniswap's pools, after the way the Uniswap app's
- * router picks a route, without splitting an order: every path from the
- * input to the output through the chain's common tokens (up to three
- * hops), each hop on the pool that gives the most among the V2 pair, the
- * V3 fee tiers and the hookless V4 pools, and the paths ranked by what
- * they deliver once their gas is paid. Every quote is read from the chain
+ * Route search across Uniswap-compatible pools, after the way the Uniswap
+ * app's router picks a route, without splitting an order: every path from
+ * the input to the output through the chain's common tokens (up to three
+ * hops), each hop on the pool that gives the most among a group's V2 pair,
+ * V3 fee tiers and hookless V4 pools, and the paths ranked by what they
+ * deliver once their gas is paid. Every quote is read from the chain
  * (batched through Multicall3), so a fork is searched like a live chain.
  */
-
-export type Protocol = "v2" | "v3" | "v4";
 
 /** One pool of a route. Tokens are the pool's own currencies: a V2 or V3
  *  pool trades the wrapped native token, a V4 pool may trade either the
  *  native currency (zero address) or the wrapped token. */
 export interface Hop {
   protocol: Protocol;
+  /** The source whose pool this is (`uniswap-v3`, `honeyswap`...). */
+  source: string;
   tokenIn: Address;
   tokenOut: Address;
   /** V3/V4 fee tier; 3000 for a V2 pair. */
   fee: number;
   /** V4 tick spacing; 0 for V2/V3. */
   tickSpacing: number;
+  /** A V4 pool's hooks contract; absent for a hookless pool. */
+  hooks?: Address;
 }
 
 export interface FoundRoute {
@@ -47,10 +47,16 @@ export interface FoundRoute {
   gas: bigint;
 }
 
-export interface RouteSources {
-  v2?: V2Deployment;
-  v3?: V3Deployment;
-  v4?: V4Deployment;
+/** One path of a route; `share` weighs it against the others when a
+ *  route splits its input (the amounts are in proportion). */
+export interface RoutePath {
+  hops: Hop[];
+  share?: bigint;
+}
+
+/** What a swap runs: one path, or its input split between several. */
+export interface SwapRoute {
+  paths: RoutePath[];
 }
 
 export interface SearchRequest {
@@ -144,9 +150,10 @@ export function sortedPoolKey(
   b: Address,
   fee: number,
   tickSpacing: number,
+  hooks: Address = zeroAddress,
 ) {
   const [currency0, currency1] = BigInt(a) < BigInt(b) ? [a, b] : [b, a];
-  return { currency0, currency1, fee, tickSpacing, hooks: zeroAddress };
+  return { currency0, currency1, fee, tickSpacing, hooks };
 }
 
 function v2Candidates(
@@ -161,6 +168,7 @@ function v2Candidates(
     {
       hop: {
         protocol: "v2",
+        source: sources.v2.name,
         tokenIn: a,
         tokenOut: b,
         fee: 3000,
@@ -187,11 +195,19 @@ function v3Candidates(
   b: Address,
   amount: bigint,
   kind: SearchRequest["kind"],
+  fees: readonly number[] = V3_FEE_TIERS,
 ): Candidate[] {
   if (!sources.v3) return [];
-  const quoter = sources.v3.quoter;
-  return V3_FEE_TIERS.map((fee) => ({
-    hop: { protocol: "v3", tokenIn: a, tokenOut: b, fee, tickSpacing: 0 },
+  const { quoter, name } = sources.v3;
+  return fees.map((fee) => ({
+    hop: {
+      protocol: "v3",
+      source: name,
+      tokenIn: a,
+      tokenOut: b,
+      fee,
+      tickSpacing: 0,
+    },
     call: {
       address: quoter,
       abi: v3QuoterAbi,
@@ -234,14 +250,27 @@ function v4Candidates(
   b: Address,
   amount: bigint,
   kind: SearchRequest["kind"],
+  pools: readonly (readonly [
+    fee: number,
+    tickSpacing: number,
+    hooks?: Address,
+  ])[] = V4_FEE_TIERS,
 ): Candidate[] {
   if (!sources.v4 || a === b || amount > MAX_UINT128) return [];
-  const quoter = sources.v4.quoter;
-  return V4_FEE_TIERS.map(([fee, tickSpacing]) => {
-    const poolKey = sortedPoolKey(a, b, fee, tickSpacing);
+  const { quoter, name } = sources.v4;
+  return pools.map(([fee, tickSpacing, hooks]) => {
+    const poolKey = sortedPoolKey(a, b, fee, tickSpacing, hooks);
     const zeroForOne = poolKey.currency0.toLowerCase() === a.toLowerCase();
     return {
-      hop: { protocol: "v4", tokenIn: a, tokenOut: b, fee, tickSpacing },
+      hop: {
+        protocol: "v4",
+        source: name,
+        tokenIn: a,
+        tokenOut: b,
+        fee,
+        tickSpacing,
+        ...(hooks && hooks !== zeroAddress ? { hooks } : {}),
+      },
       call: {
         address: quoter,
         abi: v4QuoterAbi,
@@ -322,14 +351,16 @@ async function v4Filled(
   kind: SearchRequest["kind"],
 ): Promise<boolean[]> {
   const opposite = kind === "exactIn" ? "exactOut" : "exactIn";
-  const checks = legs.map(({ leg }) =>
-    v4Candidates(
-      sources,
-      leg.hop.tokenIn,
-      leg.hop.tokenOut,
-      leg.amount,
-      opposite,
-    ).find((c) => c.hop.fee === leg.hop.fee),
+  const checks = legs.map(
+    ({ leg }) =>
+      v4Candidates(
+        sources,
+        leg.hop.tokenIn,
+        leg.hop.tokenOut,
+        leg.amount,
+        opposite,
+        [[leg.hop.fee, leg.hop.tickSpacing, leg.hop.hooks]],
+      )[0],
   );
   const results = await multicall(
     client,
@@ -568,7 +599,7 @@ export async function searchRoutes(
     const id = legs
       .map(
         (l) =>
-          `${l.hop.protocol}:${l.hop.tokenIn}:${l.hop.tokenOut}:${l.hop.fee}`,
+          `${l.hop.source}:${l.hop.tokenIn}:${l.hop.tokenOut}:${l.hop.fee}`,
       )
       .join("|");
     if (seen.has(id)) return false;
@@ -586,13 +617,14 @@ export async function searchRoutes(
   });
 }
 
-/** Whether every pool of a route belongs to one protocol and consecutive
+/** Whether every pool of a route belongs to one source and consecutive
  *  pools trade the same currency (no wrap or unwrap between them). */
-export function singleProtocol(route: FoundRoute): Protocol | undefined {
+export function singleProtocol(route: { hops: Hop[] }): Protocol | undefined {
   const [first] = route.hops;
   for (let i = 0; i < route.hops.length; i++) {
     const hop = route.hops[i];
-    if (hop.protocol !== first.protocol) return undefined;
+    if (hop.protocol !== first.protocol || hop.source !== first.source)
+      return undefined;
     if (
       i > 0 &&
       route.hops[i - 1].tokenOut.toLowerCase() !== hop.tokenIn.toLowerCase()
@@ -615,11 +647,11 @@ export async function bestRoute(
   req: SearchRequest,
   routes: FoundRoute[],
   overheadGas: (route: FoundRoute) => bigint,
-  venueName: string,
+  label: string,
 ): Promise<FoundRoute> {
   if (!routes.length) {
     throw new ErrorNotFound(
-      `${venueName} has no liquidity path from ${await tokenLabel(module, req.tokenIn)} to ${await tokenLabel(module, req.tokenOut)} on ${chainLabel(req.chainId)}`,
+      `${label} has no liquidity path from ${await tokenLabel(module, req.tokenIn)} to ${await tokenLabel(module, req.tokenOut)} on ${chainLabel(req.chainId)}`,
     );
   }
   if (routes.length === 1) return routes[0];
@@ -674,4 +706,58 @@ async function nativePrice(
   const out = routes.reduce((m, r) => (r.amountOut > m ? r.amountOut : m), 0n);
   if (!out) return undefined;
   return (wei) => (wei * out) / probe;
+}
+
+/**
+ * Quote a given path, hop by hop (exact input from the first hop, exact
+ * output back from the last), each hop on exactly its own pool. Returns
+ * undefined when a pool does not answer or cannot take the amount.
+ */
+export async function quotePath(
+  module: Swaps,
+  hops: Hop[],
+  sourcesOf: (hop: Hop) => RouteSources,
+  amount: bigint,
+  kind: SearchRequest["kind"],
+): Promise<FoundRoute | undefined> {
+  const client = (await module.getClient()) as PublicClient;
+  const ordered = kind === "exactIn" ? hops : [...hops].reverse();
+  let current = amount;
+  let gas = 0n;
+  for (const hop of ordered) {
+    const sources = sourcesOf(hop);
+    const [candidate] =
+      hop.protocol === "v2"
+        ? v2Candidates(sources, hop.tokenIn, hop.tokenOut, current, kind)
+        : hop.protocol === "v3"
+          ? v3Candidates(sources, hop.tokenIn, hop.tokenOut, current, kind, [
+              hop.fee,
+            ])
+          : v4Candidates(sources, hop.tokenIn, hop.tokenOut, current, kind, [
+              [hop.fee, hop.tickSpacing, hop.hooks],
+            ]);
+    if (!candidate) return undefined;
+    const [result] = await multicall(client, [candidate.call]);
+    if (result.status !== "success") return undefined;
+    const read = candidate.read(result.result);
+    if (!read) return undefined;
+    if (hop.protocol === "v4") {
+      const leg = { hop: candidate.hop, amount: read.amount, gas: read.gas };
+      const [filled] = await v4Filled(
+        client,
+        [{ leg, asked: current }],
+        sources,
+        kind,
+      );
+      if (!filled) return undefined;
+    }
+    current = read.amount;
+    gas += read.gas;
+  }
+  return {
+    hops,
+    amountIn: kind === "exactIn" ? amount : current,
+    amountOut: kind === "exactIn" ? current : amount,
+    gas,
+  };
 }
