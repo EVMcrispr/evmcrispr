@@ -44,4 +44,11 @@ swaps:swap-to 1e18 0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb from 0xe91D153E0b4
 
 <!-- HAND-WRITTEN -->
 
+## Inside a simulation
+
+`sim:fork` picks the same venue a live run would. Delora and Balancer
+quote against the live chain, not the fork, so their route does not see
+the fork's own changes (balances set with `sim:set-balance`, earlier
+swaps); it runs on the fork against the router's bounds like any call.
+
 ## See Also

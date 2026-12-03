@@ -77,24 +77,25 @@ describe("Swaps > venues > registry", () => {
     );
   });
 
-  it("skips API venues and picks an on-chain venue under an active sim fork", async () => {
-    const venue = await resolveVenue(stubModule(100, "anvil"), undefined);
-    expect(venue.name).to.eq("Honeyswap");
-    expect(venue.kind).to.eq("onchain");
-    // Mainnet under sim falls through Delora to UniswapV4.
+  it("picks the same default venue under an active sim fork as outside one", async () => {
+    expect(
+      (await resolveVenue(stubModule(100, "anvil"), undefined)).name,
+    ).to.eq("Delora");
     expect((await resolveVenue(stubModule(1, "anvil"), undefined)).name).to.eq(
-      "UniswapV4",
+      "Delora",
     );
   });
 
-  it("rejects explicitly selected off-chain venues under a sim fork", async () => {
-    await expectRejection(
-      () => resolveVenue(stubModule(100, "anvil"), "Delora"),
-      "not deterministic inside a simulation",
+  it("lets a sim fork use a named API venue", async () => {
+    expect((await resolveVenue(stubModule(100, "anvil"), "Delora")).name).to.eq(
+      "Delora",
     );
+  });
+
+  it("refuses intent venues under a sim fork, which would place a real order", async () => {
     await expectRejection(
       () => resolveVenue(stubModule(100, "anvil"), "CoWSwap"),
-      "not deterministic inside a simulation",
+      "CoWSwap places a real order on its orderbook and cannot run inside a simulation",
     );
   });
 

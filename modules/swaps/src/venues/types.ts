@@ -7,8 +7,9 @@ import type Swaps from "..";
  * How a venue produces its swaps:
  * - "onchain": quote and calldata derive purely from chain state, so the
  *   venue stays deterministic under sim:fork.
- * - "api": quote/calldata come from an HTTP service; skipped by default
- *   venue resolution while a sim fork is active.
+ * - "api": quote/calldata come from an HTTP service, quoted against the
+ *   live chain: inside sim:fork the route does not see the fork's own
+ *   changes, and runs there against the router's bounds like any call.
  * - "intent": signs an order via a wallet action and posts it off-chain;
  *   never picked implicitly and rejected inside batches and forks.
  */

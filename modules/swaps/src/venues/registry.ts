@@ -39,9 +39,6 @@ export const DEFAULT_ORDER: VenueAdapter[] = [
   balancer,
 ];
 
-const ONCHAIN_SUGGESTION =
-  "use an on-chain venue (UniswapV3, UniswapV2, Honeyswap, SushiSwap)";
-
 /**
  * Pick the venue for a swap or quote: the --using value when given
  * (validated against the current chain, sim mode, and exact-out support),
@@ -68,9 +65,11 @@ export async function resolveVenue(
         `${venue.name} is not available on ${chainLabel(chainId)}`,
       );
     }
-    if (sim && venue.kind !== "onchain") {
+    // A fork changes nothing off-chain: an intent venue would place a
+    // real order on the live orderbook.
+    if (sim && venue.kind === "intent") {
       throw new ErrorException(
-        `${venue.name} depends on off-chain APIs and is not deterministic inside a simulation; ${ONCHAIN_SUGGESTION}`,
+        `${venue.name} places a real order on its orderbook and cannot run inside a simulation`,
       );
     }
     if (exactOut && !venue.supportsExactOut) {
@@ -83,7 +82,6 @@ export async function resolveVenue(
 
   for (const venue of DEFAULT_ORDER) {
     if (!venue.supports(chainId)) continue;
-    if (sim && venue.kind !== "onchain") continue;
     if (exactOut && !venue.supportsExactOut) continue;
     return venue;
   }
