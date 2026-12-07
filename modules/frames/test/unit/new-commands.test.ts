@@ -17,6 +17,7 @@ import {
   getContractAddress,
   type Hex,
 } from "viem";
+import { loadKnownSet } from "../../../contracts/src/known";
 import {
   DETERMINISTIC_DEPLOYER,
   deploymentTransactions,
@@ -198,6 +199,10 @@ describe("frame > new-account through the factory", () => {
     proto.getClient = async () => ({
       getCode: async ({ address }: { address: Address }) =>
         code.has(address.toLowerCase()) ? ("0x60" as Hex) : undefined,
+      // What installing the deployer reads of its one-time signer.
+      getTransactionCount: async () => 0,
+      getBalance: async () => 0n,
+      estimateGas: async () => 60_000n,
     });
     return code;
   };
@@ -212,6 +217,9 @@ describe("frame > new-account through the factory", () => {
     await evm.interpret(script, async (action: Action) => {
       const tx = action as TransactionAction;
       sent.push(tx);
+      // The deployer's presigned creation gives it its code.
+      if ((action as { method?: string }).method === "eth_sendRawTransaction")
+        code.add(DETERMINISTIC_DEPLOYER.toLowerCase());
       if (tx.to?.toLowerCase() === FACTORY_ADDRESS.toLowerCase()) {
         const { args } = decodeFunctionData({
           abi: frameAccountFactoryAbi,
@@ -318,10 +326,26 @@ describe("frame > new-account through the factory", () => {
     ]);
   });
 
-  it("refuses a chain without the deterministic deployer", async () => {
-    await expect(
-      runIn("load frames [new-account]\nnew-account $a", chainWith([], false)),
-    ).rejects.toThrow(/no deterministic deployer/);
+  it("installs the deterministic deployer first on a chain without it", async () => {
+    const { sent } = await runIn(
+      "load frames [new-account]\nnew-account $a",
+      chainWith([], false),
+    );
+    const [signer] = (await loadKnownSet("create2")).contracts;
+    // Its one-time signer funded, its presigned creation sent, then the
+    // implementation and the factory through it, then the account.
+    expect(sent[0]).toMatchObject({
+      to: (signer as { signer: Address }).signer,
+    });
+    expect(sent[1]).toMatchObject({
+      type: "rpc",
+      method: "eth_sendRawTransaction",
+    });
+    expect(sent.slice(2, 4).map((tx) => tx.to?.toLowerCase())).toEqual([
+      DETERMINISTIC_DEPLOYER.toLowerCase(),
+      DETERMINISTIC_DEPLOYER.toLowerCase(),
+    ]);
+    expect(sent[4]?.to?.toLowerCase()).toBe(FACTORY_ADDRESS.toLowerCase());
   });
 
   it("refuses the quick devnet, which never mines, for both commands", async () => {
