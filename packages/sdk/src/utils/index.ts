@@ -40,6 +40,7 @@ export * from "./parseSignature";
 export * from "./proxies";
 export * from "./renderEvmlValue";
 export * from "./schema";
+export * from "./sendInline";
 export * from "./serialize";
 export * from "./shareEnvelope";
 export * from "./signatures";
