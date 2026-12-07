@@ -161,6 +161,7 @@ export interface SafeFinding {
     | "future-nonce"
     | "unverified-call"
     | "approved-hash"
+    | "approval-target"
     | "signature";
   /** A blocking finding stops a gated command unless `allow` lifts it; one
    *  without `allow` cannot be overridden. */
@@ -268,6 +269,21 @@ export const unknownApproval = (
   values: [hash],
   path,
   message: `approves ${hash} on Safe ${safe}, ${reason}: what it authorizes is not reviewed`,
+});
+
+/** An approveHash on a contract that is not a known Safe: it may approve
+ *  nothing or do anything, so it blocks like an approval never found. */
+export const notSafeApproval = (
+  path: string,
+  to: Address,
+  hash: Hex,
+): SafeFinding => ({
+  check: "approved-hash",
+  severity: "block",
+  allow: "allow-approved-hashes",
+  values: [hash],
+  path,
+  message: `calls approveHash(${hash}) on ${to}, which is not a known Safe (official proxy code on an official singleton): what the call does is not reviewed`,
 });
 
 /** A finding of the transaction an approval authorizes on `safe`, as a

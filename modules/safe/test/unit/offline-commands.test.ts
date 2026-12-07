@@ -6,6 +6,7 @@ import {
   isWalletAction,
 } from "@evmcrispr/sdk";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import SafeProxy from "@safe-global/safe-smart-account/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json";
 import {
   custom,
   decodeFunctionData,
@@ -15,7 +16,7 @@ import {
   toHex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { isMultiSend } from "../../src/addresses";
+import { isMultiSend, SAFE_SINGLETON } from "../../src/addresses";
 import {
   exportSafeTransaction,
   importSafeTransaction,
@@ -41,21 +42,31 @@ let ownerSafes: Map<
   string,
   { owners: `0x${string}`[]; threshold: bigint; nonce?: bigint }
 >;
+/** Contracts with code that are not Safes, by lowercase address. */
+let notSafes: Set<string>;
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 const transport = custom({
   async request({ method, params }) {
     if (method === "eth_chainId") return toHex(chainId);
-    if (method === "eth_getStorageAt") return `0x${"0".repeat(64)}`;
-    if (method === "eth_getCode") {
-      const [address] = params as [string];
-      // The Safes, and Safe's v1.5.0 MultiSends, which batches go through.
-      return ownerSafes.has(address.toLowerCase()) ||
-        address.toLowerCase() === safe ||
-        isMultiSend("multiSend", address as `0x${string}`) ||
-        isMultiSend("multiSendCallOnly", address as `0x${string}`)
-        ? "0x60"
-        : "0x";
-    }
+    // Every Safe is an official v1.5.0 proxy on the official singleton; a
+    // contract in `notSafes` has code, but not a Safe's.
+    const [address, slot] = params as [unknown, string?];
+    const isSafe =
+      typeof address === "string" &&
+      (ownerSafes.has(address.toLowerCase()) || address.toLowerCase() === safe);
+    if (method === "eth_getStorageAt")
+      return isSafe && BigInt(slot ?? 1) === 0n
+        ? toHex(BigInt(SAFE_SINGLETON), { size: 32 })
+        : `0x${"0".repeat(64)}`;
+    if (method === "eth_getCode")
+      return isSafe
+        ? SafeProxy.deployedBytecode
+        : // Safe's v1.5.0 MultiSends, which batches go through.
+          notSafes.has(String(address).toLowerCase()) ||
+            isMultiSend("multiSend", address as `0x${string}`) ||
+            isMultiSend("multiSendCallOnly", address as `0x${string}`)
+          ? "0x60"
+          : "0x";
     const [{ to, data }] = params as [{ to: string; data: Hex }];
     const other = ownerSafes.get(String(to).toLowerCase());
     if (method !== "eth_call") throw new Error(`Unexpected RPC ${method}`);
@@ -129,6 +140,7 @@ describe("Safe > flows without the Safe Transaction Service", () => {
     version = "1.4.1";
     approvals = new Set();
     ownerSafes = new Map();
+    notSafes = new Set();
     parentOwners = undefined;
     fetchSpy = spyOn(globalThis, "fetch").mockRejectedValue(
       new Error("HTTP is forbidden in local Safe commands"),
@@ -482,6 +494,42 @@ safe:propose-offline $approval ${ownerSafe} (
     expect(
       (await nested(` --allow-new-owners ${newOwner}`)).actions,
     ).toHaveLength(1);
+  });
+
+  it("blocks an approveHash on a contract that only answers like a Safe", async () => {
+    // It has code and answers every Safe view, but is no official proxy.
+    const fake = "0x7777777777777777777777777777777777777777";
+    notSafes.add(fake);
+    const { binding } = await run(
+      `safe:propose-offline $inner ${fake} ${block}
+safe:propose-offline $approval ${safe} (
+  exec ${fake} "approveHash(bytes32)" @http:json($inner "safeTxHash")
+)`,
+      0,
+      false,
+    );
+    const inner = JSON.parse(binding("$inner"));
+    const approval = JSON.parse(binding("$approval"));
+    // The JSON carries a harmless transaction that hashes to the hash.
+    const carried = JSON.stringify(
+      JSON.stringify({ ...approval, approves: [inner] }),
+    );
+    const report = JSON.parse(
+      (await run(`set $r @safe:verify(${safe} ${carried})`, 0, false)).binding(
+        "$r",
+      ),
+    );
+    expect(report.verdict).toBe("blocked");
+    expect(report.requires).toEqual([
+      `--allow-approved-hashes ${inner.safeTxHash}`,
+    ]);
+    expect(report.decodedCalls[0].decoded.status).toBe("unverified");
+    expect(report.decodedCalls[0].decoded.approved).toBeUndefined();
+    const checks = report.findings.map((f: any) => f.check);
+    expect(checks).toContain("unverified-call");
+    expect(
+      report.findings.find((f: any) => f.check === "approved-hash").message,
+    ).toContain(`on ${fake}, which is not a known Safe`);
   });
 
   it("an owner Safe approves a block-composed transaction, both hashes expected", async () => {

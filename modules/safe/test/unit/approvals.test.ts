@@ -141,9 +141,14 @@ describe("Safe > utils > approvals of another Safe's hash", () => {
       OWNED,
       buildSafeTx([addOwner], 10n, D),
     );
-    expect((await review(other)).findings.map((f) => f.check)).to.eql([
-      "approved-hash",
-    ]);
+    const findings = (await review(other)).findings;
+    expect(
+      findings.filter((f) => f.severity === "block").map((f) => f.check),
+    ).to.eql(["approved-hash"]);
+    // Without RPC, that OWNED is a Safe is taken, not checked, and said.
+    expect(
+      findings.find((f) => f.check === "approval-target")?.severity,
+    ).to.equal("notice");
   });
 
   it("follows an approval of an approval", async () => {

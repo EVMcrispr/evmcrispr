@@ -36,6 +36,7 @@ import {
 import {
   FALLBACK_HANDLER_STORAGE_SLOT,
   GUARD_STORAGE_SLOT,
+  isKnownSafe,
   isMultiSend,
   MODULE_GUARD_STORAGE_SLOT,
   multiSendZeroIsSelf,
@@ -49,6 +50,7 @@ import {
   assessSafeTxEffects,
   type DecodedCall,
   liftedFinding,
+  notSafeApproval,
   SAFE_SELF_ABI,
   type SafeFinding,
   type SafeState,
@@ -988,6 +990,16 @@ export async function reviewSafeSignable(
             "the code at the ERC-8211 executor address is not the known executor",
         };
   }
+  // The same selector on any other contract does whatever its code does:
+  // only an official proxy on an official singleton approves a hash.
+  if (client && signable.kind === "transaction")
+    for (const { call } of approvalCalls(signable.safe, decodedCalls))
+      if (!(await isKnownSafe(client, call.to)))
+        call.decoded = {
+          status: "unverified",
+          reason:
+            "approveHash on a contract that is not a known Safe (official proxy code and singleton)",
+        };
   const state = { readiness, chain, signatures: checks };
   const effects =
     signable.kind === "transaction"
@@ -1062,6 +1074,18 @@ async function reviewApprovals(
       findings.push(unreadableApproval(path, safe));
       continue;
     }
+    // Marked by reviewSafeSignable: not a known Safe.
+    if (call.decoded.status === "unverified") {
+      findings.push(notSafeApproval(path, safe, hash));
+      continue;
+    }
+    if (!client)
+      findings.push({
+        check: "approval-target",
+        severity: "notice",
+        path,
+        message: `${safe} is taken to be a Safe without RPC: that its approveHash approves ${hash} is not checked`,
+      });
     if (depth >= MAX_APPROVAL_DEPTH) {
       findings.push(
         unknownApproval(

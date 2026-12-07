@@ -50,13 +50,17 @@ Each fact appears once:
   `approveHash` on another Safe shows what it approves under `approved`: that
   Safe's transaction (its `decodedCalls`) or message, taken from the JSON's
   `approves` or the other Safe's Transaction Service queue, and only when it
-  hashes to the approved hash
+  hashes to the approved hash. It counts as a Safe's approval only on an
+  official Safe proxy whose singleton is an official one; on any other
+  contract the call stays `unverified` and blocks. With `no-rpc:true` that
+  is not checked, and a notice says so
 - `findings`: each check that fired, its severity (`block` or `notice`), the
   `--allow-*` option that lifts it and the `values` (addresses or threshold)
   that option must name: delegatecalls to unknown contracts, owners added or
   removed, the new threshold, modules enabled, the transaction guard, module
   guard and fallback handler it sets, gas refunds, competing transactions,
-  and approved hashes it could not find; the findings of an approved
+  and approved hashes it could not find or that a contract other than a Safe
+  would approve; the findings of an approved
   transaction, as the approval's own (path `calls[0].approved.calls[0]`);
   notices for SafeMigration upgrades, modules disabled, and
   nonce or signature problems. Owners, threshold, guards and the handler are

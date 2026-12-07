@@ -1,6 +1,6 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
-import type { Address, PublicClient } from "viem";
-import { isAddressEqual } from "viem";
+import type { Address, Hex, PublicClient } from "viem";
+import { getAddress, isAddressEqual, keccak256, sliceHex } from "viem";
 
 // Canonical Safe v1.5.0 deployments (same address on all supported chains).
 // See https://github.com/safe-global/safe-deployments
@@ -198,6 +198,42 @@ export const KNOWN_FALLBACK_HANDLERS: Address[] = [
   COMPATIBILITY_FALLBACK_HANDLER,
   CREATE2_DEPLOYMENT.fallbackHandler,
 ];
+
+/** Official singletons of every supported version, plain and L2: a proxy
+ *  on any other runs code the review does not know. */
+export const KNOWN_SINGLETONS: Address[] = [
+  "0xd9Db270c1B5E3Bd161E8c8503c55cEABeE709552", // 1.3.0
+  "0x69f4D1788e39c87893C980c06EdF4b7f686e2938", // 1.3.0 eip155
+  "0x41675C099F32341bf84BFc5382aF534df5C7461a", // 1.4.1
+  SAFE_SINGLETON,
+  CREATE2_DEPLOYMENT.singleton,
+  ...KNOWN_L2_SINGLETONS,
+];
+
+/** keccak256 of the SafeProxy runtime code each official factory creates
+ *  (the singleton lives in slot 0, not in the code): 1.3.0 (canonical and
+ *  eip155), 1.4.1, and 1.5.0 (canonical and CREATE2, one build). */
+export const SAFE_PROXY_CODE_HASHES: Hex[] = [
+  "0xb89c1b3bdf2cf8827818646bce9a8f6e372885f8c55e5c07acbd307cb133b000",
+  "0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c",
+  "0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f",
+];
+
+/** Whether `address` is a Safe: an official SafeProxy whose singleton is an
+ *  official one, so its approveHash is the Safe's. */
+export async function isKnownSafe(
+  client: PublicClient,
+  address: Address,
+): Promise<boolean> {
+  const [code, slot] = await Promise.all([
+    client.getCode({ address }),
+    client.getStorageAt({ address, slot: "0x0" }),
+  ]);
+  if (!code || code === "0x" || !slot || slot === "0x") return false;
+  if (!SAFE_PROXY_CODE_HASHES.includes(keccak256(code))) return false;
+  const singleton = getAddress(sliceHex(slot, 12));
+  return KNOWN_SINGLETONS.some((s) => isAddressEqual(s, singleton));
+}
 
 // Zodiac (gnosisguild) canonical deployments.
 // See https://github.com/gnosisguild/zodiac/blob/master/src/contracts.ts
