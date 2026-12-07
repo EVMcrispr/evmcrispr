@@ -24,7 +24,7 @@ import {
   toHex,
 } from "viem";
 import { getEndpoint, loadEnv } from "../../../scripts/anvil-config";
-import { CONTRACTS as SAFE_CONTRACTS } from "../../safe/scripts/deploy-create2";
+import { CONTRACTS as SAFE_CONTRACTS } from "../../safe/scripts/create2-contracts";
 import { CREATE2_DEPLOYMENT } from "../../safe/src/addresses";
 import {
   ARACHNID_DEPLOYER,

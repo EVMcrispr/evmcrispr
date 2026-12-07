@@ -62,7 +62,8 @@ export const CANONICAL_DEPLOYMENT: SafeDeployment = {
 /** The same v1.5.0 creation bytecode, deployed with a zero salt through the
  *  Arachnid CREATE2 deployer on chains the Safe Singleton Factory never
  *  reached (`contracts:install safe` puts it on one). Identical on every
- *  such chain; `bun scripts/deploy-create2.ts --print` recomputes it. */
+ *  such chain; `scripts/create2-contracts.ts` lists the bytecode, and the
+ *  contracts module's `sync-known-contracts.ts` checks these addresses. */
 export const CREATE2_DEPLOYMENT: SafeDeployment = {
   proxyFactory: "0x34aeE8688B23516f9cD8F145D52D5a13080028D2",
   singleton: "0x59CAB03C911eF5Ab4590Bb6c4F00B768C10F09D8",

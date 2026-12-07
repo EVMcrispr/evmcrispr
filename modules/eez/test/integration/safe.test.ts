@@ -25,7 +25,7 @@ import {
  * A Safe on the EEZ devnet as the batching vehicle: browser wallets refuse
  * EIP-5792 batches on chains they do not list, while `safe:execute` is an
  * ordinary transaction to the Safe. The Safe contracts here are the
- * module's zero-salt CREATE2 deployment (`safe/scripts/deploy-create2.ts`).
+ * module's zero-salt CREATE2 deployment (`contracts:install safe`).
  */
 
 /** Anvil #1: any account whose rollup balance is not exactly 1 wei. */
@@ -50,7 +50,7 @@ describe.skipIf(!devnet)("Safe on the EEZ devnet", () => {
     const code = await l1.getCode({ address: proxyFactory });
     if (!code || code === "0x") {
       throw new Error(
-        "Safe contracts missing on the devnet — run modules/safe/scripts/deploy-create2.ts",
+        "Safe contracts missing on the devnet — run contracts:install safe on it",
       );
     }
   }, 60_000);
