@@ -6,6 +6,7 @@ import {
   getAddress,
   getContractAddress,
   type PublicClient,
+  padHex,
   parseAbi,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -290,6 +291,46 @@ export function describeBackendSuite(
       );
       // The forwarder passed it on: its balance did not change.
       expect(changes).toEqual({ [getAddress(ADDR)]: -4n, [payee]: 4n });
+    });
+
+    it("a call that reverts keeps none of its writes, after a call of its own committed", async () => {
+      const { backend, client } = await makeBackend();
+      const [outer, middle, inner] = [
+        "0x00000000000000000000000000000000000f0b01",
+        "0x00000000000000000000000000000000000f0b02",
+        "0x00000000000000000000000000000000000f0b03",
+      ] as const;
+      // CALL(gas, to, 0, 0, 0, 0, 0); POP
+      const call = (to: string) => `5f5f5f5f5f73${to.slice(2)}5af150`;
+      for (const [address, code] of [
+        // SSTORE(0, 1); STOP
+        [inner, "0x60015f5500"],
+        // SSTORE(0, 1); call inner, which commits; REVERT(0, 0)
+        [middle, `0x60015f55${call(inner)}5f5ffd`],
+        // call middle, which reverts; SSTORE(0, 7); STOP
+        [outer, `0x${call(middle)}60075f5500`],
+      ] as const)
+        await backend.handleAction({
+          type: "rpc",
+          method: `${prefix}_setCode`,
+          params: [address, code],
+        });
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setBalance`,
+        params: [ADDR, "0xde0b6b3a7640000"],
+      });
+      await backend.handleAction({ to: outer, from: ADDR, data: "0x" });
+      const slot = async (address: `0x${string}`) =>
+        BigInt(
+          (await client.getStorageAt({
+            address,
+            slot: padHex("0x0", { size: 32 }),
+          })) ?? 0,
+        );
+      expect(await slot(outer)).toBe(7n);
+      expect(await slot(middle)).toBe(0n);
+      expect(await slot(inner)).toBe(0n);
     });
 
     it("executes a transaction action (approve on WXDAI)", async () => {
