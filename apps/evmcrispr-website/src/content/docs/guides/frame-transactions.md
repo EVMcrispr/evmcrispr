@@ -7,21 +7,27 @@ An EIP-8141 *frame transaction* is a transaction made of several calls, called
 frames, each with its own caller, gas limits and result. It is the protocol's
 native form of what EVMcrispr does with `batch`: one signed unit carrying many
 steps, with validation and payment as part of the transaction itself. The
-`frames` module writes one from a block and sends it to the ERC-8421
-*alternative mempool*, today a public devnet (chain 1337), or to the
-canonical mempool of a local frame devnet.
+`frames` module writes one from a block and sends it on one of two devnets:
 
-⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com)
+- `hegotaDevnet` (chain 3151908), the public devnet of the Hegotá upgrade,
+  where EIP-8141 is scheduled. Its node admits a frame transaction under
+  EIP-8141's own mempool rules, and it runs checks after the transaction
+  ([post-verify](#checks-after-everything-post-verify)).
+- `framesAltMempool` (chain 81413), a devnet you run on your machine with an
+  ERC-8421 *alternative mempool* in front of it, which admits what the
+  canonical rules would refuse (a staked sponsor, for instance).
+
+⚗️ **Experimental**: available at [next.evmcrispr.com](https://next.evmcrispr.com)
 and the dev terminal, not on evmcrispr.com.
 
 :::caution
 From a plain address, your wallet is asked to sign the frame transaction
 itself, a type `0x06` transaction, with the standard `eth_signTransaction`.
 No browser wallet does that yet (MetaMask refuses with its own error): use the
-terminal's test wallet on a local devnet, or send **from a smart account** that your wallet authorizes with typed data
+terminal's test wallet on `framesAltMempool`, or send **from a smart account**
+that your wallet authorizes with typed data
 (see [From a smart account](#from-a-smart-account)). Frame transactions are
-sent on devnets only: chain 1337, which can be reset at any time, and the
-local ones.
+sent on devnets only, and a devnet can be reset at any time.
 :::
 
 ## One transaction, several frames
@@ -102,11 +108,11 @@ tx --paymaster 0x0000000000000000000000000000000000000002 --paymaster-data 0x123
 )
 ```
 
-`--mempool alt|canonical` picks where the transaction goes: `alt` is the
-alternative mempool, the one chain 1337 exercises and its default; `canonical`
-sends the raw bytes to the node's public mempool, which admits a frame
-transaction only under EIP-8141's strict rules, and is the default on the
-local devnets, which have no alternative mempool.
+`--mempool alt|canonical` picks where the transaction goes. `canonical` sends
+the raw bytes to the node's public mempool, which admits a frame transaction
+only under EIP-8141's strict rules; it is the default on `hegotaDevnet`.
+`alt` sends it to the alternative mempool, the default on `framesAltMempool`,
+the only one of the two that has one.
 
 The block is checked before anything is signed. The validation prefix must be
 one the mempool recognizes (`[self_verify]` or `[only_verify, pay]`, each
@@ -140,9 +146,8 @@ tx --state-gas 200000 (
 ```
 
 Nothing sizes the call frames for you yet: every call needs its `--gas` (or the
-block's). A
-missing one stops the run before anything is signed, naming the first frame
-that lacks it.
+block's). A missing one stops the run before anything is signed, naming the
+first frame that lacks it.
 
 To learn it, simulate the transaction on a fork of its network: the fork runs
 the frames and logs, for each call written without `--gas`, the gas it used
@@ -152,7 +157,8 @@ and the `--gas` to send it with.
 load sim
 load frames [tx]
 
-sim:fork --using ethereumjs --on framesMining (
+sim:fork --using ethereumjs --on hegotaDevnet (
+  sim:set-balance @me 1e18
   tx (
     send 0x8943545177806ED17B9F23F0a21ee5948eCaa776 --value 1e9
   )
@@ -171,14 +177,14 @@ transaction runs free.
 load sim
 load frames [tx new-account]
 
-sim:fork --using revm --on framesMining (
+sim:fork --using revm --on hegotaDevnet (
   sim:set-balance @me 1e18
   new-account $account --owner @me
-  send $account --value 0.01e18
+  send $account --value 0.1e18
   tx --account $account --max-fee-per-gas 50e9 (
     send 0x8943545177806ED17B9F23F0a21ee5948eCaa776 --value 1e9 --gas 50000
   )
-  sim:expect @bool(@balance(ETH $account) < 0.01e18 - 1e9)
+  sim:expect @bool(@balance(ETH $account) < @num(0.1e18 - 1e9))
 )
 ```
 
@@ -192,7 +198,7 @@ of the Hegota devnet, `sim:fork` checks these rules as that devnet's node does
 and stops the run naming the one a send would break, for instance a sponsor
 whose verify frame reads its own storage. The sender's own verify frame is not
 checked (the fork impersonates it), nor the limit of one pending transaction
-per sponsor. The alt-mempool and local devnets' rules are not checked.
+per sponsor. The alternative mempool's rules are not checked.
 
 When `frames:tx` sends on the Hegota devnet, it also asks the node, once the
 transaction is signed and before it is submitted, whether its mempool would
@@ -204,12 +210,12 @@ stops with its reason and nothing is sent.
 
 When the mempool admits the transaction, the run prints its hash. It then
 waits up to two minutes for the receipt and prints each frame's status and the
-payer. If the transaction is not mined by then, the run stops with the mempool's
-status and a link to the explorer (`https://explorer.altmempool.wtf`): a pending
-frame transaction holds the sender's nonce, so a later transaction from the same
-sender would collide with it. A transaction the node admits and then loses
-without mining it is submitted again, the same signed bytes, up to twice. The `framesQuick` devnet never mines: there the
-run stops waiting once the transaction is admitted, and says so.
+payer. If the transaction is not mined by then, the run stops with the
+mempool's status and, on the Hegota devnet, a link to its explorer
+([Dora](https://dora.hegota.ethrex.xyz)): a pending frame transaction holds the
+sender's nonce, so a later transaction from the same sender would collide with
+it. A transaction the node admits and then loses without mining it is
+submitted again, the same signed bytes, up to twice.
 
 ## From a plain address
 
@@ -224,13 +230,12 @@ stops there with a hint to use `--account`.
 
 The terminal's **Test wallet** (experimental, in the wallet menu) signs them.
 It holds anvil's ten public accounts and serves only chains whose RPC is on
-your machine: a local anvil on port 8545 (`switch 31337`) and the frame devnets
-`framesQuick`, `framesMining` and `framesAltMempool`. Before it signs anything it shows what it
-was asked, read from the bytes: for a frame transaction, every frame's mode
-and what it means, its approval scope, target, value, decoded call and
+your machine, such as `framesAltMempool`. Before it signs anything it shows
+what it was asked, read from the bytes: for a frame transaction, every frame's
+mode and what it means, its approval scope, target, value, decoded call and
 limits, then who pays, the nonce, the fees, the most it can cost and the
 signature hash. Approve signs; Reject stops the run. Its keys are public, so
-it refuses any chain reached over the network, chain 1337 included.
+it refuses any chain reached over the network, the Hegota devnet included.
 
 ## From a smart account
 
@@ -246,12 +251,13 @@ signed by the wallet, and bind the address to a variable:
 
 - `frames:new-account <variable> --owner <address> --salt <n>` creates the
   owner's account (default `@me`, salt 0) through the frame account factory.
-  Its address follows from the owner and the salt alone, the same on every
-  frame chain, and [`@frames:account(owner salt)`](/reference/frames/helpers/account/)
-  gives it before the account exists, so it can be funded first. On a chain
-  where the account exists, nothing is sent; on one without the factory, the
-  factory is deployed first. Accounts made before the factory are devnet
-  leftovers: create a new one.
+  Its address follows from the owner and the salt, and
+  [`@frames:account(owner salt)`](/reference/frames/helpers/account/) gives it
+  before the account exists, so it can be funded first. The Hegota devnet runs
+  a build of the account of its own, so the same owner and salt give a
+  different address there than on `framesAltMempool`. On a chain where the
+  account exists, nothing is sent; on one without the factory, the factory is
+  deployed first.
 - `frames:new-sponsor <variable> --for <account> --fund <wei>` deploys a sponsor
   that pays for the transactions of that account only, and sends `--fund` wei
   with it to pay with. Its owner (default `@me`) may withdraw.
@@ -263,7 +269,7 @@ wallet must be the account's owner; it signs but never sends. With
 
 ```evml
 load frames [tx new-account new-sponsor]
-switch altMempoolDevnet
+switch hegotaDevnet
 
 new-account $account --owner @me
 send $account --value 0.001e18
@@ -279,48 +285,20 @@ then one frame transaction is sent from the account and paid by the sponsor.
 The account keeps its own balance for what it sends (the `send $account`), and
 pays nothing for gas.
 
-### Smart batches
-
-A frame account is an ERC-7579 account, so a smart batch (`batch !(...)`,
-with values read on-chain while it runs) can be one of its frame
-transactions. The account calls the composable executor, which calls back the
-account's `executeFromExecutor`; the calls are one atomic group. The account
-installs the executor once, in a frame transaction of its own, and the batch's
-calls take the block's `--gas`:
-
-```evml
-load frames [tx new-account]
-switch altMempoolDevnet
-
-new-account $account --owner @me
-tx --account $account --gas 200000 (
-  exec $account "installModule(uint256,address,bytes)" 2 0x0000821108B5C9F3fe17E40811bE5b66DaF8f0e7 @bytes("" utf8)
-)
-tx --account $account --gas 300000 (
-  batch !(
-    send 0x8943545177806ED17B9F23F0a21ee5948eCaa776 --value 1e9
-  )
-)
-```
-
-The executor must be deployed on the chain (it is checked by its code before
-anything is signed). A value a call in the batch captures (`-> [...]`) can
-be passed to a later call in it, as in any smart batch. A plain sender cannot
-run one: the route needs the account.
-
 ### What the wallet shows
 
 MetaMask shows one signature request, "EVMcrispr Frame Account": typed data
 `FrameTransaction` with a single field, `sigHash`, the hash of the frame
-transaction, under the account's address and chain 1337. It cannot show the
-frames themselves, so the terminal's review lists them before you are asked:
-every frame's mode, approval scope, target, value, limits and call, the account,
-who pays, and the shape of the typed data the owner signs (its domain and its
-one field). The review does not show the nonce, the fees, the cost or the hash:
-they are read from the chain when the transaction is sent. The fees, and the
-most the frames' gas can cost at them, appear as a console line just before
-MetaMask asks. The transaction signed is exactly the one reviewed; only the
-nonce, the fees and the generated validation calls are added.
+transaction, under the account's address and the transaction's chain. It
+cannot show the frames themselves, so the terminal's review lists them before
+you are asked: every frame's mode, approval scope, target, value, limits and
+call, the account, who pays, and the shape of the typed data the owner signs
+(its domain and its one field). The review does not show the nonce, the fees,
+the cost or the hash: they are read from the chain when the transaction is
+sent. The fees, and the most the frames' gas can cost at them, appear as a
+console line just before MetaMask asks. The transaction signed is exactly the
+one reviewed; only the nonce, the fees and the generated validation calls are
+added.
 
 ### The sponsor
 
@@ -334,25 +312,83 @@ withdraw what is left.
 The account's check gets 40,000 execution gas and the sponsor's 50,000; they
 used about 15,000 and 10,500. Body frames are never sized for a smart account, so
 every call needs its own `--gas`, as in the example (a missing one stops the
-run before anything is signed). The fees are the gateway's; a fee above 10 gwei
+run before anything is signed). The fees are the node's; a fee above 10 gwei
 per gas is refused before the wallet is asked.
 
 ### The MetaMask network
 
-The public devnets share their chain ids with local tooling: 1337 is the id of
-local development nodes, 3151908 Kurtosis' default. A chain with one of those
-ids is the public devnet only where its block 0 is the declared RPC's.
+The Hegota devnet's chain id, 3151908, is also Kurtosis' default, so a local
+node can have it too. A chain with that id is the Hegota devnet only where its
+block 0 is the one of `https://rpc1.hegota.ethrex.xyz`.
 
 The terminal adds the devnet's RPC to MetaMask when the script switches to it,
 and refuses to continue if MetaMask already has that id as another network,
-rather than sign for it. Set that network's RPC to the devnet's
-(`https://altmempool.forshtat.com/rpc` for chain 1337,
-`https://rpc1.hegota.ethrex.xyz` for 3151908), or remove the network so the
-terminal adds it, and run the script again. In the CLI a local node on one of
-those ids is used as itself: set the id's RPC to it
-(`EVMCRISPR_RPC_URL_<id>`); a wallet on another network than the one the id is
-read from is refused before anything is signed. The terminal only offers these
-networks when experimental features are on.
+rather than sign for it. Set that network's RPC to
+`https://rpc1.hegota.ethrex.xyz`, or remove the network so the terminal adds
+it, and run the script again. In the CLI a local node on that id is used as
+itself: set the id's RPC to it (`EVMCRISPR_RPC_URL_3151908`); a wallet on
+another network than the one the id is read from is refused before anything
+is signed. `framesAltMempool` has an id of its own and is added like any other
+network. The terminal only offers these networks when experimental features
+are on.
+
+## Smart batches
+
+A frame transaction's calls are fixed when it is signed. A smart batch,
+`batch !(...)`, adds what is only known when the transaction runs: a value
+read on-chain at that moment (`@balance!(...)`, a `::!` call), what an earlier
+call returned (`-> [...]`), a check (`assert`) or a branch. Inside
+`frames:tx` its calls are one atomic group: if a check fails, none of them
+takes effect. The [Smart batches](/guides/smart-batches) guide covers what a
+smart batch can express.
+
+It runs from a frame account, never from a plain sender: the account calls the
+ERC-8211 composable executor, which reads and computes the runtime values and
+calls the account back (`executeFromExecutor`) for each call. That takes two
+things, once each:
+
+1. **The executor on the chain.** [`contracts:install smart-batches`](/reference/contracts/commands/install/)
+   puts it at its canonical address when it is missing and sends nothing when
+   it is there (the Hegota devnet has it; a new `framesAltMempool` does not).
+   Its code is checked before anything is signed.
+2. **The executor installed in the account**, as an ERC-7579 executor module,
+   in a frame transaction of its own. Without it, `frames:tx` stops before
+   signing and names the line to add.
+
+Here a sponsored account sends 0.001 ETH only if it still holds at least
+0.005 ETH when the transaction runs:
+
+```evml
+load contracts
+load frames [tx new-account new-sponsor]
+switch hegotaDevnet
+
+contracts:install smart-batches
+new-account $account --owner @me
+send $account --value 0.01e18
+new-sponsor $sponsor --for $account --fund 0.05e18
+
+# Once per account
+tx --account $account --paymaster $sponsor --gas 200000 (
+  exec $account "installModule(uint256,address,bytes)" 2 0x0000821108B5C9F3fe17E40811bE5b66DaF8f0e7 @bytes("" utf8)
+)
+
+tx --account $account --paymaster $sponsor --gas 300000 (
+  batch !(
+    assert @balance!(ETH @sender) >= 0.005e18
+    send 0x8943545177806ED17B9F23F0a21ee5948eCaa776 --value 0.001e18
+  )
+)
+```
+
+`@sender` is the account. If the check fails, the batch's frames revert or are
+skipped, and the run warns which one; the transaction is still included and
+its sponsor still pays, as for any frame that fails. The batch's calls take
+the block's `--gas`.
+
+A call's target and amount can be read at run time when it carries calldata
+(`exec`, `token:transfer`). A plain ETH transfer (`send` without `--data`)
+cannot: its amount must be known when the script is written.
 
 ## Checks after everything: post-verify
 
@@ -400,6 +436,15 @@ payer's balance sees it charged the most the transaction can cost, as on the
 chain, when `frames:tx` gives fees (`--max-fee-per-gas`); without them the
 simulation charges nothing.
 
+## The alternative mempool
+
+`framesAltMempool` is a mining devnet with the ERC-8421 sidecar in front of
+its node, started from the repository with `bun scripts/frame-devnet.ts up
+altmempool`. Its RPC (`http://127.0.0.1:14337/rpc`) is the sidecar's, which
+passes reads on to the node; frame transactions become valid a few minutes
+after it starts. It runs an earlier revision of EIP-8141 than the Hegota
+devnet: no POST_TX frames, and `sim:fork` checks none of its mempool's rules.
+
 ## Limits
 
 - The sender is a frame account, or a plain address whose wallet signs type
@@ -410,18 +455,10 @@ simulation charges nothing.
 - One signature: the sender's own (secp256k1), or the account owner's typed
   data. Not covered: P256 or arbitrary signatures, paymaster signatures, keyed
   nonces other than key 0, recent roots, `deploy` frames and `--expires`.
-- Frame transactions are sent on the public `altMempoolDevnet` (chain 1337)
-  and `hegotaDevnet` (chain 3151908), and on the local devnets `framesQuick`,
-  `framesMining` and `framesAltMempool` (`bun scripts/frame-devnet.ts up
-  quick|mining|altmempool` in the repository; `altmempool` is the mining
-  devnet's stack with the alt-mempool sidecar in front, as on the public
-  one). Only the alt-mempool devnets have an alt mempool (elsewhere, and on
-  a local node on the public one's id, `--mempool` defaults to `canonical`).
-  Any other chain is refused by name.
-  The Hegota devnet runs POST_TX assertion frames (`post-verify`, above). The
-  quick
-  devnet never mines, and admits one transaction per sender until it is
-  restarted.
+- Frame transactions are sent on frame devnets only, `hegotaDevnet` and
+  `framesAltMempool` among them; any other chain is refused by name. Only
+  `framesAltMempool` has an alternative mempool, and only the Hegota devnet
+  runs POST_TX assertion frames (`post-verify`, above).
 
 ## Combining with
 
