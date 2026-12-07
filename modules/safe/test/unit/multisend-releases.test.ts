@@ -5,14 +5,16 @@ import {
   type Address,
   createPublicClient,
   custom,
+  encodeFunctionData,
   type PublicClient,
+  zeroAddress,
 } from "viem";
 import {
   batchDeployment,
   CANONICAL_DEPLOYMENT,
   MULTISEND_RELEASES,
 } from "../../src/addresses";
-import { assessSafeTx } from "../../src/utils/assess";
+import { assessSafeTx, SAFE_SELF_ABI } from "../../src/utils/assess";
 import { buildSafeTx, buildSafeTxContent } from "../../src/utils/safeTx";
 import {
   decodeSafeTxCalls,
@@ -111,5 +113,45 @@ describe("Safe > MultiSend of older releases", () => {
     const calls = decodeSafeTxCalls(signable);
     expect(calls[0].decoded.status).to.equal("decoded");
     expect(assessSafeTx(SAFE, tx, calls, CANONICAL_DEPLOYMENT)).to.eql([]);
+  });
+
+  it("checks a zero `to` in a v1.5.0 batch as a call to the Safe itself", () => {
+    // v1.5.0's MultiSend sends `to = 0x0` to the Safe: an owner added that
+    // way is the Safe's own addOwnerWithThreshold and must be reviewed.
+    const addOwner = encodeFunctionData({
+      abi: SAFE_SELF_ABI,
+      functionName: "addOwnerWithThreshold",
+      args: [B, 1n],
+    });
+    const hidden = (multiSendCallOnly: Address) => {
+      const tx = {
+        ...buildSafeTx(
+          [
+            { to: A, value: 1n },
+            { to: zeroAddress, data: addOwner },
+          ],
+          0n,
+        ),
+        to: multiSendCallOnly,
+      };
+      const signable = transactionSignable(1, SAFE, tx);
+      expectKind(signable, "transaction");
+      const calls = decodeSafeTxCalls(signable);
+      return {
+        target: calls[0].decoded.calls?.[1].to,
+        checks: assessSafeTx(SAFE, tx, calls, CANONICAL_DEPLOYMENT).map(
+          (f) => f.check,
+        ),
+      };
+    };
+
+    const v150 = hidden(CANONICAL_DEPLOYMENT.multiSendCallOnly);
+    expect(v150.target).to.equal(SAFE);
+    expect(v150.checks).to.include("new-owners");
+
+    // Before v1.5.0 the same entry calls the zero address.
+    const v141 = hidden(R141.multiSendCallOnly);
+    expect(v141.target).to.equal(zeroAddress);
+    expect(v141.checks).not.to.include("new-owners");
   });
 });

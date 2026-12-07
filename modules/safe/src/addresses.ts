@@ -88,36 +88,44 @@ export const safeDeployment = (chainId: number): SafeDeployment =>
 /** Safe's MultiSend and MultiSendCallOnly of each release, newest first.
  *  Every release reads the same packed entries and touches no storage of
  *  the Safe that delegatecalls it, so a Safe of any version batches through
- *  whichever of them a chain holds. */
+ *  whichever of them a chain holds. From v1.5.0 an entry whose `to` is the
+ *  zero address calls the Safe itself (`zeroIsSelf`); before, it calls the
+ *  zero address. */
 export const MULTISEND_RELEASES: readonly {
   release: string;
   multiSend: Address;
   multiSendCallOnly: Address;
+  zeroIsSelf: boolean;
 }[] = [
   {
     release: "1.5.0",
     multiSend: CANONICAL_DEPLOYMENT.multiSend,
     multiSendCallOnly: CANONICAL_DEPLOYMENT.multiSendCallOnly,
+    zeroIsSelf: true,
   },
   {
     release: "1.5.0 CREATE2",
     multiSend: CREATE2_DEPLOYMENT.multiSend,
     multiSendCallOnly: CREATE2_DEPLOYMENT.multiSendCallOnly,
+    zeroIsSelf: true,
   },
   {
     release: "1.4.1",
     multiSend: "0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526",
     multiSendCallOnly: "0x9641d764fc13c8B624c04430C7356C1C7C8102e2",
+    zeroIsSelf: false,
   },
   {
     release: "1.3.0",
     multiSend: "0xA238CBeb142c10Ef7Ad8442C6D1f9E89e07e7761",
     multiSendCallOnly: "0x40A2aCCbd92BCA938b02010E17A5b8929b49130D",
+    zeroIsSelf: false,
   },
   {
     release: "1.3.0 eip155",
     multiSend: "0x998739BFdAAdde7C933B942a68053933098f9EDa",
     multiSendCallOnly: "0xA1dabEF33b3B82c7814B6D82A79e50F4AC44102B",
+    zeroIsSelf: false,
   },
 ];
 
@@ -127,6 +135,16 @@ export const isMultiSend = (
   kind: "multiSend" | "multiSendCallOnly",
   address: Address,
 ) => MULTISEND_RELEASES.some((r) => isAddressEqual(r[kind], address));
+
+/** Whether the MultiSend (either kind) at `address` sends an entry whose
+ *  `to` is the zero address to the Safe itself, as v1.5.0 does. */
+export const multiSendZeroIsSelf = (address: Address) =>
+  MULTISEND_RELEASES.some(
+    (r) =>
+      r.zeroIsSelf &&
+      (isAddressEqual(r.multiSend, address) ||
+        isAddressEqual(r.multiSendCallOnly, address)),
+  );
 
 /**
  * The deployment to build a Safe transaction of `actions` with on

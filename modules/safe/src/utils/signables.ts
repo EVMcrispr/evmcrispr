@@ -31,12 +31,14 @@ import {
   type TypedDataDefinition,
   toFunctionSelector,
   toHex,
+  zeroAddress,
 } from "viem";
 import {
   FALLBACK_HANDLER_STORAGE_SLOT,
   GUARD_STORAGE_SLOT,
   isMultiSend,
   MODULE_GUARD_STORAGE_SLOT,
+  multiSendZeroIsSelf,
   safeDeployment,
 } from "../addresses";
 import {
@@ -724,6 +726,7 @@ export function decodeSafeTxCalls(
       operation === 1 &&
       (isMultiSend("multiSend", to) || isMultiSend("multiSendCallOnly", to))
     ) {
+      const zeroIsSelf = multiSendZeroIsSelf(to);
       try {
         const {
           args: [packed],
@@ -737,7 +740,12 @@ export function decodeSafeTxCalls(
           if (size(packed) - offset < 85)
             throw new Error("truncated MultiSend entry");
           const op = Number(BigInt(sliceHex(packed, offset, offset + 1)));
-          const target = getAddress(sliceHex(packed, offset + 1, offset + 21));
+          const raw = getAddress(sliceHex(packed, offset + 1, offset + 21));
+          // A v1.5.0 MultiSend sends a zero `to` to the Safe itself (the
+          // batch runs as the Safe: it is only reached by delegatecalls), so
+          // the call is checked as the Safe's own.
+          const target =
+            raw === zeroAddress && zeroIsSelf ? signable.safe : raw;
           const amount = BigInt(sliceHex(packed, offset + 21, offset + 53));
           const length = BigInt(sliceHex(packed, offset + 53, offset + 85));
           if (op > 1 || length > BigInt(size(packed) - offset - 85))
