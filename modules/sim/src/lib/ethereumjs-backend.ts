@@ -24,6 +24,7 @@ import {
   type BalanceChange,
   fetchBlockTimestamp,
   padToBytes32,
+  rawTransactionAction,
   resolveLatestBlockNumber,
   rpcFetch,
   type SimBackend,
@@ -291,6 +292,10 @@ export async function createEthereumJSBackend(
     action: Action,
   ): Promise<SyntheticReceipt | undefined> {
     if (isRpcAction(action)) {
+      if (action.method === "eth_sendRawTransaction")
+        return handleTransactionAction(
+          await rawTransactionAction(action.params[0]),
+        );
       await handleRpcAction(action.method, action.params);
       return undefined;
     }

@@ -8,6 +8,7 @@ import {
   type PublicClient,
   parseAbi,
 } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { gnosis } from "viem/chains";
 import {
   anvilUrl,
@@ -347,6 +348,40 @@ export function describeBackendSuite(
       } as Action);
       const at = getContractAddress({ from: ADDR, nonce: BigInt(nonce) });
       expect(await client.getCode({ address: at })).toBe(RUNTIME);
+    });
+
+    it("runs a signed transaction (eth_sendRawTransaction) as its signer's, at its nonce", async () => {
+      const { backend, client } = await makeBackend();
+      // A creation signed without a chain id, as presigned deployments are:
+      // its signer has sent nothing and holds nothing on the fork.
+      const signer = privateKeyToAccount(generatePrivateKey());
+      const raw = await signer.signTransaction({
+        type: "legacy",
+        data: INITCODE,
+        gas: 100_000n,
+        gasPrice: 0n,
+        nonce: 0,
+      });
+
+      const receipt = await backend.handleAction({
+        type: "rpc",
+        method: "eth_sendRawTransaction",
+        params: [raw],
+      } as Action);
+      expect(receipt?.status).toBe("success");
+      const at = getContractAddress({ from: signer.address, nonce: 0n });
+      expect(await client.getCode({ address: at })).toBe(RUNTIME);
+    });
+
+    it("refuses eth_sendRawTransaction without signed bytes", async () => {
+      const { backend } = await makeBackend();
+      await expect(
+        backend.handleAction({
+          type: "rpc",
+          method: "eth_sendRawTransaction",
+          params: [42],
+        } as Action),
+      ).rejects.toThrow("eth_sendRawTransaction takes signed bytes");
     });
 
     // -------------------------------------------------------------------------

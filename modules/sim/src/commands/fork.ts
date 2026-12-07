@@ -579,10 +579,12 @@ export default defineCommand<Sim>({
       }
 
       if (isRpcAction(action)) {
-        await forkManager.active.walletClient!.request({
+        const result = await forkManager.active.walletClient!.request({
           method: action.method as any,
           params: action.params as any,
         });
+        // The hash of a signed transaction, which the sender waits for.
+        if (action.method === "eth_sendRawTransaction") return result;
       } else if (isTransactionAction(action)) {
         const sender = action.from || (await module.getConnectedAccount());
 

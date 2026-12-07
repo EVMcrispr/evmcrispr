@@ -1,6 +1,15 @@
-import { type Action, ErrorException } from "@evmcrispr/sdk";
-import type { Transport } from "viem";
-import { keccak256, toHex } from "viem";
+import {
+  type Action,
+  ErrorException,
+  type TransactionAction,
+} from "@evmcrispr/sdk";
+import type { Hex, Transport } from "viem";
+import {
+  keccak256,
+  parseTransaction,
+  recoverTransactionAddress,
+  toHex,
+} from "viem";
 
 export interface SimBackendOpts {
   upstreamRpcUrl: string;
@@ -267,4 +276,28 @@ export function syntheticTxHash(
       }),
     ),
   );
+}
+
+/**
+ * A signed transaction an `eth_sendRawTransaction` action carries, as the
+ * transaction its signer sends: an in-process backend runs it impersonated,
+ * at the nonce it was signed with. Its fees are not charged.
+ */
+export async function rawTransactionAction(
+  raw: unknown,
+): Promise<TransactionAction> {
+  if (typeof raw !== "string" || !/^0x[0-9a-fA-F]*$/.test(raw))
+    throw new ErrorException("eth_sendRawTransaction takes signed bytes");
+  const tx = parseTransaction(raw as Hex);
+  const from = await recoverTransactionAddress({
+    serializedTransaction: raw as never,
+  });
+  return {
+    from,
+    to: tx.to ?? undefined,
+    data: tx.data ?? "0x",
+    value: tx.value,
+    gas: tx.gas,
+    nonce: tx.nonce ?? 0,
+  } as TransactionAction;
 }
