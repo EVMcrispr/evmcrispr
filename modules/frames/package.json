@@ -24,6 +24,7 @@
     }
   },
   "dependencies": {
+    "@evmcrispr/module-contracts": "workspace:*",
     "@evmcrispr/sdk": "workspace:^",
     "@evmcrispr/viem-frames": "workspace:*"
   },

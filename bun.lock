@@ -297,6 +297,7 @@
       "name": "@evmcrispr/module-frames",
       "version": "0.11.1",
       "dependencies": {
+        "@evmcrispr/module-contracts": "workspace:*",
         "@evmcrispr/sdk": "workspace:^",
         "@evmcrispr/viem-frames": "workspace:*",
       },

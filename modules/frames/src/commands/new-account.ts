@@ -1,3 +1,4 @@
+import { installKnownSets } from "@evmcrispr/module-contracts/known";
 import {
   type Address,
   BindingsSpace,
@@ -61,10 +62,10 @@ export default defineCommand<Frames>({
       [contracts.factory, factory!],
     ] as const) {
       if (await hasCode(address)) continue;
+      // They are deployed through the deterministic deployer, put on a
+      // chain that lacks it as contracts:install create2 puts it.
       if (!(await hasCode(DETERMINISTIC_DEPLOYER)))
-        throw new ErrorException(
-          `this chain has no deterministic deployer at ${DETERMINISTIC_DEPLOYER}, which the frame account contracts are deployed through`,
-        );
+        await installKnownSets(module, interpreters, ["create2"]);
       await sendInline(module, interpreters, { ...tx, chainId });
       if (!(await hasCode(address)))
         throw new ErrorException(
