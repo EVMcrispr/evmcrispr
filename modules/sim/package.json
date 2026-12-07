@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@ethereumjs/common": "^10.1.3",
+    "@ethereumjs/evm": "^10.1.3",
     "@ethereumjs/statemanager": "^10.1.3",
     "@ethereumjs/util": "^10.1.3",
     "@ethereumjs/vm": "^10.1.3",
@@ -31,6 +32,7 @@
   },
   "devDependencies": {
     "@evmcrispr/module-contracts": "workspace:*",
+    "@evmcrispr/module-frames": "workspace:*",
     "@evmcrispr/module-token": "workspace:*",
     "@evmcrispr/test-utils": "workspace:*"
   },
