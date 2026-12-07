@@ -1,4 +1,5 @@
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -6,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export const CHAIN_ID = 100;
 
@@ -126,10 +127,38 @@ export function getEndpoint(chainId: number = CHAIN_ID): string | undefined {
     : undefined;
 }
 
+/**
+ * The repo's `.env`: the checkout's own, or, in a git worktree that has none
+ * (it is untracked, so a new worktree never does), the main checkout's.
+ */
+export function envFilePath(
+  root: string = resolve(import.meta.dir, ".."),
+): string | undefined {
+  const own = join(root, ".env");
+  if (existsSync(own)) return own;
+  try {
+    // A worktree's `.git` is a file naming its git dir, whose `commondir`
+    // leads to the main checkout's `.git`.
+    const gitFile = readFileSync(join(root, ".git"), "utf8");
+    const gitDir = /^gitdir:\s*(.+)$/m.exec(gitFile)?.[1]?.trim();
+    if (!gitDir) return undefined;
+    const absGitDir = resolve(root, gitDir);
+    const commonDir = resolve(
+      absGitDir,
+      readFileSync(join(absGitDir, "commondir"), "utf8").trim(),
+    );
+    const shared = join(dirname(commonDir), ".env");
+    return existsSync(shared) ? shared : undefined;
+  } catch {
+    // `.git` is a directory (the main checkout) or unreadable.
+    return undefined;
+  }
+}
+
 export async function loadEnv(): Promise<void> {
-  const envFile = Bun.file(resolve(import.meta.dir, "../.env"));
-  if (await envFile.exists()) {
-    const text = await envFile.text();
+  const path = envFilePath();
+  if (path) {
+    const text = await Bun.file(path).text();
     for (const line of text.split("\n")) {
       const [key, ...rest] = line.split("=");
       if (key && !key.startsWith("#")) {
