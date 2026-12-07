@@ -1,7 +1,15 @@
-import { ErrorException } from "@evmcrispr/sdk";
+import {
+  type Action,
+  ErrorException,
+  type Module,
+  sendInline,
+} from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
 import { concatHex, keccak256, parseTransaction } from "viem";
 import { KNOWN_SETS, type KnownSetName, loadKnownSet } from "./index";
+
+export type { KnownSetName } from "./index";
+
 import {
   ARACHNID_DEPLOYER,
   ARACHNID_RUNTIME_HASH,
@@ -140,3 +148,56 @@ async function planPresigned(
 /** The calldata of a replay through the deployer. */
 export const replayData = (contract: Create2Contract) =>
   concatHex([contract.salt, contract.initCode]);
+
+/**
+ * Put the contracts of `names` on the module's chain, the ones missing only,
+ * sending each creation now through the host: what `contracts:install`
+ * runs, for a command of any module that needs one of them on the chain.
+ * Logs what it finds and what it deploys; fails if a contract is not at its
+ * address once its creation is mined.
+ */
+export async function installKnownSets(
+  module: Module,
+  interpreters: { actionCallback?: (action: Action) => Promise<unknown> },
+  names: KnownSetName[],
+): Promise<void> {
+  const chainId = await module.getChainId();
+  const client = await module.getClient();
+  const plan = await planInstall(client, names);
+  for (const name of plan.added)
+    module.context.log(
+      `The ${name} set is installed too: the others are deployed through it`,
+    );
+
+  for (const step of plan.steps) {
+    const { contract } = step;
+    if (step.kind === "present") {
+      module.context.log(`${contract.name} is already at ${contract.address}`);
+      continue;
+    }
+    if (step.kind === "create2") {
+      await sendInline(module, interpreters, {
+        to: ARACHNID_DEPLOYER,
+        data: replayData(step.contract),
+        chainId,
+      });
+    } else {
+      if (step.funding > 0n)
+        await sendInline(module, interpreters, {
+          to: step.contract.signer,
+          value: step.funding,
+          chainId,
+        });
+      await sendInline(module, interpreters, {
+        type: "rpc",
+        method: "eth_sendRawTransaction",
+        params: [step.transaction.rawTransaction],
+      });
+    }
+    if (!(await hasCode(client, contract.address)))
+      throw new ErrorException(
+        `${contract.name} is not at ${contract.address} after its creation was mined`,
+      );
+    module.context.log(`${contract.name} deployed at ${contract.address}`);
+  }
+}

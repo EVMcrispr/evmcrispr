@@ -1,11 +1,20 @@
 import { describe, expect, it } from "bun:test";
 import {
+  COLLECTIONS_ADDRESS,
+  COMPOSABLE_EXECUTOR_ADDRESS,
+  COMPOSABLE_STORAGE_ADDRESS,
+  CORE_ADDRESS,
+  EXPRESSIONS_ADDRESS,
+  OPERATIONS_ADDRESS,
+} from "@evmcrispr/sdk/onchain";
+import {
   getContractAddress,
   getCreate2Address,
   isAddressEqual,
   parseTransaction,
   recoverTransactionAddress,
 } from "viem";
+import { CREATE2_DEPLOYMENT } from "../../../safe/src/addresses";
 import install from "../../src/commands/install";
 import {
   isKnownSet,
@@ -67,4 +76,31 @@ describe("contracts:install's known sets", () => {
         }
       }
     });
+
+  // Each set is where the code that uses it looks for it.
+  const addressesOf = async (set: Parameters<typeof loadKnownSet>[0]) =>
+    (await loadKnownSet(set)).contracts.map((c) => c.address);
+
+  it("puts the assertions contracts where the SDK reads them", async () => {
+    expect(await addressesOf("assertions")).toEqual([
+      CORE_ADDRESS,
+      OPERATIONS_ADDRESS,
+      COLLECTIONS_ADDRESS,
+      EXPRESSIONS_ADDRESS,
+    ]);
+  });
+
+  it("puts the smart-batch executor and its storage where the SDK calls them", async () => {
+    expect(await addressesOf("smart-batches")).toEqual([
+      COMPOSABLE_STORAGE_ADDRESS,
+      COMPOSABLE_EXECUTOR_ADDRESS,
+    ]);
+  });
+
+  it("puts Safe's contracts at the safe module's CREATE2 deployment", async () => {
+    const { multiSendMissing: _, ...deployment } = CREATE2_DEPLOYMENT;
+    expect((await addressesOf("safe")).sort()).toEqual(
+      Object.values(deployment).sort(),
+    );
+  });
 });

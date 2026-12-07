@@ -20,6 +20,11 @@
       "bun": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./known": {
+      "bun": "./src/known/install.ts",
+      "types": "./src/known/install.ts",
+      "import": "./src/known/install.ts"
     }
   },
   "dependencies": {
