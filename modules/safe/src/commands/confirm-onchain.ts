@@ -1,7 +1,7 @@
 import { defineCommand, ErrorException, encodeAction } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
-import { safeDeployment } from "../addresses";
+import { batchDeployment } from "../addresses";
 import {
   acceptSafeInput,
   assertSafeVersion,
@@ -119,7 +119,7 @@ export default defineCommand<Safe>({
           opts.nonce !== undefined
             ? safeUint(opts.nonce, "nonce")
             : (await getSafeNonce(client, safe)) + pending.executions,
-          safeDeployment(chainId),
+          await batchDeployment(client, chainId, actions),
         ),
       );
     }
@@ -188,7 +188,7 @@ export default defineCommand<Safe>({
       buildSafeTx(
         [approve],
         (await getSafeNonce(client, ownerSafe)) + ownerPending.executions,
-        safeDeployment(chainId),
+        await batchDeployment(client, chainId, [approve]),
       ),
     );
     expectKind(confirmation, "transaction");

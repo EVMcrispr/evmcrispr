@@ -1,4 +1,6 @@
-import type { Address } from "viem";
+import type { TransactionAction } from "@evmcrispr/sdk";
+import type { Address, PublicClient } from "viem";
+import { isAddressEqual } from "viem";
 
 // Canonical Safe v1.5.0 deployments (same address on all supported chains).
 // See https://github.com/safe-global/safe-deployments
@@ -38,6 +40,10 @@ export interface SafeDeployment {
   migration: Address;
   signMessageLib: Address;
   toL2Setup: Address;
+  /** Set when neither `multiSend` nor any older release's MultiSend has
+   *  code on the chain: a transaction of several calls is then refused,
+   *  since a delegatecall to an address without code does nothing. */
+  multiSendMissing?: true;
 }
 
 /** Safe's own deployment, through the Safe Singleton Factory. */
@@ -78,6 +84,80 @@ const DEPLOYMENTS: Record<number, SafeDeployment> = {
 /** The Safe contracts to use on `chainId`: canonical unless listed above. */
 export const safeDeployment = (chainId: number): SafeDeployment =>
   DEPLOYMENTS[chainId] ?? CANONICAL_DEPLOYMENT;
+
+/** Safe's MultiSend and MultiSendCallOnly of each release, newest first.
+ *  Every release reads the same packed entries and touches no storage of
+ *  the Safe that delegatecalls it, so a Safe of any version batches through
+ *  whichever of them a chain holds. */
+export const MULTISEND_RELEASES: readonly {
+  release: string;
+  multiSend: Address;
+  multiSendCallOnly: Address;
+}[] = [
+  {
+    release: "1.5.0",
+    multiSend: CANONICAL_DEPLOYMENT.multiSend,
+    multiSendCallOnly: CANONICAL_DEPLOYMENT.multiSendCallOnly,
+  },
+  {
+    release: "1.5.0 CREATE2",
+    multiSend: CREATE2_DEPLOYMENT.multiSend,
+    multiSendCallOnly: CREATE2_DEPLOYMENT.multiSendCallOnly,
+  },
+  {
+    release: "1.4.1",
+    multiSend: "0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526",
+    multiSendCallOnly: "0x9641d764fc13c8B624c04430C7356C1C7C8102e2",
+  },
+  {
+    release: "1.3.0",
+    multiSend: "0xA238CBeb142c10Ef7Ad8442C6D1f9E89e07e7761",
+    multiSendCallOnly: "0x40A2aCCbd92BCA938b02010E17A5b8929b49130D",
+  },
+  {
+    release: "1.3.0 eip155",
+    multiSend: "0x998739BFdAAdde7C933B942a68053933098f9EDa",
+    multiSendCallOnly: "0xA1dabEF33b3B82c7814B6D82A79e50F4AC44102B",
+  },
+];
+
+/** Whether `address` is the MultiSend (`multiSend`) or the call-only one
+ *  (`multiSendCallOnly`) of any release. */
+export const isMultiSend = (
+  kind: "multiSend" | "multiSendCallOnly",
+  address: Address,
+) => MULTISEND_RELEASES.some((r) => isAddressEqual(r[kind], address));
+
+/**
+ * The deployment to build a Safe transaction of `actions` with on
+ * `chainId`. Several actions are batched through `safeDeployment`'s
+ * MultiSend where the chain holds it, else through the newest older
+ * release's the chain holds, so a Safe batches without being upgraded;
+ * with none, `multiSendMissing` is set and the batch is refused. Only the
+ * MultiSend the batch uses is looked for: the call-only one, or the full
+ * one when an action is itself a delegatecall.
+ */
+export async function batchDeployment(
+  client: PublicClient,
+  chainId: number,
+  actions: readonly TransactionAction[],
+): Promise<SafeDeployment> {
+  const deployment = safeDeployment(chainId);
+  if (actions.length < 2) return deployment;
+  const kind = actions.some((a) => a.operation === 1)
+    ? "multiSend"
+    : "multiSendCallOnly";
+  for (const release of [deployment, ...MULTISEND_RELEASES]) {
+    const code = await client.getCode({ address: release[kind] });
+    if (code && code !== "0x")
+      return {
+        ...deployment,
+        multiSend: release.multiSend,
+        multiSendCallOnly: release.multiSendCallOnly,
+      };
+  }
+  return { ...deployment, multiSendMissing: true };
+}
 
 /** Official L2 singletons of every supported version, canonical and
  *  eip155/CREATE2 variants: a Safe on one of them upgrades to the v1.5.0 L2

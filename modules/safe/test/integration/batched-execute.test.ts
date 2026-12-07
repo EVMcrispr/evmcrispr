@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createServer } from "node:net";
 import { createEvml, Interpreter } from "@evmcrispr/core";
 import type { BatchedAction, TransactionAction } from "@evmcrispr/sdk";
+import MultiSend from "@safe-global/safe-smart-account/build/artifacts/contracts/libraries/MultiSend.sol/MultiSend.json";
+import MultiSendCallOnly from "@safe-global/safe-smart-account/build/artifacts/contracts/libraries/MultiSendCallOnly.sol/MultiSendCallOnly.json";
 import SafeToL2Setup from "@safe-global/safe-smart-account/build/artifacts/contracts/libraries/SafeToL2Setup.sol/SafeToL2Setup.json";
 import Factory from "@safe-global/safe-smart-account/build/artifacts/contracts/proxies/SafeProxyFactory.sol/SafeProxyFactory.json";
 import PlainSingleton from "@safe-global/safe-smart-account/build/artifacts/contracts/Safe.sol/Safe.json";
@@ -135,6 +137,8 @@ beforeAll(async () => {
       [deployment.l2Singleton, Singleton],
       [deployment.singleton, PlainSingleton],
       [deployment.toL2Setup, SafeToL2Setup],
+      [deployment.multiSend, MultiSend],
+      [deployment.multiSendCallOnly, MultiSendCallOnly],
     ] as const)
       await client.request({
         method: "anvil_setCode",

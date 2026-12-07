@@ -15,6 +15,7 @@ import {
   toHex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { isMultiSend } from "../../src/addresses";
 import {
   exportSafeTransaction,
   importSafeTransaction,
@@ -47,8 +48,11 @@ const transport = custom({
     if (method === "eth_getStorageAt") return `0x${"0".repeat(64)}`;
     if (method === "eth_getCode") {
       const [address] = params as [string];
+      // The Safes, and Safe's v1.5.0 MultiSends, which batches go through.
       return ownerSafes.has(address.toLowerCase()) ||
-        address.toLowerCase() === safe
+        address.toLowerCase() === safe ||
+        isMultiSend("multiSend", address as `0x${string}`) ||
+        isMultiSend("multiSendCallOnly", address as `0x${string}`)
         ? "0x60"
         : "0x";
     }

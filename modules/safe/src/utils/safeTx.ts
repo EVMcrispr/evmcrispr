@@ -44,7 +44,7 @@ export const assertAllTransactionActions = (
  * a single Safe transaction. One action passes through untouched; several
  * are packed into a MultiSend call, delegatecalled by the Safe. The
  * call-only MultiSend is used unless an inner action itself requires a
- * delegatecall.
+ * delegatecall, of the release `deployment` names (see `batchDeployment`).
  */
 export const buildSafeTxContent = (
   actions: TransactionAction[],
@@ -65,6 +65,11 @@ export const buildSafeTxContent = (
     };
   }
 
+  if (deployment.multiSendMissing) {
+    throw new ErrorException(
+      "no Safe MultiSend contract (v1.3.0, v1.4.1 or v1.5.0) has code on this chain, so several calls can't be made in one Safe transaction: send them one per transaction",
+    );
+  }
   const hasDelegateCall = actions.some((a) => a.operation === 1);
   return {
     to: hasDelegateCall ? deployment.multiSend : deployment.multiSendCallOnly,

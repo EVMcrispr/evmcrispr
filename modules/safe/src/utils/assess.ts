@@ -10,7 +10,7 @@ import {
   toFunctionSelector,
   zeroAddress,
 } from "viem";
-import type { SafeDeployment } from "../addresses";
+import { isMultiSend, type SafeDeployment } from "../addresses";
 import type { SafeTx } from "./safeTx";
 
 /** A call of a Safe transaction as the review decodes it: the transaction
@@ -388,11 +388,9 @@ export function assessSafeTxEffects(
   const findings: SafeFinding[] = [];
   let unknown: string | undefined;
   let modules = state?.modules ?? false;
-  const trusted = [
-    deployment.multiSendCallOnly,
-    deployment.migration,
-    deployment.signMessageLib,
-  ];
+  // Safe's own library contracts: the call-only MultiSend of any release,
+  // and the chain's SafeMigration and SignMessageLib.
+  const trusted = [deployment.migration, deployment.signMessageLib];
   let owners = state ? [...state.owners] : [];
   // The same owners in the order the Safe will list them (`getOwners`): a
   // new owner goes first, a swapped one takes its predecessor's place.
@@ -423,10 +421,14 @@ export function assessSafeTxEffects(
       // MultiSend and the ERC-8211 executor are trusted only while every
       // call they make is decoded, so that each one is checked here.
       const batcher =
-        [deployment.multiSend, COMPOSABLE_EXECUTOR_ADDRESS].some((a) =>
-          isAddressEqual(call.to, a),
-        ) && call.decoded.status === "decoded";
-      if (!batcher && !includes(trusted, call.to))
+        (isMultiSend("multiSend", call.to) ||
+          isAddressEqual(call.to, COMPOSABLE_EXECUTOR_ADDRESS)) &&
+        call.decoded.status === "decoded";
+      if (
+        !batcher &&
+        !isMultiSend("multiSendCallOnly", call.to) &&
+        !includes(trusted, call.to)
+      )
         findings.push({
           check: "delegatecall",
           severity: "block",
@@ -444,9 +446,8 @@ export function assessSafeTxEffects(
       else if (isAddressEqual(call.to, COMPOSABLE_EXECUTOR_ADDRESS))
         unknown ??= "runs a smart batch, whose calls are resolved on-chain";
       else if (
-        [deployment.multiSend, deployment.multiSendCallOnly].some((a) =>
-          isAddressEqual(call.to, a),
-        )
+        isMultiSend("multiSend", call.to) ||
+        isMultiSend("multiSendCallOnly", call.to)
           ? call.decoded.status !== "decoded"
           : !isAddressEqual(call.to, deployment.signMessageLib)
       )

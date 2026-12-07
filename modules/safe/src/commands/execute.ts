@@ -5,7 +5,7 @@ import {
   truncateAddress,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
-import { safeDeployment } from "../addresses";
+import { batchDeployment } from "../addresses";
 import {
   acceptSafeInput,
   assertSafeVersion,
@@ -163,7 +163,7 @@ export default defineCommand<Safe>({
           buildSafeTx(
             actions!,
             (await getSafeNonce(client, safe)) + earlier,
-            safeDeployment(chainId),
+            await batchDeployment(client, chainId, actions!),
           ),
         ));
     expectKind(signable, "transaction");

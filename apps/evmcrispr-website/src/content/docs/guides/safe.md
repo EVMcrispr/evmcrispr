@@ -93,7 +93,9 @@ Your approval is what authorizes it, so the block is
 owner and threshold changes need the options that name them.
 
 Several commands are packed into one MultiSend call, so they succeed or
-revert together. Safe management commands such as `add-owner`,
+revert together. A Safe of any version from v1.3.0 batches as it is: the
+MultiSend of the newest Safe release on the chain is used, and
+[upgrading](#upgrade-a-safe) is never required. Safe management commands such as `add-owner`,
 `remove-owner`, `change-threshold`, and `enable-module` work unprefixed inside
 the block, next to ordinary `exec` calls and commands from other modules.
 

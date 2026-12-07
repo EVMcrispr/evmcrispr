@@ -1,7 +1,7 @@
 import type { Action, NodesInterpreters } from "@evmcrispr/sdk";
 import { defineCommand, ErrorException } from "@evmcrispr/sdk";
 import type Safe from "..";
-import { safeDeployment } from "../addresses";
+import { batchDeployment } from "../addresses";
 import {
   acceptSafeInput,
   assertSafeVersion,
@@ -142,7 +142,7 @@ export default defineCommand<Safe>({
                 opts.nonce !== undefined
                   ? safeUint(opts.nonce, "nonce")
                   : await getNextNonce(module, client, chainId, safe),
-                safeDeployment(chainId),
+                await batchDeployment(client, chainId, actions!),
               ),
             );
     expectHash(signable, opts.hash);

@@ -1,6 +1,6 @@
 import { defineCommand, ErrorException } from "@evmcrispr/sdk";
 import type Safe from "..";
-import { safeDeployment } from "../addresses";
+import { batchDeployment } from "../addresses";
 import {
   acceptSafeInput,
   assertSafeVersion,
@@ -119,7 +119,7 @@ export default defineCommand<Safe>({
           opts.nonce !== undefined
             ? safeUint(opts.nonce, "nonce")
             : (await getSafeNonce(client, safe)) + pending.executions,
-          safeDeployment(chainId),
+          await batchDeployment(client, chainId, actions),
         ),
       );
     } else {

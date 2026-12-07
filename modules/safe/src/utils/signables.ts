@@ -35,6 +35,7 @@ import {
 import {
   FALLBACK_HANDLER_STORAGE_SLOT,
   GUARD_STORAGE_SLOT,
+  isMultiSend,
   MODULE_GUARD_STORAGE_SLOT,
   safeDeployment,
 } from "../addresses";
@@ -721,9 +722,7 @@ export function decodeSafeTxCalls(
     if (
       depth < 8 &&
       operation === 1 &&
-      [deployment.multiSend, deployment.multiSendCallOnly].some(
-        (a) => a.toLowerCase() === to.toLowerCase(),
-      )
+      (isMultiSend("multiSend", to) || isMultiSend("multiSendCallOnly", to))
     ) {
       try {
         const {
