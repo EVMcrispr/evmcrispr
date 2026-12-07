@@ -1,6 +1,12 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
-import { getAddress, isAddressEqual, keccak256, sliceHex } from "viem";
+import {
+  getAddress,
+  isAddressEqual,
+  keccak256,
+  parseAbi,
+  sliceHex,
+} from "viem";
 
 // Canonical Safe v1.5.0 deployments (same address on all supported chains).
 // See https://github.com/safe-global/safe-deployments
@@ -40,10 +46,10 @@ export interface SafeDeployment {
   migration: Address;
   signMessageLib: Address;
   toL2Setup: Address;
-  /** Set when neither `multiSend` nor any older release's MultiSend has
-   *  code on the chain: a transaction of several calls is then refused,
-   *  since a delegatecall to an address without code does nothing. */
-  multiSendMissing?: true;
+  /** Why a transaction of several calls is refused: set when the MultiSend
+   *  of the Safe's own release has no code on the chain (a delegatecall to
+   *  an address without code does nothing), or the Safe's release has none. */
+  multiSendMissing?: string;
 }
 
 /** Safe's own deployment, through the Safe Singleton Factory. */
@@ -125,46 +131,91 @@ export async function safeDeployment(
   return CANONICAL_DEPLOYMENT;
 }
 
-/** Safe's MultiSend and MultiSendCallOnly of each release, newest first.
- *  Every release reads the same packed entries and touches no storage of
- *  the Safe that delegatecalls it, so a Safe of any version batches through
- *  whichever of them a chain holds. From v1.5.0 an entry whose `to` is the
- *  zero address calls the Safe itself (`zeroIsSelf`); before, it calls the
- *  zero address. */
+/** Safe's MultiSend and MultiSendCallOnly of each release, newest first,
+ *  with the singletons (plain and L2) of the same deployment and the
+ *  `version` they answer to `VERSION()`. A Safe batches through the
+ *  MultiSend of its singleton's deployment, as Safe{Wallet} builds it: from
+ *  v1.5.0 an entry whose `to` is the zero address calls the Safe itself
+ *  (`zeroIsSelf`), before it calls the zero address, and a policy (a guard,
+ *  a Roles modifier) set up for a Safe names its release's MultiSend.
+ *  Addresses from safe-deployments; the 1.5.0 CREATE2 one is this module's. */
 export const MULTISEND_RELEASES: readonly {
   release: string;
+  version: string;
+  singletons: readonly Address[];
   multiSend: Address;
   multiSendCallOnly: Address;
   zeroIsSelf: boolean;
 }[] = [
   {
     release: "1.5.0",
+    version: "1.5.0",
+    singletons: [SAFE_SINGLETON, SAFE_L2_SINGLETON],
     multiSend: CANONICAL_DEPLOYMENT.multiSend,
     multiSendCallOnly: CANONICAL_DEPLOYMENT.multiSendCallOnly,
     zeroIsSelf: true,
   },
   {
     release: "1.5.0 CREATE2",
+    version: "1.5.0",
+    singletons: [CREATE2_DEPLOYMENT.singleton, CREATE2_DEPLOYMENT.l2Singleton],
     multiSend: CREATE2_DEPLOYMENT.multiSend,
     multiSendCallOnly: CREATE2_DEPLOYMENT.multiSendCallOnly,
     zeroIsSelf: true,
   },
   {
     release: "1.4.1",
+    version: "1.4.1",
+    singletons: [
+      "0x41675C099F32341bf84BFc5382aF534df5C7461a",
+      "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762",
+    ],
     multiSend: "0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526",
     multiSendCallOnly: "0x9641d764fc13c8B624c04430C7356C1C7C8102e2",
     zeroIsSelf: false,
   },
   {
+    release: "1.4.1 zksync",
+    version: "1.4.1",
+    singletons: [
+      "0xC35F063962328aC65cED5D4c3fC5dEf8dec68dFa",
+      "0x610fcA2e0279Fa1F8C00c8c2F71dF522AD469380",
+    ],
+    multiSend: "0x309D0B190FeCCa8e1D5D8309a16F7e3CB133E885",
+    multiSendCallOnly: "0x0408EF011960d02349d50286D20531229BCef773",
+    zeroIsSelf: false,
+  },
+  {
     release: "1.3.0",
+    version: "1.3.0",
+    singletons: [
+      "0xd9Db270c1B5E3Bd161E8c8503c55cEABeE709552",
+      "0x3E5c63644E683549055b9Be8653de26E0B4CD36E",
+    ],
     multiSend: "0xA238CBeb142c10Ef7Ad8442C6D1f9E89e07e7761",
     multiSendCallOnly: "0x40A2aCCbd92BCA938b02010E17A5b8929b49130D",
     zeroIsSelf: false,
   },
   {
     release: "1.3.0 eip155",
+    version: "1.3.0",
+    singletons: [
+      "0x69f4D1788e39c87893C980c06EdF4b7f686e2938",
+      "0xfb1bffC9d739B8D520DaF37dF666da4C687191EA",
+    ],
     multiSend: "0x998739BFdAAdde7C933B942a68053933098f9EDa",
     multiSendCallOnly: "0xA1dabEF33b3B82c7814B6D82A79e50F4AC44102B",
+    zeroIsSelf: false,
+  },
+  {
+    release: "1.3.0 zksync",
+    version: "1.3.0",
+    singletons: [
+      "0xB00ce5CCcdEf57e539ddcEd01DF43a13855d9910",
+      "0x1727c2c531cf966f902E5927b98490fDFb3b2b70",
+    ],
+    multiSend: "0x0dFcccB95225ffB03c6FBB2559B530C2B7C8A912",
+    multiSendCallOnly: "0xf220D3b4DFb23C4ade8C88E526C1353AbAcbC38F",
     zeroIsSelf: false,
   },
 ];
@@ -186,15 +237,21 @@ export const multiSendZeroIsSelf = (address: Address) =>
         isAddressEqual(r.multiSendCallOnly, address)),
   );
 
+const VERSION_ABI = parseAbi(["function VERSION() view returns (string)"]);
+
 /**
  * The deployment to build a transaction of `safe` (or, without it, one on
- * the client's chain) of `actions` with. Several actions are batched
- * through `safeDeployment`'s
- * MultiSend where the chain holds it, else through the newest older
- * release's the chain holds, so a Safe batches without being upgraded;
- * with none, `multiSendMissing` is set and the batch is refused. Only the
- * MultiSend the batch uses is looked for: the call-only one, or the full
- * one when an action is itself a delegatecall.
+ * the client's chain) of `actions` with, choosing the MultiSend as
+ * Safe{Wallet} does. Several actions are batched through the MultiSend of
+ * the deployment the Safe's singleton (slot 0) belongs to; for a singleton
+ * that is none of them, through the first deployment of the Safe's
+ * `VERSION()` the chain holds (a Safe before v1.3.0 uses v1.3.0's, the
+ * first with a call-only MultiSend). A Safe not created yet, or no Safe, is
+ * one of the v1.5.0 deployment `safeDeployment` picks. Where that MultiSend
+ * has no code, `multiSendMissing` says so and the batch is refused: a
+ * MultiSend of another deployment is not used instead. Only the MultiSend
+ * the batch uses is looked for: the call-only one, or the full one when an
+ * action is itself a delegatecall.
  */
 export async function batchDeployment(
   client: PublicClient,
@@ -206,7 +263,50 @@ export async function batchDeployment(
   const kind = actions.some((a) => a.operation === 1)
     ? "multiSend"
     : "multiSendCallOnly";
-  for (const release of [deployment, ...MULTISEND_RELEASES]) {
+  const name = kind === "multiSend" ? "MultiSend" : "MultiSendCallOnly";
+  const refuse = (multiSendMissing: string): SafeDeployment => ({
+    ...deployment,
+    multiSendMissing,
+  });
+
+  let releases: (typeof MULTISEND_RELEASES)[number][];
+  let version = "1.5.0";
+  const code = safe ? await client.getCode({ address: safe }) : undefined;
+  if (safe && code && code !== "0x") {
+    const slot = await client.getStorageAt({ address: safe, slot: "0x0" });
+    const singleton =
+      slot && slot !== "0x" ? getAddress(sliceHex(slot, 12)) : undefined;
+    const own =
+      singleton &&
+      MULTISEND_RELEASES.find((r) =>
+        r.singletons.some((s) => isAddressEqual(s, singleton)),
+      );
+    if (own) {
+      releases = [own];
+      version = own.version;
+    } else {
+      try {
+        version = await client.readContract({
+          address: safe,
+          abi: VERSION_ABI,
+          functionName: "VERSION",
+        });
+      } catch {
+        return refuse(
+          `${safe} does not answer VERSION(), so the MultiSend of its release is not known and several calls can't be made in one Safe transaction`,
+        );
+      }
+      const [major, minor] = version.split(".").map(Number);
+      const lookup = major === 1 && minor < 3 ? "1.3.0" : version;
+      releases = MULTISEND_RELEASES.filter((r) => r.version === lookup);
+    }
+  } else {
+    releases = MULTISEND_RELEASES.filter((r) =>
+      isAddressEqual(r[kind], deployment[kind]),
+    );
+  }
+
+  for (const release of releases) {
     const code = await client.getCode({ address: release[kind] });
     if (code && code !== "0x")
       return {
@@ -215,7 +315,11 @@ export async function batchDeployment(
         multiSendCallOnly: release.multiSendCallOnly,
       };
   }
-  return { ...deployment, multiSendMissing: true };
+  return refuse(
+    releases.length === 0
+      ? `Safe v${version} has no ${name} this module knows, so several calls can't be made in one Safe transaction: send them one per transaction, or upgrade the Safe`
+      : `the Safe v${version} ${name} (${releases.map((r) => r[kind]).join(" or ")}) has no code on this chain, so several calls can't be made in one Safe transaction: send them one per transaction`,
+  );
 }
 
 /** Official L2 singletons of every supported version, canonical and

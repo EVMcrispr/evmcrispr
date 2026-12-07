@@ -6,7 +6,9 @@ import {
   createPublicClient,
   custom,
   encodeFunctionData,
+  encodeFunctionResult,
   type PublicClient,
+  parseAbi,
   zeroAddress,
 } from "viem";
 import {
@@ -28,25 +30,54 @@ const B = "0x3333333333333333333333333333333333333333" as const;
 const R141 = MULTISEND_RELEASES.find((r) => r.release === "1.4.1")!;
 const TWO: TransactionAction[] = [{ to: A }, { to: B }];
 
-/** A chain whose only contracts are `holds`; it answers nothing but code. */
-const chainHolding = (holds: Address[]) =>
+const VERSION_ABI = parseAbi(["function VERSION() view returns (string)"]);
+
+/** A chain whose only contracts are `holds`, and `SAFE` when `version` is
+ *  given: a Safe of that release, on `singleton` (by default one the module
+ *  does not know). It answers nothing but code, storage and `VERSION()`. */
+const chainHolding = (
+  holds: Address[],
+  version?: string,
+  singleton: Address = zeroAddress,
+) =>
   createPublicClient({
     transport: custom({
       request: async ({ method, params }) => {
-        if (method !== "eth_getCode") throw new Error(`RPC ${method}`);
         const [address] = params as [string];
-        return holds.some((h) => h.toLowerCase() === address.toLowerCase())
-          ? "0x6080"
-          : "0x";
+        const is = (a: string) => a.toLowerCase() === address.toLowerCase();
+        if (method === "eth_getCode")
+          return holds.some(is) || (version && is(SAFE)) ? "0x6080" : "0x";
+        if (method === "eth_getStorageAt")
+          return `0x${singleton.slice(2).toLowerCase().padStart(64, "0")}`;
+        if (method === "eth_call") {
+          const { to } = (params as [{ to: string }])[0];
+          if (!version || to.toLowerCase() !== SAFE.toLowerCase())
+            throw new Error("execution reverted");
+          return encodeFunctionResult({
+            abi: VERSION_ABI,
+            functionName: "VERSION",
+            result: version,
+          });
+        }
+        throw new Error(`RPC ${method}`);
       },
     }),
   }) as PublicClient;
 
-describe("Safe > MultiSend of older releases", () => {
-  it("batches through the v1.4.1 MultiSend on a chain without v1.5.0", async () => {
+const release = (name: string) =>
+  MULTISEND_RELEASES.find((r) => r.release === name)!;
+
+const EVERY_MULTISEND = MULTISEND_RELEASES.flatMap((r) => [
+  r.multiSend,
+  r.multiSendCallOnly,
+]);
+
+describe("Safe > MultiSend of the Safe's own release", () => {
+  it("batches a v1.4.1 Safe through the v1.4.1 MultiSend, though v1.5.0 is there", async () => {
     const deployment = await batchDeployment(
-      chainHolding([R141.multiSend, R141.multiSendCallOnly]),
+      chainHolding(EVERY_MULTISEND, "1.4.1"),
       TWO,
+      SAFE,
     );
     expect(deployment.multiSendCallOnly).to.equal(R141.multiSendCallOnly);
     expect(deployment.multiSend).to.equal(R141.multiSend);
@@ -55,19 +86,101 @@ describe("Safe > MultiSend of older releases", () => {
     );
   });
 
-  it("keeps the v1.5.0 MultiSend where the chain holds it", async () => {
+  it("batches through the MultiSend of the Safe singleton's own deployment", async () => {
+    for (const name of ["1.3.0", "1.3.0 eip155", "1.4.1", "1.5.0 CREATE2"]) {
+      const own = release(name);
+      for (const singleton of own.singletons) {
+        const deployment = await batchDeployment(
+          // The version answered is ignored: the singleton decides.
+          chainHolding(EVERY_MULTISEND, "9.9.9", singleton),
+          TWO,
+          SAFE,
+        );
+        expect(buildSafeTxContent(TWO, deployment).to).to.equal(
+          own.multiSendCallOnly,
+        );
+        expect(deployment.multiSend).to.equal(own.multiSend);
+      }
+    }
+  });
+
+  it("refuses where the singleton's deployment has no MultiSend, though its release's other one has", async () => {
     const deployment = await batchDeployment(
-      chainHolding([
-        CANONICAL_DEPLOYMENT.multiSend,
-        CANONICAL_DEPLOYMENT.multiSendCallOnly,
-        R141.multiSend,
-        R141.multiSendCallOnly,
-      ]),
+      chainHolding(
+        [release("1.3.0").multiSendCallOnly],
+        "1.3.0",
+        release("1.3.0 eip155").singletons[0],
+      ),
       TWO,
+      SAFE,
+    );
+    expect(() => buildSafeTxContent(TWO, deployment)).to.throw(
+      `the Safe v1.3.0 MultiSendCallOnly (${release("1.3.0 eip155").multiSendCallOnly}) has no code on this chain`,
+    );
+  });
+
+  it("batches a Safe before v1.3.0 through the v1.3.0 MultiSend", async () => {
+    const deployment = await batchDeployment(
+      chainHolding(EVERY_MULTISEND, "1.1.1"),
+      TWO,
+      SAFE,
     );
     expect(deployment.multiSendCallOnly).to.equal(
-      CANONICAL_DEPLOYMENT.multiSendCallOnly,
+      release("1.3.0").multiSendCallOnly,
     );
+  });
+
+  it("batches a v1.3.0 Safe on an unknown singleton through a v1.3.0 MultiSend the chain holds", async () => {
+    const eip155 = release("1.3.0 eip155");
+    const deployment = await batchDeployment(
+      chainHolding([eip155.multiSendCallOnly, R141.multiSendCallOnly], "1.3.0"),
+      TWO,
+      SAFE,
+    );
+    expect(buildSafeTxContent(TWO, deployment).to).to.equal(
+      eip155.multiSendCallOnly,
+    );
+  });
+
+  it("refuses a v1.4.1 Safe's batch where only another release's MultiSend has code", async () => {
+    const deployment = await batchDeployment(
+      chainHolding(
+        [
+          CANONICAL_DEPLOYMENT.multiSend,
+          CANONICAL_DEPLOYMENT.multiSendCallOnly,
+        ],
+        "1.4.1",
+      ),
+      TWO,
+      SAFE,
+    );
+    expect(() => buildSafeTxContent(TWO, deployment)).to.throw(
+      `the Safe v1.4.1 MultiSendCallOnly (${R141.multiSendCallOnly} or ${release("1.4.1 zksync").multiSendCallOnly}) has no code on this chain`,
+    );
+  });
+
+  it("refuses the batch of a Safe whose release has no MultiSend it knows", async () => {
+    const deployment = await batchDeployment(
+      chainHolding(EVERY_MULTISEND, "2.0.0"),
+      TWO,
+      SAFE,
+    );
+    expect(() => buildSafeTxContent(TWO, deployment)).to.throw(
+      "Safe v2.0.0 has no MultiSendCallOnly this module knows",
+    );
+  });
+
+  it("batches a v1.5.0 Safe, or none, through the v1.5.0 MultiSend", async () => {
+    for (const safe of [SAFE, undefined]) {
+      const deployment = await batchDeployment(
+        chainHolding(EVERY_MULTISEND, "1.5.0"),
+        TWO,
+        safe,
+      );
+      expect(deployment.multiSendCallOnly).to.equal(
+        CANONICAL_DEPLOYMENT.multiSendCallOnly,
+      );
+    }
   });
 
   it("needs no MultiSend for a single call", async () => {
@@ -78,14 +191,15 @@ describe("Safe > MultiSend of older releases", () => {
   it("refuses a batch where no MultiSend has code", async () => {
     const deployment = await batchDeployment(chainHolding([]), TWO);
     expect(() => buildSafeTxContent(TWO, deployment)).to.throw(
-      "no Safe MultiSend contract",
+      `the Safe v1.5.0 MultiSendCallOnly (${CANONICAL_DEPLOYMENT.multiSendCallOnly}) has no code`,
     );
   });
 
   it("decodes and trusts a v1.4.1 call-only batch in the review", async () => {
     const deployment = await batchDeployment(
-      chainHolding([R141.multiSend, R141.multiSendCallOnly]),
+      chainHolding([R141.multiSend, R141.multiSendCallOnly], "1.4.1"),
       TWO,
+      SAFE,
     );
     const tx = buildSafeTx(
       [

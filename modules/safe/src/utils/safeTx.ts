@@ -66,9 +66,7 @@ export const buildSafeTxContent = (
   }
 
   if (deployment.multiSendMissing) {
-    throw new ErrorException(
-      "no Safe MultiSend contract (v1.3.0, v1.4.1 or v1.5.0) has code on this chain, so several calls can't be made in one Safe transaction: send them one per transaction",
-    );
+    throw new ErrorException(deployment.multiSendMissing);
   }
   const hasDelegateCall = actions.some((a) => a.operation === 1);
   return {
