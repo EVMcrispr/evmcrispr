@@ -11,6 +11,7 @@ load contracts
 | Command | Description |
 |---------|-------------|
 | [contracts:deploy](src/commands/deploy.md) | Deploy a contract from raw creation bytecode. Binds the predicted address to <variable>. Mirror an existing deployment with --mirror-chain / --mirror-address (fetches the original creation bytecode from Etherscan). |
+| [contracts:install](src/commands/install.md) | Put well-known contracts on the current chain at their canonical addresses, the ones missing only: the CREATE2 deployer, Multicall3, CreateX, the smart-batch executor, the assertions contracts, the ERC-4337 EntryPoint, Permit2 and Safe. Nothing is installed into an account. |
 | [contracts:verify](src/commands/verify.md) | Submit Solidity Standard JSON Input source code to Etherscan V2 for verification at <address>. Mirror an existing verification with --mirror-chain / --mirror-address, or supply source explicitly with --source. Inside sim:fork this becomes a local dry-run: the source is compiled and checked against the fork's deployed bytecode instead of being sent to Etherscan. |
 
 ## Helpers

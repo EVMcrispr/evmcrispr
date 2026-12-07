@@ -144,6 +144,9 @@
   "contracts/deploy": {
     "kind": "runtime"
   },
+  "contracts/install": {
+    "kind": "incompatible"
+  },
   "contracts/verify": {
     "kind": "incompatible",
     "reason": "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch."

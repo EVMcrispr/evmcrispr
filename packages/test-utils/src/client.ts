@@ -69,6 +69,13 @@ export function getTransports(): Record<number, Transport> {
       process.env[`EVMCRISPR_RPC_URL_${def.id}`] ?? def.rpcUrl,
     );
   }
+  // Any other chain a test points somewhere (a node of its own on a local
+  // chain id) goes there too.
+  for (const [key, url] of Object.entries(process.env)) {
+    const id = /^EVMCRISPR_RPC_URL_(\d+)$/.exec(key)?.[1];
+    if (id && url && !transports[Number(id)])
+      transports[Number(id)] = http(url);
+  }
   return transports;
 }
 
