@@ -18,7 +18,11 @@ import {
   getForkBlockNumber,
   loadEnv,
 } from "../../../../scripts/anvil-config";
-import type { SimBackend, SimBackendOpts } from "../../src/lib/backend";
+import {
+  fetchForkBlock,
+  type SimBackend,
+  type SimBackendOpts,
+} from "../../src/lib/backend";
 
 const FORK_BLOCK_NUMBER = await getForkBlockNumber();
 
@@ -39,6 +43,14 @@ export function describeBackendSuite(
   name: string,
   prefix: string,
   createBackend: (opts: SimBackendOpts) => Promise<SimBackend>,
+  {
+    laterBlocks = false,
+  }: {
+    /** The engine runs in the blocks after the forked one (the rpc engine:
+     *  a node simulates only those), so NUMBER, TIMESTAMP and BLOCKHASH are
+     *  its own, not the forked block's. */
+    laterBlocks?: boolean;
+  } = {},
 ): void {
   let rpcUrl: string;
 
@@ -333,6 +345,221 @@ export function describeBackendSuite(
       expect(await slot(inner)).toBe(0n);
     });
 
+    // -------------------------------------------------------------------------
+    // Fees: a transaction that gives them pays its gas used; one that gives
+    // none runs free
+    // -------------------------------------------------------------------------
+
+    // Gnosis' base fee is a few wei: the tip is of the same size.
+    const TIP = 3n;
+    const slot0 = async (client: PublicClient, address: `0x${string}`) => {
+      const word = await client.getStorageAt({ address, slot: "0x0" });
+      return !word || word === "0x" ? 0n : BigInt(word);
+    };
+    const PAYEE = getAddress("0x00000000000000000000000000000000000fee02");
+    async function feeBackend() {
+      const made = await makeBackend();
+      const { baseFee } = await fetchForkBlock(
+        rpcUrl,
+        BigInt(FORK_BLOCK_NUMBER),
+      );
+      await made.backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setBalance`,
+        params: [ADDR, "0xde0b6b3a7640000"],
+      });
+      return { ...made, baseFee };
+    }
+    const changesOf = (
+      receipt: Awaited<ReturnType<SimBackend["handleAction"]>>,
+    ) =>
+      Object.fromEntries(
+        (receipt?.balanceChanges ?? []).map((c) => [
+          getAddress(c.address),
+          c.after - c.before,
+        ]),
+      );
+
+    it("a transaction that gives fees pays its gas used at the base fee plus its tip", async () => {
+      const { backend, client, baseFee } = await feeBackend();
+      expect(baseFee).toBeGreaterThan(0n);
+      const before = await client.getBalance({ address: ADDR });
+      const receipt = await backend.handleAction({
+        to: PAYEE,
+        from: ADDR,
+        value: 4n,
+        maxFeePerGas: baseFee * 2n + TIP,
+        maxPriorityFeePerGas: TIP,
+      });
+      const fee = receipt!.gasUsed! * (baseFee + TIP);
+      expect(receipt!.gasUsed).toBe(21_000n);
+      expect(await client.getBalance({ address: ADDR })).toBe(
+        before - 4n - fee,
+      );
+      // The fee is in what the transaction changed; no block producer is paid.
+      expect(changesOf(receipt)).toEqual({
+        [getAddress(ADDR)]: -4n - fee,
+        [PAYEE]: 4n,
+      });
+    });
+
+    it("a max fee caps the price, and the tip alone sets the max fee to the base fee plus it", async () => {
+      const { backend, client, baseFee } = await feeBackend();
+      const start = await client.getBalance({ address: ADDR });
+      await backend.handleAction({
+        to: PAYEE,
+        from: ADDR,
+        maxFeePerGas: baseFee + 1n,
+        maxPriorityFeePerGas: TIP,
+      });
+      const capped = await client.getBalance({ address: ADDR });
+      expect(capped).toBe(start - 21_000n * (baseFee + 1n));
+      await backend.handleAction({
+        to: PAYEE,
+        from: ADDR,
+        maxPriorityFeePerGas: TIP,
+      });
+      expect(await client.getBalance({ address: ADDR })).toBe(
+        capped - 21_000n * (baseFee + TIP),
+      );
+    });
+
+    it("a transaction that gives no fee runs free, and sees a zero gas price", async () => {
+      const { backend, client } = await feeBackend();
+      const reader = getAddress("0x00000000000000000000000000000000000fee03");
+      // GASPRICE PUSH0 SSTORE STOP
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setCode`,
+        params: [reader, "0x3a5f5500"],
+      });
+      const before = await client.getBalance({ address: ADDR });
+      await backend.handleAction({ to: reader, from: ADDR, value: 4n });
+      expect(await client.getBalance({ address: ADDR })).toBe(before - 4n);
+      expect(await slot0(client, reader)).toBe(0n);
+    });
+
+    it("a call sees the price a transaction with fees pays (GASPRICE)", async () => {
+      const { backend, client, baseFee } = await feeBackend();
+      const reader = getAddress("0x00000000000000000000000000000000000fee03");
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setCode`,
+        params: [reader, "0x3a5f5500"],
+      });
+      await backend.handleAction({
+        to: reader,
+        from: ADDR,
+        maxFeePerGas: baseFee * 2n,
+        maxPriorityFeePerGas: TIP,
+      });
+      expect(await slot0(client, reader)).toBe(baseFee + TIP);
+    });
+
+    it("a contract reads the forked block as the chain answers it, in a call", async () => {
+      // On the chain itself, not the runner's anvil: anvil prices blobs by
+      // mainnet's rules (Gnosis' minimum is 1 gwei, anvil answers 1).
+      const chainRpc = getEndpoint()!;
+      const backend = await createBackend({
+        upstreamRpcUrl: chainRpc,
+        blockNumber: FORK_BLOCK_NUMBER,
+        chainId: CHAIN_ID,
+      });
+      const client = createPublicClient({
+        chain: gnosis,
+        transport: backend.transport,
+        cacheTime: 0,
+      });
+      // What each returns, read on the chain itself at the forked block (an
+      // eth_call with the same code overridden in). COINBASE is not among
+      // them: a fork's is zero. NUMBER and TIMESTAMP stay the forked
+      // block's in a transaction too.
+      const OPS = {
+        CHAINID: "46",
+        GASLIMIT: "45",
+        PREVRANDAO: "44",
+        BLOBBASEFEE: "4a",
+        ...(laterBlocks
+          ? {}
+          : {
+              NUMBER: "43",
+              TIMESTAMP: "42",
+              "BLOCKHASH(n - 1)": "6001430340",
+            }),
+      };
+      const answers: Record<string, [string, string]> = {};
+      for (const [i, [name, op]] of Object.entries(OPS).entries()) {
+        const reader = getAddress(
+          `0x00000000000000000000000000000000000e${i.toString(16).padStart(4, "0")}`,
+        );
+        const code = `0x${op}5f5260205ff3` as const;
+        await backend.handleAction({
+          type: "rpc",
+          method: `${prefix}_setCode`,
+          params: [reader, code],
+        });
+        const ours = (await client.call({ to: reader, data: "0x" })).data;
+        const response = (await (
+          await fetch(chainRpc, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "eth_call",
+              params: [
+                { to: reader, data: "0x" },
+                `0x${FORK_BLOCK_NUMBER.toString(16)}`,
+                { [reader]: { code } },
+              ],
+            }),
+          })
+        ).json()) as { result: string };
+        answers[name] = [String(ours), response.result];
+      }
+      for (const [name, [ours, chain]] of Object.entries(answers))
+        expect({ name, value: ours }).toEqual({ name, value: chain });
+    });
+
+    it("refuses a max fee below the base fee, and a tip above the max fee", async () => {
+      const { backend, baseFee } = await feeBackend();
+      await expect(
+        backend.handleAction({
+          to: PAYEE,
+          from: ADDR,
+          maxFeePerGas: baseFee - 1n,
+        }),
+      ).rejects.toThrow(/is below the base fee/);
+      await expect(
+        backend.handleAction({
+          to: PAYEE,
+          from: ADDR,
+          maxFeePerGas: baseFee * 2n,
+          maxPriorityFeePerGas: baseFee * 2n + 1n,
+        }),
+      ).rejects.toThrow(/is higher than the max fee per gas/);
+    });
+
+    it("refuses a sender that cannot pay for its gas used, and keeps nothing of it", async () => {
+      const { backend, client, baseFee } = await feeBackend();
+      const poor = getAddress("0x00000000000000000000000000000000000fee04");
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setBalance`,
+        params: [poor, "0x1000"],
+      });
+      await expect(
+        backend.handleAction({
+          to: PAYEE,
+          from: poor,
+          value: 1n,
+          maxFeePerGas: baseFee,
+        }),
+      ).rejects.toThrow(`${poor} cannot pay the fee: the gas used costs`);
+      expect(await client.getBalance({ address: poor })).toBe(0x1000n);
+      expect(await client.getBalance({ address: PAYEE })).toBe(0n);
+    });
+
     it("executes a transaction action (approve on WXDAI)", async () => {
       const { backend } = await makeBackend();
       const approveData =
@@ -360,9 +587,14 @@ export function describeBackendSuite(
         blockNumber: BigInt(FORK_BLOCK_NUMBER),
       });
 
-      await backend.handleAction({ from: ADDR, data: INITCODE } as Action);
+      const receipt = await backend.handleAction({
+        from: ADDR,
+        data: INITCODE,
+      } as Action);
       const first = getContractAddress({ from: ADDR, nonce: BigInt(txCount) });
       expect(await client.getCode({ address: first })).toBe(RUNTIME);
+      // The receipt names the contract the deployment created.
+      expect(receipt?.contractAddress?.toLowerCase()).toBe(first.toLowerCase());
 
       // A second deploy must land at exactly the next nonce — catches any
       // double nonce accounting in the backend.

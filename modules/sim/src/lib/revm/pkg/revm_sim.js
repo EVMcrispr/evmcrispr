@@ -211,9 +211,10 @@ export class RevmFork {
      * @param {bigint} chain_id
      * @param {bigint} block_number
      * @param {bigint} base_timestamp
+     * @param {bigint} base_fee
      */
-    constructor(chain_id, block_number, base_timestamp) {
-        const ret = wasm.revmfork_new(chain_id, block_number, base_timestamp);
+    constructor(chain_id, block_number, base_timestamp, base_fee) {
+        const ret = wasm.revmfork_new(chain_id, block_number, base_timestamp, base_fee);
         this.__wbg_ptr = ret;
         RevmForkFinalization.register(this, this.__wbg_ptr, this);
         return this;
@@ -233,6 +234,33 @@ export class RevmFork {
             const ptr1 = passStringToWasm0(balance, wasm.__wbindgen_export, wasm.__wbindgen_export2);
             const len1 = WASM_VECTOR_LEN;
             wasm.revmfork_setBalance(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred3_0 = r0;
+            deferred3_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * @param {bigint} gas_limit
+     * @param {string} prevrandao
+     * @param {bigint} excess_blob_gas
+     * @param {string} blob_base_fee
+     * @returns {string}
+     */
+    setBlockHeader(gas_limit, prevrandao, excess_blob_gas, blob_base_fee) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(prevrandao, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(blob_base_fee, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len1 = WASM_VECTOR_LEN;
+            wasm.revmfork_setBlockHeader(retptr, this.__wbg_ptr, gas_limit, ptr0, len0, excess_blob_gas, ptr1, len1);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             deferred3_0 = r0;

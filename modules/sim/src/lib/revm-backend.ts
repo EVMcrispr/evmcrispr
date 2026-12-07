@@ -1,15 +1,17 @@
 import {
   type Action,
+  chargedFees,
   describeRevertData,
   ErrorException,
   isRpcAction,
   isTransactionAction,
   RevertError,
+  unpaidFeeError,
 } from "@evmcrispr/sdk";
-import { custom, keccak256, numberToHex } from "viem";
+import { custom, getAddress, keccak256, numberToHex } from "viem";
 import {
   createBatchFetcher,
-  fetchBlockTimestamp,
+  fetchForkBlock,
   rawTransactionAction,
   resolveLatestBlockNumber,
   rpcFetch,
@@ -31,6 +33,8 @@ type Envelope =
   | { kind: "value"; value: `0x${string}` }
   | {
       kind: "success";
+      /** The contract a deployment created. */
+      contractAddress?: `0x${string}` | null;
       returnData: `0x${string}`;
       gasUsed: number;
       logs: {
@@ -48,6 +52,9 @@ type Envelope =
   | { kind: "revert"; revertData: `0x${string}` }
   | { kind: "halt"; reason: string }
   | { kind: "misses"; misses: Miss[] }
+  /** A transaction that gave fees and whose sender cannot pay them for the
+   *  gas it used: nothing was committed. */
+  | { kind: "unpaidFee"; fee: `0x${string}`; balance: `0x${string}` }
   | { kind: "error"; message: string };
 
 /** Backstop for a non-converging replay loop. A pass reports every cold read
@@ -75,17 +82,30 @@ export async function createRevmBackend(
   const baseBlockNumber = opts.blockNumber
     ? BigInt(opts.blockNumber)
     : await resolveLatestBlockNumber(upstreamRpcUrl, signal);
-  const baseTimestamp = await fetchBlockTimestamp(
+  const forkBlock = await fetchForkBlock(
     upstreamRpcUrl,
     baseBlockNumber,
     signal,
   );
+  const { timestamp: baseTimestamp, baseFee } = forkBlock;
 
   const fork = new revm.RevmFork(
     BigInt(chainId),
     baseBlockNumber,
     baseTimestamp,
+    baseFee,
   );
+  {
+    const set = JSON.parse(
+      fork.setBlockHeader(
+        forkBlock.gasLimit,
+        forkBlock.prevRandao,
+        forkBlock.excessBlobGas,
+        numberToHex(forkBlock.blobBaseFee),
+      ),
+    ) as Envelope;
+    if (set.kind === "error") throw new ErrorException(set.message);
+  }
   // Fork state is read at the pinned block, mirroring RPCStateManager's blockTag.
   const blockTag = numberToHex(baseBlockNumber);
   /** Accounts already seeded (or mutated in-sim) — never re-fetch upstream,
@@ -406,6 +426,8 @@ export async function createRevmBackend(
 
     const from = action.from ?? `0x${"0".repeat(40)}`;
     await prefetchAccounts([from as `0x${string}`, action.to]);
+    // Checked here, so both backends refuse a fee the same way.
+    const fees = chargedFees(action, baseFee);
     const tx = JSON.stringify({
       from,
       to: action.to,
@@ -413,6 +435,8 @@ export async function createRevmBackend(
       value: action.value !== undefined ? numberToHex(action.value) : undefined,
       gas: action.gas !== undefined ? numberToHex(action.gas) : undefined,
       nonce: action.nonce !== undefined ? numberToHex(action.nonce) : undefined,
+      maxFeePerGas: fees && numberToHex(fees.maxFeePerGas),
+      maxPriorityFeePerGas: fees && numberToHex(fees.maxPriorityFeePerGas),
     });
 
     const env = await execWithReplay(() => fork.transact(tx), {
@@ -430,6 +454,13 @@ export async function createRevmBackend(
     if (env.kind === "halt") {
       throw new RevertError(`Transaction reverted: ${env.reason}`);
     }
+    if (env.kind === "unpaidFee")
+      throw unpaidFeeError(
+        chainId,
+        getAddress(from),
+        BigInt(env.fee),
+        BigInt(env.balance),
+      );
     if (env.kind !== "success") {
       throw new ErrorException(
         `unexpected revm result: ${JSON.stringify(env)}`,
@@ -440,6 +471,7 @@ export async function createRevmBackend(
       status: "success",
       blockNumber: fork.blockNumber(),
       transactionHash: syntheticTxHash(action, txCounter++),
+      contractAddress: env.contractAddress ?? undefined,
       gasUsed: BigInt(env.gasUsed),
       logs: env.logs.map((log, logIndex) => ({ ...log, logIndex })),
       balanceChanges: (env.balanceChanges ?? []).map((c) => ({

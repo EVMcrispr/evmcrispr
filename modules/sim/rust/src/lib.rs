@@ -17,10 +17,22 @@ pub struct RevmFork {
 #[wasm_bindgen]
 impl RevmFork {
     #[wasm_bindgen(constructor)]
-    pub fn new(chain_id: u64, block_number: u64, base_timestamp: u64) -> RevmFork {
+    pub fn new(chain_id: u64, block_number: u64, base_timestamp: u64, base_fee: u64) -> RevmFork {
         RevmFork {
-            inner: Fork::new(chain_id, block_number, base_timestamp),
+            inner: Fork::new(chain_id, block_number, base_timestamp, base_fee),
         }
+    }
+
+    #[wasm_bindgen(js_name = setBlockHeader)]
+    pub fn set_block_header(
+        &mut self,
+        gas_limit: u64,
+        prevrandao: &str,
+        excess_blob_gas: u64,
+        blob_base_fee: &str,
+    ) -> String {
+        self.inner
+            .set_block_header(gas_limit, prevrandao, excess_blob_gas, blob_base_fee)
     }
 
     #[wasm_bindgen(js_name = insertAccount)]

@@ -20,8 +20,9 @@ export class RevmFork {
     insertBlockHash(number: bigint, hash: string): string;
     insertStorage(addr: string, slot: string, value: string): string;
     mine(blocks: bigint): void;
-    constructor(chain_id: bigint, block_number: bigint, base_timestamp: bigint);
+    constructor(chain_id: bigint, block_number: bigint, base_timestamp: bigint, base_fee: bigint);
     setBalance(addr: string, balance: string): string;
+    setBlockHeader(gas_limit: bigint, prevrandao: string, excess_blob_gas: bigint, blob_base_fee: string): string;
     setCode(addr: string, code: string): string;
     setStorage(addr: string, slot: string, value: string): string;
     transact(tx_json: string): string;
@@ -42,8 +43,9 @@ export interface InitOutput {
     readonly revmfork_insertBlockHash: (a: number, b: number, c: bigint, d: number, e: number) => void;
     readonly revmfork_insertStorage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly revmfork_mine: (a: number, b: bigint) => void;
-    readonly revmfork_new: (a: bigint, b: bigint, c: bigint) => number;
+    readonly revmfork_new: (a: bigint, b: bigint, c: bigint, d: bigint) => number;
     readonly revmfork_setBalance: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly revmfork_setBlockHeader: (a: number, b: number, c: bigint, d: number, e: number, f: bigint, g: number, h: number) => void;
     readonly revmfork_setCode: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly revmfork_setStorage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly revmfork_transact: (a: number, b: number, c: number, d: number) => void;

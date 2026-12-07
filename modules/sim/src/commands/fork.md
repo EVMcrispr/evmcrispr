@@ -101,6 +101,42 @@ sim:fork --as $who --on gnosis (
   executes all batched calls atomically in a single self-call transaction. An
   existing delegation on the EOA is reused as-is.
 
+## Fees
+
+On the `ethereumjs`, `revm` and `rpc` backends a transaction pays a fee only
+when it gives one. `exec` and `send` with `--max-fee-per-gas` or
+`--max-priority-fee-per-gas` pay what their gas used costs at the EIP-1559
+price, `min(max fee, base fee + priority fee)`, against the base fee of the
+forked block. A missing priority fee is 0, and a missing max fee is the base
+fee plus the priority fee. A max fee below the base fee is refused, as is a
+sender that cannot pay for the gas it used (nothing of the transaction is
+kept). Contracts read that price with `GASPRICE`, and the block's base fee
+with `BASEFEE`.
+
+A transaction that gives no fee runs free, at a gas price of 0, so an
+impersonated account needs no funds for gas. No block producer is paid (the
+fork's coinbase is the zero address), and the base fee stays the forked
+block's for the whole fork.
+
+A contract reads the forked block as the chain answers it: its chain id,
+number, timestamp, gas limit, `PREVRANDAO` (the block's mixHash), blob base
+fee (the chain's own, e.g. Gnosis' 1 gwei minimum) and the hashes of the
+blocks before it, in a call and in a transaction alike (the fork's
+transactions run in the forked block; `wait` moves its number and
+timestamp on). The gas limit is not a cap: a transaction may ask for more.
+On `rpc` the node simulates the blocks after the forked one, so a contract
+reads their number, timestamp and hashes instead.
+
+```evml
+load sim
+
+sim:fork --using revm (
+  sim:set-balance @me 1e18
+  send 0x000000000000000000000000000000000000dEaD --value 1 --max-priority-fee-per-gas 1e9
+  sim:expect @bool(@balance(ETH @me) < 1e18 - 1)
+)
+```
+
 ## Cross-chain simulation
 
 A fork is **multichain**: `switch` inside a fork block moves between one fork per chain instead of failing, and each chain keeps its own state, so switching back and forth is safe.

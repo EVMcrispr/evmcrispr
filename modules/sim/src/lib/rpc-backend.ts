@@ -1,25 +1,29 @@
 import {
   type Action,
+  chargedFees,
   describeRevertData,
   ErrorException,
   isRpcAction,
   isTransactionAction,
   RevertError,
+  unpaidFeeError,
 } from "@evmcrispr/sdk";
 import {
   type Address,
   custom,
   getAddress,
+  getContractAddress,
   type Hex,
   hexToBigInt,
   numberToHex,
   pad,
   toEventSelector,
+  zeroAddress,
 } from "viem";
 import {
   type BalanceChange,
   createBatchFetcher,
-  fetchBlockTimestamp,
+  fetchForkBlock,
   rawTransactionAction,
   resolveLatestBlockNumber,
   rpcFetch,
@@ -100,6 +104,7 @@ interface Call {
   data?: Hex;
   value?: Hex;
   gas?: Hex;
+  gasPrice?: Hex;
 }
 
 interface SimBlock {
@@ -124,11 +129,12 @@ export async function createRpcBackend(
   const baseBlockNumber = opts.blockNumber
     ? BigInt(opts.blockNumber)
     : await resolveLatestBlockNumber(upstreamRpcUrl, signal);
-  const baseTimestamp = await fetchBlockTimestamp(
+  const forkBlock = await fetchForkBlock(
     upstreamRpcUrl,
     baseBlockNumber,
     signal,
   );
+  const { timestamp: baseTimestamp, baseFee } = forkBlock;
   const blockTag = numberToHex(baseBlockNumber);
 
   // Mirrors the in-process engines: blocks advance only when mined, time
@@ -168,10 +174,26 @@ export async function createRpcBackend(
     return openBlock();
   };
 
+  // Not every node takes a blob base fee among a block's overrides (anvil
+  // refuses the field): one that refuses it is not sent it again.
+  let blobOverride = true;
+  const refusesBlobOverride = (message: string) =>
+    blobOverride && /blobBaseFee/.test(message);
+
+  // Every simulated block has the forked block's environment, as the
+  // in-process engines give it: its gas limit, PREVRANDAO and blob base
+  // fee, and no block producer (COINBASE is zero). Its number and time are
+  // later: the node only simulates blocks after the one it is pinned to.
   const encode = (block: SimBlock) => ({
     blockOverrides: {
       number: numberToHex(block.number),
       time: numberToHex(block.time),
+      gasLimit: numberToHex(forkBlock.gasLimit),
+      prevRandao: forkBlock.prevRandao,
+      ...(blobOverride
+        ? { blobBaseFee: numberToHex(forkBlock.blobBaseFee) }
+        : {}),
+      feeRecipient: zeroAddress,
     },
     ...(Object.keys(block.overrides).length > 0
       ? { stateOverrides: block.overrides }
@@ -200,18 +222,22 @@ export async function createRpcBackend(
   async function simulate(
     blocks: SimBlock[],
   ): Promise<{ calls: CallResult[] }[]> {
-    const params = simulateParams(blocks);
     for (let attempt = 1; ; attempt++) {
       try {
         return await rpcFetch(
           upstreamRpcUrl,
           "eth_simulateV1",
-          params,
+          simulateParams(blocks),
           signal,
           SIMULATE_TIMEOUT_MS,
         );
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        if (refusesBlobOverride(message)) {
+          blobOverride = false;
+          attempt--;
+          continue;
+        }
         if (
           /code -32601\)|method not found|does not exist|not supported/i.test(
             message,
@@ -301,9 +327,33 @@ export async function createRpcBackend(
   // Native balances at the end of the history, as far as they are known:
   // read once, then followed through every transaction's transfers, so a
   // transaction needs no read before it (a value's top-up) or after it
-  // (its balance changes) for an account seen before. With validation off
-  // no fee is charged, so only transfers and overrides move a balance.
+  // (its balance changes) for an account seen before. A transaction that
+  // gives no fee is charged none (validation is off); one that gives fees
+  // has its sender's balance set to what it pays (see below), so only
+  // transfers, fees and overrides move a balance.
   const known = new Map<Address, bigint>();
+
+  // What each sender's nonce is at the end of the history: the one it had
+  // (at the pinned block, unless an explicit nonce set it), plus every
+  // transaction of its in the history since. What a deployment's address
+  // is derived from.
+  const nonces = new Map<Address, { base?: bigint; since: bigint }>();
+  async function nonceOf(address: Address): Promise<bigint> {
+    const entry = nonces.get(address);
+    if (entry?.base !== undefined) return entry.base + entry.since;
+    const base = BigInt(
+      await rpcFetch(
+        upstreamRpcUrl,
+        "eth_getTransactionCount",
+        [address, blockTag],
+        signal,
+      ),
+    );
+    const now = nonces.get(address) ?? { since: 0n };
+    now.base ??= base;
+    nonces.set(address, now);
+    return now.base + now.since;
+  }
 
   // ── reads ──
 
@@ -651,6 +701,8 @@ export async function createRpcBackend(
     action: Action,
   ): Promise<SyntheticReceipt | undefined> {
     if (!isTransactionAction(action)) return undefined;
+    // Checked first, so every engine refuses a fee the same way.
+    const fees = chargedFees(action, baseFee);
     const call = toCall({
       from: action.from ?? `0x${"0".repeat(40)}`,
       to: action.to,
@@ -658,44 +710,71 @@ export async function createRpcBackend(
       value: action.value,
       gas: action.gas,
     });
+    const sender = getAddress(call.from!);
+    const explicit =
+      action.nonce !== undefined ? BigInt(action.nonce) : undefined;
+    // A deployment's address: the sender's nonce before it.
+    const nonce = explicit ?? (action.to ? undefined : await nonceOf(sender));
     // An explicit nonce (--nonce) is what a CREATE address is derived
     // from: the node takes it from the sender's state, so it is set there.
-    if (action.nonce !== undefined) {
-      const sender = getAddress(call.from!);
+    if (explicit !== undefined) {
       const at = overrideBlock();
       at.overrides[sender] = {
         ...at.overrides[sender],
-        nonce: numberToHex(action.nonce),
+        nonce: numberToHex(explicit),
       };
     }
     // Like the in-process engines (EthereumJS's skipBalance), a sender
     // short of the value it sends is topped up to it: what a run shows is
     // where the value goes, not whether the account was funded first.
-    if (action.value) {
-      const sender = getAddress(call.from!);
-      const balance = known.get(sender) ?? (await balanceOf([sender]))[0];
+    let balance: bigint | undefined;
+    if (action.value || fees) {
+      balance = known.get(sender) ?? (await balanceOf([sender]))[0];
       known.set(sender, balance);
-      if (balance < action.value) {
+      if (action.value && balance < action.value) {
         const at = overrideBlock();
         at.overrides[sender] = {
           ...at.overrides[sender],
           balance: numberToHex(action.value),
         };
-        known.set(sender, action.value);
+        balance = action.value;
+        known.set(sender, balance);
       }
+    }
+    // A transaction that gives fees runs at the price it pays, so GASPRICE
+    // reads it. What it pays is settled here, as the in-process engines
+    // settle it: its gas used at that price, from the sender, to nobody.
+    // The node would first ask for its whole gas limit at that price, so
+    // the sender holds that much more while it runs (`cushion`), and its
+    // balance and the fee recipient's are set right after it.
+    let cushion = 0n;
+    let cushioned: { block: SimBlock; previous: Override | undefined } | null =
+      null;
+    if (fees) {
+      call.gasPrice = numberToHex(fees.gasPrice);
+      cushion = (action.gas ?? forkBlock.gasLimit) * fees.gasPrice;
+      const at = overrideBlock();
+      cushioned = { block: at, previous: at.overrides[sender] };
+      at.overrides[sender] = {
+        ...at.overrides[sender],
+        balance: numberToHex(balance! + cushion),
+      };
     }
     const block = callBlock();
     block.calls.push(call);
     // The sender's and recipient's balances after it, read in the same
-    // request when not known yet: the accounts a transfer moves most.
+    // request when not known yet: the accounts a transfer moves most. With
+    // fees, the sender's and the fee recipient's are read before it too.
     const ends = [
       ...new Set(
-        [call.from, call.to]
+        [call.from, call.to, ...(fees ? [zeroAddress] : [])]
           .filter((a): a is Address => !!a)
           .map((a) => getAddress(a))
-          .filter((a) => !known.has(a)),
+          .filter((a) => fees !== undefined || !known.has(a)),
       ),
     ];
+    const starts = fees ? [sender, zeroAddress] : [];
+    const reader = { [READER]: { code: BALANCE_READER } };
     const request: SimBlock[] =
       ends.length === 0
         ? history
@@ -703,37 +782,49 @@ export async function createRpcBackend(
             ...history.slice(0, -1),
             {
               ...block,
-              overrides: {
-                ...block.overrides,
-                [READER]: { code: BALANCE_READER },
-              },
+              overrides: { ...block.overrides, ...reader },
               calls: [
-                ...block.calls,
+                ...block.calls.slice(0, -1),
+                ...starts.map((a) => ({ to: READER, data: pad(a) })),
+                call,
                 ...ends.map((a) => ({ to: READER, data: pad(a) })),
               ],
             },
           ];
+    /** Undo what this transaction added: its call and its cushion. */
+    const withdraw = () => {
+      block.calls.pop();
+      if (cushioned) {
+        if (cushioned.previous)
+          cushioned.block.overrides[sender] = cushioned.previous;
+        else delete cushioned.block.overrides[sender];
+      }
+    };
     let results: { calls: CallResult[] }[];
     try {
       results = await simulate(request);
     } catch (err) {
-      block.calls.pop();
+      withdraw();
       throw err;
     }
     const lastCalls = results.at(-1)!.calls;
-    const result = lastCalls[block.calls.length - 1];
+    const at = block.calls.length - 1 + starts.length;
+    const result = lastCalls[at];
+    const word = (r: CallResult | undefined) =>
+      r?.status === "0x1" && r.returnData.length === 66
+        ? hexToBigInt(r.returnData)
+        : undefined;
     // A read that did not answer a word is left unknown, to be read alone.
     const endBalances = new Map<Address, bigint>();
     ends.forEach((a, i) => {
-      const read = lastCalls[block.calls.length + i];
-      if (read?.status === "0x1" && read.returnData.length === 66)
-        endBalances.set(a, hexToBigInt(read.returnData));
+      const value = word(lastCalls[at + 1 + i]);
+      if (value !== undefined) endBalances.set(a, value);
     });
     // Whether it joins the history or not, overrides it opened may have.
     changed();
     if (result.status !== "0x1") {
       // A failed transaction changes nothing a run looks at again.
-      block.calls.pop();
+      withdraw();
       throw failure(result, "Transaction reverted");
     }
 
@@ -750,6 +841,60 @@ export async function createRpcBackend(
     // Value sent with no transfer reported: this node does not trace them,
     // so balances can no longer be followed from its logs.
     if (action.value && transfers.length === 0) known.clear();
+
+    const gasUsed = hexToBigInt(result.gasUsed);
+    let feePaid = 0n;
+    if (fees) {
+      // What the transfers leave the sender and the fee recipient with,
+      // from their balances before it, whatever the node charged or paid.
+      const net = (address: Address) => {
+        let delta = 0n;
+        for (const log of transfers) {
+          const value = hexToBigInt(log.data);
+          if (getAddress(`0x${log.topics[1].slice(-40)}`) === address)
+            delta -= value;
+          if (getAddress(`0x${log.topics[2].slice(-40)}`) === address)
+            delta += value;
+        }
+        return delta;
+      };
+      const senderBefore = word(lastCalls[at - 2]);
+      const recipientBefore = word(lastCalls[at - 1]);
+      if (senderBefore === undefined || recipientBefore === undefined) {
+        withdraw();
+        throw new ErrorException(
+          "the rpc engine could not read the balances a transaction's fee is settled from",
+        );
+      }
+      const left = senderBefore - cushion + net(sender);
+      feePaid = gasUsed * fees.gasPrice;
+      if (left < feePaid) {
+        withdraw();
+        throw unpaidFeeError(chainId, sender, feePaid, left);
+      }
+      const settle = overrideBlock();
+      const recipientAfter = recipientBefore + net(zeroAddress);
+      settle.overrides[sender] = {
+        ...settle.overrides[sender],
+        balance: numberToHex(left - feePaid),
+      };
+      settle.overrides[zeroAddress] = {
+        ...settle.overrides[zeroAddress],
+        balance: numberToHex(recipientAfter),
+      };
+      endBalances.set(sender, left - feePaid);
+      endBalances.set(zeroAddress, recipientAfter);
+      known.set(sender, balance!);
+    }
+    // It used a nonce: the explicit one, which the sender's then follows,
+    // or the next.
+    if (explicit !== undefined)
+      nonces.set(sender, { base: explicit + 1n, since: 0n });
+    else {
+      const entry = nonces.get(sender) ?? { since: 0n };
+      entry.since += 1n;
+      nonces.set(sender, entry);
+    }
     // traceTransfers' logs are the tracer's; EIP-7708's are the chain's own
     // and stay in the receipt, as a node mines them.
     const logs = result.logs
@@ -760,9 +905,21 @@ export async function createRpcBackend(
       status: "success",
       blockNumber: block.number,
       transactionHash: syntheticTxHash(action, txCounter++),
-      gasUsed: hexToBigInt(result.gasUsed),
+      ...(action.to
+        ? {}
+        : {
+            contractAddress: getContractAddress({
+              from: sender,
+              nonce: nonce!,
+            }),
+          }),
+      gasUsed,
       logs,
-      balanceChanges: await balanceChanges(transfers, endBalances),
+      balanceChanges: await balanceChanges(
+        transfers,
+        endBalances,
+        feePaid ? new Map([[sender, -feePaid]]) : undefined,
+      ),
     };
   }
 
@@ -772,8 +929,9 @@ export async function createRpcBackend(
   async function balanceChanges(
     transfers: CallResult["logs"],
     read: Map<Address, bigint>,
+    fees?: Map<Address, bigint>,
   ): Promise<BalanceChange[]> {
-    const net = new Map<Address, bigint>();
+    const net = new Map<Address, bigint>(fees);
     for (const log of transfers) {
       const from = getAddress(`0x${log.topics[1].slice(-40)}`);
       const to = getAddress(`0x${log.topics[2].slice(-40)}`);
