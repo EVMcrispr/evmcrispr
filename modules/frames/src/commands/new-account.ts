@@ -3,12 +3,13 @@ import {
   BindingsSpace,
   defineCommand,
   ErrorException,
+  sendInline,
 } from "@evmcrispr/sdk";
 import { encodeFunctionData } from "viem";
 import type Frames from "..";
 import { accountContracts, DETERMINISTIC_DEPLOYER } from "../addresses";
 import { frameAccountFactoryAbi } from "../contracts/artifacts";
-import { sendInline, sendingChainId } from "../deploy";
+import { sendingChainId } from "../deploy";
 import { saltValue } from "../salt";
 
 export default defineCommand<Frames>({

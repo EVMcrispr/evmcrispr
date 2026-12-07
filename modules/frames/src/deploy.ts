@@ -1,5 +1,5 @@
-import type { Action, Address, TransactionAction } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException } from "@evmcrispr/sdk";
+import type { Action, Address } from "@evmcrispr/sdk";
+import { chainLabel, ErrorException, sendInline } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import type Frames from ".";
 import { chains } from "./chains";
@@ -12,20 +12,6 @@ import { frameNetworkNames } from "./networks";
  */
 export const FRAME_CHAIN_IDS: readonly number[] = chains.map((c) => c.id);
 export const DEPLOY_GAS = 6_000_000n;
-
-const HASH = /^0x[0-9a-fA-F]{64}$/;
-// Control and bidi characters a host could slip into text (the set
-// viem-frames' printable escapes; the module does not depend on it).
-const UNSAFE =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
-  /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-const printable = (v: unknown) => String(v).replace(UNSAFE, "").slice(0, 200);
-
-interface Receipt {
-  reason?: unknown;
-  status?: unknown;
-  contractAddress?: unknown;
-}
 
 interface Interpreters {
   actionCallback?: (action: Action) => Promise<unknown>;
@@ -77,43 +63,4 @@ export async function deployInline(
   if (typeof address !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(address))
     throw new ErrorException("the deployment receipt has no contract address");
   return address as Address;
-}
-
-/** Send one transaction now, through the host's wallet; its receipt, refused unless it succeeded. */
-export async function sendInline(
-  module: Frames,
-  interpreters: Interpreters,
-  action: TransactionAction,
-): Promise<Receipt> {
-  const { actionCallback } = interpreters;
-  if (!actionCallback)
-    throw new ErrorException(
-      "this command needs an execution context with a wallet: it sends a transaction now.",
-    );
-  const result = await actionCallback(action);
-
-  let receipt: Receipt | undefined;
-  if (typeof result === "string") {
-    if (!HASH.test(result))
-      throw new ErrorException(
-        "the wallet answered with something that is not a transaction hash",
-      );
-    const client = await module.getClient();
-    receipt = await client.waitForTransactionReceipt({ hash: result as Hex });
-  } else if (result && typeof result === "object") {
-    const hash = (result as { transactionHash?: unknown }).transactionHash;
-    if (!("status" in result) && typeof hash === "string" && HASH.test(hash)) {
-      const client = await module.getClient();
-      receipt = await client.waitForTransactionReceipt({ hash: hash as Hex });
-    } else receipt = result as Receipt;
-  }
-
-  if (receipt?.status !== "success") {
-    const status = receipt?.status;
-    const reason = receipt?.reason;
-    throw new ErrorException(
-      `the ${action.to ? "transaction" : "deployment"} did not succeed${status !== undefined ? ` (status ${printable(status)})` : ""}${reason !== undefined ? `: ${printable(reason)}` : ""}`,
-    );
-  }
-  return receipt;
 }
