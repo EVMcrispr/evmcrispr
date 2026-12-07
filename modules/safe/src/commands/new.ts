@@ -52,7 +52,7 @@ export default defineCommand<Safe>({
       );
     }
     const saltNonce = safeUint(opts.salt ?? 0n, "salt nonce");
-    const deployment = safeDeployment(await module.getChainId());
+    const deployment = await safeDeployment(await module.getClient());
     const { singleton, initializer } = multichainSafe(
       deployment,
       owners as Address[],

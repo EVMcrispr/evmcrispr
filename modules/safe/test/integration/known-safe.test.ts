@@ -1,10 +1,16 @@
 import "../setup";
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 import type { TransactionAction } from "@evmcrispr/sdk";
 import { getPublicClient, getWalletClients } from "@evmcrispr/test-utils";
 import { type Address, encodeFunctionData, parseAbi, zeroAddress } from "viem";
 import { gnosis } from "viem/chains";
-import { CANONICAL_DEPLOYMENT as D, isKnownSafe } from "../../src/addresses";
+import knownSafeSet from "../../../contracts/src/known/sets/safe.json";
+import {
+  CREATE2_DEPLOYMENT,
+  CANONICAL_DEPLOYMENT as D,
+  isKnownSafe,
+  safeDeployment,
+} from "../../src/addresses";
 import { SAFE_SELF_ABI } from "../../src/utils/assess";
 import { buildSafeTx } from "../../src/utils/safeTx";
 import {
@@ -42,7 +48,13 @@ const RELEASES: [string, Address, Address][] = [
     "0x41675C099F32341bf84BFc5382aF534df5C7461a",
   ],
   ["1.5.0", D.proxyFactory, D.singleton],
+  [
+    "1.5.0 CREATE2",
+    CREATE2_DEPLOYMENT.proxyFactory,
+    CREATE2_DEPLOYMENT.singleton,
+  ],
 ];
+const ARACHNID = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
 
 const client = getPublicClient();
 const [wallet] = getWalletClients();
@@ -113,7 +125,32 @@ const approvalOf = (approver: Address, on: Address) => {
   };
 };
 
+/** Safe v1.5.0's CREATE2 deployment, put on the fork as `contracts:install
+ *  safe` puts it: each creation replayed through the Arachnid deployer. */
+async function installCreate2Deployment() {
+  for (const contract of knownSafeSet.contracts as {
+    address: Address;
+    salt: `0x${string}`;
+    initCode: `0x${string}`;
+  }[]) {
+    const code = await client.getCode({ address: contract.address });
+    if (code && code !== "0x") continue;
+    const hash = await wallet.sendTransaction({
+      chain: gnosis,
+      account: wallet.account!,
+      to: ARACHNID,
+      data: `${contract.salt}${contract.initCode.slice(2)}`,
+      gas: 15_000_000n,
+    });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe(
+      "success",
+    );
+  }
+}
+
 describe("Safe > known Safes on a chain", () => {
+  beforeAll(installCreate2Deployment, 120_000);
+
   for (const [release, factory, singleton] of RELEASES)
     it(`reviews an approveHash on a Safe ${release} by what it approves`, async () => {
       const approver = await newSafe(
@@ -134,6 +171,20 @@ describe("Safe > known Safes on a chain", () => {
       // The approved transaction's finding, as the approval's own.
       expect(report.findings.map((f) => f.check)).toContain("new-owners");
     }, 60_000);
+
+  it("uses the deployment of the singleton a Safe points to", async () => {
+    // The chain holds both deployments; each Safe is read as its own.
+    for (const deployment of [D, CREATE2_DEPLOYMENT]) {
+      const safe = await newSafe(
+        deployment.proxyFactory,
+        deployment.singleton,
+        wallet.account!.address,
+      );
+      expect(await safeDeployment(client, safe)).toBe(deployment);
+    }
+    // Without a Safe, the canonical one, which the chain holds.
+    expect(await safeDeployment(client)).toBe(D);
+  }, 60_000);
 
   it("blocks an approveHash on a contract that is not a Safe", async () => {
     const approver = await newSafe(

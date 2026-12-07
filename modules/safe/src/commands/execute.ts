@@ -163,7 +163,7 @@ export default defineCommand<Safe>({
           buildSafeTx(
             actions!,
             (await getSafeNonce(client, safe)) + earlier,
-            await batchDeployment(client, chainId, actions!),
+            await batchDeployment(client, actions!, safe),
           ),
         ));
     expectKind(signable, "transaction");

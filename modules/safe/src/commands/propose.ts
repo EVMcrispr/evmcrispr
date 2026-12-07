@@ -142,7 +142,7 @@ export default defineCommand<Safe>({
                 opts.nonce !== undefined
                   ? safeUint(opts.nonce, "nonce")
                   : await getNextNonce(module, client, chainId, safe),
-                await batchDeployment(client, chainId, actions!),
+                await batchDeployment(client, actions!, safe),
               ),
             );
     expectHash(signable, opts.hash);

@@ -119,7 +119,7 @@ export default defineCommand<Safe>({
           opts.nonce !== undefined
             ? safeUint(opts.nonce, "nonce")
             : (await getSafeNonce(client, safe)) + pending.executions,
-          await batchDeployment(client, chainId, actions),
+          await batchDeployment(client, actions, safe),
         ),
       );
     } else {

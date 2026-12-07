@@ -82,7 +82,6 @@ const assess = (tx: SafeTx, withState: typeof state | null = state) =>
     SAFE,
     tx,
     decodeSafeTxCalls(signableOf(tx)),
-    D,
     withState ?? undefined,
   );
 const checks = (tx: SafeTx) => assess(tx).map((f) => f.check);
@@ -504,7 +503,7 @@ describe("Safe > utils > assess", () => {
   describe("what a transaction leaves the Safe with", () => {
     const known = { ...state, modules: false };
     const after = (tx: SafeTx) =>
-      assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), D, state)
+      assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), state)
         .after;
 
     it("is the state it was given when nothing touches it", () => {
@@ -516,7 +515,7 @@ describe("Safe > utils > assess", () => {
       const reason = `calls ${OTHER} while the Safe has a module enabled, which can change the Safe from inside that call`;
       const tx = txOf([transfer]);
       expect(
-        assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), D, {
+        assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), {
           ...state,
           modules: true,
         }).after,
@@ -534,13 +533,8 @@ describe("Safe > utils > assess", () => {
     it("is unknown once a module is enabled and the Safe runs a guard or pays a refund", () => {
       // Nothing here calls another contract, but the Safe itself does.
       const effects = (tx: SafeTx, from: SafeState) =>
-        assessSafeTxEffects(
-          SAFE,
-          tx,
-          decodeSafeTxCalls(signableOf(tx)),
-          D,
-          from,
-        ).after;
+        assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), from)
+          .after;
       const own = self("changeThreshold", [1n]);
       const guarded = { ...state, guard: OTHER };
       const guardReason = `runs the guard ${OTHER} while the Safe has a module enabled, which can change the Safe from inside that call`;
@@ -603,8 +597,7 @@ describe("Safe > utils > assess", () => {
     it("is not told without the state to start from", () => {
       const tx = txOf([transfer]);
       expect(
-        assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx)), D)
-          .after,
+        assessSafeTxEffects(SAFE, tx, decodeSafeTxCalls(signableOf(tx))).after,
       ).to.equal(undefined);
     });
   });

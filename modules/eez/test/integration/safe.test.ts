@@ -46,7 +46,7 @@ const run = (script: string) =>
 describe.skipIf(!devnet)("Safe on the EEZ devnet", () => {
   beforeAll(async () => {
     await ensureFunded();
-    const { proxyFactory } = safeDeployment(L1_ID);
+    const { proxyFactory } = await safeDeployment(l1);
     const code = await l1.getCode({ address: proxyFactory });
     if (!code || code === "0x") {
       throw new Error(

@@ -31,7 +31,7 @@ export default defineHelper<Safe>({
   async run(module, { owner, salt }) {
     if (isAddressEqual(owner, zeroAddress) || isAddressEqual(owner, SENTINEL))
       throw new ErrorException("owner must be a valid Safe owner");
-    const deployment = safeDeployment(await module.getChainId());
+    const deployment = await safeDeployment(await module.getClient());
     const { singleton, initializer } = multichainSafe(deployment, [owner], 1n);
     return predictSafeAddress(
       deployment,

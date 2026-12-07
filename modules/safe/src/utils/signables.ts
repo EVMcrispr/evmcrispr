@@ -36,11 +36,11 @@ import {
 import {
   FALLBACK_HANDLER_STORAGE_SLOT,
   GUARD_STORAGE_SLOT,
+  isDeployment,
   isKnownSafe,
   isMultiSend,
   MODULE_GUARD_STORAGE_SLOT,
   multiSendZeroIsSelf,
-  safeDeployment,
 } from "../addresses";
 import {
   APPROVE_HASH_ABI,
@@ -686,8 +686,8 @@ export function decodeSafeTxCalls(
         ...decodeLocalCall(APPROVE_HASH_ABI, data),
       };
     }
-    const deployment = safeDeployment(signable.chainId);
-    if (operation === 1 && isAddressEqual(to, deployment.migration)) {
+    // Either v1.5.0 deployment's SafeMigration is Safe's own.
+    if (operation === 1 && isDeployment("migration", to)) {
       const method = MIGRATION_METHODS.find(
         (m) => toFunctionSelector(`${m}()`) === data,
       );
@@ -1003,13 +1003,7 @@ export async function reviewSafeSignable(
   const state = { readiness, chain, signatures: checks };
   const effects =
     signable.kind === "transaction"
-      ? assessSafeTxEffects(
-          signable.safe,
-          signable.tx,
-          decodedCalls,
-          safeDeployment(signable.chainId),
-          safeState,
-        )
+      ? assessSafeTxEffects(signable.safe, signable.tx, decodedCalls, safeState)
       : undefined;
   // What the transaction itself does, approvals of other Safes' items
   // included: an approval is judged by what it authorizes.

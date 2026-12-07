@@ -10,7 +10,7 @@ import { evml } from "@evmcrispr/test-utils/evml";
 import { installAssertionsCore } from "@evmcrispr/test-utils/onchain";
 import { encodeFunctionData, getAddress, parseAbi } from "viem";
 import { gnosis } from "viem/chains";
-import { SIGN_MESSAGE_LIB, safeDeployment } from "../../src/addresses";
+import { CANONICAL_DEPLOYMENT, SIGN_MESSAGE_LIB } from "../../src/addresses";
 import {
   multichainSafe,
   predictSafeAddress,
@@ -97,7 +97,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
  *  address that has sent one. */
 async function deploySafe() {
   const client = getPublicClient();
-  const deployment = safeDeployment(gnosis.id);
+  const deployment = CANONICAL_DEPLOYMENT;
   const { singleton, initializer } = multichainSafe(deployment, [OWNER], 1n);
   const address = predict();
   if ((await client.getCode({ address }))?.length) return address;
@@ -131,7 +131,7 @@ async function deploySafe() {
 }
 
 function predict() {
-  const deployment = safeDeployment(gnosis.id);
+  const deployment = CANONICAL_DEPLOYMENT;
   const { singleton, initializer } = multichainSafe(deployment, [OWNER], 1n);
   return predictSafeAddress(
     deployment,

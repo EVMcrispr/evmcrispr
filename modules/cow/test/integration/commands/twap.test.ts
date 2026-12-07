@@ -2,11 +2,11 @@ import "../../setup";
 import { beforeAll, describe, expect, it } from "bun:test";
 import {
   buildSafeTx,
+  CANONICAL_DEPLOYMENT,
   encodeExecTransaction,
   encodeSafeDeployment,
   predictSafeAddress,
   preValidatedSignature,
-  safeDeployment,
   safeFactoryAbi,
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
@@ -86,7 +86,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
   let saltCount = 0n;
   /** A new 1-of-1 Safe of the controller, holding `funds` WXDAI. */
   async function newSafe(funds = total): Promise<Address> {
-    const deployment = safeDeployment(100);
+    const deployment = CANONICAL_DEPLOYMENT;
     const initializer = safeInitializer(
       [controller],
       1n,
@@ -327,7 +327,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
   }, 120000);
 
   it("registers two orders in one Safe transaction, setting the handler once", async () => {
-    const deployment = safeDeployment(100);
+    const deployment = CANONICAL_DEPLOYMENT;
     const initializer = safeInitializer(
       [controller],
       1n,
@@ -494,7 +494,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       data: only.data!,
     });
     expect((args[0] as string).toLowerCase()).toBe(
-      safeDeployment(100).multiSendCallOnly.toLowerCase(),
+      CANONICAL_DEPLOYMENT.multiSendCallOnly.toLowerCase(),
     );
     expect(args[3]).toBe(1);
     // A mining-time start registers through createWithContext, each one a
@@ -554,7 +554,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
               },
             ],
             nonce,
-            safeDeployment(100),
+            CANONICAL_DEPLOYMENT,
           ),
           preValidatedSignature(controller),
         ),

@@ -1,6 +1,12 @@
 /** Transaction-building primitives shared with modules that control a Safe.
  * This entry point does not load the Safe DSL module or its service client. */
-export { safeDeployment } from "./addresses";
+export {
+  CANONICAL_DEPLOYMENT,
+  CREATE2_DEPLOYMENT,
+  isDeployment,
+  type SafeDeployment,
+  safeDeployment,
+} from "./addresses";
 export {
   encodeSafeDeployment,
   multichainSafe,

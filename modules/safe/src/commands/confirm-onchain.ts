@@ -119,7 +119,7 @@ export default defineCommand<Safe>({
           opts.nonce !== undefined
             ? safeUint(opts.nonce, "nonce")
             : (await getSafeNonce(client, safe)) + pending.executions,
-          await batchDeployment(client, chainId, actions),
+          await batchDeployment(client, actions, safe),
         ),
       );
     }
@@ -188,7 +188,7 @@ export default defineCommand<Safe>({
       buildSafeTx(
         [approve],
         (await getSafeNonce(client, ownerSafe)) + ownerPending.executions,
-        await batchDeployment(client, chainId, [approve]),
+        await batchDeployment(client, [approve], ownerSafe),
       ),
     );
     expectKind(confirmation, "transaction");

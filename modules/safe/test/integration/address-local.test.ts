@@ -20,6 +20,8 @@ import Safe from "../../src";
 import {
   CANONICAL_DEPLOYMENT,
   CREATE2_DEPLOYMENT,
+  SAFE_DEPLOYMENTS,
+  type SafeDeployment,
   SENTINEL,
   safeDeployment,
 } from "../../src/addresses";
@@ -109,21 +111,34 @@ beforeAll(async () => {
 
 afterAll(() => process?.kill());
 
+/** Leave only `deployment`'s singleton on the chain: the code that decides
+ *  which deployment a chain holds. */
+const hold = async (deployment: SafeDeployment) => {
+  for (const other of SAFE_DEPLOYMENTS)
+    await client.request({
+      method: "anvil_setCode",
+      params: [
+        other.singleton,
+        other === deployment ? PlainSingleton.deployedBytecode : "0x",
+      ],
+    } as never);
+};
+
 describe("safe:new and @safe:address (isolated local chain)", () => {
-  for (const selectedChain of [chainId, 10200]) {
+  for (const deployment of SAFE_DEPLOYMENTS) {
+    const name = deployment === CANONICAL_DEPLOYMENT ? "canonical" : "CREATE2";
     for (const nonce of [0n, 42n]) {
-      it(`matches factory deployment for profile ${selectedChain}, nonce ${nonce}`, async () => {
+      it(`matches factory deployment on a chain holding the ${name} deployment, nonce ${nonce}`, async () => {
+        await hold(deployment);
         const { actions, logs } = await compile(
           `print @safe:address(${owner} ${nonce})
 safe:new ${owner} --salt ${nonce}`,
-          selectedChain,
         );
         const predicted = logs[0] as Address;
         expect(await client.getCode({ address: predicted })).toBeUndefined();
         // Paying for deployment does not make the payer an owner.
         const receipt = await submit(actions[0] as TransactionAction, stranger);
         expect(receipt.status).toBe("success");
-        const deployment = safeDeployment(selectedChain);
         const created = receipt.logs.find(
           (log) =>
             log.address.toLowerCase() === deployment.proxyFactory.toLowerCase(),
@@ -158,11 +173,20 @@ safe:new ${owner} --salt ${nonce}`,
           ),
         ).toBe(getAddress(deployment.l2Singleton));
         expect(logs[1]).toBe(`Deploying new Safe at ${predicted}`);
+        // A Safe is read as the deployment its singleton belongs to, even
+        // on a chain that holds the other one too.
+        await hold(
+          deployment === CANONICAL_DEPLOYMENT
+            ? CREATE2_DEPLOYMENT
+            : CANONICAL_DEPLOYMENT,
+        );
+        expect(await safeDeployment(client, predicted)).toBe(deployment);
       });
     }
   }
 
   it("keeps predicting the original address after ownership changes", async () => {
+    await hold(CANONICAL_DEPLOYMENT);
     const script = `print @safe:address(${owner} 42)`;
     const safe = (await compile(script)).logs[0] as Address;
     const change = encodeAction(safe, "swapOwner(address,address,address)", [

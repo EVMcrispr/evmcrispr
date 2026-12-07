@@ -55,7 +55,7 @@ export default defineCommand<Safe>({
       module.context.log(`Safe ${safe} is already on v${version}`);
       return [];
     }
-    const deployment = safeDeployment(await module.getChainId());
+    const deployment = await safeDeployment(client);
     const read = async (slot: `0x${string}`) =>
       getAddress(
         sliceHex(

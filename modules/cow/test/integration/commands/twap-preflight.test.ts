@@ -1,9 +1,9 @@
 import "../../setup";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
+  CANONICAL_DEPLOYMENT,
   encodeSafeDeployment,
   predictSafeAddress,
-  safeDeployment,
   safeFactoryAbi,
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
@@ -41,7 +41,7 @@ describe("TWAP > creation preflight", () => {
   const salt = BigInt(Date.now());
   /** Deploys the Safe again when a simulation reset the chain under it. */
   async function ensureSafe() {
-    const deployment = safeDeployment(100);
+    const deployment = CANONICAL_DEPLOYMENT;
     const initializer = safeInitializer(
       [wallet.account!.address],
       1n,

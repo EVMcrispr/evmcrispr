@@ -8,7 +8,7 @@ import {
 import { evml } from "@evmcrispr/test-utils/evml";
 import { encodeFunctionData, getAddress, hashMessage, parseAbi } from "viem";
 import { gnosis } from "viem/chains";
-import { safeDeployment } from "../../src/addresses";
+import { CANONICAL_DEPLOYMENT } from "../../src/addresses";
 import {
   multichainSafe,
   predictSafeAddress,
@@ -223,7 +223,7 @@ async function deploySafe(
   salt: bigint,
 ) {
   const client = getPublicClient();
-  const deployment = safeDeployment(gnosis.id);
+  const deployment = CANONICAL_DEPLOYMENT;
   const { singleton, initializer } = multichainSafe(
     deployment,
     owners,

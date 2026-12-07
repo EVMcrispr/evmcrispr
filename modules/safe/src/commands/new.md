@@ -60,11 +60,15 @@ several Safes with the same configuration. The salt defaults to 0 and is not
 the Safe's transaction nonce. Repeating a deployed configuration and salt
 reverts; this command always prepares a deployment.
 
-On chains the canonical Safe contracts never reached (the EEZ devnet), the
-module uses its own deployment of the same v1.4.1 bytecode through the
-Arachnid CREATE2 deployer, at the same addresses on every such chain, so a
-Safe created there has a different address than on a canonical chain. Run
-`scripts/deploy-create2.ts` to bring the contracts to another such chain.
+Safe's canonical contracts come from the Safe Singleton Factory, which only
+Safe's own key can put on a chain. Where they are missing (a devnet), the
+same v1.5.0 bytecode can be deployed through the Arachnid CREATE2 deployer,
+at the same addresses on every such chain:
+[`contracts:install safe`](/reference/contracts/commands/install/) does it.
+The module reads which of the two a chain holds, the canonical one first, so
+a Safe created on a chain with only the CREATE2 one has a different address
+than on a canonical chain. A command acting on an existing Safe uses the
+deployment of the singleton that Safe points to.
 
 ## See Also
 

@@ -374,7 +374,7 @@ export async function confirmThroughPath(
         ]),
       ],
       await getNextNonce(module, client, signable.chainId, ownerSafe),
-      safeDeployment(signable.chainId),
+      await safeDeployment(client, ownerSafe),
     ),
   );
   module.context.log(
@@ -419,7 +419,7 @@ export async function rejectionSignable(
   return transactionSignable(
     chainId,
     safe,
-    buildSafeTx(rejectionActions(safe), at, safeDeployment(chainId)),
+    buildSafeTx(rejectionActions(safe), at, await safeDeployment(client, safe)),
   );
 }
 

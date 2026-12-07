@@ -10,7 +10,7 @@ import {
   toFunctionSelector,
   zeroAddress,
 } from "viem";
-import { isMultiSend, type SafeDeployment } from "../addresses";
+import { deploymentWith, isDeployment, isMultiSend } from "../addresses";
 import type { SafeTx } from "./safeTx";
 
 /** A call of a Safe transaction as the review decodes it: the transaction
@@ -375,11 +375,9 @@ export function assessSafeTx(
   safe: Address,
   tx: SafeTx,
   decodedCalls: DecodedCall[],
-  deployment: SafeDeployment,
   state?: SafeState,
 ): SafeFinding[] {
-  return assessSafeTxEffects(safe, tx, decodedCalls, deployment, state)
-    .findings;
+  return assessSafeTxEffects(safe, tx, decodedCalls, state).findings;
 }
 
 /** What a Safe transaction leaves of the state it was judged against: the
@@ -398,15 +396,16 @@ export function assessSafeTxEffects(
   safe: Address,
   tx: SafeTx,
   decodedCalls: DecodedCall[],
-  deployment: SafeDeployment,
   state?: SafeState,
 ): { findings: SafeFinding[]; after?: SafeStateAfter } {
   const findings: SafeFinding[] = [];
   let unknown: string | undefined;
   let modules = state?.modules ?? false;
   // Safe's own library contracts: the call-only MultiSend of any release,
-  // and the chain's SafeMigration and SignMessageLib.
-  const trusted = [deployment.migration, deployment.signMessageLib];
+  // and either v1.5.0 deployment's SafeMigration and SignMessageLib.
+  const trusted = (address: Address) =>
+    isDeployment("migration", address) ||
+    isDeployment("signMessageLib", address);
   let owners = state ? [...state.owners] : [];
   // The same owners in the order the Safe will list them (`getOwners`): a
   // new owner goes first, a swapped one takes its predecessor's place.
@@ -443,7 +442,7 @@ export function assessSafeTxEffects(
       if (
         !batcher &&
         !isMultiSend("multiSendCallOnly", call.to) &&
-        !includes(trusted, call.to)
+        !trusted(call.to)
       )
         findings.push({
           check: "delegatecall",
@@ -457,19 +456,20 @@ export function assessSafeTxEffects(
       // every call it makes is followed below, or where it writes none of
       // the tracked state (SignMessageLib). The ERC-8211 executor resolves
       // its calls on-chain, and a migration replaces the Safe's code.
-      if (isAddressEqual(call.to, deployment.migration))
-        unknown ??= "upgrades the Safe";
+      const migration = deploymentWith("migration", call.to);
+      if (migration) unknown ??= "upgrades the Safe";
       else if (isAddressEqual(call.to, COMPOSABLE_EXECUTOR_ADDRESS))
         unknown ??= "runs a smart batch, whose calls are resolved on-chain";
       else if (
         isMultiSend("multiSend", call.to) ||
         isMultiSend("multiSendCallOnly", call.to)
           ? call.decoded.status !== "decoded"
-          : !isAddressEqual(call.to, deployment.signMessageLib)
+          : !isDeployment("signMessageLib", call.to)
       )
         unknown ??= `delegatecalls ${call.to}, which cannot be followed`;
-      if (isAddressEqual(call.to, deployment.migration)) {
-        // SafeMigration's targets are immutables of the trusted deployment.
+      if (migration) {
+        // SafeMigration's targets are immutables of its own deployment.
+        const deployment = migration;
         const l2 = call.decoded.signature?.startsWith("migrateL2");
         const handler = call.decoded.signature?.includes("FallbackHandler");
         if (handler)
@@ -566,7 +566,7 @@ export function assessSafeTxEffects(
   });
 
   // Each slot ends at its last value; SafeMigration's handler is the
-  // trusted deployment's own.
+  // deployment's own.
   for (const [slot, set] of Object.entries(slots) as [
     Slot,
     NonNullable<(typeof slots)[Slot]>,

@@ -1,9 +1,9 @@
 import "../../setup";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
+  CANONICAL_DEPLOYMENT,
   encodeSafeDeployment,
   predictSafeAddress,
-  safeDeployment,
   safeFactoryAbi,
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
@@ -206,7 +206,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     await run(
       `swaps:wrap 50e18\nswaps:swap 1e18 ${WXDAI} to ${GNO} --min 1 --only [honeyswap] --to ${COW_SETTLEMENT}`,
     );
-    const deployment = safeDeployment(100);
+    const deployment = CANONICAL_DEPLOYMENT;
     const initializer = safeInitializer(
       [owner],
       1n,

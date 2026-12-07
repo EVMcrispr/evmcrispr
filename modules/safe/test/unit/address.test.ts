@@ -12,7 +12,13 @@ import {
 } from "viem";
 import Governor from "../../../governor/src";
 import Safe from "../../src";
-import { SENTINEL, safeDeployment } from "../../src/addresses";
+import {
+  CANONICAL_DEPLOYMENT,
+  CREATE2_DEPLOYMENT,
+  SAFE_DEPLOYMENTS,
+  type SafeDeployment,
+  SENTINEL,
+} from "../../src/addresses";
 import {
   SAFE_PROXY_CREATION_CODE,
   safeFactoryAbi,
@@ -27,19 +33,30 @@ const owner = "0x1111111111111111111111111111111111111111";
 const other = "0x2222222222222222222222222222222222222222";
 const tag = createEvml().use(Safe);
 
-async function compile(script: string, chainId = 1) {
+/** The one read prediction makes is which deployment the chain holds: the
+ *  node answers code at `holds`' singleton and refuses everything else. */
+const onlyHolding = (holds: SafeDeployment | null) =>
+  custom({
+    request: async ({ method, params }) => {
+      if (method !== "eth_getCode") throw new Error("RPC forbidden");
+      const [address] = params as [string];
+      return holds && address.toLowerCase() === holds.singleton.toLowerCase()
+        ? "0x6080"
+        : "0x";
+    },
+  });
+
+async function compile(
+  script: string,
+  holds: SafeDeployment | null = CANONICAL_DEPLOYMENT,
+  chainId = 1,
+) {
   const logs: string[] = [];
   const interpreter = new Interpreter(tag.registry, {
     chainId,
     account: owner,
     onLog: (message) => logs.push(message),
-    transports: {
-      [chainId]: custom({
-        request: async () => {
-          throw new Error("RPC forbidden");
-        },
-      }),
-    },
+    transports: { [chainId]: onlyHolding(holds) },
   });
   const actions = await interpreter.interpret(`load safe\n${script}`);
   return { logs, actions };
@@ -50,18 +67,17 @@ describe("Safe address prediction", () => {
     expect(SAFE_PROXY_CREATION_CODE).toBe(SafeProxy.bytecode as Hex);
   });
 
-  it("matches safe:new with default, custom and uint256-max nonces without RPC", async () => {
-    for (const chainId of [1, 10200]) {
+  it("matches safe:new with default, custom and uint256-max nonces, reading only which deployment the chain holds", async () => {
+    for (const deployment of SAFE_DEPLOYMENTS) {
       for (const nonce of [undefined, 42n, (1n << 256n) - 1n]) {
         const { logs, actions } = await compile(
           `print @safe:address(${owner}${nonce === undefined ? "" : ` ${nonce}`})
 safe:new ${owner}${nonce === undefined ? "" : ` --salt ${nonce}`}`,
-          chainId,
+          deployment,
         );
         expect(logs[1]).toBe(`Deploying new Safe at ${logs[0]}`);
         const action = actions[0];
         if ("type" in action) throw new Error("expected deployment action");
-        const deployment = safeDeployment(chainId);
         expect(action.to).toBe(deployment.proxyFactory);
         expect(
           decodeFunctionData({ abi: safeFactoryAbi, data: action.data! }).args,
@@ -101,7 +117,7 @@ safe:new ${owner}${nonce === undefined ? "" : ` --salt ${nonce}`}`,
     );
   });
 
-  it("depends on owner, nonce and deployment profile, with a default nonce of 0", async () => {
+  it("depends on owner, nonce and the deployment the chain holds, not on the chain, with a default nonce of 0", async () => {
     const script = `print @safe:address(${owner})
 print @safe:address(${owner} 0)
 print @safe:address(${owner} 42)
@@ -109,10 +125,16 @@ print @safe:address(${other} 42)`;
     const canonical = (await compile(script)).logs;
     expect(canonical[0]).toBe(canonical[1]);
     expect(new Set([canonical[0], canonical[2], canonical[3]]).size).toBe(3);
-    expect((await compile(script, 100)).logs).toEqual(canonical);
-    const eez = (await compile(script, 10200)).logs;
-    expect(eez[2]).not.toBe(canonical[2]);
-    expect((await compile(script, 699169)).logs).toEqual(eez);
+    expect((await compile(script, CANONICAL_DEPLOYMENT, 100)).logs).toEqual(
+      canonical,
+    );
+    const create2 = (await compile(script, CREATE2_DEPLOYMENT)).logs;
+    expect(create2[2]).not.toBe(canonical[2]);
+    expect((await compile(script, CREATE2_DEPLOYMENT, 699169)).logs).toEqual(
+      create2,
+    );
+    // A chain with neither: the canonical addresses, which the chain lacks.
+    expect((await compile(script, null)).logs).toEqual(canonical);
   });
 
   it("predicts after collecting a deployment in a batch", async () => {
@@ -157,6 +179,11 @@ print @safe:address(${other} 42)`;
         transports: {
           1: custom({
             request: async ({ method, params }) => {
+              if (method === "eth_getCode")
+                return (params as [string])[0].toLowerCase() ===
+                  CANONICAL_DEPLOYMENT.singleton.toLowerCase()
+                  ? "0x6080"
+                  : "0x";
               if (method !== "eth_call")
                 throw new Error(`Unexpected RPC ${method}`);
               const [{ data }] = params as [{ data: Hex }];

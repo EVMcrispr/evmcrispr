@@ -50,7 +50,7 @@ const fallbackHandler = CompatibilityFallbackHandler.bytecode as Hex;
 
 // Ordered: SafeMigration's constructor requires the singletons and the
 // fallback handler to have code already.
-const CONTRACTS: { name: string; bytecode: Hex }[] = [
+export const CONTRACTS: { name: string; bytecode: Hex }[] = [
   { name: "Safe", bytecode: singleton },
   { name: "SafeL2", bytecode: l2Singleton },
   { name: "SafeProxyFactory", bytecode: SafeProxyFactory.bytecode as Hex },

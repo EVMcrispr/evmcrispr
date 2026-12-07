@@ -60,9 +60,9 @@ export const CANONICAL_DEPLOYMENT: SafeDeployment = {
 };
 
 /** The same v1.5.0 creation bytecode, deployed with a zero salt through the
- *  Arachnid CREATE2 deployer (`scripts/deploy-create2.ts`) on chains the
- *  Safe Singleton Factory never reached. Identical on every such chain;
- *  `bun scripts/deploy-create2.ts --print` recomputes it. */
+ *  Arachnid CREATE2 deployer on chains the Safe Singleton Factory never
+ *  reached (`contracts:install safe` puts it on one). Identical on every
+ *  such chain; `bun scripts/deploy-create2.ts --print` recomputes it. */
 export const CREATE2_DEPLOYMENT: SafeDeployment = {
   proxyFactory: "0x34aeE8688B23516f9cD8F145D52D5a13080028D2",
   singleton: "0x59CAB03C911eF5Ab4590Bb6c4F00B768C10F09D8",
@@ -75,15 +75,54 @@ export const CREATE2_DEPLOYMENT: SafeDeployment = {
   toL2Setup: "0xE750f5d88E935bd6fc6c1fEb906A15C5e7476083",
 };
 
-/** Chains without the canonical deployment. */
-const DEPLOYMENTS: Record<number, SafeDeployment> = {
-  10200: CREATE2_DEPLOYMENT, // Gnosis Chiado (settles the ChiadoX EEZ rollup)
-  699169: CREATE2_DEPLOYMENT, // ChiadoX EEZ rollup
-};
+/** Both v1.5.0 deployments. Each has the same addresses on every chain it
+ *  is on; what differs between chains is which of them a chain holds. */
+export const SAFE_DEPLOYMENTS: readonly SafeDeployment[] = [
+  CANONICAL_DEPLOYMENT,
+  CREATE2_DEPLOYMENT,
+];
 
-/** The Safe contracts to use on `chainId`: canonical unless listed above. */
-export const safeDeployment = (chainId: number): SafeDeployment =>
-  DEPLOYMENTS[chainId] ?? CANONICAL_DEPLOYMENT;
+/** The deployment whose `field` is `address`, of either set. */
+export const deploymentWith = (
+  field: keyof Omit<SafeDeployment, "multiSendMissing">,
+  address: Address,
+): SafeDeployment | undefined =>
+  SAFE_DEPLOYMENTS.find((d) => isAddressEqual(d[field], address));
+
+/** Whether `address` is `field` of either deployment. */
+export const isDeployment = (
+  field: keyof Omit<SafeDeployment, "multiSendMissing">,
+  address: Address,
+) => deploymentWith(field, address) !== undefined;
+
+/**
+ * The Safe v1.5.0 contracts to use, read from the chain. For an existing
+ * Safe, the deployment of the singleton it points to (slot 0), when it is a
+ * v1.5.0 one; otherwise the deployment the chain holds: the canonical one
+ * where its singleton has code, else the CREATE2 one where its singleton
+ * has code (`contracts:install safe` puts it on a chain), else the canonical
+ * one, which the commands then report missing.
+ */
+export async function safeDeployment(
+  client: PublicClient,
+  safe?: Address,
+): Promise<SafeDeployment> {
+  if (safe) {
+    const slot = await client.getStorageAt({ address: safe, slot: "0x0" });
+    if (slot && slot !== "0x") {
+      const singleton = getAddress(sliceHex(slot, 12));
+      const own =
+        deploymentWith("singleton", singleton) ??
+        deploymentWith("l2Singleton", singleton);
+      if (own) return own;
+    }
+  }
+  for (const deployment of SAFE_DEPLOYMENTS) {
+    const code = await client.getCode({ address: deployment.singleton });
+    if (code && code !== "0x") return deployment;
+  }
+  return CANONICAL_DEPLOYMENT;
+}
 
 /** Safe's MultiSend and MultiSendCallOnly of each release, newest first.
  *  Every release reads the same packed entries and touches no storage of
@@ -147,8 +186,9 @@ export const multiSendZeroIsSelf = (address: Address) =>
   );
 
 /**
- * The deployment to build a Safe transaction of `actions` with on
- * `chainId`. Several actions are batched through `safeDeployment`'s
+ * The deployment to build a transaction of `safe` (or, without it, one on
+ * the client's chain) of `actions` with. Several actions are batched
+ * through `safeDeployment`'s
  * MultiSend where the chain holds it, else through the newest older
  * release's the chain holds, so a Safe batches without being upgraded;
  * with none, `multiSendMissing` is set and the batch is refused. Only the
@@ -157,10 +197,10 @@ export const multiSendZeroIsSelf = (address: Address) =>
  */
 export async function batchDeployment(
   client: PublicClient,
-  chainId: number,
   actions: readonly TransactionAction[],
+  safe?: Address,
 ): Promise<SafeDeployment> {
-  const deployment = safeDeployment(chainId);
+  const deployment = await safeDeployment(client, safe);
   if (actions.length < 2) return deployment;
   const kind = actions.some((a) => a.operation === 1)
     ? "multiSend"

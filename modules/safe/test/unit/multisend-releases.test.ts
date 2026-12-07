@@ -46,7 +46,6 @@ describe("Safe > MultiSend of older releases", () => {
   it("batches through the v1.4.1 MultiSend on a chain without v1.5.0", async () => {
     const deployment = await batchDeployment(
       chainHolding([R141.multiSend, R141.multiSendCallOnly]),
-      1101,
       TWO,
     );
     expect(deployment.multiSendCallOnly).to.equal(R141.multiSendCallOnly);
@@ -64,7 +63,6 @@ describe("Safe > MultiSend of older releases", () => {
         R141.multiSend,
         R141.multiSendCallOnly,
       ]),
-      1,
       TWO,
     );
     expect(deployment.multiSendCallOnly).to.equal(
@@ -72,13 +70,13 @@ describe("Safe > MultiSend of older releases", () => {
     );
   });
 
-  it("reads no code for a single call", async () => {
-    const deployment = await batchDeployment(chainHolding([]), 1, [{ to: A }]);
+  it("needs no MultiSend for a single call", async () => {
+    const deployment = await batchDeployment(chainHolding([]), [{ to: A }]);
     expect(deployment).to.equal(CANONICAL_DEPLOYMENT);
   });
 
   it("refuses a batch where no MultiSend has code", async () => {
-    const deployment = await batchDeployment(chainHolding([]), 1, TWO);
+    const deployment = await batchDeployment(chainHolding([]), TWO);
     expect(() => buildSafeTxContent(TWO, deployment)).to.throw(
       "no Safe MultiSend contract",
     );
@@ -87,7 +85,6 @@ describe("Safe > MultiSend of older releases", () => {
   it("decodes and trusts a v1.4.1 call-only batch in the review", async () => {
     const deployment = await batchDeployment(
       chainHolding([R141.multiSend, R141.multiSendCallOnly]),
-      1101,
       TWO,
     );
     const tx = buildSafeTx(
@@ -103,7 +100,7 @@ describe("Safe > MultiSend of older releases", () => {
     const calls = decodeSafeTxCalls(signable);
     expect(calls[0].decoded.status).to.equal("decoded");
     expect(calls[0].decoded.calls?.map((c) => c.to)).to.eql([A, B]);
-    expect(assessSafeTx(SAFE, tx, calls, CANONICAL_DEPLOYMENT)).to.eql([]);
+    expect(assessSafeTx(SAFE, tx, calls)).to.eql([]);
   });
 
   it("decodes and trusts a v1.4.1 full MultiSend batch in the review", () => {
@@ -112,7 +109,7 @@ describe("Safe > MultiSend of older releases", () => {
     expectKind(signable, "transaction");
     const calls = decodeSafeTxCalls(signable);
     expect(calls[0].decoded.status).to.equal("decoded");
-    expect(assessSafeTx(SAFE, tx, calls, CANONICAL_DEPLOYMENT)).to.eql([]);
+    expect(assessSafeTx(SAFE, tx, calls)).to.eql([]);
   });
 
   it("checks a zero `to` in a v1.5.0 batch as a call to the Safe itself", () => {
@@ -139,9 +136,7 @@ describe("Safe > MultiSend of older releases", () => {
       const calls = decodeSafeTxCalls(signable);
       return {
         target: calls[0].decoded.calls?.[1].to,
-        checks: assessSafeTx(SAFE, tx, calls, CANONICAL_DEPLOYMENT).map(
-          (f) => f.check,
-        ),
+        checks: assessSafeTx(SAFE, tx, calls).map((f) => f.check),
       };
     };
 
