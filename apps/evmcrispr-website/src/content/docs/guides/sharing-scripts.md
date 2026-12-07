@@ -37,20 +37,20 @@ the start of its first line.
 ### Sharing from a revision
 
 Every script lives in a **space**, and the Space tab shows its
-**timeline**: the revisions of the script and its runs. Each revision row
-has a **Share** action, so you can share the script as it was at that
-point, not only as it is now.
+**timeline**: the revisions of the script and its runs. **Share** in the
+timeline's header shares the current script. To share an older revision,
+choose **Load in editor** from that row's menu, review the loaded text if
+needed, then use **Share** in the header.
 
 A revision that was shared reads **shared** in the timeline and offers
-**Copy link**, which gives you the same link again. Nothing is uploaded a
-second time.
+**Copy link** in its row menu, which gives you the same link again. Nothing
+is uploaded a second time.
 
 Only a script you have reviewed can be shared. If the assistant changed
 the script, or you merged an exported space into it, **Share** opens the
 review first: you see what changed since the text you approved, and
-sharing works once you approve it. A revision that holds neither the
-approved text nor the script as it is now has to be loaded into the
-editor and reviewed before it can be shared.
+sharing works once you approve it. Loading an older revision uses the same
+review rule; choosing it does not by itself approve its text.
 
 Behind the scenes the script is encrypted and pinned to IPFS:
 
@@ -77,7 +77,9 @@ simulate it first (see [Simulation](simulation.md)). After that, the
 terminal asks for a review whenever someone other than you changes a
 script you had accepted: the assistant, or an exported space merged into
 yours. Until you approve the change, **Run** reads **Review changes**
-and nothing can be sent or shared. Your own typing never needs a review.
+and nothing can be sent or shared. Your own typing preserves approval when
+you start from reviewed text. Typing on an unreviewed script does not approve
+the changes someone else made.
 
 ## Exporting a Whole Space
 
