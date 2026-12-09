@@ -171,15 +171,24 @@ function instantiateInWorker(src: string): Promise<CompileFn> {
   );
 }
 
-/** Download and instantiate a soljson build (memoized per version). */
+/** A soljson build served outside binaries.soliditylang.org, pinned by the
+ *  0x-prefixed sha256 of its file. */
+export interface SoljsonBuild {
+  url: string;
+  sha256: string;
+}
+
+/** Download and instantiate a soljson build (memoized per version): a
+ *  release, or `build` when one is given. */
 export function loadCompiler(
   longVersion: string,
   log?: (message: string) => void,
+  build?: SoljsonBuild,
 ): Promise<CompileFn> {
   let cached = compilerCache.get(longVersion);
   if (!cached) {
     cached = (async () => {
-      const expected = SOLC_SHA256[longVersion];
+      const expected = build?.sha256 ?? SOLC_SHA256[longVersion];
       if (!expected) {
         throw new ErrorException(
           `@solidity: solc v${longVersion} has no repo-pinned hash — regenerate it (bun modules/contracts/scripts/generate-solc-hashes.ts) or pin an older release`,
@@ -189,7 +198,7 @@ export function loadCompiler(
         `@solidity: downloading solc v${longVersion} (~9 MB, first use only)…`,
       );
       const res = await fetchText(
-        `${BINARIES_BASE}/soljson-v${longVersion}.js`,
+        build?.url ?? `${BINARIES_BASE}/soljson-v${longVersion}.js`,
         `solc v${longVersion}`,
       );
       const bytes = new Uint8Array(await res.arrayBuffer());

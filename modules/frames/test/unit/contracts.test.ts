@@ -1,65 +1,68 @@
 import "../setup";
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { toFunctionSelector } from "viem";
-import { compileFrameContract } from "../../scripts/compile";
-import { hasFrameSolc } from "../../scripts/solc";
+import { getContractAddress, keccak256, toFunctionSelector } from "viem";
 import {
   frameAccountAbi,
-  frameAccountBytecode,
   frameAccountFactoryAbi,
-  frameAccountFactoryBytecode,
   frameSponsorAbi,
-  frameSponsorBytecode,
-} from "../../src/contracts/artifacts";
+} from "../../src/abi";
+import { accountContracts } from "../../src/addresses";
+import {
+  CODEHASHES,
+  compileFrameContract,
+  type FrameContract,
+} from "../../src/bytecode";
 
-const source = (name: string) =>
-  readFileSync(new URL(`../../contracts/${name}.sol`, import.meta.url), "utf8");
-
-// The compiler is a native binary, released for macOS arm64 and Linux x64:
-// elsewhere these two run when FRAMES_SOLC names a build of it.
-const compiles = it.skipIf(!hasFrameSolc());
-
-describe("frame > contracts", () => {
-  compiles(
-    "the committed bytecode matches a fresh compile",
-    () => {
-      const account = compileFrameContract(
-        "FrameAccount",
-        source("FrameAccount"),
-      );
-      const sponsor = compileFrameContract(
-        "FrameSponsor",
-        source("FrameSponsor"),
-      );
-      const factory = compileFrameContract(
-        "FrameAccountFactory",
-        source("FrameAccountFactory"),
-      );
-      expect(factory.bytecode).toBe(frameAccountFactoryBytecode);
-      expect(factory.abi).toEqual(frameAccountFactoryAbi as never);
-      expect(account.bytecode).toBe(frameAccountBytecode);
-      expect(account.abi).toEqual(frameAccountAbi as never);
-      expect(sponsor.bytecode).toBe(frameSponsorBytecode);
-      expect(sponsor.abi).toEqual(frameSponsorAbi as never);
-      // The first run downloads the compiler (10 to 16 MB).
-    },
-    120_000,
+/** An ABI without what parseAbi leaves out: internal types, empty names,
+ *  and `indexed` or `anonymous` when false. */
+const plain = (abi: readonly unknown[]): unknown =>
+  JSON.parse(
+    JSON.stringify(abi, (key, value) =>
+      key === "internalType" ||
+      (key === "name" && value === "") ||
+      ((key === "anonymous" || key === "indexed") && value === false)
+        ? undefined
+        : value,
+    ),
   );
 
-  compiles("resolves OpenZeppelin imports and refuses any other source", () => {
-    const uses = (path: string) =>
-      `// SPDX-License-Identifier: MIT\npragma solidity ^0.8.28;\nimport "${path}";\ncontract Probe {}\n`;
-    expect(
-      compileFrameContract(
-        "Probe",
-        uses("@openzeppelin/contracts/proxy/Clones.sol"),
-      ).bytecode,
-    ).toMatch(/^0x[0-9a-f]+$/);
-    expect(() =>
-      compileFrameContract("Probe", uses("forge-std/Test.sol")),
-    ).toThrow(/cannot import "forge-std\/Test.sol"/);
-  });
+describe("frame > contracts", () => {
+  it("each contract compiles to its pinned codehash, with its ABI", async () => {
+    const abis: Record<FrameContract, readonly unknown[]> = {
+      FrameAccount: frameAccountAbi,
+      FrameAccountHegota: frameAccountAbi,
+      FrameAccountFactory: frameAccountFactoryAbi,
+      FrameSponsor: frameSponsorAbi,
+      FrameSponsorHegota: frameSponsorAbi,
+    };
+    for (const name of Object.keys(CODEHASHES) as FrameContract[]) {
+      const { abi, bytecode } = await compileFrameContract(name);
+      expect(keccak256(bytecode), name).toBe(CODEHASHES[name]);
+      expect(plain(abi), name).toEqual(plain(abis[name]));
+    }
+    // The first run downloads the compiler.
+  }, 120_000);
+
+  it("each network's contracts are deployed where they are predicted", async () => {
+    for (const chainId of [81412, 3151908]) {
+      const contracts = accountContracts(chainId);
+      const [implementation, factory] = (
+        await contracts.deploymentTransactions()
+      ).map(({ to, data }) =>
+        getContractAddress({
+          opcode: "CREATE2",
+          from: to,
+          salt: data.slice(0, 66) as `0x${string}`,
+          bytecode: `0x${data.slice(66)}`,
+        }),
+      );
+      expect(implementation).toBe(contracts.implementation);
+      expect(factory).toBe(contracts.factory);
+    }
+    expect(accountContracts(81412).implementation).not.toBe(
+      accountContracts(3151908).implementation,
+    );
+  }, 120_000);
 
   it("the ABIs expose the spec's functions", () => {
     const selectors = (abi: readonly { type: string }[]) =>

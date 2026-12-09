@@ -7,7 +7,7 @@ import {
   type TransactionAction,
 } from "@evmcrispr/sdk";
 import { type Address, encodeFunctionData, type Hex } from "viem";
-import { frameAccountAbi } from "./contracts/artifacts";
+import { frameAccountAbi } from "./abi";
 import type { FrameSpec } from "./frame-action";
 import { frameMarkOf } from "./marks";
 

@@ -1,7 +1,7 @@
 // Where the frame account contracts live: the same addresses on every chain of
 // a build (the tracer devnets', the Hegota devnet's), through the
-// deterministic CREATE2 deployer. Computed from the committed
-// artifacts, never written by hand, so they follow every recompile.
+// deterministic CREATE2 deployer. Computed from the pinned codehashes, so
+// predicting an address compiles nothing; deploying compiles the contracts.
 import {
   type Address,
   concatHex,
@@ -11,13 +11,7 @@ import {
   numberToHex,
   pad,
 } from "viem";
-import {
-  frameAccountBytecode,
-  frameAccountFactoryBytecode,
-  frameAccountHegotaBytecode,
-  frameSponsorBytecode,
-  frameSponsorHegotaBytecode,
-} from "./contracts/artifacts";
+import { CODEHASHES, creationCode, type FrameContract } from "./bytecode";
 import { isHegotaBuild } from "./networks";
 
 /** Arachnid's deterministic deployment proxy: `salt ‖ initCode` → CREATE2. */
@@ -26,12 +20,12 @@ export const DETERMINISTIC_DEPLOYER: Address =
 
 const DEPLOY_SALT: Hex = pad("0x00", { size: 32 });
 
-const created = (bytecode: Hex): Address =>
+const created = (bytecodeHash: Hex): Address =>
   getContractAddress({
     opcode: "CREATE2",
     from: DETERMINISTIC_DEPLOYER,
     salt: DEPLOY_SALT,
-    bytecode,
+    bytecodeHash,
   });
 
 /** A network's frame account contracts: where they are, how they are
@@ -43,28 +37,36 @@ export interface AccountContracts {
   factory: Address;
   /** The two deployments, in order, each a call to the deterministic
    *  deployer. */
-  deploymentTransactions(): { to: Address; data: Hex }[];
+  deploymentTransactions(): Promise<{ to: Address; data: Hex }[]>;
   /** The account an owner has, or will have, for a salt. */
   predictAccountAddress(owner: Address, salt: bigint): Address;
-  /** FrameSponsor's creation code (constructor arguments appended). */
-  sponsorBytecode: Hex;
+  /** FrameSponsor's creation code, to append its constructor arguments to. */
+  sponsorBytecode(): Promise<Hex>;
 }
 
+/**
+ * A build's contracts. The factory's init code ends with the
+ * implementation's address, so its hash is pinned whole, init code and
+ * address together.
+ */
 function contractsOf(
-  accountBytecode: Hex,
-  sponsorBytecode: Hex,
+  account: FrameContract,
+  sponsor: FrameContract,
+  factoryInitCodeHash: Hex,
 ): AccountContracts {
-  const implementation = created(accountBytecode);
-  const factoryInitCode: Hex = concatHex([
-    frameAccountFactoryBytecode,
-    encodeAbiParameters([{ type: "address" }], [implementation]),
-  ]);
-  const factory = created(factoryInitCode);
+  const implementation = created(CODEHASHES[account]);
+  const factory = created(factoryInitCodeHash);
   return {
     implementation,
     factory,
-    deploymentTransactions: () =>
-      [accountBytecode, factoryInitCode].map((initCode) => ({
+    deploymentTransactions: async () =>
+      [
+        await creationCode(account),
+        concatHex([
+          await creationCode("FrameAccountFactory"),
+          encodeAbiParameters([{ type: "address" }], [implementation]),
+        ]),
+      ].map((initCode) => ({
         to: DETERMINISTIC_DEPLOYER,
         data: concatHex([DEPLOY_SALT, initCode]),
       })),
@@ -91,16 +93,21 @@ function contractsOf(
         bytecode: cloneInitCode,
       });
     },
-    sponsorBytecode,
+    sponsorBytecode: () => creationCode(sponsor),
   };
 }
 
 /** The tracer devnets' build (SIGDATACOPY at 0xb5, the EIP's number). */
-const TRACER = contractsOf(frameAccountBytecode, frameSponsorBytecode);
-/** The Hegota devnet's build (EIP7906_WORKSHOP, SIGDATACOPY at 0xba). */
+const TRACER = contractsOf(
+  "FrameAccount",
+  "FrameSponsor",
+  "0x508bed9e9e8b3b2c488270f07ccc610f19b638e624ee6d7338ea5d13467846b7",
+);
+/** The Hegota devnet's build (SIGDATACOPY at 0xba). */
 const HEGOTA = contractsOf(
-  frameAccountHegotaBytecode,
-  frameSponsorHegotaBytecode,
+  "FrameAccountHegota",
+  "FrameSponsorHegota",
+  "0xc65ee7cb3b9c7659d793baeddf7e506d936a5c2e3f51ecfe760bb99367ebfd32",
 );
 
 /** The frame account contracts of `chainId`'s network. */

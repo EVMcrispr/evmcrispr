@@ -21,6 +21,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./solc": {
+      "bun": "./src/utils/solcLoader.ts",
+      "types": "./src/utils/solcLoader.ts",
+      "import": "./src/utils/solcLoader.ts"
+    },
     "./known": {
       "bun": "./src/known/install.ts",
       "types": "./src/known/install.ts",

@@ -1,5 +1,6 @@
 import "../setup";
 import { beforeAll, describe, expect, it } from "bun:test";
+import { compileCached } from "@evmcrispr/module-contracts/solc";
 import { getPublicClient, getWalletClients } from "@evmcrispr/test-utils";
 import {
   type Address,
@@ -13,17 +14,13 @@ import {
   toHex,
 } from "viem";
 import { signMessage } from "viem/experimental/erc7739";
-import { compileFrameContract } from "../../scripts/compile";
+import { frameAccountAbi, frameAccountFactoryAbi } from "../../src/abi";
 import {
   DETERMINISTIC_DEPLOYER,
   deploymentTransactions,
   FACTORY_ADDRESS,
   predictAccountAddress,
 } from "../../src/addresses";
-import {
-  frameAccountAbi,
-  frameAccountFactoryAbi,
-} from "../../src/contracts/artifacts";
 
 const client = getPublicClient();
 const [deployer, second] = getWalletClients();
@@ -36,8 +33,7 @@ const BATCH = `0x01${"00".repeat(31)}` as Hex;
 const DELEGATECALL = `0xff${"00".repeat(31)}` as Hex;
 
 /** An ERC-7579 executor module that forwards one execution to an account. */
-const EXECUTOR = compileFrameContract(
-  "ProbeExecutor",
+const EXECUTOR = await compileCached(
   `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 interface IAccount { function executeFromExecutor(bytes32, bytes calldata) external payable returns (bytes[] memory); }
@@ -50,6 +46,13 @@ contract ProbeExecutor {
   }
 }
 `,
+  {
+    version: "0.8.28",
+    optimizerEnabled: true,
+    optimizerRuns: 200,
+    viaIR: false,
+  },
+  {},
 );
 
 const anvil = (method: string, params: unknown[]) =>
@@ -112,7 +115,7 @@ beforeAll(async () => {
     deployer!.account.address,
     toHex(parseEther("100")),
   ]);
-  for (const tx of deploymentTransactions()) await send(tx.to, tx.data);
+  for (const tx of await deploymentTransactions()) await send(tx.to, tx.data);
   expect(await client.getCode({ address: FACTORY_ADDRESS })).toMatch(/^0x.+/);
 }, 120_000);
 

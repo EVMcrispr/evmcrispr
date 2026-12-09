@@ -17,6 +17,7 @@ import {
   type Hex,
 } from "viem";
 import { loadKnownSet } from "../../../contracts/src/known";
+import { frameAccountFactoryAbi } from "../../src/abi";
 import {
   DETERMINISTIC_DEPLOYER,
   deploymentTransactions,
@@ -24,10 +25,7 @@ import {
   IMPLEMENTATION_ADDRESS,
   predictAccountAddress,
 } from "../../src/addresses";
-import {
-  frameAccountFactoryAbi,
-  frameSponsorBytecode,
-} from "../../src/contracts/artifacts";
+import { creationCode } from "../../src/bytecode";
 import Frame from "../../src/index";
 
 const DEPLOYED = "0x00000000000000000000000000000000000d3b10";
@@ -65,7 +63,7 @@ describe("frame > new-account / new-sponsor", () => {
     expect(sent[0]!.value).toBe(5000n);
     expect(sent[0]!.data).toBe(
       concatHex([
-        frameSponsorBytecode,
+        await creationCode("FrameSponsor"),
         `0x${addr(TEST_ACCOUNT_ADDRESS)}${addr(OTHER)}`,
       ]),
     );
@@ -233,7 +231,7 @@ describe("frame > new-account through the factory", () => {
         tx.to?.toLowerCase() === DETERMINISTIC_DEPLOYER.toLowerCase()
       ) {
         // The deployer creates what the call's init code builds.
-        const [implementation, factory] = deploymentTransactions();
+        const [implementation, factory] = await deploymentTransactions();
         if (tx.data === implementation!.data)
           code.add(IMPLEMENTATION_ADDRESS.toLowerCase());
         if (tx.data === factory!.data) code.add(FACTORY_ADDRESS.toLowerCase());
@@ -256,7 +254,7 @@ describe("frame > new-account through the factory", () => {
       code,
     );
     expect(sent.map((t) => [t.to, t.data])).toEqual([
-      ...deploymentTransactions().map((t) => [t.to, t.data]),
+      ...(await deploymentTransactions()).map((t) => [t.to, t.data]),
       [FACTORY_ADDRESS, createCall(TEST_ACCOUNT_ADDRESS, 0n)],
     ]);
     expect(evm.getBinding("$account", BindingsSpace.USER)).toBe(
@@ -319,7 +317,7 @@ describe("frame > new-account through the factory", () => {
       code,
     );
     expect(sent.map((t) => [t.to, t.data])).toEqual([
-      [deploymentTransactions()[1]!.to, deploymentTransactions()[1]!.data],
+      ...(await deploymentTransactions()).slice(1).map((t) => [t.to, t.data]),
       [FACTORY_ADDRESS, createCall(TEST_ACCOUNT_ADDRESS, 0n)],
     ]);
   });

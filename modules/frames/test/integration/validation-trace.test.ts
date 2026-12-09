@@ -27,10 +27,10 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { createEthereumJSBackend } from "../../../sim/src/lib/ethereumjs-backend";
 import { createRevmBackend } from "../../../sim/src/lib/revm-backend";
+import { frameAccountFactoryAbi } from "../../src/abi";
 import { frameAccountTypedData } from "../../src/account";
 import { frameAction } from "../../src/actions";
 import { accountContracts } from "../../src/addresses";
-import { frameAccountFactoryAbi } from "../../src/contracts/artifacts";
 import {
   ACCOUNT_CHECK_GAS,
   layoutFrames,
@@ -101,7 +101,7 @@ for (const [backend, create] of [
 
       // The Hegota build of the implementation and the factory, then the
       // owner's account and a sponsor for it.
-      for (const tx of contracts.deploymentTransactions())
+      for (const tx of await contracts.deploymentTransactions())
         ok(await deploy(tx.to, tx.data), "a deployment");
       const created = ok(
         await deploy(
@@ -125,7 +125,7 @@ for (const [backend, create] of [
           "0x4e59b44847b379578588920cA78FbF26c0B4956C",
           concatHex([
             pad("0x01"),
-            contracts.sponsorBytecode,
+            await contracts.sponsorBytecode(),
             encodeAbiParameters(
               [{ type: "address" }, { type: "address" }],
               [OWNER.address, account],

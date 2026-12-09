@@ -22,6 +22,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { estimateFeesPerGas, getTransactionCount } from "viem/actions";
 import { devAccounts } from "../../../../scripts/frame-devnet-config";
+import { frameAccountFactoryAbi } from "../../src/abi";
 import {
   frameAccountTypedData,
   sendAccountFrameTransaction,
@@ -32,7 +33,6 @@ import {
   predictAccountAddress,
 } from "../../src/addresses";
 import { chains } from "../../src/chains";
-import { frameAccountFactoryAbi } from "../../src/contracts/artifacts";
 import {
   ACCOUNT_CHECK_GAS,
   layoutFrames,
@@ -67,7 +67,7 @@ describe.skipIf(!ENABLED)("frame account on the mining devnet", () => {
 
     // 1. The factory once, then a fresh account, funded.
     if (!(await client.getCode({ address: FACTORY_ADDRESS })))
-      for (const tx of deploymentTransactions())
+      for (const tx of await deploymentTransactions())
         await sendAndWait(tx.to, tx.data);
     const salt = BigInt(Date.now());
     await sendAndWait(

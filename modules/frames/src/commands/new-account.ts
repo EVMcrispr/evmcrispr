@@ -8,8 +8,8 @@ import {
 } from "@evmcrispr/sdk";
 import { encodeFunctionData } from "viem";
 import type Frames from "..";
+import { frameAccountFactoryAbi } from "../abi";
 import { accountContracts, DETERMINISTIC_DEPLOYER } from "../addresses";
-import { frameAccountFactoryAbi } from "../contracts/artifacts";
 import { sendingChainId } from "../deploy";
 import { saltValue } from "../salt";
 
@@ -54,14 +54,15 @@ export default defineCommand<Frames>({
 
     // The implementation and the factory, once per chain, each only when it
     // is missing (a chain left half-deployed is resumed). Gas is the
-    // wallet's estimate: state gas makes fixed limits a guess.
+    // wallet's estimate: state gas makes fixed limits a guess. They are
+    // compiled only when one is missing.
     const contracts = accountContracts(chainId);
-    const [implementation, factory] = contracts.deploymentTransactions();
-    for (const [address, tx] of [
-      [contracts.implementation, implementation!],
-      [contracts.factory, factory!],
-    ] as const) {
+    for (const [i, address] of [
+      contracts.implementation,
+      contracts.factory,
+    ].entries()) {
       if (await hasCode(address)) continue;
+      const tx = (await contracts.deploymentTransactions())[i]!;
       // They are deployed through the deterministic deployer, put on a
       // chain that lacks it as contracts:install create2 puts it.
       if (!(await hasCode(DETERMINISTIC_DEPLOYER)))

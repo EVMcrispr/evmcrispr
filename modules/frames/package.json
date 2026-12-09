@@ -30,15 +30,15 @@
   },
   "devDependencies": {
     "@evmcrispr/test-utils": "workspace:*",
-    "@forshtat/hegota-support": "0.0.1",
-    "@openzeppelin/contracts": "5.6.1"
+    "@forshtat/hegota-support": "0.0.1"
   },
   "peerDependencies": {
     "viem": "^2.56.8"
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "contracts"
   ],
   "scripts": {
     "lint": "biome check src",
@@ -49,7 +49,6 @@
     "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-skip-test-files ./test",
     "codegen": "evmcrispr-build --codegen",
     "types": "evmcrispr-build --types",
-    "build:contracts": "bun scripts/build-contracts.ts",
     "test:devnet": "EVMCRISPR_FRAME_DEVNET=1 bun test ./test/devnet",
     "test:hegota": "EVMCRISPR_HEGOTA=1 bun test ./test/devnet/hegota.devnet.test.ts ./test/devnet/hegota-post-verify.devnet.test.ts"
   }
