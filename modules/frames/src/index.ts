@@ -18,16 +18,16 @@ export default class Frames extends defineModule(
 }
 
 export {
+  frameAccountAbi,
+  frameAccountFactoryAbi,
+  frameSponsorAbi,
+} from "./abi";
+export {
   FRAME_ACCOUNT_DOMAIN_NAME,
   frameAccountTypedData,
   sendAccountFrameTransaction,
 } from "./account";
 export { frameAction } from "./actions";
-export {
-  frameAccountAbi,
-  frameAccountFactoryAbi,
-  frameSponsorAbi,
-} from "./contracts/artifacts";
 export { describeFrameAction } from "./describe";
 export type {
   FrameActionData,

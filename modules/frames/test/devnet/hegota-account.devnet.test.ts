@@ -29,9 +29,9 @@ import {
   parseEther,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { frameAccountFactoryAbi } from "../../src/abi";
 import { frameAction } from "../../src/actions";
 import { accountContracts, DETERMINISTIC_DEPLOYER } from "../../src/addresses";
-import { frameAccountFactoryAbi } from "../../src/contracts/artifacts";
 import type { FrameModuleAction } from "../../src/frame-action";
 
 const ENABLED = process.env.EVMCRISPR_HEGOTA === "1";
@@ -49,7 +49,7 @@ const ACCOUNT = contracts.predictAccountAddress(OWNER.address, SALT);
  *  admitted and then dropped by the devnet twice (the same bytes, sent
  *  again later, were mined at once). */
 const SPONSOR_INIT_CODE = concatHex([
-  contracts.sponsorBytecode,
+  await contracts.sponsorBytecode(),
   encodeAbiParameters(
     [{ type: "address" }, { type: "address" }],
     [OWNER.address, ACCOUNT],
@@ -104,7 +104,7 @@ const script = (check: string) =>
 
 describe.skipIf(!ENABLED)("a frame account on the Hegota devnet", () => {
   beforeAll(async () => {
-    const [implementation, factory] = contracts.deploymentTransactions();
+    const [implementation, factory] = await contracts.deploymentTransactions();
     if (!(await hasCode(contracts.implementation)))
       await sendAndWait(implementation!.to, implementation!.data);
     if (!(await hasCode(contracts.factory)))

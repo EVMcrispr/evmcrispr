@@ -54,7 +54,7 @@ export default defineCommand<Frames>({
     const value = opts.fund === undefined ? 0n : gasOption(opts.fund, "--fund");
     const initCode = concatHex([
       // The current chain's build: the Hegota devnet's differs.
-      accountContracts(await frameChainId(module)).sponsorBytecode,
+      await accountContracts(await frameChainId(module)).sponsorBytecode(),
       encodeAbiParameters(
         [{ type: "address" }, { type: "address" }],
         [owner, sponsored],

@@ -75,6 +75,12 @@ function evmcrisprModules(modulesDir: string): Plugin {
     resolveId(id) {
       if (id === VIRTUAL_ID) return RESOLVED_VIRTUAL_ID;
     },
+    // A module's Solidity sources, imported `with { type: "text" }` as bun
+    // imports them.
+    transform(code, id) {
+      if (id.endsWith(".sol"))
+        return { code: `export default ${JSON.stringify(code)};`, map: null };
+    },
     load(id) {
       if (id !== RESOLVED_VIRTUAL_ID) return;
       return [
