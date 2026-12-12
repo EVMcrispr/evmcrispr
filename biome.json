@@ -16,7 +16,8 @@
       "!**/_generated.ts",
       "!**/onchain/assertions-bytecode.ts",
       "!**/editor/evml.ts",
-      "!**/lib/revm/pkg"
+      "!**/lib/revm/pkg",
+      "!**/rust/target"
     ]
   },
   "formatter": {
