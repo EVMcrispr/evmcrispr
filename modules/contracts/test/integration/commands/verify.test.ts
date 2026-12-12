@@ -191,7 +191,8 @@ describe("Contracts > commands > verify", () => {
       language: "Solidity",
       sources: {
         "src/Wrapped.sol": {
-          content: "// SPDX\npragma solidity ^0.8.0;\ncontract Wrapped {}",
+          content:
+            "// SPDX-License-Identifier: Apache-2.0\npragma solidity ^0.8.0;\ncontract Wrapped {}",
         },
       },
       settings: { optimizer: { enabled: false, runs: 200 } },
@@ -210,7 +211,7 @@ describe("Contracts > commands > verify", () => {
           ConstructorArguments: "",
           EVMVersion: "shanghai",
           Library: "",
-          LicenseType: "Apache-2.0",
+          LicenseType: "Unknown", // the header of the source says it
           Proxy: "0",
           Implementation: "",
           SwarmSource: "",
@@ -319,13 +320,14 @@ describe("Contracts > commands > verify", () => {
       language: "Solidity",
       sources: {
         "src/Foo.sol": {
-          content: "// SPDX\npragma solidity ^0.8.0;\ncontract Foo {}",
+          content:
+            "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\ncontract Foo {}",
         },
       },
       settings: { optimizer: { enabled: true, runs: 200 } },
     });
     const ADDR = "0x000000000000000000000000000000000000ffec";
-    const script = `load contracts\ncontracts:verify ${ADDR} --source '${escapeForDslString(standardJson)}' --contract-name "src/Foo.sol:Foo" --compiler "0.8.20+commit.a1b79de6" --license "MIT" --poll-interval 0`;
+    const script = `load contracts\ncontracts:verify ${ADDR} --source '${escapeForDslString(standardJson)}' --contract-name "src/Foo.sol:Foo" --compiler "0.8.20+commit.a1b79de6" --poll-interval 0`;
     const interp = createInterpreter(script, client);
     await interp.interpret();
 

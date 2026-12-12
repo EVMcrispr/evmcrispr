@@ -27,7 +27,6 @@ contracts:verify <address>
 | `--source` | `string \| array` | Build time | What was deployed: the compilation @contracts:solidity returns, the Solidity source (inline text or URL, compiled like @contracts:solidity with its default options) or a solc Standard JSON Input. Required for explicit (non-mirror) mode. |
 | `--contract-name` | `string` | Build time | Contract to verify when the source defines several (with Standard JSON: the qualified `path/File.sol:ContractName`, required). |
 | `--compiler` | `string` | Build time | Solidity compiler release, e.g. `0.8.26` (default: from the pragma; with Standard JSON: the long version `0.8.20+commit.a1b79de6`, required). |
-| `--license` | `string` | Build time | SPDX license identifier (e.g. MIT, Apache-2.0). Defaults to `None` in explicit mode; mirrored in mirror mode. |
 | `--constructor` | `string` | Build time | Constructor signature like `constructor(uint256,address)`. Requires --constructor-args. |
 | `--constructor-args` | `array` | Build time | Constructor arguments as an array literal, e.g. [100e18 @me]. Requires --constructor. |
 | `--constructor-args-hex` | `bytes` | Build time | Pre-encoded ABI constructor arguments as hex. Mutually exclusive with --constructor / --constructor-args. |
@@ -194,6 +193,9 @@ contracts:verify 0x44fA8E6f47987339850636F88629646662444217 --source '{
   hash, which verifiers ignore at the end of the code; a contract that
   embeds the creation code of another (a factory) also carries that
   other's hash, so it may not verify when its source comes from a URL.
+- The license shown is the one the `// SPDX-License-Identifier:` header of
+  the contract's source file names; without that header, or with a license
+  Etherscan does not list, it is submitted as "No License (None)".
 - The poll loop waits up to `--timeout` seconds (default 60) and polls
   every `--poll-interval` seconds (default 3). Increase `--timeout` for
   large standard JSONs that take Etherscan longer to compile.

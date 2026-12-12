@@ -166,6 +166,12 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - **Breaking**: `@contracts:solidity.standardJson`, `@contracts:solidity.contract` and `@contracts:solidity.compiler` are gone. Destructure instead: `set [$bytecode $json $name $compiler] @contracts:solidity($src)`.
 - Fixed: compiling the same source again with other `libraries:` addresses returned the first result.
 
+### `contracts:verify` reads the license from the source
+
+- **Breaking**: `--license` is gone. The license submitted is the one the `// SPDX-License-Identifier:` header of the contract's source file names, or none when there is no header, also when mirroring.
+- Fixed: a contract whose source was loaded from a URL (`ipfs://…`, `https://…`) could not be verified on Etherscan, which did not find a contract in a file named by its URL.
+- Fixed: after a plain deployment rehearsed in `sim:fork`, the real one bound the address of the next nonce, so `contracts:verify` looked for a contract that was not there.
+
 ### Declared errors: refusals a module documents
 
 - A module declares the ways a command or helper can refuse to run, next to its arguments and options: an `errors:` block names each refusal, describes it and gives it typed fields, and the run context's `fail(name, fields, message)` raises one with the human message written at the raise site. Declared errors are ABI-encoded like a contract's custom errors, so scripts accept them by name and destructure their fields exactly like a revert — with the new refusal arrows, never by matching message text.

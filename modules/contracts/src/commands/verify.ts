@@ -12,6 +12,7 @@ import {
 import { getAddress, isAddressEqual } from "viem";
 import type Contracts from "..";
 import { parseCompilation } from "../utils/compilation";
+import { etherscanLicenseType } from "../utils/license";
 import { buildCompileOptions } from "../utils/solc";
 import { compileCached } from "../utils/solcLoader";
 import {
@@ -72,38 +73,6 @@ function verifyEndpoint(chainId: number): VerifyEndpoint {
       return url;
     },
   };
-}
-
-/**
- * SPDX → numeric Etherscan license id mapping.
- *
- * Etherscan's `verifysourcecode` endpoint takes a numeric `licenseType`
- * separate from the source. The mapping below covers the licenses
- * Etherscan supports (1–14). Keys are upper-cased SPDX identifiers as
- * returned by `getsourcecode`'s `LicenseType` field. Missing entries
- * fall through to `1` (No License) so explicit-mode users with an
- * unrecognised SPDX still verify.
- */
-const SPDX_TO_ETHERSCAN_LICENSE: Record<string, number> = {
-  NONE: 1,
-  UNLICENSE: 2,
-  MIT: 3,
-  "GPL-2.0": 4,
-  "GPL-3.0": 5,
-  "LGPL-2.1": 6,
-  "LGPL-3.0": 7,
-  "BSD-2-CLAUSE": 8,
-  "BSD-3-CLAUSE": 9,
-  "MPL-2.0": 10,
-  "OSL-3.0": 11,
-  "APACHE-2.0": 12,
-  "AGPL-3.0": 13,
-  "BSL-1.1": 14,
-};
-
-function spdxToLicenseId(spdx: string | undefined): number {
-  if (!spdx) return 1;
-  return SPDX_TO_ETHERSCAN_LICENSE[spdx.toUpperCase()] ?? 1;
 }
 
 /**
@@ -339,12 +308,6 @@ export default defineCommand<Contracts>({
         "Solidity compiler release, e.g. `0.8.26` (default: from the pragma; with Standard JSON: the long version `0.8.20+commit.a1b79de6`, required).",
     },
     {
-      name: "license",
-      type: "string",
-      description:
-        "SPDX license identifier (e.g. MIT, Apache-2.0). Defaults to `None` in explicit mode; mirrored in mirror mode.",
-    },
-    {
       name: "constructor",
       type: "string",
       description:
@@ -438,7 +401,6 @@ export default defineCommand<Contracts>({
     let sourceCode: string;
     let contractName: string;
     let compilerVersion: string;
-    let licenseId: number;
     let mirrorCtorArgsHex = "";
 
     if (isMirror) {
@@ -491,9 +453,6 @@ export default defineCommand<Contracts>({
         explicitCompiler ?? mirror.CompilerVersion,
       );
 
-      const explicitLicense = opts.license as string | undefined;
-      licenseId = spdxToLicenseId(explicitLicense ?? mirror.LicenseType);
-
       mirrorCtorArgsHex = normalizeConstructorArgs(mirror.ConstructorArguments);
     } else {
       if (!explicitSource) {
@@ -533,7 +492,6 @@ export default defineCommand<Contracts>({
           compiled.compilerLongVersion,
         );
       }
-      licenseId = spdxToLicenseId(opts.license as string | undefined);
     }
 
     let constructorArgsHex = "";
@@ -598,7 +556,10 @@ export default defineCommand<Contracts>({
     body.set("codeformat", "solidity-standard-json-input");
     body.set("contractname", submission.contractName);
     body.set("compilerversion", compilerVersion);
-    body.set("licenseType", String(licenseId));
+    body.set(
+      "licenseType",
+      String(etherscanLicenseType(sourceCode, contractName)),
+    );
     if (constructorArgsHex) {
       // Etherscan's documented field is misspelled `constructorArguements`.
       body.set("constructorArguements", constructorArgsHex);
