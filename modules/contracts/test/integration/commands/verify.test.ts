@@ -14,6 +14,13 @@ import {
   getContractAddress,
   pad,
 } from "viem";
+import {
+  compileStandardJson,
+  matchesDeployedBytecode,
+  selectVerifyTarget,
+  withDeployedBytecodeSelection,
+  withExplorerSourceNames,
+} from "../../../src/utils/verification";
 
 // Reused fixture from packages/test-utils. The address it lives under is
 // `0x0000000000000000000000000000000000001234` (lowercased map key) and
@@ -355,6 +362,80 @@ contracts:verify ${ADDR} --source $build --poll-interval 0`;
       "v0.8.26+commit.8a97fa7a",
     );
   }, 120_000);
+
+  it("explicit: a source loaded from a URL is submitted under names without colons", async () => {
+    const script = `load contracts
+contracts:verify ${VERIFIED_ADDR} --source @contracts:solidity('https://sources.example.com/Parent.sol') --poll-interval 0`;
+    await createInterpreter(script, client).interpret();
+
+    const submitted = etherscanVerifyState.lastSubmit;
+    if (!submitted) throw new Error("nothing was submitted");
+    expect(submitted.get("contractname")).to.equal(
+      "https/sources.example.com/Parent.sol:Parent",
+    );
+    const { sources } = JSON.parse(submitted.get("sourceCode") ?? "");
+    expect(Object.keys(sources)).to.include(
+      "https/sources.example.com/Child.sol",
+    );
+    expect(Object.keys(sources).join(" ")).to.not.contain(":");
+  }, 120_000);
+
+  it("explicit: the renamed sources compile to the code that was deployed", async () => {
+    // Relative and absolute URL imports, a library linked by file, and a
+    // main file whose URL has no extension.
+    const root = "ipfs://bafyroot";
+    const input = JSON.stringify({
+      language: "Solidity",
+      sources: {
+        [root]: {
+          content: `pragma solidity 0.8.26; import "https://host.example:8080/a/B.sol"; contract A is B { function f(uint256 x) public pure returns (uint256) { return L.g(x) + b(); } }`,
+        },
+        "https://host.example:8080/a/B.sol": {
+          content: `pragma solidity 0.8.26; import "../L.sol"; contract B { function b() public pure returns (uint256) { return 7; } }`,
+        },
+        "https://host.example:8080/L.sol": {
+          content: `pragma solidity 0.8.26; library L { function g(uint256 x) external pure returns (uint256) { return x * 3; } }`,
+        },
+      },
+      settings: {
+        optimizer: { enabled: true, runs: 200 },
+        viaIR: true,
+        libraries: {
+          "https://host.example:8080/L.sol": { L: VERIFIED_ADDR },
+        },
+      },
+    });
+    const renamed = withExplorerSourceNames(input, `${root}:A`);
+    expect(renamed.contractName).to.equal("ipfs/bafyroot.sol:A");
+    expect(
+      Object.keys(JSON.parse(renamed.sourceCode).sources).join(" "),
+    ).to.not.contain(":");
+
+    const compile = async (json: string, name: string) =>
+      selectVerifyTarget(
+        await compileStandardJson(
+          withDeployedBytecodeSelection(json),
+          "0.8.26+commit.8a97fa7a",
+        ),
+        name,
+      ).deployedBytecode;
+    const deployed = await compile(input, `${root}:A`);
+    expect(deployed.toLowerCase()).to.contain(VERIFIED_ADDR_LOWER.slice(-4));
+    expect(
+      matchesDeployedBytecode(
+        deployed,
+        await compile(renamed.sourceCode, renamed.contractName),
+      ),
+    ).to.eql({ match: true });
+  }, 120_000);
+
+  it("explicit: sources whose main file has no colon are submitted untouched", () => {
+    const input = `{ "sources": { "src/Foo.sol": { "content": "" } } }`;
+    expect(withExplorerSourceNames(input, "src/Foo.sol:Foo")).to.eql({
+      sourceCode: input,
+      contractName: "src/Foo.sol:Foo",
+    });
+  });
 
   it("explicit: --constructor + --constructor-args produce expected ABI-encoded constructorArguements", async () => {
     const standardJson = JSON.stringify({

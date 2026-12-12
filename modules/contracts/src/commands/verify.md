@@ -188,6 +188,12 @@ contracts:verify 0x44fA8E6f47987339850636F88629646662444217 --source '{
   identically on every chain (same Standard JSON, same compiler version).
   Any divergence in metadata-affecting settings changes the metadata hash
   embedded in the deployed bytecode — and therefore the contract address.
+- A source loaded from a URL is submitted under a name without colons
+  (`https://host/A.sol` as `https/host/A.sol`), because Etherscan cannot
+  find a contract in a file named by its URL. This changes the metadata
+  hash, which verifiers ignore at the end of the code; a contract that
+  embeds the creation code of another (a factory) also carries that
+  other's hash, so it may not verify when its source comes from a URL.
 - The poll loop waits up to `--timeout` seconds (default 60) and polls
   every `--poll-interval` seconds (default 3). Increase `--timeout` for
   large standard JSONs that take Etherscan longer to compile.

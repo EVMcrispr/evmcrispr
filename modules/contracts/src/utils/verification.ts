@@ -33,8 +33,8 @@ export interface SolcStandardOutput {
 /**
  * Return a copy of a Standard JSON Input text with `outputSelection`
  * replaced so the compile yields deployed bytecode + immutable references
- * for every contract. Only the dry-run compiles this copy — the text
- * submitted to Etherscan stays untouched.
+ * for every contract. Only the dry-run compiles this copy; it is never
+ * submitted to Etherscan.
  */
 export function withDeployedBytecodeSelection(
   standardJsonText: string,
@@ -52,6 +52,75 @@ export function withDeployedBytecodeSelection(
     outputSelection: { "*": { "*": ["abi", "evm.deployedBytecode"] } },
   };
   return JSON.stringify(parsed);
+}
+
+/**
+ * The Standard JSON and qualified contract name to submit to an explorer.
+ *
+ * Etherscan splits `file:Contract` at the first colon, so it cannot find a
+ * contract whose file is named by its URL (`ipfs://…:Token`). Those names
+ * lose their colons: `https://host/x/A.sol` becomes `https/host/x/A.sol`,
+ * which keeps relative imports resolving and the files in the same order
+ * (solc's output can depend on it). Imports that spell out a URL get a
+ * remapping. The main file also gets the `.sol` the format asks for.
+ *
+ * Renaming changes the metadata hash, which verifiers ignore at the end of
+ * the code, so a submission whose main file has no colon is left as it is.
+ */
+export function withExplorerSourceNames(
+  standardJsonText: string,
+  contractName: string,
+): { sourceCode: string; contractName: string } {
+  const unchanged = { sourceCode: standardJsonText, contractName };
+  const sep = contractName.lastIndexOf(":");
+  const mainFile = contractName.slice(0, Math.max(sep, 0));
+  if (!mainFile.includes(":")) return unchanged;
+
+  let input: Record<string, any>;
+  try {
+    input = JSON.parse(standardJsonText);
+  } catch {
+    return unchanged; // the explorer says what is wrong with it
+  }
+  if (!input?.sources) return unchanged;
+
+  const rename = (file: string) => {
+    const name = file.replace("://", "/").replaceAll(":", "_");
+    return file === mainFile && !name.endsWith(".sol") ? `${name}.sol` : name;
+  };
+  const renameKeys = (byFile: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(byFile).map(([file, value]) => [rename(file), value]),
+    );
+
+  const contents = Object.values(
+    input.sources as Record<string, { content?: string }>,
+  ).map((source) => source.content ?? "");
+  const importedByUrl = Object.keys(input.sources).filter(
+    (file) =>
+      file.includes(":") &&
+      contents.some((c) => c.includes(`"${file}"`) || c.includes(`'${file}'`)),
+  );
+
+  const settings = { ...(input.settings ?? {}) };
+  if (settings.libraries) settings.libraries = renameKeys(settings.libraries);
+  if (importedByUrl.length) {
+    // `context:prefix=target`: the empty context leaves the URL's own colon
+    // to the prefix.
+    settings.remappings = [
+      ...(settings.remappings ?? []),
+      ...importedByUrl.map((file) => `:${file}=${rename(file)}`),
+    ];
+  }
+
+  return {
+    sourceCode: JSON.stringify({
+      ...input,
+      sources: renameKeys(input.sources),
+      settings,
+    }),
+    contractName: `${rename(mainFile)}${contractName.slice(sep)}`,
+  };
 }
 
 /** Compile a Standard JSON Input text with a pinned long compiler version

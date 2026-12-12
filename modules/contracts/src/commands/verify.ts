@@ -19,6 +19,7 @@ import {
   matchesDeployedBytecode,
   selectVerifyTarget,
   withDeployedBytecodeSelection,
+  withExplorerSourceNames,
 } from "../utils/verification";
 
 /**
@@ -592,9 +593,10 @@ export default defineCommand<Contracts>({
 
     const body = new URLSearchParams();
     body.set("contractaddress", targetAddress);
-    body.set("sourceCode", sourceCode);
+    const submission = withExplorerSourceNames(sourceCode, contractName);
+    body.set("sourceCode", submission.sourceCode);
     body.set("codeformat", "solidity-standard-json-input");
-    body.set("contractname", contractName);
+    body.set("contractname", submission.contractName);
     body.set("compilerversion", compilerVersion);
     body.set("licenseType", String(licenseId));
     if (constructorArgsHex) {
