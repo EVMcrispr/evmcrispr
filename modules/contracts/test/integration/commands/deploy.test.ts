@@ -33,6 +33,9 @@ const CREATEX_DEPLOY_CREATE3_ABI = parseAbiItem(
 const BYTECODE =
   "0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe6080604052600080fdfea2646970667358221220abcd";
 
+// What @contracts:solidity returns: [bytecode json name compiler].
+const COMPILATION = `[${BYTECODE} '{}' "input.sol:Foo" "0.8.26+commit.8a97fa7a"]`;
+
 const FROM = TEST_ACCOUNT_ADDRESS as `0x${string}`;
 // vitalik.eth — an account with a nonzero transaction count on Gnosis.
 const NONZERO_NONCE_SENDER = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
@@ -76,6 +79,19 @@ describeCommand("deploy", {
     },
   ],
   cases: [
+    {
+      name: "takes the bytecode of a compilation",
+      script: `set $build ${COMPILATION}\ncontracts:deploy $addr $build --constructor "constructor(uint256)" --constructor-args [7]`,
+      expectedActions: [
+        {
+          data: concatHex([
+            BYTECODE,
+            encodeAbiParameters([{ type: "uint256" }], [7n]),
+          ]),
+          from: FROM,
+        },
+      ],
+    },
     {
       name: "plain CREATE: emits a deployment action without `to` and binds the predicted address",
       script: `contracts:deploy $addr ${BYTECODE}`,
@@ -285,6 +301,11 @@ describeCommand("deploy", {
   ],
   errorCases: [
     {
+      name: "rejects a list that is not a compilation",
+      script: `contracts:deploy $addr [${BYTECODE} 1]`,
+      error: "[bytecode json name compiler]",
+    },
+    {
       name: "should fail when the first argument is not a variable identifier",
       script: `contracts:deploy notavar ${BYTECODE}`,
       error: "<variable> must be a $variable",
@@ -292,7 +313,7 @@ describeCommand("deploy", {
     {
       name: "should fail when bytecode is not a hex string",
       script: `contracts:deploy $addr nothex`,
-      error: "[bytecode] must be a hex string",
+      error: "[bytecode] must be one of [bytes, array]",
     },
     {
       name: "should fail when bytecode is empty",

@@ -17,7 +17,7 @@ contracts:deploy <variable> [bytecode]
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `variable` | `variable` | Build time | Variable to bind the deployed contract address to |
-| `[bytecode]` | `bytes` | Runtime in smart blocks | Creation bytecode (runtime values require --create3). Constructor args are appended automatically when --constructor is set. Omit when using --mirror-chain / --mirror-address to mirror an existing deployment. |
+| `[bytecode]` | `bytes \| array` | Runtime in smart blocks | Creation bytecode, or the compilation @contracts:solidity returns (runtime values require --create3). Constructor args are appended automatically when --constructor is set. Omit when using --mirror-chain / --mirror-address to mirror an existing deployment. |
 
 ## Options
 

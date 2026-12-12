@@ -5,11 +5,11 @@ sidebar:
   label: "@contracts:solidity ⚗️"
 ---
 
-Compile Solidity source (inline text or a http/ipfs URL) and return the creation bytecode, ready for `deploy`. Options: version:<x.y.z>, runs:<n>, optimizer:false, via-ir:true, evm:<version>, contract:<Name>, libraries:[[Name 0x…]].
+Compile Solidity source (inline text or a http/ipfs URL) and return `[bytecode json name compiler]`: the creation bytecode, the solc Standard JSON Input, the qualified contract name and the long compiler version. Pass it whole to `deploy` and to `verify --source`, or destructure it. Options: version:<x.y.z>, runs:<n>, optimizer:false, via-ir:true, evm:<version>, contract:<Name>, libraries:[[Name 0x…]].
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
-**Returns**: `bytes`
+**Returns**: `array`
 
 ## Syntax
 
@@ -46,6 +46,11 @@ contracts:deploy $counter @contracts:solidity($src)
 # Compile a contract hosted at a URL with custom compiler options
 set $url 'https://sources.example.com/Counter.sol'
 contracts:deploy $counter @contracts:solidity($url runs:1000 via-ir:true)
+
+# Take the pieces of the compilation
+set $url 'https://sources.example.com/Counter.sol'
+set [$bytecode $json $name $compiler] @contracts:solidity($url)
+print $name $compiler
 ```
 
 <!-- HAND-WRITTEN -->
@@ -75,23 +80,32 @@ Imports are prefetched transitively before compiling:
 
 Compiler builds are verified too: each downloaded `soljson` release is checked against a hash pinned in the EVMcrispr repo before it is instantiated.
 
+## What it returns
+
+| Position | Value | Used by |
+|----------|-------|---------|
+| 1 | Creation bytecode | `deploy` |
+| 2 | The exact solc Standard JSON Input that was compiled | `verify --source` |
+| 3 | Qualified contract name, `File.sol:Contract` | `verify --contract-name` |
+| 4 | Long compiler version, `0.8.26+commit.8a97fa7a` | `verify --compiler` |
+
+Destructure it when you need a piece, with `_` for the ones you don't: `set [$bytecode _ $name] @contracts:solidity($src)`.
+
 ## Deploy + verify pipeline
 
-The four `@solidity` helpers share one compile cache, so a deploy + verify script compiles once. Repeat the same options in every call — different options are a different compile. `verify` needs access to Etherscan, so the full pipeline is not runnable as a doc example:
+`deploy` and `verify --source` both take the whole list, so the options are written once and what is verified is what was deployed. `verify` needs access to Etherscan, so the full pipeline is not runnable as a doc example:
 
 ```evml
 load contracts
 set $url 'https://raw.githubusercontent.com/me/repo/main/Token.sol'
-contracts:deploy $token @contracts:solidity($url runs:1000)
-contracts:verify $token --source @contracts:solidity.standardJson($url runs:1000) --contract-name @contracts:solidity.contract($url runs:1000) --compiler @contracts:solidity.compiler($url runs:1000)
+set $build @contracts:solidity($url runs:1000)
+contracts:deploy $token $build
+contracts:verify $token --source $build
 ```
 
 The compiler itself (~9 MB) is downloaded from [binaries.soliditylang.org](https://binaries.soliditylang.org) on first use and cached for the session.
 
 ## See Also
 
-- [@contracts:solidity.standardJson](solidity.standardJson.md) — the standard-json input for `verify --source`
-- [@contracts:solidity.contract](solidity.contract.md) — the qualified name for `verify --contract-name`
-- [@contracts:solidity.compiler](solidity.compiler.md) — the compiler version for `verify --compiler`
 - [deploy](../commands/deploy.md) — deploy the compiled bytecode
 - [verify](../commands/verify.md) — submit the source for verification

@@ -1,13 +1,14 @@
 import { defineHelper } from "@evmcrispr/sdk";
 import type Contracts from "..";
+import { toCompilation } from "../utils/compilation";
 import { buildCompileOptions } from "../utils/solc";
 import { compileCached } from "../utils/solcLoader";
 
 export default defineHelper<Contracts>({
   name: "solidity",
   description:
-    "Compile Solidity source (inline text or a http/ipfs URL) and return the creation bytecode, ready for `deploy`. Options: version:<x.y.z>, runs:<n>, optimizer:false, via-ir:true, evm:<version>, contract:<Name>, libraries:[[Name 0x…]].",
-  returnType: "bytes",
+    "Compile Solidity source (inline text or a http/ipfs URL) and return `[bytecode json name compiler]`: the creation bytecode, the solc Standard JSON Input, the qualified contract name and the long compiler version. Pass it whole to `deploy` and to `verify --source`, or destructure it. Options: version:<x.y.z>, runs:<n>, optimizer:false, via-ir:true, evm:<version>, contract:<Name>, libraries:[[Name 0x…]].",
+  returnType: "array",
   experimental: true,
   args: [
     {
@@ -69,6 +70,6 @@ export default defineHelper<Contracts>({
         fetchIpfs: (cidPath) => module.ipfsResolver.text(cidPath),
       },
     );
-    return result.bytecode;
+    return toCompilation(result);
   },
 });

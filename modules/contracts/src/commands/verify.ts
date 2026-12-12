@@ -11,6 +11,7 @@ import {
 } from "@evmcrispr/sdk";
 import { getAddress, isAddressEqual } from "viem";
 import type Contracts from "..";
+import { parseCompilation } from "../utils/compilation";
 import { buildCompileOptions } from "../utils/solc";
 import { compileCached } from "../utils/solcLoader";
 import {
@@ -320,9 +321,9 @@ export default defineCommand<Contracts>({
     },
     {
       name: "source",
-      type: "string",
+      type: ["string", "array"],
       description:
-        "What was deployed: the Solidity source (inline text or URL, compiled exactly like @contracts:solidity so a preceding deploy's compile is reused) or a solc Standard JSON Input. Required for explicit (non-mirror) mode.",
+        "What was deployed: the compilation @contracts:solidity returns, the Solidity source (inline text or URL, compiled like @contracts:solidity with its default options) or a solc Standard JSON Input. Required for explicit (non-mirror) mode.",
     },
     {
       name: "contract-name",
@@ -418,6 +419,21 @@ export default defineCommand<Contracts>({
     const isMirror =
       mirrorChainOpt !== undefined || mirrorAddressOpt !== undefined;
 
+    let explicitSource = opts.source as string | undefined;
+    let explicitName = opts["contract-name"] as string | undefined;
+    let explicitCompiler = opts.compiler as string | undefined;
+    if (Array.isArray(opts.source)) {
+      if (explicitName || explicitCompiler) {
+        throw new ErrorException(
+          "verify: the compilation given as --source already says the contract and the compiler, drop --contract-name and --compiler",
+        );
+      }
+      [, explicitSource, explicitName, explicitCompiler] = parseCompilation(
+        "verify: --source",
+        opts.source,
+      );
+    }
+
     let sourceCode: string;
     let contractName: string;
     let compilerVersion: string;
@@ -459,10 +475,8 @@ export default defineCommand<Contracts>({
 
       const fileName = `${mirrorContractName}.sol`;
       sourceCode =
-        (opts.source as string | undefined) ??
-        normalizeMirrorSourceToStandardJson(mirror, fileName);
+        explicitSource ?? normalizeMirrorSourceToStandardJson(mirror, fileName);
 
-      const explicitName = opts["contract-name"] as string | undefined;
       contractName =
         explicitName ??
         // For mirrored single-file or normalised wrappers we use the
@@ -472,7 +486,6 @@ export default defineCommand<Contracts>({
           ? `${fileName}:${mirrorContractName}`
           : mirrorContractName);
 
-      const explicitCompiler = opts.compiler as string | undefined;
       compilerVersion = normalizeCompilerVersion(
         explicitCompiler ?? mirror.CompilerVersion,
       );
@@ -482,10 +495,6 @@ export default defineCommand<Contracts>({
 
       mirrorCtorArgsHex = normalizeConstructorArgs(mirror.ConstructorArguments);
     } else {
-      const explicitSource = opts.source as string | undefined;
-      const explicitName = opts["contract-name"] as string | undefined;
-      const explicitCompiler = opts.compiler as string | undefined;
-
       if (!explicitSource) {
         throw new ErrorException(
           "verify: explicit mode requires --source (Solidity text, a URL, or solc Standard JSON), or use --mirror-chain / --mirror-address to mirror an existing verification",
@@ -493,7 +502,7 @@ export default defineCommand<Contracts>({
       }
 
       if (explicitSource.trim().startsWith("{")) {
-        // Standard JSON as produced by @contracts:solidity.standardJson.
+        // Standard JSON, given as text or taken from a compilation.
         if (!explicitName || !explicitCompiler) {
           throw new ErrorException(
             "verify: a Standard JSON --source also needs --contract-name and --compiler",

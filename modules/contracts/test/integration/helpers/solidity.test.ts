@@ -28,33 +28,77 @@ describeHelper(
     module: "contracts",
     cases: [
       {
-        name: "compiles inline source to creation bytecode",
+        name: "compiles inline source to [bytecode json name compiler]",
         input: `@contracts:solidity(${SRC_ARG})`,
         validate: (result) => {
-          expect(typeof result).toBe("string");
-          expect(result.startsWith("0x60")).toBe(true);
-          expect(result.length).toBeGreaterThan(100);
+          expect(result).toHaveLength(4);
+          const [bytecode, json, name, compiler] = result;
+          expect(bytecode.startsWith("0x60")).toBe(true);
+          expect(bytecode.length).toBeGreaterThan(100);
+          const input = JSON.parse(json);
+          expect(input.language).toBe("Solidity");
+          expect(input.sources["input.sol"].content).toBe(SRC);
+          expect(input.settings.optimizer).toEqual({
+            enabled: true,
+            runs: 200,
+          });
+          expect(input.settings.viaIR).toBeUndefined();
+          expect(name).toBe("input.sol:Counter");
+          expect(compiler).toBe("0.8.26+commit.8a97fa7a");
         },
       },
       {
         name: "compiles a URL source",
         input: `@contracts:solidity('${URL_COUNTER}')`,
-        validate: (result) => {
-          expect(result.startsWith("0x60")).toBe(true);
+        validate: ([bytecode, , name]) => {
+          expect(bytecode.startsWith("0x60")).toBe(true);
+          expect(name).toBe(`${URL_COUNTER}:Counter`);
+        },
+      },
+      {
+        name: "reflects runs: / via-ir: named options in the settings",
+        input: `@contracts:solidity(${SRC_ARG} runs:1000 via-ir:true)`,
+        validate: ([, json]) => {
+          const { settings } = JSON.parse(json);
+          expect(settings.optimizer).toEqual({ enabled: true, runs: 1000 });
+          expect(settings.viaIR).toBe(true);
+        },
+      },
+      {
+        name: "honors the contract: option",
+        input: `@contracts:solidity('pragma solidity 0.8.26; contract A {} contract B {}' contract:B)`,
+        validate: ([, , name]) => {
+          expect(name).toBe("input.sol:B");
+        },
+      },
+      {
+        name: "honors an explicit version pin",
+        input: `@contracts:solidity('pragma solidity ^0.8.0; contract Pinned {}' version:0.8.20)`,
+        validate: ([, , , compiler]) => {
+          expect(compiler).toBe("0.8.20+commit.a1b79de6");
         },
       },
       {
         name: "crawls relative imports from a URL root",
         input: `@contracts:solidity('${URL_PARENT}')`,
-        validate: (result) => {
-          expect(result.startsWith("0x60")).toBe(true);
+        validate: ([bytecode, json]) => {
+          expect(bytecode.startsWith("0x60")).toBe(true);
+          expect(Object.keys(JSON.parse(json).sources)).toEqual([
+            URL_PARENT,
+            "https://sources.example.com/Child.sol",
+          ]);
         },
       },
       {
         name: "resolves version-pinned npm imports from a verified registry tarball",
         input: `@contracts:solidity('${NPM_SRC}')`,
-        validate: (result) => {
-          expect(result.startsWith("0x60")).toBe(true);
+        validate: ([bytecode, json]) => {
+          expect(bytecode.startsWith("0x60")).toBe(true);
+          expect(Object.keys(JSON.parse(json).sources).sort()).toEqual([
+            "@fake/lib@1.0.0/contracts/FakeLib.sol",
+            "@fake/lib@1.0.0/contracts/FakeUtil.sol",
+            "input.sol",
+          ]);
         },
       },
     ],
@@ -124,136 +168,13 @@ contracts:deploy $counter @contracts:solidity($src)`,
         code: `set $url 'https://sources.example.com/Counter.sol'
 contracts:deploy $counter @contracts:solidity($url runs:1000 via-ir:true)`,
       },
+      {
+        description: "Take the pieces of the compilation",
+        code: `set $url 'https://sources.example.com/Counter.sol'
+set [$bytecode $json $name $compiler] @contracts:solidity($url)
+print $name $compiler`,
+      },
     ],
   },
   helpers.solidity.argDefs,
-);
-
-describeHelper(
-  "@contracts:solidity.standardJson",
-  {
-    module: "contracts",
-    cases: [
-      {
-        name: "returns the exact standard-json input that was compiled",
-        input: `@contracts:solidity.standardJson(${SRC_ARG})`,
-        validate: (result) => {
-          const json = JSON.parse(result);
-          expect(json.language).toBe("Solidity");
-          expect(json.sources["input.sol"].content).toBe(SRC);
-          expect(json.settings.optimizer).toEqual({
-            enabled: true,
-            runs: 200,
-          });
-          expect(json.settings.viaIR).toBeUndefined();
-        },
-      },
-      {
-        name: "reflects runs: / via-ir: named options in settings",
-        input: `@contracts:solidity.standardJson(${SRC_ARG} runs:1000 via-ir:true)`,
-        validate: (result) => {
-          const json = JSON.parse(result);
-          expect(json.settings.optimizer).toEqual({
-            enabled: true,
-            runs: 1000,
-          });
-          expect(json.settings.viaIR).toBe(true);
-        },
-      },
-      {
-        name: "includes the whole import closure in sources",
-        input: `@contracts:solidity.standardJson('${URL_PARENT}')`,
-        validate: (result) => {
-          const json = JSON.parse(result);
-          expect(Object.keys(json.sources)).toEqual([
-            URL_PARENT,
-            "https://sources.example.com/Child.sol",
-          ]);
-        },
-      },
-      {
-        name: "keys npm-style imports by their package path",
-        input: `@contracts:solidity.standardJson('${NPM_SRC}')`,
-        validate: (result) => {
-          const json = JSON.parse(result);
-          expect(Object.keys(json.sources).sort()).toEqual([
-            "@fake/lib@1.0.0/contracts/FakeLib.sol",
-            "@fake/lib@1.0.0/contracts/FakeUtil.sol",
-            "input.sol",
-          ]);
-        },
-      },
-    ],
-    sampleArgs: [SRC_ARG],
-    docCases: [
-      {
-        description:
-          "Inspect the compiler settings embedded in the verification payload",
-        code: `set $json @contracts:solidity.standardJson('https://sources.example.com/Counter.sol')
-print $json`,
-      },
-    ],
-  },
-  helpers["solidity.standardJson"].argDefs,
-);
-
-describeHelper(
-  "@contracts:solidity.contract",
-  {
-    module: "contracts",
-    cases: [
-      {
-        name: "returns the qualified name for inline source",
-        input: `@contracts:solidity.contract(${SRC_ARG})`,
-        expected: "input.sol:Counter",
-      },
-      {
-        name: "returns the qualified name for a URL source",
-        input: `@contracts:solidity.contract('${URL_COUNTER}')`,
-        expected: `${URL_COUNTER}:Counter`,
-      },
-      {
-        name: "honors the contract: option",
-        input: `@contracts:solidity.contract('pragma solidity 0.8.26; contract A {} contract B {}' contract:B)`,
-        expected: "input.sol:B",
-      },
-    ],
-    sampleArgs: [SRC_ARG],
-    docCases: [
-      {
-        description: "Get the qualified contract name for verification",
-        code: `set $name @contracts:solidity.contract('https://sources.example.com/Counter.sol')
-print $name`,
-      },
-    ],
-  },
-  helpers["solidity.contract"].argDefs,
-);
-
-describeHelper(
-  "@contracts:solidity.compiler",
-  {
-    module: "contracts",
-    cases: [
-      {
-        name: "returns the long compiler version selected from the pragma",
-        input: `@contracts:solidity.compiler(${SRC_ARG})`,
-        expected: "0.8.26+commit.8a97fa7a",
-      },
-      {
-        name: "honors an explicit version pin",
-        input: `@contracts:solidity.compiler('pragma solidity ^0.8.0; contract Pinned {}' version:0.8.20)`,
-        expected: "0.8.20+commit.a1b79de6",
-      },
-    ],
-    sampleArgs: [SRC_ARG],
-    docCases: [
-      {
-        description: "Get the compiler version string for verification",
-        code: `set $compiler @contracts:solidity.compiler('https://sources.example.com/Counter.sol')
-print $compiler`,
-      },
-    ],
-  },
-  helpers["solidity.compiler"].argDefs,
 );

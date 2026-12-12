@@ -20,7 +20,7 @@ import { SOLC_SHA256 } from "./solcHashes";
 // soljson download/instantiation (browser + bun via a CJS shim, verified
 // against repo-pinned hashes), transitive import prefetching (URL, relative
 // and version-pinned npm-style from registry-verified tarballs) and the
-// shared compile cache the four @solidity helpers read from.
+// compile cache @solidity and `verify` share.
 // ---------------------------------------------------------------------------
 
 const BINARIES_BASE = "https://binaries.soliditylang.org/bin";

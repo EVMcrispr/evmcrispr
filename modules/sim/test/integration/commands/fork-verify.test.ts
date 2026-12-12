@@ -59,7 +59,7 @@ ${body}
     it("verifies a matching deploy locally without Etherscan", async () => {
       const { done, logs } = run(
         `  contracts:deploy $c @contracts:solidity('${SRC}')
-  contracts:verify $c --source @contracts:solidity.standardJson('${SRC}') --contract-name @contracts:solidity.contract('${SRC}') --compiler @contracts:solidity.compiler('${SRC}')`,
+  contracts:verify $c --source @contracts:solidity('${SRC}')`,
       );
       await done;
       expect(logs.some((m) => m.includes("would verify"))).toBe(true);
@@ -68,7 +68,7 @@ ${body}
     it("fails the dry-run when the source does not match the deployed code", async () => {
       const { done } = run(
         `  contracts:deploy $c @contracts:solidity('${SRC}')
-  contracts:verify $c --source @contracts:solidity.standardJson('${OTHER_SRC}') --contract-name @contracts:solidity.contract('${OTHER_SRC}') --compiler @contracts:solidity.compiler('${OTHER_SRC}')`,
+  contracts:verify $c --source @contracts:solidity('${OTHER_SRC}')`,
       );
       let caught: Error | undefined;
       try {
@@ -83,7 +83,7 @@ ${body}
     it("masks immutables set by the constructor", async () => {
       const { done, logs } = run(
         `  contracts:deploy $c @contracts:solidity('${IMMUT_SRC}') --constructor "constructor(uint256)" --constructor-args [42]
-  contracts:verify $c --source @contracts:solidity.standardJson('${IMMUT_SRC}') --contract-name @contracts:solidity.contract('${IMMUT_SRC}') --compiler @contracts:solidity.compiler('${IMMUT_SRC}')`,
+  contracts:verify $c --source @contracts:solidity('${IMMUT_SRC}')`,
       );
       await done;
       expect(logs.some((m) => m.includes("would verify"))).toBe(true);

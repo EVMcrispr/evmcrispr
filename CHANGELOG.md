@@ -160,6 +160,12 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - The editor understands the syntax end to end: highlighting, `name:` completions for optional args, signature help, hover cards, and diagnostics for unknown/duplicate/misplaced names.
 - A `name:value` bareword inside helper parens or array literals now means a named argument, not a literal string — quote it (`'name:value'`) for the literal; URLs (`ipfs://…`, `https://…`) are unaffected. The experimental compile helpers use this natively: `@contracts:solidity($src runs:1000 via-ir:true optimizer:false)` replaces the quoted option strings, and the zk setup/tree helpers take `ptau:` / `system:` / `lean:` / `depth:` / `pad:` the same way.
 
+### `@contracts:solidity` returns the whole compilation
+
+- `@contracts:solidity` (experimental) returns `[bytecode json name compiler]`. `contracts:deploy` and `contracts:verify --source` take it whole: `set $build @contracts:solidity($src runs:200)`, `contracts:deploy $c $build`, `contracts:verify $c --source $build`.
+- **Breaking**: `@contracts:solidity.standardJson`, `@contracts:solidity.contract` and `@contracts:solidity.compiler` are gone. Destructure instead: `set [$bytecode $json $name $compiler] @contracts:solidity($src)`.
+- Fixed: compiling the same source again with other `libraries:` addresses returned the first result.
+
 ### Declared errors: refusals a module documents
 
 - A module declares the ways a command or helper can refuse to run, next to its arguments and options: an `errors:` block names each refusal, describes it and gives it typed fields, and the run context's `fail(name, fields, message)` raises one with the human message written at the raise site. Declared errors are ABI-encoded like a contract's custom errors, so scripts accept them by name and destructure their fields exactly like a revert — with the new refusal arrows, never by matching message text.

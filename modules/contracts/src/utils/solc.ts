@@ -32,7 +32,7 @@ export const DEFAULT_OPTIONS: CompileOptions = {
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
-/** Named-arg values the @solidity helpers accept (post-binding). */
+/** Named-arg values @solidity accepts (post-binding). */
 export interface SolidityOptionArgs {
   version?: unknown;
   runs?: unknown;
@@ -44,7 +44,7 @@ export interface SolidityOptionArgs {
 }
 
 /**
- * Build a normalized option set from the @solidity helpers' named args:
+ * Build a normalized option set from @solidity's named args:
  * `version:0.8.26`, `runs:1000`, `optimizer:false`, `via-ir:true`,
  * `evm:cancun`, `contract:MyToken`. Unknown names are rejected by the
  * named-arg binder itself.
@@ -343,6 +343,7 @@ export function compileCacheKey(source: string, opts: CompileOptions): string {
     viaIR: opts.viaIR,
     evmVersion: opts.evmVersion ?? null,
     contract: opts.contract ?? null,
+    libraries: opts.libraries ?? null,
   });
   return keccak256(toHex(`${source}\0${normalized}`));
 }

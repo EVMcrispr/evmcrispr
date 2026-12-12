@@ -208,5 +208,20 @@ describe("Contracts > utils > solc", () => {
       expect(a).not.toBe(c);
       expect(a).not.toBe(d);
     });
+
+    it("differs across linked library addresses", () => {
+      const key = (digit: string) =>
+        compileCacheKey(
+          "contract A {}",
+          buildCompileOptions({
+            libraries: [["Lib", `0x${digit.repeat(40)}`]],
+          }),
+        );
+      expect(key("1")).toBe(key("1"));
+      expect(key("1")).not.toBe(key("2"));
+      expect(key("1")).not.toBe(
+        compileCacheKey("contract A {}", buildCompileOptions({})),
+      );
+    });
   });
 });

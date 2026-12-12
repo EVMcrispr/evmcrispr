@@ -338,6 +338,24 @@ describe("Contracts > commands > verify", () => {
     expect(submitted.has("constructorArguements")).to.equal(false);
   });
 
+  it("explicit: takes the source, name and compiler of a compilation", async () => {
+    const ADDR = "0x000000000000000000000000000000000000ffef";
+    const script = `load contracts
+set $build @contracts:solidity('pragma solidity 0.8.26; contract A {} contract B {}' contract:B runs:1000 evm:cancun)
+contracts:verify ${ADDR} --source $build --poll-interval 0`;
+    await createInterpreter(script, client).interpret();
+
+    const submitted = etherscanVerifyState.lastSubmit;
+    if (!submitted) throw new Error("expected POST submission");
+    const { settings } = JSON.parse(submitted.get("sourceCode") ?? "");
+    expect(settings.optimizer.runs).to.equal(1000);
+    expect(settings.evmVersion).to.equal("cancun");
+    expect(submitted.get("contractname")).to.equal("input.sol:B");
+    expect(submitted.get("compilerversion")).to.equal(
+      "v0.8.26+commit.8a97fa7a",
+    );
+  }, 120_000);
+
   it("explicit: --constructor + --constructor-args produce expected ABI-encoded constructorArguements", async () => {
     const standardJson = JSON.stringify({
       language: "Solidity",
@@ -566,6 +584,16 @@ describeCommand("verify", {
       name: "explicit mode requires --source/--contract-name/--compiler",
       script: `contracts:verify ${VERIFIED_ADDR}`,
       error: "explicit mode requires",
+    },
+    {
+      name: "a compilation --source excludes --contract-name and --compiler",
+      script: `contracts:verify ${VERIFIED_ADDR} --source [0x6080 '{}' "input.sol:Foo" "0.8.26+commit.8a97fa7a"] --contract-name Bar`,
+      error: "already says",
+    },
+    {
+      name: "a list that is not a compilation is rejected",
+      script: `contracts:verify ${VERIFIED_ADDR} --source ["a" "b"]`,
+      error: "[bytecode json name compiler]",
     },
     {
       name: "--constructor requires --constructor-args",

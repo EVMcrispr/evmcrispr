@@ -34,6 +34,7 @@ import {
   zeroAddress,
 } from "viem";
 import type Contracts from "..";
+import { parseCompilation } from "../utils/compilation";
 
 const ARACHNID_CREATE2 = "0x4e59b44847b379578588920ca78fbf26c0b4956c";
 const CREATEX = "0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed";
@@ -64,10 +65,10 @@ export default defineCommand<Contracts>({
     {
       name: "bytecode",
       runtime: true,
-      type: "bytes",
+      type: ["bytes", "array"],
       optional: true,
       description:
-        "Creation bytecode (runtime values require --create3). Constructor args are appended automatically when --constructor is set. Omit when using --mirror-chain / --mirror-address to mirror an existing deployment.",
+        "Creation bytecode, or the compilation @contracts:solidity returns (runtime values require --create3). Constructor args are appended automatically when --constructor is set. Omit when using --mirror-chain / --mirror-address to mirror an existing deployment.",
     },
   ],
   opts: [
@@ -145,7 +146,10 @@ export default defineCommand<Contracts>({
         "Transaction nonce override. For plain CREATE deployments it also pins the predicted contract address.",
     },
   ],
-  async run(module, { variable, bytecode }, { opts }) {
+  async run(module, { variable, bytecode: code }, { opts }) {
+    const bytecode = Array.isArray(code)
+      ? parseCompilation("deploy: <bytecode>", code)[0]
+      : code;
     const ctorSig = Object.hasOwn(opts, "constructor")
       ? // biome-ignore lint/complexity/useLiteralKeys: dot access resolves to Object.prototype.constructor (Function)
         (opts["constructor"] as string | undefined)

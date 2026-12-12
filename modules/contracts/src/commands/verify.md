@@ -24,7 +24,7 @@ contracts:verify <address>
 |------|------|------------|-------------|
 | `--mirror-chain` | `chain` | Build time | Chain (id or viem name like `optimism`) to mirror an existing verification from. Defaults to the current chain when only --mirror-address is set. |
 | `--mirror-address` | `address` | Build time | Existing verified contract to mirror. Defaults to <address> when only --mirror-chain is set. |
-| `--source` | `string` | Build time | What was deployed: the Solidity source (inline text or URL, compiled exactly like @contracts:solidity so a preceding deploy's compile is reused) or a solc Standard JSON Input. Required for explicit (non-mirror) mode. |
+| `--source` | `string \| array` | Build time | What was deployed: the compilation @contracts:solidity returns, the Solidity source (inline text or URL, compiled like @contracts:solidity with its default options) or a solc Standard JSON Input. Required for explicit (non-mirror) mode. |
 | `--contract-name` | `string` | Build time | Contract to verify when the source defines several (with Standard JSON: the qualified `path/File.sol:ContractName`, required). |
 | `--compiler` | `string` | Build time | Solidity compiler release, e.g. `0.8.26` (default: from the pragma; with Standard JSON: the long version `0.8.20+commit.a1b79de6`, required). |
 | `--license` | `string` | Build time | SPDX license identifier (e.g. MIT, Apache-2.0). Defaults to `None` in explicit mode; mirrored in mirror mode. |
@@ -58,8 +58,9 @@ contract Counter {
   function inc() public { n++; }
 }
 SOL
-  contracts:deploy $counter @contracts:solidity($src)
-  contracts:verify $counter --source @contracts:solidity.standardJson($src) --contract-name @contracts:solidity.contract($src) --compiler @contracts:solidity.compiler($src)
+  set $build @contracts:solidity($src)
+  contracts:deploy $counter $build
+  contracts:verify $counter --source $build
 )
 ```
 
@@ -112,8 +113,9 @@ contracts:verify 0x44fA8E6f47987339850636F88629646662444217 --source $src --cont
   `--constructor-args` to override per-deployment differences (e.g.
   immutable `owner` set to `@me` on the new chain).
 - **Explicit mode** is the default when no mirror selector is set. It accepts
-  a Solidity Standard JSON Input via `--source` plus the qualified
-  `--contract-name` and `--compiler`. The JSON itself encodes optimizer,
+  what `@contracts:solidity` returns via `--source`, which needs no other option,
+  or a Solidity Standard JSON Input plus the qualified `--contract-name` and
+  `--compiler`. The JSON itself encodes optimizer,
   evmVersion, and libraries — there are intentionally no separate
   `--evm-version` or `--optimizer-runs` opts.
 
