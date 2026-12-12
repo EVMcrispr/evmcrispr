@@ -245,7 +245,7 @@ impl Fork {
         // them; one that gives none runs free, at a zero gas price.
         let mut cfg = self.cfg_env();
         cfg.disable_base_fee = tx.max_fee_per_gas.is_none();
-        let mut db = std::mem::replace(&mut self.db, CacheDB::new(MissDb::default()));
+        let db = std::mem::replace(&mut self.db, CacheDB::new(MissDb::default()));
         db.db.record(true);
         let mut evm = Context::mainnet()
             .with_db(db)
