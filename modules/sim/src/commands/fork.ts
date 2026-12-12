@@ -779,6 +779,17 @@ export default defineCommand<Sim>({
       return receipt;
     };
 
+    // Nonces reserved for CREATE deployments belong to one side of the fork:
+    // those queued before it have not happened on it, and those made on it
+    // never happen outside, where they would shift every later address.
+    const { nonces } = module;
+    const outerNonces = { ...nonces };
+    const setNonces = (next: Record<string, number>) => {
+      for (const key of Object.keys(nonces)) delete nonces[key];
+      Object.assign(nonces, next);
+    };
+    setNonces({});
+
     try {
       await interpretNode(blockExpressionNode, {
         actionCallback: simulateAction,
@@ -834,6 +845,7 @@ export default defineCommand<Sim>({
       // Simulated off-chain effects (recorded by commands that skipped a
       // real API write) must not outlive the fork.
       module.context.offchain.clear();
+      setNonces(outerNonces);
       // Status boxes opened in the fork follow simulated actions: they end
       // with it, not with the script.
       await module.context.endSimulatedBoxes?.("Simulation ended");
