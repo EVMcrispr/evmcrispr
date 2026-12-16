@@ -119,7 +119,7 @@ describe("TWAP > creation preflight", () => {
       priceQuality: "verified",
     });
     expect(actions.every(isTransactionAction)).toBe(true);
-    expect(cowState.orders).toHaveLength(0);
+    expect(cowState.orders).toEqual([]);
   }, 120000);
 
   it("permits a fixed minimum above today's quote and never silently makes it cheaper", async () => {
