@@ -512,6 +512,43 @@ export interface ExecutorEnv {
   gatewayFor?: (chainId: number) => string | undefined;
 }
 
+/** EIP-5792's code for a batch the wallet will not take: too many calls. */
+const BUNDLE_TOO_LARGE = 5740;
+
+/**
+ * The error to show when the wallet refused a batch for its size, or
+ * undefined when `err` is something else. MetaMask says how many calls it
+ * takes (`Batch size cannot exceed 10. got: 14`, a limit it sets remotely),
+ * so that number is read, never assumed; other wallets only give the code.
+ */
+function batchTooLarge(err: unknown, calls: number): Error | undefined {
+  let refused = false;
+  let limit: number | undefined;
+  for (let e: unknown = err, depth = 0; e && depth < 10; depth++) {
+    const { code, message, details, cause } = e as {
+      code?: unknown;
+      message?: unknown;
+      details?: unknown;
+      cause?: unknown;
+    };
+    if (code === BUNDLE_TOO_LARGE) refused = true;
+    for (const text of [message, details]) {
+      const match =
+        typeof text === "string" && /Batch size cannot exceed (\d+)/.exec(text);
+      if (match) limit = Number(match[1]);
+    }
+    e = cause;
+  }
+  if (!refused) return undefined;
+  const keepAtomic =
+    "or run it through a Safe (safe:execute) to keep it in one transaction.";
+  return new Error(
+    limit !== undefined
+      ? `MetaMask takes at most ${limit} calls in one batch, and this batch has ${calls}. Split it into batches of up to ${limit} calls, ${keepAtomic}`
+      : `Your wallet refused this batch of ${calls} calls as too large. Split it into smaller batches, ${keepAtomic}`,
+  );
+}
+
 function chainFor(chainId: number, ctx: ActionHandlerCtx) {
   return resolveChain(
     chainId,
@@ -1038,16 +1075,20 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
         );
       }
 
-      const { id } = await ctx.walletClient.sendCalls({
-        account: ctx.walletClient.account ?? action.from,
-        chain: chain,
-        forceAtomic: true,
-        calls: actions.map((a) => ({
-          to: a.to!,
-          data: a.data,
-          value: BigInt(a.value || "0"),
-        })),
-      });
+      const { id } = await ctx.walletClient
+        .sendCalls({
+          account: ctx.walletClient.account ?? action.from,
+          chain: chain,
+          forceAtomic: true,
+          calls: actions.map((a) => ({
+            to: a.to!,
+            data: a.data,
+            value: BigInt(a.value || "0"),
+          })),
+        })
+        .catch((err: unknown) => {
+          throw batchTooLarge(err, actions.length) ?? err;
+        });
 
       const result = await ctx.walletClient.waitForCallsStatus({ id });
       if (result.status !== "success") {

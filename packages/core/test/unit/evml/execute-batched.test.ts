@@ -1,6 +1,7 @@
 import { describe, it } from "bun:test";
 import type { BatchedAction } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
+import { BundleTooLargeError, UserRejectedRequestError } from "viem";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";
 import { makeDefaultHandlers } from "../../../src/evml/execute";
 
@@ -95,5 +96,58 @@ describe("evml > execute > batched handler", () => {
     // A mined batch: the transaction box counts it as confirmed.
     expect(result.status).to.equal("success");
     expect(result.blockNumber).to.equal(4n);
+  });
+  describe("a batch the wallet refuses as too large", () => {
+    const action: BatchedAction = {
+      type: "batched",
+      chainId: 1,
+      from: FROM,
+      actions: Array.from({ length: 14 }, () => ({
+        to: TO,
+        data: "0x1234" as const,
+      })),
+    };
+    const refusing = (err: Error) =>
+      makeCtx({
+        walletClient: {
+          switchChain: async () => {},
+          sendCalls: async () => {
+            throw err;
+          },
+        } as any,
+      });
+
+    it("says how many calls MetaMask takes, read from its refusal", async () => {
+      // What viem hands back for MetaMask's 5740 refusal.
+      const err = new BundleTooLargeError(
+        Object.assign(new Error("Batch size cannot exceed 10. got: 14"), {
+          code: 5740,
+        }),
+      );
+      await expectRejects(
+        handlers.batched(action, refusing(err)),
+        "MetaMask takes at most 10 calls in one batch, and this batch has 14. Split it into batches of up to 10 calls, or run it through a Safe (safe:execute) to keep it in one transaction.",
+      );
+    });
+
+    it("does not name a limit another wallet did not give", async () => {
+      const err = new BundleTooLargeError(
+        Object.assign(new Error("Too many calls"), { code: 5740 }),
+      );
+      await expectRejects(
+        handlers.batched(action, refusing(err)),
+        "Your wallet refused this batch of 14 calls as too large. Split it into smaller batches, or run it through a Safe (safe:execute) to keep it in one transaction.",
+      );
+    });
+
+    it("leaves other wallet errors as they are", async () => {
+      const err = new UserRejectedRequestError(new Error("User rejected"));
+      try {
+        await handlers.batched(action, refusing(err));
+        throw new Error("Expected handler to throw");
+      } catch (caught) {
+        expect(caught).to.equal(err);
+      }
+    });
   });
 });
