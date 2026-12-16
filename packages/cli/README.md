@@ -53,6 +53,7 @@ $ echo "exec @token(DAI) transfer(address,uint256) vitalik.eth 1e18" | evmcrispr
 | `EVMCRISPR_DEFAULT_CHAIN_ID` | Default chain ID (default: 1) |
 | `EVMCRISPR_RPC_URL` | Global RPC URL override |
 | `EVMCRISPR_RPC_URL_<ID>` | Per-chain RPC URL override |
+| `EVMCRISPR_FORK_URL_<ID>` | The URL a local anvil serving chain `<ID>` forks, so a `sim:fork --using anvil` can come back to that chain after switching away (anvil 1.9 and later hide it) |
 
 ## Embedding
 

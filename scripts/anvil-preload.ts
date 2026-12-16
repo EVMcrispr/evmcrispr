@@ -12,6 +12,7 @@
  */
 import { afterAll } from "bun:test";
 import {
+  CHAIN_ID,
   claimAnvilPort,
   ensureAnvil,
   getEndpoint,
@@ -42,6 +43,9 @@ const anvil = await ensureAnvil();
 // stopping it: start from a pristine fork, not from that run's state.
 const endpoint = getEndpoint();
 if (release && !anvil && endpoint) await resetAnvil(endpoint);
+// The URL that anvil forks, for a sim:fork that leaves the runner's chain
+// and comes back: anvil from 1.9 on redacts it in `anvil_nodeInfo`.
+if (endpoint) process.env[`EVMCRISPR_FORK_URL_${CHAIN_ID}`] ??= endpoint;
 
 // A preload's afterAll runs once, after every file (bun fires no "exit"
 // handler at the end of a test run).

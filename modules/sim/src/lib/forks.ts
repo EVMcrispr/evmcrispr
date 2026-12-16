@@ -30,6 +30,15 @@ const anvilPortEnv =
   typeof process !== "undefined"
     ? Number(process.env?.EVMCRISPR_ANVIL_PORT)
     : Number.NaN;
+/** The URL the local anvil serving `chainId` forks, where the process that
+ *  started it says so (EVMCRISPR_FORK_URL_<id>): anvil from 1.9 on redacts
+ *  it in `anvil_nodeInfo`, and a fork that leaves that chain needs it to
+ *  come back. */
+function declaredForkUrl(chainId: number): string | undefined {
+  if (typeof process === "undefined") return undefined;
+  return completeUrl(process.env?.[`EVMCRISPR_FORK_URL_${chainId}`]);
+}
+
 export const LOCAL_RPC = `http://localhost:${
   Number.isInteger(anvilPortEnv) && anvilPortEnv > 0 ? anvilPortEnv : 8545
 }`;
@@ -534,15 +543,20 @@ export class ForkManager {
         isSameLocalRpc(upstreamRpcUrl, node);
       if (ownFork) {
         // Only needed to come back to this chain after re-forking the node
-        // onto another one. Anvil after 1.5 redacts it to its origin.
-        try {
-          const nodeInfo = (await handle.walletClient!.request({
-            method: "anvil_nodeInfo" as any,
-            params: [] as any,
-          })) as { forkConfig?: { forkUrl?: string } } | undefined;
-          upstreamRpcUrl = completeUrl(nodeInfo?.forkConfig?.forkUrl);
-        } catch {
-          upstreamRpcUrl = undefined;
+        // onto another one: the URL whoever started the node declared, or
+        // the one anvil reports (before 1.9; later ones redact it to its
+        // origin).
+        upstreamRpcUrl = declaredForkUrl(chainId);
+        if (!upstreamRpcUrl) {
+          try {
+            const nodeInfo = (await handle.walletClient!.request({
+              method: "anvil_nodeInfo" as any,
+              params: [] as any,
+            })) as { forkConfig?: { forkUrl?: string } } | undefined;
+            upstreamRpcUrl = completeUrl(nodeInfo?.forkConfig?.forkUrl);
+          } catch {
+            upstreamRpcUrl = undefined;
+          }
         }
       }
       state = {
@@ -572,7 +586,7 @@ export class ForkManager {
     } else if (state.ownFork) {
       // A bare reset would leave fork mode: an empty chain, not this one.
       throw new ErrorException(
-        `cannot switch back to ${chainLabel(chainId)} in this fork: its RPC is the ${backendName} node itself, which does not report the URL it forks. Point ${chainLabel(chainId)}'s RPC at that upstream to switch chains in and out of it.`,
+        `cannot switch back to ${chainLabel(chainId)} in this fork: its RPC is the ${backendName} node itself, which does not report the URL it forks. Point ${chainLabel(chainId)}'s RPC at that upstream, or set EVMCRISPR_FORK_URL_${chainId} to it where the node was started, to switch chains in and out of it.`,
       );
     }
 

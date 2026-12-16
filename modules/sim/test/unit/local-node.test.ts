@@ -73,11 +73,21 @@ const node = Bun.serve({
     return Response.json(Array.isArray(body) ? body.map(answer) : answer(body));
   },
 });
-afterAll(() => node.stop(true));
+const declaredBefore = process.env.EVMCRISPR_FORK_URL_100;
+afterAll(() => {
+  node.stop(true);
+  if (declaredBefore === undefined) delete process.env.EVMCRISPR_FORK_URL_100;
+  else process.env.EVMCRISPR_FORK_URL_100 = declaredBefore;
+});
 
 const url = () => `http://127.0.0.1:${node.port}`;
-const run = (script: string, forkUrl: string) => {
+const DECLARED = "EVMCRISPR_FORK_URL_100";
+const run = (script: string, forkUrl: string, declared?: string) => {
   fake.forkUrl = forkUrl;
+  // The test preload declares the runner's own anvil upstream; these runs
+  // say for themselves what was declared.
+  if (declared) process.env[DECLARED] = declared;
+  else delete process.env[DECLARED];
   calls.length = 0;
   resets.length = 0;
   const interpreter = new Interpreter(evml.registry, {
@@ -125,6 +135,20 @@ describe("sim:fork --using anvil", () => {
       undefined,
       "https://mainnet.invalid/secret",
       COMPLETE,
+    ]);
+  });
+
+  it("comes back by the URL declared where the node was started, though anvil redacts it", async () => {
+    const declared = "https://upstream.invalid/gnosis/declared";
+    await run(
+      "load sim\nsim:fork --using anvil (\n  switch 1\n  switch 100\n)",
+      REDACTED,
+      declared,
+    ).catch(() => {});
+    expect(resets.map(forkedFrom)).toEqual([
+      undefined,
+      "https://mainnet.invalid/secret",
+      declared,
     ]);
   });
 
