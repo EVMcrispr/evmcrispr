@@ -24,6 +24,8 @@ describe("isCid", () => {
       "bafy!!!",
       "zQm",
       "b".repeat(10_000),
+      // Refused before decoding: base58 decodes in quadratic time.
+      `z${"2".repeat(1_000_000)}`,
       // A path inside a CID is not a CID.
       "QmaEV6GJaqvXwjheUSWcbAe6VmeGKyvz2Zt6YTJS8WPn7c/file",
     ]) {

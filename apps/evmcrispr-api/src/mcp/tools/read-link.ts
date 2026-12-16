@@ -12,11 +12,13 @@ export function registerReadLink(server: McpServer): void {
       inputSchema: {
         link: z
           .string()
+          .max(2048)
           .describe(
             "The share link, or <cid>#<key>, or a bare CID for an unencrypted pin",
           ),
         key: z
           .string()
+          .max(64)
           .optional()
           .describe("The decryption key, when the link does not carry it"),
       },

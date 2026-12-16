@@ -201,7 +201,15 @@ function cidToString(cid: Cid): string {
   return `b${base32Encode(cid.bytes)}`;
 }
 
+/** Longer than any CID: a CIDv1 of a SHA-512 digest, written in hex, is
+ *  137 characters. Decoding base58 takes time quadratic in its length, so
+ *  a longer string is refused before it is decoded. */
+const MAX_CID_CHARS = 256;
+
 export function parseCidString(cid: string): Cid {
+  if (cid.length > MAX_CID_CHARS) {
+    throw new ErrorUnexpectedResult("the CID is longer than any CID can be");
+  }
   if (/^Qm[1-9A-HJ-NP-Za-km-z]{44}$/.test(cid)) {
     const bytes = base58Decode(cid);
     return parseCidBytes(bytes, 0)[0];
