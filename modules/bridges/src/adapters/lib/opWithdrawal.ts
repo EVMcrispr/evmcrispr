@@ -47,7 +47,7 @@ export async function buildOpWithdrawalClaim(
   const receipt: TransactionReceipt = await l2.getTransactionReceipt({
     hash: txHash,
   });
-  const targetChain = { ...l2.chain, contracts: opContracts(route) };
+  const targetChain = await opTargetChain(l1, l2.chain, route);
 
   const status = await l1.getWithdrawalStatus({
     receipt,
@@ -124,7 +124,7 @@ export async function getOpWithdrawalStatus(
     const receipt = await l2.getTransactionReceipt({ hash: txHash });
     const status = await l1.getWithdrawalStatus({
       receipt,
-      targetChain: { ...l2.chain, contracts: opContracts(route) },
+      targetChain: await opTargetChain(l1, l2.chain, route),
     });
     if (status === "finalized") return "done";
     if (status === "ready-to-prove" || status === "ready-to-finalize") {
@@ -136,9 +136,33 @@ export async function getOpWithdrawalStatus(
   }
 }
 
-function opContracts(route: { portal: Address; l1Bridge: Address }) {
+const portalFactoryAbi = parseAbi([
+  "function disputeGameFactory() view returns (address)",
+]);
+
+/**
+ * The L2 as viem's op-stack actions need it to find a withdrawal's proof on
+ * L1. A chain with fault proofs (Base and OP Mainnet) proves against a
+ * dispute game, so viem also needs the dispute game factory: it is read from
+ * the portal, which names the one it accepts, rather than kept here or taken
+ * from viem's chain list (viem's address for OP Mainnet's is a retired one).
+ */
+export async function opTargetChain(
+  l1: Pick<PublicClient, "readContract">,
+  l2Chain: object | undefined,
+  route: { portal: Address; l1Bridge: Address },
+) {
+  const factory = await l1.readContract({
+    address: route.portal,
+    abi: portalFactoryAbi,
+    functionName: "disputeGameFactory",
+  });
   return {
-    portal: { [mainnet.id]: { address: route.portal } },
-    l1StandardBridge: { [mainnet.id]: { address: route.l1Bridge } },
+    ...l2Chain,
+    contracts: {
+      portal: { [mainnet.id]: { address: route.portal } },
+      l1StandardBridge: { [mainnet.id]: { address: route.l1Bridge } },
+      disputeGameFactory: { [mainnet.id]: { address: factory } },
+    },
   };
 }
