@@ -13,6 +13,7 @@ const FAILURE = keccak256(toHex("ExecutionFailure(bytes32,uint256)"));
 const EXEC_TX = `0x${"ee".repeat(32)}` as Hex;
 
 interface FakeLog {
+  address: Hex;
   topics: Hex[];
   data: Hex;
   blockNumber: bigint;
@@ -20,7 +21,13 @@ interface FakeLog {
 }
 
 /** An L1-style Safe < 1.4.1 event: the hash sits in data, not topics. */
-const log = (topic: Hex, hash: Hex, blockNumber: bigint): FakeLog => ({
+const log = (
+  topic: Hex,
+  hash: Hex,
+  blockNumber: bigint,
+  address: Hex = SAFE,
+): FakeLog => ({
+  address,
   topics: [topic],
   data: encodeAbiParameters(
     [{ type: "bytes32" }, { type: "uint256" }],
@@ -209,6 +216,19 @@ describe("Safe > utils > followProposal", () => {
     const { outcome, ended } = await follow(100n);
     expect(outcome).toEqual({ kind: "confirmed", receipt: EXEC_TX });
     expect(ended.state).toBe("done");
+  });
+
+  it("ignores the Safe's events when another contract emitted them", async () => {
+    // An RPC that ignores the address filter returns any contract's
+    // ExecutionSuccess for this hash; only the Safe's own proves it.
+    chain.logs = [
+      log(SUCCESS, HASH, 105n, "0x2222222222222222222222222222222222222222"),
+    ];
+    const { outcome } = await follow(100n);
+    expect(outcome).toEqual({
+      kind: "replaced",
+      reason: "Replaced by another transaction at nonce 5",
+    });
   });
 
   it("does not conclude replaced while the RPC's log index lags", async () => {

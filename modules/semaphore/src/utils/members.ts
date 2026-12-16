@@ -14,7 +14,7 @@
  */
 
 import { type Hash2, leanRoot } from "@evmcrispr/module-circom";
-import { ErrorException, type Module } from "@evmcrispr/sdk";
+import { ErrorException, type Module, matchingLogs } from "@evmcrispr/sdk";
 import type { AbiEvent } from "viem";
 import type Semaphore from "..";
 import {
@@ -80,7 +80,9 @@ async function getMemberLogs(
       throw err;
     }
     logs.push(
-      ...(results.flat() as unknown as MemberLog[]).sort((a, b) =>
+      ...(
+        matchingLogs(results.flat() as any[], { address }) as MemberLog[]
+      ).sort((a, b) =>
         a.blockNumber === b.blockNumber
           ? a.logIndex - b.logIndex
           : a.blockNumber < b.blockNumber

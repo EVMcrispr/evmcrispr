@@ -32,6 +32,7 @@ export * from "./formatters";
 export * from "./gateway";
 export * from "./imports";
 export * from "./localAbi";
+export * from "./logs";
 export * from "./moduleSource";
 export { Num } from "./Num";
 export * from "./namedArgs";

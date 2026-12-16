@@ -1,4 +1,4 @@
-import { chainLabel, ErrorException } from "@evmcrispr/sdk";
+import { chainLabel, ErrorException, matchingLogs } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { decodeEventLog, getAddress, isAddressEqual, isHash } from "viem";
 import type Cow from "..";
@@ -117,14 +117,21 @@ async function recentRegistrations(
   return [];
 }
 
-const getCreated = (client: PublicClient, fromBlock: bigint, toBlock: bigint) =>
-  client.getLogs({
-    address: COMPOSABLE_COW,
-    event: cowAbi[8],
-    fromBlock,
-    toBlock,
-    strict: true,
-  });
+const getCreated = async (
+  client: PublicClient,
+  fromBlock: bigint,
+  toBlock: bigint,
+) =>
+  matchingLogs(
+    await client.getLogs({
+      address: COMPOSABLE_COW,
+      event: cowAbi[8],
+      fromBlock,
+      toBlock,
+      strict: true,
+    }),
+    { address: COMPOSABLE_COW },
+  );
 
 /** One registration per order hash; the same params under two accounts
  * would make every later action ambiguous. */

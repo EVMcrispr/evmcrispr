@@ -1,5 +1,5 @@
 import type { ActionOutcome, Address, BoxHandle } from "@evmcrispr/sdk";
-import { viemChainById } from "@evmcrispr/sdk";
+import { matchingLogs, viemChainById } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { keccak256, toHex } from "viem";
 import type Safe from "..";
@@ -154,7 +154,12 @@ export async function followProposal(
             fromBlock: from,
             toBlock: to,
           });
-          const found = findExecution(logs, input.safeTxHash);
+          // Only the Safe's own events prove its execution, whatever the
+          // RPC returned.
+          const found = findExecution(
+            matchingLogs(logs, { address: input.safe }),
+            input.safeTxHash,
+          );
           if (found) return finish(found);
           if (to < last) searchFrom = to + 1n;
         }

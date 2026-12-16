@@ -1,4 +1,5 @@
 import type { Address } from "@evmcrispr/sdk";
+import { matchingLogs } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { getAddress, parseAbiItem } from "viem";
 import type { OsxDeployment } from "./addresses";
@@ -48,15 +49,13 @@ async function getLogsChunked(
       ),
     );
     logs.push(
-      ...chunkLogs
-        .flat()
-        .sort((a, b) =>
-          a.blockNumber === b.blockNumber
-            ? a.logIndex - b.logIndex
-            : a.blockNumber < b.blockNumber
-              ? -1
-              : 1,
-        ),
+      ...matchingLogs(chunkLogs.flat(), { address: psp }).sort((a, b) =>
+        a.blockNumber === b.blockNumber
+          ? a.logIndex - b.logIndex
+          : a.blockNumber < b.blockNumber
+            ? -1
+            : 1,
+      ),
     );
   }
   return logs;

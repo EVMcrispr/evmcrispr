@@ -1,3 +1,4 @@
+import { matchingLogs } from "@evmcrispr/sdk";
 import type { Block, Hex, PublicClient, TransactionReceipt } from "viem";
 import { decodeEventLog, isAddressEqual, isHash, parseAbi } from "viem";
 import { COW_SETTLEMENT } from "../order/api";
@@ -101,14 +102,17 @@ export async function findRegistration(
     const from = to >= width ? to - width + 1n : 0n;
     let logs;
     try {
-      logs = await client.getLogs({
-        address: COMPOSABLE_COW,
-        event: cowAbi[8],
-        args: { owner: ref.owner },
-        fromBlock: from,
-        toBlock: to,
-        strict: true,
-      });
+      logs = matchingLogs(
+        await client.getLogs({
+          address: COMPOSABLE_COW,
+          event: cowAbi[8],
+          args: { owner: ref.owner },
+          fromBlock: from,
+          toBlock: to,
+          strict: true,
+        }),
+        { address: COMPOSABLE_COW },
+      );
     } catch {
       if (width === 1n) throw new Error("RPC history unavailable");
       width = width / 2n || 1n;
@@ -126,7 +130,7 @@ export async function findRegistration(
   }
   if (createdIn === undefined)
     throw new Error("TWAP registration not found in the Safe's history");
-  const created = (
+  const created = matchingLogs(
     await client.getLogs({
       address: COMPOSABLE_COW,
       event: cowAbi[8],
@@ -134,7 +138,8 @@ export async function findRegistration(
       fromBlock: createdIn,
       toBlock: createdIn,
       strict: true,
-    })
+    }),
+    { address: COMPOSABLE_COW },
   ).filter((log) => orderHash(log.args.params) === ref.orderHash);
   if (created.length !== 1)
     throw new Error("Missing or ambiguous TWAP registration history");
@@ -334,15 +339,18 @@ export async function collectEvidence(
     return result;
   }
   const page = await pagedLogs(
-    (fromBlock, toBlock) =>
-      client.getLogs({
-        address: COW_SETTLEMENT,
-        event: settlementAbi[0],
-        args: { owner: ref.owner },
-        fromBlock,
-        toBlock,
-        strict: true,
-      }),
+    async (fromBlock, toBlock) =>
+      matchingLogs(
+        await client.getLogs({
+          address: COW_SETTLEMENT,
+          event: settlementAbi[0],
+          args: { owner: ref.owner },
+          fromBlock,
+          toBlock,
+          strict: true,
+        }),
+        { address: COW_SETTLEMENT },
+      ),
     registration.blockNumber,
     registration.removed?.blockNumber ?? block.number,
   );
