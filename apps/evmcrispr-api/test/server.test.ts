@@ -31,7 +31,7 @@ describe("MCP server", () => {
   });
 
   describe("tools/list", () => {
-    it("lists all eight tools", async () => {
+    it("lists all nine tools", async () => {
       const { tools } = await client.listTools();
       const names = tools.map((t) => t.name).sort();
       expect(names).toEqual([
@@ -41,6 +41,7 @@ describe("MCP server", () => {
         "evmcrispr_get_docs",
         "evmcrispr_list_modules",
         "evmcrispr_publish_module",
+        "evmcrispr_read_link",
         "evmcrispr_simulate_evml",
         "evmcrispr_validate_evml",
       ]);

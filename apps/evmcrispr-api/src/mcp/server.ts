@@ -8,6 +8,7 @@ import { registerGetContract } from "./tools/get-contract.js";
 import { registerGetDocs } from "./tools/get-docs.js";
 import { registerListModules } from "./tools/list-modules.js";
 import { registerPublishModule } from "./tools/publish-module.js";
+import { registerReadLink } from "./tools/read-link.js";
 import { registerSimulateEvml } from "./tools/simulate-evml.js";
 import { registerValidateEvml } from "./tools/validate-evml.js";
 
@@ -25,6 +26,7 @@ export function createMcpServer(): McpServer {
   registerSimulateEvml(server);
   registerValidateEvml(server);
   registerCreateLink(server);
+  registerReadLink(server);
   registerPublishModule(server);
 
   // Resources
