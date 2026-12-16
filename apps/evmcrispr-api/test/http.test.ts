@@ -136,7 +136,7 @@ describe("one service, two exclusive hostnames", () => {
     );
     try {
       await client.connect(transport);
-      expect((await client.listTools()).tools).toHaveLength(8);
+      expect((await client.listTools()).tools).toHaveLength(9);
       const result = await client.callTool({
         name: "evmcrispr_validate_evml",
         arguments: { script: "set $x 42" },
