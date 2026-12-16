@@ -1,9 +1,10 @@
+import { isCid } from "@evmcrispr/sdk";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useStore } from "zustand";
 import fetchPin from "../api/pinata/fetch-pin";
 import type { SpaceExport } from "../space/export";
-import { type EncryptedReason, isCID } from "../space/links";
+import type { EncryptedReason } from "../space/links";
 import type { LiveSpace } from "../space/live-space";
 import { useApp } from "./AppContext";
 import { type Resolution, resolveRoute } from "./space-route";
@@ -45,7 +46,7 @@ export function useSpaceRoute(): SpaceRoute {
   const key = location.hash ? location.hash.slice(1) : undefined;
   const [route, setRoute] = useState<SpaceRoute>({
     status: "loading",
-    ipfs: isCID(scriptId),
+    ipfs: isCid(scriptId),
   });
   // The space just made from a share link: its first landing keeps the
   // recipient framing, a later visit is an authoring one.
@@ -64,9 +65,9 @@ export function useSpaceRoute(): SpaceRoute {
     // Going from one local space to another is instant: keep the current
     // one on screen meanwhile instead of flashing a loader.
     setRoute((current) =>
-      current.status === "ready" && !isCID(scriptId)
+      current.status === "ready" && !isCid(scriptId)
         ? current
-        : { status: "loading", ipfs: isCID(scriptId) },
+        : { status: "loading", ipfs: isCid(scriptId) },
     );
     const address = `${scriptId ?? ""}#${key ?? ""}`;
     if (inflight.current?.address !== address) {

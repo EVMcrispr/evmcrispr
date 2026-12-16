@@ -220,6 +220,18 @@ export function parseCidString(cid: string): Cid {
   return parsed;
 }
 
+/** Whether `s` is a CID this client can fetch and check: v0 (`Qm…`), or
+ *  v1 in base32, base58btc or hex. */
+export function isCid(s: string | undefined): s is string {
+  if (!s) return false;
+  try {
+    parseCidString(s);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function sha256(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(
     await crypto.subtle.digest("SHA-256", data as unknown as ArrayBuffer),

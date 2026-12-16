@@ -178,6 +178,7 @@ export {
 export { withSender } from "./utils/sender";
 export type { IpfsEntity } from "./utils/verifiedIpfs";
 export {
+  isCid,
   matchesSingleBlock,
   primeIpfsContent,
   SINGLE_BLOCK_LIMIT,

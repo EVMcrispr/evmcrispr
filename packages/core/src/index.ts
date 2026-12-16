@@ -107,6 +107,7 @@ export {
   IPFSResolver,
   isBatchedAction,
   isChainGatewayDef,
+  isCid,
   isEncryptedEnvelope,
   isRpcAction,
   isSmartBatchAction,

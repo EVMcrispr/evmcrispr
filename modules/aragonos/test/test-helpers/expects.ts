@@ -1,6 +1,6 @@
 import type { ParsedApp } from "@evmcrispr/module-aragonos/types";
+import { isCid } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
-import { multihash } from "is-ipfs";
 import { isAddress } from "viem";
 
 const HASH_REGEX = /^0x[a-zA-Z0-9]{64}$/;
@@ -19,7 +19,7 @@ export const isValidParsedApp = (app: ParsedApp): void => {
   expect(isAddress(codeAddress), "Invalid app code address").to.be.true;
 
   if (contentUri) {
-    expect(multihash(contentUri.split(":").pop()!), "Invalid contentUri").to.be
+    expect(isCid(contentUri.split(":").pop()!), "Invalid contentUri").to.be
       .true;
   }
 

@@ -1,6 +1,7 @@
+import { isCid } from "@evmcrispr/sdk";
 import { revisions, withTitle } from "@evmcrispr/space";
 import type { SpaceExport } from "../space/export";
-import { type EncryptedReason, fetchShared, isCID } from "../space/links";
+import { type EncryptedReason, fetchShared } from "../space/links";
 import type { App } from "./boot";
 import { SCRIPT_PLACEHOLDER } from "./ui-store";
 
@@ -58,7 +59,7 @@ export async function resolveRoute(
   try {
     return await resolve(app, input, fetchText);
   } catch {
-    return { kind: isCID(input.id) ? "ipfs-error" : "not-found" };
+    return { kind: isCid(input.id) ? "ipfs-error" : "not-found" };
   }
 }
 
@@ -82,7 +83,7 @@ async function resolve(
       { encrypted: false },
     );
   }
-  if (isCID(input.id)) {
+  if (isCid(input.id)) {
     const shared = await fetchShared(input.id, input.key, fetchText);
     if (shared.status === "error") return { kind: "ipfs-error" };
     if (shared.status === "encrypted") {

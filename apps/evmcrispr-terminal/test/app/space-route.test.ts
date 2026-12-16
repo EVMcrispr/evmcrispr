@@ -6,7 +6,7 @@ import { SCRIPT_PLACEHOLDER } from "../../src/app/ui-store";
 import type { LiveSpace } from "../../src/space/live-space";
 import { testBrowser } from "../helpers/app";
 
-// A real CIDv0, so `isCID` accepts it. Its content is whatever `serve` says.
+// A real CIDv0, so `isCid` accepts it. Its content is whatever `serve` says.
 const CID = "QmZYrSACX7w6DbPg2SRJ4JrKkZpHbg86mqQ27xvChTCRry";
 const at = (input: Partial<RouteInput> = {}): RouteInput => ({
   id: undefined,

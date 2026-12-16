@@ -1,6 +1,7 @@
 import {
   decryptPayload,
   encryptScript,
+  isCid,
   isEncryptedEnvelope,
   type SharePayload,
   unsupportedMinVersion,
@@ -11,13 +12,8 @@ import {
   MalformedExport,
   shareOf,
 } from "@evmcrispr/space";
-import { cid } from "is-ipfs";
 import { MAX_EXPORT_CHARS, readExport, type SpaceExport } from "./export";
 import type { LiveSpace } from "./live-space";
-
-export function isCID(s: string | undefined): s is string {
-  return !!s && !!cid(s);
-}
 
 /** A share link `#/<cid>[?query]#<key>` pasted through a chat app or an
  *  email client can come back with the key's `#` encoded as `%23`. The
@@ -27,7 +23,7 @@ export function isCID(s: string | undefined): s is string {
  *  tail, so that a `%23` in an inline link's title stays text. */
 export function restoreKeySeparator(hash: string): string {
   const m = /^#\/([^?#%/]+)(\?[^#]*?)?%23([A-Za-z0-9_-]+)$/.exec(hash);
-  if (!m || !isCID(m[1])) return hash;
+  if (!m || !isCid(m[1])) return hash;
   return `#/${m[1]}${m[2] ?? ""}#${m[3]}`;
 }
 
