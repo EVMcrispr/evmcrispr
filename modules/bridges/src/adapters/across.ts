@@ -99,6 +99,7 @@ function decodeDeposit(log: { topics: Hex[]; data: Hex }) {
     outputToken: asAddress(args.outputToken),
     recipient: asAddress(args.recipient),
     outputAmount: BigInt(args.outputAmount),
+    fillDeadline: Number(args.fillDeadline),
   };
 }
 
@@ -244,9 +245,20 @@ const across: BridgeAdapter = {
   async status(_module, src): Promise<BridgeTransferStatus> {
     const log = findDepositLog(src);
     if (!log) return "unknown";
-    const { depositId } = decodeDeposit(log as any);
-    const { status } = await fetchDepositStatus(src.chainId, depositId);
-    return status === "filled" ? "done" : "pending";
+    const { depositId, fillDeadline } = decodeDeposit(log as any);
+    const deposit = await fetchDepositStatus(src.chainId, depositId);
+    if (deposit.status === "filled") return "done";
+    // Across refunds a deposit no relayer filled before its deadline, on
+    // the source chain, in its next settlement bundle.
+    if (
+      deposit.depositRefundTxHash ||
+      deposit.status === "expired" ||
+      deposit.status === "refunded" ||
+      fillDeadline * 1000 < Date.now()
+    ) {
+      return "refunded";
+    }
+    return "pending";
   },
 
   async buildClaim() {

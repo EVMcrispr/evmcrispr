@@ -36,6 +36,10 @@ export interface CctpBurnMessageV2 {
   messageSender: Hex;
   maxFee: bigint;
   feeExecuted: bigint;
+  /** The destination block (an Ethereum block when the destination is
+   *  Arbitrum) from which the attestation no longer works and has to be
+   *  re-signed; 0 when it never expires. Set by Circle's attester. */
+  expirationBlock: bigint;
 }
 
 /** The raw message bytes carried by a `MessageSent(bytes)` event log. */
@@ -68,6 +72,8 @@ export function decodeCctpBurnBody(body: Hex): CctpBurnMessageV2 {
     messageSender: slice(body, 100, 132),
     maxFee: hexToBigInt(slice(body, 132, 164)),
     feeExecuted: hexToBigInt(slice(body, 164, 196)),
+    expirationBlock:
+      size(body) >= 228 ? hexToBigInt(slice(body, 196, 228)) : 0n,
   };
 }
 

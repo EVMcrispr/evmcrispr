@@ -12,9 +12,12 @@ export const ACROSS_MOCK_FEE_DIVISOR = 1000n;
 export const acrossState = {
   /** Deposit statuses keyed by depositId. */
   statuses: {} as Record<string, string>,
+  /** Refund transactions keyed by depositId. */
+  refunds: {} as Record<string, string>,
   requests: [] as Record<string, string>[],
   reset() {
     this.statuses = {};
+    this.refunds = {};
     this.requests = [];
   },
 };
@@ -25,9 +28,20 @@ export const irisState = {
     status: string;
     message: string;
     attestation: string | null;
+    delayReason?: string | null;
   }[],
   reset() {
     this.messages = [];
+  },
+};
+
+export const ccipState = {
+  /** The message Chainlink's API returns; undefined = none found. */
+  message: undefined as
+    | { status: string; readyForManualExecution?: boolean }
+    | undefined,
+  reset() {
+    this.message = undefined;
   },
 };
 
@@ -64,8 +78,15 @@ export const bridgeServiceHandlers = [
     const depositId = url.searchParams.get("depositId") ?? "";
     return HttpResponse.json({
       status: acrossState.statuses[depositId] ?? "pending",
+      depositRefundTxHash: acrossState.refunds[depositId] ?? null,
     });
   }),
+
+  http.get("https://api.ccip.chain.link/v2/messages", () =>
+    HttpResponse.json({
+      data: ccipState.message ? [ccipState.message] : [],
+    }),
+  ),
 
   http.get("https://iris-api.circle.com/v2/messages/:domain", () => {
     if (irisState.messages.length === 0) {

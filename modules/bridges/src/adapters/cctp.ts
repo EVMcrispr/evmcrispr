@@ -31,7 +31,11 @@ import {
   decodeMessageSentLog,
   patchCctpMessage,
 } from "./lib/cctpMessage";
-import { fetchIrisMessages } from "./lib/irisApi";
+import {
+  fetchIrisMessages,
+  IRIS_DELAY_REASONS,
+  requestReattestation,
+} from "./lib/irisApi";
 import type {
   BridgeAdapter,
   BridgeFeeQuote,
@@ -95,6 +99,91 @@ function findMessageSent(src: SourceTx): Hex | undefined {
       l.address.toLowerCase() === CCTP_MESSAGE_TRANSMITTER_V2.toLowerCase(),
   );
   return log ? decodeMessageSentLog(log.data as Hex) : undefined;
+}
+
+type CctpTransfer = { dstChainId: number } & (
+  | { kind: "pending"; delayReason?: string }
+  | { kind: "received" }
+  | {
+      kind: "attested";
+      nonce: Hex;
+      message: Hex;
+      attestation: Hex;
+      /** The attestation's `expirationBlock` passed on the destination. */
+      expired: boolean;
+    }
+);
+
+/**
+ * Where a CCTP transfer stands, read the way Circle documents it: the
+ * attestation service gives the message with the nonce it assigned (the
+ * source event carries zero, and `usedNonces(0)` is set on every chain),
+ * and the destination's `usedNonces` tells whether it was received.
+ */
+async function readCctpTransfer(
+  module: Parameters<BridgeAdapter["status"]>[0],
+  src: SourceTx,
+): Promise<CctpTransfer> {
+  const sent = findMessageSent(src);
+  if (!sent) {
+    throw new ErrorException(
+      `transaction ${src.hash} contains no CCTP MessageSent event`,
+    );
+  }
+  const decoded = decodeCctpMessage(sent);
+  const dstChainId = CCTP_DOMAIN_TO_CHAIN[decoded.destinationDomain];
+  if (dstChainId === undefined) {
+    throw new ErrorException(
+      `this CCTP transfer goes to domain ${decoded.destinationDomain}, which has no chain here`,
+    );
+  }
+  const messages = await fetchIrisMessages(decoded.sourceDomain, src.hash);
+  // A transaction may burn more than once: the message whose body is ours.
+  const iris =
+    messages.find(
+      (m) =>
+        m.message &&
+        m.message !== ("0x" as Hex) &&
+        decodeCctpMessage(m.message).messageBody === decoded.messageBody,
+    ) ?? messages[0];
+  if (
+    iris?.status !== "complete" ||
+    !iris.attestation ||
+    iris.attestation === "PENDING"
+  ) {
+    return {
+      kind: "pending",
+      dstChainId,
+      delayReason: iris?.delayReason ?? undefined,
+    };
+  }
+
+  const attested = decodeCctpMessage(iris.message);
+  const { clientFor } = await import("@evmcrispr/sdk");
+  const dst = await clientFor(module, dstChainId);
+  const used = await dst.readContract({
+    address: CCTP_MESSAGE_TRANSMITTER_V2,
+    abi: transmitterAbi,
+    functionName: "usedNonces",
+    args: [attested.nonce],
+  });
+  if (used !== 0n) return { kind: "received", dstChainId };
+
+  const { expirationBlock } = decodeCctpBurnBody(attested.messageBody);
+  let expired = false;
+  if (expirationBlock !== 0n) {
+    // On Arbitrum it is an Ethereum block: what `block.number` is there.
+    const clock = dstChainId === 42161 ? await clientFor(module, 1) : dst;
+    expired = (await clock.getBlockNumber()) >= expirationBlock;
+  }
+  return {
+    kind: "attested",
+    dstChainId,
+    nonce: attested.nonce,
+    message: iris.message,
+    attestation: iris.attestation,
+    expired,
+  };
 }
 
 const cctp: BridgeAdapter = {
@@ -171,65 +260,46 @@ const cctp: BridgeAdapter = {
   },
 
   async status(module, src): Promise<BridgeTransferStatus> {
-    const message = findMessageSent(src);
-    if (!message) return "unknown";
-    const decoded = decodeCctpMessage(message);
-
-    const irisMessages = await fetchIrisMessages(
-      decoded.sourceDomain,
-      src.hash,
-    );
-    const iris = irisMessages[0];
-    if (iris?.status !== "complete") return "pending";
-
-    const dstChainId = CCTP_DOMAIN_TO_CHAIN[decoded.destinationDomain];
-    if (dstChainId === undefined) return "unknown";
-    const { clientFor } = await import("@evmcrispr/sdk");
-    const dstClient = await clientFor(module, dstChainId);
-    const used = await dstClient.readContract({
-      address: CCTP_MESSAGE_TRANSMITTER_V2,
-      abi: transmitterAbi,
-      functionName: "usedNonces",
-      args: [decoded.nonce],
-    });
-    return used === 0n ? "claimable" : "done";
+    if (!findMessageSent(src)) return "unknown";
+    try {
+      const transfer = await readCctpTransfer(module, src);
+      if (transfer.kind === "received") return "done";
+      return transfer.kind === "attested" ? "claimable" : "pending";
+    } catch {
+      return "unknown";
+    }
   },
 
-  async buildClaim(_module, src, dstChainId) {
-    const message = findMessageSent(src);
-    if (!message) {
+  async buildClaim(module, src, dstChainId) {
+    const transfer = await readCctpTransfer(module, src);
+    if (transfer.dstChainId !== dstChainId) {
       throw new ErrorException(
-        `transaction ${src.hash} contains no CCTP MessageSent event`,
+        `this CCTP transfer targets ${chainLabel(transfer.dstChainId)}; switch to it before claiming`,
       );
     }
-    const decoded = decodeCctpMessage(message);
-    const expectedDst = CCTP_DOMAIN_TO_CHAIN[decoded.destinationDomain];
-    if (expectedDst !== dstChainId) {
+    if (transfer.kind === "received") {
       throw new ErrorException(
-        `this CCTP transfer targets ${chainLabel(expectedDst)}; switch to it before claiming`,
+        `this transfer was already received on ${chainLabel(dstChainId)}`,
       );
     }
-
-    const irisMessages = await fetchIrisMessages(
-      decoded.sourceDomain,
-      src.hash,
-    );
-    const iris =
-      irisMessages.find((m) => m.message === message) ?? irisMessages[0];
-    if (
-      iris?.status !== "complete" ||
-      !iris.attestation ||
-      iris.attestation === "PENDING"
-    ) {
+    if (transfer.kind === "pending") {
+      const why = transfer.delayReason
+        ? `: ${IRIS_DELAY_REASONS[transfer.delayReason] ?? transfer.delayReason}`
+        : "";
       throw new ErrorException(
-        `Circle hasn't attested this transfer yet (status: ${iris?.status ?? "not found"}); poll @bridges:status and retry`,
+        `Circle hasn't attested this transfer yet${why}. Poll @bridges:status and retry.`,
       );
     }
-
+    if (transfer.expired) {
+      await requestReattestation(transfer.nonce);
+      throw new ErrorException(
+        "Circle's attestation for this transfer expired before it was received, so Circle was asked to sign it again. Claim again once @bridges:status reports claimable.",
+      );
+    }
     return [
       encodeAction(CCTP_MESSAGE_TRANSMITTER_V2, "receiveMessage(bytes,bytes)", [
-        iris.message,
-        iris.attestation,
+        transfer.message,
+        transfer.attestation,
       ]),
     ];
   },

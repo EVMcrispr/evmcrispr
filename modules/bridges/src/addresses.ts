@@ -93,6 +93,9 @@ export const LZ_SCAN_API = "https://scan.layerzero-api.com/v1";
 
 // ── Chainlink CCIP ────────────────────────────────────────────────────────
 
+/** Chainlink's CCIP API (what the CCIP Explorer reads). */
+export const CCIP_API = "https://api.ccip.chain.link/v2";
+
 export const CCIP_ROUTER: Record<number, Address> = {
   1: "0x80226fc0Ee2b096224EeAc085Bb9a8cba1146f7D",
   10: "0x3206695CaE29952f4b0c22a169725a865bc8Ce0f",
@@ -159,6 +162,8 @@ export const OP_TOKEN_PAIRS: Record<number, Record<Address, Address>> = {
 
 /** Arbitrum One contracts. */
 export const ARB_INBOX: Address = "0x4Dbd4fc535Ac27206064B68FfCf827b0A60BAB3f";
+/** The Bridge the Inbox delivers to (`Inbox.bridge()`, read 2026-12). */
+export const ARB_BRIDGE: Address = "0x8315177aB297bA92A06054cE80a67Ed4DBd7ed3a";
 export const ARB_OUTBOX: Address = "0x0B9857ae2D4A3DBe74ffE1d7DF045bb7F96E4840";
 export const ARB_L1_GATEWAY_ROUTER: Address =
   "0x72Ce9c846789fdB6fC1f34aC4AD25Dd9ef7031ef";

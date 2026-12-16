@@ -8,6 +8,7 @@ import { base, mainnet } from "viem/chains";
 import { decodeCctpMessage } from "../../../src/adapters/lib/cctpMessage";
 import { CCTP_MESSAGE_TRANSMITTER } from "../../fixtures";
 import {
+  ATTESTED_MESSAGE,
   BURN_HASH,
   createCctpRunner,
   DEST_DOMAIN,
@@ -30,7 +31,11 @@ describe("Bridges > commands > claim (CCTPv2)", () => {
 
   it("builds receiveMessage with Circle's attestation once it is complete", async () => {
     irisState.messages = [
-      { status: "complete", message: MESSAGE, attestation: ATTESTATION },
+      {
+        status: "complete",
+        message: ATTESTED_MESSAGE,
+        attestation: ATTESTATION,
+      },
     ];
 
     // The burn targets Base, so the claim runs there.
@@ -47,7 +52,7 @@ bridges:claim ${BURN_HASH} --from-chain mainnet`);
       data: txs[0].data!,
     });
     expect(call.functionName).to.eq("receiveMessage");
-    expect(call.args[0]).to.eq(MESSAGE);
+    expect(call.args[0]).to.eq(ATTESTED_MESSAGE);
     expect(call.args[1]).to.eq(ATTESTATION);
 
     // Sanity: the message really does target Base.
@@ -56,7 +61,11 @@ bridges:claim ${BURN_HASH} --from-chain mainnet`);
 
   it("detects the adapter from the source receipt without --using", async () => {
     irisState.messages = [
-      { status: "complete", message: MESSAGE, attestation: ATTESTATION },
+      {
+        status: "complete",
+        message: ATTESTED_MESSAGE,
+        attestation: ATTESTATION,
+      },
     ];
     const evm = createCctpRunner(base.id);
     const actions = await evm.interpret(`load bridges
@@ -68,7 +77,7 @@ bridges:claim ${BURN_HASH} --from-chain mainnet`);
     irisState.messages = [
       {
         status: "pending_confirmations",
-        message: MESSAGE,
+        message: ATTESTED_MESSAGE,
         attestation: "PENDING",
       },
     ];
@@ -83,9 +92,54 @@ bridges:claim ${BURN_HASH} --from-chain mainnet`);
     expect(error?.message).to.include("hasn't attested this transfer yet");
   });
 
+  it("refuses a transfer the destination already received", async () => {
+    irisState.messages = [
+      {
+        status: "complete",
+        message: ATTESTED_MESSAGE,
+        attestation: ATTESTATION,
+      },
+    ];
+    const evm = createCctpRunner(base.id, 1n);
+    let error: Error | undefined;
+    try {
+      await evm.interpret(`load bridges
+bridges:claim ${BURN_HASH} --from-chain mainnet`);
+    } catch (err) {
+      error = err as Error;
+    }
+    expect(error?.message).to.include("already received on Base");
+  });
+
+  it("says why Circle is holding a transfer back", async () => {
+    irisState.messages = [
+      {
+        status: "pending_confirmations",
+        message: MESSAGE,
+        attestation: "PENDING",
+        delayReason: "insufficient_fee",
+      },
+    ];
+    const evm = createCctpRunner(base.id);
+    let error: Error | undefined;
+    try {
+      await evm.interpret(`load bridges
+bridges:claim ${BURN_HASH} --from-chain mainnet`);
+    } catch (err) {
+      error = err as Error;
+    }
+    expect(error?.message).to.include(
+      "the fee paid is too low for a fast transfer",
+    );
+  });
+
   it("rejects claiming on the wrong chain", async () => {
     irisState.messages = [
-      { status: "complete", message: MESSAGE, attestation: ATTESTATION },
+      {
+        status: "complete",
+        message: ATTESTED_MESSAGE,
+        attestation: ATTESTATION,
+      },
     ];
     const evm = createCctpRunner(mainnet.id); // the burn targets Base
     let error: Error | undefined;

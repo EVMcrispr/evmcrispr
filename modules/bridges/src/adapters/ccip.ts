@@ -21,11 +21,13 @@ import {
   zeroAddress,
 } from "viem";
 import {
+  CCIP_API,
   CCIP_ROUTER,
   CCIP_SELECTOR_TO_CHAIN,
   CCIP_SELECTORS,
 } from "../addresses";
 import type { SourceTx } from "../utils/receipts";
+import { decodeCcipMessageSent } from "./lib/ccipMessage";
 import type {
   BridgeAdapter,
   BridgeFeeQuote,
@@ -48,12 +50,27 @@ const EVM_EXTRA_ARGS_V1_TAG = "0x97a657c9";
 export const CCIP_SEND_REQUESTED_TOPIC = toEventSelector(
   "CCIPSendRequested((uint64,address,address,uint64,uint256,bool,uint64,address,uint256,bytes,(address,uint256)[],bytes[],bytes32))",
 );
+/** OnRamp 2.0 (every lane here, December 2026): the destination selector,
+ *  the sender and the message id are its indexed topics. */
 export const CCIP_MESSAGE_SENT_TOPIC = toEventSelector(
-  "CCIPMessageSent(uint64,uint64,bytes32)",
+  "CCIPMessageSent(uint64,address,bytes32,address,uint256,bytes,(address,uint32,uint32,uint256,bytes)[],bytes[])",
 );
-export const EXECUTION_STATE_CHANGED_TOPIC = toEventSelector(
-  "ExecutionStateChanged(uint64,uint64,bytes32,bytes32,uint8,bytes,uint256)",
-);
+
+/** A message as Chainlink's CCIP API gives it, looked up by the
+ *  transaction that sent it. */
+async function fetchCcipMessage(
+  txHash: Hex,
+): Promise<{ status?: string; readyForManualExecution?: boolean } | undefined> {
+  const res = await fetch(
+    `${CCIP_API}/messages?sourceTransactionHash=${txHash}`,
+    { headers: { Accept: "application/json" } },
+  ).catch(() => undefined);
+  if (!res?.ok) return undefined;
+  const body = (await res.json().catch(() => ({}))) as {
+    data?: { status?: string; readyForManualExecution?: boolean }[];
+  };
+  return body.data?.[0];
+}
 
 function encodeExtraArgs(gasLimit: bigint): Hex {
   return `${EVM_EXTRA_ARGS_V1_TAG}${encodeAbiParameters(
@@ -186,37 +203,30 @@ const ccip: BridgeAdapter = {
     };
   },
 
-  async status(module, src): Promise<BridgeTransferStatus> {
-    const messageId = findMessageId(src);
-    if (!messageId) return "unknown";
-
-    // The OffRamp that executes a lane isn't discoverable from the source
-    // receipt alone; scan recent destination blocks for the execution event
-    // carrying this messageId.
-    const dstChainId = findDestinationChain(src);
-    if (dstChainId === undefined) return "unknown";
-    try {
-      const client = await clientFor(module, dstChainId);
-      const latest = await client.getBlockNumber();
-      const logs = (await client.request({
-        method: "eth_getLogs",
-        params: [
-          {
-            fromBlock: toHex(latest > 5000n ? latest - 5000n : 0n),
-            toBlock: toHex(latest),
-            topics: [EXECUTION_STATE_CHANGED_TOPIC, null, null, messageId],
-          },
-        ],
-      } as any)) as unknown[];
-      return logs.length > 0 ? "done" : "pending";
-    } catch {
-      return "unknown";
+  async status(_module, src): Promise<BridgeTransferStatus> {
+    // Chainlink's API answers for any lane, a destination this module
+    // does not send to included.
+    if (!findCcipSend(src)) return "unknown";
+    const message = await fetchCcipMessage(src.hash);
+    if (!message) return "unknown";
+    if (message.status === "SUCCESS") return "done";
+    if (message.status === "FAILED" || message.readyForManualExecution) {
+      return "failed";
     }
+    return "pending";
   },
 
-  async buildClaim() {
+  async buildClaim(_module, src) {
+    const messageId = findMessageId(src);
+    const explorer = `https://ccip.chain.link/${messageId ? `msg/${messageId}` : `tx/${src.hash}`}`;
+    const message = await fetchCcipMessage(src.hash);
+    if (message?.status === "FAILED" || message?.readyForManualExecution) {
+      throw new ErrorException(
+        `this CCIP message reached the destination but did not execute; execute it manually from ${explorer}`,
+      );
+    }
     throw new ErrorException(
-      "CCIP messages are executed by the DON on the destination chain; there is nothing to claim. If a message is stuck, use manual execution at https://ccip.chain.link",
+      `CCIP messages are executed by the DON on the destination chain; there is nothing to claim. Track it at ${explorer}`,
     );
   },
 
@@ -254,12 +264,14 @@ const ccip: BridgeAdapter = {
         );
         return [];
       }
-      const destToken = await resolveDestinationToken(
-        module,
-        ctx.srcChainId,
-        ctx.dstChainId,
-        transfer.token,
-      );
+      const destToken = transfer.onDestination
+        ? transfer.token
+        : await resolveDestinationToken(
+            module,
+            ctx.srcChainId,
+            ctx.dstChainId,
+            transfer.token,
+          );
       module.context.log(
         ":warning: CCIP delivery is simulated by crediting the recipient — the OffRamp is not executed",
       );
@@ -289,15 +301,20 @@ const ccip: BridgeAdapter = {
 
 // ── Log decoding helpers ─────────────────────────────────────────────────
 
-function findMessageId(src: SourceTx): Hex | undefined {
-  const log = src.logs.find((l) =>
+function findCcipSend(src: SourceTx) {
+  return src.logs.find((l) =>
     [CCIP_SEND_REQUESTED_TOPIC, CCIP_MESSAGE_SENT_TOPIC].some(
       (topic) => l.topics?.[0]?.toLowerCase() === topic.toLowerCase(),
     ),
   );
+}
+
+function findMessageId(src: SourceTx): Hex | undefined {
+  const log = findCcipSend(src);
   if (!log) return undefined;
-  // CCIPMessageSent indexes (sourceChainSelector, sequenceNumber, messageId).
-  return (log.topics?.[3] ?? log.topics?.[1]) as Hex | undefined;
+  // OnRamp 2.0's CCIPMessageSent indexes (destChainSelector, sender,
+  // messageId); 1.5's CCIPSendRequested indexes nothing.
+  return log.topics?.[3] as Hex | undefined;
 }
 
 function findDestinationChain(src: {
@@ -319,6 +336,8 @@ interface CcipTransfer {
   token: Address;
   recipient: Address;
   amount: bigint;
+  /** `token` is already the destination chain's (2.0 messages say it). */
+  onDestination?: boolean;
 }
 
 /** CCIP 1.5 OnRamp: CCIPSendRequested(EVM2EVMMessage). */
@@ -359,14 +378,29 @@ const evm2EvmMessageAbi = [
 ] as const;
 
 /**
- * Extract the (token, recipient, amount) triple the source message carries.
- * Only the 1.5 EVM2EVMMessage layout is decoded; newer OnRamp releases
- * return undefined and the delivery is skipped with a warning.
+ * Extract the (token, recipient, amount) triple the source message carries:
+ * from a 2.0 OnRamp's `CCIPMessageSent` (every lane here), which names the
+ * destination token itself, or from a 1.5 OnRamp's EVM2EVMMessage.
  */
-function decodeCcipTransfer(log: {
+export function decodeCcipTransfer(log: {
   topics: readonly Hex[];
   data: Hex;
 }): CcipTransfer | undefined {
+  if (log.topics[0]?.toLowerCase() === CCIP_MESSAGE_SENT_TOPIC) {
+    try {
+      const transfer = decodeCcipMessageSent(log).message.tokenTransfer;
+      return transfer
+        ? {
+            token: transfer.destToken,
+            recipient: transfer.tokenReceiver,
+            amount: transfer.amount,
+            onDestination: true,
+          }
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
   try {
     const decoded = decodeEventLog({
       abi: evm2EvmMessageAbi,

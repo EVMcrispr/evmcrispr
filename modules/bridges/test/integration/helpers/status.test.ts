@@ -3,9 +3,9 @@ import { beforeEach, describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
 import { mainnet } from "viem/chains";
 import {
+  ATTESTED_MESSAGE,
   BURN_HASH,
   createCctpRunner,
-  MESSAGE,
 } from "../../fixtures/cctp-transfer";
 import { irisState } from "../../fixtures/msw-handlers";
 
@@ -28,7 +28,7 @@ describe("Bridges > helpers > @bridges:status", () => {
     irisState.messages = [
       {
         status: "pending_confirmations",
-        message: MESSAGE,
+        message: ATTESTED_MESSAGE,
         attestation: "PENDING",
       },
     ];
@@ -37,7 +37,11 @@ describe("Bridges > helpers > @bridges:status", () => {
 
   it("is claimable once attested and not yet minted", async () => {
     irisState.messages = [
-      { status: "complete", message: MESSAGE, attestation: ATTESTATION },
+      {
+        status: "complete",
+        message: ATTESTED_MESSAGE,
+        attestation: ATTESTATION,
+      },
     ];
     // usedNonces() == 0 on the destination: the mint hasn't happened.
     expect(await statusOf(0n)).to.include("claimable");
@@ -45,7 +49,11 @@ describe("Bridges > helpers > @bridges:status", () => {
 
   it("is done once the destination has used the nonce", async () => {
     irisState.messages = [
-      { status: "complete", message: MESSAGE, attestation: ATTESTATION },
+      {
+        status: "complete",
+        message: ATTESTED_MESSAGE,
+        attestation: ATTESTATION,
+      },
     ];
     expect(await statusOf(1n)).to.include("done");
   });

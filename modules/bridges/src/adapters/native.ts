@@ -28,11 +28,16 @@ import {
   OP_ROUTES,
   OP_TOKEN_PAIRS,
 } from "../addresses";
+import { buildArbDepositClaim, getArbDepositPhase } from "./lib/arbDeposit";
 import {
   buildArbWithdrawalClaim,
   getArbWithdrawalStatus,
 } from "./lib/arbWithdrawal";
-import { decodeOpaqueData, topicToAddress } from "./lib/opDeposit";
+import {
+  decodeOpaqueData,
+  getOpDepositStatus,
+  topicToAddress,
+} from "./lib/opDeposit";
 import {
   buildOpWithdrawalClaim,
   getOpWithdrawalStatus,
@@ -173,7 +178,7 @@ const native: BridgeAdapter = {
 
     if (route.kind === "op-withdrawal" || route.kind === "arb-withdrawal") {
       module.context.log(
-        ":warning: canonical withdrawals take ~7 days; finalize them with bridges:claim <tx-hash> after switching to mainnet",
+        ":warning: canonical withdrawals take days (about 7 on OP Mainnet and Arbitrum, 1 to 5 on Base); finalize them with bridges:claim <tx-hash> after switching to mainnet",
       );
     }
 
@@ -348,12 +353,21 @@ const native: BridgeAdapter = {
     if (src.chainId === arbitrum.id) {
       return getArbWithdrawalStatus(module, src.logs);
     }
-    // Deposits are delivered by the sequencer within minutes and expose no
-    // canonical source-side status.
-    return "unknown";
+    // A deposit from Ethereum, read on the chain it goes to.
+    const arb = await getArbDepositPhase(module, src.logs).catch(() => null);
+    if (arb === null) return "unknown";
+    if (arb) {
+      return arb.phase === "redeemable" ? "claimable" : arb.phase;
+    }
+    return getOpDepositStatus(module, src);
   },
 
   async buildClaim(module, src, dstChainId) {
+    // A token deposit to Arbitrum whose automatic redeem failed: redeem
+    // its ticket there.
+    if (src.chainId === mainnet.id && dstChainId === arbitrum.id) {
+      return buildArbDepositClaim(module, src.logs);
+    }
     if (dstChainId !== mainnet.id) {
       throw new ErrorException(
         "only canonical withdrawals to mainnet need a claim; deposits are delivered automatically",

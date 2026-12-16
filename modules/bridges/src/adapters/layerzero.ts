@@ -40,6 +40,17 @@ import type {
   BridgeTransferStatus,
 } from "./types";
 
+/** LayerZero Scan statuses of a message that will not arrive by itself. */
+const LZ_STUCK = [
+  "FAILED",
+  "PAYLOAD_STORED",
+  "BLOCKED",
+  "APPLICATION_BURNED",
+  "APPLICATION_SKIPPED",
+  "UNRESOLVABLE_COMMAND",
+  "MALFORMED_COMMAND",
+];
+
 export const PACKET_SENT_TOPIC = toEventSelector(
   "PacketSent(bytes,bytes,address)",
 );
@@ -299,12 +310,27 @@ const layerzero: BridgeAdapter = {
     if (!status) return "unknown";
     if (status === "DELIVERED") return "done";
     if (["INFLIGHT", "CONFIRMING"].includes(status)) return "pending";
-    return "unknown";
+    // Delivered but not executed (FAILED, PAYLOAD_STORED), held back by the
+    // applications' configuration (BLOCKED), or dropped by the receiving
+    // application: LayerZero Scan shows each as needing attention.
+    return LZ_STUCK.includes(status) ? "failed" : "unknown";
   },
 
-  async buildClaim() {
+  async buildClaim(_module, src) {
+    const status = await fetchLzMessageStatus(src.hash);
+    const scan = `https://layerzeroscan.com/tx/${src.hash}`;
+    if (status === "FAILED" || status === "PAYLOAD_STORED") {
+      throw new ErrorException(
+        `this LayerZero message reached the destination but did not execute (${status}); anyone can retry it from ${scan}`,
+      );
+    }
+    if (status === "BLOCKED") {
+      throw new ErrorException(
+        `this LayerZero message is blocked by the applications' configuration (peers or verifiers); see ${scan}`,
+      );
+    }
     throw new ErrorException(
-      "LayerZero messages are delivered by executors; there is nothing to claim. Track delivery at https://layerzeroscan.com",
+      `LayerZero messages are delivered by executors; there is nothing to claim. Track delivery at ${scan}`,
     );
   },
 

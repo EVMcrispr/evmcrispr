@@ -63,7 +63,7 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
 |---------|---------|-----------------|
 | `CCTPv2` | Native USDC (burn/mint, no liquidity risk) | Two-step: `bridges:claim` once Circle attests |
 | `Across` | ERC-20s across L2s and mainnet, fast | Filled by a relayer, nothing to claim |
-| `NativeBridge` | The canonical OP Stack / Arbitrum bridges | Deposits arrive automatically; withdrawals take ~7 days and need `bridges:claim` |
+| `NativeBridge` | The canonical OP Stack / Arbitrum bridges | Deposits arrive by themselves (a token deposit to Arbitrum whose automatic redeem fails is redeemed with `bridges:claim`); withdrawals take days (about 7 on OP Mainnet and Arbitrum, 1 to 5 on Base) and need `bridges:claim` |
 | `LayerZero` | Tokens with an OFT or OFT adapter (pass the OFT as `<token>`) | Delivered by an executor |
 | `CCIP` | Tokens with a Chainlink CCIP pool | Executed by the DON |
 

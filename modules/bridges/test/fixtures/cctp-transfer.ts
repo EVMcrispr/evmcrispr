@@ -3,7 +3,10 @@ import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import type { Hex } from "viem";
 import { custom, encodeAbiParameters, toHex } from "viem";
 import { base, mainnet } from "viem/chains";
-import { addressToBytes32 } from "../../src/adapters/lib/cctpMessage";
+import {
+  addressToBytes32,
+  patchCctpMessage,
+} from "../../src/adapters/lib/cctpMessage";
 import { CCTP_MESSAGE_TRANSMITTER, USDC_MAINNET } from "../fixtures";
 
 /**
@@ -53,6 +56,15 @@ function buildMessage(): Hex {
 
 export const MESSAGE = buildMessage();
 
+/** The nonce Circle assigns when it attests (the burn emits zero). */
+export const CIRCLE_NONCE = `0x${"42".repeat(32)}` as Hex;
+
+/** MESSAGE as Circle's attestation service returns it: with its nonce. */
+export const ATTESTED_MESSAGE = patchCctpMessage(MESSAGE, {
+  nonce: CIRCLE_NONCE,
+  finalityThresholdExecuted: 2000,
+});
+
 function claimTransports(usedNonce: bigint) {
   const sourceReceipt = {
     transactionHash: BURN_HASH,
@@ -80,9 +92,14 @@ function claimTransports(usedNonce: bigint) {
             return chainId === mainnet.id && params?.[0] === BURN_HASH
               ? sourceReceipt
               : null;
-          case "eth_call":
-            // MessageTransmitter.usedNonces(bytes32)
-            return toHex(usedNonce, { size: 32 });
+          case "eth_call": {
+            // MessageTransmitter.usedNonces(bytes32): the zero nonce is
+            // marked used on every chain, as on the real transmitters.
+            const nonce = `0x${String(params?.[0]?.data ?? "").slice(10)}`;
+            return /^0x0*$/.test(nonce)
+              ? toHex(1n, { size: 32 })
+              : toHex(usedNonce, { size: 32 });
+          }
           default:
             return null;
         }

@@ -60,6 +60,29 @@ sim:fork --using anvil --as ${USDC_WHALE} (
     ).to.be.true;
   }, 180_000);
 
+  it("bridges USDC to Arbitrum over CCIP 2.0 and credits it on the destination fork", async () => {
+    // USDC is a token CCIP carries from Ethereum to Arbitrum (LINK's pool
+    // does not serve that lane: ChainNotAllowed); the 2.0 message names
+    // Arbitrum's USDC itself.
+    const USDC_ARBITRUM = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+    const recipient = "0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9";
+    const { evm, logs } = createRunner();
+
+    await evm.interpret(`load sim
+load bridges
+sim:fork --using anvil --as ${USDC_WHALE} (
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to arbitrum --using CCIP --receiver ${recipient}
+  switch arbitrum
+  set $balance @get(${USDC_ARBITRUM} "balanceOf(address)(uint256)" ${recipient})
+  sim:expect @bool($balance == ${AMOUNT})
+)`);
+
+    expect(
+      logs.some((l) => l.includes("couldn't decode the CCIP token transfer")),
+      "the 2.0 message was decoded",
+    ).to.be.false;
+  }, 240_000);
+
   it("fails fast with a balance error when the sim sender lacks the token", async () => {
     // Fresh EOA with no USDC on mainnet.
     const broke = "0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9";

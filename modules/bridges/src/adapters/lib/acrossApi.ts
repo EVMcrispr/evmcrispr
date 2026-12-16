@@ -55,7 +55,11 @@ export async function fetchSuggestedFees(params: {
 export async function fetchDepositStatus(
   originChainId: number,
   depositId: bigint,
-): Promise<{ status?: string; fillTx?: string }> {
+): Promise<{
+  status?: string;
+  fillTx?: string;
+  depositRefundTxHash?: string | null;
+}> {
   const query = new URLSearchParams({
     originChainId: String(originChainId),
     depositId: depositId.toString(),
@@ -64,5 +68,9 @@ export async function fetchDepositStatus(
     headers: { Accept: "application/json" },
   });
   if (!res.ok) return {};
-  return (await res.json()) as { status?: string; fillTx?: string };
+  return (await res.json()) as {
+    status?: string;
+    fillTx?: string;
+    depositRefundTxHash?: string | null;
+  };
 }

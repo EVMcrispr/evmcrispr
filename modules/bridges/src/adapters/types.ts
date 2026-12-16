@@ -53,7 +53,24 @@ export interface BridgePlan {
   actions: Action[];
 }
 
-export type BridgeTransferStatus = "pending" | "claimable" | "done" | "unknown";
+/**
+ * Where a transfer stands, in the terms the bridges' own apps use:
+ * - `pending`: on its way, nothing to do yet;
+ * - `claimable`: `bridges:claim` can take the next step now;
+ * - `done`: arrived;
+ * - `failed`: it reached the destination but did not execute, and needs a
+ *   manual retry there (a LayerZero or CCIP message);
+ * - `refunded`: it will not arrive; the funds go back to the sender on the
+ *   source chain (an Across deposit nobody filled in time);
+ * - `unknown`: its state could not be read.
+ */
+export type BridgeTransferStatus =
+  | "pending"
+  | "claimable"
+  | "done"
+  | "failed"
+  | "refunded"
+  | "unknown";
 
 /**
  * Sim auto-relay descriptor — structurally identical to the sim module's

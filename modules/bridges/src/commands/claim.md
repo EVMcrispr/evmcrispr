@@ -58,12 +58,13 @@ bridges:claim $transferId
 
 | Adapter | Claim |
 |---------|-------|
-| `CCTPv2` | Fetches Circle's attestation and calls `receiveMessage` on the destination MessageTransmitter |
-| `NativeBridge` (OP Stack) | Proves the withdrawal, then finalizes it after the 7-day challenge window (run `claim` twice) |
-| `NativeBridge` (Arbitrum) | Builds the outbox merkle proof and executes the withdrawal on the L1 Outbox |
-| `Across` / `LayerZero` / `CCIP` | Nothing to claim — relayers, executors and the DON deliver these |
+| `CCTPv2` | Fetches Circle's attestation and calls `receiveMessage` on the destination MessageTransmitter. When the attestation expired before anyone claimed it, asks Circle to sign it again (claim again once it has) |
+| `NativeBridge` (OP Stack) | Proves the withdrawal, then finalizes it once the portal accepts the proof (run `claim` twice). How long that takes is the chain's own rule, read from its contracts on Ethereum: about 7 days on OP Mainnet, 1 to 5 days on Base. Any proof counts, so a withdrawal someone else proved is finalized from the first `claim` |
+| `NativeBridge` (Arbitrum) | Once the rollup has confirmed an assertion that holds the withdrawal (about 6.4 days), builds the outbox proof and executes it on the L1 Outbox |
+| `NativeBridge` (Ethereum → Arbitrum) | A token deposit is a retryable ticket that Arbitrum redeems by itself. When that automatic redeem fails, the ticket stays open for 7 days and `@bridges:status` reports `claimable`: run `claim` on Arbitrum to redeem it (`ArbRetryableTx.redeem`) |
+| `Across` / `LayerZero` / `CCIP` | Nothing to claim — relayers, executors and the DON deliver these. A LayerZero or CCIP message that arrived but did not execute (`@bridges:status` reports `failed`) is retried from LayerZero Scan or the CCIP Explorer, which the error links to |
 
-Claiming too early fails with the reason (attestation pending, output root not published, still inside the challenge window). Poll `@bridges:status` until it reports `claimable`.
+Claiming too early fails with the reason, and with a date when the chain gives one (attestation pending; no dispute game covering the withdrawal yet; proven, and finalizable from a given time). Poll `@bridges:status` until it reports `claimable`.
 
 Inside a `sim:fork`, claims are unnecessary: the simulation auto-relays the destination leg when you switch chains.
 

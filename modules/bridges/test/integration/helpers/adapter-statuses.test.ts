@@ -1,0 +1,170 @@
+import "../../setup";
+import { beforeEach, describe, it } from "bun:test";
+import { expect } from "@evmcrispr/test-utils";
+import type { Hex, Log } from "viem";
+import { encodeAbiParameters, encodeEventTopics, pad, parseAbi } from "viem";
+import { base } from "viem/chains";
+import across from "../../../src/adapters/across";
+import ccip, { CCIP_MESSAGE_SENT_TOPIC } from "../../../src/adapters/ccip";
+import layerzero from "../../../src/adapters/layerzero";
+import { ACROSS_SPOKE_POOL, CCIP_SELECTORS } from "../../../src/addresses";
+import { acrossState, ccipState, lzState } from "../../fixtures/msw-handlers";
+
+// What each bridge's own app shows, as the adapters' statuses: the APIs are
+// mocked, the mapping is what is tested.
+
+const HASH = `0x${"12".repeat(32)}` as Hex;
+const module = {} as any;
+const DEPOSIT_ID = 77n;
+
+const depositEvent = parseAbi([
+  "event FundsDeposited(bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 indexed destinationChainId, uint256 indexed depositId, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes32 indexed depositor, bytes32 recipient, bytes32 exclusiveRelayer, bytes message)",
+]);
+
+/** An Across deposit on Base, whose fill deadline is `fillDeadline`. */
+function acrossDeposit(fillDeadline: number) {
+  const word = pad("0x01");
+  const log = {
+    address: ACROSS_SPOKE_POOL[base.id],
+    topics: encodeEventTopics({
+      abi: depositEvent,
+      eventName: "FundsDeposited",
+      args: { destinationChainId: 1n, depositId: DEPOSIT_ID, depositor: word },
+    }),
+    data: encodeAbiParameters(
+      [
+        { type: "bytes32" },
+        { type: "bytes32" },
+        { type: "uint256" },
+        { type: "uint256" },
+        { type: "uint32" },
+        { type: "uint32" },
+        { type: "uint32" },
+        { type: "bytes32" },
+        { type: "bytes32" },
+        { type: "bytes" },
+      ],
+      [word, word, 1n, 1n, 0, fillDeadline, 0, word, word, "0x"],
+    ),
+  } as unknown as Log;
+  return { chainId: base.id, hash: HASH, logs: [log] };
+}
+
+const inAnHour = Math.floor(Date.now() / 1000) + 3600;
+const anHourAgo = Math.floor(Date.now() / 1000) - 3600;
+
+describe("Bridges > adapter statuses > Across", () => {
+  beforeEach(() => acrossState.reset());
+
+  it("is done once filled", async () => {
+    acrossState.statuses[String(DEPOSIT_ID)] = "filled";
+    expect(await across.status(module, acrossDeposit(inAnHour))).to.eq("done");
+  });
+
+  it("is pending while relayers still have time to fill it", async () => {
+    expect(await across.status(module, acrossDeposit(inAnHour))).to.eq(
+      "pending",
+    );
+  });
+
+  it("is refunded once its fill deadline passed unfilled", async () => {
+    expect(await across.status(module, acrossDeposit(anHourAgo))).to.eq(
+      "refunded",
+    );
+  });
+
+  it("is refunded once Across sent the refund", async () => {
+    acrossState.refunds[String(DEPOSIT_ID)] = HASH;
+    expect(await across.status(module, acrossDeposit(inAnHour))).to.eq(
+      "refunded",
+    );
+  });
+});
+
+describe("Bridges > adapter statuses > LayerZero", () => {
+  beforeEach(() => lzState.reset());
+  const src = { chainId: base.id, hash: HASH, logs: [] };
+
+  for (const [scan, status] of [
+    ["INFLIGHT", "pending"],
+    ["CONFIRMING", "pending"],
+    ["DELIVERED", "done"],
+    ["FAILED", "failed"],
+    ["PAYLOAD_STORED", "failed"],
+    ["BLOCKED", "failed"],
+  ] as const) {
+    it(`reads Scan's ${scan} as ${status}`, async () => {
+      lzState.status = scan;
+      expect(await layerzero.status(module, src)).to.eq(status);
+    });
+  }
+
+  it("is unknown when Scan has not indexed the transaction", async () => {
+    expect(await layerzero.status(module, src)).to.eq("unknown");
+  });
+
+  it("points a failed message to its retry on LayerZero Scan", async () => {
+    lzState.status = "PAYLOAD_STORED";
+    let error: Error | undefined;
+    try {
+      await layerzero.buildClaim?.(module, src, 1);
+    } catch (err) {
+      error = err as Error;
+    }
+    expect(error?.message).to.include(
+      `anyone can retry it from https://layerzeroscan.com/tx/${HASH}`,
+    );
+  });
+});
+
+describe("Bridges > adapter statuses > CCIP", () => {
+  beforeEach(() => ccipState.reset());
+  const MESSAGE_ID = `0x${"34".repeat(32)}` as Hex;
+  // OnRamp 2.0: CCIPMessageSent(destChainSelector, sender, messageId, …).
+  const src = {
+    chainId: base.id,
+    hash: HASH,
+    logs: [
+      {
+        address: "0xF75bf16b03aaE98677926F0987F195A2153996B9",
+        topics: [
+          CCIP_MESSAGE_SENT_TOPIC,
+          pad(`0x${CCIP_SELECTORS[1].toString(16)}`),
+          pad("0x01"),
+          MESSAGE_ID,
+        ],
+        data: "0x",
+      },
+    ] as unknown as Log[],
+  };
+
+  for (const [api, ready, status] of [
+    ["SENT", false, "pending"],
+    ["COMMITTED", false, "pending"],
+    ["SUCCESS", false, "done"],
+    ["FAILED", true, "failed"],
+    ["VERIFIED", true, "failed"],
+  ] as const) {
+    it(`reads ${api}${ready ? " ready for manual execution" : ""} as ${status}`, async () => {
+      ccipState.message = { status: api, readyForManualExecution: ready };
+      expect(await ccip.status(module, src)).to.eq(status);
+    });
+  }
+
+  it("is unknown when the API does not know the transaction", async () => {
+    expect(await ccip.status(module, src)).to.eq("unknown");
+  });
+
+  it("points a failed message to manual execution in the explorer", async () => {
+    ccipState.message = { status: "FAILED", readyForManualExecution: true };
+    let error: Error | undefined;
+    try {
+      await ccip.buildClaim?.(module, src, 1);
+    } catch (err) {
+      error = err as Error;
+    }
+    expect(error?.message).to.include(
+      `execute it manually from https://ccip.chain.link/msg/${MESSAGE_ID}`,
+    );
+  });
+});

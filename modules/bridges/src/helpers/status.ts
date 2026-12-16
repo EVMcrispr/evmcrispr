@@ -29,7 +29,7 @@ export default defineHelper<Bridges>({
   name: "status",
   batchable: false,
   description:
-    "Progress of a bridge transfer: pending, claimable, done, or unknown. Poll it with `loop until` to wait for a transfer to become claimable or arrive.",
+    "Progress of a bridge transfer: pending, claimable, done, failed (arrived but did not execute; retry it on the destination), refunded (it will not arrive; the funds go back to the sender), or unknown. Poll it with `loop until` to wait for a transfer to become claimable or arrive.",
   returnType: "string",
   args: [
     {

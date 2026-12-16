@@ -1,45 +1,40 @@
 import type { Action, Module } from "@evmcrispr/sdk";
-import { chainLabel, clientFor, ErrorException } from "@evmcrispr/sdk";
-import type { Hex, Log } from "viem";
+import {
+  chainLabel,
+  clientFor,
+  ErrorException,
+  matchingLogs,
+} from "@evmcrispr/sdk";
+import type { Address, Hex, Log, PublicClient } from "viem";
 import {
   decodeEventLog,
   encodeFunctionData,
+  getAddress,
+  hexToBigInt,
   parseAbi,
   toEventSelector,
 } from "viem";
 import { arbitrum, mainnet } from "viem/chains";
 import { ARB_NODE_INTERFACE, ARB_OUTBOX } from "../../addresses";
+import { utcLabel } from "./opWithdrawal";
 
 /**
- * Arbitrum L2 → L1 withdrawals: build the outbox merkle proof through the
- * NodeInterface precompile, then execute it on the L1 Outbox.
+ * Arbitrum L2 → L1 withdrawals, read the way Arbitrum's own bridge reads
+ * them (`@arbitrum/sdk`'s `ChildToParentMessageReaderNitro`): a message
+ * can be executed on the L1 Outbox once the rollup has confirmed an
+ * assertion whose L2 block holds it, that is whose `sendCount` is past the
+ * message's position. The proof is then built against that block's send
+ * root, and the date of a message still waiting is the confirmation of the
+ * first assertion that covers it, or of the next one to be made.
  */
 
-export const L2_TO_L1_TX_TOPIC = toEventSelector(
-  "L2ToL1Tx(address,address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,bytes)",
-);
+const ARB_SYS: Address = "0x0000000000000000000000000000000000000064";
 
-const arbSysAbi = parseAbi([
-  "event L2ToL1Tx(address caller, address indexed destination, uint256 indexed hash, uint256 indexed position, uint256 arbBlockNum, uint256 ethBlockNum, uint256 timestamp, uint256 callvalue, uint256 data)",
+const l2ToL1TxAbi = parseAbi([
+  "event L2ToL1Tx(address caller, address indexed destination, uint256 indexed hash, uint256 indexed position, uint256 arbBlockNum, uint256 ethBlockNum, uint256 timestamp, uint256 callvalue, bytes data)",
 ]);
 
-const l2ToL1TxAbi = [
-  {
-    type: "event",
-    name: "L2ToL1Tx",
-    inputs: [
-      { name: "caller", type: "address", indexed: false },
-      { name: "destination", type: "address", indexed: true },
-      { name: "hash", type: "uint256", indexed: true },
-      { name: "position", type: "uint256", indexed: true },
-      { name: "arbBlockNum", type: "uint256", indexed: false },
-      { name: "ethBlockNum", type: "uint256", indexed: false },
-      { name: "timestamp", type: "uint256", indexed: false },
-      { name: "callvalue", type: "uint256", indexed: false },
-      { name: "data", type: "bytes", indexed: false },
-    ],
-  },
-] as const;
+export const L2_TO_L1_TX_TOPIC = toEventSelector(l2ToL1TxAbi[0]);
 
 const nodeInterfaceAbi = parseAbi([
   "function constructOutboxProof(uint64 size, uint64 leaf) view returns (bytes32 send, bytes32 root, bytes32[] proof)",
@@ -48,15 +43,37 @@ const nodeInterfaceAbi = parseAbi([
 const outboxAbi = parseAbi([
   "function executeTransaction(bytes32[] proof, uint256 index, address l2Sender, address to, uint256 l2Block, uint256 l1Block, uint256 l2Timestamp, uint256 value, bytes data)",
   "function isSpent(uint256 index) view returns (bool)",
+  "function roots(bytes32 sendRoot) view returns (bytes32 l2BlockHash)",
+  "function rollup() view returns (address)",
 ]);
 
+/** The BoLD rollup (Arbitrum One since February 2025). */
 const rollupAbi = parseAbi([
-  "function latestConfirmed() view returns (uint64)",
+  "struct GlobalState { bytes32[2] bytes32Vals; uint64[2] u64Vals; }",
+  "struct AssertionState { GlobalState globalState; uint8 machineStatus; bytes32 endHistoryRoot; }",
+  "struct ConfigData { bytes32 wasmModuleRoot; uint256 requiredStake; address challengeManager; uint64 confirmPeriodBlocks; uint64 nextInboxPosition; }",
+  "struct BeforeStateData { bytes32 prevPrevAssertionHash; bytes32 sequencerBatchAcc; ConfigData configData; }",
+  "struct AssertionInputs { BeforeStateData beforeStateData; AssertionState beforeState; AssertionState afterState; }",
+  "struct AssertionNode { uint64 firstChildBlock; uint64 secondChildBlock; uint64 createdAtBlock; bool isFirstChild; uint8 status; bytes32 configHash; }",
+  "event AssertionCreated(bytes32 indexed assertionHash, bytes32 indexed parentAssertionHash, AssertionInputs assertion, bytes32 afterInboxBatchAcc, uint256 inboxMaxCount, bytes32 wasmModuleRoot, uint256 requiredStake, address challengeManager, uint64 confirmPeriodBlocks)",
+  "function latestConfirmed() view returns (bytes32)",
+  "function getAssertion(bytes32 assertionHash) view returns (AssertionNode)",
+  "function confirmPeriodBlocks() view returns (uint64)",
 ]);
+
+/** Ethereum's slot time, to turn blocks still to come into a date. */
+const L1_BLOCK_SECONDS = 12;
+/** The Ethereum blocks `@arbitrum/sdk` adds before an assertion is
+ *  confirmed (`ASSERTION_CONFIRMED_PADDING`) and before the next one is
+ *  made (`ASSERTION_CREATED_PADDING`). */
+const CONFIRMED_PADDING = 20n;
+const CREATED_PADDING = 75n;
+/** Blocks per `eth_getLogs` call while looking for assertions. */
+const LOG_CHUNK = 5_000n;
 
 export interface ArbWithdrawal {
-  caller: `0x${string}`;
-  destination: `0x${string}`;
+  caller: Address;
+  destination: Address;
   position: bigint;
   arbBlockNum: bigint;
   ethBlockNum: bigint;
@@ -65,44 +82,217 @@ export interface ArbWithdrawal {
   data: Hex;
 }
 
+/** The withdrawal a transaction on Arbitrum started: ArbSys's `L2ToL1Tx`. */
 export function findL2ToL1Tx(logs: Log[]): ArbWithdrawal | undefined {
   const log = logs.find(
-    (l) => l.topics?.[0]?.toLowerCase() === L2_TO_L1_TX_TOPIC.toLowerCase(),
+    (l) =>
+      l.topics?.[0]?.toLowerCase() === L2_TO_L1_TX_TOPIC.toLowerCase() &&
+      getAddress(l.address) === ARB_SYS,
   );
   if (!log) return undefined;
-  const decoded = decodeEventLog({
+  const { args } = decodeEventLog({
     abi: l2ToL1TxAbi,
     data: log.data,
     topics: log.topics as [Hex, ...Hex[]],
   });
-  const args = decoded.args as any;
   return {
     caller: args.caller,
     destination: args.destination,
-    position: BigInt(args.position),
-    arbBlockNum: BigInt(args.arbBlockNum),
-    ethBlockNum: BigInt(args.ethBlockNum),
-    timestamp: BigInt(args.timestamp),
-    callvalue: BigInt(args.callvalue),
+    position: args.position,
+    arbBlockNum: args.arbBlockNum,
+    ethBlockNum: args.ethBlockNum,
+    timestamp: args.timestamp,
+    callvalue: args.callvalue,
     data: args.data,
   };
 }
 
-/** Number of leaves in the outbox tree — needed to build the proof. */
-async function outboxTreeSize(module: Module): Promise<bigint> {
-  const l2 = await clientFor(module, arbitrum.id);
-  // `size` is the count of L2→L1 messages included in the latest confirmed
-  // node; NodeInterface exposes it indirectly, so read the send count from
-  // the ArbSys precompile's tree via constructOutboxProof probing.
-  const block = await l2.getBlockNumber();
-  return block;
+/** What an Arbitrum block says about the messages sent up to it. */
+interface SendState {
+  sendCount: bigint;
+  sendRoot: Hex;
 }
 
-export async function buildArbWithdrawalClaim(
-  module: Module,
-  srcChainId: number,
-  logs: Log[],
-): Promise<Action[]> {
+/** An assertion the rollup made: when, and up to which L2 block. */
+interface Assertion {
+  createdAtBlock: bigint;
+  l2BlockHash: Hex;
+}
+
+/** A block of Arbitrum's, with the fields only Arbitrum's RPC gives. */
+async function sendState(l2: PublicClient, blockHash: Hex): Promise<SendState> {
+  const block = (await l2.request({
+    method: "eth_getBlockByHash",
+    params: [blockHash, false],
+  } as any)) as { sendCount?: Hex; sendRoot?: Hex } | null;
+  if (!block?.sendCount || !block.sendRoot) {
+    throw new ErrorException(
+      `the ${chainLabel(arbitrum.id)} RPC returned no send count for block ${blockHash}`,
+    );
+  }
+  return { sendCount: hexToBigInt(block.sendCount), sendRoot: block.sendRoot };
+}
+
+function toAssertion(log: {
+  blockNumber: bigint | null;
+  args: {
+    assertion?: {
+      afterState: { globalState: { bytes32Vals: readonly Hex[] } };
+    };
+  };
+}): Assertion {
+  return {
+    createdAtBlock: log.blockNumber ?? 0n,
+    l2BlockHash: log.args.assertion!.afterState.globalState.bytes32Vals[0],
+  };
+}
+
+/** The assertions the rollup made from `fromBlock` on, oldest first. */
+async function assertionsSince(
+  l1: PublicClient,
+  rollup: Address,
+  fromBlock: bigint,
+  toBlock: bigint,
+): Promise<Assertion[]> {
+  const found: Assertion[] = [];
+  for (let start = fromBlock; start <= toBlock; start += LOG_CHUNK) {
+    const end =
+      start + LOG_CHUNK - 1n < toBlock ? start + LOG_CHUNK - 1n : toBlock;
+    const logs = await l1.getLogs({
+      address: rollup,
+      event: rollupAbi.find(
+        (x) => x.type === "event" && x.name === "AssertionCreated",
+      ) as Extract<(typeof rollupAbi)[number], { name: "AssertionCreated" }>,
+      fromBlock: start,
+      toBlock: end,
+    });
+    found.push(...matchingLogs(logs, { address: rollup }).map(toAssertion));
+  }
+  return found;
+}
+
+export type ArbWithdrawalPhase =
+  | { kind: "executed" }
+  | { kind: "confirmed"; sendCount: bigint; sendRoot: Hex }
+  /** `executableAt` is a Unix time, estimated from Ethereum blocks;
+   *  `covered` tells whether an assertion already holds the message. */
+  | { kind: "unconfirmed"; executableAt?: number; covered: boolean };
+
+/**
+ * When a message not confirmed yet can be executed: the confirmation of
+ * the first assertion that covers it, or, when none does yet, a full
+ * confirmation period after the next one is made.
+ */
+export function arbExecutableBlock(args: {
+  currentBlock: bigint;
+  confirmPeriodBlocks: bigint;
+  coveringAssertionCreatedAt?: bigint;
+}): bigint {
+  const { currentBlock, confirmPeriodBlocks, coveringAssertionCreatedAt } =
+    args;
+  return coveringAssertionCreatedAt !== undefined
+    ? coveringAssertionCreatedAt + confirmPeriodBlocks + CONFIRMED_PADDING
+    : currentBlock + confirmPeriodBlocks + CREATED_PADDING + CONFIRMED_PADDING;
+}
+
+async function readPhase(
+  l1: PublicClient,
+  l2: PublicClient,
+  withdrawal: ArbWithdrawal,
+): Promise<ArbWithdrawalPhase> {
+  const spent = await l1.readContract({
+    address: ARB_OUTBOX,
+    abi: outboxAbi,
+    functionName: "isSpent",
+    args: [withdrawal.position],
+  });
+  if (spent) return { kind: "executed" };
+
+  const rollup = await l1.readContract({
+    address: ARB_OUTBOX,
+    abi: outboxAbi,
+    functionName: "rollup",
+  });
+  const latest = await l1.readContract({
+    address: rollup,
+    abi: rollupAbi,
+    functionName: "latestConfirmed",
+  });
+  const node = await l1.readContract({
+    address: rollup,
+    abi: rollupAbi,
+    functionName: "getAssertion",
+    args: [latest],
+  });
+  const [confirmed] = matchingLogs(
+    await l1.getLogs({
+      address: rollup,
+      event: rollupAbi.find(
+        (x) => x.type === "event" && x.name === "AssertionCreated",
+      ) as Extract<(typeof rollupAbi)[number], { name: "AssertionCreated" }>,
+      args: { assertionHash: latest },
+      fromBlock: node.createdAtBlock,
+      toBlock: node.createdAtBlock,
+    }),
+    { address: rollup },
+  );
+  if (!confirmed) {
+    throw new ErrorException(
+      `could not find the confirmed ${chainLabel(arbitrum.id)} assertion ${latest} on ${chainLabel(mainnet.id)}`,
+    );
+  }
+  const state = await sendState(l2, toAssertion(confirmed).l2BlockHash);
+  if (state.sendCount > withdrawal.position) {
+    return { kind: "confirmed", ...state };
+  }
+
+  // Not confirmed yet: when it will be, from the assertions made since.
+  try {
+    const [current, confirmPeriodBlocks] = await Promise.all([
+      l1.getBlock(),
+      l1.readContract({
+        address: rollup,
+        abi: rollupAbi,
+        functionName: "confirmPeriodBlocks",
+      }),
+    ]);
+    const made = await assertionsSince(
+      l1,
+      rollup,
+      node.createdAtBlock + 1n,
+      current.number,
+    );
+    // The first assertion that covers the message (binary search, as the
+    // SDK does: send counts only grow).
+    let covering: Assertion | undefined;
+    let lo = 0;
+    let hi = made.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const { sendCount } = await sendState(l2, made[mid].l2BlockHash);
+      if (sendCount > withdrawal.position) {
+        covering = made[mid];
+        hi = mid - 1;
+      } else lo = mid + 1;
+    }
+    const block = arbExecutableBlock({
+      currentBlock: current.number,
+      confirmPeriodBlocks: BigInt(confirmPeriodBlocks),
+      coveringAssertionCreatedAt: covering?.createdAtBlock,
+    });
+    return {
+      kind: "unconfirmed",
+      covered: covering !== undefined,
+      executableAt:
+        Number(current.timestamp) +
+        Number(block - current.number) * L1_BLOCK_SECONDS,
+    };
+  } catch {
+    return { kind: "unconfirmed", covered: false };
+  }
+}
+
+async function open(module: Module, srcChainId: number, logs: Log[]) {
   if (srcChainId !== arbitrum.id) {
     throw new ErrorException(
       `Arbitrum withdrawals can only be claimed from ${chainLabel(arbitrum.id)}`,
@@ -111,40 +301,49 @@ export async function buildArbWithdrawalClaim(
   const withdrawal = findL2ToL1Tx(logs);
   if (!withdrawal) {
     throw new ErrorException(
-      "this transaction contains no Arbitrum L2ToL1Tx event",
+      "this transaction starts no Arbitrum withdrawal (no L2ToL1Tx event from ArbSys)",
+    );
+  }
+  const l1 = await clientFor(module, mainnet.id);
+  const l2 = await clientFor(module, arbitrum.id);
+  return { withdrawal, l1, l2, phase: await readPhase(l1, l2, withdrawal) };
+}
+
+export async function buildArbWithdrawalClaim(
+  module: Module,
+  srcChainId: number,
+  logs: Log[],
+): Promise<Action[]> {
+  const { withdrawal, l1, l2, phase } = await open(module, srcChainId, logs);
+  if (phase.kind === "executed") {
+    throw new ErrorException("this withdrawal has already been executed");
+  }
+  if (phase.kind === "unconfirmed") {
+    const when =
+      phase.executableAt !== undefined
+        ? `; it should be executable around ${utcLabel(phase.executableAt)}`
+        : "";
+    throw new ErrorException(
+      `this withdrawal isn't confirmed on ${chainLabel(mainnet.id)} yet${when}. Claim again then, or poll @bridges:status until it reports claimable.`,
     );
   }
 
-  const l1 = await clientFor(module, mainnet.id);
-  const spent = (await l1.readContract({
+  const [, root, proof] = await l2.readContract({
+    address: ARB_NODE_INTERFACE,
+    abi: nodeInterfaceAbi,
+    functionName: "constructOutboxProof",
+    args: [phase.sendCount, withdrawal.position],
+  });
+  // The Outbox knows the roots of confirmed assertions only.
+  const known = await l1.readContract({
     address: ARB_OUTBOX,
     abi: outboxAbi,
-    functionName: "isSpent",
-    args: [withdrawal.position],
-  })) as boolean;
-  if (spent) {
-    throw new ErrorException("this withdrawal has already been executed");
-  }
-
-  const l2 = await clientFor(module, arbitrum.id);
-  let proof: readonly Hex[];
-  try {
-    const result = (await l2.readContract({
-      address: ARB_NODE_INTERFACE,
-      abi: nodeInterfaceAbi,
-      functionName: "constructOutboxProof",
-      args: [
-        // `size` must be the send-count of the latest confirmed node; the
-        // precompile validates it and reverts while the message is still
-        // unconfirmed (the 7-day window).
-        await latestConfirmedSize(module),
-        withdrawal.position,
-      ],
-    })) as [Hex, Hex, readonly Hex[]];
-    proof = result[2];
-  } catch (err) {
+    functionName: "roots",
+    args: [root],
+  });
+  if (root !== phase.sendRoot || /^0x0*$/.test(known)) {
     throw new ErrorException(
-      `this withdrawal isn't confirmed on L1 yet (Arbitrum's challenge period is ~7 days): ${(err as Error).message}`,
+      `the proof built for this withdrawal is against a send root the ${chainLabel(mainnet.id)} Outbox does not know (${root})`,
     );
   }
 
@@ -174,47 +373,12 @@ export async function getArbWithdrawalStatus(
   module: Module,
   logs: Log[],
 ): Promise<"pending" | "claimable" | "done" | "unknown"> {
-  const withdrawal = findL2ToL1Tx(logs);
-  if (!withdrawal) return "unknown";
+  if (!findL2ToL1Tx(logs)) return "unknown";
   try {
-    const l1 = await clientFor(module, mainnet.id);
-    const spent = (await l1.readContract({
-      address: ARB_OUTBOX,
-      abi: outboxAbi,
-      functionName: "isSpent",
-      args: [withdrawal.position],
-    })) as boolean;
-    if (spent) return "done";
-
-    const l2 = await clientFor(module, arbitrum.id);
-    await l2.readContract({
-      address: ARB_NODE_INTERFACE,
-      abi: nodeInterfaceAbi,
-      functionName: "constructOutboxProof",
-      args: [await latestConfirmedSize(module), withdrawal.position],
-    });
-    return "claimable";
+    const { phase } = await open(module, arbitrum.id, logs);
+    if (phase.kind === "executed") return "done";
+    return phase.kind === "confirmed" ? "claimable" : "pending";
   } catch {
-    // constructOutboxProof reverts while the message is unconfirmed.
-    return "pending";
+    return "unknown";
   }
 }
-
-/**
- * Send-count of the latest confirmed node — the `size` argument
- * constructOutboxProof expects. Read from the Outbox's tracked root count
- * via the NodeInterface's own view of the send merkle tree.
- */
-async function latestConfirmedSize(module: Module): Promise<bigint> {
-  const l2 = await clientFor(module, arbitrum.id);
-  const sendCount = (await l2.readContract({
-    address: "0x0000000000000000000000000000000000000064",
-    abi: parseAbi([
-      "function sendMerkleTreeState() view returns (uint256 size, bytes32 root, bytes32[] partials)",
-    ]),
-    functionName: "sendMerkleTreeState",
-  })) as [bigint, Hex, readonly Hex[]];
-  return sendCount[0];
-}
-
-export { arbSysAbi, outboxAbi, outboxTreeSize, rollupAbi };
