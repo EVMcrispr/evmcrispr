@@ -119,7 +119,13 @@ describe("TWAP > creation preflight", () => {
       priceQuality: "verified",
     });
     expect(actions.every(isTransactionAction)).toBe(true);
-    expect(cowState.orders).toEqual([]);
+    // Creating the TWAP posts no order from this Safe. (Only this Safe's:
+    // a run of another file can still be posting in the background.)
+    expect(
+      cowState.orders.filter(
+        (o) => o.from?.toLowerCase() === safe.toLowerCase(),
+      ),
+    ).toEqual([]);
   }, 120000);
 
   it("permits a fixed minimum above today's quote and never silently makes it cheaper", async () => {
