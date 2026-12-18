@@ -329,6 +329,51 @@ describe("spaces", () => {
     expect(s2.markers.getState().approvedText).toBe("ab");
   });
 
+  test("a run from a tab still on an older version comes with an empty console", async () => {
+    const hub = channelHub();
+    const spaces = createSpaces({
+      storage: memoryStorage(),
+      transport: tabTransport(hub),
+      changes: createChanges(hub),
+      locks: localLocks(new LockTable()),
+      now: () => 1,
+      me: () => ({ kind: "user" }),
+    });
+    const id = await spaces.create({ text: "print 42", source: "user" });
+    const space = (await spaces.acquire(id))!;
+    tabTransport(hub)
+      .join(id, () => {})
+      .send({
+        kind: "timeline",
+        patch: {
+          runs: [
+            {
+              id: "r",
+              revisionId: "",
+              mode: "real",
+              status: "success",
+              startedAt: 1,
+              by: { kind: "user" },
+              console: {
+                slots: [{ kind: "line", text: "42" }],
+                boxes: {},
+                live: 0,
+              },
+              errors: [],
+              output: "42",
+              executedCount: 0,
+              updatedAt: 1,
+            },
+          ],
+        },
+      });
+    await settle();
+    expect(space.timeline.getState().runs.get("r")).toMatchObject({
+      output: "42",
+      console: { version: 2, items: [], entries: {}, live: 0 },
+    });
+  });
+
   test("a failed edit records nothing for the turn", async () => {
     const tab = browser().tab();
     const id = await tab.create({ text: "exec 1", source: "user" });

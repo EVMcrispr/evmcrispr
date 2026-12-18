@@ -13,8 +13,6 @@ export { EvmcrisprTerminal } from "./EvmcrisprTerminal";
 // ── Editor (Monaco is code-split: importing this entry does not download
 //    monaco-editor; the chunk loads when <Editor> first renders) ──
 export const Editor = lazy(() => import("./editor/MonacoEditor"));
-export type { BoxCardProps } from "./console/BoxCard";
-export { BoxCard } from "./console/BoxCard";
 export type { ConsoleProps } from "./console/Console";
 // ── Console & actions preview ──
 export { Console } from "./console/Console";
@@ -24,19 +22,28 @@ export {
   segments,
   useNow,
 } from "./console/countdown";
+export type { EntryCardProps } from "./console/EntryCard";
+export { EntryCard } from "./console/EntryCard";
+export { EntryLine } from "./console/EntryLine";
 export type {
-  ConsoleEntry,
   ConsoleEvent,
+  ConsoleItem,
   ConsoleState,
 } from "./console/entries";
 export {
   CONSOLE_LIMITS,
-  consoleEntries,
+  consoleItems,
   consoleSize,
   emptyConsole,
+  isLine,
   parseConsole,
   reduceConsole,
+  storedConsole,
 } from "./console/entries";
+export {
+  ProgressLine,
+  ProgressSummary,
+} from "./console/ProgressLine";
 export {
   conf as evmlLanguageConfiguration,
   contribution as evmlLanguageContribution,
@@ -56,6 +63,8 @@ export type { ActionsPreviewProps } from "./preview/ActionsPreview";
 export { ActionsPreview } from "./preview/ActionsPreview";
 export type { DecodedAction, DecodedArg } from "./preview/decodeAction";
 export { decodeAction } from "./preview/decodeAction";
+export { HexChip, HexText } from "./ui/HexChip";
+export { shortenHexes } from "./ui/hex";
 export { PROSE } from "./ui/prose";
 export { DiagnosticsChip } from "./viewer/DiagnosticsChip";
 export { HoverPopover } from "./viewer/HoverPopover";

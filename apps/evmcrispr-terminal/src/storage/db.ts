@@ -1,5 +1,8 @@
 export const DB_NAME = "evmcrispr";
-export const DB_VERSION = 1;
+/** Raised when an older version of the app could not read what this one
+ *  saves, even if the stores stay the same: it is what tells its open tabs
+ *  to reload. 2: a run's console is made of entries. */
+export const DB_VERSION = 2;
 
 /** Opens the records database. `onOutdated` fires when a newer version of
  *  the app wants to upgrade it: the connection is already closed, and the
@@ -8,7 +11,10 @@ export function openDb(onOutdated: () => void): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     // Inside the executor: a browser that refuses storage throws on access.
     const open = indexedDB.open(DB_NAME, DB_VERSION);
-    open.onupgradeneeded = () => {
+    open.onupgradeneeded = ({ oldVersion }) => {
+      // The stores are those of version 1; what an older version saved in
+      // them is read as it is (`readable`).
+      if (oldVersion >= 1) return;
       const db = open.result;
       db.createObjectStore("spaces", { keyPath: "id" });
       db.createObjectStore("entries", { keyPath: ["spaceId", "id"] });

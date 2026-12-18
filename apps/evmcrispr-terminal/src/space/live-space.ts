@@ -48,6 +48,7 @@ import * as Y from "yjs";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Changes } from "../storage/changes";
 import type { Storage } from "../storage/index";
+import { readable } from "../storage/records";
 import { changeKind, createUndo, ORIGIN, type SpaceUndo } from "./undo";
 
 export interface SpaceDeps {
@@ -193,7 +194,7 @@ export async function openLiveSpace(
     if (!loaded) early.push(message);
     else if (message.kind === "doc")
       Y.applyUpdate(doc, message.update, ORIGIN.remote);
-    else merge(message.patch, false);
+    else merge(readable(message.patch), false);
   };
   const link = deps.transport.join(id, receive);
 

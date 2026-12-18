@@ -8,6 +8,7 @@ import { Foundations } from "./sections/Foundations";
 import { Marks } from "./sections/Marks";
 import { Overlays } from "./sections/Overlays";
 import { Primitives } from "./sections/Primitives";
+import { Progress } from "./sections/Progress";
 import { Rows } from "./sections/Rows";
 import { Transactions } from "./sections/Transactions";
 
@@ -20,6 +21,7 @@ const SECTIONS: { id: string; title: string; Component: ComponentType }[] = [
   { id: "rows", title: "Rows", Component: Rows },
   { id: "cards", title: "Cards and wells", Component: Cards },
   { id: "transactions", title: "Transactions", Component: Transactions },
+  { id: "progress", title: "Progress", Component: Progress },
   { id: "chrome", title: "Headers, notices, fields", Component: Chrome },
   { id: "overlays", title: "Overlays", Component: Overlays },
   { id: "primitives", title: "Menus, tabs, toasts", Component: Primitives },
