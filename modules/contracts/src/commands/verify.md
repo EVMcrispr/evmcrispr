@@ -41,7 +41,7 @@ Inside `sim:fork`, `verify` never talks to Etherscan. It performs a local
 dry-run instead: the Standard JSON Input is compiled with the pinned
 compiler and diffed against the bytecode deployed on the fork (metadata
 hashes and immutable values are ignored, exactly like a verifier would).
-A match logs `would verify on Etherscan`; a mismatch aborts the simulation
+A match says it would verify; a mismatch aborts the simulation
 naming the reason (wrong optimizer runs and a missing `via-ir` are the
 usual suspects). No `VITE_ETHERSCAN_API_KEY` is needed for the dry-run —
 mirror mode still needs one, since it reads the source from Etherscan.

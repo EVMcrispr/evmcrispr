@@ -61,12 +61,12 @@ export default defineHelper<Contracts>({
         "Deployed library addresses to link, as an entries array: `libraries:[[LibName 0x…] …]` — needed when the source's libraries have external functions",
     },
   ],
-  async run(module, { source, ...options }) {
+  async run(module, { source, ...options }, { report }) {
     const result = await compileCached(
       String(source),
       buildCompileOptions(options),
       {
-        log: (m) => module.context.log(m),
+        report,
         fetchIpfs: (cidPath) => module.ipfsResolver.text(cidPath),
       },
     );
