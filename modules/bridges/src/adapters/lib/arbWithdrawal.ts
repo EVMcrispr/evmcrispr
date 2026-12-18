@@ -1,14 +1,19 @@
-import type { Action, Module } from "@evmcrispr/sdk";
+import type { Module } from "@evmcrispr/sdk";
 import {
   chainLabel,
   clientFor,
+  compactAmount,
   ErrorException,
+  isNear,
   matchingLogs,
+  utcLabel,
+  words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import {
   decodeEventLog,
   encodeFunctionData,
+  formatEther,
   getAddress,
   hexToBigInt,
   parseAbi,
@@ -16,7 +21,9 @@ import {
 } from "viem";
 import { arbitrum, mainnet } from "viem/chains";
 import { ARB_NODE_INTERFACE, ARB_OUTBOX } from "../../addresses";
-import { utcLabel } from "./opWithdrawal";
+import { NotClaimableYet } from "../../utils/wait";
+import { received } from "../../utils/words";
+import type { ClaimPlan, SentTransfer, TransferStage } from "../types";
 
 /**
  * Arbitrum L2 → L1 withdrawals, read the way Arbitrum's own bridge reads
@@ -309,11 +316,59 @@ async function open(module: Module, srcChainId: number, logs: Log[]) {
   return { withdrawal, l1, l2, phase: await readPhase(l1, l2, withdrawal) };
 }
 
+/** "2.5 ETH" when the withdrawal carries native value. */
+const nativeValue = (value: bigint): string | undefined =>
+  value > 0n ? `${compactAmount(formatEther(value))} ETH` : undefined;
+
+/** The wait of a withdrawal no confirmed assertion holds yet. */
+function confirmationWait(until: number): TransferStage {
+  return {
+    over: 0,
+    detail: words`Sent. Waiting for its confirmation on ${chainLabel(mainnet.id)}`,
+    eta: { label: "Claimable in", due: "Claimable any moment", until },
+  };
+}
+
+export async function arbWithdrawalStage(
+  module: Module,
+  logs: Log[],
+  sent: SentTransfer,
+): Promise<TransferStage> {
+  const { phase, withdrawal } = await open(module, arbitrum.id, logs);
+  const on = chainLabel(mainnet.id);
+  if (phase.kind === "executed")
+    return {
+      over: 2,
+      end: "done",
+      detail: received({
+        ...sent,
+        amount: sent.amount ?? nativeValue(withdrawal.callvalue),
+      }),
+    };
+  if (phase.kind === "confirmed")
+    return {
+      over: 1,
+      end: "done",
+      detail: words`Ready to claim. Run \`bridges:claim\` on ${on}`,
+    };
+  const at = phase.executableAt;
+  if (at !== undefined && isNear(at)) return confirmationWait(at);
+  return {
+    over: 0,
+    end: "done",
+    detail: words`Sent. \`bridges:claim\` can receive it on ${on} ${
+      at === undefined
+        ? "once the rollup confirms it"
+        : `from around ${utcLabel(at)}`
+    }`,
+  };
+}
+
 export async function buildArbWithdrawalClaim(
   module: Module,
   srcChainId: number,
   logs: Log[],
-): Promise<Action[]> {
+): Promise<ClaimPlan> {
   const { withdrawal, l1, l2, phase } = await open(module, srcChainId, logs);
   if (phase.kind === "executed") {
     throw new ErrorException("this withdrawal has already been executed");
@@ -323,8 +378,12 @@ export async function buildArbWithdrawalClaim(
       phase.executableAt !== undefined
         ? `; it should be executable around ${utcLabel(phase.executableAt)}`
         : "";
-    throw new ErrorException(
+    throw new NotClaimableYet(
       `this withdrawal isn't confirmed on ${chainLabel(mainnet.id)} yet${when}. Claim again then, or poll @bridges:status until it reports claimable.`,
+      phase.executableAt === undefined
+        ? undefined
+        : confirmationWait(phase.executableAt),
+      nativeValue(withdrawal.callvalue),
     );
   }
 
@@ -347,26 +406,31 @@ export async function buildArbWithdrawalClaim(
     );
   }
 
-  return [
-    {
-      to: ARB_OUTBOX,
-      data: encodeFunctionData({
-        abi: outboxAbi,
-        functionName: "executeTransaction",
-        args: [
-          [...proof],
-          withdrawal.position,
-          withdrawal.caller,
-          withdrawal.destination,
-          withdrawal.arbBlockNum,
-          withdrawal.ethBlockNum,
-          withdrawal.timestamp,
-          withdrawal.callvalue,
-          withdrawal.data,
-        ],
-      }),
-    },
-  ];
+  return {
+    step: { does: "receive it", noun: "claim" },
+    before: 2,
+    amount: nativeValue(withdrawal.callvalue),
+    actions: [
+      {
+        to: ARB_OUTBOX,
+        data: encodeFunctionData({
+          abi: outboxAbi,
+          functionName: "executeTransaction",
+          args: [
+            [...proof],
+            withdrawal.position,
+            withdrawal.caller,
+            withdrawal.destination,
+            withdrawal.arbBlockNum,
+            withdrawal.ethBlockNum,
+            withdrawal.timestamp,
+            withdrawal.callvalue,
+            withdrawal.data,
+          ],
+        }),
+      },
+    ],
+  };
 }
 
 export async function getArbWithdrawalStatus(

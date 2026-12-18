@@ -20,5 +20,5 @@ load bridges
 | Helper | Returns | Description |
 |--------|---------|-------------|
 | [@bridges:fee](src/helpers/fee.md) | `number` | Cost of bridging an amount to another chain, in base units of the token (the amount the bridge keeps). Messaging fees that LayerZero and CCIP charge in the native token ride on the value of the bridge action and are not included here. |
-| [@bridges:status](src/helpers/status.md) | `string` | Progress of a bridge transfer: pending, claimable, done, or unknown. Poll it with `loop until` to wait for a transfer to become claimable or arrive. |
+| [@bridges:status](src/helpers/status.md) | `string` | Progress of a bridge transfer: pending, claimable, done, failed (arrived but did not execute; retry it on the destination), refunded (it will not arrive; the funds go back to the sender), or unknown. Poll it with `loop until` to wait for a transfer to become claimable or arrive. |
 

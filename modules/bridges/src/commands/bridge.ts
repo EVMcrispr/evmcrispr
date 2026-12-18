@@ -7,6 +7,7 @@ import {
   fieldItem,
   Num,
   tokenAmountFormatter,
+  words,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -20,6 +21,7 @@ import { resolveAdapter } from "../adapters/registry";
 import type { BridgeFeeQuote } from "../adapters/types";
 import { resolveChainId } from "../argTypes";
 import { buildApprovalActions } from "../utils/approval";
+import { transferReading, transferTitle } from "../utils/follow";
 import { registerSimRelayHandler } from "../utils/sim";
 
 const balanceOfAbi = parseAbiItem(
@@ -87,7 +89,11 @@ export default defineCommand<Bridges>({
   ],
   batchable: true,
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { amount, token, to, destChain }, { opts, interpreters }) {
+  async run(
+    module,
+    { amount, token, to, destChain },
+    { opts, interpreters, report },
+  ) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -134,7 +140,7 @@ export default defineCommand<Bridges>({
             from: owner,
             recipient,
           },
-          { interpreters, opts },
+          { interpreters, opts, report },
         );
         const skip =
           opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
@@ -149,7 +155,10 @@ export default defineCommand<Bridges>({
                 plan.approvalAmount ?? resolved,
               )
             : [];
-        return [...approvals, ...plan.actions];
+        return report
+          .task(transferTitle("Bridge", adapter, srcChainId, dstChainId))
+          .send("approve", approvals, { noun: "approval" })
+          .send("send", plan.actions, { noun: "transfer" });
       }
     }
     if (isRuntimeValue(amountIn))
@@ -176,14 +185,13 @@ export default defineCommand<Bridges>({
     // units + address when the token's metadata is unreadable.
     const fmt = await tokenAmountFormatter(module, token);
     if (balance !== undefined && balance < amountIn) {
-      const shortfall =
-        `account ${owner} holds ${fmt(balance)} on ` +
-        `${chainLabel(srcChainId)}, less than the ${fmt(amountIn)} being bridged`;
       if (interpreters.simulation && !interpreters.batchContext?.hasActions) {
-        throw new ErrorException(shortfall);
+        throw new ErrorException(
+          `account ${owner} holds ${fmt(balance)} on ${chainLabel(srcChainId)}, less than the ${fmt(amountIn)} being bridged`,
+        );
       }
-      module.context.log(
-        `⚠ ${shortfall}; unless earlier actions fund it, the bridge will revert`,
+      report.warn(
+        words`account ${owner} holds ${fmt(balance)} on ${words.chain(srcChainId)}, less than the ${fmt(amountIn)} being bridged; unless earlier actions fund it, the bridge will revert`,
       );
     }
 
@@ -210,7 +218,7 @@ export default defineCommand<Bridges>({
 
     let quote: BridgeFeeQuote | undefined;
     if (!interpreters.batchContext?.hasActions) {
-      quote = await adapter.quote(module, req);
+      quote = await adapter.quote(module, req, report);
       if (opts["max-fee"] !== undefined) {
         const maxFee = Num(opts["max-fee"]).toBigInt();
         if (quote.tokenFee > maxFee) {
@@ -224,17 +232,17 @@ export default defineCommand<Bridges>({
     const plan = await adapter.buildBridge(
       module,
       { ...req, quote },
-      { interpreters, opts },
+      { interpreters, opts, report },
     );
 
-    const actions: Action[] = [];
+    const approvals: Action[] = [];
     const skipApprove =
       opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
     // An OFT adapter escrows the underlying ERC-20, so the plan may name a
     // different token to approve than the one being bridged.
     const approvalToken = plan.approvalToken ?? token;
     if (approvalToken !== zeroAddress && !skipApprove && plan.approvalTarget) {
-      actions.push(
+      approvals.push(
         ...(await buildApprovalActions(
           module,
           approvalToken,
@@ -251,14 +259,21 @@ export default defineCommand<Bridges>({
       registerSimRelayHandler(module, adapter.relayHandler as any);
     }
 
-    module.context.log(
-      `Bridging ${fmt(amountIn)} to ${chainLabel(dstChainId)} with ${adapter.name}. ` +
-        `Track it with @bridges:status(<source-tx-hash>)` +
-        (adapter.requiresClaim(srcChainId, dstChainId)
-          ? `, then finalize it on the destination chain with bridges:claim <source-tx-hash>.`
-          : "."),
-    );
-
-    return [...actions, ...plan.actions];
+    const format = await tokenAmountFormatter(module, token, { compact: true });
+    const amountText = format(amountIn);
+    return report
+      .task(
+        transferTitle("Bridge", adapter, srcChainId, dstChainId, amountText),
+      )
+      .send("approve", approvals, { noun: "approval" })
+      .send("send", plan.actions, { noun: "transfer" })
+      .wait(
+        adapter.stepsAfterSend(srcChainId, dstChainId),
+        transferReading(module, adapter, srcChainId, {
+          dstChainId,
+          amount: amountText,
+          format,
+        }),
+      );
   },
 });

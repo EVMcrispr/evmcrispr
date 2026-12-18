@@ -1,4 +1,4 @@
-import type { Action, NodesInterpreters } from "@evmcrispr/sdk";
+import type { Action, NodesInterpreters, Report, Stage } from "@evmcrispr/sdk";
 import type { RuntimeValue, SmartAmount } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import type Bridges from "..";
@@ -72,6 +72,35 @@ export type BridgeTransferStatus =
   | "refunded"
   | "unknown";
 
+/** What is known of a transfer besides its transaction. */
+export interface SentTransfer {
+  dstChainId: number;
+  /** What was sent: "100 USDC". */
+  amount?: string;
+  /** An amount of the same token, in words. */
+  format?(amount: bigint): string;
+}
+
+/** Where a transfer stands, for its task: its steps are those after the send
+ *  on the source chain. */
+export type TransferStage = Omit<Stage<never>, "eta"> & {
+  over: number;
+  eta?: Exclude<Stage["eta"], number>;
+};
+
+/** The next destination-chain step of a transfer. */
+export interface ClaimPlan {
+  actions: Action[];
+  step: {
+    does: "receive it" | "redeem its ticket" | "finalize it" | "prove it";
+    noun: "claim" | "redeem" | "finalization" | "proof";
+  };
+  /** Steps of the transfer already over, its send included. */
+  before: number;
+  /** What is claimed: "2.5 ETH". */
+  amount?: string;
+}
+
 /**
  * Sim auto-relay descriptor — structurally identical to the sim module's
  * RelayHandler (modules/sim/src/lib/relay.ts); kept duck-typed so neither
@@ -79,6 +108,8 @@ export type BridgeTransferStatus =
  */
 export interface BridgeRelayHandler {
   id: string;
+  /** What a simulation calls it: "CCTP". */
+  name: string;
   sourceEvents(srcChainId: number): { topic: Hex; address?: Address }[];
   parse(
     log: { address: Address; topics: Hex[]; data: Hex },
@@ -91,32 +122,43 @@ export interface BridgeRelayHandler {
       srcChainId: number;
       dstChainId: number;
       txLogs: { address: Address; topics: Hex[]; data: Hex }[];
+      report: Report;
     },
   ): Promise<Action[]>;
+}
+
+/** What an adapter builds a transfer with, besides the request. */
+export interface BuildContext {
+  interpreters: NodesInterpreters;
+  opts: Record<string, unknown>;
+  report: Report;
 }
 
 export interface BridgeAdapter {
   /** Canonical display name, e.g. "CCTPv2". */
   name: string;
+  /** The name a box gives it, when shorter: "CCTP". */
+  label?: string;
   kind: BridgeKind;
   /** Static lane check (sync so completions can use it). With `token`,
    *  also checks the token is bridgeable on this lane. */
   supports(srcChainId: number, dstChainId: number, token?: Address): boolean;
   /** True when the destination leg needs an explicit `bridges:claim`. */
   requiresClaim(srcChainId: number, dstChainId: number): boolean;
-  quote(module: Bridges, req: BridgeRequest): Promise<BridgeFeeQuote>;
+  quote(
+    module: Bridges,
+    req: BridgeRequest,
+    report: Report,
+  ): Promise<BridgeFeeQuote>;
   buildSmartBridge?(
     module: Bridges,
     req: SmartBridgeRequest,
-    ctx: { interpreters: NodesInterpreters; opts: Record<string, unknown> },
+    ctx: BuildContext,
   ): Promise<BridgePlan>;
   buildBridge(
     module: Bridges,
     req: BridgeRequest & { quote?: BridgeFeeQuote },
-    ctx: {
-      interpreters: NodesInterpreters;
-      opts: Record<string, unknown>;
-    },
+    ctx: BuildContext,
   ): Promise<BridgePlan>;
   /** Destination-chain claim actions for a source tx. Adapters without a
    *  claim step throw with guidance. */
@@ -124,8 +166,17 @@ export interface BridgeAdapter {
     module: Bridges,
     src: SourceTx,
     dstChainId: number,
-  ): Promise<Action[]>;
+  ): Promise<ClaimPlan>;
   status(module: Bridges, src: SourceTx): Promise<BridgeTransferStatus>;
+  /** Steps a transfer has after its send on the source chain. */
+  stepsAfterSend(srcChainId: number, dstChainId: number): number;
+  /** Where a transfer stands, in the words of its box. Throws when that
+   *  could not be read. */
+  stage(
+    module: Bridges,
+    src: SourceTx,
+    sent: SentTransfer,
+  ): Promise<TransferStage>;
   /** Sim auto-relay hooks; absent ⇒ sim cannot relay this adapter. */
   relayHandler?: BridgeRelayHandler;
 }

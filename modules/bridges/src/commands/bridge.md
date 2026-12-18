@@ -71,7 +71,9 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
 
 ## Tracking a transfer
 
-Bridges are asynchronous, and the transfer id is the **source-chain transaction hash**. Once the bridge transaction has executed, poll it and finalize two-step bridges on the destination chain:
+Once the transaction is mined, the command's status box follows the transfer until it arrives, until it needs a `bridges:claim`, or until the only thing left is a wait of more than an hour, which it gives the date of. The rest of the script does not wait for it, but the run stays open while it follows: stop it whenever you like, the transfer goes on.
+
+To act on a transfer from a script, or to look at it later, the transfer id is the **source-chain transaction hash**: poll it and finalize two-step bridges on the destination chain:
 
 ```evml
 load bridges

@@ -1,7 +1,16 @@
-import type { Action, Module } from "@evmcrispr/sdk";
-import { chainLabel, clientFor, ErrorException } from "@evmcrispr/sdk";
+import type { Module } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  clientFor,
+  compactAmount,
+  ErrorException,
+  isNear,
+  optionalRead,
+  utcLabel,
+  words,
+} from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient, TransactionReceipt } from "viem";
-import { encodeFunctionData, parseAbi } from "viem";
+import { encodeFunctionData, formatEther, parseAbi } from "viem";
 import { mainnet } from "viem/chains";
 import {
   getWithdrawals,
@@ -9,6 +18,8 @@ import {
   publicActionsL2,
 } from "viem/op-stack";
 import { OP_ROUTES } from "../../addresses";
+import { NotClaimableYet } from "../../utils/wait";
+import type { ClaimPlan, SentTransfer, TransferStage } from "../types";
 
 /**
  * OP Stack L2 → L1 withdrawals: prove, then finalize. The rules differ from
@@ -155,22 +166,6 @@ function l1Client(module: Module): Promise<PublicClient> {
   return clientFor(module, mainnet.id);
 }
 
-/** "21 Dec 2026, 15:52 UTC". */
-export function utcLabel(seconds: number): string {
-  const d = new Date(seconds * 1000);
-  const month = d.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
-  const time = d.toISOString().slice(11, 16);
-  return `${d.getUTCDate()} ${month} ${d.getUTCFullYear()}, ${time} UTC`;
-}
-
-async function optional<T>(read: Promise<T>): Promise<T | undefined> {
-  try {
-    return await read;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Everything the portal, its registry and the proofs' games say about a
  *  withdrawal, read on Ethereum. */
 async function readFacts(
@@ -220,10 +215,10 @@ async function readFacts(
           l1.readContract({ ...of, functionName: "createdAt" }),
           l1.readContract({ ...of, functionName: "status" }),
           l1.readContract({ ...of, functionName: "resolvedAt" }),
-          optional(
+          optionalRead(
             l1.readContract({ ...of, functionName: "expectedResolution" }),
           ),
-          optional(
+          optionalRead(
             l1.readContract({ ...of, functionName: "maxClockDuration" }),
           ),
           l1.readContract({
@@ -232,7 +227,7 @@ async function readFacts(
             functionName: "isGameProper",
             args: [game],
           }),
-          optional(
+          optionalRead(
             l1
               .readContract({
                 ...at,
@@ -299,6 +294,113 @@ async function openWithdrawal(module: Module, l2ChainId: number, txHash: Hex) {
   return { route, l1, l2, receipt, withdrawal, facts };
 }
 
+type OpenWithdrawal = Awaited<ReturnType<typeof openWithdrawal>>;
+
+/** Whether the withdrawal can be proven now, and else when, if known. One
+ *  proven before (by a proof that no longer counts) is taken to be provable
+ *  again, unless `ask`: the claim itself asks. */
+async function provable(
+  { route, l1, l2, receipt, facts }: OpenWithdrawal,
+  { ask = false } = {},
+): Promise<{ ready: boolean; at?: number; targetChain: unknown }> {
+  const targetChain = await opTargetChain(l1, l2.chain, route);
+  // That proof was against a game that existed: a newer one covers the
+  // withdrawal too.
+  if (!ask && facts.proofs.length > 0) return { ready: true, targetChain };
+  const status = await l1.getWithdrawalStatus({ receipt, targetChain });
+  if (status !== "waiting-to-prove") return { ready: true, targetChain };
+  const eta = await optionalRead(
+    l1.getTimeToProve({ receipt, targetChain }) as Promise<{
+      timestamp?: number;
+    }>,
+  );
+  return {
+    ready: false,
+    at: eta?.timestamp ? Math.ceil(eta.timestamp / 1000) : undefined,
+    targetChain,
+  };
+}
+
+const provingWait = (l2ChainId: number, until?: number): TransferStage => ({
+  over: 0,
+  detail: words`Sent on ${chainLabel(l2ChainId)}. Next, prove it on ${chainLabel(mainnet.id)}`,
+  ...(until === undefined
+    ? {}
+    : {
+        eta: {
+          label: "Provable in",
+          due: "Provable any moment",
+          until,
+        },
+      }),
+});
+
+const finalizingWait = (until: number): TransferStage => ({
+  over: 2,
+  detail: words`Proven. Waiting to finalize`,
+  eta: {
+    label: "Finalizable in",
+    due: "Finalizable any moment",
+    until,
+  },
+});
+
+/** "2.5 ETH" when the withdrawal carries native value. */
+const nativeValue = (value: bigint): string | undefined =>
+  value > 0n ? `${compactAmount(formatEther(value))} ETH` : undefined;
+
+/** A withdrawal's stage for its box: provable, proven, finalized. */
+export async function opWithdrawalStage(
+  module: Module,
+  l2ChainId: number,
+  txHash: Hex,
+  sent: SentTransfer,
+): Promise<TransferStage> {
+  const opened = await openWithdrawal(module, l2ChainId, txHash);
+  const phase = withdrawalPhase(opened.facts);
+  const on = chainLabel(mainnet.id);
+  switch (phase.kind) {
+    case "finalized": {
+      const amount = sent.amount ?? nativeValue(opened.withdrawal.value);
+      return {
+        over: 3,
+        end: "done",
+        detail: words`Finalized${amount ? words`. ${amount} received` : ""}`,
+      };
+    }
+    case "ready-to-finalize":
+      return {
+        over: 2,
+        end: "done",
+        detail: words`Proven. Run \`bridges:claim\` on ${on} to finalize it`,
+      };
+    case "waiting-to-finalize":
+      return {
+        over: 2,
+        end: "done",
+        detail:
+          phase.finalizableAt !== undefined
+            ? words`Proven. It can be finalized from ${utcLabel(phase.finalizableAt)}`
+            : words`Proven. Its proof matures on ${utcLabel(phase.maturesAt)}`,
+      };
+    case "needs-proof": {
+      const { ready, at } = await provable(opened);
+      if (ready)
+        return {
+          over: 1,
+          end: "done",
+          detail: words`Ready to prove. Run \`bridges:claim\` on ${on}`,
+        };
+      if (at === undefined || isNear(at)) return provingWait(l2ChainId, at);
+      return {
+        over: 0,
+        end: "done",
+        detail: words`Sent. \`bridges:claim\` can prove it on ${on} from around ${utcLabel(at)}`,
+      };
+    }
+  }
+}
+
 /**
  * Build the next step of an OP withdrawal: prove it when it has no proof
  * that can be finalized, finalize it once the portal says a proof can be.
@@ -308,12 +410,10 @@ export async function buildOpWithdrawalClaim(
   module: Module,
   l2ChainId: number,
   txHash: Hex,
-): Promise<Action[]> {
-  const { route, l1, l2, receipt, withdrawal, facts } = await openWithdrawal(
-    module,
-    l2ChainId,
-    txHash,
-  );
+): Promise<ClaimPlan> {
+  const opened = await openWithdrawal(module, l2ChainId, txHash);
+  const { route, l1, l2, receipt, withdrawal, facts } = opened;
+  const amount = nativeValue(withdrawal.value);
   const phase = withdrawalPhase(facts);
 
   if (phase.kind === "finalized") {
@@ -324,33 +424,38 @@ export async function buildOpWithdrawalClaim(
       phase.finalizableAt !== undefined
         ? `it can be finalized from ${utcLabel(phase.finalizableAt)}`
         : `its proof matures on ${utcLabel(phase.maturesAt)}, and its dispute game does not say when it resolves`;
-    throw new ErrorException(
+    throw new NotClaimableYet(
       `this withdrawal was proven on ${utcLabel(phase.provenAt)}; ${when}. Claim again then, or poll @bridges:status until it reports claimable.`,
+      phase.finalizableAt === undefined
+        ? undefined
+        : finalizingWait(phase.finalizableAt),
+      amount,
     );
   }
   if (phase.kind === "ready-to-finalize") {
-    return [
-      {
-        to: route.portal,
-        data: encodeFunctionData({
-          abi: portalAbi,
-          functionName: "finalizeWithdrawalTransactionExternalProof",
-          args: [withdrawal, phase.submitter],
-        }),
-      },
-    ];
+    return {
+      amount,
+      before: 3,
+      step: { does: "finalize it", noun: "finalization" },
+      actions: [
+        {
+          to: route.portal,
+          data: encodeFunctionData({
+            abi: portalAbi,
+            functionName: "finalizeWithdrawalTransactionExternalProof",
+            args: [withdrawal, phase.submitter],
+          }),
+        },
+      ],
+    };
   }
 
-  const targetChain = await opTargetChain(l1, l2.chain, route);
-  const status = await l1.getWithdrawalStatus({ receipt, targetChain });
-  if (status === "waiting-to-prove") {
-    const eta = await optional(
-      l1.getTimeToProve({ receipt, targetChain }) as Promise<{
-        timestamp?: number;
-      }>,
-    );
-    throw new ErrorException(
-      `this withdrawal can't be proven yet: no dispute game on Ethereum covers its block on ${chainLabel(l2ChainId)} yet${eta?.timestamp ? ` (expected around ${utcLabel(Math.ceil(eta.timestamp / 1000))})` : ""}. Claim again then, or poll @bridges:status until it reports claimable.`,
+  const { ready, at, targetChain } = await provable(opened, { ask: true });
+  if (!ready) {
+    throw new NotClaimableYet(
+      `this withdrawal can't be proven yet: no dispute game on Ethereum covers its block on ${chainLabel(l2ChainId)} yet${at ? ` (expected around ${utcLabel(at)})` : ""}. Claim again then, or poll @bridges:status until it reports claimable.`,
+      at === undefined ? undefined : provingWait(l2ChainId, at),
+      amount,
     );
   }
   const { game, withdrawal: w } = await l1.waitToProve({
@@ -364,21 +469,26 @@ export async function buildOpWithdrawalClaim(
     game,
     withdrawal: w,
   });
-  return [
-    {
-      to: route.portal,
-      data: encodeFunctionData({
-        abi: portalAbi,
-        functionName: "proveWithdrawalTransaction",
-        args: [
-          args.withdrawal,
-          args.l2OutputIndex,
-          args.outputRootProof,
-          args.withdrawalProof,
-        ],
-      }),
-    },
-  ];
+  return {
+    amount,
+    before: 2,
+    step: { does: "prove it", noun: "proof" },
+    actions: [
+      {
+        to: route.portal,
+        data: encodeFunctionData({
+          abi: portalAbi,
+          functionName: "proveWithdrawalTransaction",
+          args: [
+            args.withdrawal,
+            args.l2OutputIndex,
+            args.outputRootProof,
+            args.withdrawalProof,
+          ],
+        }),
+      },
+    ],
+  };
 }
 
 export async function getOpWithdrawalStatus(
@@ -388,23 +498,12 @@ export async function getOpWithdrawalStatus(
 ): Promise<"pending" | "claimable" | "done" | "unknown"> {
   if (!OP_ROUTES[l2ChainId]) return "unknown";
   try {
-    const { route, l1, l2, receipt, facts } = await openWithdrawal(
-      module,
-      l2ChainId,
-      txHash,
-    );
-    const phase = withdrawalPhase(facts);
+    const opened = await openWithdrawal(module, l2ChainId, txHash);
+    const phase = withdrawalPhase(opened.facts);
     if (phase.kind === "finalized") return "done";
     if (phase.kind === "ready-to-finalize") return "claimable";
     if (phase.kind === "waiting-to-finalize") return "pending";
-    // A proof that can no longer count was against a game that existed:
-    // a newer one covers the withdrawal too.
-    if (phase.reproving) return "claimable";
-    const status = await l1.getWithdrawalStatus({
-      receipt,
-      targetChain: await opTargetChain(l1, l2.chain, route),
-    });
-    return status === "waiting-to-prove" ? "pending" : "claimable";
+    return (await provable(opened)).ready ? "claimable" : "pending";
   } catch {
     return "unknown";
   }

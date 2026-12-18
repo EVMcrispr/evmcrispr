@@ -51,11 +51,15 @@ sim:fork --using anvil --as ${USDC_WHALE} (
 )`);
 
     expect(
-      logs.some((l) => l.includes("Queued cctp-v2 transfer Ethereum → Base")),
+      logs.some((l) =>
+        l.includes("The CCTP transfer from Ethereum to Base is on its way"),
+      ),
       "the burn was detected on the source fork",
     ).to.be.true;
     expect(
-      logs.some((l) => l.includes("Delivering cctp-v2 transfer from Ethereum")),
+      logs.some((l) =>
+        l.includes("Delivering the CCTP transfer from Ethereum to Base"),
+      ),
       "the destination leg was delivered on switch",
     ).to.be.true;
   }, 180_000);
