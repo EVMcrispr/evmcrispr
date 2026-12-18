@@ -19,6 +19,28 @@ export function truncateAddress(addr: string): string {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
 
+/**
+ * Text someone else wrote (a token's contract, an explorer), made safe to
+ * put in a sentence of ours. The console renders markdown, so nothing that
+ * makes a link, code, emphasis or a new line is left, nor any invisible or
+ * direction-changing character; and it is cut at `max` characters.
+ */
+export function outsideText(text: string, max = 200): string {
+  const clean = text
+    .replace(/\s+/gu, " ")
+    .replace(/[\p{C}[\]<>`*\\|]/gu, "")
+    // A bare URL becomes a link, also when written with an entity. Whole
+    // runs go at once: removing one character of "&&#58;" or of ":://"
+    // would leave what it was meant to remove.
+    .replace(/&+(?=#?\w+;)/gu, "")
+    .replace(/\/{2,}/gu, "/")
+    .trim();
+  const characters = [...clean];
+  return characters.length > max
+    ? `${characters.slice(0, max).join("")}…`
+    : clean;
+}
+
 /** A token's symbol and decimals, for display only: any failure (no
  *  client, unreadable token) degrades to undefined so a formatter never
  *  masks the message it decorates. */
@@ -44,7 +66,8 @@ export async function tokenMeta(
         functionName: "symbol",
       }),
     ]);
-    return { symbol, decimals };
+    const shown = outsideText(symbol, 32);
+    return shown ? { symbol: shown, decimals } : undefined;
   } catch {
     return undefined;
   }
