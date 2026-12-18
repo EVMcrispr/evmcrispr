@@ -1,5 +1,6 @@
+import type { Entry } from "@evmcrispr/sdk";
 import { getTransports } from "@evmcrispr/test-utils";
-import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import { boxListener, evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import type { Hex } from "viem";
 import { custom, encodeAbiParameters, toHex } from "viem";
 import { base, mainnet } from "viem/chains";
@@ -65,7 +66,10 @@ export const ATTESTED_MESSAGE = patchCctpMessage(MESSAGE, {
   finalityThresholdExecuted: 2000,
 });
 
-function claimTransports(usedNonce: bigint) {
+/** Whether the burn was received on Base: `usedNonces` of its nonce. */
+type UsedNonce = bigint | (() => bigint);
+
+function claimTransports(usedNonce: UsedNonce) {
   const sourceReceipt = {
     transactionHash: BURN_HASH,
     status: "0x1",
@@ -95,10 +99,19 @@ function claimTransports(usedNonce: bigint) {
           case "eth_call": {
             // MessageTransmitter.usedNonces(bytes32): the zero nonce is
             // marked used on every chain, as on the real transmitters.
+            const data = String(params?.[0]?.data ?? "");
+            if (data.startsWith("0x95d89b41"))
+              return encodeAbiParameters([{ type: "string" }], ["USDC"]);
+            if (data.startsWith("0x313ce567")) return toHex(6n, { size: 32 });
+            // Nothing is allowed yet.
+            if (data.startsWith("0xdd62ed3e")) return toHex(0n, { size: 32 });
             const nonce = `0x${String(params?.[0]?.data ?? "").slice(10)}`;
             return /^0x0*$/.test(nonce)
               ? toHex(1n, { size: 32 })
-              : toHex(usedNonce, { size: 32 });
+              : toHex(
+                  typeof usedNonce === "function" ? usedNonce() : usedNonce,
+                  { size: 32 },
+                );
           }
           default:
             return null;
@@ -114,10 +127,15 @@ function claimTransports(usedNonce: bigint) {
 }
 
 /** Interpreter on `chainId` whose mainnet/Base transports serve the burn. */
-export function createCctpRunner(chainId: number, usedNonce = 0n) {
+export function createCctpRunner(
+  chainId: number,
+  usedNonce: UsedNonce = 0n,
+  onBox?: (snapshot: Entry) => void,
+) {
   const evm = new Interpreter(evml.registry, {
     account: ACCOUNT,
     transports: claimTransports(usedNonce),
+    onEntry: onBox && boxListener(onBox),
   });
   evm.switchChainId(chainId);
   return evm;

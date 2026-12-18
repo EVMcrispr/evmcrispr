@@ -1,5 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException } from "@evmcrispr/sdk";
+import { chainLabel, ErrorException, words } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import {
   decodeEventLog,
@@ -12,6 +12,7 @@ import {
 import { ACROSS_SPOKE_POOL, USDC } from "../addresses";
 import type { SourceTx } from "../utils/receipts";
 import { activeSimMode } from "../utils/sim";
+import { txLink } from "../utils/words";
 import { fetchDepositStatus, fetchSuggestedFees } from "./lib/acrossApi";
 import type {
   BridgeAdapter,
@@ -134,7 +135,7 @@ const across: BridgeAdapter = {
     return false;
   },
 
-  async quote(module, req): Promise<BridgeFeeQuote> {
+  async quote(module, req, report): Promise<BridgeFeeQuote> {
     if (req.token === zeroAddress) {
       throw new ErrorException(
         "Across can't bridge the native token directly; wrap it and bridge WETH",
@@ -157,8 +158,8 @@ const across: BridgeAdapter = {
       const client = await module.getClient();
       const block = await client.getBlock();
       const tokenFee = (req.amount * SIM_FEE_BPS) / 10_000n;
-      module.context.log(
-        `Across: using a deterministic ${SIM_FEE_BPS} bps fee estimate inside the simulation`,
+      report.note(
+        words`Across: using a deterministic ${SIM_FEE_BPS} bps fee estimate inside the simulation`,
       );
       return {
         tokenFee,
@@ -203,8 +204,8 @@ const across: BridgeAdapter = {
     };
   },
 
-  async buildBridge(module, req) {
-    const quote = req.quote ?? (await across.quote(module, req));
+  async buildBridge(module, req, { report }) {
+    const quote = req.quote ?? (await across.quote(module, req, report));
     const route = quote.route as {
       outputToken: Address;
       quoteTimestamp: bigint;
@@ -261,6 +262,57 @@ const across: BridgeAdapter = {
     return "pending";
   },
 
+  stepsAfterSend() {
+    return 1;
+  },
+
+  async stage(_module, src, { dstChainId, format }) {
+    const log = findDepositLog(src);
+    if (!log) throw new ErrorException("no Across deposit in the transaction");
+    const { depositId, fillDeadline, outputAmount } = decodeDeposit(log as any);
+    const deposit = await fetchDepositStatus(src.chainId, depositId);
+    if (deposit.status === "filled") {
+      return {
+        over: 1,
+        end: "done",
+        detail: format
+          ? words`Filled. ${format(outputAmount)} received`
+          : words`Filled on ${chainLabel(dstChainId)}`,
+        links: txLink("Fill", dstChainId, deposit.fillTx),
+      };
+    }
+    if (deposit.depositRefundTxHash) {
+      return {
+        over: 0,
+        end: "stopped",
+        skipped: true,
+        detail: words`Not filled in time. Refunded on ${chainLabel(src.chainId)}`,
+        links: txLink("Refund", src.chainId, deposit.depositRefundTxHash),
+      };
+    }
+    if (
+      deposit.status === "expired" ||
+      deposit.status === "refunded" ||
+      fillDeadline * 1000 < Date.now()
+    ) {
+      return {
+        over: 0,
+        end: "stopped",
+        skipped: true,
+        detail: words`Not filled in time. Across refunds it on ${chainLabel(src.chainId)}`,
+      };
+    }
+    return {
+      over: 0,
+      detail: words`Waiting for a relayer`,
+      eta: {
+        label: "Must be filled in",
+        due: "Its time to be filled is over",
+        until: fillDeadline,
+      },
+    };
+  },
+
   async buildClaim() {
     throw new ErrorException(
       "Across transfers are filled by relayers on the destination chain; there is nothing to claim",
@@ -269,6 +321,7 @@ const across: BridgeAdapter = {
 
   relayHandler: {
     id: "across",
+    name: "Across",
     sourceEvents(srcChainId) {
       const spoke = ACROSS_SPOKE_POOL[srcChainId];
       if (!spoke) return [];

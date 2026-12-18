@@ -30,7 +30,7 @@ export default defineHelper<Bridges>({
         "Adapter to quote (default: the best adapter for the token and lane)",
     },
   ],
-  async run(module, { amount, token, destChain, adapter }) {
+  async run(module, { amount, token, destChain, adapter }, { report }) {
     const amountIn = Num(amount).toBigInt();
     if (amountIn <= 0n) {
       throw new ErrorException("<amount> must be greater than zero");
@@ -57,14 +57,18 @@ export default defineHelper<Bridges>({
     }
     const account = from ?? token;
 
-    const quote = await bridge.quote(module, {
-      srcChainId,
-      dstChainId,
-      token,
-      amount: amountIn,
-      from: account,
-      recipient: account,
-    });
+    const quote = await bridge.quote(
+      module,
+      {
+        srcChainId,
+        dstChainId,
+        token,
+        amount: amountIn,
+        from: account,
+        recipient: account,
+      },
+      report,
+    );
     return quote.tokenFee.toString();
   },
 });
