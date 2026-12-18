@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { ROLES_MASTERCOPIES } from "../addresses";
 import {
@@ -26,7 +26,7 @@ export default defineCommand<Safe>({
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, _args, { opts }) {
+  async run(module, _args, { opts, report }) {
     const safe = await module.resolveSafe();
     const salt = opts.salt !== undefined ? toBigInt(opts.salt) : 0n;
     const mastercopy = await pickDeployedMastercopy(
@@ -42,11 +42,17 @@ export default defineCommand<Safe>({
 
     const roles = predictZodiacModuleAddress(mastercopy, initializer, salt);
 
-    module.context.log(`Installing Roles modifier at ${roles}`);
+    report.note(words`Installing Roles modifier at ${roles}`);
 
-    return [
-      encodeDeployModule(mastercopy, initializer, salt),
-      encodeAction(safe, "enableModule(address)", [roles]),
-    ];
+    return report
+      .task("Install the Roles modifier")
+      .send("deploy it", encodeDeployModule(mastercopy, initializer, salt), {
+        noun: "deployment",
+      })
+      .send(
+        "enable it on the Safe",
+        encodeAction(safe, "enableModule(address)", [roles]),
+        { noun: "change of the Safe" },
+      );
   },
 });

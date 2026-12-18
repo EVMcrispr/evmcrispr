@@ -3,6 +3,7 @@ import {
   ErrorException,
   isTransactionAction,
   truncateAddress,
+  words,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { batchDeployment } from "../addresses";
@@ -22,6 +23,7 @@ import { callsCrossChainProxy } from "../utils/crossChain";
 import { executorCompletes, gateSignable } from "../utils/gate";
 import { pendingOf, pendingRefusal, recordExecution } from "../utils/pending";
 import { executableRejection, isCancelKeyword } from "../utils/queue";
+import { signableTitle } from "../utils/sign";
 import {
   expectHash,
   expectKind,
@@ -72,7 +74,7 @@ export default defineCommand<Safe>({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, proposal }, { opts, interpreters, node }) {
+  async run(module, { safe, proposal }, { opts, interpreters, node, report }) {
     const chainId = await module.getChainId();
     const cancel = isCancelKeyword(node.args[1]);
     if (!cancel && opts.nonce !== undefined)
@@ -148,7 +150,7 @@ export default defineCommand<Safe>({
             { salt: opts.salt, sentWithEnclosing: true },
           )
         : undefined;
-    if (actions?.length === 0) return [];
+    if (actions?.length === 0) return;
     // Whoever calls execTransaction: the wallet, or inside a block the
     // account the block's calls are sent from (a batch's sender, the Safe of
     // an enclosing safe:execute).
@@ -171,49 +173,58 @@ export default defineCommand<Safe>({
     // The executor's own approval makes executing the act that authorizes
     // the transaction: it is reviewed then, and refused on blocking
     // findings, whoever wrote it.
-    const report = await gateSignable(module, signable, opts, "safe:execute", {
+    const review = await gateSignable(module, signable, opts, "safe:execute", {
+      report,
       competing: cancel || input?.kind === "txHash",
       executor,
       enforce: executorCompletes,
       pending,
     });
-    if (!report.ready) {
+    if (!review.ready) {
       // The sender counts as a signature only as an owner: say so when it
       // is not one, which is why a 1-of-1 Safe would not execute.
       const notOwner =
-        report.readiness === "insufficient-signatures" &&
-        !report.chain.owners?.some(
+        review.readiness === "insufficient-signatures" &&
+        !review.chain.owners?.some(
           (o) => o.toLowerCase() === executor.toLowerCase(),
         )
           ? `; the sender ${truncateAddress(executor)} is not an owner of this Safe, so it cannot sign by sending the transaction`
           : "";
       throw new ErrorException(
-        `Safe transaction is not ready: ${report.readiness} (current on-chain nonce ${report.chain.nonce}${earlier ? `, after which ${earlier} earlier execution${earlier === 1n ? "" : "s"} of the Safe ${earlier === 1n ? "is" : "are"} collected here` : ""}; ${report.signatures.filter((s) => s.status === "valid").length} of ${report.chain.threshold} required owner signatures${notOwner})${report.readiness === "insufficient-signatures" ? "; collect signatures with safe:confirm or safe:confirm-offline, or on-chain confirmations with safe:confirm-onchain" : ""}`,
+        `Safe transaction is not ready: ${review.readiness} (current on-chain nonce ${review.chain.nonce}${earlier ? `, after which ${earlier} earlier execution${earlier === 1n ? "" : "s"} of the Safe ${earlier === 1n ? "is" : "are"} collected here` : ""}; ${review.signatures.filter((s) => s.status === "valid").length} of ${review.chain.threshold} required owner signatures${notOwner})${review.readiness === "insufficient-signatures" ? "; collect signatures with safe:confirm or safe:confirm-offline, or on-chain confirmations with safe:confirm-onchain" : ""}`,
       );
     }
-    recordExecution(module, interpreters, chainId, safe, report.after);
+    recordExecution(module, interpreters, chainId, safe, review.after);
     // The simulated service sees the execution, as the real one would.
     if (interpreters.simulation) markSimulatedExecuted(module, signable);
-    return [
-      {
-        ...encodeExecTransaction(
-          safe,
-          signable.tx,
-          report.packedSignatures,
-          signable.safeTxHash,
-        ),
-        ...(report.executorSigned ? { from: executor } : {}),
-        ...(opts.gas !== undefined ? { gas: BigInt(opts.gas) } : {}),
-        // Wrapping a call that crosses chains makes the Safe's transaction
-        // one: a gateway prices it (see `TransactionAction.crossChain`).
-        // A queued transaction is known by its calls: one to a cross-chain
-        // proxy, by the chain's registry, anywhere in its batches.
-        ...(actions?.some((a) => isTransactionAction(a) && a.crossChain) ||
-        (!actions && (await callsCrossChainProxy(chainId, signable, client)))
-          ? { crossChain: true }
-          : {}),
-        executionPlan: smartPlanFor(actions),
-      },
-    ];
+    return report
+      .task(
+        imported || cancel
+          ? words`Execute ${signableTitle(signable)}`
+          : words`Execute as Safe ${safe}`,
+      )
+      .send(
+        "execute it",
+        {
+          ...encodeExecTransaction(
+            safe,
+            signable.tx,
+            review.packedSignatures,
+            signable.safeTxHash,
+          ),
+          ...(review.executorSigned ? { from: executor } : {}),
+          ...(opts.gas !== undefined ? { gas: BigInt(opts.gas) } : {}),
+          // Wrapping a call that crosses chains makes the Safe's transaction
+          // one: a gateway prices it (see `TransactionAction.crossChain`).
+          // A queued transaction is known by its calls: one to a cross-chain
+          // proxy, by the chain's registry, anywhere in its batches.
+          ...(actions?.some((a) => isTransactionAction(a) && a.crossChain) ||
+          (!actions && (await callsCrossChainProxy(chainId, signable, client)))
+            ? { crossChain: true }
+            : {}),
+          executionPlan: smartPlanFor(actions),
+        },
+        { noun: "execution" },
+      );
   },
 });

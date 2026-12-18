@@ -10,7 +10,7 @@ import { ALLOW_OPTS, HASH_OPT } from "../utils/assess";
 import { gateSignable } from "../utils/gate";
 import { walletSignSafeSignable } from "../utils/nested";
 import { stringifySafeTransaction } from "../utils/offline";
-import { bindSafeOutput, expectHash, kindLabel } from "../utils/signables";
+import { bindSafeOutput, expectHash } from "../utils/signables";
 
 export default defineCommand<Safe>({
   smartSupport: {
@@ -51,7 +51,11 @@ export default defineCommand<Safe>({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
-  async run(module, { variable, safe, signable: arg }, { opts, interpreters }) {
+  async run(
+    module,
+    { variable, safe, signable: arg },
+    { opts, interpreters, report },
+  ) {
     const chainId = await module.getChainId();
     const input = classifySafeInput(arg, {
       chainId,
@@ -71,23 +75,19 @@ export default defineCommand<Safe>({
     expectHash(signable, opts.hash);
     // Competing transactions are only known to the service.
     await gateSignable(module, signable, opts, "safe:confirm-offline", {
+      report,
       competing: input.kind === "txHash",
     });
     const signed = await walletSignSafeSignable(
       module,
       interpreters,
+      report,
       signable,
       "safe:confirm-offline",
       { via: opts.via },
     );
     const output = stringifySafeTransaction(signed);
     bindSafeOutput(module, variable, output);
-    module.context.log(
-      interpreters.simulation
-        ? `Simulation: the ${kindLabel(signed)} JSON carries no signature for this confirmation, which is on the fork:`
-        : `Signed ${kindLabel(signed)} (${signed.signatures.length} signature${signed.signatures.length === 1 ? "" : "s"}):`,
-    );
-    module.context.log(output);
-    return [];
+    report.exact("Signed Safe transaction", output);
   },
 });

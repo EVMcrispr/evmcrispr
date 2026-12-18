@@ -1,17 +1,22 @@
 import type {
   Address,
   BarewordNode,
+  CommandReport,
   Node,
   NodesInterpreters,
+  Task,
+  Words,
 } from "@evmcrispr/sdk";
 import {
   ErrorException,
   ErrorNotFound,
   encodeAction,
   NodeType,
+  words,
 } from "@evmcrispr/sdk";
+
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
-import { type Hex, isAddressEqual } from "viem";
+import { type Hex, isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
 import { safeDeployment } from "../addresses";
 import { resolveOwnerPath, signsAlone, signThrough } from "./nested";
@@ -24,13 +29,13 @@ import {
   getThreshold,
 } from "./reads";
 import { buildSafeTx } from "./safeTx";
-import { logSafeSignable, requestSafeSignature } from "./sign";
+import { requestSafeSignature, signatureTask } from "./sign";
 import {
   expectKind,
-  kindLabel,
   reviewSafeSignable,
   type SafeSignable,
   serviceSignature,
+  signableHashes,
   signableSigners,
   transactionSignable,
 } from "./signables";
@@ -42,6 +47,8 @@ import {
   fetchQueuedSignable,
   getNextNonce,
   getQueueLink,
+  getServiceMessage,
+  getServiceTransaction,
   proposeMessage,
   proposeTransaction,
 } from "./txService";
@@ -126,7 +133,8 @@ export async function resolveProposer(
  *  signatures once complete — the first proposing it and the rest becoming
  *  confirmations. Without any, the connected wallet signs: as an owner,
  *  directly or through an owner Safe it completes alone, which confirms it;
- *  or as a delegate, which the service shows but never counts. */
+ *  or as a delegate, which the service shows but never counts. It shows in
+ *  `task`, which says what is returned of it. */
 export async function postToService(
   module: Safe,
   interpreters: NodesInterpreters,
@@ -137,14 +145,16 @@ export async function postToService(
     executionPlan,
     via,
     proposedBy,
+    task,
   }: {
     commandName: string;
     origin: string;
     executionPlan?: SmartBatchPlan;
     via?: Address;
     proposedBy?: Proposer;
+    task: Task;
   },
-): Promise<void> {
+): Promise<Words> {
   const { chainId, safe } = signable;
   const client = await module.getClient();
   if (interpreters.simulation)
@@ -183,21 +193,22 @@ export async function postToService(
       module,
       interpreters,
       signable,
-      commandName,
-      executionPlan,
+      { commandName, executionPlan, task },
     );
-    await proposeTransaction(module, chainId, {
-      safe,
-      tx: signable.tx,
-      safeTxHash: signable.safeTxHash,
-      sender: account,
-      signature,
-      origin,
-    });
-    module.context.log(
-      `Proposed Safe transaction ${signable.safeTxHash} (nonce ${signable.tx.nonce}) as delegate of ${proposedBy.delegator}, with no confirmation: ${getQueueLink(chainId, safe)}`,
+    await task.work(
+      "posting the proposal",
+      () =>
+        proposeTransaction(module, chainId, {
+          safe,
+          tx: signable.tx,
+          safeTxHash: signable.safeTxHash,
+          sender: account,
+          signature,
+          origin,
+        }),
+      { uncounted: true },
     );
-    return;
+    return words`Proposed as a delegate`;
   }
   if (postable.length === 0) {
     const path =
@@ -218,8 +229,7 @@ export async function postToService(
       interpreters,
       signable,
       path,
-      commandName,
-      executionPlan,
+      { commandName, executionPlan, task },
     );
     postable.push({
       owner,
@@ -228,27 +238,49 @@ export async function postToService(
   }
 
   const [proposer, ...confirmations] = postable;
-  await postSignature(module, signable, proposer.owner, proposer.signature, {
-    proposal: true,
-    origin,
-  });
-  for (const { owner, signature } of confirmations)
-    await postSignature(module, signable, owner, signature, {
-      proposal: false,
-      origin,
-    });
-  if (pending)
-    module.context.log(
-      `⚠️ WARNING: ${pending} owner Safe signature${pending === 1 ? " is" : "s are"} still incomplete and ${pending === 1 ? "was" : "were"} not posted; keep collecting ${pending === 1 ? "it" : "them"} with safe:confirm-offline`,
-    );
-  const hash =
-    signable.kind === "transaction"
-      ? `${signable.safeTxHash} (nonce ${signable.tx.nonce})`
-      : signable.safeMessageHash;
-  module.context.log(
-    `Proposed Safe ${signable.kind} ${hash}${postable.length > 1 ? ` with ${postable.length} signatures` : ""}: ${getQueueLink(chainId, safe)}`,
+  await task.work(
+    "posting the proposal",
+    async () => {
+      await postSignature(
+        module,
+        signable,
+        proposer.owner,
+        proposer.signature,
+        { proposal: true, origin },
+      );
+      for (const { owner, signature } of confirmations)
+        await postSignature(module, signable, owner, signature, {
+          proposal: false,
+          origin,
+        });
+    },
+    { uncounted: true },
   );
+  if (pending)
+    task.warn(
+      pending === 1
+        ? "1 owner Safe signature is still incomplete and was not posted; keep collecting it with safe:confirm-offline"
+        : words`${pending} owner Safe signatures are still incomplete and were not posted; keep collecting them with safe:confirm-offline`,
+    );
+  return postable.length > 1
+    ? words`Proposed with ${postable.length} signatures`
+    : words`Proposed`;
 }
+
+/** The Safe's queue in the Safe web app, for a box; nothing on a chain the
+ *  app does not serve. */
+export function queueLinks(
+  chainId: number,
+  safe: Address,
+): Record<string, string> {
+  try {
+    return { Queue: getQueueLink(chainId, safe) };
+  } catch {
+    return {};
+  }
+}
+
+const NOTHING_POSTED = "Nothing was posted to the Safe Transaction Service";
 
 /** `postToService` in a simulation: the item is queued on the simulated
  *  service with the signatures it carries, and where the wallet would have
@@ -263,15 +295,11 @@ async function proposeInSimulation(
     via,
     proposedBy,
   }: { commandName: string; via?: Address; proposedBy?: Proposer },
-): Promise<void> {
+): Promise<Words> {
   const { safe } = signable;
-  const label = `Safe ${signable.kind} ${itemHash(signable)}${signable.kind === "transaction" ? ` (nonce ${signable.tx.nonce})` : ""}`;
   if (signable.signatures.length) {
     recordSimulated(module, signable);
-    module.context.log(
-      `Simulation: proposed ${label} with the signatures it carries. Nothing is posted to the Safe Transaction Service.`,
-    );
-    return;
+    return words`Proposed with the signatures it carries. ${NOTHING_POSTED}`;
   }
   if (proposedBy?.kind === "delegate") {
     if (signable.kind !== "transaction")
@@ -279,10 +307,7 @@ async function proposeInSimulation(
         "a delegate cannot propose a Safe message: the service takes messages signed by an owner only",
       );
     recordSimulated(module, signable);
-    module.context.log(
-      `Simulation: proposed ${label} as delegate of ${proposedBy.delegator}, with no confirmation. Nothing is posted to the Safe Transaction Service.`,
-    );
-    return;
+    return words`Proposed as a delegate of ${proposedBy.delegator}, with no confirmation. ${NOTHING_POSTED}`;
   }
   const account = await module.getConnectedAccount(true);
   const path =
@@ -294,59 +319,85 @@ async function proposeInSimulation(
       `owner Safe ${path[1]} needs more signatures than yours, so it cannot propose alone: prepare the item with safe:propose-offline, collect the signatures with safe:confirm-offline, then post it with safe:propose`,
     );
   recordSimulated(module, signable);
-  module.context.log(
-    `Simulation: proposed ${label}. Nothing is posted to the Safe Transaction Service.`,
+  const owner = path[1] ?? account;
+  await confirmInSimulation(module, interpreters, signable, owner, commandName);
+  return words`Proposed and confirmed by ${owner} on the fork. ${NOTHING_POSTED}`;
+}
+
+/** How many owners confirmed an item, `owner` just now and the others as
+ *  the service lists them, and how many the Safe needs. */
+async function confirmationCount(
+  module: Safe,
+  client: PublicClient,
+  signable: SafeSignable,
+  owner: Address,
+): Promise<[number, number]> {
+  const { chainId, safe } = signable;
+  const hash = signableHashes(signable).finalHash;
+  const [{ confirmations }, threshold] = await Promise.all([
+    signable.kind === "transaction"
+      ? getServiceTransaction(module, chainId, hash)
+      : getServiceMessage(module, chainId, hash),
+    getThreshold(client, safe),
+  ]);
+  const owners = new Set(
+    [owner, ...confirmations.map((c) => c.owner)].map((o) => o.toLowerCase()),
   );
-  await confirmInSimulation(
-    module,
-    interpreters,
-    signable,
-    path[1] ?? account,
-    commandName,
-  );
+  return [owners.size, Number(threshold)];
 }
 
 /** Confirm an item queued on the service, as the connected wallet through
  *  `path`. When the wallet completes every owner Safe alone, the signature
  *  is posted directly (off-chain, no gas). Otherwise the first owner Safe
  *  that needs more signatures confirms on-chain: an approveHash of the item
- *  is proposed in its own queue, recursively, the way Safe{Wallet} does. */
+ *  is proposed in its own queue, recursively, the way Safe{Wallet} does:
+ *  `counts` then says what that one is for. */
 export async function confirmThroughPath(
   module: Safe,
   interpreters: NodesInterpreters,
+  report: CommandReport,
   signable: SafeSignable,
   path: Address[],
   {
     commandName,
     origin,
-    proposal = false,
-  }: { commandName: string; origin: string; proposal?: boolean },
+    counts,
+  }: { commandName: string; origin: string; counts?: Words },
 ): Promise<void> {
   const client = await module.getClient();
+  const proposal = counts !== undefined;
   // In a simulation the queue is the simulated service's, and the slot the
   // wallet's signature would fill is confirmed on the fork.
   if (interpreters.simulation && proposal) recordSimulated(module, signable);
   if (interpreters.simulation && (await signsAlone(client, path))) {
-    if (proposal)
-      module.context.log(
-        `Simulation: proposed Safe transaction ${itemHash(signable)} to the queue of Safe ${signable.safe}. Nothing is posted to the Safe Transaction Service.`,
-      );
+    const owner = path[1] ?? (await module.getConnectedAccount(true));
     await confirmInSimulation(
       module,
       interpreters,
       signable,
-      path[1] ?? (await module.getConnectedAccount(true)),
+      owner,
       commandName,
+    );
+    signatureTask(report, signable).done(
+      proposal
+        ? words`${counts}. ${owner} confirms it on the fork. ${NOTHING_POSTED}`
+        : words`${owner} confirms it on the fork: no signature is asked for`,
     );
     return;
   }
   if (await signsAlone(client, path)) {
+    const task = signatureTask(report, signable);
+    for (const [label, url] of Object.entries(
+      queueLinks(signable.chainId, signable.safe),
+    ))
+      task.link(words`${label}`, url);
+
     const { owner, signature } = await signThrough(
       module,
       interpreters,
       signable,
       path,
-      commandName,
+      { commandName, task },
     );
     await postSignature(
       module,
@@ -355,11 +406,29 @@ export async function confirmThroughPath(
       await serviceSignature(signable.chainId, owner, signature),
       { proposal, origin },
     );
-    module.context.log(
-      proposal
-        ? `Proposed Safe transaction ${itemHash(signable)} to the queue of Safe ${signable.safe}: ${getQueueLink(signable.chainId, signable.safe)}`
-        : `Confirmed ${kindLabel(signable)} ${itemHash(signable)}${path.length > 1 ? ` as owner Safe ${path[1]}` : ""}`,
-    );
+    if (counts) {
+      task.done(counts);
+      return;
+    }
+    const signed =
+      path.length > 1
+        ? words`Confirmed as owner Safe ${path[1]}`
+        : words`Confirmed`;
+    // The signature is posted: a count that cannot be read is left out.
+    const count = await confirmationCount(
+      module,
+      client,
+      signable,
+      owner,
+    ).catch(() => undefined);
+    if (!count) {
+      task.done(signed);
+      return;
+    }
+    const [have, need] = count;
+    task.done(words`${signed}, ${have} of ${need}`, {
+      amount: [Math.min(have, need), need],
+    });
     return;
   }
   const ownerSafe = path[1];
@@ -377,15 +446,18 @@ export async function confirmThroughPath(
       await safeDeployment(client, ownerSafe),
     ),
   );
-  module.context.log(
-    `Owner Safe ${ownerSafe} needs ${threshold} signatures: queuing its on-chain confirmation (approveHash) of ${itemHash(signable)} in its own queue. Once its owners confirm and execute it, it counts for Safe ${signable.safe}.`,
+  await confirmThroughPath(
+    module,
+    interpreters,
+    report,
+    confirmation,
+    path.slice(1),
+    {
+      commandName,
+      origin,
+      counts: words`Owner Safe ${ownerSafe} needs ${threshold} signatures, so this is in its own queue. Once its owners confirm and execute it, it counts as its confirmation of ${itemHash(signable)} for Safe ${signable.safe}`,
+    },
   );
-  logSafeSignable(module, confirmation);
-  await confirmThroughPath(module, interpreters, confirmation, path.slice(1), {
-    commandName,
-    origin,
-    proposal: true,
-  });
 }
 
 /** The transaction the Safe web app uses to reject a pending one: a

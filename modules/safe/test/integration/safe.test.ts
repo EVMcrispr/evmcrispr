@@ -1,6 +1,6 @@
 import "../setup";
 import { beforeAll, describe, it } from "bun:test";
-import type { Action, Address, BoxSnapshot } from "@evmcrispr/sdk";
+import type { Action, Address, Entry } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
   isTransactionAction,
@@ -13,7 +13,12 @@ import {
   getTransports,
   getWalletClients,
 } from "@evmcrispr/test-utils";
-import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
 import type { Hex, PublicClient, WalletClient } from "viem";
 import {
   concatHex,
@@ -84,14 +89,14 @@ describe("Safe > integration", () => {
     {
       onBox,
       follow = false,
-    }: { onBox?: (s: BoxSnapshot) => void; follow?: boolean } = {},
+    }: { onBox?: (s: Entry) => void; follow?: boolean } = {},
   ) => {
     const logs: string[] = [];
     const evm = new Interpreter(evml.registry, {
       account: account ?? ownerA,
       transports: getTransports(),
       onLog: (message: string) => logs.push(message),
-      onBox,
+      onEntry: onBox && boxListener(onBox),
       follow,
     });
     evm.switchChainId(gnosis.id);
@@ -423,10 +428,16 @@ describe("Safe > integration", () => {
     // The owner's 65-byte ECDSA signature: its confirmation.
     expect(proposal.signature.length).to.equal(2 + 65 * 2);
 
-    // The proposal box shows it; no separate Safe transaction notice.
+    // The proposal box shows it, with the hashes the wallet shows.
     expect(evm.logs.some((l) => l.startsWith("Safe transaction ("))).to.be
       .false;
-    expect(evm.logs.some((l) => l.includes("Domain hash"))).to.be.false;
+    expect(
+      evm.logs.some(
+        (l) =>
+          l.startsWith(`Safe transaction ${expectedHash}: Waiting`) &&
+          l.includes("Domain hash"),
+      ),
+    ).to.be.true;
   });
 
   const waitFor = async (condition: () => boolean, timeout = 30_000) => {
@@ -436,9 +447,9 @@ describe("Safe > integration", () => {
       await Bun.sleep(50);
     }
   };
-  const proposalBox = (snapshots: BoxSnapshot[]) =>
+  const proposalBox = (snapshots: Entry[]) =>
     snapshots.filter((s) => s.title.startsWith("Safe transaction ")).at(-1);
-  const proposeFollowing = (snapshots: BoxSnapshot[]) =>
+  const proposeFollowing = (snapshots: Entry[]) =>
     run(
       `load safe\nsafe:propose ${safe} (\n  safe:change-threshold 1\n) --allow-change-threshold-to 1`,
       undefined,
@@ -448,31 +459,34 @@ describe("Safe > integration", () => {
   it("follows a proposal until the Safe executes it", async () => {
     serviceState.reset();
     serviceState.serveProposals = true;
-    const snapshots: BoxSnapshot[] = [];
+    const snapshots: Entry[] = [];
     const proposing = proposeFollowing(snapshots);
     await waitFor(
-      () => proposalBox(snapshots)?.detail.includes("confirmations") ?? false,
+      () => proposalBox(snapshots)?.detail?.includes("confirmations") ?? false,
     );
-    expect(proposalBox(snapshots)!.detail).to.equal("1/1 confirmations");
+    expect(proposalBox(snapshots)!.detail).to.match(
+      /^1\/1 confirmations, nonce \d+$/,
+    );
+    expect(proposalBox(snapshots)!.amount).to.eql({ done: 1, total: 1 });
+    // Signing it and following it are one box.
+    expect(new Set(snapshots.map((s) => s.id)).size).to.equal(1);
     expect(proposalBox(snapshots)!.links?.Queue).to.include(safe);
     const { contractTransactionHash } = serviceState.proposals.at(-1);
-    expect(proposalBox(snapshots)!.title).to.include(
-      contractTransactionHash.slice(0, 10),
-    );
+    expect(proposalBox(snapshots)!.title).to.include(contractTransactionHash);
     await run(`load safe\nsafe:execute ${safe} ${contractTransactionHash}`);
     await proposing;
     expect(proposalBox(snapshots)!.state).to.equal("done");
-    expect(proposalBox(snapshots)!.detail.startsWith("Executed in ")).to.be
+    expect(proposalBox(snapshots)!.detail!.startsWith("Executed in ")).to.be
       .true;
   }, 120000);
 
   it("marks a proposal replaced when another transaction takes its nonce", async () => {
     serviceState.reset();
     serviceState.serveProposals = true;
-    const snapshots: BoxSnapshot[] = [];
+    const snapshots: Entry[] = [];
     const proposing = proposeFollowing(snapshots);
     await waitFor(
-      () => proposalBox(snapshots)?.detail.includes("confirmations") ?? false,
+      () => proposalBox(snapshots)?.detail?.includes("confirmations") ?? false,
     );
     const nonce = await client.readContract({
       address: safe,
@@ -1138,10 +1152,17 @@ describe("Safe > integration", () => {
     serviceState.transactions.set(safeTxHash.toLowerCase(), queued);
 
     // Flow 2: owner B confirms on the service.
+    const boxes: Entry[] = [];
     await run(
       `load safe\nsafe:confirm ${localSafe} ${safeTxHash} --allow-change-threshold-to 1`,
       ownerB,
+      { onBox: (s) => boxes.push(s) },
     );
+    expect(boxes.at(-1)).to.include({
+      state: "done",
+      detail: "Confirmed, 1 of 2",
+    });
+    expect(progressOf(boxes.at(-1)!)).to.eql([1, 2]);
     expect(serviceState.confirmations).to.have.lengthOf(1);
     queued.confirmations.push({
       owner: ownerB,
@@ -1422,10 +1443,13 @@ describe("Safe > integration", () => {
     );
     expect(String(asTx?.message)).to.include("not found");
 
+    const boxes: Entry[] = [];
     await run(
       `load safe\nsafe:confirm ${localSafe} ${messageHash} --message true`,
       ownerB,
+      { onBox: (s) => boxes.push(s) },
     );
+    expect(boxes.at(-1)!.detail).to.equal("Confirmed, 2 of 2");
     expect(serviceState.messageSignatures).to.have.lengthOf(1);
     stored.confirmations.push({
       owner: ownerB,

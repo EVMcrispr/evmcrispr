@@ -1,5 +1,12 @@
-import type { Address } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, fieldItem } from "@evmcrispr/sdk";
+import type { Address, CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  fieldItem,
+  utcLabel,
+  words,
+} from "@evmcrispr/sdk";
+
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import { getOwners } from "../utils";
@@ -14,8 +21,6 @@ import {
   getDelegates,
   removeDelegate,
 } from "../utils/txService";
-
-type Interpreters = Parameters<typeof requestTypedDataSignature>[1];
 
 export default defineCommand<Safe>({
   smartSupport: {
@@ -58,31 +63,36 @@ export default defineCommand<Safe>({
   completions: {
     action: () => [fieldItem("add"), fieldItem("remove")],
   },
-  async run(module, { action, safe, delegate }, { opts, interpreters }) {
+  async run(
+    module,
+    { action, safe, delegate },
+    { opts, interpreters, report },
+  ) {
     const chainId = await module.getChainId();
     if (action === "remove") {
       if (opts.label !== undefined || opts.expires !== undefined)
         throw new ErrorException(
           "--label and --expires only apply to safe:delegate add",
         );
-      return remove(module, interpreters, chainId, safe, delegate);
+      return remove(module, interpreters, report, chainId, safe, delegate);
     }
     if (action !== "add")
       throw new ErrorException(
         `expected the keyword add or remove, got "${action}"`,
       );
-    return add(module, interpreters, chainId, safe, delegate, opts);
+    return add(module, interpreters, report, chainId, safe, delegate, opts);
   },
 });
 
 async function add(
   module: Safe,
-  interpreters: Interpreters,
+  interpreters: NodesInterpreters,
+  report: CommandReport,
   chainId: number,
   safe: Address,
   delegate: Address,
   opts: { label?: string; expires?: unknown },
-): Promise<[]> {
+): Promise<void> {
   const owners = await getOwners(await module.getClient(), safe);
   const owner = await module.getConnectedAccount(true);
   if (!owners.some((o) => isAddressEqual(o, owner)))
@@ -108,6 +118,9 @@ async function add(
   };
   // In a simulation the delegate is the simulated service's: nothing is
   // signed and nothing is posted.
+  const task = report.task(
+    words`Add ${delegate} as a delegate of Safe ${safe}`,
+  );
   if (interpreters.simulation)
     addSimulatedDelegate(module, chainId, delegation);
   else {
@@ -115,24 +128,24 @@ async function add(
       module,
       interpreters,
       delegateTypedData(chainId, delegate),
-      "safe:delegate",
+      { commandName: "safe:delegate", task },
     );
     await addDelegate(module, chainId, { ...delegation, signature });
   }
-  module.context.log(
-    `${delegate} can now propose transactions of Safe ${safe} for ${owner}${expires !== undefined ? ` until ${new Date(expires * 1000).toISOString()}` : ""}, without confirming them`,
+  task.done(
+    words`It can propose transactions for ${owner}${expires !== undefined ? words` until ${utcLabel(expires)}` : ""}, without confirming them`,
   );
-  return [];
 }
 
 /** The owner who added the delegate, or the delegate itself, removes it. */
 async function remove(
   module: Safe,
-  interpreters: Interpreters,
+  interpreters: NodesInterpreters,
+  report: CommandReport,
   chainId: number,
   safe: Address,
   delegate: Address,
-): Promise<[]> {
+): Promise<void> {
   const account = await module.getConnectedAccount(true);
   const delegations = (
     await getDelegates(module, chainId, { safe, delegate })
@@ -147,6 +160,9 @@ async function remove(
     throw new ErrorException(
       `${delegate} is not a delegate of Safe ${safe} that ${account} can remove`,
     );
+  const task = report.task(
+    words`Remove ${delegate} as a delegate of Safe ${safe}`,
+  );
   if (interpreters.simulation)
     for (const d of delegations) removeSimulatedDelegate(module, chainId, d);
   else {
@@ -154,7 +170,7 @@ async function remove(
       module,
       interpreters,
       delegateTypedData(chainId, delegate),
-      "safe:delegate",
+      { commandName: "safe:delegate", task },
     );
     for (const d of delegations)
       await removeDelegate(module, chainId, delegate, {
@@ -163,8 +179,7 @@ async function remove(
         signature,
       });
   }
-  module.context.log(
-    `${delegate} can no longer propose transactions of Safe ${safe} for ${delegations.map((d) => d.delegator).join(", ")}`,
+  task.done(
+    words`It can no longer propose transactions for ${words.join(delegations.map((d) => d.delegator))}`,
   );
-  return [];
 }

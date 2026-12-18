@@ -66,17 +66,17 @@ export default defineCommand<Safe>({
   async run(
     module,
     { variable, safe, proposal },
-    { opts, interpreters, node },
+    { opts, interpreters, node, report },
   ) {
     const chainId = await module.getChainId();
     if (isCancelKeyword(node.args[2])) {
       const rejection = await rejectionSignable(module, safe, opts.nonce);
       expectHash(rejection, opts.hash);
-      logSafeSignable(module, rejection);
+      logSafeSignable(report, rejection);
       const output = stringifySafeTransaction(rejection);
       bindSafeOutput(module, variable, output);
-      module.context.log(output);
-      return [];
+      report.exact("Safe transaction to sign", output);
+      return;
     }
     const input = classifySafeInput(proposal, { chainId, safe });
     if (input.kind === "nested")
@@ -108,7 +108,7 @@ export default defineCommand<Safe>({
         interpreters,
         { salt: opts.salt },
       );
-      if (actions.length === 0) return [];
+      if (actions.length === 0) return;
       const client = await module.getClient();
       await assertSafeVersion(client, safe);
       signable = transactionSignable(
@@ -130,10 +130,9 @@ export default defineCommand<Safe>({
     // Carry what its approvals of other Safes' items approve, so whoever
     // reviews the JSON sees it.
     signable = withApproved(signable, (s, h) => module.approvedItem(s, h));
-    logSafeSignable(module, signable);
+    logSafeSignable(report, signable);
     const output = stringifySafeTransaction(signable);
     bindSafeOutput(module, variable, output);
-    module.context.log(output);
-    return [];
+    report.exact("Safe transaction to sign", output);
   },
 });

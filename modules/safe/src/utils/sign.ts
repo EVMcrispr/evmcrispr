@@ -1,5 +1,14 @@
-import type { Address, NodesInterpreters } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import type {
+  Address,
+  CommandReport,
+  NodesInterpreters,
+  Report,
+  Task,
+  WalletAction,
+  Words,
+} from "@evmcrispr/sdk";
+import { ErrorException, words } from "@evmcrispr/sdk";
+
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import {
   type Hex,
@@ -11,56 +20,94 @@ import {
 import type Safe from "..";
 import { normalizeSafeSignature, stringifySafeTransaction } from "./offline";
 import {
+  kindLabel,
   type SafeSignable,
   signableHashes,
   signableTypedData,
 } from "./signables";
 
-/** A Safe message's hashes, for signers to compare with their wallet. A
- *  transaction prints nothing: its progress shows in its status box, and a
+/** What a Safe message says, whole, and its hashes. It is shown even when a
+ *  task asks for its signature: that has one line and shortens a text. A
+ *  transaction shows nothing: its progress is in its task, and a
  *  gated command refuses a blocking finding with an error. */
-export function logSafeSignable(module: Safe, signable: SafeSignable): void {
+export function logSafeSignable(report: Report, signable: SafeSignable): void {
   if (signable.kind === "transaction") return;
   const hashes = signableHashes(signable);
   const content =
     signable.content === undefined
-      ? "  Content:          signing bytes of another Safe's transaction or message"
+      ? "Content:          signing bytes of another Safe's transaction or message"
       : typeof signable.content === "string"
-        ? `  Text:             ${JSON.stringify(signable.content)}`
-        : "  Content:          EIP-712 typed data";
-  module.context.log(
+        ? `Text:             ${JSON.stringify(signable.content)}`
+        : "Content:          EIP-712 typed data";
+  report.exact(
+    words`Safe message (safe ${signable.safe}, chain ${words.chain(signable.chainId)})`,
     [
-      `Safe message (safe ${signable.safe}, chain ${signable.chainId})`,
       content,
-      `  Domain hash:      ${hashes.domainHash}`,
-      `  Message hash:     ${hashes.messageHash}`,
-      `  SafeMessage hash: ${hashes.finalHash}`,
+      `Domain hash:      ${hashes.domainHash}`,
+      `Message hash:     ${hashes.messageHash}`,
+      `SafeMessage hash: ${hashes.finalHash}`,
     ].join("\n"),
   );
 }
 
+/** "Safe transaction 0x…": the title of an item's box. */
+export const signableTitle = (signable: SafeSignable): string =>
+  `${kindLabel(signable)} ${signableHashes(signable).finalHash}`;
+
+/** The task that signs `signable` and goes on with the signature. */
+export const signatureTask = (
+  report: CommandReport,
+  signable: SafeSignable,
+): Task => report.task(words`Sign ${signableTitle(signable)}`);
+
+/** Asks the wallet in `task`, and returns its answer. */
+async function ask(
+  { actionCallback, dispatch }: NodesInterpreters,
+  action: WalletAction,
+  { commandName, task }: Pick<SignatureRequest, "commandName" | "task">,
+  say?: (status: Words) => Words,
+): Promise<unknown> {
+  if (!actionCallback || !dispatch)
+    throw new ErrorException(
+      `${commandName} requires an execution context with wallet access`,
+    );
+  return task.ask("sign", action, { uncounted: true, say });
+}
+
+export interface SignatureRequest {
+  commandName: string;
+  executionPlan?: SmartBatchPlan;
+  /** What the request shows in. */
+  task: Task;
+  /** The owner Safe the wallet signs for, when it is not itself an owner of
+   *  the Safe in the task's title. */
+  through?: Address;
+}
+
 /** Ask the connected wallet for its EIP-712 signature over a Safe transaction
- *  or Safe message. */
+ *  or Safe message. Its task shows the hashes a hardware wallet shows. */
 export async function requestSafeSignature(
   module: Safe,
   interpreters: NodesInterpreters,
   signable: SafeSignable,
-  commandName: string,
-  executionPlan?: SmartBatchPlan,
+  { commandName, executionPlan, task, through }: SignatureRequest,
 ): Promise<{ owner: Address; signature: Hex }> {
-  const { actionCallback } = interpreters;
-  if (!actionCallback)
-    throw new ErrorException(
-      `${commandName} requires an execution context with wallet access`,
-    );
+  const { domainHash, messageHash } = signableHashes(signable);
+  const say = (status: Words) =>
+    words`${through ? words`As an owner of Safe ${through}. ` : ""}${status}\n\nDomain hash \`${domainHash}\`\n\nMessage hash \`${messageHash}\``;
   const sender = await module.getConnectedAccount(true);
   const signature = normalizeSafeSignature(
-    await actionCallback({
-      type: "wallet",
-      executionPlan,
-      method: "eth_signTypedData_v4",
-      params: [sender, stringifySafeTransaction(signableTypedData(signable))],
-    }),
+    await ask(
+      interpreters,
+      {
+        type: "wallet",
+        executionPlan,
+        method: "eth_signTypedData_v4",
+        params: [sender, stringifySafeTransaction(signableTypedData(signable))],
+      },
+      { commandName, task },
+      say,
+    ),
   );
   const owner = await recoverAddress({
     hash: signableHashes(signable).finalHash,
@@ -84,20 +131,19 @@ export async function requestTypedDataSignature(
     domain: Record<string, unknown>;
     message: Record<string, unknown>;
   },
-  commandName: string,
+  request: Pick<SignatureRequest, "commandName" | "task">,
 ): Promise<{ signer: Address; signature: Hex }> {
-  const { actionCallback } = interpreters;
-  if (!actionCallback)
-    throw new ErrorException(
-      `${commandName} requires an execution context with wallet access`,
-    );
   const signer = await module.getConnectedAccount(true);
   const signature = normalizeSafeSignature(
-    await actionCallback({
-      type: "wallet",
-      method: "eth_signTypedData_v4",
-      params: [signer, JSON.stringify(typedData)],
-    }),
+    await ask(
+      interpreters,
+      {
+        type: "wallet",
+        method: "eth_signTypedData_v4",
+        params: [signer, JSON.stringify(typedData)],
+      },
+      request,
+    ),
   );
   const recovered = await recoverAddress({
     hash: hashTypedData(typedData as unknown as TypedDataDefinition),

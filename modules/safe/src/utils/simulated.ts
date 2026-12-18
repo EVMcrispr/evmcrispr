@@ -230,7 +230,4 @@ export async function confirmInSimulation(
     throw new ErrorException(
       `${commandName} could not record the simulated confirmation: Safe ${signable.safe} does not keep its approved hashes where a Safe does`,
     );
-  module.context.log(
-    `Simulation: ${owner} confirms ${hash}. No signature is requested: the confirmation is written to Safe ${signable.safe} as an on-chain approval.`,
-  );
 }

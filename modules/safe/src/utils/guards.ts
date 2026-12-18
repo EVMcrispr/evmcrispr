@@ -1,5 +1,5 @@
-import type { Action, Address, Param } from "@evmcrispr/sdk";
-import { ErrorException, encodeAction } from "@evmcrispr/sdk";
+import type { Action, Address, Param, Report } from "@evmcrispr/sdk";
+import { ErrorException, encodeAction, words } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { isAddressEqual, parseAbi, zeroAddress } from "viem";
 import type Safe from "..";
@@ -29,6 +29,7 @@ export async function encodeGuardChange(
   commandName: string,
   guard: Param,
   moduleGuard: boolean,
+  report: Report,
 ): Promise<Action> {
   const safe = await module.resolveSafe();
   const client = await module.getClient();
@@ -48,8 +49,8 @@ export async function encodeGuardChange(
         throw new ErrorException(
           `${commandName} --module needs Safe v1.5.0 or later, and ${safe} is v${version}. Upgrade it first with safe:upgrade in the same block.`,
         );
-      module.context.log(
-        `Safe ${safe} is v${version} on chain; the safe:upgrade earlier in this block moves it to v1.5.0 before the ${kind} is set`,
+      report.note(
+        words`Safe ${safe} is v${version} on chain; the safe:upgrade earlier in this block moves it to v1.5.0 before the ${kind} is set`,
       );
     }
   }
@@ -65,8 +66,8 @@ export async function encodeGuardChange(
       : TRANSACTION_GUARD_INTERFACE_ID;
     if (!(await client.getCode({ address }))) {
       // Possibly deployed by an earlier action in the same block.
-      module.context.log(
-        `${address} has no code yet, so ${commandName} cannot check that it is a ${kind} (interface ${interfaceId})`,
+      report.note(
+        words`${address} has no code yet, so ${commandName} cannot check that it is a ${kind} (interface ${interfaceId})`,
       );
     } else {
       const supports = (id: `0x${string}`) =>

@@ -713,6 +713,24 @@ safe:propose-offline $approval ${ownerSafe} (
     expect(report.typedData.message.nonce).toBe(JSON.parse(prepared).tx.nonce);
   });
 
+  it("logs the whole text of a message it signs, which its box would shorten", async () => {
+    const text = `I agree to [these](terms): ${"lorem ipsum ".repeat(40)}and to pay`;
+    const prepared = (
+      await run(
+        `safe:propose-offline $tx ${safe} ${JSON.stringify(text)}`,
+        0,
+        false,
+      )
+    ).binding("$tx");
+    const { logs } = await run(
+      `safe:confirm-offline $out ${safe} ${JSON.stringify(prepared)}`,
+    );
+    const said = logs.findIndex((line) => line.includes(JSON.stringify(text)));
+    const asked = logs.findIndex((line) => line.includes("Waiting for wallet"));
+    expect(said).toBeGreaterThanOrEqual(0);
+    expect(asked).toBeGreaterThan(said);
+  });
+
   it("rejects config variables and non-variable output destinations", async () => {
     for (const dest of ["$safe:apiKey", "literal"])
       await expect(

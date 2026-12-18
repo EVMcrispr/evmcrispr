@@ -1,4 +1,10 @@
-import { defineCommand, ErrorException, encodeAction } from "@evmcrispr/sdk";
+import type { Action, Words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  encodeAction,
+  words,
+} from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import { batchDeployment } from "../addresses";
@@ -26,7 +32,7 @@ import {
   recordApproval,
   recordExecution,
 } from "../utils/pending";
-import { logSafeSignable } from "../utils/sign";
+import { signableTitle, signatureTask } from "../utils/sign";
 import {
   expectHash,
   expectKind,
@@ -76,7 +82,7 @@ export default defineCommand<Safe>({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, target }, { opts, interpreters }) {
+  async run(module, { safe, target }, { opts, interpreters, report }) {
     const chainId = await module.getChainId();
     const input = classifySafeInput(target, {
       chainId,
@@ -110,7 +116,7 @@ export default defineCommand<Safe>({
         "safe:confirm-onchain",
         interpreters,
       );
-      if (actions.length === 0) return [];
+      if (actions.length === 0) return;
       signable = transactionSignable(
         chainId,
         safe,
@@ -132,6 +138,7 @@ export default defineCommand<Safe>({
           : (await fetchQueuedSignable(module, chainId, safe, input)).signable;
     expectHash(signable, opts.hash);
     await gateSignable(module, signable, opts, "safe:confirm-onchain", {
+      report,
       competing: input.kind === "txHash",
       pending,
     });
@@ -153,13 +160,18 @@ export default defineCommand<Safe>({
           args: [approver, hash],
         });
     if (approved > 0n) {
-      module.context.log(`${approver} already confirmed ${hash} on-chain`);
-      return [];
+      report.note(words`${approver} already confirmed ${hash} on-chain`);
+      return;
     }
     const approve = encodeAction(safe, "approveHash(bytes32)", [hash]);
+    const title = words`Confirm ${signableTitle(signable)}`;
+    const confirm = (title: Words, action: Action) =>
+      report
+        .task(title)
+        .send("approve its hash", action, { noun: "confirmation" });
     if (path.length === 1) {
       recordApproval(module, interpreters, chainId, safe, approver, hash);
-      return [approve];
+      return confirm(title, approve);
     }
 
     // Through an owner Safe: it sends approveHash in a transaction of its
@@ -192,33 +204,33 @@ export default defineCommand<Safe>({
       ),
     );
     expectKind(confirmation, "transaction");
-    module.context.log(
-      `Owner Safe ${ownerSafe} confirms ${hash} for Safe ${safe}:`,
-    );
-    logSafeSignable(module, confirmation);
     // The sender of execTransaction approves by sending it.
     const signatures =
       path.length === 2
         ? preValidatedSignature(account)
         : await (async () => {
+            const task = signatureTask(report, confirmation);
             const { owner, signature } = await signThrough(
               module,
               interpreters,
               confirmation,
               path.slice(1),
-              "safe:confirm-onchain",
+              { commandName: "safe:confirm-onchain", task },
             );
-            return serviceSignature(chainId, owner, signature);
+            const packed = await serviceSignature(chainId, owner, signature);
+            task.done("Signed");
+            return packed;
           })();
     recordApproval(module, interpreters, chainId, safe, approver, hash);
     recordExecution(module, interpreters, chainId, ownerSafe);
-    return [
+    return confirm(
+      words`${title} as owner Safe ${ownerSafe}`,
       encodeExecTransaction(
         ownerSafe,
         confirmation.tx,
         signatures,
         confirmation.safeTxHash,
       ),
-    ];
+    );
   },
 });
