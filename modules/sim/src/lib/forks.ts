@@ -194,6 +194,12 @@ interface LocalNodeChainState {
   timeOffset: bigint;
 }
 
+/** A chain's state as `ForkManager.saved` keeps it. */
+export interface SavedChain {
+  stateBlob?: `0x${string}`;
+  timeOffset: bigint;
+}
+
 /**
  * Tracks one fork per chain inside a `sim:fork` block and switches between
  * them. ethereumjs and tenderly keep concurrent forks (pointer swap);
@@ -287,6 +293,28 @@ export class ForkManager {
     }
     this.#active = handle;
     return handle;
+  }
+
+  /** What the node would load for `chainId` when it comes back to it: to
+   *  hand to `restore`. Only for a chain the node is not on. */
+  saved(chainId: number): SavedChain {
+    if (chainId === this.#active.chainId)
+      throw new ErrorException("the fork it is on has no saved state");
+    const state = this.#local.get(chainId);
+    // A chain not visited yet comes back as it is upstream.
+    return state
+      ? { stateBlob: state.stateBlob, timeOffset: state.timeOffset }
+      : { timeOffset: 0n };
+  }
+
+  /** Put back what `saved` returned, for a chain the node is not on. */
+  restore(chainId: number, saved: SavedChain): void {
+    if (chainId === this.#active.chainId)
+      throw new ErrorException("the fork it is on cannot be restored");
+    const state = this.#local.get(chainId);
+    if (!state) return;
+    state.stateBlob = saved.stateBlob;
+    state.timeOffset = saved.timeOffset;
   }
 
   /** Track fork-time warps so the anvil network swap can replay them. */

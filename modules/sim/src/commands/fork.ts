@@ -20,6 +20,7 @@ import {
 import {
   type Address,
   encodeAbiParameters,
+  type Hex,
   keccak256,
   numberToHex,
   toHex,
@@ -32,6 +33,14 @@ import {
   foldBalanceChanges,
   tracedBalanceChanges,
 } from "../lib/balance-changes";
+import {
+  type CallFrame,
+  type ComposeCtx,
+  type ComposeFork,
+  type ComposeTx,
+  ComposeUnsupported,
+  composersOf,
+} from "../lib/composer";
 import {
   DELEGATOR_ADDRESS,
   DELEGATOR_BYTECODE,
@@ -49,6 +58,7 @@ import { ForkEntry } from "../lib/fork-entry";
 import {
   collectSwitchTargets,
   ForkManager,
+  type SavedChain,
   type TenderlyAuth,
 } from "../lib/forks";
 import { rpcPrefix } from "../lib/modes";
@@ -416,6 +426,320 @@ export default defineCommand<Sim>({
       );
     };
 
+    // ── Fork composers ───────────────────────────────────────────────────
+    // A loaded module that stands in for a cross-chain operator (EEZ's
+    // composer) prepares a transaction before it is sent: see
+    // lib/composer.ts. Only anvil and hardhat keep blocks the composer can
+    // fill; elsewhere it is told so through ComposeUnsupported.
+
+    const localNode = mode === "anvil" || mode === "hardhat";
+
+    const forkOf = (handle: typeof forkManager.active): ComposeFork => {
+      const rpc = (method: string, params: unknown[]) =>
+        handle.publicClient.request({
+          method: (method.startsWith("anvil_")
+            ? `${prefix}_${method.slice("anvil_".length)}`
+            : method) as any,
+          params: params as any,
+        });
+      return {
+        chainId: handle.chainId,
+        publicClient: handle.publicClient,
+        rpc,
+        async send(tx) {
+          if (!localNode) throw new ComposeUnsupported(mode);
+          const gas = tx.gas ?? (await gasFor(handle, tx));
+          await coverGas(rpc, tx, gas);
+          try {
+            const hash = await submit(rpc, tx, gas);
+            const receipt = await handle.publicClient.waitForTransactionReceipt(
+              { hash },
+            );
+            return { status: receipt.status, hash };
+          } finally {
+            await rpc("anvil_stopImpersonatingAccount", [tx.from]);
+          }
+        },
+      };
+    };
+
+    /** Send `tx` from its account, impersonated, without waiting. */
+    const submit = async (
+      rpc: ComposeFork["rpc"],
+      tx: ComposeTx & { nonce?: number },
+      gas: bigint,
+    ): Promise<Hex> => {
+      await rpc("anvil_impersonateAccount", [tx.from]);
+      return (await rpc("eth_sendTransaction", [
+        {
+          from: tx.from,
+          ...(tx.to && { to: tx.to }),
+          data: tx.data ?? "0x",
+          value: toHex(tx.value ?? 0n),
+          gas: toHex(gas),
+          ...(tx.maxFeePerGas !== undefined && {
+            maxFeePerGas: toHex(tx.maxFeePerGas),
+          }),
+          ...(tx.maxPriorityFeePerGas !== undefined && {
+            maxPriorityFeePerGas: toHex(tx.maxPriorityFeePerGas),
+          }),
+          ...(tx.nonce !== undefined && { nonce: toHex(tx.nonce) }),
+        },
+      ])) as Hex;
+    };
+
+    /** The gas the node gives the block it mines next. The latest block can
+     *  say another: on a fork just reset it is the chain's own, whose limit
+     *  Anvil shows but does not take. */
+    const nextGasLimit = async (
+      handle: typeof forkManager.active,
+    ): Promise<bigint> =>
+      (await handle.publicClient.getBlock({ blockTag: "pending" })).gasLimit;
+
+    /** Gas for a composer's own transaction: what the node estimates, with
+     *  headroom, or a share of the block when it cannot estimate one. */
+    const gasFor = async (
+      handle: typeof forkManager.active,
+      tx: ComposeTx,
+      share = 2n,
+    ): Promise<bigint> => {
+      try {
+        const estimated = await handle.publicClient.estimateGas({
+          account: tx.from,
+          to: tx.to,
+          data: tx.data,
+          value: tx.value,
+        });
+        return (estimated * 125n) / 100n;
+      } catch {
+        return (await nextGasLimit(handle)) / share;
+      }
+    };
+
+    /** An operator pays for its own transactions; on a fork, nobody does:
+     *  give its sender what the transaction can cost. */
+    const coverGas = async (
+      rpc: ComposeFork["rpc"],
+      tx: ComposeTx,
+      gas: bigint,
+    ): Promise<void> => {
+      const [balance, price] = (await Promise.all([
+        rpc("eth_getBalance", [tx.from, "latest"]),
+        rpc("eth_gasPrice", []),
+      ])) as [Hex, Hex];
+      const perGas = tx.maxFeePerGas ?? BigInt(price) * 2n;
+      const needed = gas * perGas + (tx.value ?? 0n);
+      if (BigInt(balance) < needed)
+        await rpc("anvil_setBalance", [
+          tx.from,
+          toHex(BigInt(balance) + needed),
+        ]);
+    };
+
+    /** `before` priced to land before `tx`: the node fills a block with the
+     *  best paid first, and a transaction may name its own fees. */
+    const aheadOf = async (
+      rpc: ComposeFork["rpc"],
+      before: ComposeTx[],
+      tx: ComposeTx,
+    ): Promise<ComposeTx[]> => {
+      if (
+        tx.maxFeePerGas === undefined &&
+        tx.maxPriorityFeePerGas === undefined
+      )
+        return before;
+      const price = BigInt((await rpc("eth_gasPrice", [])) as Hex);
+      const bid =
+        price * 2n + (tx.maxFeePerGas ?? 0n) + (tx.maxPriorityFeePerGas ?? 0n);
+      return before.map((t, i) => {
+        const fee = bid + BigInt(before.length - i);
+        return { ...t, maxFeePerGas: fee, maxPriorityFeePerGas: fee };
+      });
+    };
+
+    /** Mine `txs` in one block; their hashes, in order. A `paid` one has its
+     *  gas covered first: an operator's, or any in a trial. When the node
+     *  refuses one, those already sent are dropped: the next block is not
+     *  theirs. */
+    const inOneBlock = async (
+      rpc: ComposeFork["rpc"],
+      txs: {
+        tx: ComposeTx & { nonce?: number };
+        gas: bigint;
+        paid?: boolean;
+      }[],
+    ): Promise<Hex[]> => {
+      for (const { tx, gas, paid } of txs)
+        if (paid) await coverGas(rpc, tx, gas);
+      await rpc("evm_setAutomine", [false]);
+      const hashes: Hex[] = [];
+      try {
+        for (const { tx, gas } of txs) hashes.push(await submit(rpc, tx, gas));
+        await rpc("evm_mine", []);
+      } catch (err) {
+        for (const hash of hashes)
+          await rpc("anvil_dropTransaction", [hash]).catch(() => {});
+        throw err;
+      } finally {
+        // Each whatever the others do, and none hides why it failed.
+        await rpc("evm_setAutomine", [true]).catch(() => {});
+        for (const from of new Set(txs.map(({ tx }) => tx.from)))
+          await rpc("anvil_stopImpersonatingAccount", [from]).catch(() => {});
+      }
+      return hashes;
+    };
+
+    /** `kept` collects, for each other chain the composer changes, its
+     *  state from before: put back if the transaction does not go through,
+     *  as nothing of a cross-chain call stays when it fails. */
+    const composeCtx = (kept: Map<number, SavedChain>): ComposeCtx => {
+      const home = forkOf(forkManager.active);
+      return {
+        ...home,
+        supported: localNode,
+        traces: !forkManager.active.backend,
+        async trial(before, tx) {
+          if (!localNode) throw new ComposeUnsupported(mode);
+          const handle = forkManager.active;
+          const gasLimit = await nextGasLimit(handle);
+          // Each one fits its share of the block, whatever gas it came
+          // with: they all land in it.
+          const share = gasLimit / BigInt(before.length + 1);
+          const fit = (gas?: bigint) =>
+            gas === undefined || gas > share ? share : gas;
+          const snapshot = await home.rpc("evm_snapshot", []);
+          try {
+            const hashes = await inOneBlock(home.rpc, [
+              ...(await aheadOf(home.rpc, before, tx)).map((t) => ({
+                tx: t,
+                gas: fit(t.gas),
+                paid: true,
+              })),
+              // Undone with the rest: a share of the block is more gas than
+              // it will be sent with, and its sender need not afford it.
+              { tx, gas: fit(tx.gas), paid: true },
+            ]);
+            return (await home.rpc("debug_traceTransaction", [
+              hashes[hashes.length - 1],
+              { tracer: "callTracer" },
+            ])) as CallFrame;
+          } finally {
+            await home.rpc("evm_revert", [snapshot]);
+          }
+        },
+        async onFork(chainId, fn) {
+          if (!localNode) throw new ComposeUnsupported(mode);
+          const back = forkManager.active.chainId;
+          if (chainId === back) return fn(forkOf(forkManager.active));
+          if (!kept.has(chainId)) kept.set(chainId, forkManager.saved(chainId));
+          const handle = await forkManager.activate(chainId);
+          try {
+            return await fn(forkOf(handle));
+          } finally {
+            await forkManager.activate(back);
+          }
+        },
+      };
+    };
+
+    /** Send `action` after what a composer put before it, in one block. */
+    const sendComposed = async (
+      before: ComposeTx[],
+      tx: ComposeTx & { nonce?: number },
+      ctx: ComposeCtx,
+      { relayScan }: { relayScan: boolean },
+    ): Promise<unknown> => {
+      const handle = forkManager.active;
+      // A transaction through an operator's entries cannot be estimated on
+      // its own: measure it with them, then add headroom.
+      const trace = await ctx.trial(before, tx);
+      if (trace.error)
+        throw new RevertError("Transaction failed.", trace.output);
+      // The gas it asks for, or what it used beside them, with headroom.
+      const gasLimit = await nextGasLimit(handle);
+      const used = BigInt((trace as { gasUsed?: Hex }).gasUsed ?? "0x0");
+      const wanted = tx.gas ?? (used * 3n) / 2n + 50_000n;
+      const gas = wanted > gasLimit / 2n ? gasLimit / 2n : wanted;
+      const share = (gasLimit - gas) / BigInt(Math.max(before.length, 1));
+      const hashes = await inOneBlock(ctx.rpc, [
+        ...(await aheadOf(ctx.rpc, before, tx)).map((t) => ({
+          tx: t,
+          gas: t.gas === undefined || t.gas > share ? share : t.gas,
+          paid: true,
+        })),
+        { tx, gas },
+      ]);
+      const receipts = await Promise.all(
+        hashes.map((hash) =>
+          handle.publicClient.waitForTransactionReceipt({ hash }),
+        ),
+      );
+      const receipt = receipts[receipts.length - 1];
+      if (receipts.slice(0, -1).some((r) => r.status !== "success"))
+        throw new ErrorException(
+          "a transaction prepared for this one on the fork failed",
+        );
+      if (receipt.status === "reverted") {
+        const frame = (await ctx.rpc("debug_traceTransaction", [
+          receipt.transactionHash,
+          { tracer: "callTracer" },
+        ])) as CallFrame;
+        throw new RevertError("Transaction failed.", frame.output);
+      }
+      if (relayScan && receipt.logs.length > 0)
+        await scanAndQueue(receipt.logs as unknown as ReceiptLog[]);
+      return receipt;
+    };
+
+    /** What the loaded composers make of `action`: undefined when none of
+     *  them has anything to do with it. */
+    const compose = async (
+      action: Action,
+      { relayScan }: { relayScan: boolean },
+    ): Promise<{ result: unknown } | undefined> => {
+      if (!isTransactionAction(action)) return undefined;
+      const composers = composersOf(module);
+      if (composers.length === 0) return undefined;
+      const tx: ComposeTx & { nonce?: number } = {
+        from: (action.from || (await module.getConnectedAccount())) as Address,
+        to: action.to,
+        data: action.data,
+        value: action.value,
+        gas: action.gas,
+        maxFeePerGas: action.maxFeePerGas,
+        maxPriorityFeePerGas: action.maxPriorityFeePerGas,
+        ...(action.nonce !== undefined && { nonce: Number(action.nonce) }),
+      };
+      const kept = new Map<number, SavedChain>();
+      const ctx = composeCtx(kept);
+      try {
+        for (const composer of composers) {
+          const before = await composer.compose(tx, ctx);
+          if (before)
+            return {
+              result: await sendComposed(before, tx, ctx, { relayScan }),
+            };
+        }
+        return undefined;
+      } catch (err) {
+        for (const [chainId, saved] of kept)
+          forkManager.restore(chainId, saved);
+        throw err;
+      }
+    };
+
+    /** Why a transaction sent as it is failed, when a composer knows its
+     *  revert as that of one it had to prepare, and could not see before. */
+    const composerReason = (err: unknown): Error | undefined => {
+      const data = err instanceof RevertError ? err.revertData : undefined;
+      if (!data) return undefined;
+      for (const composer of composersOf(module)) {
+        const reason = composer.explain?.(data, forkManager.active.chainId);
+        if (reason) return new ErrorException(reason);
+      }
+      return undefined;
+    };
+
     // ── Action execution ─────────────────────────────────────────────────
 
     const execAction = async (
@@ -567,13 +891,18 @@ export default defineCommand<Sim>({
         }
       }
 
+      const composed = await compose(action, { relayScan });
+      if (composed) return composed.result;
+
       const backend = forkManager.active.backend;
       if (backend) {
         let resolved = action;
         if (isTransactionAction(resolved) && !resolved.from) {
           resolved = { ...resolved, from: await module.getConnectedAccount() };
         }
-        const receipt = await backend.handleAction(resolved);
+        const receipt = await backend.handleAction(resolved).catch((err) => {
+          throw composerReason(err) ?? err;
+        });
         if (relayScan && receipt?.logs?.length) {
           await scanAndQueue(receipt.logs);
         }

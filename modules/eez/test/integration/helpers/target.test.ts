@@ -3,7 +3,7 @@ import { expect } from "@evmcrispr/test-utils";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
 import { isAddressEqual } from "viem";
 import { helpers } from "../../../src/_generated";
-import { devnet } from "../../devnet";
+import "../../forks";
 
 /** A target whose L1 proxy the eez:on suite makes sure exists, and
  *  that proxy (CREATE2 from the L1 registry, so stable across runs). */
@@ -14,7 +14,6 @@ describeHelper(
   "@eez:target",
   {
     module: "eez",
-    skip: !devnet,
     cases: [
       {
         name: "reads the target behind a proxy on the named chain",
