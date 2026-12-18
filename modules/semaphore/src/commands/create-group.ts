@@ -3,6 +3,7 @@ import {
   defineCommand,
   encodeAction,
   Num,
+  words,
 } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { readSemaphore, requireSemaphore } from "../utils/semaphore";
@@ -27,7 +28,7 @@ export default defineCommand<Semaphore>({
       description: "Group admin (default: the transaction sender)",
     },
   ],
-  async run(module, { variable }, { opts }) {
+  async run(module, { variable }, { opts, report }) {
     const { address, chainId } = await requireSemaphore(module);
     const groupId = await readSemaphore(module, "groupCounter");
     // A group that doesn't exist yet has no event history: prime the member
@@ -46,10 +47,14 @@ export default defineCommand<Semaphore>({
       undefined,
       true,
     );
-    return [
-      opts.admin !== undefined
-        ? encodeAction(address, "createGroup(address)", [opts.admin])
-        : encodeAction(address, "createGroup()", []),
-    ];
+    return report
+      .task(words`Create group ${groupId}`)
+      .send(
+        "create the group",
+        opts.admin !== undefined
+          ? encodeAction(address, "createGroup(address)", [opts.admin])
+          : encodeAction(address, "createGroup()", []),
+        { noun: "creation" },
+      );
   },
 });

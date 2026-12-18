@@ -13,6 +13,8 @@
  * session; the cache key doubles as the setup-cache prefix (utils/setup.ts).
  */
 import {
+  artifactName,
+  downloadProgress,
   ErrorException,
   fetchNpmLatestVersion,
   fetchVerifiedNpmFile,
@@ -171,7 +173,9 @@ export async function crawlIncludes(
           `@circom:circom: include graph exceeds ${MAX_SOURCES} files`,
         );
       }
-      ctx.log?.(`@circom:circom: fetching ${resolved}…`);
+      ctx.report?.busy("Fetching the included circuits", {
+        done: Object.keys(sources).length,
+      });
       sources[resolved] = await fetchSource(resolved, ctx);
       queue.push(resolved);
     }
@@ -206,6 +210,16 @@ export function virtualizeSources(
   return virtualized;
 }
 
+/** What a circuit is called: the template its main component is made of,
+ *  or the name of the file at a URL. */
+export function circuitName(sourceArg: string): string | undefined {
+  if (isUrl(sourceArg)) return artifactName(sourceArg);
+  const code = sourceArg.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+  return code.match(
+    /\bcomponent\s+main\s*(?:\{[^}]*\}\s*)?=\s*(\w{1,40})\s*\(/,
+  )?.[1];
+}
+
 // --- compiler ---
 
 let circomWasmPromise: Promise<Uint8Array> | undefined;
@@ -228,14 +242,14 @@ async function loadCircomWasmFresh(ctx: FetchContext): Promise<Uint8Array> {
       await readFile(new URL(import.meta.resolve("circom2/circom.wasm"))),
     );
   }
-  ctx.log?.(
-    "@circom:circom: downloading the circom compiler (~9 MB, first use only)…",
+  const download = downloadProgress(
+    ctx.report,
+    "Downloading the circom compiler",
   );
-  const wasm = await fetchVerifiedNpmFile({
-    name: "circom2",
-    version: CIRCOM2_VERSION,
-    path: "circom.wasm",
-  });
+  const wasm = await fetchVerifiedNpmFile(
+    { name: "circom2", version: CIRCOM2_VERSION, path: "circom.wasm" },
+    download(),
+  );
   const digest = new Uint8Array(
     await crypto.subtle.digest("SHA-256", wasm as unknown as ArrayBuffer),
   );
@@ -268,6 +282,7 @@ async function runCircom(
       import("@wasmer/wasmfs"),
       loadCircomWasm(ctx),
     ]);
+  ctx.report?.busy("Compiling the circuit");
   const wasmFs = new WasmFs();
   const fs = wasmFs.fs;
   fs.mkdirSync("/out", { recursive: true });
@@ -368,7 +383,6 @@ async function compileCircomFresh(
     ? await fetchSource(sourceArg, ctx)
     : sourceArg;
   const sources = await crawlIncludes(rootSource, rootName, ctx);
-  ctx.log?.("@circom:circom: compiling…");
   const { wasm, r1cs } = await runCircom(
     virtualizeSources(sources, rootName),
     ctx,

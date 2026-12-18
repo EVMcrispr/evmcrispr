@@ -18,7 +18,7 @@
  * verifier a script deploys and the zkey the same script proves with are
  * guaranteed to match within a session.
  */
-import { ErrorException } from "@evmcrispr/sdk";
+import { downloadProgress, ErrorException, words } from "@evmcrispr/sdk";
 import { compileCircomCached } from "./circom";
 import { parseZkeyProtocol } from "./proof";
 import {
@@ -125,7 +125,7 @@ async function devPtauFresh(
 ): Promise<Uint8Array> {
   const snarkjs = await loadSnarkjs();
   const curve = await getBn128();
-  ctx.log?.(`circom setup: generating a local powers-of-tau (2^${power})…`);
+  ctx.report?.busy("Generating a local powers of tau");
   const ptau0: MemFile = { type: "mem" };
   const ptau1: MemFile = { type: "mem" };
   const ptauFinal: MemFile = { type: "mem" };
@@ -147,7 +147,7 @@ export async function getPtau(
   ctx: FetchContext,
 ): Promise<Uint8Array> {
   if (spec.kind === "url") {
-    return fetchArtifact(spec.url, "ptau", ctx);
+    return fetchPtau(spec.url, ctx);
   }
   if (spec.kind === "dev") {
     // plonk/fflonk pad tiny circuits into larger domains — below 2^4 the
@@ -166,10 +166,15 @@ export async function getPtau(
       `@circom:circom: circuit too large for an in-place setup (${constraints} constraints needs a 2^${power} ptau) — build the zkey offline and use --wasm/--zkey`,
     );
   }
-  ctx.log?.(
-    `circom setup: downloading powers-of-tau 2^${power} (${hezPtauUrl(power)}, can be tens of MB)…`,
+  return fetchPtau(hezPtauUrl(power), ctx);
+}
+
+function fetchPtau(url: string, ctx: FetchContext): Promise<Uint8Array> {
+  const download = downloadProgress(
+    ctx.report,
+    "Downloading the powers of tau",
   );
-  return fetchArtifact(hezPtauUrl(power), "ptau", ctx);
+  return fetchArtifact(url, "ptau", { ...ctx, onBytes: download() });
 }
 
 function randomEntropy(): string {
@@ -229,10 +234,10 @@ async function setupFresh(
   const zkeyFinal: MemFile = { type: "mem" };
 
   if (options.system === "groth16") {
-    ctx.log?.(
-      ":warning: circom setup: DEV-ONLY groth16 setup — anyone can reproduce it and forge proofs; never guard real value with this verifier (plonk setups need no ceremony: system:plonk)",
+    ctx.report?.warn(
+      "circom setup: DEV-ONLY groth16 setup — anyone can reproduce it and forge proofs; never guard real value with this verifier (plonk setups need no ceremony: system:plonk)",
     );
-    ctx.log?.("circom setup: running the groth16 setup…");
+    ctx.report?.busy("Running the groth16 setup");
     const zkey0: MemFile = { type: "mem" };
     await snarkjs.zKey.newZKey(
       { type: "mem", data: r1cs },
@@ -246,9 +251,11 @@ async function setupFresh(
       randomEntropy(),
     );
   } else {
-    ctx.log?.(
-      `circom setup: running the deterministic ${options.system} setup (security reduces to the powers-of-tau used${options.ptau.kind === "dev" ? " — a LOCAL dev ptau here, so this setup is still dev-only" : ""})…`,
-    );
+    if (options.ptau.kind === "dev")
+      ctx.report?.warn(
+        words`circom setup: DEV-ONLY ${options.system} setup — its powers-of-tau were generated here; never guard real value with this verifier (omit ptau:dev to use a public one)`,
+      );
+    ctx.report?.busy(words`Running the ${options.system} setup`);
     const setup = snarkjs[options.system].setup;
     if (!setup) {
       throw new ErrorException(

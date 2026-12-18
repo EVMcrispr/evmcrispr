@@ -1,8 +1,14 @@
 import "../../setup";
-import { beforeAll } from "bun:test";
-import { BindingsSpace } from "@evmcrispr/sdk";
-import { expect } from "@evmcrispr/test-utils";
-import { describeCommand } from "@evmcrispr/test-utils/evml";
+import { beforeAll, describe, it } from "bun:test";
+import { BindingsSpace, type Entry } from "@evmcrispr/sdk";
+import { expect, getTransports } from "@evmcrispr/test-utils";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
 import {
   fetchReleaseList,
   loadCompiler,
@@ -251,4 +257,55 @@ circom:prove $proof --circom $src --ptau turbo --inputs [[a 1] [b 2]]`,
       error: "circom:prove: proving failed",
     },
   ],
+});
+
+describe("Circom > commands > prove > box", () => {
+  const prove = async (script: string) => {
+    const boxes: Entry[] = [];
+    const interpreter = new Interpreter(evml.registry, {
+      transports: getTransports(),
+      onEntry: boxListener((snapshot) => boxes.push(snapshot)),
+    });
+    const error = await interpreter
+      .interpret(`load circom\n${script}`)
+      .then(() => undefined)
+      .catch((err: Error) => err);
+    return { last: boxes.at(-1)!, ids: new Set(boxes.map((b) => b.id)), error };
+  };
+
+  it("shows one box, named after the circuit", async () => {
+    const { last, ids, error } = await prove(
+      `${MULTIPLIER_HEREDOC}\ncircom:prove $proof --circom $src --ptau dev --system plonk --inputs [a:3 b:11]`,
+    );
+    expect(error).to.equal(undefined);
+    expect(ids.size).to.equal(1);
+    expect(last).to.include({
+      state: "done",
+      title: "Prove Multiplier2 with Circom",
+      detail: "Proof generated with 1 public signal",
+    });
+    expect(progressOf(last)).to.deep.equal([2, 2]);
+    expect(last.history!.at(-1)).to.equal(
+      "Generating the proof. Large circuits take a while",
+    );
+  }, 60_000);
+
+  it("fails in it, in plain words when the inputs do not fit", async () => {
+    const wrong = await prove(
+      `${MULTIPLIER_HEREDOC.replace("c <== a * b;", "c <== a * b;\n    a === 3;")}\ncircom:prove $proof --circom $src --ptau dev --system plonk --inputs [a:4 b:11]`,
+    );
+    expect(wrong.error?.message).to.contain("proving failed");
+    expect(wrong.last).to.include({
+      state: "failed",
+      detail: "The inputs do not satisfy the circuit",
+    });
+    const missing = await prove(
+      `circom:prove $proof --wasm ${WASM_URL} --zkey https://zk.test/missing/final.zkey --inputs [a:1 b:2]`,
+    );
+    expect(missing.last).to.include({
+      state: "failed",
+      title: "Prove a circuit with Circom",
+    });
+    expect(missing.last.detail).to.contain("404");
+  }, 60_000);
 });

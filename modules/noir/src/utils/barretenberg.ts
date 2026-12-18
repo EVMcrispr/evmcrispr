@@ -111,7 +111,7 @@ export function getVkey(
   if (!cached) {
     cached = (async () => {
       const backend = await getBackend(compileKey, program.bytecode);
-      ctx.log?.(`@noir: computing the ${oracle} verification key…`);
+      ctx.report?.busy("Computing the verification key");
       return backend.getVerificationKey(backendOptions(oracle));
     })();
     vkeyCache.set(key, cached);
@@ -133,7 +133,7 @@ export function getVerifierSource(
     cached = (async () => {
       const backend = await getBackend(compileKey, program.bytecode);
       const vk = await getVkey(compileKey, program, "keccak", ctx);
-      ctx.log?.("@noir: generating the Solidity verifier…");
+      ctx.report?.busy("Generating the Solidity verifier");
       return backend.getSolidityVerifier(vk, backendOptions("keccak"));
     })();
     verifierCache.set(compileKey, cached);
@@ -161,7 +161,7 @@ export async function proveUltraHonk(
   const noir = new Noir(
     program as unknown as ConstructorParameters<typeof Noir>[0],
   );
-  ctx.log?.("noir:prove: executing the circuit…");
+  ctx.report?.busy("Executing the circuit");
   let witness: Uint8Array;
   try {
     ({ witness } = await noir.execute(
@@ -173,9 +173,7 @@ export async function proveUltraHonk(
     );
   }
   const backend = await getBackend(compileKey, program.bytecode);
-  ctx.log?.(
-    `noir:prove: generating the ${oracle} UltraHonk proof (downloads SRS points on first use)…`,
-  );
+  ctx.report?.busy("Generating the proof. Large circuits take a while");
   const proofData = await backend.generateProof(
     witness,
     backendOptions(oracle),

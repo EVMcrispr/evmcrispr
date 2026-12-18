@@ -11,9 +11,14 @@ export default defineHelper<Semaphore>({
   returnType: "array",
   batchable: false,
   args: [{ name: "group", type: "number", description: "Group id" }],
-  async run(module, { group }) {
+  async run(module, { group }, { report }) {
     const h = await loadPoseidon2();
-    const members = await getGroupMembers(module, parseGroupId(group), h);
+    const members = await getGroupMembers(
+      module,
+      parseGroupId(group),
+      h,
+      report,
+    );
     return members.map(Num.fromBigInt);
   },
 });
