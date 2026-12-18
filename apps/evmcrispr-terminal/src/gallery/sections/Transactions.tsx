@@ -1,5 +1,10 @@
-import { BoxCard, Console, type ConsoleEntry } from "@evmcrispr/editor";
-import type { BoxSnapshot } from "@evmcrispr/sdk";
+import {
+  Console,
+  type ConsoleItem,
+  EntryCard,
+  EntryLine,
+} from "@evmcrispr/editor";
+import type { Entry, EntryState, Step } from "@evmcrispr/sdk";
 import { Badge, Button, Card, Time } from "@repo/ui";
 import { useState } from "react";
 import { Both, Example, Section } from "../kit";
@@ -11,25 +16,35 @@ const ORDER = "https://explorer.cow.fi/gc/orders/0x51d2";
 
 const box = (
   id: string,
-  state: BoxSnapshot["state"],
+  state: EntryState,
   title: string,
   detail: string,
-  more: Partial<BoxSnapshot> = {},
-): BoxSnapshot => ({
+  more: Partial<Entry> = {},
+): Entry => ({
   id,
   state,
+  severity: state === "failed" ? "error" : "info",
+  permanent: true,
   title,
   detail,
-  history: [],
-  simulated: false,
+  ...more,
+});
+
+/** An entry with nothing but its text: a line. */
+const line = (id: string, title: string, more: Partial<Entry> = {}): Entry => ({
+  id,
+  title,
+  state: "done",
+  severity: "info",
+  permanent: true,
   ...more,
 });
 
 const TRANSFER = "Transfer 2,500 WXDAI to grants.eth";
 
-const PENDING = box("pending", "live", TRANSFER, "Waiting for wallet…");
-const DECLINED = box("declined", "live", TRANSFER, "Declined in wallet");
-const PAUSED = box("paused", "live", TRANSFER, "Paused");
+const PENDING = box("pending", "active", TRANSFER, "Waiting for wallet…");
+const DECLINED = box("declined", "active", TRANSFER, "Declined in wallet");
+const PAUSED = box("paused", "active", TRANSFER, "Paused");
 const EXECUTED = box("executed", "done", TRANSFER, "Confirmed", {
   links: { Transaction: TX },
   history: ["Waiting for wallet…"],
@@ -40,7 +55,7 @@ const FAILED = box("failed", "failed", "Swap 250 WXDAI for GNO", "Reverted", {
 });
 const UNKNOWN = box(
   "unknown",
-  "cancelled",
+  "stopped",
   "Approve 250 WXDAI to the router",
   "Sent; outcome unknown",
   { links: { Transaction: TX } },
@@ -49,67 +64,264 @@ const SIMULATED = box("simulated", "done", TRANSFER, "Confirmed", {
   simulated: true,
 });
 
+const SWAP = "Swap 100 USDC → WETH";
+const SAFE = "0x59c2b4f0a6d1e83c7f95a0b2d4e6f8091a2b7ba9";
+const HASH =
+  "0x7c1e5a90b3d2f4c6e8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d09ab";
+
+const STEPS = [
+  box(
+    "step-1",
+    "active",
+    SWAP,
+    "1 of 2, approve 100 USDC: waiting for wallet…",
+    {
+      steps: [{ state: "active" }, { state: "pending" }],
+    },
+  ),
+  box("step-2", "active", SWAP, "2 of 2, swap: waiting for wallet…", {
+    steps: [{ state: "done", href: TX }, { state: "active" }],
+    links: { Approval: TX },
+  }),
+  box("step-done", "done", SWAP, "Confirmed in block 24031877", {
+    steps: [
+      { state: "done", href: TX },
+      { state: "done", href: TX },
+    ],
+    links: { Approval: TX, Swap: TX },
+  }),
+  box("step-failed", "failed", SWAP, "The swap reverted. The allowance stays", {
+    steps: [{ state: "done", href: TX }, { state: "pending" }],
+    links: { Approval: TX, Swap: TX },
+  }),
+];
+
+const HEXES = [
+  box("hex-title", "active", `Deploy Safe ${SAFE}`, "Waiting for wallet…"),
+  box("hex-sent", "active", `Transaction to ${SAFE}`, `Sent ${HASH}`),
+];
+
+const PROVE = "Prove transfer with Circom";
+const PROOFS = [
+  box("prove-1", "active", PROVE, "Fetching the circuit artifacts", {
+    steps: [{ state: "active", fill: 0.45 }, { state: "pending" }],
+  }),
+  box(
+    "prove-2",
+    "active",
+    PROVE,
+    "Generating the proof. Large circuits take a while",
+    {
+      steps: [{ state: "done" }, { state: "active" }],
+    },
+  ),
+  box("prove-done", "done", PROVE, "Proof generated with 3 public signals", {
+    steps: [{ state: "done" }, { state: "done" }],
+  }),
+  box(
+    "prove-failed",
+    "failed",
+    "Prove transfer with Noir",
+    "The inputs do not satisfy the circuit",
+    {
+      steps: [{ state: "done" }, { state: "active" }],
+    },
+  ),
+];
+
+const ASSERTS = [
+  "@token:balance!(USDC grants.eth) >= 600",
+  "$safe::!{getThreshold()(uint256)} == 3",
+  `@acl:owner!(${SAFE}) == @me`,
+];
+const passed = (titles: string[]) =>
+  titles.map((title): Step => ({ state: "done", title }));
+const ASSERTIONS = [
+  box("assert-live", "active", "Assertions", "Checking", {
+    listed: true,
+    steps: [
+      ...passed(ASSERTS.slice(0, 2)),
+      { state: "active", title: ASSERTS[2] },
+    ],
+  }),
+  box("assert-done", "done", "Assertions", "3 passed", {
+    listed: true,
+    steps: passed(ASSERTS),
+  }),
+  box("assert-one", "done", "Assertions", "1 passed", {
+    listed: true,
+    steps: passed(ASSERTS.slice(0, 1)),
+  }),
+  box("assert-failed", "failed", "Assertions", "The threshold must stay at 3", {
+    listed: true,
+    steps: [
+      ...passed(ASSERTS.slice(0, 1)),
+      { state: "failed", title: ASSERTS[1] },
+    ],
+  }),
+  box("assert-many", "done", "Assertions", "24 passed", {
+    listed: true,
+    steps: passed(
+      Array.from(
+        { length: 24 },
+        (_, i) => `@token:balance!(USDC $recipients[${i}]) >= 100`,
+      ),
+    ),
+  }),
+];
+
+const GIVETH = "Save the donation on Giveth";
+const SAVES = [
+  box("save-live", "active", GIVETH, "Saving", {
+    listed: true,
+    steps: [
+      { state: "done", title: "Donation to evmcrispr" },
+      { state: "active", title: "Donation to giveth-matching" },
+      { state: "pending", title: "Tip to Giveth" },
+    ],
+  }),
+  box(
+    "save-failed",
+    "failed",
+    GIVETH,
+    "1 of 3 not saved: the project is not active. The donation was sent",
+    {
+      listed: true,
+      steps: [
+        { state: "failed", title: "Donation to evmcrispr" },
+        { state: "done", title: "Donation to giveth-matching" },
+        { state: "done", title: "Tip to Giveth" },
+      ],
+    },
+  ),
+  box("save-boost", "done", "Set your boosts on Giveth", "Saved", {
+    listed: true,
+    steps: [
+      { state: "done", title: "evmcrispr: 60%" },
+      { state: "done", title: "giveth-matching: 40%" },
+    ],
+  }),
+];
+
+const COMMITMENT = `1893${"5021746".repeat(10)}4407`;
+const IDENTITY = [
+  box("identity-1", "active", "Semaphore identity", "Waiting for wallet…"),
+  box(
+    "identity-2",
+    "done",
+    "Semaphore identity",
+    `Ready, commitment \`${COMMITMENT}\``,
+  ),
+];
+
+const PROPOSAL = "Proposal: raise the grants budget";
+const VOTES = [
+  box("vote-1", "active", PROPOSAL, "For 1.2M, against 310K, quorum reached", {
+    steps: [
+      { state: "done" },
+      { state: "done" },
+      { state: "active" },
+      { state: "pending" },
+      { state: "pending" },
+    ],
+    eta: {
+      label: "Voting ends in",
+      due: "Voting ending now",
+      from: NOW - 2400,
+      until: NOW + 1200,
+      step: 2,
+    },
+  }),
+  box(
+    "vote-2",
+    "done",
+    PROPOSAL,
+    "Proposed. Voting opens 19 Dec 2026, 10:00 UTC",
+    {
+      steps: [
+        { state: "done" },
+        { state: "pending" },
+        { state: "pending" },
+        { state: "pending" },
+        { state: "pending" },
+      ],
+    },
+  ),
+  box("vote-3", "active", PROPOSAL, "31% of the 50% support needed", {
+    amount: { done: 62, total: 100 },
+    eta: {
+      label: "Vote ends in",
+      due: "Vote ending now",
+      from: NOW - 600,
+      until: NOW + 2823,
+    },
+  }),
+  box("vote-4", "active", PROPOSAL, "2 of 3 approvals", {
+    steps: [{ state: "done" }, { state: "done" }, { state: "pending" }],
+  }),
+  box("vote-5", "failed", PROPOSAL, "Rejected with 31% support", {
+    amount: { done: 62, total: 100 },
+  }),
+];
+
 const TWAP = "TWAP 4 USDC → WETH";
 
-const TWAP_WAITING = box("twap-0", "live", TWAP, "Waiting for execution", {
-  progress: [0, 4],
+const TWAP_WAITING = box("twap-0", "active", TWAP, "Waiting for execution", {
   steps: [
-    { state: "pending", current: true },
+    { state: "pending" },
     { state: "pending" },
     { state: "pending" },
     { state: "pending" },
   ],
-  countdown: {
+  eta: {
     label: "First segment starts in",
     due: "First segment opening now",
     from: NOW - 60,
     until: NOW + 240,
-    segment: 0,
+    step: 0,
   },
   links: { Order: ORDER },
 });
 const TWAP_RUNNING = box(
   "twap-1",
-  "live",
+  "active",
   TWAP,
   "Executed 1/4 (avg 2,709 USDC/WETH)",
   {
-    progress: [1, 4],
     steps: [
       { state: "done", href: TX },
-      { state: "open", current: true },
+      { state: "active" },
       { state: "pending" },
       { state: "pending" },
     ],
-    countdown: {
+    eta: {
       label: "Segment closes in",
       due: "Segment closing now",
       from: NOW - 500,
       until: NOW + 400,
-      segment: 1,
+      step: 1,
     },
     links: { Order: ORDER },
   },
 );
 const TWAP_MISSED = box(
   "twap-2",
-  "live",
+  "active",
   TWAP,
   "Executed 2/4 (avg 2,712 USDC/WETH)",
   {
-    progress: [2, 4],
     steps: [
       { state: "done", href: TX },
-      { state: "missed" },
-      { state: "done", href: TX, current: true },
+      { state: "skipped" },
+      { state: "done", href: TX },
       { state: "pending" },
     ],
-    countdown: {
+    eta: {
       label: "Next segment starts in",
       due: "Next segment opening now",
       from: NOW - 700,
       until: NOW + 200,
-      segment: 2,
+      step: 2,
     },
     links: { Order: ORDER },
   },
@@ -120,7 +332,6 @@ const TWAP_DONE = box(
   TWAP,
   "Executed 4/4 (avg 2,714 USDC/WETH)",
   {
-    progress: [4, 4],
     steps: [
       { state: "done", href: TX },
       { state: "done", href: TX },
@@ -132,14 +343,13 @@ const TWAP_DONE = box(
 );
 const TWAP_CANCELLED = box(
   "twap-4",
-  "cancelled",
+  "stopped",
   TWAP,
   "Cancelled after executing 1/4 (avg 2,709 USDC/WETH)",
   {
-    progress: [1, 4],
     steps: [
       { state: "done", href: TX },
-      { state: "missed" },
+      { state: "skipped" },
       { state: "pending" },
       { state: "pending" },
     ],
@@ -147,30 +357,138 @@ const TWAP_CANCELLED = box(
   },
 );
 
-/** What a simulated run printed, in order: lines, boxes, expectations. */
-const OUTPUT: ConsoleEntry[] = [
-  { kind: "line", text: "Forking Gnosis at block 42,118,507" },
-  { kind: "line", text: "Balance before: 3,120.5 WXDAI" },
-  { kind: "box", box: { ...EXECUTED, id: "out-1", simulated: true } },
-  { kind: "line", text: ":success: Assertion passed" },
-  { kind: "line", text: ":error: Assertion failed" },
+const SIGNATURES = [
+  box(
+    "sign-1",
+    "active",
+    `Safe transaction ${HASH}`,
+    `As an owner of Safe \`${SAFE}\`. Waiting for wallet…\n\nDomain hash \`${HASH}\`\n\nMessage hash \`${HASH}\``,
+  ),
+  box("sign-2", "done", "Sign Permit", "Signed", {
+    history: ["Waiting for wallet…"],
+  }),
+  box("sign-3", "stopped", "Sign in to Giveth", "Declined in wallet"),
+];
+
+const RUN_WORK = [
+  box(
+    "install",
+    "active",
+    "Install the Safe v1.5.0 contracts on Chiado",
+    "Deploying SafeL2, 5 of 9",
+    {
+      steps: Array.from({ length: 9 }, (_, i) =>
+        i < 4
+          ? { state: "done" as const, href: i > 1 ? TX : undefined }
+          : i === 4
+            ? { state: "active" as const }
+            : { state: "pending" as const },
+      ),
+    },
+  ),
+  box("wait", "active", "Wait 1m", "Before the next action", {
+    steps: [{ state: "active" }],
+    eta: {
+      label: "Goes on in",
+      due: "Going on",
+      from: NOW - 18,
+      until: NOW + 42,
+    },
+  }),
+  box(
+    "faucet",
+    "done",
+    `Faucet 1 ETH to ${SAFE}`,
+    `${SAFE} now holds 3.5 ETH`,
+    {
+      links: { Transaction: TX },
+    },
+  ),
+];
+
+const FORK = box(
+  "fork",
+  "done",
+  "Simulate on Ethereum and Base",
+  "All transactions succeeded on the Revm fork",
   {
-    kind: "line",
-    text: ":waiting: Waiting for 0x4f20…FE64 to execute transaction...",
+    simulated: true,
+    steps: [{ state: "done" }, { state: "done" }],
+    history: [
+      "Running on Ethereum",
+      "Delivering the CCTP transfer from Ethereum to Base",
+    ],
+  },
+);
+const FORK_FAILED = box(
+  "fork-failed",
+  "failed",
+  "Simulate on Ethereum and Base",
+  "1 bridge transfer was never delivered: the script did not switch to Base",
+  {
+    simulated: true,
+    steps: [{ state: "done" }, { state: "pending" }],
+  },
+);
+
+/** What a simulated run printed, in order: lines, boxes, expectations. */
+const OUTPUT: ConsoleItem[] = [
+  { kind: "output", text: "Balance before: 3,120.5 WXDAI" },
+  {
+    kind: "entry",
+    entry: { ...EXECUTED, id: "out-1", simulated: true },
+  },
+  { kind: "entry", entry: line("out-3", "Assertion passed") },
+  {
+    kind: "entry",
+    entry: line("out-4", "Assertion failed", {
+      state: "failed",
+      severity: "error",
+    }),
   },
   {
-    kind: "line",
-    text: ":success: All transactions succeeded in-browser (Revm/WASM).",
+    kind: "entry",
+    entry: box(
+      "out-2",
+      "failed",
+      "Simulate on Gnosis",
+      "expected 620.5 to equal 600",
+      { simulated: true },
+    ),
   },
 ];
 
+const MESSAGE = `Safe:          ${SAFE}
+Chain:         Gnosis
+Text:          "I agree to the terms of [example.org](https://example.org)"
+Domain hash:   ${HASH}
+Message hash:  ${HASH}`;
+
+/** What is said without a box: a note, a warning, a text to the letter. */
+const LINES: Entry[] = [
+  line("note", `Safe ${SAFE} is already on v1.5.0`),
+  line(
+    "warning",
+    "The account holds 12 USDC of the 100 it sends; unless earlier actions fund it, the bridge will revert",
+    { severity: "warning" },
+  ),
+  line("exact", "Safe message about to be signed", { exact: MESSAGE }),
+];
+const WARNED = box(
+  "warned",
+  "done",
+  `Safe transaction ${HASH}`,
+  "Proposed. 1 owner Safe signature is still incomplete",
+  { severity: "warning" },
+);
+
 // The boxes here are the fixtures above, so they are drawn the way a
 // run of this page is: with their links.
-function Boxes({ boxes }: { boxes: BoxSnapshot[] }) {
+function Boxes({ boxes }: { boxes: Entry[] }) {
   return (
     <div className="flex w-full flex-col gap-2">
-      {boxes.map((snapshot) => (
-        <BoxCard key={snapshot.id} box={snapshot} markdown />
+      {boxes.map((entry) => (
+        <EntryCard key={entry.id} entry={entry} markdown />
       ))}
     </div>
   );
@@ -200,6 +518,36 @@ export function Transactions() {
         <Example label="TWAP: before its first segment">
           <Boxes boxes={[TWAP_WAITING]} />
         </Example>
+        <Example label="a command of two transactions: one box, a step each">
+          <Boxes boxes={STEPS} />
+        </Example>
+        <Example label="addresses and hashes: short, whole in the tooltip and when copied">
+          <Boxes boxes={HEXES} />
+        </Example>
+        <Example label="work of the run itself: a step fills as its download arrives">
+          <Boxes boxes={PROOFS} />
+        </Example>
+        <Example label="assertions in a row: one box, each as the script writes it">
+          <Boxes boxes={ASSERTIONS} />
+        </Example>
+        <Example label="what a server is told after the transaction: a line per record">
+          <Boxes boxes={SAVES} />
+        </Example>
+        <Example label="a signature, and the long number it leaves">
+          <Boxes boxes={IDENTITY} />
+        </Example>
+        <Example label="signatures: what the wallet is asked for, with the hashes it shows">
+          <Boxes boxes={SIGNATURES} />
+        </Example>
+        <Example label="the run's own steps: contracts to install, a pause, a faucet">
+          <Boxes boxes={RUN_WORK} />
+        </Example>
+        <Example label="a simulation: a segment per chain">
+          <Boxes boxes={[FORK, FORK_FAILED]} />
+        </Example>
+        <Example label="votes: a segment per step, one bar for support, a segment per approval">
+          <Boxes boxes={VOTES} />
+        </Example>
         <Example label="TWAP: a segment open, one executed">
           <Boxes boxes={[TWAP_RUNNING]} />
         </Example>
@@ -209,7 +557,7 @@ export function Transactions() {
         <Example label="TWAP: finished, cancelled">
           <Boxes boxes={[TWAP_DONE, TWAP_CANCELLED]} />
         </Example>
-        <Example label="what a run printed: plain lines, a transaction, an expectation that passed and one that failed, a wait, an error">
+        <Example label="what a run printed: plain lines, a transaction, an expectation that passed and one that failed, an error">
           <div className="w-full">
             <Card aria-label="Simulation, failed" tone="danger">
               <Card.Header
@@ -221,12 +569,22 @@ export function Transactions() {
               />
               <div className="border-t-2 border-line">
                 <Console
-                  entries={OUTPUT}
+                  items={OUTPUT}
                   errors={["ExpectError: expected 620.5 to equal 600"]}
                 />
               </div>
             </Card>
           </div>
+        </Example>
+        <Example label="said without a box: a note, a warning, a text to be read or copied to the letter">
+          <div className="flex w-full flex-col gap-2">
+            {LINES.map((entry) => (
+              <EntryLine key={entry.id} entry={entry} markdown />
+            ))}
+          </div>
+        </Example>
+        <Example label="a box that ended well, with a warning">
+          <Boxes boxes={[WARNED]} />
         </Example>
         <Example label="inside a run: folded, the latest line beside Stop opens it">
           <div className="w-full">

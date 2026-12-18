@@ -1,55 +1,33 @@
-import type { BoxSnapshot } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk";
 import { useCallback, useMemo, useState } from "react";
-import {
-  consoleEntries,
-  emptyConsole,
-  reduceConsole,
-} from "../console/entries";
+import { consoleItems, emptyConsole, reduceConsole } from "../console/entries";
 
+/** The console of the last run: feed it what the run reports. */
 export function useExecutionLogs() {
   const [state, setState] = useState(emptyConsole);
+  /** What the run is busy with; null when it says nothing. Not kept. */
+  const [busy, setBusy] = useState<Entry | null>(null);
 
-  /** `onLog` listener. Lines tagged with a known box id are shown by the box. */
-  const logListener = useCallback(
-    (log: string, _prev?: string[], meta?: { box?: string }) =>
-      setState((s) =>
-        reduceConsole(s, { kind: "line", text: log, box: meta?.box }),
-      ),
+  /** `onEntry` listener. */
+  const entryListener = useCallback((entry: Entry) => {
+    if (entry.permanent)
+      setState((s) => reduceConsole(s, { kind: "entry", entry }));
+    else setBusy(entry.state === "active" ? entry : null);
+  }, []);
+
+  /** `onOutput` listener. */
+  const outputListener = useCallback(
+    (text: string) =>
+      setState((s) => reduceConsole(s, { kind: "output", text })),
     [],
   );
 
-  /** `onBox` listener. */
-  const boxListener = useCallback(
-    (snapshot: BoxSnapshot) =>
-      setState((s) => reduceConsole(s, { kind: "box", snapshot })),
-    [],
-  );
+  const clearLogs = useCallback(() => {
+    setState(emptyConsole);
+    setBusy(null);
+  }, []);
 
-  /** Ends every box still live as cancelled with `detail`: for a run that
-   *  died (its worker was killed or crashed) and sends no more snapshots. */
-  const endLiveBoxes = useCallback(
-    (detail: string) =>
-      setState((s) => reduceConsole(s, { kind: "end-live", detail })),
-    [],
-  );
+  const items = useMemo(() => consoleItems(state), [state]);
 
-  const clearLogs = useCallback(() => setState(emptyConsole), []);
-
-  const entries = useMemo(() => consoleEntries(state), [state]);
-  /** Plain lines only (box-tagged lines whose box is shown are left out). */
-  const logs = useMemo(
-    () =>
-      state.slots.flatMap((slot) => (slot.kind === "line" ? [slot.text] : [])),
-    [state],
-  );
-
-  return {
-    entries,
-    logs,
-    liveBoxes: state.live,
-    logListener,
-    boxListener,
-    endLiveBoxes,
-    clearLogs,
-  };
+  return { items, busy, entryListener, outputListener, clearLogs };
 }

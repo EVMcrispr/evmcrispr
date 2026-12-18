@@ -1,87 +1,84 @@
-import type {
-  BoxCountdown,
-  BoxSnapshot,
-  BoxState,
-  BoxStep,
-} from "@evmcrispr/sdk";
+import type { Entry, EntryState, Step } from "@evmcrispr/sdk";
 import {
   CheckCircleIcon,
   ClockIcon,
+  ExclamationTriangleIcon,
   NoSymbolIcon,
   XCircleIcon,
 } from "@heroicons/react/24/solid";
 import { cn } from "../ui/cn";
+import { HexText } from "../ui/HexChip";
 import { PROSE } from "../ui/prose";
 import { ConsoleMarkdown, httpsUrl } from "./ConsoleMarkdown";
 import { countdownText, type Segment, segments, useNow } from "./countdown";
+import { ExactBlock } from "./ExactBlock";
 
 // A box is a framed block in the tone of its state, like a card of
 // @repo/ui (which this package cannot import): going on, done, failed,
 // stopped. Written out in full for Tailwind to find.
-const boxFrame: Record<BoxState, string> = {
-  live: "border-info bg-info-surface",
+const frames: Record<EntryState, string> = {
+  pending: "border-info bg-info-surface",
+  active: "border-info bg-info-surface",
   done: "border-success bg-success-surface",
   failed: "border-danger bg-danger-surface",
-  cancelled: "border-edge bg-surface-2",
+  stopped: "border-edge bg-surface-2",
 };
 
-const boxIcon: Record<BoxState, typeof ClockIcon> = {
-  live: ClockIcon,
+const icons: Record<EntryState, typeof ClockIcon> = {
+  pending: ClockIcon,
+  active: ClockIcon,
   done: CheckCircleIcon,
   failed: XCircleIcon,
   // ⊘: stopped (by the user, a failed script or on-chain), not an error.
-  cancelled: NoSymbolIcon,
+  stopped: NoSymbolIcon,
 };
 
-const boxIconClass: Record<BoxState, string> = {
-  // On its own compositor layer: the browser then turns one drawing of
-  // the clock. Without it the glyph is drawn afresh at every angle,
-  // snapped to whole pixels each time, and seems to wander as it turns.
-  live: "text-info",
+const iconClass: Record<EntryState, string> = {
+  pending: "text-info",
+  active: "text-info",
   done: "text-success",
   failed: "text-danger",
-  cancelled: "text-fg-faint",
+  stopped: "text-fg-faint",
 };
 
-const boxStateLabel: Record<BoxState, string> = {
-  live: "In progress",
+const stateLabel: Record<EntryState, string> = {
+  pending: "Not started",
+  active: "In progress",
   done: "Done",
   failed: "Failed",
-  cancelled: "Cancelled",
+  stopped: "Cancelled",
 };
 
-export interface BoxCardProps {
-  box: BoxSnapshot;
-  /** The box is of a run this page made: its text is rendered as
+export interface EntryCardProps {
+  entry: Entry;
+  /** The entry is of a run this page made: its text is rendered as
    *  markdown and its links are shown (see `ConsoleProps.markdown`).
    *  Off unless asked for. */
   markdown?: boolean;
 }
 
-/** One status box: title, live detail, progress and links. What the
- *  detail said before (`box.history`) is kept in the record, not shown. */
-export function BoxCard({ box, markdown = false }: BoxCardProps) {
-  const IconComp = boxIcon[box.state];
+/** An entry as a box: title, live detail, progress and links. What the
+ *  detail said before (`history`) is kept in the record, not shown. */
+export function EntryCard({ entry, markdown = false }: EntryCardProps) {
+  const warned = entry.state === "done" && entry.severity === "warning";
+  const IconComp = warned ? ExclamationTriangleIcon : icons[entry.state];
   // A link is shown only for a run this page made, only to an `https:`
   // address, and with the site it leads to in sight.
   const links = markdown
-    ? Object.entries(box.links ?? {}).flatMap(([label, href]) => {
+    ? Object.entries(entry.links ?? {}).flatMap(([label, href]) => {
         const url = httpsUrl(href);
         return url ? [[label, url] as const] : [];
       })
     : [];
-  const [done, total] = box.progress ?? [0, 0];
-  const percent =
-    total > 0 ? Math.min(100, Math.max(0, (done / total) * 100)) : 0;
 
   return (
     <div
       className={cn(
         "w-full border-2 px-2.5 py-2 font-sans text-fg",
-        boxFrame[box.state],
+        frames[entry.state],
       )}
-      data-box-id={box.id}
-      data-box-state={box.state}
+      data-entry-id={entry.id}
+      data-entry-state={entry.state}
     >
       <div className="flex items-start gap-2">
         {/* The wrapper turns, on a layer of its own (`will-change`).
@@ -92,40 +89,41 @@ export function BoxCard({ box, markdown = false }: BoxCardProps) {
         <span
           className={cn(
             "mt-0.5 block size-4 shrink-0",
-            box.state === "live" && "animate-spin will-change-transform",
+            isActive(entry) && "animate-spin will-change-transform",
           )}
         >
           <IconComp
-            className={`block size-4 ${boxIconClass[box.state]}`}
-            aria-label={boxStateLabel[box.state]}
+            className={`block size-4 ${warned ? "text-warning" : iconClass[entry.state]}`}
+            aria-label={
+              warned ? "Done, with a warning" : stateLabel[entry.state]
+            }
           />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-head text-body font-bold wrap-break-word">
-              {box.title}
+              {/* Text from outside is shown as the characters it is. */}
+              {markdown ? <HexText>{entry.title}</HexText> : entry.title}
             </span>
-            {box.simulated && (
+            {entry.simulated && (
               <span className="rounded-(--radius) border-2 border-edge px-1.5 text-caption font-medium text-fg-muted">
                 simulated
               </span>
             )}
           </div>
-          <div className={PROSE}>
-            <ConsoleMarkdown markdown={markdown}>{box.detail}</ConsoleMarkdown>
-          </div>
-          {box.progress && total > 0 && (
-            <BoxProgress
-              progress={box.progress}
-              countdown={box.state === "live" ? box.countdown : undefined}
-              steps={box.steps?.map((step) =>
-                markdown && httpsUrl(step.href)
-                  ? step
-                  : { ...step, href: undefined },
-              )}
-              percent={percent}
-            />
+          {entry.detail && (
+            <div className={PROSE}>
+              <ConsoleMarkdown markdown={markdown} chips>
+                {entry.detail}
+              </ConsoleMarkdown>
+            </div>
           )}
+          {entry.exact && <ExactBlock text={entry.exact} />}
+          {entry.listed && entry.steps?.length ? (
+            <StepList steps={entry.steps} />
+          ) : entry.steps?.length || entry.amount?.total ? (
+            <EntryProgress entry={entry} linked={markdown} />
+          ) : null}
           {links.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {links.map(([label, url]) => (
@@ -148,27 +146,63 @@ export function BoxCard({ box, markdown = false }: BoxCardProps) {
   );
 }
 
-/** Steps done out of total. With a countdown or step links, one segment
- *  per step: done steps full (and linked, when the box links them), the
- *  step the countdown leads to filling faintly until it is due, and the
- *  time left ticking under the bar. */
-function BoxProgress({
-  progress,
-  countdown,
-  steps,
-  percent,
-}: {
-  progress: [number, number];
-  countdown?: BoxCountdown;
-  steps?: BoxStep[];
-  percent: number;
-}) {
-  const now = useNow(countdown !== undefined);
-  const [done, total] = progress;
-  const parts =
-    countdown || steps?.length
-      ? segments(progress, countdown, now, steps)
-      : null;
+const isActive = ({ state }: Entry) => state === "active";
+
+/** How many steps a list shows: the latest, and every earlier one
+ *  that is not done. */
+const LISTED_STEPS = 8;
+
+/** Steps that say what they are, one per line with how each went. A title
+ *  may be the script's own code, so it is shown as it was written. */
+function StepList({ steps }: { steps: Step[] }) {
+  const listed = steps
+    .map((step, index) => ({ step, index }))
+    .filter(
+      ({ step, index }) =>
+        step.state !== "done" || index >= steps.length - LISTED_STEPS,
+    );
+  const earlier = steps.length - listed.length;
+  return (
+    <ol className="m-0 flex list-none flex-col gap-1 p-0">
+      {earlier > 0 && (
+        <li className="m-0 p-0 text-caption text-fg-muted">
+          {earlier} earlier
+        </li>
+      )}
+      {listed.map(({ step, index }) => {
+        const how = step.state === "skipped" ? "stopped" : step.state;
+        const StepIcon = icons[how];
+        return (
+          <li key={index} className="m-0 flex items-start gap-1.5 p-0">
+            <StepIcon
+              // A step whose turn never came is grey.
+              className={`mt-0.5 block size-3.5 shrink-0 ${iconClass[how === "pending" ? "stopped" : how]}`}
+              aria-label={stateLabel[how]}
+            />
+            <code className="min-w-0 font-mono text-caption wrap-anywhere text-fg">
+              {step.title}
+            </code>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** How far along an entry is: a segment per step, or one bar for an amount
+ *  too large to count. Done steps are full (and linked, when the entry's
+ *  links are shown), the running one fills faintly until it is done, and
+ *  the time left ticks under the bar. */
+function EntryProgress({ entry, linked }: { entry: Entry; linked: boolean }) {
+  const eta = isActive(entry) ? entry.eta : undefined;
+  const now = useNow(eta !== undefined);
+  const { steps = [], amount } = entry;
+  const done = amount
+    ? amount.done
+    : steps.filter((step) => step.state === "done").length;
+  const total = amount ? amount.total! : steps.length;
+  const percent = Math.min(100, Math.max(0, (done / total) * 100));
+  const parts = segments({ steps, amount, eta }, now);
   return (
     <div className="flex flex-col gap-1">
       {parts ? (
@@ -180,7 +214,7 @@ function BoxProgress({
         >
           {parts.map((part, i) => (
             <li key={i} className="m-0 flex-1 p-0">
-              <SegmentBar part={part} step={i + 1} />
+              <SegmentBar part={part} step={i + 1} linked={linked} />
             </li>
           ))}
         </ol>
@@ -188,6 +222,7 @@ function BoxProgress({
         <div
           className="h-2 w-full overflow-hidden bg-surface-active"
           role="progressbar"
+          aria-label={entry.title}
           aria-valuemin={0}
           aria-valuemax={total}
           aria-valuenow={done}
@@ -198,13 +233,13 @@ function BoxProgress({
           />
         </div>
       )}
-      {countdown && (
+      {eta && (
         <p
           role="timer"
           aria-live="off"
           className="m-0 self-end text-caption tabular-nums text-fg-muted"
         >
-          {countdownText(countdown, now)}
+          {countdownText(eta, now)}
         </p>
       )}
     </div>
@@ -214,7 +249,15 @@ function BoxProgress({
 /** One step of the bar: its drawn width is its elapsed time, solid once
  *  done and faint while open; missed steps are hatched. A done step with a
  *  page is a link to it. */
-function SegmentBar({ part, step }: { part: Segment; step: number }) {
+function SegmentBar({
+  part,
+  step,
+  linked,
+}: {
+  part: Segment;
+  step: number;
+  linked: boolean;
+}) {
   const bar = (
     <span
       className={`block h-2 overflow-hidden ${
@@ -233,11 +276,12 @@ function SegmentBar({ part, step }: { part: Segment; step: number }) {
       )}
     </span>
   );
-  if (part.kind === "done" && part.href)
+  const url = linked && part.kind === "done" ? httpsUrl(part.href) : null;
+  if (url)
     return (
       <a
-        href={part.href}
-        title={part.href}
+        href={url.href}
+        title={url.href}
         target="_blank"
         rel="noopener noreferrer"
         aria-label={`Segment ${step}`}

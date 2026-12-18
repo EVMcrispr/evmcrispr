@@ -3,7 +3,7 @@ import type {
   WorkerEvml,
   WorkerEvmlClientConfig,
 } from "@evmcrispr/core/worker-client";
-import type { Action, ActionHoldState, BoxSnapshot } from "@evmcrispr/sdk";
+import type { Action, ActionHoldState, Entry } from "@evmcrispr/sdk";
 import type { WalletClient } from "viem";
 
 /** What the wallet answers to one request: a result, or an error to throw.
@@ -15,8 +15,9 @@ export type WalletAnswer = (
 
 export interface Step {
   line?: number;
+  /** What the script prints. */
   log?: string;
-  box?: BoxSnapshot;
+  entry?: Entry;
   action?: Action;
   /** A change of chain asked before interpreting (chain alignment). */
   chain?: number;
@@ -101,7 +102,7 @@ export function fakeEvml(
     script: (source) => ({
       async simulate() {
         fake.source = source;
-        for (const step of steps) if (step.log) config.onLog?.(step.log, []);
+        for (const step of steps) if (step.log) config.onOutput?.(step.log);
         return { success: true, logs: [], actions: [], ...options.simulation };
       },
       async execute(client, execute: ExecuteOptions = {}) {
@@ -131,8 +132,8 @@ export function fakeEvml(
             await (execute.prepareChain?.(chain, align) ?? align());
           }
           if (step.line !== undefined) config.onLine?.(step.line);
-          if (step.log) config.onLog?.(step.log, []);
-          if (step.box) config.onBox?.(step.box);
+          if (step.log) config.onOutput?.(step.log);
+          if (step.entry) config.onEntry?.(step.entry);
           if (!step.action) continue;
           const action = step.action;
           const kind = "type" in action ? action.type : "transaction";

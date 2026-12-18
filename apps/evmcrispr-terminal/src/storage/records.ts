@@ -1,4 +1,5 @@
 import type { ChatMeta, StoredChat } from "@evmcrispr/ai";
+import { storedConsole } from "@evmcrispr/editor";
 import {
   emptyTimeline,
   type Markers,
@@ -33,6 +34,19 @@ export interface ChatPermissions {
   /** Spaces, other than the one on screen, the user let it edit. */
   edit: string[];
 }
+
+/** A timeline as it is read: a run saved with a console of an older shape
+ *  has an empty one. Also what another tab sends, which may still run an
+ *  older version of the app. */
+export const readable = <T extends TimelinePatch>(timeline: T): T => ({
+  ...timeline,
+  ...(timeline.runs && {
+    runs: timeline.runs.map((run) => ({
+      ...run,
+      console: storedConsole(run.console),
+    })),
+  }),
+});
 
 /** The records side of storage: everything except the Yjs documents. */
 export interface Records {
@@ -113,7 +127,7 @@ export function idbRecords(db: IDBDatabase): Records {
             ).map(strip),
           ),
         );
-        return { entries, runs, removals } as TimelineRecords;
+        return readable({ entries, runs, removals } as TimelineRecords);
       }),
     mergeTimeline: (spaceId, patch) =>
       transact(db, [...TIMELINE], "readwrite", async (tx) => {
@@ -226,7 +240,9 @@ export function memoryRecords(): Records {
       markers.delete(id);
     },
     loadTimeline: async (spaceId) =>
-      structuredClone(toPatch(timelines.get(spaceId) ?? emptyTimeline)),
+      readable(
+        structuredClone(toPatch(timelines.get(spaceId) ?? emptyTimeline)),
+      ),
     mergeTimeline: async (spaceId, patch) => {
       timelines.set(
         spaceId,

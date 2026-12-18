@@ -34,7 +34,12 @@ const run = (id: string, revision: string) => ({
   status: "success" as const,
   startedAt: 5,
   by: me,
-  console: { slots: [{ kind: "line", text: "printed" }], boxes: {}, live: 0 },
+  console: {
+    version: 2,
+    items: [{ kind: "output", text: "printed" }],
+    entries: {},
+    live: 0,
+  },
   errors: [],
   output: "",
   executedCount: 0,

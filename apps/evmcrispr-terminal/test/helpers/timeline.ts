@@ -46,7 +46,7 @@ export function run(
         status: "success",
         startedAt: ts,
         by: { kind: "user" },
-        console: { slots: [], boxes: {}, live: 0 },
+        console: { version: 2, items: [], entries: {}, live: 0 },
         errors: [],
         output: "",
         executedCount: 0,

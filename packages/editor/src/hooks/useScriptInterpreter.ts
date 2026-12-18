@@ -5,13 +5,13 @@ import { useExecutionLogs } from "./useExecutionLogs";
 
 /**
  * No-wallet run path: interpret a script with a read-only public client.
- * `print`-style output lands in `logs`; resolved actions (`exec`, `send`,
+ * `print`-style output lands in `items`; resolved actions (`exec`, `send`,
  * `batch`, …) are collected for display — nothing is ever sent on-chain.
  */
 export function useScriptInterpreter() {
   const tag = useEvmlTag();
 
-  const { entries, logs, logListener, boxListener, clearLogs } =
+  const { items, busy, entryListener, outputListener, clearLogs } =
     useExecutionLogs();
   const [errors, setErrors] = useState<string[]>([]);
   const [actions, setActions] = useState<Action[]>([]);
@@ -36,8 +36,8 @@ export function useScriptInterpreter() {
       try {
         const evmlScript = tag
           .with({
-            onLog: logListener,
-            onBox: boxListener,
+            onEntry: entryListener,
+            onOutput: outputListener,
             onLine: setExecutingLine,
           })
           .script(script);
@@ -55,18 +55,18 @@ export function useScriptInterpreter() {
         setExecutingLine(null);
       }
     },
-    [tag, logListener, boxListener, clearLogs],
+    [tag, entryListener, outputListener, clearLogs],
   );
 
   return {
     interpret,
     isRunning,
     executingLine,
+    busy,
     actions,
-    entries,
-    logs,
-    logListener,
-    boxListener,
+    items,
+    entryListener,
+    outputListener,
     errors,
     clearLogs,
     clearErrors,

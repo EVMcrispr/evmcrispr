@@ -393,7 +393,7 @@ test("the Remove dialog counts the other revisions that hold the same text, and 
           status: "success",
           startedAt: 1,
           by: { kind: "user" },
-          console: { slots: [], boxes: {}, live: 0 },
+          console: { version: 2, items: [], entries: {}, live: 0 },
           errors: [],
           output: "",
           executedCount: 0,

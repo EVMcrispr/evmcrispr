@@ -1,4 +1,10 @@
-import { Console, type ConsoleEntry, consoleEntries } from "@evmcrispr/editor";
+import {
+  Console,
+  type ConsoleItem,
+  consoleItems,
+  ProgressSummary,
+  shortenHexes,
+} from "@evmcrispr/editor";
 import type { RunStatus } from "@evmcrispr/space";
 import {
   Badge,
@@ -89,15 +95,13 @@ export function RunControls({ record, mine }: { record: Run; mine: boolean }) {
   );
 }
 
-const MARKS = [":success:", ":error:", ":waiting:"];
-
-/** The last thing a run printed, in one line. */
-function latestLine(entries: ConsoleEntry[]): string | undefined {
-  const last = entries.at(-1);
+/** The last thing a run said, in one line. */
+function latestLine(items: ConsoleItem[]): string | undefined {
+  const last = items.at(-1);
   if (!last) return undefined;
-  if (last.kind === "box") return `${last.box.title}: ${last.box.detail}`;
-  const mark = MARKS.find((prefix) => last.text.startsWith(prefix));
-  return (mark ? last.text.slice(mark.length) : last.text).trim();
+  if (last.kind === "output") return last.text.trim();
+  const { title, detail } = last.entry;
+  return shortenHexes(detail ? `${title}: ${detail}` : title);
 }
 
 /** One run of the space: what it is, how it stands, and its console. */
@@ -130,7 +134,8 @@ export function RunCard({
   if (!run) return null;
   const { record, live } = run;
   const paused = record.status === "paused";
-  const entries = consoleEntries(record.console);
+  const items = consoleItems(record.console);
+  const busy = live?.busy ?? undefined;
   const controls = <RunControls record={record} mine={!!live} />;
 
   return (
@@ -183,8 +188,9 @@ export function RunCard({
               screen to itself. */}
           <div>
             <Console
-              entries={entries}
+              items={items}
               errors={record.errors}
+              busy={busy}
               fold={fold}
               follow={false}
               // The one place output is rendered as markdown: a run made
@@ -252,10 +258,18 @@ export function RunCard({
           </div>
         </Card.Body>
 
-        {/* While it goes on: the last line it printed, which opens the
-            card, and the way to stop it. */}
+        {/* While it goes on: what it is busy with, else the last line it
+            printed, which opens the card, and the way to stop it. */}
         {isUnfinished(record) && !paused && (
-          <Card.Footer summary={latestLine(entries) ?? "Nothing printed yet."}>
+          <Card.Footer
+            summary={
+              busy ? (
+                <ProgressSummary entry={busy} />
+              ) : (
+                (latestLine(items) ?? "Nothing printed yet.")
+              )
+            }
+          >
             {controls}
           </Card.Footer>
         )}
@@ -271,8 +285,9 @@ export function RunCard({
         >
           {/* The whole log, and the one thing here that scrolls. */}
           <Console
-            entries={entries}
+            items={items}
             errors={record.errors}
+            busy={busy}
             markdown={!record.unverified}
             placeholder={
               isUnfinished(record) ? "Nothing printed yet." : "No output."
