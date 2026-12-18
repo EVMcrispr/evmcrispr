@@ -1,15 +1,26 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
 import { type Action, isWalletAction } from "@evmcrispr/sdk";
-import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
+import {
+  expect,
+  getPublicClient,
+  getTransports,
+  getWalletClients,
+} from "@evmcrispr/test-utils";
 import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import { installSelectorMock } from "@evmcrispr/test-utils/onchain";
 import type { WalletClient } from "viem";
 import {
   decodeFunctionData,
+  encodeAbiParameters,
+  hashDomain,
   maxUint256,
   parseAbi,
+  parseAbiParameters,
   recoverTypedDataAddress,
   serializeSignature,
+  toFunctionSelector,
+  toHex,
 } from "viem";
 import { gnosis } from "viem/chains";
 import { GNO, SDAI, SOME_ADDRESS, WXDAI } from "../../fixtures";
@@ -154,6 +165,52 @@ token:permit 100e18 ${SDAI} for ${SOME_ADDRESS}`,
       chainId: 100,
       verifyingContract: SDAI,
     });
+  });
+
+  it("refuses a token that names another contract as its signing domain", async () => {
+    const fake = "0x00000000000000000000000000000000000F4Ce1";
+    const domain = {
+      name: "Gnosis Token on xDai",
+      version: "1",
+      chainId: 100n,
+      verifyingContract: GNO,
+    } as const;
+    const word = (value: bigint) => toHex(value, { size: 32 });
+    await installSelectorMock(getPublicClient(), fake, [
+      { selector: toFunctionSelector("nonces(address)"), data: word(0n) },
+      {
+        selector: toFunctionSelector("DOMAIN_SEPARATOR()"),
+        data: hashDomain({
+          domain,
+          types: {
+            EIP712Domain: [
+              { name: "name", type: "string" },
+              { name: "version", type: "string" },
+              { name: "chainId", type: "uint256" },
+              { name: "verifyingContract", type: "address" },
+            ],
+          },
+        }),
+      },
+      {
+        selector: toFunctionSelector("eip712Domain()"),
+        data: encodeAbiParameters(
+          parseAbiParameters(
+            "bytes1, string, string, uint256, address, bytes32, uint256[]",
+          ),
+          ["0x0f", domain.name, "1", 100n, GNO, word(0n), []],
+        ),
+      },
+    ]);
+    const { evm, actionCallback, getTypedData } = createRunner();
+    const refused = await evm
+      .interpret(
+        `load token\ntoken:permit 100e18 ${fake} for ${SOME_ADDRESS}`,
+        actionCallback,
+      )
+      .catch((err) => String(err.message));
+    expect(refused).to.include("the permit was not signed");
+    expect(getTypedData()).to.equal(undefined);
   });
 
   it("should reject tokens without EIP-2612 support", async () => {
