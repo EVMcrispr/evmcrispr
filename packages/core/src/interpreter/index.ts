@@ -44,6 +44,7 @@ import {
   ErrorException,
   ExitSignal,
   ExpressionError,
+  fetchAbi,
   HelperFunctionError,
   isBatchedAction,
   isTransactionAction,
@@ -1134,6 +1135,24 @@ export function makeExecuteWithCaptures(
     return undefined;
   };
 
+  /** The ABI a contract's events are read with: the cached one, else
+   *  fetched, and cached for the captures after it. Undefined when it is not
+   *  published: the transaction is already sent, so the capture goes on with
+   *  what else it knows. */
+  const contractAbi = async (address: Address): Promise<Abi | undefined> => {
+    try {
+      const client = await getClient();
+      const key = abiBindingKey(await client.getChainId(), address);
+      const cached = bindings.getBindingValue(key, BindingsSpace.ABI);
+      if (cached) return cached as Abi;
+      const [, abi] = await fetchAbi(address, client);
+      bindings.setBinding(key, abi, BindingsSpace.ABI, false, undefined, true);
+      return abi;
+    } catch {
+      return undefined;
+    }
+  };
+
   // Stamp the current chain id on any TransactionAction that doesn't
   // already carry one. Commands like `exec` build their actions via
   // `encodeAction` without knowing what chain they run on; the chain
@@ -1291,13 +1310,17 @@ export function makeExecuteWithCaptures(
             allLogs.push(...(receipt as { logs: any[] }).logs);
           }
         }
-        const abi = await tryLookupAbi(res[0]);
+        const first = res[0];
         await resolveEventCaptures(
           { logs: allLogs },
-          abi,
+          async () =>
+            isTransactionAction(first) && first.to
+              ? contractAbi(first.to)
+              : undefined,
           c.eventCaptures as EventCaptureNode[],
           bindings,
           interpretNode,
+          contractAbi,
         );
       }
 

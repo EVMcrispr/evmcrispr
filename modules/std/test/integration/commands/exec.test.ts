@@ -1,5 +1,4 @@
-import "../../setup";
-import { beforeAll, describe, it } from "bun:test";
+import { beforeAll, expect as bunExpect, describe, it } from "bun:test";
 import {
   type Action,
   BindingsSpace,
@@ -16,8 +15,9 @@ import {
 } from "@evmcrispr/test-utils";
 import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import type { PublicClient, WalletClient } from "viem";
-import { toHex } from "viem";
+import { pad, toEventSelector, toHex } from "viem";
 import { gnosis } from "viem/chains";
+import { unverifiedContract } from "../../setup";
 
 const target = "0x44fA8E6f47987339850636F88629646662444217"; // DAI
 const params = ["0x64c007ba4ab6184753dc1e8e7263e8d06831c5f6", "1200e18"];
@@ -216,6 +216,100 @@ describe("Std > commands > exec > event capture", () => {
 
     const amount = evm.getBinding("$amount", BindingsSpace.USER);
     expect(amount).to.equal("1000000000000000");
+  });
+
+  it("captures the native currency by its symbol, on a chain that logs it", async () => {
+    // Gnosis does not log native transfers (EIP-7708) yet: the symbol
+    // resolves to the native currency, which the capture looks for.
+    const script = `
+      set $wxdai 0xe91d153e0b41518a2ce8dd3d7944fa863463a97d
+      exec $wxdai deposit() --value 0.001e18 -> XDAI:Transfer [_ _ $amount]
+    `;
+
+    const account = walletClient.account!;
+    const evm = new Interpreter(evml.registry, {
+      account: account.address,
+      transports: getTransports(),
+    });
+    evm.switchChainId(gnosis.id);
+
+    const actionCallback = async (action: Action) => {
+      if (isTransactionAction(action)) {
+        const hash = await walletClient.sendTransaction({
+          account: walletClient.account!,
+          chain: gnosis,
+          to: action.to,
+          data: action.data,
+          value: action.value,
+          gas: action.gas ?? 200_000n,
+        });
+        return await client.waitForTransactionReceipt({ hash });
+      }
+      throw new Error("Unexpected action type");
+    };
+
+    await bunExpect(evm.interpret(script, actionCallback)).rejects.toThrow(
+      /no Transfer of the native currency in the transaction logs: a chain logs them from Glamsterdam \(EIP-7708\)/,
+    );
+  });
+
+  it("captures an event by its bare name, with the published ABI", async () => {
+    const evm = new Interpreter(evml.registry, {
+      account: walletClient.account!.address,
+      transports: getTransports(),
+    });
+    evm.switchChainId(gnosis.id);
+    await evm.interpret(
+      `
+      set $wxdai 0xe91d153e0b41518a2ce8dd3d7944fa863463a97d
+      exec $wxdai "deposit()" --value 0.001e18 -> Deposit [_ $amount]
+    `,
+      async (action: Action) => {
+        if (!isTransactionAction(action)) throw new Error("not a transaction");
+        const hash = await walletClient.sendTransaction({
+          account: walletClient.account!,
+          chain: gnosis,
+          to: action.to,
+          data: action.data,
+          value: action.value,
+          gas: 200_000n,
+        });
+        return await client.waitForTransactionReceipt({ hash });
+      },
+    );
+    bunExpect(String(evm.getBinding("$amount", BindingsSpace.USER))).toBe(
+      "1000000000000000",
+    );
+  });
+
+  it("decodes a named emitter's event with its own ABI, when another contract is called", async () => {
+    // The transaction goes to a contract with no known ABI, whose receipt
+    // carries a log of WXDAI's.
+    const wxdai = "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d";
+    const evm = new Interpreter(evml.registry, {
+      account: walletClient.account!.address,
+      transports: getTransports(),
+    });
+    evm.switchChainId(gnosis.id);
+    await evm.interpret(
+      `
+      set $wxdai ${wxdai}
+      exec ${unverifiedContract} "route()" -> $wxdai:Deposit [_ $amount]
+    `,
+      async () => ({
+        logs: [
+          {
+            address: wxdai,
+            topics: [
+              toEventSelector("Deposit(address,uint256)"),
+              pad(walletClient.account!.address),
+            ],
+            data: pad("0x07"),
+          },
+        ],
+      }),
+    );
+    bunExpect(String(evm.getBinding("$amount", BindingsSpace.USER))).toBe("7");
   });
 
   it("should capture event value from a batch command", async () => {
