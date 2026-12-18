@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
@@ -47,7 +48,7 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { amount, token, to, pool }, { opts }) {
+  async run(module, { amount, token, to, pool }, { opts, report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -56,12 +57,18 @@ export default defineCommand<Superfluid>({
     const parsed = parseAmount(amount, undefined, module);
     const account = await module.getSender();
     const from = opts.from ?? account;
-    return [
-      encodeAction(
-        GDA_FORWARDER,
-        "distribute(address,address,address,uint256,bytes)",
-        [superToken, from, pool, amountParam(parsed), "0x"],
-      ),
-    ];
+    return report
+      .task(
+        words`Distribute ${words.amount(superToken, parsed)} to the pool ${pool}`,
+      )
+      .send(
+        "distribute",
+        encodeAction(
+          GDA_FORWARDER,
+          "distribute(address,address,address,uint256,bytes)",
+          [superToken, from, pool, amountParam(parsed), "0x"],
+        ),
+        { noun: "distribution" },
+      );
   },
 });

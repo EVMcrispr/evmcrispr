@@ -1,4 +1,4 @@
-import { defineCommand } from "@evmcrispr/sdk";
+import { defineCommand, words } from "@evmcrispr/sdk";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
 import { parseAmount, rejectNative } from "../utils/amounts";
@@ -37,7 +37,7 @@ export default defineCommand<Lending>({
         "Account whose debt grows (requires prior credit delegation; defaults to the connected account)",
     },
   ],
-  async run(module, { amount, token }, { opts }) {
+  async run(module, { amount, token }, { opts, report }) {
     rejectNative(token);
     const amountOut = parseAmount(amount, module);
     const chainId = await module.getChainId();
@@ -52,6 +52,10 @@ export default defineCommand<Lending>({
       onBehalfOf,
       to: from,
     });
-    return plan.actions;
+    return report
+      .task(
+        words`Borrow ${words.amount(token, amountOut)} from ${adapter.name}`,
+      )
+      .send("borrow", plan.actions, { noun: "loan" });
   },
 });

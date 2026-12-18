@@ -1,4 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Ens from "..";
 import { nameWrapperMap, registryMap, requireAddress } from "../addresses";
 import { v2Name } from "../ethRegistry";
@@ -17,27 +18,34 @@ export default defineCommand<Ens>({
       description: "Resolver address",
     },
   ],
-  async run(module, { name, resolver }) {
+  async run(module, { name, resolver }, { report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
     const v2 = await v2Name(client, chainId, name);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Set the resolver of ${words.or(name, "the name")} to ${words.or(resolver, "a contract")}`,
+        )
+        .send("set the resolver", actions, { noun: "change" });
+
     if (v2) {
       // ENSv2: the name's resolver is set on its registry token, by an
       // account with the set-resolver role (the owner gets it at registration).
-      return [
+      return send(
         encodeAction(v2.registry, "setResolver(uint256,address)", [
           v2.tokenId,
           resolver,
         ]),
-      ];
+      );
     }
     const node = getNode(name);
     const target = (await isWrapped(client, chainId, node))
       ? requireAddress(nameWrapperMap, chainId, "NameWrapper")
       : requireAddress(registryMap, chainId, "registry");
-    return [
+    return send(
       encodeAction(target, "setResolver(bytes32,address)", [node, resolver]),
-    ];
+    );
   },
 });

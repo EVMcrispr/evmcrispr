@@ -1,5 +1,6 @@
 import type { Action, Module } from "@evmcrispr/sdk";
 import { coerceBoolean } from "@evmcrispr/sdk";
+
 import type { SmartAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { buildApprovalActions } from "./approval";
@@ -17,7 +18,7 @@ export function skipPrereqs(opts: Record<string, any>): boolean {
  * Prepend the auto-approve actions a command needs, honoring the
  * --no-approve escape hatch.
  */
-export async function withApproval(
+export async function approved(
   module: Module,
   actions: Action[],
   token: Address,

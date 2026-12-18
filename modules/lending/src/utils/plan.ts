@@ -1,5 +1,6 @@
 import type { Action, Module } from "@evmcrispr/sdk";
 import { coerceBoolean } from "@evmcrispr/sdk";
+
 import type { Address } from "viem";
 import type { LendingPlan } from "../adapters/types";
 import { buildApprovalActions } from "./approval";
@@ -8,7 +9,7 @@ import { buildApprovalActions } from "./approval";
  * Prepend the auto-approve actions a plan asks for, honoring the
  * --no-approve escape hatch.
  */
-export async function withApproval(
+export async function planActions(
   module: Module,
   plan: LendingPlan,
   token: Address,

@@ -1,8 +1,10 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam, getSmartCompileContext } from "@evmcrispr/sdk/onchain";
 import type { Abi } from "viem";
@@ -12,6 +14,7 @@ import { cfaForwarder } from "../addresses";
 import { requireCore } from "../utils/protocol";
 import { parseFlowRate } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
+import { rateText } from "../utils/words";
 
 export default defineCommand<Superfluid>({
   smartSupport: { kind: "runtime" },
@@ -54,7 +57,7 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { rate, token, to, receiver }, { opts }) {
+  async run(module, { rate, token, to, receiver }, { opts, report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -62,6 +65,13 @@ export default defineCommand<Superfluid>({
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSuperToken(module, token);
     const flowRate = parseFlowRate(rate, "<rate>", module);
+    const send = (action: Action) =>
+      report
+        .task(
+          words`Stream ${rateText(superToken, flowRate)} to ${words.or(receiver, "an account")}`,
+        )
+        .send("set the stream", action, { noun: "stream" });
+
     const userData = opts["user-data"] ?? "0x";
 
     const account = await module.getSender();
@@ -70,13 +80,13 @@ export default defineCommand<Superfluid>({
     // setFlowrate only acts for msg.sender and takes no user data; the
     // explicit create/update pair covers the operator and user-data cases.
     if (opts.from === undefined && opts["user-data"] === undefined) {
-      return [
+      return send(
         encodeAction(forwarder, "setFlowrate(address,address,int96)", [
           superToken,
           receiver,
           amountParam(flowRate),
         ]),
-      ];
+      );
     }
 
     if (getSmartCompileContext(module))
@@ -95,7 +105,7 @@ export default defineCommand<Superfluid>({
       current === 0n
         ? "createFlow(address,address,address,int96,bytes)"
         : "updateFlow(address,address,address,int96,bytes)";
-    return [
+    return send(
       encodeAction(forwarder, fn, [
         superToken,
         sender,
@@ -103,6 +113,6 @@ export default defineCommand<Superfluid>({
         amountParam(flowRate),
         userData,
       ]),
-    ];
+    );
   },
 });

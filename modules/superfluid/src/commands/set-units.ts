@@ -4,6 +4,7 @@ import {
   encodeAction,
   fieldItem,
   Num,
+  words,
 } from "@evmcrispr/sdk";
 import {
   amountParam,
@@ -45,7 +46,7 @@ export default defineCommand<Superfluid>({
     to: () => [fieldItem("to")],
     in: () => [fieldItem("in")],
   },
-  async run(module, { units, to, member, in: inKeyword, pool }) {
+  async run(module, { units, to, member, in: inKeyword, pool }, { report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -62,12 +63,18 @@ export default defineCommand<Superfluid>({
     if (!isRuntimeValue(parsed) && (parsed < 0n || parsed > 2n ** 128n - 1n)) {
       throw new ErrorException("<units> must fit in uint128");
     }
-    return [
-      encodeAction(
-        GDA_FORWARDER,
-        "updateMemberUnits(address,address,uint128,bytes)",
-        [pool, member, amountParam(parsed), "0x"],
-      ),
-    ];
+    return report
+      .task(
+        words`Give ${words.or(member, "a member")} ${words.or(parsed, "its")} units in the pool ${pool}`,
+      )
+      .send(
+        "set the units",
+        encodeAction(
+          GDA_FORWARDER,
+          "updateMemberUnits(address,address,uint128,bytes)",
+          [pool, member, amountParam(parsed), "0x"],
+        ),
+        { noun: "change" },
+      );
   },
 });

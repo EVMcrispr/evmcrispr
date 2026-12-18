@@ -1,8 +1,9 @@
+import type { Param } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
-  type Param,
+  words,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -51,7 +52,7 @@ export default defineCommand<Token>({
         "Maximum recipients for a runtime array (default 32, at most 256); exceeding it reverts the batch",
     },
   ],
-  async run(module, { token, recipients, amounts }, { opts, node }) {
+  async run(module, { token, recipients, amounts }, { opts, node, report }) {
     if (isRuntimeValue(recipients) && recipients.abiType.type === "address[]") {
       const count = smartArrayLength(module, recipients);
       await assertSmartComparison(
@@ -112,7 +113,7 @@ export default defineCommand<Token>({
           ),
         ],
       );
-      return [];
+      return;
     }
     if (isRuntimeValue(recipients)) {
       const length = recipients.abiType.type.match(/^address\[(\d+)\]$/)?.[1];
@@ -176,11 +177,20 @@ export default defineCommand<Token>({
       );
     }
 
-    return recipientList.map((to, i) =>
-      encodeAction(token, "transfer(address,uint256)", [
-        to as string,
-        amountList[i] as Param,
-      ]),
+    const count = recipientList.length;
+    const task = report.task(
+      words`Send ${words.token(token)} to ${count} account${count === 1 ? "" : "s"}`,
     );
+    recipientList.forEach((to, i) => {
+      task.send(
+        words`transfer ${words.amount(token, amountList[i])} to ${words.or(to, "an account")}`,
+        encodeAction(token, "transfer(address,uint256)", [
+          to as string,
+          amountList[i] as Param,
+        ]),
+        { noun: "transfer" },
+      );
+    });
+    return task;
   },
 });

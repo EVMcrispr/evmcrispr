@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
@@ -31,19 +32,23 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { from: () => [fieldItem("from")] },
-  async run(module, { from, pool }, { opts }) {
+  async run(module, { from, pool }, { opts, report }) {
     if (from !== "from") {
       throw new ErrorException(`expected keyword "from", got "${from}"`);
     }
     await requireCore(module);
     const account = await module.getSender();
     const member = opts.for ?? account;
-    return [
-      encodeAction(GDA_FORWARDER, "claimAll(address,address,bytes)", [
-        pool,
-        member,
-        "0x",
-      ]),
-    ];
+    return report
+      .task(words`Claim from the pool ${pool}`)
+      .send(
+        "claim",
+        encodeAction(GDA_FORWARDER, "claimAll(address,address,bytes)", [
+          pool,
+          member,
+          "0x",
+        ]),
+        { noun: "claim" },
+      );
   },
 });

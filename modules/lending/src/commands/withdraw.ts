@@ -1,4 +1,4 @@
-import { defineCommand, fieldItem } from "@evmcrispr/sdk";
+import { defineCommand, fieldItem, words } from "@evmcrispr/sdk";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
 import { parseAmountOrMax, rejectNative } from "../utils/amounts";
@@ -41,7 +41,7 @@ export default defineCommand<Lending>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount, token }, { opts }) {
+  async run(module, { amount, token }, { opts, report }) {
     rejectNative(token);
     const parsed = parseAmountOrMax(amount, module);
     const chainId = await module.getChainId();
@@ -55,6 +55,8 @@ export default defineCommand<Lending>({
       onBehalfOf: from,
       to: opts.to ?? from,
     });
-    return plan.actions;
+    return report
+      .task(words`Withdraw ${words.amount(token, parsed)} from ${adapter.name}`)
+      .send("withdraw", plan.actions, { noun: "withdrawal" });
   },
 });

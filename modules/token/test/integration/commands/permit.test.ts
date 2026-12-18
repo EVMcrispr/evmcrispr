@@ -1,13 +1,19 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
-import { type Action, isWalletAction } from "@evmcrispr/sdk";
+import { type Action, type Entry, isWalletAction } from "@evmcrispr/sdk";
 import {
   expect,
   getPublicClient,
   getTransports,
   getWalletClients,
 } from "@evmcrispr/test-utils";
-import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
 import { installSelectorMock } from "@evmcrispr/test-utils/onchain";
 import type { WalletClient } from "viem";
 import {
@@ -84,6 +90,37 @@ describe("Token > commands > permit > with wallet", () => {
     return { account, evm, actionCallback, getTypedData: () => typedData };
   }
 
+  it("is one box: the signature, then the transaction", async () => {
+    const account = walletClient.account!;
+    const boxes: Entry[] = [];
+    const evm = new Interpreter(evml.registry, {
+      account: account.address,
+      transports: getTransports(),
+      onEntry: boxListener((box) => boxes.push(box)),
+    });
+    evm.switchChainId(gnosis.id);
+    await evm.interpret(
+      `load token\ntoken:permit 100e18 ${GNO} for ${SOME_ADDRESS}`,
+      async (action) => {
+        if (!isWalletAction(action)) return { status: "success" };
+        return `0x${"11".repeat(64)}1b`;
+      },
+    );
+    expect(new Set(boxes.map((box) => box.id)).size).to.eq(1);
+    expect(boxes[0].title).to.eq(`Permit 100 GNO to ${SOME_ADDRESS}`);
+    const details = boxes.map((box) => [box.detail, progressOf(box)[0]]);
+    expect(details).to.deep.include([
+      `Signature: waiting for wallet…\n\nToken \`${GNO}\``,
+      0,
+    ]);
+    expect(details).to.deep.include(["Waiting for wallet…", 1]);
+    expect(boxes.at(-1)).to.deep.include({
+      state: "done",
+      detail: "Permitted",
+    });
+    expect(progressOf(boxes.at(-1)!)).to.eql([2, 2]);
+  });
+
   it("should encode a valid permit call for an EIP-2612 token exposing version()", async () => {
     const { account, evm, actionCallback, getTypedData } = createRunner();
 
@@ -132,41 +169,6 @@ token:permit 100e18 ${GNO} for ${SOME_ADDRESS} --deadline 1800000000`,
     expect(recovered).to.equal(account.address);
   });
 
-  it("should default the deadline to max uint256", async () => {
-    const { evm, actionCallback } = createRunner();
-
-    const actions = await evm.interpret(
-      `load token
-token:permit 100e18 ${GNO} for ${SOME_ADDRESS}`,
-      actionCallback,
-    );
-
-    const { args } = decodeFunctionData({
-      abi: PERMIT_ABI,
-      data: (actions[0] as { data: `0x${string}` }).data,
-    });
-    expect(args[3]).to.equal(maxUint256);
-  });
-
-  it("should resolve the domain through eip712Domain() (EIP-5267)", async () => {
-    const { evm, actionCallback, getTypedData } = createRunner();
-
-    const actions = await evm.interpret(
-      `load token
-token:permit 100e18 ${SDAI} for ${SOME_ADDRESS}`,
-      actionCallback,
-    );
-
-    expect(actions).to.have.length(1);
-    const typedData = getTypedData();
-    expect(typedData.domain).to.eql({
-      name: "Savings xDAI",
-      version: "1",
-      chainId: 100,
-      verifyingContract: SDAI,
-    });
-  });
-
   it("refuses a token that names another contract as its signing domain", async () => {
     const fake = "0x00000000000000000000000000000000000F4Ce1";
     const domain = {
@@ -211,6 +213,41 @@ token:permit 100e18 ${SDAI} for ${SOME_ADDRESS}`,
       .catch((err) => String(err.message));
     expect(refused).to.include("the permit was not signed");
     expect(getTypedData()).to.equal(undefined);
+  });
+
+  it("should default the deadline to max uint256", async () => {
+    const { evm, actionCallback } = createRunner();
+
+    const actions = await evm.interpret(
+      `load token
+token:permit 100e18 ${GNO} for ${SOME_ADDRESS}`,
+      actionCallback,
+    );
+
+    const { args } = decodeFunctionData({
+      abi: PERMIT_ABI,
+      data: (actions[0] as { data: `0x${string}` }).data,
+    });
+    expect(args[3]).to.equal(maxUint256);
+  });
+
+  it("should resolve the domain through eip712Domain() (EIP-5267)", async () => {
+    const { evm, actionCallback, getTypedData } = createRunner();
+
+    const actions = await evm.interpret(
+      `load token
+token:permit 100e18 ${SDAI} for ${SOME_ADDRESS}`,
+      actionCallback,
+    );
+
+    expect(actions).to.have.length(1);
+    const typedData = getTypedData();
+    expect(typedData.domain).to.eql({
+      name: "Savings xDAI",
+      version: "1",
+      chainId: 100,
+      verifyingContract: SDAI,
+    });
   });
 
   it("should reject tokens without EIP-2612 support", async () => {

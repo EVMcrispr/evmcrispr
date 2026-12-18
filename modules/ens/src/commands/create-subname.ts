@@ -1,8 +1,10 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   normalizeEnsName,
+  words,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { encodeFunctionData, labelhash, zeroAddress } from "viem";
@@ -77,12 +79,15 @@ export default defineCommand<Ens>({
         "Subname expiry timestamp (wrapped and ENSv2 parents; ENSv2 default: a year from now)",
     },
   ],
-  async run(module, { parent, label, owner }, { opts }) {
+  async run(module, { parent, label, owner }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
     const parentNode = getNode(parent);
     const normalizedLabel = normalize(label);
+    const task = report.task(words`Create ${normalizedLabel}.${parent}`);
+    const create = (action: Action) =>
+      task.send("create the subname", action, { noun: "subname" });
 
     const v2 = await v2Name(client, chainId, parent);
     if (v2) {
@@ -91,7 +96,6 @@ export default defineCommand<Ens>({
           "--fuses do not apply to ENSv2 names: their subnames get roles, not fuses",
         );
       }
-      const actions = [];
       let registry = await v2Subregistry(client, v2);
       if (registry === zeroAddress) {
         // The parent's own registry of subnames, with the sender holding
@@ -109,17 +113,22 @@ export default defineCommand<Ens>({
           }),
           sender,
         );
-        actions.push(
-          deployment.action,
-          encodeAction(v2.registry, "setSubregistry(uint256,address)", [
-            v2.tokenId,
-            deployment.address,
-          ]),
-        );
+        task
+          .send(words`deploy the registry of ${parent}`, deployment.action, {
+            noun: "deployment",
+          })
+          .send(
+            words`use it for ${parent}`,
+            encodeAction(v2.registry, "setSubregistry(uint256,address)", [
+              v2.tokenId,
+              deployment.address,
+            ]),
+            { noun: "change of registry" },
+          );
         registry = deployment.address;
       }
       const expiry = opts.expiry ?? (await client.getBlock()).timestamp + YEAR;
-      actions.push(
+      return create(
         encodeAction(
           registry,
           "register(string,address,address,address,uint256,uint64)",
@@ -133,7 +142,6 @@ export default defineCommand<Ens>({
           ],
         ),
       );
-      return actions;
     }
 
     const resolver =
@@ -158,7 +166,7 @@ export default defineCommand<Ens>({
         );
         validateFusePrereqs(fuses, currentFuses, { isChild: true });
       }
-      return [
+      return create(
         encodeAction(
           requireAddress(nameWrapperMap, chainId, "NameWrapper"),
           "setSubnodeRecord(bytes32,string,address,address,uint64,uint32,uint64)",
@@ -172,7 +180,7 @@ export default defineCommand<Ens>({
             opts.expiry ?? 0,
           ],
         ),
-      ];
+      );
     }
 
     if (opts.fuses !== undefined || opts.expiry !== undefined) {
@@ -181,12 +189,12 @@ export default defineCommand<Ens>({
       );
     }
 
-    return [
+    return create(
       encodeAction(
         requireAddress(registryMap, chainId, "registry"),
         "setSubnodeRecord(bytes32,bytes32,address,address,uint64)",
         [parentNode, labelhash(normalizedLabel), owner, resolver, 0],
       ),
-    ];
+    );
   },
 });

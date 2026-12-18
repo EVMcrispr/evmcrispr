@@ -1,4 +1,4 @@
-import { BindingsSpace, defineCommand } from "@evmcrispr/sdk";
+import { BindingsSpace, defineCommand, words } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { encodeFunctionData } from "viem";
 import type Ens from "..";
@@ -37,7 +37,7 @@ export default defineCommand<Ens>({
         "Salt of the resolver's address, with the sender (default: random)",
     },
   ],
-  async run(module, { variable }, { opts }) {
+  async run(module, { variable }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const sender = (await module.getSender()) as Address;
@@ -66,6 +66,8 @@ export default defineCommand<Ens>({
       undefined,
       true,
     );
-    return [action];
+    return report
+      .task(words`Deploy a resolver at ${address}`)
+      .send("deploy the resolver", action, { noun: "deployment" });
   },
 });
