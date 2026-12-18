@@ -1,5 +1,11 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  functionName,
+  words,
+} from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { zeroAddress } from "viem";
 import type Std from "..";
 
 export default defineCommand<Std>({
@@ -58,7 +64,7 @@ export default defineCommand<Std>({
       description: "Transaction nonce override",
     },
   ],
-  async run(_module, { contractAddress, signature, params }, { opts }) {
+  async run(_module, { contractAddress, signature, params }, { opts, report }) {
     const execAction = encodeAction(contractAddress, signature, params, {
       value:
         opts.value === undefined
@@ -90,6 +96,15 @@ export default defineCommand<Std>({
       execAction.nonce = Number(opts.nonce);
     }
 
-    return [execAction];
+    const { value } = opts;
+    const sent =
+      value === undefined
+        ? ""
+        : words` with ${words.amount(zeroAddress, isRuntimeValue(value) ? value : BigInt(value))}`;
+    return report
+      .task(
+        words`Call ${functionName(signature)} on ${words.or(contractAddress, "a contract")}${sent}`,
+      )
+      .send("make the call", execAction, { noun: "call" });
   },
 });

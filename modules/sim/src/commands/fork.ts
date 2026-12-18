@@ -1,6 +1,9 @@
+import type {
+  Action,
+  BlockExpressionNode,
+  TransactionAction,
+} from "@evmcrispr/sdk";
 import {
-  type Action,
-  type BlockExpressionNode,
   chainLabel,
   defineCommand,
   ErrorException,
@@ -12,7 +15,7 @@ import {
   isWalletAction,
   RevertError,
   resolveChainId,
-  type TransactionAction,
+  timeText,
 } from "@evmcrispr/sdk";
 import {
   type Address,
@@ -42,6 +45,7 @@ import {
   delegatecallStub,
   delegatecallSuggestionLog,
 } from "../lib/delegatecall";
+import { ForkEntry } from "../lib/fork-entry";
 import {
   collectSwitchTargets,
   ForkManager,
@@ -119,7 +123,7 @@ export default defineCommand<Sim>({
         "Simulation backend (anvil, hardhat, tenderly, tenderly-multichain, ethereumjs, revm, rpc: the chain's own node, through eth_simulateV1)",
     },
   ],
-  async run(module, { block }, { opts, interpreters }) {
+  async run(module, { block }, { opts, interpreters, report }) {
     const { interpretNode } = interpreters;
     const blockExpressionNode = block as BlockExpressionNode;
 
@@ -167,18 +171,24 @@ export default defineCommand<Sim>({
       auth = { user, project, accessKey };
     }
 
+    const switchTargets = collectSwitchTargets(blockExpressionNode);
+    const entry = new ForkEntry(module, report, mode, chainId, switchTargets);
     const forkManager = new ForkManager(module, mode, {
       blockNumber: blockNumber ? Number(blockNumber.toString()) : undefined,
       auth,
       // The environments API needs every network at creation time, so scan
       // the block for literal switch targets upfront.
       multichainTargets:
-        mode === "tenderly-multichain"
-          ? collectSwitchTargets(blockExpressionNode)
-          : undefined,
+        mode === "tenderly-multichain" ? switchTargets : undefined,
     });
 
-    await forkManager.init(chainId);
+    try {
+      await forkManager.init(chainId);
+    } catch (err) {
+      entry.stopped(err, []);
+      throw err;
+    }
+    entry.running(chainId, forkManager.tenderlyLinks);
     module.mode = mode;
     module.activeChainId = chainId;
     if (from) {
@@ -223,20 +233,6 @@ export default defineCommand<Sim>({
 
     const prefix = rpcPrefix(mode);
     let relaySeq = 0;
-
-    const logTenderlyLinks = (outcome: string) => {
-      for (const link of forkManager.tenderlyLinks) {
-        module.context.log(
-          `${outcome}: [*Click here to watch on Tenderly*](${link}).`,
-        );
-      }
-    };
-
-    const onError = () => {
-      if (mode === "tenderly" || mode === "tenderly-multichain") {
-        logTenderlyLinks(":error: A transaction failed");
-      }
-    };
 
     const withImpersonation = async <T>(
       sender: string,
@@ -284,8 +280,8 @@ export default defineCommand<Sim>({
             note: parsed.note,
           });
           if (parsed.dstChainId !== srcChainId)
-            module.context.log(
-              `Queued ${handler.id} transfer ${chainLabel(srcChainId)} → ${chainLabel(parsed.dstChainId)}` +
+            entry.say(
+              `The ${handler.name ?? handler.id} transfer from ${chainLabel(srcChainId)} to ${chainLabel(parsed.dstChainId)} is on its way` +
                 (parsed.note ? ` (${parsed.note})` : ""),
             );
         }
@@ -307,13 +303,14 @@ export default defineCommand<Sim>({
         );
         if (!handler) continue;
         if (delivery.srcChainId !== dstChainId)
-          module.context.log(
-            `Delivering ${delivery.handlerId} transfer from ${chainLabel(delivery.srcChainId)}`,
+          entry.say(
+            `Delivering the ${handler.name ?? handler.id} transfer from ${chainLabel(delivery.srcChainId)} to ${chainLabel(dstChainId)}`,
           );
         const actions = await handler.buildDelivery(module, delivery.log, {
           srcChainId: delivery.srcChainId,
           dstChainId,
           txLogs: delivery.txLogs,
+          report,
         });
         // Delivery receipts are deliberately not relay-scanned: a mocked
         // destination leg that emits a watched event must not chain-relay.
@@ -329,7 +326,9 @@ export default defineCommand<Sim>({
       // chain at interpret time — repair it to point at the fork.
       module.context.setClient(handle.publicClient);
       module.activeChainId = dstChainId;
+      entry.running(dstChainId, forkManager.tenderlyLinks);
       await drainDeliveries(dstChainId);
+      entry.running(dstChainId, forkManager.tenderlyLinks);
     };
 
     // ── Virtual admin methods for relay deliveries ───────────────────────
@@ -448,7 +447,9 @@ export default defineCommand<Sim>({
         // Real-time waits are simulated by warping the fork's clock instead
         // of sleeping.
         const seconds = BigInt(Number(action.args.seconds ?? 0));
-        module.context.log(`Advancing fork time by ${seconds}s`);
+        entry.say(
+          `Moved the fork's clock ${timeText(Number(seconds))} forward`,
+        );
         for (const rpcAction of buildWaitActions(module, seconds)) {
           await execAction(rpcAction, { relayScan: false });
         }
@@ -517,8 +518,8 @@ export default defineCommand<Sim>({
             },
             { relayScan: false },
           );
-          module.context.log(
-            `Installed EIP-7702 delegation to ${DELEGATOR_ADDRESS} on ${sender}`,
+          entry.say(
+            `Installed an EIP-7702 delegation to ${DELEGATOR_ADDRESS} on ${sender} to run the batch`,
           );
         }
 
@@ -634,7 +635,6 @@ export default defineCommand<Sim>({
             hash: tx,
           });
           if (receipt.status === "reverted") {
-            onError();
             // Replay via eth_call to extract revert data
             let revertData: `0x${string}` | undefined;
             try {
@@ -827,19 +827,12 @@ export default defineCommand<Sim>({
           });
         }
       }
+      entry.ended(module.pendingDeliveries);
+    } catch (err) {
+      entry.stopped(err, module.pendingDeliveries);
+      throw err;
     } finally {
-      if (module.pendingDeliveries.length > 0) {
-        const destinations = [
-          ...new Set(module.pendingDeliveries.map((d) => d.dstChainId)),
-        ]
-          .map(chainLabel)
-          .join(", ");
-        module.context.log(
-          `:warning: ${module.pendingDeliveries.length} bridge transfer(s) were never delivered — ` +
-            `the script did not switch to destination chain(s): ${destinations}`,
-        );
-        module.pendingDeliveries.length = 0;
-      }
+      module.pendingDeliveries.length = 0;
       module.mode = null;
       module.activeChainId = null;
       module.relayHandlers.length = 0;
@@ -847,7 +840,7 @@ export default defineCommand<Sim>({
       // real API write) must not outlive the fork.
       module.context.offchain.clear();
       setNonces(outerNonces);
-      // Status boxes opened in the fork follow simulated actions: they end
+      // Entries opened in the fork follow simulated actions: they end
       // with it, not with the script.
       await module.context.endSimulatedBoxes?.("Simulation ended");
       // Restore the pre-fork chain so the rest of the script doesn't see the
@@ -859,21 +852,5 @@ export default defineCommand<Sim>({
       module.context.switchChainId(previousChainId);
       module.context.setConnectedAccount(previousAccount);
     }
-
-    if (mode === "tenderly" || mode === "tenderly-multichain") {
-      logTenderlyLinks(":success: All transactions succeeded");
-    } else if (mode === "anvil" || mode === "hardhat") {
-      module.context.log(
-        `:success: All transactions succeeded on ${mode === "anvil" ? "Anvil" : "Hardhat"} fork.`,
-      );
-    } else {
-      module.context.log(
-        mode === "rpc"
-          ? ":success: All transactions succeeded on the chain's node (eth_simulateV1)."
-          : `:success: All transactions succeeded in-browser (${mode === "revm" ? "Revm/WASM" : "EthereumJS"}).`,
-      );
-    }
-
-    return [];
   },
 });

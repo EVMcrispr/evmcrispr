@@ -1,5 +1,10 @@
 import type { CommandImportMap, Module } from "@evmcrispr/sdk";
-import { defineCommand, defineModule, ErrorException } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  defineModule,
+  ErrorException,
+  passOn,
+} from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import {
   decodeAbiParameters,
@@ -82,7 +87,7 @@ const send = defineCommand<Module>({
       },
     });
 
-    return [
+    return passOn([
       {
         to: EMITTER,
         data: encodeAbiParameters(TRANSFER_PARAMS, [
@@ -91,7 +96,7 @@ const send = defineCommand<Module>({
           BigInt(amount as any),
         ]),
       },
-    ];
+    ]);
   },
 });
 
@@ -112,7 +117,6 @@ const assertBalance = defineCommand<Module>({
         `balance mismatch on chain ${await module.getChainId()}: expected ${expected}, got ${balance}`,
       );
     }
-    return [];
   },
 });
 

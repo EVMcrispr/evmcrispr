@@ -69,7 +69,9 @@ sim:fork --using anvil (
 
     expect(
       logs.some((l) =>
-        l.includes("Queued test-bridge transfer Gnosis → Ethereum"),
+        l.includes(
+          "test-bridge transfer from Gnosis to Ethereum is on its way",
+        ),
       ),
     ).to.be.true;
   });

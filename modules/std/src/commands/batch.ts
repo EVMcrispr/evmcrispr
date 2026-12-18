@@ -8,6 +8,7 @@ import {
   defineCommand,
   ErrorException,
   isTransactionAction,
+  passOn,
 } from "@evmcrispr/sdk";
 import { compileSmartBatch } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
@@ -54,9 +55,10 @@ export default defineCommand<Std>({
           salt: opts.salt,
         },
       );
-      return plan.steps.length
-        ? [{ type: "smartBatch", chainId: plan.chainId, from: account, plan }]
-        : [];
+      if (!plan.steps.length) return;
+      return passOn([
+        { type: "smartBatch", chainId: plan.chainId, from: account, plan },
+      ]);
     }
     const { interpretNode } = interpreters;
 
@@ -73,7 +75,7 @@ export default defineCommand<Std>({
     const txActions = blockActions as TransactionAction[];
 
     if (txActions.length === 0) {
-      return [];
+      return;
     }
 
     const chainId = await module.getChainId();
@@ -95,6 +97,6 @@ export default defineCommand<Std>({
       actions: txActions,
     };
 
-    return [batched];
+    return passOn([batched]);
   },
 });
