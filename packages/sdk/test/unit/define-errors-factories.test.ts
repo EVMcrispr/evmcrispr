@@ -48,7 +48,7 @@ describe("defineCommand declared errors", () => {
         name: "twap",
         args: [],
         errors: { lowercase: { description: "nope" } },
-        run: async () => [],
+        run: async () => {},
       }),
     ).toThrow(/command "twap".*lowercase/s);
 
@@ -57,7 +57,7 @@ describe("defineCommand declared errors", () => {
         name: "twap",
         args: [],
         errors: { BadField: { description: "x", fields: [{ name: "a" }] } },
-        run: async () => [],
+        run: async () => {},
       } as any),
     ).toThrow(/command "twap"/);
   });
@@ -67,7 +67,7 @@ describe("defineCommand declared errors", () => {
       name: "twap",
       args: [],
       errors: { ...ERRORS },
-      run: async () => [],
+      run: async () => {},
     });
 
     expect(cmd.errors).toEqual({
@@ -97,7 +97,7 @@ describe("defineCommand declared errors", () => {
   });
 
   it("exposes an empty frozen block when nothing is declared", () => {
-    const cmd = defineCommand({ name: "plain", args: [], run: async () => [] });
+    const cmd = defineCommand({ name: "plain", args: [], run: async () => {} });
     expect(cmd.errors).toEqual({});
     expect(Object.isFrozen(cmd.errors)).toBe(true);
   });
@@ -134,7 +134,6 @@ describe("defineCommand declared errors", () => {
           interpreters: context.interpreters,
           fail: typeof context.fail,
         });
-        return [];
       },
     });
 
@@ -153,7 +152,6 @@ describe("defineCommand declared errors", () => {
       errors: ERRORS,
       async run(_module, _args, context) {
         (context.fail as any)("Nope", "not declared");
-        return [];
       },
     });
     await expect(cmd.run(module, cmdNode(), interpreters)).rejects.toThrow(
@@ -167,7 +165,6 @@ describe("defineCommand declared errors", () => {
       args: [],
       async run(_module, _args, context) {
         (context.fail as any)("Anything", "nope");
-        return [];
       },
     });
     await expect(cmd.run(module, cmdNode(), interpreters)).rejects.toThrow(

@@ -32,7 +32,6 @@ const fork = defineCommand({
     };
     if (error) module.context.suggest?.report([], { error });
     else module.context.suggest?.report([SUGGESTION], { truncated });
-    return [];
   },
 });
 class Sim extends defineModule("sim", {

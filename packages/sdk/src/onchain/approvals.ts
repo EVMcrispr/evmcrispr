@@ -2,8 +2,10 @@ import type { Address } from "viem";
 import { parseAbiItem } from "viem";
 import type { Module } from "../Module";
 import type { Action } from "../types";
+import { described } from "../utils/described";
 import { encodeAction } from "../utils/encoders";
 import { Num } from "../utils/Num";
+import { words } from "../utils/words";
 import { getSmartCompileContext } from "./smart";
 import { amountParam, type SmartAmount } from "./smart-amounts";
 import { isRuntimeValue } from "./smart-types";
@@ -56,17 +58,25 @@ export async function buildApprovalActions(
   const actions: Action[] = [];
   if (allowance > 0n) {
     actions.push(
-      encodeAction(token, "approve(address,uint256)", [
-        spender,
-        Num.fromBigInt(0n),
-      ]),
+      described(
+        encodeAction(token, "approve(address,uint256)", [
+          spender,
+          Num.fromBigInt(0n),
+        ]),
+        "clear the old allowance",
+        { noun: "reset" },
+      ),
     );
   }
   actions.push(
-    encodeAction(token, "approve(address,uint256)", [
-      spender,
-      Num.fromBigInt(needed),
-    ]),
+    described(
+      encodeAction(token, "approve(address,uint256)", [
+        spender,
+        Num.fromBigInt(needed),
+      ]),
+      words`approve ${words.amount(token, needed)}`,
+      { noun: "approval", leaves: "The allowance stays" },
+    ),
   );
   return actions;
 }

@@ -1,7 +1,11 @@
 import type { ActionOutcome } from "@evmcrispr/sdk";
-import { RevertError } from "@evmcrispr/sdk";
+import { outsideText, RevertError } from "@evmcrispr/sdk";
 
 const MAX_DEPTH = 8;
+
+/** A contract, a wallet or an RPC wrote it, and entries say it. */
+const reasonOf = (err: unknown) =>
+  outsideText(err instanceof Error ? err.message : String(err), 500);
 
 /** Walks the cause chain: names survive the worker boundary
  *  (see worker/protocol.ts serializeError), classes may not. */
@@ -12,11 +16,8 @@ export function classifyError(err: unknown): ActionOutcome {
     if (name === "UserRejectedRequestError" || code === 4001)
       return { kind: "rejected", reason: "Rejected in wallet" };
     if (level instanceof RevertError || name === "RevertError")
-      return { kind: "reverted", reason: (level as Error).message };
+      return { kind: "reverted", reason: reasonOf(level) };
     level = (level as { cause?: unknown }).cause;
   }
-  return {
-    kind: "failed",
-    reason: err instanceof Error ? err.message : String(err),
-  };
+  return { kind: "failed", reason: reasonOf(err) };
 }

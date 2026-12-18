@@ -9,6 +9,7 @@ export {
   parseScript,
 } from "@evmcrispr/core";
 export * from "./assert";
+export * from "./entries";
 export * from "./evml";
 export * from "./expects";
 export { registerAllModules } from "./modules";

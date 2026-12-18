@@ -150,9 +150,7 @@ describe("defineCommand auto ABI type resolution", () => {
         { name: "sig", type: "write-abi" },
         { name: "params", type: "any", rest: true },
       ],
-      async run() {
-        return [];
-      },
+      async run() {},
     });
 
     const node = {
@@ -182,9 +180,7 @@ describe("defineCommand auto ABI type resolution", () => {
         { name: "sig", type: "write-abi" },
         { name: "params", type: "any", rest: true },
       ],
-      async run() {
-        return [];
-      },
+      async run() {},
     });
 
     const node = {
@@ -201,16 +197,14 @@ describe("defineCommand auto ABI type resolution", () => {
     } as any;
 
     const result = await command.run(stubModule(), node, identityInterpreters);
-    expect(result).toEqual([]);
+    expect(result).toBeUndefined();
   });
 
   it("should skip validation when no ABI arg precedes rest", async () => {
     const command = defineCommand<Module>({
       name: "test-any",
       args: [{ name: "params", type: "any", rest: true }],
-      async run() {
-        return [];
-      },
+      async run() {},
     });
 
     const node = {
@@ -222,7 +216,7 @@ describe("defineCommand auto ABI type resolution", () => {
     } as any;
 
     const result = await command.run(stubModule(), node, identityInterpreters);
-    expect(result).toEqual([]);
+    expect(result).toBeUndefined();
   });
 
   it("should validate address params from signature", async () => {
@@ -232,9 +226,7 @@ describe("defineCommand auto ABI type resolution", () => {
         { name: "sig", type: "write-abi" },
         { name: "params", type: "any", rest: true },
       ],
-      async run() {
-        return [];
-      },
+      async run() {},
     });
 
     const node = {

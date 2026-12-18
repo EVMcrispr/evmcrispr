@@ -11,6 +11,7 @@ import type {
   Node,
   NodesInterpreters,
   NormalizedDeclaredErrorsOf,
+  Report,
 } from "../types";
 import { BindingsSpace, NodeType } from "../types";
 import { buildArgsLengthErrorMsg, coerceBoolean } from "./args";
@@ -29,10 +30,13 @@ import {
   coerceArgType,
   validateArgType,
 } from "./schema";
+import { silentReport } from "./silentReport";
 
 export interface HelperContext<E extends DeclaredErrors = DeclaredErrors> {
   node: HelperFunctionNode;
   interpreters: NodesInterpreters;
+  /** Says what the helper does. */
+  report: Report;
   /** Refuse to return a value with one of the helper's declared errors,
    *  typed against their names and exact field shapes. Always throws. */
   fail: FailFn<E>;
@@ -368,6 +372,7 @@ export function defineHelper<
     const result = await run(module as M, parsedArgs, {
       node: h,
       interpreters,
+      report: interpreters.report ?? silentReport,
       fail,
     });
 

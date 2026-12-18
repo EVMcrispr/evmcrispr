@@ -44,7 +44,7 @@ describe("defineCommand experimental gating", () => {
     name: "expcmd",
     experimental: true,
     args: [],
-    run: async () => [],
+    run: async () => {},
   });
 
   it("copies the flag onto the ICommand", () => {
@@ -58,7 +58,7 @@ describe("defineCommand experimental gating", () => {
     setEnv("true");
     await expect(
       cmd.run(null as any, cmdNode(), interpreters),
-    ).resolves.toEqual([]);
+    ).resolves.toBeUndefined();
   });
 
   it("rejects an experimental option while disabled", async () => {
@@ -66,7 +66,7 @@ describe("defineCommand experimental gating", () => {
       name: "stable",
       args: [],
       opts: [{ name: "extra", type: "string", experimental: true }],
-      run: async () => [],
+      run: async () => {},
     });
     const node = cmdNode([{ name: "extra", value: { value: "v" } }]);
     await expect(withOpt.run(null as any, node, interpreters)).rejects.toThrow(
@@ -75,7 +75,7 @@ describe("defineCommand experimental gating", () => {
     setEnv("true");
     await expect(
       withOpt.run({ types: {} } as any, node, interpreters),
-    ).resolves.toEqual([]);
+    ).resolves.toBeUndefined();
   });
 });
 

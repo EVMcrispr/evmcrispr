@@ -65,7 +65,6 @@ export const twap = defineCommand<Module, typeof TWAP_ERRORS>({
       );
     // @ts-expect-error the two-argument form is fieldless names only
     if (Math.random() > 1) fail("BelowMinimum", "below");
-    return [];
   },
 });
 
@@ -76,7 +75,6 @@ export const plain = defineCommand<Module>({
   async run(_module, _args, { fail }) {
     // @ts-expect-error nothing is declared, so no name can be raised
     if (Math.random() > 1) fail("Anything", "nope");
-    return [];
   },
 });
 
@@ -98,7 +96,6 @@ export const inline = defineCommand({
     if (Math.random() > 1) fail("SameToken", "the tokens are the same");
     // @ts-expect-error `left` is a number field, not a string
     if (Math.random() > 1) fail("Dust", { left: "1" }, "dust left");
-    return [];
   },
 });
 
@@ -114,7 +111,6 @@ export const spread = defineCommand({
       fail("BelowMinimum", { minimum: 1n, token: "0xdead" }, "below");
     // @ts-expect-error still not a declared name
     if (Math.random() > 1) fail("Nope", "nope");
-    return [];
   },
 });
 
