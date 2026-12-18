@@ -1,4 +1,4 @@
-import type { Address } from "@evmcrispr/sdk";
+import type { Address, Report } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { approvedResolver } from "./approved";
 import {
@@ -28,11 +28,14 @@ export async function gateSignable(
   allow: AllowOpts,
   commandName: string,
   {
+    report,
     competing = false,
     executor,
     enforce = true,
     pending,
   }: {
+    /** Shows what a message says before it is signed. */
+    report: Report;
     competing?: boolean;
     executor?: Address;
     /** What earlier commands collected for the Safe and have not sent. */
@@ -40,7 +43,7 @@ export async function gateSignable(
     enforce?: boolean | ((report: SafeReview) => boolean | Promise<boolean>);
   },
 ): Promise<SafeReview & { findings: SafeFinding[]; enforced: boolean }> {
-  const report = await reviewSafeSignable(
+  const review = await reviewSafeSignable(
     signable,
     await module.getClient(),
     {},
@@ -55,8 +58,8 @@ export async function gateSignable(
     },
   );
   const enforced =
-    typeof enforce === "function" ? await enforce(report) : enforce;
-  const findings = [...report.findings];
+    typeof enforce === "function" ? await enforce(review) : enforce;
+  const findings = [...review.findings];
   if (competing && signable.kind === "transaction")
     findings.push(
       ...assessCompeting(
@@ -71,9 +74,9 @@ export async function gateSignable(
         ),
       ),
     );
-  logSafeSignable(module, signable);
+  logSafeSignable(report, signable);
   if (enforced) enforceFindings(findings, allow, commandName);
-  return { ...report, findings, enforced };
+  return { ...review, findings, enforced };
 }
 
 /** Whether the executor's own approval is one of the signatures an execution

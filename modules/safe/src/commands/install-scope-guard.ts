@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { SCOPE_GUARD_MASTERCOPIES } from "../addresses";
 import {
@@ -26,7 +26,7 @@ export default defineCommand<Safe>({
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, _args, { opts }) {
+  async run(module, _args, { opts, report }) {
     const safe = await module.resolveSafe();
     const salt = opts.salt !== undefined ? toBigInt(opts.salt) : 0n;
     const mastercopy = await pickDeployedMastercopy(
@@ -39,11 +39,17 @@ export default defineCommand<Safe>({
 
     const guard = predictZodiacModuleAddress(mastercopy, initializer, salt);
 
-    module.context.log(`Installing ScopeGuard at ${guard}`);
+    report.note(words`Installing ScopeGuard at ${guard}`);
 
-    return [
-      encodeDeployModule(mastercopy, initializer, salt),
-      encodeAction(safe, "setGuard(address)", [guard]),
-    ];
+    return report
+      .task("Install the ScopeGuard")
+      .send("deploy it", encodeDeployModule(mastercopy, initializer, salt), {
+        noun: "deployment",
+      })
+      .send(
+        "set it as the guard of the Safe",
+        encodeAction(safe, "setGuard(address)", [guard]),
+        { noun: "change of the Safe" },
+      );
   },
 });

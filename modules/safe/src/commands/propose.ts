@@ -1,5 +1,5 @@
-import type { Action, NodesInterpreters } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import type { Action, CommandContext, Task } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { batchDeployment } from "../addresses";
 import {
@@ -13,15 +13,17 @@ import {
   smartPlanFor,
 } from "../utils";
 import { ALLOW_OPTS, HASH_OPT } from "../utils/assess";
-import { followProposal } from "../utils/follow";
+import { proposalReading } from "../utils/follow";
 import { gateSignable } from "../utils/gate";
 import { safeUint } from "../utils/offline";
 import {
   isCancelKeyword,
   postToService,
+  queueLinks,
   rejectionSignable,
   resolveProposer,
 } from "../utils/queue";
+import { signableTitle } from "../utils/sign";
 import {
   contentMessageSignable,
   expectHash,
@@ -77,7 +79,7 @@ export default defineCommand<Safe>({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, proposal }, { opts, interpreters, node }) {
+  async run(module, { safe, proposal }, { opts, interpreters, node, report }) {
     const chainId = await module.getChainId();
     // The wallet's signature proposes it: an owner's is its confirmation,
     // a delegate's vouches for it in the Safe web app. Both are reviewed.
@@ -86,18 +88,14 @@ export default defineCommand<Safe>({
       expectHash(rejection, opts.hash);
       const proposedBy = await resolveProposer(module, safe, opts.via);
       await gateSignable(module, rejection, opts, "safe:propose", {
+        report,
         competing: true,
       });
-      const fromBlock = await followFrom(module, interpreters);
-      await postToService(module, interpreters, rejection, {
-        commandName: "safe:propose",
+      return post(module, { interpreters, report }, rejection, {
         origin: opts.origin ?? "evmcrispr",
         via: opts.via,
         proposedBy,
       });
-      if (fromBlock !== undefined && rejection.kind === "transaction")
-        openProposalBox(module, interpreters, rejection, fromBlock);
-      return [];
     }
     const input = classifySafeInput(proposal, { chainId, safe });
     if (input.kind === "nested")
@@ -125,7 +123,7 @@ export default defineCommand<Safe>({
             { salt: opts.salt },
           )
         : undefined;
-    if (actions?.length === 0) return [];
+    if (actions?.length === 0) return;
     const client = await module.getClient();
     await assertSafeVersion(client, safe);
 
@@ -164,74 +162,63 @@ export default defineCommand<Safe>({
       ? undefined
       : await resolveProposer(module, safe, opts.via);
     await gateSignable(module, signable, opts, "safe:propose", {
+      report,
       competing: signable.kind === "transaction",
       enforce: proposedBy !== undefined,
     });
-    const fromBlock =
-      signable.kind === "transaction"
-        ? await followFrom(module, interpreters)
-        : undefined;
-    await postToService(module, interpreters, signable, {
-      commandName: "safe:propose",
+    const task = await post(module, { interpreters, report }, signable, {
       origin: opts.origin ?? "evmcrispr",
       executionPlan: smartPlanFor(actions),
       via: opts.via,
       proposedBy,
     });
-    if (signable.kind === "transaction" && fromBlock !== undefined) {
-      const outcome = openProposalBox(
-        module,
-        interpreters,
-        signable,
-        fromBlock,
-      );
-      // The block's actions are sent when the Safe executes the proposal:
-      // boxes that follow them (a TWAP inside) wait for it. Smart blocks
-      // lower to new actions, so the collected inner ones are carried too.
-      const inner = [
-        ...new Set<Action>([
-          ...(interpreters.provenance?.collected ?? []),
-          ...(actions ?? []),
-        ]),
-      ];
-      if (inner.length)
-        interpreters.carry?.(inner, outcome.promise, outcome.box);
-    }
-    return [];
+    // The block's actions are sent when the Safe executes the proposal:
+    // what follows them (a TWAP inside) waits for it. Smart blocks lower to
+    // new actions, so the collected inner ones are carried too.
+    const inner = [
+      ...new Set<Action>([
+        ...(interpreters.provenance?.collected ?? []),
+        ...(actions ?? []),
+      ]),
+    ];
+    return inner.length ? task.carry(inner) : task;
   },
 });
 
-/** The block to search for the proposal's execution from, read before it
- *  is posted; `undefined` where no proposal box opens (simulations, or
- *  hosts without boxes). */
-async function followFrom(
+/** Posts the proposal. A transaction's task then holds the run until the
+ *  Safe executes it or its nonce is used by another one. */
+async function post(
   module: Safe,
-  interpreters: NodesInterpreters,
-): Promise<bigint | undefined> {
-  if (interpreters.simulation || !interpreters.box) return undefined;
-  const client = await module.getClient();
-  return client.getBlockNumber({ cacheTime: 0 });
-}
+  { interpreters, report }: Pick<CommandContext, "interpreters" | "report">,
+  signable: SafeSignable,
+  options: Omit<Parameters<typeof postToService>[3], "commandName" | "task">,
+): Promise<Task> {
+  const { chainId, safe } = signable;
+  const task = report.task(words`${signableTitle(signable)}`, {
+    links: report.simulation ? {} : queueLinks(chainId, safe),
+  });
+  const request = { ...options, commandName: "safe:propose", task };
+  if (signable.kind !== "transaction" || report.simulation)
+    return task.done(
+      await postToService(module, interpreters, signable, request),
+    );
 
-/** Opens the proposal's status box, which holds the run until the Safe
- *  executes the proposal or its nonce is used by another transaction. */
-function openProposalBox(
-  module: Safe,
-  interpreters: NodesInterpreters,
-  signable: Extract<SafeSignable, { kind: "transaction" }>,
-  fromBlock: bigint,
-) {
-  const box = interpreters.box!({
-    title: `Safe transaction ${signable.safeTxHash.slice(0, 10)}…`,
-    detail: `Proposed (nonce ${signable.tx.nonce})`,
-    holds: true,
+  // Searched for the execution from before the proposal is posted.
+  const fromBlock = await (await module.getClient()).getBlockNumber({
+    cacheTime: 0,
   });
-  const promise = followProposal(module, box, {
-    chainId: signable.chainId,
-    safe: signable.safe,
-    safeTxHash: signable.safeTxHash,
-    nonce: signable.tx.nonce,
-    fromBlock,
-  });
-  return { box, promise };
+  const posted = await postToService(module, interpreters, signable, request);
+  const { nonce } = signable.tx;
+  task.note(words`${posted}, nonce ${nonce}`);
+  return task.wait(
+    1,
+    proposalReading(module, {
+      chainId,
+      safe,
+      safeTxHash: signable.safeTxHash,
+      nonce,
+      asDelegate: options.proposedBy?.kind === "delegate",
+      fromBlock,
+    }),
+  );
 }

@@ -1,10 +1,15 @@
-import type { Address, NodesInterpreters } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import type { Address, CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
+import { ErrorException, words } from "@evmcrispr/sdk";
+
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import { isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
 import { getOwners, getSafeVersion, getThreshold } from "./reads";
-import { logSafeSignable, requestSafeSignature } from "./sign";
+import {
+  requestSafeSignature,
+  type SignatureRequest,
+  signatureTask,
+} from "./sign";
 import {
   mergeSafeSignables,
   messageSignable,
@@ -99,16 +104,14 @@ export async function signThrough(
   interpreters: NodesInterpreters,
   signable: SafeSignable,
   path: Address[],
-  commandName: string,
-  executionPlan?: SmartBatchPlan,
+  request: SignatureRequest,
 ): Promise<{ owner: Address; signature: SafeSignature }> {
   if (path.length === 1) {
     const { owner, signature } = await requestSafeSignature(
       module,
       interpreters,
       signable,
-      commandName,
-      executionPlan,
+      request,
     );
     return { owner, signature };
   }
@@ -126,17 +129,12 @@ export async function signThrough(
     );
   const message = nestedPayload(signable, version);
   const inner = messageSignable(signable.chainId, ownerSafe, message);
-  module.context.log(
-    `Signing as owner of Safe ${safe} through owner Safe ${ownerSafe}:`,
-  );
-  logSafeSignable(module, inner);
   const { signature } = await signThrough(
     module,
     interpreters,
     inner,
     path.slice(1),
-    commandName,
-    executionPlan,
+    { ...request, through: ownerSafe },
   );
   return {
     owner: ownerSafe,
@@ -154,6 +152,7 @@ export async function signThrough(
 export async function walletSignSafeSignable(
   module: Safe,
   interpreters: NodesInterpreters,
+  report: CommandReport,
   signable: SafeSignable,
   commandName: string,
   {
@@ -170,22 +169,30 @@ export async function walletSignSafeSignable(
       throw new ErrorException(
         `owner Safe ${path[1]} needs more signatures than yours, and a simulation cannot collect them in JSON: confirm with safe:confirm, which queues the owner Safe's approval for its owners to confirm and execute`,
       );
+
+    const owner = path[1] ?? account;
     await confirmInSimulation(
       module,
       interpreters,
       signable,
-      path[1] ?? account,
+      owner,
       commandName,
+    );
+    signatureTask(report, signable).done(
+      words`${owner} confirms it on the fork. The JSON carries no signature for it`,
     );
     return signable;
   }
+  const task = signatureTask(report, signable);
   const { signature } = await signThrough(
     module,
     interpreters,
     signable,
     path,
-    commandName,
-    executionPlan,
+    { commandName, executionPlan, task },
   );
-  return mergeSafeSignables(signable, [signature]);
+  const signed = await mergeSafeSignables(signable, [signature]);
+  const { length } = signed.signatures;
+  task.done(length > 1 ? words`Signed, ${length} signatures so far` : "Signed");
+  return signed;
 }

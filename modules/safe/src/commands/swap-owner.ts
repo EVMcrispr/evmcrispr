@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { findListPredecessor } from "../utils";
@@ -23,7 +24,11 @@ export default defineCommand<Safe>({
     },
   ],
   completions: { for: () => [fieldItem("for")] },
-  async run(module, { oldOwner, for: forKeyword, newOwner }, { interpreters }) {
+  async run(
+    module,
+    { oldOwner, for: forKeyword, newOwner },
+    { interpreters, report },
+  ) {
     if (forKeyword !== "for") {
       throw new ErrorException(`expected keyword "for", got "${forKeyword}"`);
     }
@@ -32,12 +37,18 @@ export default defineCommand<Safe>({
     const owners = await ownersAfterPending(module, interpreters, safe);
     const prevOwner = findListPredecessor(owners, oldOwner, "owner");
 
-    return [
-      encodeAction(safe, "swapOwner(address,address,address)", [
-        prevOwner,
-        oldOwner,
-        newOwner,
-      ]),
-    ];
+    return report
+      .task(
+        words`Replace owner ${oldOwner} of Safe ${safe} with ${words.or(newOwner, "another")}`,
+      )
+      .send(
+        "replace the owner",
+        encodeAction(safe, "swapOwner(address,address,address)", [
+          prevOwner,
+          oldOwner,
+          newOwner,
+        ]),
+        { noun: "change" },
+      );
   },
 });

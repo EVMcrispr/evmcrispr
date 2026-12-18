@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { findListPredecessor, getModules } from "../utils";
 
@@ -17,17 +17,21 @@ export default defineCommand<Safe>({
       description: "Module address to disable",
     },
   ],
-  async run(module, { module: moduleAddress }) {
+  async run(module, { module: moduleAddress }, { report }) {
     const safe = await module.resolveSafe();
 
     const modules = await getModules(await module.getClient(), safe);
     const prevModule = findListPredecessor(modules, moduleAddress, "module");
 
-    return [
-      encodeAction(safe, "disableModule(address,address)", [
-        prevModule,
-        moduleAddress,
-      ]),
-    ];
+    return report
+      .task(words`Disable module ${moduleAddress} on Safe ${safe}`)
+      .send(
+        "disable the module",
+        encodeAction(safe, "disableModule(address,address)", [
+          prevModule,
+          moduleAddress,
+        ]),
+        { noun: "change" },
+      );
   },
 });

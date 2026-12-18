@@ -1,10 +1,13 @@
 import { describe, it } from "bun:test";
+import { type Module, readWords, silentReport } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import { zeroAddress } from "viem";
-import type Safe from "../../src";
 import { enforceFindings, type SafeFinding } from "../../src/utils/assess";
 import { logSafeSignable } from "../../src/utils/sign";
-import { transactionSignable } from "../../src/utils/signables";
+import {
+  contentMessageSignable,
+  transactionSignable,
+} from "../../src/utils/signables";
 
 const SAFE = "0x1111111111111111111111111111111111111111";
 
@@ -12,7 +15,7 @@ describe("Safe transaction output", () => {
   it("logs nothing for a transaction: its status box shows it", () => {
     const lines: string[] = [];
     logSafeSignable(
-      { context: { log: (m: string) => lines.push(m) } } as unknown as Safe,
+      { ...silentReport, exact: (_, text) => lines.push(text) },
       transactionSignable(100, SAFE, {
         to: SAFE,
         value: 0n,
@@ -27,6 +30,23 @@ describe("Safe transaction output", () => {
       }),
     );
     expect(lines).to.deep.equal([]);
+  });
+
+  it("shows a message to the letter, with its hashes", () => {
+    const said: [string, string][] = [];
+    const text = "I agree to [the terms](https://example.org)\n<b>*now*</b>";
+    logSafeSignable(
+      {
+        ...silentReport,
+        exact: (title, exact) =>
+          said.push([readWords(title, {} as Module) as string, exact]),
+      },
+      contentMessageSignable(100, SAFE, text),
+    );
+    const [[title, exact]] = said;
+    expect(title).to.equal(`Safe message (safe ${SAFE}, chain Gnosis)`);
+    expect(exact).to.include(`Text:             ${JSON.stringify(text)}`);
+    expect(exact.match(/^\w+ hash: +0x[0-9a-f]{64}$/gim)).to.have.length(3);
   });
 
   it("reports a blocking finding only as the refusal error", () => {

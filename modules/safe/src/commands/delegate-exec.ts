@@ -1,4 +1,10 @@
-import { defineCommand, ErrorException, encodeAction } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  encodeAction,
+  functionName,
+  words,
+} from "@evmcrispr/sdk";
 import type Safe from "..";
 
 export default defineCommand<Safe>({
@@ -28,7 +34,11 @@ export default defineCommand<Safe>({
       rest: true,
     },
   ],
-  async run(module, { contractAddress, signature, params }, { interpreters }) {
+  async run(
+    module,
+    { contractAddress, signature, params },
+    { interpreters, report },
+  ) {
     // Outside a Safe block only a simulation can make the delegatecall: it
     // runs as the account the fork impersonates (`sim:fork --as $safe`).
     if (!module.currentSafe && !interpreters.simulation) {
@@ -37,8 +47,14 @@ export default defineCommand<Safe>({
       );
     }
 
-    return [
-      { ...encodeAction(contractAddress, signature, params), operation: 1 },
-    ];
+    return report
+      .task(
+        words`Delegatecall ${functionName(signature)} on ${words.or(contractAddress, "a contract")}`,
+      )
+      .send(
+        "make the delegatecall",
+        { ...encodeAction(contractAddress, signature, params), operation: 1 },
+        { noun: "call" },
+      );
   },
 });
