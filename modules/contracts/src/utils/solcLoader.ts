@@ -14,6 +14,7 @@ import {
   buildStandardJson,
   compileCacheKey,
   parsePragma,
+  pinnedReleases,
   selectContract,
   selectVersion,
 } from "./solc";
@@ -55,14 +56,17 @@ interface ReleaseList {
   releases: Record<string, string>;
 }
 
+const networkError = (what: string, url: string, err: unknown) =>
+  new ErrorException(
+    `@solidity: network error fetching ${what} (${url}): ${(err as Error).message}`,
+  );
+
 async function fetchText(url: string, what: string): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url);
-  } catch {
-    throw new ErrorException(
-      `@solidity: network error fetching ${what} (${url})`,
-    );
+  } catch (err) {
+    throw networkError(what, url, err);
   }
   if (!res.ok) {
     throw new ErrorException(
@@ -74,7 +78,8 @@ async function fetchText(url: string, what: string): Promise<Response> {
 
 let releaseListPromise: Promise<ReleaseList> | undefined;
 
-/** Fetch (once per session) the solc release list from binaries.soliditylang.org. */
+/** Fetch (once per session, once it is had) the solc release list from
+ *  binaries.soliditylang.org. */
 export function fetchReleaseList(): Promise<ReleaseList> {
   releaseListPromise ??= (async () => {
     const res = await fetchText(
@@ -90,6 +95,10 @@ export function fetchReleaseList(): Promise<ReleaseList> {
     }
     return { releases };
   })();
+  // A failure is not kept: the next compile asks again.
+  releaseListPromise.catch(() => {
+    releaseListPromise = undefined;
+  });
   return releaseListPromise;
 }
 
@@ -194,11 +203,14 @@ export function loadCompiler(
         report,
         words`Downloading solc ${longVersion.split("+")[0]}`,
       );
-      const res = await fetchText(
-        `${BINARIES_BASE}/soljson-v${longVersion}.js`,
-        `solc v${longVersion}`,
-      );
-      const bytes = await readBytes(res, download());
+      const url = `${BINARIES_BASE}/soljson-v${longVersion}.js`;
+      const what = `solc v${longVersion}`;
+      const res = await fetchText(url, what);
+      // The connection may also drop midway, which a browser reports with no
+      // word of what it was reading.
+      const bytes = await readBytes(res, download()).catch((err) => {
+        throw networkError(what, url, err);
+      });
       const digest = new Uint8Array(
         await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer),
       );
@@ -391,7 +403,7 @@ async function compileFresh(
         "@solidity: no `pragma solidity` found — pin a compiler with version:<x.y.z>",
       );
     }
-    version = selectVersion(pragma, Object.keys(releases));
+    version = selectVersion(pragma, pinnedReleases(releases, SOLC_SHA256));
   }
   const longVersion = releases[version];
 
