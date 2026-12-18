@@ -1,9 +1,8 @@
-import type { Action, NodesInterpreters } from "@evmcrispr/sdk";
+import type { CommandReport, NodesInterpreters, Task } from "@evmcrispr/sdk";
 import { chainLabel, ErrorException } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import type Cow from "..";
 import { applySlippageDown, applySlippageUp, pctToBps } from "../utils/amounts";
-import { buildApprovalActions } from "../utils/approval";
 import { resolveDeadline } from "../utils/deadline";
 import { sameAddress } from "../utils/tokens";
 import { isNative, wrappedNative } from "../utils/wrap";
@@ -35,8 +34,9 @@ export interface OrderArgs {
 export async function orderCommand(
   module: Cow,
   interpreters: NodesInterpreters,
+  report: CommandReport,
   args: OrderArgs,
-): Promise<Action[]> {
+): Promise<Task> {
   const { kind, amount, tokenIn, tokenOut } = args;
   if (sameAddress(tokenIn, tokenOut)) {
     throw new ErrorException("<tokenIn> and <tokenOut> are the same token");
@@ -90,20 +90,7 @@ export async function orderCommand(
     deadlineGiven: args.deadline !== undefined,
     skipApproval: args.skipApproval,
   };
-  const plan = native
-    ? await placeEthFlowOrder(module, request, interpreters)
-    : await placeOrder(module, request, interpreters);
-  const actions: Action[] =
-    args.skipApproval || !plan.approvalTarget
-      ? []
-      : await buildApprovalActions(
-          module,
-          tokenIn,
-          owner,
-          plan.approvalTarget,
-          plan.approvalAmount ?? amount,
-        );
-  const result = [...actions, ...plan.actions];
-  plan.follow(result);
-  return result;
+  return native
+    ? placeEthFlowOrder(module, request, report)
+    : placeOrder(module, request, interpreters, report);
 }

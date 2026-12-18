@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, it } from "bun:test";
 import {
   type Action,
   type BatchedAction,
-  type BoxSnapshot,
+  type Entry,
   isTransactionAction,
   isWalletAction,
 } from "@evmcrispr/sdk";
@@ -13,7 +13,13 @@ import {
   getTransports,
   getWalletClients,
 } from "@evmcrispr/test-utils";
-import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
 import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import type { Address, Hex, WalletClient } from "viem";
 import {
@@ -167,11 +173,11 @@ describe("Cow > commands > sell > with wallet", () => {
    *  capturing the typed data the venue asked to sign. */
   function createRunner() {
     const account = walletClient.account!;
-    const boxes = new Map<string, BoxSnapshot>();
+    const boxes = new Map<string, Entry>();
     const evm = new Interpreter(evml.registry, {
       account: account.address,
       transports: getTransports(),
-      onBox: (snapshot: BoxSnapshot) => boxes.set(snapshot.id, snapshot),
+      onEntry: boxListener((snapshot) => boxes.set(snapshot.id, snapshot)),
     });
     evm.switchChainId(gnosis.id);
 
@@ -280,6 +286,7 @@ cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`,
   });
 
   it("follows the order in a box until the orderbook reports it filled", async () => {
+    await revokeRelayer(walletClient.account!.address);
     cowOrderWatchTiming.every = 10;
     const statuses = ["open", "fulfilled"];
     server.use(
@@ -305,8 +312,12 @@ cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`,
       cowOrderWatchTiming.every = 15_000;
     }
 
-    const box = boxes().find((b) => b.title.startsWith("CoWSwap"));
+    // The approval is the first step of the order's own box.
+    expect(boxes()).to.have.length(1);
+    const [box] = boxes();
     expect(box?.title).to.eq("CoWSwap 100 WXDAI → GNO");
+    expect(progressOf(box!)).to.eql([2, 2]);
+    expect(box?.history?.[0]).to.match(/waiting for wallet/i);
     expect(box?.links?.["CoW Explorer"]).to.include(
       "explorer.cow.fi/gc/orders/",
     );
@@ -653,11 +664,11 @@ describe("Cow > commands > sell > inside sim:fork", () => {
   /** Runs a script and records any request for an off-chain signature. */
   async function simulate(script: string) {
     const wallet = getWalletClients()[0];
-    const boxes = new Map<string, BoxSnapshot>();
+    const boxes = new Map<string, Entry>();
     const evm = new Interpreter(evml.registry, {
       account: wallet.account!.address,
       transports: getTransports(),
-      onBox: (snapshot: BoxSnapshot) => boxes.set(snapshot.id, snapshot),
+      onEntry: boxListener((snapshot) => boxes.set(snapshot.id, snapshot)),
     });
     evm.switchChainId(gnosis.id);
     const walletRequests: Action[] = [];
@@ -792,11 +803,11 @@ describe("Cow > commands > sell > proposed by one owner, executed by another", (
       owner: Address,
       onLog?: (l: string) => void,
     ) => {
-      const boxes = new Map<string, BoxSnapshot>();
+      const boxes = new Map<string, Entry>();
       const evm = new Interpreter(evml.registry, {
         account: owner,
         transports: getTransports(),
-        onBox: (snapshot: BoxSnapshot) => boxes.set(snapshot.id, snapshot),
+        onEntry: boxListener((snapshot) => boxes.set(snapshot.id, snapshot)),
         onLog,
       });
       evm.switchChainId(gnosis.id);

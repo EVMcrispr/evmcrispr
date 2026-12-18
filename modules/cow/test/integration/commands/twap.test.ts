@@ -10,7 +10,7 @@ import {
   safeFactoryAbi,
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
-import type { Action, BoxSnapshot, TransactionAction } from "@evmcrispr/sdk";
+import type { Action, Entry, TransactionAction } from "@evmcrispr/sdk";
 import { BindingsSpace, isTransactionAction } from "@evmcrispr/sdk";
 import {
   getPublicClient,
@@ -18,6 +18,7 @@ import {
   getWalletClients,
 } from "@evmcrispr/test-utils";
 import {
+  boxListener,
   evml,
   expectDeclaredFailure,
   Interpreter,
@@ -130,14 +131,14 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     source: string,
     execute = true,
     logs?: string[],
-    boxes?: BoxSnapshot[],
+    boxes?: Entry[],
   ) {
     const interpreter = new Interpreter(evml.registry, {
       account: controller,
       transports: getTransports(),
       follow: false,
       onLog: logs ? (message: string) => logs.push(message) : undefined,
-      onBox: boxes ? (box: BoxSnapshot) => boxes.push(box) : undefined,
+      onEntry: boxListener((box) => boxes?.push(box)),
     });
     interpreter.switchChainId(100);
     const actions = await interpreter.interpret(
@@ -585,7 +586,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     );
     expect(await allowance(outer)).toBe(total);
     expect(replaced(short)).toEqual([
-      `${outer} allowed CoW's vault relayer 0.000000000000000001 WXDAI; this TWAP sets that allowance to 12 WXDAI, so another CoW order of the Safe selling WXDAI may no longer fill.`,
+      `Warning: ${outer} allowed CoW's vault relayer 0.000000000000000001 WXDAI; this TWAP sets that allowance to 12 WXDAI, so another CoW order of the Safe selling WXDAI may no longer fill.`,
     ]);
   }, 180000);
 
@@ -631,7 +632,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     await run(inSafe(`cow:twap-cancel ${ref.orderHash}`));
   }, 120000);
 
-  it("floors an indivisible amount to a multiple of --parts and logs the dust", async () => {
+  it("floors an indivisible amount to a multiple of --parts and says what is left", async () => {
     const logs: string[] = [];
     const odd = total + 1n;
     const outer = await newSafe(odd);
@@ -647,9 +648,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     expect(approved).toContain(total.toString(16));
     expect(approved).not.toContain(odd.toString(16));
     expect(logs).toContainEqual(
-      expect.stringContaining(
-        "1 base unit of WXDAI (0.000000000000000001 WXDAI) stays in the Safe",
-      ),
+      expect.stringContaining("1 base unit of WXDAI stays in the Safe"),
     );
   });
 

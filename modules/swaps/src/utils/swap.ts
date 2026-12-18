@@ -1,5 +1,6 @@
-import type { Action, NodesInterpreters } from "@evmcrispr/sdk";
-import { coerceBoolean, ErrorException, Num } from "@evmcrispr/sdk";
+import type { CommandReport, NodesInterpreters, Task } from "@evmcrispr/sdk";
+import { coerceBoolean, ErrorException, Num, words } from "@evmcrispr/sdk";
+
 import {
   getSmartCompileContext,
   isRuntimeValue,
@@ -60,7 +61,8 @@ export async function runSwap(
   },
   opts: SwapOpts,
   interpreters: NodesInterpreters,
-): Promise<Action[]> {
+  report: CommandReport,
+): Promise<Task> {
   const exactIn = kind === "exactIn";
   if (sameAddress(tokenIn, tokenOut))
     throw new ErrorException("<tokenIn> and <tokenOut> are the same token");
@@ -155,16 +157,19 @@ export async function runSwap(
     skipApproval,
   });
 
-  const actions: Action[] = [];
-  if (tokenIn !== zeroAddress && !skipApproval && plan.approvalTarget)
-    actions.push(
-      ...(await buildApprovalActions(
-        module,
-        tokenIn,
-        owner,
-        plan.approvalTarget,
-        plan.approvalAmount ?? (exactIn ? amount : limit),
-      )),
-    );
-  return [...actions, ...plan.actions];
+  const approvals =
+    tokenIn !== zeroAddress && !skipApproval && plan.approvalTarget
+      ? await buildApprovalActions(
+          module,
+          tokenIn,
+          owner,
+          plan.approvalTarget,
+          plan.approvalAmount ?? (exactIn ? amount : limit),
+        )
+      : [];
+  const sold = words.amount(tokenIn, exactIn ? amount : undefined);
+  const bought = words.amount(tokenOut, exactIn ? undefined : amount);
+  return report
+    .task(words`Swap ${sold} → ${bought}`)
+    .send("swap", [...approvals, ...plan.actions], { noun: "swap" });
 }

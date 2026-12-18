@@ -1,8 +1,9 @@
-import type { TransactionAction } from "@evmcrispr/sdk";
+import type { TransactionAction, Words } from "@evmcrispr/sdk";
 import {
   ErrorException,
   tokenAmountFormatter,
   tokenLabel,
+  words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import {
@@ -78,7 +79,12 @@ export async function prepareOwnSafe(
   safe: Address,
   token: Address,
   total: bigint,
-): Promise<{ calls: TransactionAction[]; commit: () => void }> {
+): Promise<{
+  calls: TransactionAction[];
+  commit: () => void;
+  /** What another order of the Safe loses with these calls. */
+  replaced?: Words;
+}> {
   const client = await module.getClient();
   let reserved = module.twapReservations.get(client);
   if (!reserved) {
@@ -156,7 +162,7 @@ export async function prepareOwnSafe(
   };
   const needed = planned.needed + total;
   const covered = planned.allowance >= needed;
-  let replaced: string | undefined;
+  let replaced: Words | undefined;
   if (!covered) {
     // USDT-style tokens refuse to change one nonzero allowance to another.
     if (planned.allowance > 0n) calls.push(approveCall(token, 0n));
@@ -167,7 +173,7 @@ export async function prepareOwnSafe(
     if (leftover > 0n) {
       const fmt = await tokenAmountFormatter(module, token);
       const symbol = await tokenLabel(module, token);
-      replaced = `${safe} allowed CoW's vault relayer ${fmt(allowance)}; this TWAP sets that allowance to ${fmt(needed)}, so another CoW order of the Safe selling ${symbol} may no longer fill.`;
+      replaced = words`${safe} allowed CoW's vault relayer ${fmt(allowance)}; this TWAP sets that allowance to ${fmt(needed)}, so another CoW order of the Safe selling ${symbol} may no longer fill.`;
     }
   }
   // Recorded only once the order's actions are returned: an order refused
@@ -180,9 +186,8 @@ export async function prepareOwnSafe(
       allowance: covered ? planned.allowance : needed,
       needed,
     });
-    if (replaced) module.context.log(replaced);
   };
-  return { calls, commit };
+  return { calls, commit, replaced };
 }
 
 const approveCall = (token: Address, amount: bigint): TransactionAction => ({

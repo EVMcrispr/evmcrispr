@@ -75,7 +75,7 @@ export default defineCommand<Swaps>({
   async run(
     module,
     { amountOut, tokenOut, from, tokenIn },
-    { opts, interpreters },
+    { opts, interpreters, report },
   ) {
     if (from !== "from")
       throw new ErrorException(`expected keyword "from", got "${from}"`);
@@ -84,6 +84,7 @@ export default defineCommand<Swaps>({
       { kind: "exactOut", amount: amountOut, tokenIn, tokenOut },
       opts,
       interpreters,
+      report,
     );
   },
 });

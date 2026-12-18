@@ -1,5 +1,5 @@
-import type { BoxHandle, WatchContext } from "@evmcrispr/sdk";
-import { compactAmount } from "@evmcrispr/sdk";
+import type { Reading, Stage } from "@evmcrispr/sdk";
+import { compactAmount, words } from "@evmcrispr/sdk";
 import { formatUnits } from "viem";
 import { averagePrice } from "../twap/watch";
 
@@ -36,85 +36,71 @@ function traded(
   return `${amount(sold, tokens.sell)} → ${amount(bought, tokens.buy)}${price ? ` (${price})` : ""}`;
 }
 
-/**
- * A CoWSwap order's box, from the transaction that makes it valid (the
- * approval, and a contract's pre-signature) until it is filled, cancelled
- * or expired. A queued transaction (a Safe proposal) is not the end: the
- * order waits on the orderbook for its pre-signature. In a simulation the
- * fork's stand-in solver filled it at its limit once its transaction ran.
- */
-export async function watchCowOrder(
-  box: BoxHandle,
-  { outcome, simulated }: WatchContext,
-  options: {
-    read: () => Promise<CowOrderReading>;
-    /** A contract's order, valid once pre-signed. */
-    presign: boolean;
-    /** What the box says when the transaction it follows fails. */
-    failure?: string;
-    validTo: number;
-    /** The order's own amounts: what a simulated fill trades. */
-    order: { sellAmount: bigint; buyAmount: bigint };
-    tokens?: { sell: TokenMeta; buy: TokenMeta };
-    every?: number;
-  },
-): Promise<void> {
-  if (outcome.kind === "not-sent") return box.done("Prepared, not sent");
-  if (outcome.kind !== "confirmed" && outcome.kind !== "unknown")
-    return box.fail(
-      `${options.failure ?? (options.presign ? "Not pre-signed" : "Approval failed")}: ${outcome.reason}`,
-    );
-  if (simulated) {
-    const trade = traded(
-      options.order.sellAmount,
-      options.order.buyAmount,
-      options.tokens,
-    );
-    // A fill at the limit trades the limit price: no average to show.
-    return box.done(
-      `Filled at its limit (simulated)${trade ? `: ${trade.replace(/ \(.*\)$/, "")}` : ""}`,
-    );
-  }
+export const PRESIGNING = "Waiting for its owner to pre-sign it";
+export const OPEN = "Open, waiting for a solver";
 
-  const countdown = {
-    label: "Expires in",
-    due: "Expiring now",
-    from: Math.floor(Date.now() / 1000),
-    until: options.validTo,
-  };
-  await box.poll(
-    async () => {
-      const r = await options.read();
-      switch (r.status) {
+/**
+ * A CoWSwap order, from the transaction that makes it valid (the approval,
+ * and a contract's pre-signature) until it is filled, cancelled or expired.
+ * A queued transaction (a Safe proposal) is not the end: the order waits on
+ * the orderbook for its pre-signature. In a simulation the fork's stand-in
+ * solver filled it at its limit once its transaction ran.
+ */
+export function orderReading({
+  read,
+  failure,
+  validTo,
+  order,
+  tokens,
+}: {
+  read: () => Promise<CowOrderReading>;
+  /** What it says when the transaction it needs fails. */
+  failure: string;
+  validTo: number;
+  /** The order's own amounts: what a simulated fill trades. */
+  order: { sellAmount: bigint; buyAmount: bigint };
+  tokens?: { sell: TokenMeta; buy: TokenMeta };
+}): Reading {
+  const eta = { label: "Expires in", due: "Expiring now", until: validTo };
+  return {
+    every: cowOrderWatchTiming.every,
+    unconfirmed: (outcome) => {
+      if (outcome.kind === "unknown") return "follow";
+      if (outcome.kind === "confirmed") return undefined;
+      return outcome.kind === "not-sent"
+        ? words`Prepared, not sent`
+        : words`${failure}: ${outcome.reason}`;
+    },
+    simulated: () => {
+      const trade = traded(order.sellAmount, order.buyAmount, tokens);
+      // A fill at the limit trades the limit price: no average to show.
+      return words`Filled at its limit (simulated)${trade ? `: ${trade.replace(/ \(.*\)$/, "")}` : ""}`;
+    },
+    read: () => async (): Promise<Stage> => {
+      const { status, executedSellAmount, executedBuyAmount } = await read();
+      switch (status) {
         case "fulfilled": {
-          const trade = traded(
-            r.executedSellAmount,
-            r.executedBuyAmount,
-            options.tokens,
-          );
-          box.update({ countdown: null });
-          box.done(trade ? `Filled: ${trade}` : "Filled");
-          return "stop";
+          const trade = traded(executedSellAmount, executedBuyAmount, tokens);
+          return {
+            over: 1,
+            detail: trade ? words`Filled: ${trade}` : words`Filled`,
+            end: "done",
+          };
         }
         case "cancelled":
-          box.update({ countdown: null });
-          box.cancel("Cancelled");
-          return "stop";
+          return { detail: words`Cancelled`, end: "stopped" };
         case "expired":
-          box.update({ countdown: null });
-          box.fail("Expired without a fill");
-          return "stop";
+          return {
+            detail: words`Expired without a fill`,
+            end: "failed",
+            sure: true,
+            skipped: true,
+          };
         case "presignaturePending":
-          box.update({
-            detail: "Waiting for its owner to pre-sign it",
-            countdown,
-          });
-          return "continue";
+          return { over: 0, detail: words`${PRESIGNING}`, eta };
         default:
-          box.update({ detail: "Open, waiting for a solver", countdown });
-          return "continue";
+          return { over: 0, detail: words`${OPEN}`, eta };
       }
     },
-    { every: options.every ?? cowOrderWatchTiming.every },
-  );
+  };
 }
