@@ -36,7 +36,7 @@ function fakeContext(): ModuleContext {
     setConnectedAccount: () => {},
     getSender: async () => "0x" as any,
     setSender: () => {},
-    log: () => {},
+    output: () => {},
     loadModule: async () => {
       throw new Error("no registry");
     },

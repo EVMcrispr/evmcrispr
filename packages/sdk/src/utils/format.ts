@@ -1,6 +1,7 @@
 import type { Address } from "viem";
 import { formatUnits, parseAbiItem, zeroAddress } from "viem";
 import type { Module } from "../Module";
+import type { ProgressAmount } from "../types";
 import { viemChainById } from "./chains";
 
 const decimalsAbi = parseAbiItem("function decimals() view returns (uint8)");
@@ -115,4 +116,26 @@ export async function tokenLabel(
   token: Address,
 ): Promise<string> {
   return (await tokenMeta(module, token))?.symbol ?? token;
+}
+
+const MB = 1_000_000;
+
+/** How far along some work is, in words: "3.2 / 12.0 MB", "340 / 1,200",
+ *  "3.2 MB" when the total is not known, undefined when there is nothing to
+ *  say. */
+export function progressAmount({
+  done,
+  total,
+  unit,
+}: Partial<ProgressAmount>): string | undefined {
+  if (done === undefined || (!total && !done)) return undefined;
+  const inMB = (total || done) >= MB;
+  const say = (value: number) =>
+    unit !== "bytes"
+      ? value.toLocaleString("en-US")
+      : inMB
+        ? (value / MB).toFixed(1)
+        : Math.round(value / 1000).toLocaleString("en-US");
+  const suffix = unit === "bytes" ? (inMB ? " MB" : " kB") : "";
+  return `${total ? `${say(done)} / ${say(total)}` : say(done)}${suffix}`;
 }

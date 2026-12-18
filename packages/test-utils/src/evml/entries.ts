@@ -1,0 +1,133 @@
+import { evml, Interpreter } from "@evmcrispr/core";
+import type { Action, Entry } from "@evmcrispr/sdk";
+import {
+  type AbiFunction,
+  type Address,
+  custom,
+  decodeFunctionData,
+  encodeFunctionResult,
+  type Hex,
+  parseAbiItem,
+  toFunctionSelector,
+  toHex,
+} from "viem";
+import { getTransports } from "../client";
+import { TEST_ACCOUNT_ADDRESS } from "../constants";
+
+/** What a view answers, by its signature: a value, or a function of its
+ *  arguments, called for each reading. A view given `undefined` reverts. */
+export type Reads = Record<string, unknown | ((args: unknown[]) => unknown)>;
+
+/** An `onEntry` listener that is given the boxes of a run: not its lines,
+ *  nor what it is busy with. */
+export const boxListener =
+  (listen: (box: Entry) => void) =>
+  (entry: Entry): void => {
+    if (entry.permanent && (entry.detail || entry.state === "active"))
+      listen(entry);
+  };
+
+/** How many of its steps, or of its amount, an entry has done. */
+export const progressOf = ({
+  amount,
+  steps = [],
+}: Entry): [number, number | undefined] =>
+  amount
+    ? [amount.done, amount.total]
+    : [steps.filter((step) => step.state === "done").length, steps.length];
+
+/**
+ * Runs `script` with sends that are mined at once (their receipt holds
+ * `logs`) and the views of `reads` answered by them, on any contract; any
+ * other request goes to the test node. Returns what each box said, in order.
+ */
+export async function runBoxes(
+  script: string,
+  {
+    chainId = 100,
+    reads = {},
+    logs = [],
+    block = {},
+    onDetail,
+  }: {
+    chainId?: number;
+    reads?: Reads;
+    logs?: { address: Address; topics: Hex[]; data?: Hex }[];
+    /** The latest block: `timestamp` in Unix seconds (now, by default). */
+    block?: { number?: bigint; timestamp?: () => number };
+    onDetail?(detail: string): void;
+  } = {},
+): Promise<{
+  entries: Entry[];
+  last: Entry;
+  details: string[];
+  sent: Action[];
+}> {
+  const views = new Map(
+    Object.entries(reads).map(([signature, answer]) => {
+      const abi = parseAbiItem(`function ${signature}`) as AbiFunction;
+      return [toFunctionSelector(abi), { abi, answer }] as const;
+    }),
+  );
+  const transports = getTransports();
+  const node = transports[chainId]({});
+  const transport = custom(
+    {
+      async request({ method, params }: { method: string; params?: any }) {
+        if (method === "eth_chainId") return toHex(chainId);
+        if (method === "eth_getBlockByNumber") {
+          const number = block.number ?? 50_000_000n;
+          const asked = params[0] === "latest" ? number : BigInt(params[0]);
+          const latest = block.timestamp?.() ?? Math.floor(Date.now() / 1000);
+          return {
+            number: toHex(asked),
+            // Twelve seconds each.
+            timestamp: toHex(BigInt(latest) - (number - asked) * 12n),
+            transactions: [],
+          };
+        }
+        const view =
+          method === "eth_call" &&
+          views.get(String(params[0].data).slice(0, 10) as Hex);
+        if (!view) return node.request({ method, params } as any);
+        const { args = [] } = decodeFunctionData({
+          abi: [view.abi],
+          data: params[0].data,
+        });
+        const result =
+          typeof view.answer === "function"
+            ? view.answer(args as unknown[])
+            : view.answer;
+        if (result === undefined) throw new Error("execution reverted");
+        return encodeFunctionResult({ abi: [view.abi], result } as any);
+      },
+    },
+    { retryCount: 0 },
+  );
+  const entries: Entry[] = [];
+  const sent: Action[] = [];
+  const interpreter = new Interpreter(evml.registry, {
+    account: TEST_ACCOUNT_ADDRESS,
+    transports: { ...transports, [chainId]: transport },
+    onEntry: boxListener((box) => {
+      entries.push(box);
+      onDetail?.(box.detail ?? "");
+    }),
+  });
+  interpreter.switchChainId(chainId);
+  await interpreter.interpret(script, async (action: Action) => {
+    sent.push(action);
+    return {
+      status: "success",
+      blockNumber: 1n,
+      transactionHash: `0x${"11".repeat(32)}`,
+      logs: logs.map((log) => ({ data: "0x", ...log })),
+    };
+  });
+  return {
+    entries,
+    last: entries.at(-1)!,
+    details: [...new Set(entries.map((e) => e.detail ?? ""))],
+    sent,
+  };
+}

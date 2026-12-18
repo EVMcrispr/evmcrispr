@@ -5,6 +5,7 @@ import type {
   BatchableSpec,
   BlockExpressionNode,
   CommandExpressionNode,
+  CommandReport,
   CompletionOverrides,
   DeclaredErrors,
   FailFn,
@@ -13,8 +14,10 @@ import type {
   NoDeclaredErrors,
   NodesInterpreters,
   NormalizedDeclaredErrorsOf,
+  ReturnedTask,
+  Task,
 } from "../types";
-import { NodeType } from "../types";
+import { NodeType, returned } from "../types";
 import { isSpecialArgType as isSpecialType } from "./argAlignment";
 import {
   buildArgsLengthErrorMsg,
@@ -33,6 +36,7 @@ import {
   experimentalDisabledMessage,
   isExperimentalEnabled,
 } from "./experimental";
+import type { PassedOn } from "./passOn";
 import {
   type ArgDef,
   type ArgType,
@@ -41,6 +45,7 @@ import {
   type OptDef,
   validateArgType,
 } from "./schema";
+import { silentReport } from "./silentReport";
 
 function typeIncludes(type: ArgType, target: string): boolean {
   return Array.isArray(type) ? type.includes(target) : type === target;
@@ -94,6 +99,8 @@ export interface CommandContext<E extends DeclaredErrors = DeclaredErrors> {
   fail: FailFn<E>;
   node: CommandExpressionNode;
   interpreters: NodesInterpreters;
+  /** Says what the command does. */
+  report: CommandReport;
 }
 
 export interface CommandConfig<
@@ -123,7 +130,7 @@ export interface CommandConfig<
     module: M,
     args: Record<string, any>,
     context: CommandContext<E>,
-  ): Promise<Action[] | void>;
+  ): Promise<Task | PassedOn | void>;
   /** Override type-driven completions for specific args or opts by name.
    *  Keys are matched against arg names first, then opt names. */
   completions?: CompletionOverrides;
@@ -283,7 +290,7 @@ export function defineCommand<
         await smartState.append(module, c, result);
         if (smartState.plan.steps.length)
           interpreters.batchContext!.hasActions = true;
-        return [];
+        return;
       }
 
       // 4. Interpret arguments by type. A cursor walks astArgs so optional
@@ -469,20 +476,25 @@ export function defineCommand<
         await smartState.append(module, c, result);
         if (smartState.plan.steps.length)
           interpreters.batchContext!.hasActions = true;
-        return [];
+        return;
       }
 
       // 9. Call user's run function
       // The smart `compile` faces above get no `fail`: a compile-only
       // step has no catchable declared refusal, the same rule as helper
       // compile faces.
-      const invoke = () =>
-        run(module as M, parsedArgs, {
+      const invoke = async (): Promise<Action[] | void> => {
+        const result = await run(module as M, parsedArgs, {
           opts: parsedOpts,
           fail,
           node: c,
           interpreters,
+          report: interpreters.report ?? silentReport,
         });
+        return result && returned in result
+          ? (result as ReturnedTask)[returned]()
+          : (result as Action[] | void);
+      };
       const result = smartApi
         ? await smartApi.withSmartCompileContext(module, compileCtx!, invoke)
         : await invoke();
@@ -493,7 +505,7 @@ export function defineCommand<
         });
         if (smartState.plan.steps.length)
           interpreters.batchContext!.hasActions = true;
-        return [];
+        return;
       }
       return result;
     },

@@ -7,6 +7,7 @@ import type {
   Module,
 } from "@evmcrispr/sdk";
 import { BindingsSpace } from "@evmcrispr/sdk";
+import type { EntryRegistry } from "./entries";
 
 /**
  * Name resolution for execution mode: which definition a command or helper
@@ -23,6 +24,8 @@ export interface ResolutionInput {
   std: () => Module;
   /** User-loaded modules (excluding std). */
   modules: () => Module[];
+  /** Where calls say what they do. Only where scripts run. */
+  entries?: () => EntryRegistry;
 }
 
 type DefHelperValue = Extract<DefValue, { kind: "helper" }>;

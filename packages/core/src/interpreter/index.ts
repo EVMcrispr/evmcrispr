@@ -6,8 +6,6 @@ import type {
   BarewordNode,
   BatchContext,
   BlockExpressionNode,
-  BoxHandle,
-  BoxOptions,
   CallExpressionNode,
   CommandExpressionNode,
   DeclaredError,
@@ -21,6 +19,7 @@ import type {
   ImportValue,
   InterpretOptions,
   LiteralExpressionNode,
+  Module,
   ModuleContext,
   ModuleData,
   NamedArgNode,
@@ -58,6 +57,7 @@ import {
   resolveEventCaptures,
   resolveHelper as resolveHelperFn,
   setBoolVarsFalse,
+  silentReport,
   timeUnits,
 } from "@evmcrispr/sdk";
 import {
@@ -79,14 +79,17 @@ import {
   checkCaptureNames,
   collectLineDeclaredErrors,
 } from "../errors/declarations";
-import type { BoxRegistry } from "./boxes";
 import { runtimeDeclarationLookup } from "./declarations";
+import type { EntryRegistry } from "./entries";
+import type { NameRegistry } from "./names";
 import type { OutcomeRegistry } from "./outcomes";
+import { createReport } from "./report";
 import {
   locateCommand,
   locateHelper,
   type ResolutionInput,
 } from "./resolution";
+import { createCommandReport } from "./task";
 
 const { ABI, USER, CACHE } = BindingsSpace;
 
@@ -152,7 +155,7 @@ export interface InterpretCtx {
   ) => Promise<any>;
 
   /** Optional execution hook fired before a command is interpreted. */
-  notifyLine?: (line: number | null) => void;
+  notifyLine?: (line: number | null, command: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -343,7 +346,10 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
           if (!ctx.resolveCommand) {
             return onUnsupported(n, ctx, "CommandExpression");
           }
-          ctx.notifyLine?.(n.loc?.start.line ?? null);
+          ctx.notifyLine?.(
+            n.loc?.start.line ?? null,
+            (n as CommandExpressionNode).name,
+          );
           return await ctx.resolveCommand(
             n as CommandExpressionNode,
             { interpretNode, interpretNodes },
@@ -609,9 +615,11 @@ export interface ExecutionResolversInput extends ResolutionInput {
     revert: ErrorCaptureNode[],
     simulated?: boolean,
   ) => Promise<Action[] | void>;
-  /** Getters: both registries are replaced at the start of every run. */
+  /** Getters: the registries are replaced at the start of every run. */
   outcomes: () => OutcomeRegistry;
-  boxes: () => BoxRegistry;
+  entries: () => EntryRegistry;
+  /** What commands said of their actions. */
+  names: () => NameRegistry;
   /** True when sends reach a host (an action callback exists at top level). */
   realRun: () => boolean;
 }
@@ -620,6 +628,28 @@ type ActionCallback = (
   action: Action,
   report?: ActionReport,
 ) => Promise<unknown>;
+
+/** Runs one helper call with a report of its own. */
+function withReport<T>(
+  input: ResolutionInput,
+  module: Module,
+  interpreters: NodesInterpreters,
+  run: (interpreters: NodesInterpreters) => Promise<T>,
+): Promise<T> {
+  const entries = input.entries?.();
+  if (!entries) return run(interpreters);
+  return entries.during((busy) =>
+    run({
+      ...interpreters,
+      report: {
+        // A helper is not given what only a command may open.
+        ...silentReport,
+        ...createReport({ entries, module, busy }),
+        simulation: interpreters.simulation === true,
+      },
+    }),
+  );
+}
 
 export function makeExecutionResolveHelper(
   input: ResolutionInput,
@@ -649,7 +679,10 @@ export function makeExecutionResolveHelper(
           // The module dispatches on the node's local name.
           const localNode =
             target.localName === h.name ? h : { ...h, name: target.localName };
-          return await target.module.interpretHelper(localNode, interpreters);
+          const { module } = target;
+          return await withReport(input, module, interpreters, (own) =>
+            module.interpretHelper(localNode, own),
+          );
         }
       }
     } catch (err) {
@@ -826,6 +859,14 @@ export function makeExecutionResolveCommand(
     // itself through `carry`).
     const frame: ProvenanceFrame = { collected: [], carried: false };
     let res: Action[] | void;
+    const carry = (
+      inner: Action[],
+      outcome: Promise<ActionOutcome>,
+      id?: string,
+    ) => {
+      frame.carried = true;
+      input.outcomes().carry(inner, outcome, id);
+    };
     try {
       const commandInterpreters: NodesInterpreters = {
         ...withInheritedOptions(rawInterpreters, {
@@ -834,27 +875,22 @@ export function makeExecutionResolveCommand(
         }),
         actionCallback,
         dispatch: async (actions: Action[]) => {
+          const results: unknown[] = [];
           // A captureless stand-in for the line: these sends are not what
           // its captures observe.
           await input.executeWithCaptures(
             { ...c, eventCaptures: [], errorCaptures: [], txCaptures: [] },
             actions,
-            actionCallback,
+            actionCallback &&
+              (async (action, report) => {
+                const result = await actionCallback(action, report);
+                results.push(result);
+                return result;
+              }),
             [],
             simulated,
           );
-        },
-        box: (boxOptions: BoxOptions) =>
-          input
-            .boxes()
-            .open({ ...boxOptions, simulated, realRun: input.realRun }),
-        carry: (
-          inner: Action[],
-          outcome: Promise<ActionOutcome>,
-          box?: BoxHandle,
-        ) => {
-          frame.carried = true;
-          input.outcomes().carry(inner, outcome, box?.id);
+          return results;
         },
       };
       if (target.kind === "def") {
@@ -864,10 +900,31 @@ export function makeExecutionResolveCommand(
         // module-local name.
         const localNode =
           target.localName === c.name ? c : { ...c, name: target.localName };
-        res = await target.module.interpretCommand(
-          localNode,
-          commandInterpreters,
-        );
+        const { module } = target;
+        const entries = input.entries();
+        res = await entries.during(async (busy) => {
+          const tasks = createCommandReport({
+            entries,
+            module,
+            busy,
+            simulation: simulated,
+            names: input.names(),
+            interpreters: commandInterpreters,
+            realRun: input.realRun,
+            carry,
+          });
+          try {
+            const actions = await module.interpretCommand(localNode, {
+              ...commandInterpreters,
+              report: tasks.report,
+            });
+            await tasks.end();
+            return actions;
+          } catch (err) {
+            await tasks.fail(err);
+            throw err;
+          }
+        });
       }
     } catch (err) {
       if (err instanceof ControlFlowSignal) throw err;

@@ -18,6 +18,7 @@ export interface InlineReceipt {
 
 interface InlineInterpreters {
   actionCallback?: (action: Action) => Promise<unknown>;
+  dispatch?: (actions: Action[]) => Promise<unknown[]>;
 }
 
 /**
@@ -30,12 +31,15 @@ export async function sendInline(
   interpreters: InlineInterpreters,
   action: TransactionAction | RpcAction,
 ): Promise<InlineReceipt> {
-  const { actionCallback } = interpreters;
+  const { actionCallback, dispatch } = interpreters;
   if (!actionCallback)
     throw new ErrorException(
       "this command needs an execution context with a wallet: it sends a transaction now.",
     );
-  const result = await actionCallback(action);
+  // Through `dispatch`, the send shows in a box.
+  const result = dispatch
+    ? (await dispatch([action]))[0]
+    : await actionCallback(action);
 
   let receipt: InlineReceipt | undefined;
   if (typeof result === "string") {

@@ -12,12 +12,13 @@ import type {
   HelperFunctionNode,
   Node,
 } from "./ast";
-import type { ActionReport, BoxOpener, Carrier } from "./boxes";
 import type { CompletionOverrides } from "./completions";
 import type {
   DeclaredErrors,
   NormalizedDeclaredErrorsOf,
 } from "./declaredErrors";
+import type { ActionReport } from "./outcomes";
+import type { CommandReport } from "./report";
 
 /**
  * Narrow context object passed to every module instead of the full EVMcrispr
@@ -74,11 +75,9 @@ export interface ModuleContext {
    *  from; block commands that execute as another account use it. */
   setSender(sender: Address | undefined): void;
 
-  // Logging
-  log(message: string): void;
-  /** Printed script output, without the terminating newline. Hosts can
-   *  separate it from diagnostics; older contexts fall back to `log`. */
-  output?(message: string): void;
+  /** Printed script output, without the terminating newline. What a command
+   *  says besides goes to its `report`. */
+  output(message: string): void;
 
   /** Abort signal for the current run, when the caller provided one.
    *  Long-running commands should check it between steps. */
@@ -99,6 +98,10 @@ export interface ModuleContext {
    *  `sliceNodeText` recovers any node's verbatim text (comments and
    *  all) for commands that ship a block's source elsewhere. */
   getSource(): string | undefined;
+
+  /** The text a node was written as, in the script or in a module file it
+   *  loads; undefined for a node nobody wrote, and where nothing runs. */
+  textOf?(node: Node): string | undefined;
 
   /** The std module instance, when the host runtime provides one (the
    *  execution interpreter does; analysis surfaces need not). Lets the
@@ -207,13 +210,12 @@ export type NodesInterpreters = {
   /** Send actions now, ahead of the command's return, through the same
    *  path as returned actions: each is sent once, so the command may (and
    *  should) still return them. Does nothing when the run only collects
-   *  actions. Absent outside commands. */
-  dispatch?(actions: Action[]): Promise<void>;
-  /** Open a status box. Absent where boxes cannot exist (helpers). */
-  box?: BoxOpener;
-  /** Report the outcome of inner actions a wrapper carries without
-   *  returning a carrying action (e.g. `safe:propose`). */
-  carry?: Carrier;
+   *  actions. Resolves to what the host returned for each one it sent.
+   *  Absent outside commands. */
+  dispatch?(actions: Action[]): Promise<unknown[]>;
+  /** Where this call says what it does: commands and helpers are given it
+   *  beside their options. Absent where no script runs. */
+  report?: CommandReport;
 };
 
 export type CommandFunction<T extends Module = Module> = (

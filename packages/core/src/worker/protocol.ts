@@ -1,8 +1,8 @@
 import type {
   Action,
   ActionHoldState,
-  BoxSnapshot,
   DeclaredErrorFieldValue,
+  Entry,
 } from "@evmcrispr/sdk";
 import {
   DeclaredError,
@@ -17,7 +17,7 @@ import type { SimulateOptions } from "../evml/simulate";
 
 /**
  * Structured-clone-safe subset of `EvmlConfig`: transports become plain
- * RPC URLs, callbacks become `log`/`line` protocol events.
+ * RPC URLs, callbacks become `entry`, `output` and `line` messages.
  */
 export interface WorkerEvmlConfig {
   stdin?: string;
@@ -107,8 +107,7 @@ export type MainToWorkerMessage =
 
 export type WorkerToMainMessage =
   | { kind: "ready" }
-  | { kind: "log"; id: string; message: string; box?: string }
-  | { kind: "box"; id: string; snapshot: BoxSnapshot }
+  | { kind: "entry"; id: string; entry: Entry }
   | { kind: "output"; id: string; message: string }
   | { kind: "line"; id: string; line: number | null }
   | { kind: "action"; id: string; actionId: number; action: Action }

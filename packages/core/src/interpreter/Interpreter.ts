@@ -4,14 +4,18 @@ import type {
   ActionOutcome,
   ActionReport,
   Binding,
-  BoxSnapshot,
+  Entry,
+  EntryHandle,
+  EntryUpdate,
   Module,
   ModuleContext,
   NodeInterpreter,
   NodesInterpreter,
   OffchainOverlay,
   RelativeBinding,
+  Report,
   Suggestion,
+  TransactionAction,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
@@ -29,8 +33,8 @@ import {
   isExperimentalEnabled,
   isSmartBatchAction,
   isTransactionAction,
+  outsideText,
   resolveChain,
-  truncateAddress,
 } from "@evmcrispr/sdk";
 import type { Address, Chain, PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
@@ -39,8 +43,10 @@ import { mainnet } from "viem/chains";
 import type { ModuleRegistry } from "../evml/registry";
 import type { EvmlConfig } from "../evml/types";
 import { parseScript } from "../parsers/script";
-import { BoxRegistry, STOPPED_FOLLOWING } from "./boxes";
+import { AssertionBox } from "./assertions";
 import { classifyError } from "./classify";
+import { EntryRegistry, STOPPED_FOLLOWING } from "./entries";
+import { EntryLines } from "./entry-lines";
 import {
   createInterpreter,
   type InterpretCtx,
@@ -50,15 +56,19 @@ import {
   makeExecutionResolveHelper,
   makeResolveBlockExpression,
 } from "./index";
+import {
+  type Asked,
+  type NamedSend,
+  NameRegistry,
+  sendsTransaction,
+  words,
+} from "./names";
 import { OutcomeRegistry } from "./outcomes";
 import { prefetchScript, scriptNeeds } from "./prefetch";
+import { createReport } from "./report";
+import { SourceRegistry } from "./sources";
 
-/** Log listener: `meta.box` tags lines that belong to a status box. */
-type LogListener = (
-  message: string,
-  prevMessages: string[],
-  meta?: { box?: string },
-) => void;
+type LogListener = (line: string) => void;
 
 const isTxHash = (value: unknown): value is `0x${string}` =>
   typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value);
@@ -93,17 +103,26 @@ export class Interpreter {
   #logListeners: LogListener[];
   #lineListeners: ((line: number | null) => void)[];
   #actionObservers: ((action: Action) => void)[];
-  #prevMessages: string[];
   #onOutput?: (message: string) => void;
   #stdin?: string;
   #signal?: AbortSignal;
 
   /** Per run: which action carries which, and how each ended. */
   #outcomes = new OutcomeRegistry();
-  /** Per run: status boxes opened by commands and by sends. */
-  #boxes!: BoxRegistry;
-  #onBox?: (snapshot: BoxSnapshot) => void;
-  /** Wait for holding boxes before `interpret()` resolves. */
+  /** Per run: what commands say their actions do, for the boxes of sends. */
+  #names = new NameRegistry();
+  /** Per run: what its commands, its sends and its calls say. */
+  #entries!: EntryRegistry;
+  #onEntry?: (entry: Entry) => void;
+  /** The same as lines, for the log listeners. */
+  #lines = new EntryLines((line) => {
+    for (const listener of this.#logListeners) listener(line);
+  });
+  /** Per run: the box its assertions share. */
+  #assertions!: AssertionBox;
+  /** Per run: where its nodes were written. */
+  #sources = new SourceRegistry();
+  /** Wait for holding entries before `interpret()` resolves. */
   #follow: boolean;
   /** The current run sends to a host (an action callback exists). */
   #realRun = false;
@@ -142,10 +161,9 @@ export class Interpreter {
     this.#stdin = config.stdin;
     this.#lineListeners = config.onLine ? [config.onLine] : [];
     this.#actionObservers = [];
-    this.#onBox = config.onBox;
+    this.#onEntry = config.onEntry;
     this.#follow = config.follow ?? true;
-    this.#boxes = this.#newBoxes();
-    this.#prevMessages = [];
+    this.#entries = this.#newEntries();
     this.#ipfsResolver = new IPFSResolver();
 
     this.#initStd();
@@ -170,6 +188,7 @@ export class Interpreter {
         bindings: this.bindingsManager,
         std: () => this.#std,
         modules: () => this.#modules,
+        entries: () => this.#entries,
       }),
       resolveBlockExpression: makeResolveBlockExpression(this.bindingsManager, {
         enter: () => ({ chainId: this.#chainId, account: this.#account }),
@@ -205,10 +224,11 @@ export class Interpreter {
       // resolveCommand depends on executeWithCaptures, which depends on
       // interpretNode. Wire it up after we've built the interpreters.
       // Line notification doubles as the per-node abort checkpoint.
-      notifyLine: (line) => {
+      notifyLine: (line, command) => {
         if (this.#signal?.aborted) {
           throw new ErrorException("Execution cancelled");
         }
+        this.#assertions.command(command);
         this.#notifyLine(line);
       },
     };
@@ -234,18 +254,60 @@ export class Interpreter {
       getClient: () => this.#getClient(),
       executeWithCaptures: this.#executeWithCaptures,
       outcomes: () => this.#outcomes,
-      boxes: () => this.#boxes,
+      entries: () => this.#entries,
+      names: () => this.#names,
       realRun: () => this.#realRun,
     });
   }
 
-  #newBoxes(): BoxRegistry {
-    return new BoxRegistry({
+  #newEntries(): EntryRegistry {
+    return new EntryRegistry({
       outcomes: this.#outcomes,
-      emit: (snapshot) => this.#onBox?.(snapshot),
-      log: (message, box) => this.log(message, { box }),
+      emit: (entry) => this.show(entry),
       aborted: () => this.#signal?.aborted === true,
     });
+  }
+
+  #openBox(title: string, detail: string): EntryHandle {
+    return this.#entries.open({
+      title,
+      detail,
+      simulated: false,
+      realRun: () => this.#realRun,
+    });
+  }
+
+  #newAssertions(): AssertionBox {
+    return new AssertionBox((title, detail) => this.#openBox(title, detail));
+  }
+
+  /** Runs one assertion in the box it shares with those around it. */
+  async #aroundCheck(
+    action: TransactionAction,
+    send: () => Promise<unknown>,
+  ): Promise<unknown> {
+    const does = this.#names.stepOf(action)?.does;
+    const unnamed = `A check on ${action.to}`;
+    const label = does ? await words(does, unnamed) : unnamed;
+    try {
+      const result = await this.#assertions.check(label, () =>
+        this.#untilCancelled(send()),
+      );
+      this.#outcomes.settle(action, { kind: "confirmed", receipt: result });
+      return result;
+    } catch (err) {
+      if (this.#signal?.aborted) {
+        this.#assertions.cancelled();
+        throw err;
+      }
+      const outcome = classifyError(err);
+      const reason = outcome.kind === "confirmed" ? "Failed" : outcome.reason;
+      // It may be the text of a contract the assertion reads.
+      const why = outsideText(reason.replace(/^Assertion failed: /, ""));
+      this.#assertions.failed(why.charAt(0).toUpperCase() + why.slice(1));
+      this.#outcomes.settle(action, outcome);
+      throw err;
+    }
   }
 
   /** Sends one action: opens its transaction box, reports the hash and
@@ -255,38 +317,55 @@ export class Interpreter {
     send: (report?: ActionReport) => Promise<unknown>,
     simulated: boolean,
   ): Promise<unknown> {
+    if (!simulated && isTransactionAction(action) && action.readOnly)
+      return this.#aroundCheck(action, () => send());
     // Simulated sends (inside `sim:fork`) open no box: no wallet is
     // involved, and simulation output (CLI, MCP) stays unchanged. Their
     // outcomes still settle, so simulated followers work.
-    const title = simulated ? undefined : this.#sendTitle(action);
-    const waiting = this.#waitingFor(action);
-    const held = { waiting, paused: "Paused", declined: "Declined in wallet" };
-    const box = title
-      ? this.#boxes.open({
-          title,
-          detail: waiting,
-          simulated,
-          realRun: () => this.#realRun,
-        })
-      : undefined;
+    const { box, say, named, asked } = simulated
+      ? { say: (status: string) => status }
+      : await this.#openSendBox(action);
+    const held = {
+      waiting: this.#waitingFor(action),
+      paused: "Paused",
+      declined: "Declined in wallet",
+    };
     if (box) this.#outcomes.attachBox(action, box.id);
     const chainId = "chainId" in action ? action.chainId : undefined;
+    const tell = (status: string, update: EntryUpdate = {}) => {
+      const detail = say(status);
+      if (typeof detail === "string") box?.update({ ...update, detail });
+      else {
+        box?.update(update);
+        void detail.then((read) => box?.update({ detail: read }));
+      }
+    };
     let reported: `0x${string}` | undefined;
     const report: ActionReport = {
       sent: (hash) => {
         reported = hash;
-        box?.update({
-          detail: this.#sentDetail(hash, chainId),
-          links: this.#txLink(hash, chainId),
-        });
+        const url = this.#txUrl(hash, chainId);
+        tell(
+          this.#sentDetail(hash, chainId),
+          named
+            ? named.sent(url)
+            : // A request is one of several its command may make: its detail
+              // links this one, and the box only the one that failed.
+              { links: url && !asked ? { Transaction: url } : undefined },
+        );
       },
       // Where the action stands while the host holds it. The box stays
       // live: the step is not over until it is sent or the run ends.
-      status: (state) => box?.update({ detail: held[state] }),
+      status: (state) => tell(held[state]),
+    };
+    const failed = (reason: string) => {
+      const url = reported && this.#txUrl(reported, chainId);
+      if (asked && url) box?.update({ links: { Transaction: url } });
+      return asked?.failed?.(reason) ?? reason;
     };
     try {
       const result = await this.#untilCancelled(send(report));
-      const sends = this.#sendsTransaction(action);
+      const sends = sendsTransaction(action);
       // A host that returns the bare hash (`wallet.sendTransaction`) sent
       // it without reporting: the hash is the report.
       if (sends && !reported && isTxHash(result)) report.sent(result);
@@ -298,8 +377,17 @@ export class Interpreter {
             outcome: { kind: "confirmed", receipt: result } as const,
             detail: "Confirmed",
           };
-      if (outcome.kind === "reverted") box?.fail(detail);
-      else box?.done(detail);
+      if (outcome.kind === "reverted")
+        box?.fail(named?.reverted() ?? failed(detail));
+      else if (named) {
+        const sure = outcome.kind === "confirmed";
+        const over = named.end(sure);
+        // A box of the command's own is left to it from here.
+        if (named.last && !named.command.shared.owned) {
+          box?.update(over);
+          box?.done(named.over(detail, sure));
+        } else tell(detail, over);
+      } else if (!asked) box?.done(await say(detail));
       this.#outcomes.settle(action, outcome);
       return result;
     } catch (err) {
@@ -310,26 +398,73 @@ export class Interpreter {
       // following it see the cancel and stop following.
       if (this.#signal?.aborted) {
         if (reported) {
-          box?.cancel("Sent; stopped waiting for the receipt");
+          box?.stop(await say("Sent; stopped waiting for the receipt"));
           this.#outcomes.settle(action, {
             kind: "unknown",
             reason: "Sent; outcome unknown",
           });
-        } else box?.cancel("Cancelled");
+        } else box?.stop(named?.stopped() ?? "Cancelled");
         throw err;
       }
       const outcome = classifyError(err);
       // The full revert message stays in the outcome and the error.
-      box?.fail(
-        outcome.kind === "reverted"
-          ? "Reverted"
-          : outcome.kind === "confirmed"
-            ? "Failed"
-            : outcome.reason,
-      );
+      if (outcome.kind === "reverted")
+        box?.fail(named?.reverted() ?? failed("Reverted"));
+      else {
+        const reason = outcome.kind === "confirmed" ? "Failed" : outcome.reason;
+        box?.fail(named?.failed(reason) ?? failed(reason));
+      }
       this.#outcomes.settle(action, outcome);
       throw err;
     }
+  }
+
+  /** The box a send shows in: the one its command's actions share when the
+   *  command named them, else one of its own; none when nothing is sent.
+   *  `say` puts a status in the words of that box. */
+  async #openSendBox(action: Action): Promise<{
+    box?: EntryHandle;
+    say: (status: string) => string | Promise<string>;
+    named?: NamedSend;
+    /** Asked for in its command's box: the command goes on with the answer
+     *  and ends the box. */
+    asked?: Asked;
+  }> {
+    const waiting = this.#waitingFor(action);
+    const plain = (status: string) => status;
+
+    const named = this.#names.send(action);
+    if (named) {
+      const { command } = named;
+      await command.ready();
+      const say = (status: string) => named.say(status);
+      const detail = say(waiting);
+      const opened = command.shared.entry();
+      const box = opened ?? command.shared.open(command.title, detail);
+      box.update({ ...named.begin(), detail });
+      // The command's own entry may have waited for its turn.
+      box.reveal();
+      return { box, say, named };
+    }
+    const asking = this.#names.requested(action);
+    if (asking) {
+      const { entry: box, words } = asking;
+      const say = words.say ?? plain;
+      box.update({ detail: await say(waiting) });
+      return { box, say, asked: words };
+    }
+    const title = this.#sendTitle(action);
+    if (!title) return { say: plain };
+    const held = isBatchedAction(action)
+      ? await this.#names.inBatch(action.actions)
+      : undefined;
+    const say = held?.together
+      ? (status: string) =>
+          `${held.together} together: ${status.charAt(0).toLowerCase()}${status.slice(1)}`
+      : held?.holds
+        ? (status: string) => `${status}\n\n${held.holds}`
+        : plain;
+    return { box: this.#openBox(held?.title ?? title, say(waiting)), say };
   }
 
   /** How a send the host returned from ended. Only a mined receipt
@@ -367,7 +502,9 @@ export class Interpreter {
     if (known) return known;
     if (r.status === "queued") {
       const reason =
-        typeof r.reason === "string" ? r.reason : "Queued; not executed yet";
+        typeof r.reason === "string"
+          ? outsideText(r.reason, 500)
+          : "Queued; not executed yet";
       return { outcome: { kind: "unknown", reason }, detail: reason };
     }
     // A hash the host reported (`report.sent`) is on the action's chain:
@@ -393,13 +530,6 @@ export class Interpreter {
     };
   }
 
-  /** Whether `action` sends a transaction (not a read, wallet, RPC or
-   *  terminal action). */
-  #sendsTransaction(action: Action): boolean {
-    if (isTransactionAction(action)) return !action.readOnly;
-    return isBatchedAction(action) || isSmartBatchAction(action);
-  }
-
   /** A public client on `chainId` (the current one when omitted). */
   async #clientFor(chainId?: number): Promise<PublicClient> {
     if (chainId === undefined || chainId === this.#chainId)
@@ -413,11 +543,10 @@ export class Interpreter {
   }
 
   /** The box detail of a sent hash: the full hash, linked on the explorer
-   *  when the chain has one, so hosts without boxes (the CLI, plain log
-   *  listeners) still say which transaction was sent. */
+   *  when the chain has one, so hosts that only print (the CLI) still say which transaction was sent. */
   #sentDetail(hash: `0x${string}`, chainId?: number): string {
-    const link = this.#txLink(hash, chainId)?.Transaction;
-    return link ? `Sent [${hash.slice(0, 10)}…](${link})` : `Sent ${hash}`;
+    const link = this.#txUrl(hash, chainId);
+    return link ? `Sent [${hash}](${link})` : `Sent ${hash}`;
   }
 
   /** The transaction box title of a send, or undefined when the action
@@ -425,9 +554,7 @@ export class Interpreter {
   #sendTitle(action: Action): string | undefined {
     if (isTransactionAction(action)) {
       if (action.readOnly) return undefined;
-      return action.to
-        ? `Transaction to ${truncateAddress(action.to)}`
-        : "Contract deployment";
+      return action.to ? `Transaction to ${action.to}` : "Contract deployment";
     }
     if (isBatchedAction(action))
       return `Batch of ${action.actions.length} calls on ${chainLabel(action.chainId)}`;
@@ -439,11 +566,14 @@ export class Interpreter {
   /** The first detail of a transaction box: the wallet, or the other
    *  signer a send from someone else waits for. */
   #waitingFor(action: Action): string {
+    // Already signed: it goes to the chain's node, not to a wallet.
+    if (!isTransactionAction(action) && action.type === "rpc")
+      return "Sending…";
     const from = isTransactionAction(action) ? action.from : undefined;
     return from &&
       this.#account &&
       from.toLowerCase() !== this.#account.toLowerCase()
-      ? `Waiting for ${truncateAddress(from)}`
+      ? `Waiting for ${from}`
       : "Waiting for wallet…";
   }
 
@@ -472,18 +602,13 @@ export class Interpreter {
 
   /** The explorer link of a sent hash, on the action's own chain (a
    *  routed or bridged action may not be on the current one). */
-  #txLink(
-    hash: `0x${string}`,
-    chainId?: number,
-  ): Record<string, string> | undefined {
+  #txUrl(hash: `0x${string}`, chainId?: number): string | undefined {
     const chain =
       chainId !== undefined && chainId !== this.#chainId
         ? resolveChain(chainId, this.#transportFor(chainId))
         : this.#chain;
     const explorer = chain?.blockExplorers?.default.url;
-    return explorer
-      ? { Transaction: `${explorer.replace(/\/$/, "")}/tx/${hash}` }
-      : undefined;
+    return explorer ? `${explorer.replace(/\/$/, "")}/tx/${hash}` : undefined;
   }
 
   #buildStdBinding(): Binding {
@@ -517,7 +642,6 @@ export class Interpreter {
       setConnectedAccount: (account) => this.setConnectedAccount(account),
       getSender: () => this.getSender(),
       setSender: (sender) => this.setSender(sender),
-      log: (message) => this.log(message),
       output: (message) => this.output(message),
       getStd: () => this.#std,
       loadModule: async (name) => {
@@ -531,9 +655,14 @@ export class Interpreter {
         return loader();
       },
       getAvailableModuleNames: () => this.registry.names(),
-      parseEvml: (script) => parseScript(script),
+      parseEvml: (script) => {
+        const parsed = parseScript(script);
+        this.#sources.add(script, parsed.ast);
+        return parsed;
+      },
       getSource: () => this.#source,
-      endSimulatedBoxes: (detail) => this.#boxes.endSimulated(detail),
+      textOf: (node) => this.#sources.textOf(node),
+      endSimulatedBoxes: (detail) => this.#entries.endSimulated(detail),
       get suggest() {
         return self.#suggest;
       },
@@ -565,9 +694,12 @@ export class Interpreter {
     this.#modules = [];
     this.#nonces = {};
     this.#offchain = createOffchainOverlay();
-    this.#prevMessages = [];
     this.#outcomes = new OutcomeRegistry();
-    this.#boxes = this.#newBoxes();
+    this.#names = new NameRegistry();
+    this.#entries = this.#newEntries();
+    this.#assertions = this.#newAssertions();
+    this.#sources = new SourceRegistry();
+    this.#sources.add(script, ast);
     this.#realRun = actionCallback !== undefined;
     this.#initStd();
     this.bindingsManager.setBindings(this.#buildStdBinding());
@@ -598,14 +730,16 @@ export class Interpreter {
         throw err;
       }
       this.#outcomes.settleUnsent("Not sent");
+      // What failed is not an assertion: its box would have ended.
+      this.#assertions.close();
       if (this.#signal?.aborted) {
-        this.#boxes.endLive("cancelled", () => STOPPED_FOLLOWING);
+        this.#entries.endLive("stopped", () => STOPPED_FOLLOWING);
         // Whatever the cancel interrupted (a send, a wait, a command that
         // wrapped the error with its location), the run reports one plain
         // "Execution cancelled": hosts match that message to show a cancel.
         throw new ErrorException("Execution cancelled");
       }
-      this.#boxes.stopOnFailure(
+      this.#entries.stopOnFailure(
         err instanceof Error ? err.message : String(err),
       );
       // A `loop break` / `loop continue` / `def return` that reached the
@@ -616,6 +750,8 @@ export class Interpreter {
       }
       throw err;
     } finally {
+      // A cancel leaves calls behind that are still busy.
+      this.#entries.close();
       this.#notifyLine(null);
     }
   }
@@ -623,6 +759,7 @@ export class Interpreter {
   /** Every statement ran (or `exit` stopped the script): settle what was
    *  never sent, wait for holding boxes, then end the rest. */
   async #finishRun(): Promise<void> {
+    this.#assertions.close();
     // Actions the host never dispatched (a dry run, or returned actions
     // the host did not send) end their followers as not-sent.
     this.#outcomes.settleUnsent(
@@ -634,15 +771,15 @@ export class Interpreter {
     this.#notifyLine(null);
     if (this.#realRun && this.#follow) {
       try {
-        await this.#boxes.waitForHolding(this.#signal);
+        await this.#entries.waitForHolding(this.#signal);
       } catch (err) {
         // Cancelled after every statement ran: the run succeeded and only
         // stops following (its live boxes already ended cancelled).
         if (!this.#signal?.aborted) throw err;
       }
     }
-    this.#boxes.endLive("done", (box) =>
-      box.simulated ? "Simulation ended" : STOPPED_FOLLOWING,
+    this.#entries.endLive("done", (entry) =>
+      entry.simulated ? "Simulation ended" : STOPPED_FOLLOWING,
     );
   }
 
@@ -796,15 +933,23 @@ export class Interpreter {
 
   output(message: string): void {
     if (this.#onOutput) this.#onOutput(message);
-    else this.log(message);
+    else this.#entries.line(message);
   }
 
-  /** `meta.box` tags a line that belongs to a status box. */
-  log(message: string, meta?: { box?: string }): void {
-    this.#logListeners.forEach((listener) =>
-      listener(message, this.#prevMessages, meta),
-    );
-    this.#prevMessages.push(message);
+  /** Where a host that sends the actions of this run says what it does. */
+  get report(): Pick<Report, "note" | "warn"> {
+    return createReport({
+      entries: this.#entries,
+      module: this.#std,
+      busy: () => {},
+    });
+  }
+
+  /** Gives an entry to the host, and its lines to the log listeners: one
+   *  of this run, or of a run interpreted elsewhere (a worker). */
+  show(entry: Entry): void {
+    this.#onEntry?.(entry);
+    this.#lines.entry(entry);
   }
 
   // ---------------------------------------------------------------------------
