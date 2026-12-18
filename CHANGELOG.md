@@ -73,7 +73,7 @@
 - `@evmcrispr/space`: `parseTimeline`, `mergeable`, `CheckedTimeline`, `ImportRules`, `IMPORT_LIMITS`, `MAX_UNVERIFIED`, `MalformedExport`: the check of a timeline that arrives from outside and the rule for what a copy takes of it. Entries, run records and removals gain `unverified`, entries and runs `intake`; `RevisionSource` gains `"merge"`; `TimelinePatch` gains `forget`; `TimelineRecords` is the whole-timeline type `toPatch` returns. `mergeTimeline` lets a revision recorded locally replace an unverified one of the same id, never lets an unverified run replace a local one, and `head`, `shareOf`, `pruneRevisions` and `revisionsSinceApproved` no longer count unverified records.
 - `@evmcrispr/editor`: `parseConsole`, `consoleSize`, `CONSOLE_LIMITS`; `ConsoleState` gains `size`, `dropped`, `unverified`; `reduceConsole` keeps a state within `CONSOLE_LIMITS`.
 
-**Breaking, `@evmcrispr/editor`:** `<Console>` and `<BoxCard>` render output as plain text unless given `markdown`. Pass `markdown` to keep the previous rendering for runs your page made (the embeddable `EvmcrisprTerminal` does). In markdown, images are no longer rendered (their alt text is), links other than `https:` are shown as text, and a link is followed by its address; a box's links are shown only with `markdown`, only for `https:`, with their host.
+**Breaking, `@evmcrispr/editor`:** `<Console>` and `<EntryCard>` render output as plain text unless given `markdown`. Pass `markdown` to keep the previous rendering for runs your page made (the embeddable `EvmcrisprTerminal` does). In markdown, images are no longer rendered (their alt text is), links other than `https:` are shown as text, and a link is followed by its address; a box's links are shown only with `markdown`, only for `https:`, with their host.
 
 ### `switch`: one command for the acting context
 
@@ -251,9 +251,8 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - The separate "Transaction confirmed" log line is replaced by the
   transaction's box. Every change to a box's detail is still logged as a line.
 - The TWAP box appears only once its registration is confirmed, right after the box of the transaction or proposal carrying it (if that fails, only its box says why), is titled *TWAP 4 USDC → WETH*, and reads *Executed 1/4 (avg 2,709.5 USDC/WETH)*, the average price of what executed so far. Its bar has one segment per part: the running segment grows with its time, faint until it executes and solid after; executed segments link to their order on CoW Explorer, expired ones are hatched. A live countdown under the bar reads *Segment closes in 4m 12s* while the running segment has not executed and *Next segment starts in …* once it has (segments open on a fixed schedule).
-- Module authors open boxes with `interpreters.box` (ended with `done`,
-  `fail` or `cancel`) and report wrapped outcomes with `interpreters.carry`.
-  An action that was sent or queued without a known result (a Safe App
+- **Breaking, for modules and hosts:** `interpreters.box`, `interpreters.progress`, `onBox` and `onProgress` are replaced by `report`, the third argument of `run` beside `opts` (`note`, `warn`, `exact`, `busy` and, for commands, `task`), and by one listener, `onEntry`, for everything a console shows. A command returns a task, `passOn(actions)` or nothing: a bare list of actions does not compile. See *What to Show While a Command Runs* in the docs. Consoles saved by an earlier version open empty.
+- An action that was sent or queued without a known result (a Safe App
   batch, a host that returned no receipt) settles as `unknown`, not
   `not-sent`.
 

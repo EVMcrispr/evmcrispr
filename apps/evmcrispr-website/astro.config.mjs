@@ -438,6 +438,7 @@ export default defineConfig({
           items: [
             docItem("Architecture", "contribute/architecture"),
             docItem("Writing a Module", "contribute/writing-a-module"),
+            docItem("What to Show", "contribute/what-to-show"),
             docItem("Development", "contribute/contributing"),
           ].filter(Boolean),
         },
