@@ -1,4 +1,5 @@
 import {
+  chainLabel,
   defineCommand,
   ErrorException,
   encodeAction,
@@ -6,7 +7,13 @@ import {
   Num,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
-import { hashDomain, maxUint256, parseAbi, parseSignature } from "viem";
+import {
+  hashDomain,
+  isAddressEqual,
+  maxUint256,
+  parseAbi,
+  parseSignature,
+} from "viem";
 import type Token from "..";
 
 const PERMIT_ABI = parseAbi([
@@ -152,6 +159,15 @@ export default defineCommand<Token>({
     }
 
     const domain = await resolveDomain(client, token, chainId);
+    // A token says its own domain: one that names another contract or chain
+    // would have the wallet sign a permit for that one instead.
+    if (
+      !isAddressEqual(domain.verifyingContract, token) ||
+      domain.chainId !== chainId
+    )
+      throw new ErrorException(
+        `the token's signing domain is of ${domain.verifyingContract} on ${chainLabel(domain.chainId)}, not of ${token} on ${chainLabel(chainId)}; the permit was not signed`,
+      );
     const domainHash = hashDomain({
       domain: { ...domain, chainId: BigInt(domain.chainId) },
       types: { EIP712Domain: DOMAIN_TYPE },
