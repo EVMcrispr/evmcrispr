@@ -2,46 +2,19 @@ import {
   BindingsSpace,
   defineCommand,
   encodeAction,
+  LONGEST_WAIT_SECONDS,
   Num,
+  words,
 } from "@evmcrispr/sdk";
-import type { Address, Hex } from "viem";
+import type { PublicClient } from "viem";
 import type Governor from "..";
+import { proposalName, proposalReader } from "../follow";
 import {
   collectBlockActions,
-  governorAbi,
   governorExecutor,
   hashDescription,
-  hashProposalLocal,
+  resolveProposalId,
 } from "../utils";
-
-/**
- * Resolve the proposal id the way the governor would: getProposalId (v5.3+)
- * covers sequential-id governors, hashProposal covers older ones, and the
- * local hash replica covers governors that expose neither.
- */
-async function resolveProposalId(
-  module: Governor,
-  governor: Address,
-  targets: Address[],
-  values: bigint[],
-  calldatas: Hex[],
-  descriptionHash: Hex,
-): Promise<bigint> {
-  const client = await module.getClient();
-  for (const functionName of ["getProposalId", "hashProposal"] as const) {
-    try {
-      return await client.readContract({
-        address: governor,
-        abi: governorAbi,
-        functionName,
-        args: [targets, values, calldatas, descriptionHash],
-      });
-    } catch {
-      // fall through to the next resolution strategy
-    }
-  }
-  return hashProposalLocal(targets, values, calldatas, descriptionHash);
-}
 
 export default defineCommand<Governor>({
   smartSupport: {
@@ -75,27 +48,29 @@ export default defineCommand<Governor>({
   async run(
     module,
     { variable, governor, description, actions },
-    { interpreters },
+    { interpreters, report },
   ) {
-    const { targets, values, calldatas } = await collectBlockActions(
+    const executor = await governorExecutor(module, governor);
+    const { inner, targets, values, calldatas } = await collectBlockActions(
       "propose",
       actions,
       interpreters,
-      {
-        module,
-        sender: await governorExecutor(module, governor),
-      },
+      { module, sender: executor },
     );
-
-    if (variable) {
-      const proposalId = await resolveProposalId(
-        module,
+    const resolveId = (client: PublicClient) =>
+      resolveProposalId(
+        client,
         governor,
         targets,
         values.map((v) => v.toBigInt()),
         calldatas,
         hashDescription(description),
       );
+
+    let known: bigint | undefined;
+    if (variable) {
+      const proposalId = await resolveId(await module.getClient());
+      known = proposalId;
       module.bindingsManager.setBinding(
         variable,
         Num.fromBigInt(proposalId),
@@ -106,13 +81,32 @@ export default defineCommand<Governor>({
       );
     }
 
-    return [
-      encodeAction(governor, "propose(address[],uint256[],bytes[],string)", [
-        targets,
-        values,
-        calldatas,
-        description,
-      ]),
-    ];
+    // Only a governor with a timelock queues what passed.
+    const queues = executor !== governor;
+    return report
+      .task(words`Proposal: ${proposalName(description)}`)
+      .send(
+        "propose",
+        encodeAction(governor, "propose(address[],uint256[],bytes[],string)", [
+          targets,
+          values,
+          calldatas,
+          description,
+        ]),
+        { noun: "proposal" },
+      )
+      .wait(queues ? 4 : 2, {
+        read: (_receipt, client) =>
+          proposalReader(
+            client,
+            governor,
+            async () => known ?? resolveId(client),
+            queues,
+          ),
+        unread: "Proposed. The governor does not say where it stands",
+        // A governor whose clock cannot be read has no dates to count to.
+        atMost: LONGEST_WAIT_SECONDS,
+      })
+      .carry(inner, "Proposed, not executed");
   },
 });

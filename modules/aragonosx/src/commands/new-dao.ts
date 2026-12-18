@@ -1,4 +1,4 @@
-import { BindingsSpace, defineCommand } from "@evmcrispr/sdk";
+import { BindingsSpace, defineCommand, words } from "@evmcrispr/sdk";
 import { getAddress, isAddress, zeroAddress } from "viem";
 import type AragonOSx from "..";
 import { DAO_FACTORY_ABI } from "../abis";
@@ -57,7 +57,7 @@ export default defineCommand<AragonOSx>({
       description: "Plugin version as <release>.<build> (default latest)",
     },
   ],
-  async run(module, { variable, plugin: repo, params = [] }, { opts }) {
+  async run(module, { variable, plugin: repo, params = [] }, { opts, report }) {
     const deployment = await getDeployment(module);
     const client = await module.getClient();
 
@@ -121,11 +121,15 @@ export default defineCommand<AragonOSx>({
       })),
     });
 
-    return [
-      abiAction(deployment.daoFactory, DAO_FACTORY_ABI, "createDao", [
-        daoSettings,
-        pluginSettings,
-      ]),
-    ];
+    return report
+      .task(words`Create the DAO ${daoAddress}`)
+      .send(
+        "create the DAO",
+        abiAction(deployment.daoFactory, DAO_FACTORY_ABI, "createDao", [
+          daoSettings,
+          pluginSettings,
+        ]),
+        { noun: "creation" },
+      );
   },
 });

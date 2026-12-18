@@ -6,6 +6,7 @@ import {
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
+import { named } from "../named";
 import { resolveSmartRole } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -40,7 +41,7 @@ export default defineCommand<AccessControl>({
     on: () => [fieldItem("on")],
     from: () => [fieldItem("from")],
   },
-  async run(_module, { role, on, target, from, account }) {
+  async run(_module, { role, on, target, from, account }, { report }) {
     if (on !== "on") {
       throw new ErrorException(`expected keyword "on", got "${on}"`);
     }
@@ -50,19 +51,27 @@ export default defineCommand<AccessControl>({
     const resolved = resolveSmartRole(role);
 
     if (resolved.system === "access-control") {
-      return [
+      return named(
+        report,
         encodeAction(target, "revokeRole(bytes32,address)", [
           resolved.role,
           account,
         ]),
-      ];
+        "Revoke a role from",
+        account,
+        { does: "revoke the role", noun: "revocation" },
+      );
     }
 
-    return [
+    return named(
+      report,
       encodeAction(target, "revokeRole(uint64,address)", [
         amountParam(resolved.roleId),
         account,
       ]),
-    ];
+      "Revoke a role from",
+      account,
+      { does: "revoke the role", noun: "revocation" },
+    );
   },
 });

@@ -1,5 +1,5 @@
 import type { Action, BlockExpressionNode } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, passOn } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { loadDao } from "../dao";
 
@@ -55,6 +55,6 @@ export default defineCommand<AragonOSx>({
       module.clearCurrentDAO();
     }
 
-    return actions;
+    return passOn(actions);
   },
 });

@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveTarget } from "../utils/commands";
@@ -37,7 +38,7 @@ export default defineCommand<AragonOSx>({
     on: () => [fieldItem("on")],
     from: () => [fieldItem("from")],
   },
-  async run(module, { permission, on, where, from, who }) {
+  async run(module, { permission, on, where, from, who }, { report }) {
     if (on !== "on") {
       throw new ErrorException(`expected keyword "on", got "${on}"`);
     }
@@ -47,12 +48,18 @@ export default defineCommand<AragonOSx>({
     const dao = module.requireCurrentDAO("revoke");
     const target = resolveTarget(module, where, "revoke");
 
-    return [
-      encodeAction(dao.address, "revoke(address,address,bytes32)", [
-        target,
-        who,
-        permissionId(permission),
-      ]),
-    ];
+    return report
+      .task(
+        words`Revoke ${words.or(permission, "a permission")} on ${target} from ${words.or(who, "an account")}`,
+      )
+      .send(
+        "revoke the permission",
+        encodeAction(dao.address, "revoke(address,address,bytes32)", [
+          target,
+          who,
+          permissionId(permission),
+        ]),
+        { noun: "revocation" },
+      );
   },
 });

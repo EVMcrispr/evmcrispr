@@ -1,5 +1,10 @@
 import type { Action, BlockExpressionNode } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, withSender } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  withSender,
+  words,
+} from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { isHex, stringToHex } from "viem";
 import type AragonOSx from "..";
@@ -32,7 +37,7 @@ export default defineCommand<AragonOSx>({
       description: "Bitmap of actions allowed to fail (default none)",
     },
   ],
-  async run(module, { block }, { opts, interpreters }) {
+  async run(module, { block }, { opts, interpreters, report }) {
     const { interpretNode } = interpreters;
     const dao = module.requireCurrentDAO("act");
 
@@ -68,12 +73,16 @@ export default defineCommand<AragonOSx>({
       }
     }
 
-    return [
-      abiAction(dao.address, DAO_ABI, "execute", [
-        callId,
-        osxActions,
-        opts["allow-failure-map"] ? BigInt(opts["allow-failure-map"]) : 0n,
-      ]),
-    ];
+    return report
+      .task(words`Act as the DAO ${dao.address}`)
+      .send(
+        "make the calls",
+        abiAction(dao.address, DAO_ABI, "execute", [
+          callId,
+          osxActions,
+          opts["allow-failure-map"] ? BigInt(opts["allow-failure-map"]) : 0n,
+        ]),
+        { noun: "execution" },
+      );
   },
 });

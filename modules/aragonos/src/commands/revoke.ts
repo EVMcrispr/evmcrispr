@@ -5,6 +5,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
@@ -186,7 +187,11 @@ export default defineCommand<AragonOS>({
       return hasManager ? [fieldItem("true")] : [];
     },
   },
-  async run(module, { role, on, app, from, grantee, removeManager }) {
+  async run(
+    module,
+    { role, on, app, from, grantee, removeManager },
+    { report },
+  ) {
     if (on !== "on") {
       throw new ErrorException(`expected keyword "on", got "${on}"`);
     }
@@ -196,6 +201,12 @@ export default defineCommand<AragonOS>({
     const args = [grantee, app, role, removeManager];
     const dao = getModuleDAO(module);
 
-    return _revoke(dao, args);
+    return report
+      .task(
+        words`Revoke ${words.or(role, "a role")} on ${words.or(app, "an app")} from ${words.or(grantee, "an account")}`,
+      )
+      .send("revoke the permission", _revoke(dao, args), {
+        noun: "revocation",
+      });
   },
 });

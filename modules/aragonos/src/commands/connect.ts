@@ -1,5 +1,10 @@
 import type { Action, Address, Nullable } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  ErrorNotFound,
+  passOn,
+} from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { isAddress } from "viem";
 import type AragonOS from "..";
@@ -98,6 +103,6 @@ export default defineCommand<AragonOS>({
       module.clearCurrentDAO();
     }
 
-    return actions;
+    return passOn(actions);
   },
 });

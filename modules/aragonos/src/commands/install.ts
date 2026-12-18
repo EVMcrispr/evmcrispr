@@ -8,6 +8,7 @@ import {
   encodeCalldata,
   fetchAbi,
   getOptValue,
+  words,
 } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { getAbiItem, hexToString, namehash } from "viem";
@@ -127,7 +128,7 @@ export default defineCommand<AragonOS>({
   async run(
     module,
     { variable, identifier, params = [] },
-    { node, interpreters },
+    { node, interpreters, report },
   ) {
     const { interpretNode } = interpreters;
 
@@ -205,12 +206,18 @@ export default defineCommand<AragonOS>({
       chainId,
     );
 
-    return [
-      encodeAction(
-        kernel.address,
-        "newAppInstance(bytes32,address,bytes,bool)",
-        [appId, codeAddress, encodedInitializeFunction, false],
-      ),
-    ];
+    return report
+      .task(
+        words`Install ${words.or(appName, "an app")} at ${proxyContractAddress}`,
+      )
+      .send(
+        "install the app",
+        encodeAction(
+          kernel.address,
+          "newAppInstance(bytes32,address,bytes,bool)",
+          [appId, codeAddress, encodedInitializeFunction, false],
+        ),
+        { noun: "installation" },
+      );
   },
 });

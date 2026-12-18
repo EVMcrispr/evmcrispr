@@ -5,7 +5,8 @@ import {
   Num,
   withSender,
 } from "@evmcrispr/sdk";
-import type { Address, Hex } from "viem";
+
+import type { Address, Hex, PublicClient } from "viem";
 import { encodeAbiParameters, keccak256, parseAbi, toHex } from "viem";
 
 export const governorAbi = parseAbi([
@@ -13,6 +14,15 @@ export const governorAbi = parseAbi([
   "function getProposalId(address[] targets, uint256[] values, bytes[] calldatas, bytes32 descriptionHash) view returns (uint256)",
   "function hashProposal(address[] targets, uint256[] values, bytes[] calldatas, bytes32 descriptionHash) view returns (uint256)",
   "function timelock() view returns (address)",
+  "function proposalSnapshot(uint256 proposalId) view returns (uint256)",
+  "function proposalDeadline(uint256 proposalId) view returns (uint256)",
+  "function proposalEta(uint256 proposalId) view returns (uint256)",
+  "function proposalVotes(uint256 proposalId) view returns (uint256 againstVotes, uint256 forVotes, uint256 abstainVotes)",
+  "function quorum(uint256 timepoint) view returns (uint256)",
+  "function token() view returns (address)",
+  "function clock() view returns (uint48)",
+  "function CLOCK_MODE() view returns (string)",
+  "function COUNTING_MODE() view returns (string)",
 ]);
 
 /** The account a governor's proposals execute from: its timelock when it
@@ -105,7 +115,14 @@ export function hashOperationBatchLocal(
   );
 }
 
+/** "a call", "3 calls". */
+export const callCount = (calls: unknown[]): string =>
+  calls.length === 1 ? "a call" : `${calls.length} calls`;
+
 export interface BlockActions {
+  /** The actions themselves, for a command that does not make them yet
+   *  (`Task.carry`). */
+  inner: Action[];
   targets: Address[];
   values: Num[];
   calldatas: Hex[];
@@ -162,5 +179,33 @@ export async function collectBlockActions(
     );
   }
 
-  return { targets, values, calldatas, totalValue };
+  return { inner: blockActions, targets, values, calldatas, totalValue };
+}
+
+/**
+ * Resolve the proposal id the way the governor would: getProposalId (v5.3+)
+ * covers sequential-id governors, hashProposal covers older ones, and the
+ * local hash replica covers governors that expose neither.
+ */
+export async function resolveProposalId(
+  client: PublicClient,
+  governor: Address,
+  targets: Address[],
+  values: bigint[],
+  calldatas: Hex[],
+  descriptionHash: Hex,
+): Promise<bigint> {
+  for (const functionName of ["getProposalId", "hashProposal"] as const) {
+    try {
+      return await client.readContract({
+        address: governor,
+        abi: governorAbi,
+        functionName,
+        args: [targets, values, calldatas, descriptionHash],
+      });
+    } catch {
+      // fall through to the next resolution strategy
+    }
+  }
+  return hashProposalLocal(targets, values, calldatas, descriptionHash);
 }

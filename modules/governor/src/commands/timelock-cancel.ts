@@ -1,4 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Governor from "..";
 
 export default defineCommand<Governor>({
@@ -20,7 +21,17 @@ export default defineCommand<Governor>({
       description: "Operation id (bound by governor:timelock-schedule)",
     },
   ],
-  async run(_module, { timelock, operationId }) {
-    return [encodeAction(timelock, "cancel(bytes32)", [operationId])];
+  async run(_module, { timelock, operationId }, { report }) {
+    return report
+      .task(
+        isRuntimeValue(operationId)
+          ? "Cancel a scheduled operation"
+          : words`Cancel scheduled operation ${operationId}`,
+      )
+      .send(
+        "cancel",
+        encodeAction(timelock, "cancel(bytes32)", [operationId]),
+        { noun: "cancellation" },
+      );
   },
 });

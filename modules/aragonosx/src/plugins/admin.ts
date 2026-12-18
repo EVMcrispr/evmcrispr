@@ -11,6 +11,7 @@ export const ADMIN_ABI = parseAbi([
 const admin: GovernanceAdapter = {
   id: "admin",
   repoSubdomains: ["admin"],
+  immediate: true,
 
   buildCreateProposal(plugin, actions, opts) {
     if (opts.start !== 0n || opts.end !== 0n) {
