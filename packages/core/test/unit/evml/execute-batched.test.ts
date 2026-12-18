@@ -1,8 +1,13 @@
 import { describe, it } from "bun:test";
 import type { BatchedAction } from "@evmcrispr/sdk";
-import { silentReport } from "@evmcrispr/sdk";
+import { encodeBatchExecute, RevertError, silentReport } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
-import { BundleTooLargeError, UserRejectedRequestError } from "viem";
+import {
+  AtomicityNotSupportedError,
+  BundleTooLargeError,
+  MethodNotFoundRpcError,
+  UserRejectedRequestError,
+} from "viem";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";
 import { makeDefaultHandlers } from "../../../src/evml/execute";
 
@@ -149,6 +154,147 @@ describe("evml > execute > batched handler", () => {
       } catch (caught) {
         expect(caught).to.equal(err);
       }
+    });
+  });
+
+  describe("a wallet that cannot send a batch, for an account delegated with EIP-7702", () => {
+    const DELEGATE = "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B" as const;
+    const DESIGNATOR = `0xef0100${DELEGATE.slice(2).toLowerCase()}` as const;
+    const HASH = `0x${"ab".repeat(32)}` as const;
+    const action: BatchedAction = {
+      type: "batched",
+      chainId: 1,
+      from: FROM,
+      actions: [
+        { to: TO, data: "0x1234" },
+        { to: FROM, value: 5n },
+      ],
+    };
+    const noBatches = () =>
+      new MethodNotFoundRpcError(new Error("wallet_sendCalls does not exist"));
+
+    function setup({
+      refusal = noBatches() as Error,
+      code = DESIGNATOR as string | undefined,
+      supports = (async () => true) as () => Promise<boolean>,
+      status = "success",
+      account = FROM as string,
+    } = {}) {
+      const sent: any[] = [];
+      const hashes: string[] = [];
+      const read = { code: 0 };
+      const ctx = makeCtx({
+        walletClient: {
+          account: { address: account, type: "json-rpc" },
+          switchChain: async () => {},
+          sendCalls: async () => {
+            throw refusal;
+          },
+          sendTransaction: async (request: any) => {
+            sent.push(request);
+            return HASH;
+          },
+        } as any,
+        getPublicClient: () =>
+          ({
+            getCode: async () => {
+              read.code++;
+              return code;
+            },
+            readContract: supports,
+            waitForTransactionReceipt: async () => ({
+              status,
+              transactionHash: HASH,
+              blockNumber: 7n,
+              logs: [],
+            }),
+          }) as any,
+        onSent: (hash) => hashes.push(hash),
+      });
+      return { ctx, sent, hashes, read, refusal };
+    }
+
+    async function rejection(promise: Promise<unknown>): Promise<any> {
+      try {
+        await promise;
+      } catch (err) {
+        return err;
+      }
+      throw new Error("Expected handler to throw");
+    }
+
+    it("sends the batch as one transaction to the account, run by its delegate", async () => {
+      const { ctx, sent, hashes } = setup();
+      const receipt = (await handlers.batched(action, ctx)) as {
+        status: string;
+        blockNumber: bigint;
+      };
+      expect(sent).to.have.length(1);
+      expect(sent[0].to).to.equal(FROM);
+      expect(sent[0].data).to.equal(
+        encodeBatchExecute([
+          { to: TO, data: "0x1234", value: 0n },
+          { to: FROM, data: undefined, value: 5n },
+        ]),
+      );
+      // The calls' ether is the account's own: the transaction carries none.
+      expect(sent[0].value).to.equal(undefined);
+      expect(hashes).to.deep.equal([HASH]);
+      expect(receipt.status).to.equal("success");
+      expect(receipt.blockNumber).to.equal(7n);
+    });
+
+    it("does the same for a wallet that cannot make a batch atomic", async () => {
+      const { ctx, sent } = setup({
+        refusal: new AtomicityNotSupportedError(new Error("no atomic batch")),
+      });
+      await handlers.batched(action, ctx);
+      expect(sent).to.have.length(1);
+    });
+
+    it("says what to do when the account has no delegation", async () => {
+      const { ctx, sent, refusal } = setup({ code: "0x" });
+      const err = await rejection(handlers.batched(action, ctx));
+      expect(err.message).to.include(
+        "Your wallet cannot send a batch of calls, and 0x3aD7...D4e3 has no EIP-7702 delegation that runs one.",
+      );
+      expect(err.cause).to.equal(refusal);
+      expect(sent).to.have.length(0);
+    });
+
+    it("does not send through a delegate that does not say it runs batches", async () => {
+      for (const supports of [
+        async () => false,
+        async () => {
+          throw new Error("execution reverted");
+        },
+      ]) {
+        const { ctx, sent } = setup({ supports });
+        const err = await rejection(handlers.batched(action, ctx));
+        expect(err.message).to.include("has no EIP-7702 delegation");
+        expect(sent).to.have.length(0);
+      }
+    });
+
+    it("leaves a refusal by the user as it is, without reading the account", async () => {
+      const refusal = new UserRejectedRequestError(new Error("User rejected"));
+      const { ctx, sent, read } = setup({ refusal });
+      expect(await rejection(handlers.batched(action, ctx))).to.equal(refusal);
+      expect(read.code).to.equal(0);
+      expect(sent).to.have.length(0);
+    });
+
+    it("never calls an account other than the wallet's own", async () => {
+      const { ctx, sent, refusal } = setup({ account: TO });
+      expect(await rejection(handlers.batched(action, ctx))).to.equal(refusal);
+      expect(sent).to.have.length(0);
+    });
+
+    it("reports a batch that reverted as a revert", async () => {
+      const { ctx } = setup({ status: "reverted" });
+      const err = await rejection(handlers.batched(action, ctx));
+      expect(err).to.be.instanceOf(RevertError);
+      expect(err.message).to.include(HASH);
     });
   });
 });

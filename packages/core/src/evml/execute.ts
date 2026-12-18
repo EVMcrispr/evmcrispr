@@ -12,8 +12,10 @@ import type {
   WalletAction,
 } from "@evmcrispr/sdk";
 import {
+  type BatchCall,
   chainGateway,
   defaultTransport,
+  delegatedBatch,
   describeRevertData,
   ExitSignal,
   extractRevertData,
@@ -548,6 +550,90 @@ function batchTooLarge(err: unknown, calls: number): Error | undefined {
   );
 }
 
+/** What wallets answer for a batch they cannot send at all (no EIP-5792,
+ *  or no atomic batch): viem's names and codes, and the words of the
+ *  wallets viem itself falls back for. */
+const NO_BATCH_NAMES = new Set([
+  "MethodNotFoundRpcError",
+  "MethodNotSupportedRpcError",
+  "UnsupportedProviderMethodError",
+  "AtomicityNotSupportedError",
+]);
+/** Method not found, method not supported, unsupported method, atomicity
+ *  not supported. */
+const NO_BATCH_CODES = new Set([-32601, -32004, 4200, 5760]);
+const NO_BATCH_WORDS = [
+  "does not exist / is not available",
+  "missing or invalid. request()",
+  "did not match any variant of untagged enum",
+  "account upgraded to unsupported contract",
+  "eip-7702 not supported",
+  "unsupported wc_ method",
+];
+
+/** Whether the wallet refused a batch because it cannot send one, not
+ *  because of the batch or its user. */
+function walletCannotBatch(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && depth < 10; depth++) {
+    const { name, code, details, message, cause } = e as {
+      name?: unknown;
+      code?: unknown;
+      details?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (typeof name === "string" && NO_BATCH_NAMES.has(name)) return true;
+    if (typeof code === "number" && NO_BATCH_CODES.has(code)) return true;
+    for (const text of [details, message])
+      if (
+        typeof text === "string" &&
+        NO_BATCH_WORDS.some((words) => text.toLowerCase().includes(words))
+      )
+        return true;
+    e = cause;
+  }
+  return false;
+}
+
+/**
+ * Sends a batch the wallet cannot take as one transaction from the
+ * account to itself, run by the contract it delegates to with EIP-7702:
+ * what a wallet with EIP-5792 does for an account it has upgraded. Only
+ * for the run's own account, and only through a delegate that says it
+ * runs batches; otherwise the wallet's refusal stands, with what to do.
+ */
+async function sendThroughDelegation(
+  action: BatchedAction,
+  calls: BatchCall[],
+  refusal: unknown,
+  ctx: ActionHandlerCtx,
+  env: ExecutorEnv,
+) {
+  const { from, chainId } = action;
+  const wallet = ctx.walletClient.account?.address ?? env.account;
+  if (!wallet || wallet.toLowerCase() !== from.toLowerCase()) throw refusal;
+  const client = ctx.getPublicClient(chainId);
+  const batch = await delegatedBatch(client, from, calls);
+  if (!batch)
+    throw new Error(
+      `Your wallet cannot send a batch of calls, and ${truncateAddress(from)} has no EIP-7702 delegation that runs one. Send the calls as their own transactions, or run them through a Safe (safe:execute) to keep them in one transaction.`,
+      { cause: refusal },
+    );
+  const hash = await ctx.walletClient.sendTransaction({
+    account: ctx.walletClient.account ?? from,
+    chain: chainFor(chainId, ctx) ?? null,
+    to: from,
+    data: batch.data,
+    ...(env.maximizeGasLimit ? { gas: 16_777_216n } : {}),
+  });
+  ctx.onSent?.(hash);
+  const receipt = await client.waitForTransactionReceipt({ hash });
+  if (receipt.status === "reverted")
+    throw new RevertError(`Transaction batch reverted on-chain: ${hash}`);
+  for (const inner of action.actions) checkReceiptOutcome(inner, receipt);
+  return receipt;
+}
+
 function chainFor(chainId: number, ctx: ActionHandlerCtx) {
   return resolveChain(
     chainId,
@@ -1073,20 +1159,28 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
         );
       }
 
-      const { id } = await ctx.walletClient
-        .sendCalls({
+      const calls: BatchCall[] = actions.map((a) => ({
+        to: a.to!,
+        data: a.data,
+        value: BigInt(a.value || "0"),
+      }));
+      let id: string;
+      try {
+        ({ id } = await ctx.walletClient.sendCalls({
           account: ctx.walletClient.account ?? action.from,
           chain: chain,
           forceAtomic: true,
-          calls: actions.map((a) => ({
-            to: a.to!,
-            data: a.data,
-            value: BigInt(a.value || "0"),
-          })),
-        })
-        .catch((err: unknown) => {
-          throw batchTooLarge(err, actions.length) ?? err;
-        });
+          calls,
+        }));
+      } catch (err) {
+        const tooLarge = batchTooLarge(err, actions.length);
+        if (tooLarge) throw tooLarge;
+        // A wallet without batches can still send one transaction through
+        // the account's EIP-7702 delegation.
+        if (walletCannotBatch(err))
+          return sendThroughDelegation(action, calls, err, ctx, env);
+        throw err;
+      }
 
       const result = await ctx.walletClient.waitForCallsStatus({ id });
       if (result.status !== "success") {

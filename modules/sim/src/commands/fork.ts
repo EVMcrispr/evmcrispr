@@ -6,6 +6,7 @@ import type {
 import {
   chainLabel,
   defineCommand,
+  detectDelegation,
   ErrorException,
   isBatchedAction,
   isRpcAction,
@@ -46,7 +47,6 @@ import {
   DELEGATOR_BYTECODE,
   delegationDesignator,
   encodeBatchExecute,
-  parseDelegation,
 } from "../lib/delegate";
 import {
   DELEGATECALL_SHADOW,
@@ -821,7 +821,7 @@ export default defineCommand<Sim>({
         const publicClient = forkManager.active.publicClient;
         const sender = action.from;
         const senderCode = await publicClient.getCode({ address: sender });
-        const existingDelegate = parseDelegation(senderCode);
+        const existingDelegate = detectDelegation(senderCode);
 
         if (senderCode && senderCode !== "0x" && !existingDelegate) {
           throw new ErrorException(
