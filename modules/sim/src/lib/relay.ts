@@ -1,4 +1,4 @@
-import type { Action, Module } from "@evmcrispr/sdk";
+import type { Action, Module, Report } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 
 /**
@@ -33,6 +33,8 @@ export interface RelaySourceEvent {
 export interface RelayHandler {
   /** Stable identifier, e.g. "cctp-v2" — used to dedupe registrations. */
   id: string;
+  /** What it is called in a sentence ("CCTP"); its id when not said. */
+  name?: string;
   /** Events to watch while a fork of `srcChainId` is active. */
   sourceEvents(srcChainId: number): RelaySourceEvent[];
   /**
@@ -53,7 +55,13 @@ export interface RelayHandler {
   buildDelivery(
     module: Module,
     log: ReceiptLog,
-    ctx: { srcChainId: number; dstChainId: number; txLogs: ReceiptLog[] },
+    ctx: {
+      srcChainId: number;
+      dstChainId: number;
+      txLogs: ReceiptLog[];
+      /** Where the handler says what it leaves out. */
+      report: Report;
+    },
   ): Promise<Action[]>;
 }
 

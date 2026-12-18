@@ -1,16 +1,14 @@
-import type { WalletAction } from "@evmcrispr/sdk";
+import type { WalletAction, Words } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
   defineCommand,
   ErrorException,
   NodeType,
+  outsideText,
+  words,
 } from "@evmcrispr/sdk";
-import {
-  getTypesForEIP712Domain,
-  hashDomain,
-  hashStruct,
-  hashTypedData,
-} from "viem";
+
+import { getTypesForEIP712Domain, hashDomain, hashStruct } from "viem";
 import type Std from "..";
 
 const { VariableIdentifier } = NodeType;
@@ -41,7 +39,7 @@ export default defineCommand<Std>({
       description: "EIP-712 typed data JSON string",
     },
   ],
-  async run(module, { message }, { opts, node, interpreters }) {
+  async run(module, { message }, { opts, node, interpreters, report }) {
     const typedDataJSON = opts.typed;
     const [varNode] = node.args;
 
@@ -63,8 +61,8 @@ export default defineCommand<Std>({
       );
     }
 
-    const { actionCallback } = interpreters;
-    if (!actionCallback) {
+    const { actionCallback, dispatch } = interpreters;
+    if (!actionCallback || !dispatch) {
       throw new ErrorException(
         "sign requires an execution context with wallet access",
       );
@@ -76,6 +74,8 @@ export default defineCommand<Std>({
       );
     const varName = varNode.value;
     let action: WalletAction;
+    let title: Words | "Sign a message" = "Sign a message";
+    let hashes: Words | undefined;
 
     if (typedDataJSON) {
       const typed = JSON.parse(typedDataJSON);
@@ -95,9 +95,9 @@ export default defineCommand<Std>({
               primaryType: typed.primaryType,
               types,
             });
-      module.context.log(
-        `EIP-712 signing payload\n  Domain hash: ${domainHash}\n  Message hash: ${messageHash}\n  Final hash: ${hashTypedData(typed)}`,
-      );
+      title = words`Sign ${outsideText(String(typed.primaryType), 64)}`;
+      // What a hardware wallet shows, to compare.
+      hashes = words`Domain hash \`${domainHash}\`\n\nMessage hash \`${messageHash}\``;
       const account = await module.getConnectedAccount();
       action = {
         type: "wallet",
@@ -113,7 +113,11 @@ export default defineCommand<Std>({
       };
     }
 
-    const signature = (await actionCallback(action)) as string;
+    const task = report.task(title);
+    const signature = (await task.ask("sign it", action, {
+      say: (status) => (hashes ? words`${status}\n\n${hashes}` : status),
+    })) as string;
+    task.done("Signed");
 
     module.bindingsManager.setBinding(
       varName,
@@ -123,7 +127,5 @@ export default defineCommand<Std>({
       undefined,
       true,
     );
-
-    return [];
   },
 });

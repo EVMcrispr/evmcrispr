@@ -15,14 +15,8 @@ export default defineCommand<Sim>({
       description: "Boolean condition to assert",
     },
   ],
-  async run(module, { condition }) {
-    module.context.log(
-      condition ? ":success: Assertion passed" : ":error: Assertion failed",
-    );
-
-    if (!condition) {
-      throw new ErrorException("An assertion failed.");
-    }
-    return [];
+  async run(_module, { condition }, { report }) {
+    if (condition) report.note("Assertion passed");
+    else throw new ErrorException("An assertion failed.");
   },
 });

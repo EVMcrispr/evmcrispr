@@ -3,6 +3,7 @@ import {
   ControlFlowSignal,
   defineCommand,
   ErrorException,
+  passOn,
   truncateAddress,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
@@ -76,9 +77,9 @@ export default defineCommand<Std>({
 
     if (!block) {
       if (as) module.context.setConnectedAccount(as);
-      if (chainId === undefined) return [];
+      if (chainId === undefined) return;
       module.switchChainId(chainId);
-      return [switchTo(chainId)];
+      return passOn([switchTo(chainId)]);
     }
 
     // The block scopes the change: whatever interprets a block puts the
@@ -98,7 +99,7 @@ export default defineCommand<Std>({
           },
         },
       )) as Action[];
-      return [...enter, ...inner];
+      return passOn([...enter, ...inner]);
     } catch (err) {
       if (err instanceof ControlFlowSignal) {
         err.actions = [...enter, ...err.actions];
