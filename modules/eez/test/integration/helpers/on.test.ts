@@ -7,7 +7,7 @@ import { isAddressEqual } from "viem";
 import { helpers } from "../../../src/_generated";
 import { eezBaseAbi } from "../../../src/abis";
 import { EEZ_CHAINS } from "../../../src/constants";
-import { devnet, L1_ID, L2_ID, l1, l2 } from "../../devnet";
+import { L1_ID, L2_ID, l1, l2 } from "../../forks";
 
 const DEAD = "0x000000000000000000000000000000000000dEaD";
 /** Anvil #1: funded on both chains, so balances are non-zero and differ. */
@@ -17,7 +17,6 @@ describeHelper(
   "@eez:on",
   {
     module: "eez",
-    skip: !devnet,
     preamble: "switch gnosisChiado",
     cases: [
       {
@@ -68,7 +67,7 @@ describeHelper(
   helpers.on.argDefs,
 );
 
-describe.skipIf(!devnet)("Eez > helpers > @eez:on > restores the chain", () => {
+describe("Eez > helpers > @eez:on > restores the chain", () => {
   it("leaves the script on its own chain afterwards", async () => {
     const interpreter = createInterpreter(
       `load eez\nset $far @eez:on(${L2_ID} @balance(ETH ${FUNDED}))\nset $near @balance(XDAI ${FUNDED})`,

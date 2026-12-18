@@ -27,7 +27,7 @@ export default defineHelper<Eez>({
   description:
     "Evaluate an expression as if the script were on another chain, and return its value: helpers, `::` calls, variables and arithmetic resolve against that chain (reads only).",
   compileDescription:
-    "Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only, not simulable.",
+    "Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; `sim:fork --using anvil` composes it on forks.",
   returnType: "any",
   args: [
     {

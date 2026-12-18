@@ -1,37 +1,19 @@
-import { chainGateway } from "@evmcrispr/sdk";
 import "../setup";
 import { beforeAll, describe, it } from "bun:test";
-import { executeScript, isTransactionAction } from "@evmcrispr/core";
-import { expect, getTransports } from "@evmcrispr/test-utils";
-import { evml } from "@evmcrispr/test-utils/evml";
-import type { Address, Hex, WalletClient } from "viem";
-import { createWalletClient, http, parseAbi } from "viem";
-import {
-  type ActionHandlerCtx,
-  makeDefaultHandlers,
-} from "../../../../packages/core/src/evml/execute";
-import {
-  devnet,
-  ensureFunded,
-  L1_CHAIN_RPC,
-  L1_ID,
-  L2_ID,
-  L2_RPC,
-  l1Chain,
-  l2,
-  l2Chain,
-  testAccount,
-} from "../devnet";
+import { expect } from "@evmcrispr/test-utils";
+import { L1_ID, readTestnets, runner } from "../forks";
 
 /**
- * The showcase script: prove membership in zero knowledge, admit yourself
- * on L1, and let an L1 contract mint a badge on the rollup — atomically —
- * with every contract compiled and deployed inline, and the rollup's
- * verified on its explorer (Chiado's Blockscout answers no API client:
- * its API sits behind a browser challenge). The narrated
- * version is the "Combining with circom" section of the website's EEZ guide
- * (apps/evmcrispr-website/src/content/docs/guides/eez.md).
+ * The showcase script, on forks of ChiadoX: prove membership in zero
+ * knowledge, admit yourself on L1, and let an L1 contract mint a badge on
+ * the rollup (atomically), with every contract compiled and deployed
+ * inline. The narrated version is the "Combining with circom" section of
+ * the website's EEZ guide (apps/evmcrispr-website/src/content/docs/guides/eez.md),
+ * which also verifies the badge on the rollup's explorer: a contract
+ * deployed on a fork has nothing to verify, so that step is left out here.
+ * The rollup is read through \`switch\` blocks.
  */
+
 const DEMO = `load eez
 load circom
 load contracts
@@ -102,106 +84,38 @@ contract Badge {
 }
 SOL
 contracts:deploy $badge @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $gate)]
-contracts:verify $badge --source $badgeSrc --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $gate)]
 eez:deploy-proxy $gate
 
 switch gnosisChiado
 eez:deploy-proxy $badge
 exec $gate mintBadge(address) @eez:proxy(chiadoX $badge)
 
-set $badges @eez:on(chiadoX $badge::{balanceOf(address)(uint256) @me})
-print "badges on the rollup:" $badges
+switch chiadoX (
+  print "badges on the rollup:" $badge::{balanceOf(address)(uint256) @me}
+)
 
 eez:on chiadoX (
   exec $badge setNote(string) "admitted on L1"
 )
-print "note on the rollup:" @eez:on(chiadoX $badge::{note(address)(string) @eez:proxy(gnosisChiado @me)})
+switch chiadoX (
+  print "note on the rollup:" $badge::{note(address)(string) @eez:proxy(gnosisChiado @me)}
+)
 `;
 
-const badgeAbi = parseAbi([
-  "function balanceOf(address) view returns (uint256)",
-]);
+describe("Eez > demo: ZK gate on L1, badge on the rollup", () => {
+  beforeAll(() => {
+    readTestnets();
+  });
 
-describe.skipIf(!devnet)(
-  "Eez > demo: ZK gate on L1, badge on the rollup",
-  () => {
-    beforeAll(async () => {
-      await ensureFunded();
-    }, 400_000);
-
-    it("runs the whole showcase script end to end", async () => {
-      const wallets: Record<number, WalletClient> = {
-        [L1_ID]: createWalletClient({
-          account: testAccount,
-          chain: l1Chain,
-          transport: http(L1_CHAIN_RPC),
-        }),
-        [L2_ID]: createWalletClient({
-          account: testAccount,
-          chain: l2Chain,
-          transport: http(L2_RPC),
-        }),
-      };
-      const defaults = makeDefaultHandlers({
-        account: testAccount.address,
-        maximizeGasLimit: false,
-        // The script loads eez, which declares the ChiadoX gateways.
-        gatewayFor: chainGateway,
-      });
-      // A local key is bound to one RPC: pick the wallet by the action's
-      // chain, and let `switch` pass without a wallet round-trip.
-      const routed = (ctx: ActionHandlerCtx, chainId?: number) => ({
-        ...ctx,
-        walletClient: wallets[chainId ?? L1_ID] ?? ctx.walletClient,
-      });
-
-      const result = await executeScript(
-        DEMO,
-        evml.registry,
-        {
-          chainId: L1_ID,
-          transports: getTransports(),
-          account: testAccount.address,
-        },
-        wallets[L1_ID],
-        {
-          prepareChains: false,
-          handlers: {
-            wallet: async (action, ctx) =>
-              action.method === "wallet_switchEthereumChain"
-                ? undefined
-                : ctx.next(action),
-            transaction: (action, ctx) =>
-              defaults.transaction(action, routed(ctx, action.chainId)),
-          },
-        },
-      );
-
-      const sent = result.executed.filter(
-        (e) => isTransactionAction(e.action) && !e.action.readOnly,
-      );
-      // verifier, gate, admit | badge, gate-proxy | badge-proxy, mintBadge,
-      // setNote through the badge's L1 proxy
-      expect(sent.length).to.be.gte(8);
-      for (const { result: receipt } of sent) {
-        expect((receipt as any).status).to.equal("success");
-      }
-      const log = result.logs.join("\n");
-      expect(log).to.include("Pass - Verified");
-      expect(log).to.match(/badges on the rollup:\s*1\b/);
-      expect(log).to.match(/note on the rollup:\s*admitted on L1/);
-
-      // Belt and braces: read the badge straight from the rollup.
-      const badge = /Badge.*?(0x[0-9a-fA-F]{40})/.exec(log)?.[1];
-      if (badge) {
-        const balance = await l2.readContract({
-          address: badge as Address,
-          abi: badgeAbi,
-          functionName: "balanceOf",
-          args: [testAccount.address as Hex],
-        });
-        expect(balance).to.equal(1n);
-      }
-    }, 600_000);
-  },
-);
+  it("runs the whole showcase script end to end", async () => {
+    const logs: string[] = [];
+    // Not indented: a heredoc ends at a line of its own marker.
+    const body = DEMO.replace("load eez\n", "");
+    await runner(L1_ID, (message) => logs.push(message)).interpret(
+      `load sim\nload eez\nsim:fork --using anvil (\n  sim:set-balance @me 10e18\n${body}\n)`,
+    );
+    const log = logs.join("\n");
+    expect(log).to.match(/badges on the rollup:\s*1\b/);
+    expect(log).to.match(/note on the rollup:\s*admitted on L1/);
+  }, 600_000);
+});

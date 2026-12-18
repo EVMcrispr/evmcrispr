@@ -1,22 +1,15 @@
 import "../../setup";
 import { getTransports } from "@evmcrispr/test-utils";
 import { describeParity } from "@evmcrispr/test-utils/onchain";
+import { encodeFunctionData, http } from "viem";
 import { helpers } from "../../../src/_generated";
 import { eezBaseAbi } from "../../../src/abis";
 import { EEZ_CHAINS } from "../../../src/constants";
-import {
-  devnet,
-  ensureFunded,
-  L1_ID,
-  L2_ROLLUP_ID,
-  l1,
-  l1Wallet,
-  RECEIPT_TIMEOUT,
-} from "../../devnet";
+import { eezForks, L1_ID, L2_ROLLUP_ID, sendAs, USER } from "../../forks";
 
 /**
- * `@eez:proxy!` and `@eez:target!` against the live devnet registry on L1,
- * where the Assertions core is deployed at its canonical address.
+ * `@eez:proxy!` and `@eez:target!` against the registry on a fork of
+ * Chiado, where the Assertions core is deployed at its canonical address.
  *
  * Both are plain registry reads, so the faces agree, with one declared
  * exception: the registry answers a non-proxy with zeroes where the
@@ -27,6 +20,8 @@ const DEAD = "0x000000000000000000000000000000000000dEaD";
 /** A rollup address whose L1 proxy the setup below makes sure exists. */
 const KNOWN = "0x000000000000000000000000000000000000bEEF";
 const { registry } = EEZ_CHAINS[L1_ID];
+const fork = (await eezForks()).l1;
+const l1 = fork.client;
 
 const proxyOf = (target: `0x${string}`) =>
   l1.readContract({
@@ -37,28 +32,26 @@ const proxyOf = (target: `0x${string}`) =>
   });
 
 const ensureKnownProxy = async () => {
-  await ensureFunded();
   const proxy = await proxyOf(KNOWN);
   const code = await l1.getCode({ address: proxy });
   if (code && code !== "0x") return;
-  const hash = await l1Wallet.writeContract({
-    address: registry,
-    abi: eezBaseAbi,
-    functionName: "createCrossChainProxy",
-    args: [KNOWN, L2_ROLLUP_ID],
+  await sendAs(fork, USER, {
+    to: registry,
+    data: encodeFunctionData({
+      abi: eezBaseAbi,
+      functionName: "createCrossChainProxy",
+      args: [KNOWN, L2_ROLLUP_ID],
+    }),
   });
-  await l1.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT });
 };
-
-const knownProxy = devnet ? await proxyOf(KNOWN) : DEAD;
+const knownProxy = await proxyOf(KNOWN);
 
 describeParity("@eez", {
   module: "eez",
   helpers,
   chainId: L1_ID,
-  transports: getTransports(),
+  transports: { ...getTransports(), [L1_ID]: http(fork.url) },
   client: l1,
-  skip: !devnet,
   setup: ensureKnownProxy,
   cases: [
     {

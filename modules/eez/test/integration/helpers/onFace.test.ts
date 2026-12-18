@@ -1,6 +1,6 @@
 import "../../setup";
-import { beforeAll, describe, it } from "bun:test";
-import { executeScript, Interpreter } from "@evmcrispr/core";
+import { afterAll, beforeAll, describe, it } from "bun:test";
+import { Interpreter } from "@evmcrispr/core";
 import {
   CORE_ADDRESS,
   encodeResolve,
@@ -9,23 +9,28 @@ import {
 import { expect, getTransports } from "@evmcrispr/test-utils";
 import { createInterpreter, evml } from "@evmcrispr/test-utils/evml";
 import { compileExpression } from "@evmcrispr/test-utils/onchain";
-import { decodeAbiParameters, isAddressEqual, parseAbi } from "viem";
+import { decodeAbiParameters, encodeFunctionData, isAddressEqual } from "viem";
 import { eezBaseAbi } from "../../../src/abis";
 import { EEZ_CHAINS } from "../../../src/constants";
 import {
-  deployValue,
-  devnet,
-  ensureFunded,
+  eezForks,
   L1_ID,
   L2_ID,
   L2_ROLLUP_ID,
-  l1,
-  l1Wallet,
-  l2,
-  l2Wallet,
-  RECEIPT_TIMEOUT,
-  testAccount,
-} from "../../devnet";
+  readTestnets,
+  sendAs,
+  USER,
+} from "../../forks";
+
+// Compiled here, never sent (sim.test.ts runs an assertion end to end); the
+// proxies it reads are created when missing, so all of it runs on the
+// local forks.
+const forks = await eezForks();
+beforeAll(() => {
+  for (const fork of [forks.l1, forks.l2])
+    process.env[`EVMCRISPR_RPC_URL_${fork.chainId}`] = fork.url;
+});
+afterAll(() => readTestnets());
 
 /**
  * `@eez:on!`: a synchronous cross-rollup read inside an assertion. The
@@ -38,8 +43,11 @@ import {
 
 /** Anvil #1: funded on both chains. */
 const FUNDED = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
-const valueAbi = parseAbi(["function setValue(uint256 v)"]);
-const env = { module: "eez", chainId: L1_ID, transports: getTransports() };
+const env = () => ({
+  module: "eez",
+  chainId: L1_ID,
+  transports: getTransports(),
+});
 
 const param = (operand: unknown) => {
   expect((operand as { kind: string }).kind).to.equal("call");
@@ -48,7 +56,7 @@ const param = (operand: unknown) => {
   ).param;
 };
 
-describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
+describe("@eez:on! (on-chain face)", () => {
   /** The L1 proxy of the Assertions core deployed on L2. */
   let coreProxy: `0x${string}`;
 
@@ -60,8 +68,8 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
     rollupId: bigint,
   ) => {
     const { registry } = EEZ_CHAINS[chainId];
-    const [client, wallet] =
-      chainId === L1_ID ? [l1, l1Wallet] : [l2, l2Wallet];
+    const fork = chainId === L1_ID ? forks.l1 : forks.l2;
+    const client = fork.client;
     const proxy = await client.readContract({
       address: registry,
       abi: eezBaseAbi,
@@ -70,18 +78,18 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
     });
     const code = await client.getCode({ address: proxy });
     if (code && code !== "0x") return proxy;
-    const hash = await wallet.writeContract({
-      address: registry,
-      abi: eezBaseAbi,
-      functionName: "createCrossChainProxy",
-      args: [target, rollupId],
+    await sendAs(fork, USER, {
+      to: registry,
+      data: encodeFunctionData({
+        abi: eezBaseAbi,
+        functionName: "createCrossChainProxy",
+        args: [target, rollupId],
+      }),
     });
-    await client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT });
     return proxy;
   };
 
   beforeAll(async () => {
-    await ensureFunded();
     // The read goes out through the L2 core's proxy on L1, and is resolved
     // on L2 as a static call from the L1 core's proxy there. Static
     // resolution cannot deploy a proxy, so both must exist up front.
@@ -92,10 +100,10 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
   it("reads the other chain through the proxy of the Assertions core there", async () => {
     const { operand, ctx } = await compileExpression(
       `@eez:on!(chiadoX @balance!(ETH ${FUNDED}))`,
-      env,
+      env(),
     );
     const inner = await compileExpression(`@balance!(ETH ${FUNDED})`, {
-      ...env,
+      ...env(),
       chainId: L2_ID,
     });
 
@@ -116,7 +124,7 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
   it("passes a constant through untouched", async () => {
     const { operand, ctx } = await compileExpression(
       "@eez:on!(chiadoX 7)",
-      env,
+      env(),
     );
     expect(operand.kind).to.equal("const");
     expect(String((operand as { value: unknown }).value)).to.equal("7");
@@ -126,9 +134,9 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
   it("is the plain face on the current chain", async () => {
     const wrapped = await compileExpression(
       `@eez:on!(gnosisChiado @balance!(XDAI ${FUNDED}))`,
-      env,
+      env(),
     );
-    const plain = await compileExpression(`@balance!(XDAI ${FUNDED})`, env);
+    const plain = await compileExpression(`@balance!(XDAI ${FUNDED})`, env());
     expect(wrapped.operand).to.eql(plain.operand);
     expect(wrapped.ctx.hints?.transact).to.not.be.true;
   });
@@ -159,7 +167,7 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
     const compile = async (body: string) =>
       (
         await new Interpreter(evml.registry, {
-          account: testAccount.address,
+          account: USER,
           chainId: L1_ID,
           transports: getTransports(),
         }).interpret(`load eez\nbatch !(\n${body}\n)`)
@@ -173,32 +181,4 @@ describe.skipIf(!devnet)("@eez:on! (on-chain face)", () => {
     expect(local.type).to.equal("smartBatch");
     expect(local.plan.crossChain).to.be.undefined;
   });
-
-  it("asserts a rollup value from L1 end to end", async () => {
-    const value = await deployValue(l2Wallet, l2);
-    const expected = BigInt(Date.now());
-    const hash = await l2Wallet.writeContract({
-      address: value,
-      abi: valueAbi,
-      functionName: "setValue",
-      args: [expected],
-    });
-    await l2.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT });
-
-    const result = await executeScript(
-      `load eez\nassert @eez:on!(chiadoX ${value}::!{value()(uint256)}) == ${expected}`,
-      evml.registry,
-      {
-        chainId: L1_ID,
-        transports: getTransports(),
-        account: testAccount.address,
-      },
-      l1Wallet,
-      { prepareChains: false },
-    );
-    expect(result.executed).to.have.lengthOf(1);
-    expect((result.executed[0].result as { status: string }).status).to.equal(
-      "success",
-    );
-  }, 180_000);
 });

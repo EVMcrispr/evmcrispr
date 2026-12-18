@@ -4,7 +4,7 @@ import { describeCommand } from "@evmcrispr/test-utils/evml";
 import { decodeFunctionData, isAddressEqual, toHex } from "viem";
 import { eezBaseAbi } from "../../../src/abis";
 import { EEZ_CHAINS } from "../../../src/constants";
-import { devnet, L1_ID, L2_ROLLUP_ID } from "../../devnet";
+import { L1_ID, L2_ROLLUP_ID } from "../../forks";
 
 const DEAD = "0x000000000000000000000000000000000000dEaD";
 /** A target nobody has proxied: fresh per run, so the create action is emitted. */
@@ -14,7 +14,6 @@ describeCommand("deploy-proxy", {
   module: "eez",
   preamble: "load eez",
   chainId: L1_ID,
-  skip: !devnet,
   cases: [
     {
       name: "creates the proxy for a target nobody proxied yet",
