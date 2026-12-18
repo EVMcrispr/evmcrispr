@@ -1,6 +1,18 @@
-import type { Action, BlockExpressionNode } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, withSender } from "@evmcrispr/sdk";
+import type {
+  Action,
+  ActionOutcome,
+  BlockExpressionNode,
+} from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  LONGEST_WAIT_SECONDS,
+  withSender,
+  words,
+} from "@evmcrispr/sdk";
+
 import type AragonOSx from "..";
+import { executedAtOnce, proposalTitle, stageOf } from "../follow";
 import { resolveAdapter } from "../plugins/registry";
 import { VOTE_OPTIONS } from "../plugins/types";
 import { toMetadataBytes } from "../utils/metadata";
@@ -64,7 +76,7 @@ export default defineCommand<AragonOSx>({
   async run(
     module,
     { plugin: pluginIdentifier, block },
-    { opts, interpreters },
+    { opts, interpreters, report },
   ) {
     const { interpretNode } = interpreters;
 
@@ -95,7 +107,7 @@ export default defineCommand<AragonOSx>({
       }
     }
 
-    return adapter.buildCreateProposal(plugin.address, osxActions, {
+    const actions = adapter.buildCreateProposal(plugin.address, osxActions, {
       metadata: toMetadataBytes(opts.metadata),
       allowFailureMap: opts["allow-failure-map"]
         ? BigInt(opts["allow-failure-map"])
@@ -105,6 +117,27 @@ export default defineCommand<AragonOSx>({
       vote,
       approve: opts.approve,
       tryExecution: opts["try-execution"],
+    });
+    const title = proposalTitle(opts.metadata, osxActions, pluginIdentifier);
+    const task = report
+      .task(words`${title}`)
+      .send("propose", actions, { noun: "proposal" });
+    if (adapter.immediate) return task;
+
+    // What is proposed is not made yet, unless it passes in the same call,
+    // which the receipt says.
+    const later = "Proposed, not executed";
+    if (opts["try-execution"]) task.carry(blockActions);
+    else task.carry(blockActions, later);
+    return task.wait(0, {
+      carried: (receipt): ActionOutcome =>
+        executedAtOnce(receipt, plugin.address)
+          ? { kind: "confirmed", receipt }
+          : { kind: "not-sent", reason: later },
+      read: (receipt, client) =>
+        stageOf(client, adapter, plugin.address, receipt),
+      unread: "Proposed. The plugin does not say where it stands",
+      atMost: LONGEST_WAIT_SECONDS,
     });
   },
 });

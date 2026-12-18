@@ -1,4 +1,9 @@
-import { defineCommand, ErrorException, encodeAction } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  encodeAction,
+  words,
+} from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import {
   isAddress,
@@ -32,7 +37,11 @@ export default defineCommand<AragonOS>({
       optional: true,
     },
   ],
-  async run(module, { apmRepo: rawApmRepo, newAppAddress: rawNewAppAddress }) {
+  async run(
+    module,
+    { apmRepo: rawApmRepo, newAppAddress: rawNewAppAddress },
+    { report },
+  ) {
     const client = await module.getClient();
 
     let newAppAddress = rawNewAppAddress;
@@ -99,12 +108,18 @@ export default defineCommand<AragonOS>({
       );
     }
 
-    return [
-      encodeAction(kernel.address, "setApp(bytes32,bytes32,address)", [
-        KERNEL_APP_BASE_NAMESPACE,
-        appId,
-        newAppAddress,
-      ]),
-    ];
+    return report
+      .task(
+        words`Upgrade ${words.or(apmRepo, "an app")} to ${words.or(newAppAddress, "a new version")}`,
+      )
+      .send(
+        "upgrade the app",
+        encodeAction(kernel.address, "setApp(bytes32,bytes32,address)", [
+          KERNEL_APP_BASE_NAMESPACE,
+          appId,
+          newAppAddress,
+        ]),
+        { noun: "upgrade" },
+      );
   },
 });

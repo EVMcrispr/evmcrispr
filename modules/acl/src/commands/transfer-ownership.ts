@@ -5,6 +5,7 @@ import {
   fieldItem,
 } from "@evmcrispr/sdk";
 import type AccessControl from "..";
+import { named } from "../named";
 
 export default defineCommand<AccessControl>({
   smartSupport: { kind: "runtime" },
@@ -31,13 +32,19 @@ export default defineCommand<AccessControl>({
     of: () => [fieldItem("of")],
     to: () => [fieldItem("to")],
   },
-  async run(_module, { of, contract, to, newOwner }) {
+  async run(_module, { of, contract, to, newOwner }, { report }) {
     if (of !== "of") {
       throw new ErrorException(`expected keyword "of", got "${of}"`);
     }
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
-    return [encodeAction(contract, "transferOwnership(address)", [newOwner])];
+    return named(
+      report,
+      encodeAction(contract, "transferOwnership(address)", [newOwner]),
+      "Transfer the ownership to",
+      newOwner,
+      { does: "transfer it", noun: "transfer" },
+    );
   },
 });

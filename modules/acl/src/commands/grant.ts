@@ -7,6 +7,7 @@ import {
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
+import { named } from "../named";
 import { resolveSmartRole } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -50,7 +51,7 @@ export default defineCommand<AccessControl>({
     on: () => [fieldItem("on")],
     to: () => [fieldItem("to")],
   },
-  async run(_module, { role, on, target, to, account }, { opts }) {
+  async run(_module, { role, on, target, to, account }, { opts, report }) {
     if (on !== "on") {
       throw new ErrorException(`expected keyword "on", got "${on}"`);
     }
@@ -65,20 +66,28 @@ export default defineCommand<AccessControl>({
           "--delay only applies to AccessManager numeric role ids; AccessControl roles have no execution delay",
         );
       }
-      return [
+      return named(
+        report,
         encodeAction(target, "grantRole(bytes32,address)", [
           resolved.role,
           account,
         ]),
-      ];
+        "Grant a role to",
+        account,
+        { does: "grant the role", noun: "grant" },
+      );
     }
 
-    return [
+    return named(
+      report,
       encodeAction(target, "grantRole(uint64,address,uint32)", [
         amountParam(resolved.roleId),
         account,
         opts.delay ?? Num.fromBigInt(0n),
       ]),
-    ];
+      "Grant a role to",
+      account,
+      { does: "grant the role", noun: "grant" },
+    );
   },
 });

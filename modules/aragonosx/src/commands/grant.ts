@@ -1,8 +1,10 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveTarget } from "../utils/commands";
@@ -45,7 +47,7 @@ export default defineCommand<AragonOSx>({
     on: () => [fieldItem("on")],
     to: () => [fieldItem("to")],
   },
-  async run(module, { permission, on, where, to, who }, { opts }) {
+  async run(module, { permission, on, where, to, who }, { opts, report }) {
     if (on !== "on") {
       throw new ErrorException(`expected keyword "on", got "${on}"`);
     }
@@ -55,23 +57,29 @@ export default defineCommand<AragonOSx>({
     const dao = module.requireCurrentDAO("grant");
     const target = resolveTarget(module, where, "grant");
     const id = permissionId(permission);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Grant ${words.or(permission, "a permission")} on ${target} to ${words.or(who, "an account")}`,
+        )
+        .send("grant the permission", actions, { noun: "grant" });
 
     if (opts.condition) {
-      return [
+      return send(
         encodeAction(
           dao.address,
           "grantWithCondition(address,address,bytes32,address)",
           [target, who, id, opts.condition],
         ),
-      ];
+      );
     }
 
-    return [
+    return send(
       encodeAction(dao.address, "grant(address,address,bytes32)", [
         target,
         who,
         id,
       ]),
-    ];
+    );
   },
 });

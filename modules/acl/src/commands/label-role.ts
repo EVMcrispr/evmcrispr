@@ -1,5 +1,6 @@
 import { defineCommand, encodeAction } from "@evmcrispr/sdk";
 import type AccessControl from "..";
+import { named } from "../named";
 import { smartManagerRoleId } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -27,12 +28,16 @@ export default defineCommand<AccessControl>({
       description: "Human-readable role name",
     },
   ],
-  async run(_module, { manager, roleId, label }) {
-    return [
+  async run(_module, { manager, roleId, label }, { report }) {
+    return named(
+      report,
       encodeAction(manager, "labelRole(uint64,string)", [
         smartManagerRoleId(roleId),
         label,
       ]),
-    ];
+      "Label a role of",
+      manager,
+      { does: "label the role", noun: "change" },
+    );
   },
 });

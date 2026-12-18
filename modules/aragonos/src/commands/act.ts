@@ -1,4 +1,10 @@
-import { defineCommand, encodeAction, fieldItem } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  fieldItem,
+  functionName,
+  words,
+} from "@evmcrispr/sdk";
 import type AragonOS from "..";
 import { getDAOAppIdentifiers } from "../utils";
 import { batchForwarderActions } from "../utils/forwarders";
@@ -40,8 +46,16 @@ export default defineCommand<AragonOS>({
         .filter((id) => id.includes("agent"))
         .map(fieldItem),
   },
-  async run(module, { agent, target, signature, params }) {
+  async run(module, { agent, target, signature, params }, { report }) {
     const execAction = encodeAction(target, signature, params);
-    return batchForwarderActions(module, [execAction], [agent]);
+    return report
+      .task(
+        words`Call ${functionName(signature)} on ${words.or(target, "a contract")} through ${words.or(agent, "the agent")}`,
+      )
+      .send(
+        "make the call",
+        await batchForwarderActions(module, [execAction], [agent]),
+        { noun: "call" },
+      );
   },
 });

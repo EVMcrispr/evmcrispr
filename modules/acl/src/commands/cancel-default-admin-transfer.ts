@@ -1,5 +1,6 @@
 import { defineCommand, encodeAction } from "@evmcrispr/sdk";
 import type AccessControl from "..";
+import { named } from "../named";
 
 export default defineCommand<AccessControl>({
   smartSupport: { kind: "runtime" },
@@ -14,7 +15,13 @@ export default defineCommand<AccessControl>({
       description: "AccessControlDefaultAdminRules contract address",
     },
   ],
-  async run(_module, { contract }) {
-    return [encodeAction(contract, "cancelDefaultAdminTransfer()", [])];
+  async run(_module, { contract }, { report }) {
+    return named(
+      report,
+      encodeAction(contract, "cancelDefaultAdminTransfer()", []),
+      "Cancel the admin transfer of",
+      contract,
+      { does: "cancel the transfer", noun: "cancellation" },
+    );
   },
 });

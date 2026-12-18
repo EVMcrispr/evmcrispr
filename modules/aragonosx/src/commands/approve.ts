@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type AragonOSx from "..";
 import { resolveAdapter } from "../plugins/registry";
@@ -28,7 +28,11 @@ export default defineCommand<AragonOSx>({
       description: "Execute in the same call if the proposal already passes",
     },
   ],
-  async run(module, { plugin: pluginIdentifier, proposalId }, { opts }) {
+  async run(
+    module,
+    { plugin: pluginIdentifier, proposalId },
+    { opts, report },
+  ) {
     const { plugin } = module.resolvePlugin(pluginIdentifier, "approve");
     const adapter = resolveAdapter(plugin);
 
@@ -38,10 +42,18 @@ export default defineCommand<AragonOSx>({
       );
     }
 
-    return adapter.buildApprove(
-      plugin.address,
-      isRuntimeValue(proposalId) ? proposalId : BigInt(proposalId),
-      opts["try-execution"] ?? false,
-    );
+    return report
+      .task(
+        words`Approve ${isRuntimeValue(proposalId) ? "a proposal" : `proposal ${proposalId}`}`,
+      )
+      .send(
+        "approve",
+        adapter.buildApprove(
+          plugin.address,
+          isRuntimeValue(proposalId) ? proposalId : BigInt(proposalId),
+          opts["try-execution"] ?? false,
+        ),
+        { noun: "approval" },
+      );
   },
 });
