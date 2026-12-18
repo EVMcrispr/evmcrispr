@@ -3,6 +3,7 @@ import {
   defineCommand,
   ErrorException,
   Num,
+  words,
 } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { deriveIdentity, IDENTITY_MESSAGE } from "../utils/identity";
@@ -24,20 +25,20 @@ export default defineCommand<Semaphore>({
       description: "Variable to bind the identity commitment to",
     },
   ],
-  async run(module, { variable }, { interpreters }) {
-    const { actionCallback } = interpreters;
-    if (!actionCallback) {
+  async run(module, { variable }, { interpreters, report }) {
+    const { actionCallback, dispatch } = interpreters;
+    if (!actionCallback || !dispatch) {
       throw new ErrorException(
         "semaphore:identity requires an execution context with wallet access",
       );
     }
     const account = await module.getConnectedAccount(true);
-    module.context.log("semaphore: sign the identity message in your wallet…");
-    const seed = (await actionCallback({
+    const task = report.task("Semaphore identity");
+    const seed = await task.ask("sign for it", {
       type: "wallet",
       method: "personal_sign",
       params: [IDENTITY_MESSAGE, account],
-    })) as string;
+    });
     if (typeof seed !== "string" || !seed.startsWith("0x")) {
       throw new ErrorException(
         "semaphore:identity: the wallet did not return a signature",
@@ -53,9 +54,6 @@ export default defineCommand<Semaphore>({
       undefined,
       true,
     );
-    module.context.log(
-      `:success: semaphore: identity ready (commitment ${identity.commitment})`,
-    );
-    return [];
+    task.done(words`Ready, commitment \`${identity.commitment}\``);
   },
 });

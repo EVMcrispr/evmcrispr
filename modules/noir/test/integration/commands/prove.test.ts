@@ -1,8 +1,13 @@
 import "../../setup";
-import { beforeAll } from "bun:test";
-import { BindingsSpace } from "@evmcrispr/sdk";
-import { expect } from "@evmcrispr/test-utils";
-import { describeCommand } from "@evmcrispr/test-utils/evml";
+import { beforeAll, describe, it } from "bun:test";
+import { BindingsSpace, type Entry } from "@evmcrispr/sdk";
+import { expect, getTransports } from "@evmcrispr/test-utils";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+} from "@evmcrispr/test-utils/evml";
 import {
   fetchReleaseList,
   loadCompiler,
@@ -206,4 +211,34 @@ noir:prove $proof --noir $src --inputs [[x 5] [y 5]]`,
       code: 'set $src <<<NOIR\nfn main(x: Field, y: pub Field) {\n    assert(x != y);\n}\nNOIR\nnoir:prove $proof --noir $src --inputs [[x 3] [y 5]]\nprint "Valid:" @noir:verify($proof @noir:vkey($src))',
     },
   ],
+});
+
+describe("Noir > commands > prove > box", () => {
+  const prove = async (inputs: string) => {
+    const boxes: Entry[] = [];
+    const interpreter = new Interpreter(evml.registry, {
+      transports: getTransports(),
+      onEntry: boxListener((snapshot) => boxes.push(snapshot)),
+    });
+    await interpreter
+      .interpret(
+        `load noir\n${ASSERT_HEREDOC}\nnoir:prove $proof --noir $src --inputs ${inputs}`,
+      )
+      .catch(() => {});
+    return boxes.at(-1)!;
+  };
+
+  it("ends with the proof, or with why there is none", async () => {
+    const proved = await prove("[[x 3] [y 5]]");
+    expect(proved).to.include({
+      state: "done",
+      title: "Prove a circuit with Noir",
+      detail: "Proof generated with 1 public input",
+    });
+    expect(await prove("[[x 3] [y 3]]")).to.include({
+      state: "failed",
+      detail: "The inputs do not satisfy the circuit",
+    });
+    expect((await prove("[[x 3]]")).detail).to.contain("Expected argument");
+  }, 120_000);
 });

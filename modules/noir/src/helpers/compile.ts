@@ -14,9 +14,9 @@ export default defineHelper<Noir>({
       description: "Noir source code, or a http(s)/ipfs URL to fetch it from",
     },
   ],
-  async run(module, { source }) {
+  async run(module, { source }, { report }) {
     const { artifactJson } = await compileNoirCached(String(source), {
-      log: (message) => module.context.log(message),
+      report,
       fetchIpfs: (cidPath) => module.ipfsResolver.bytes(cidPath),
     });
     return artifactJson;
