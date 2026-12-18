@@ -1,8 +1,13 @@
 import "../../setup";
 import { beforeAll, beforeEach, describe, it } from "bun:test";
-import { type Action, isWalletAction } from "@evmcrispr/sdk";
+import { type Action, type Entry, isWalletAction } from "@evmcrispr/sdk";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
-import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+} from "@evmcrispr/test-utils/evml";
 import type { WalletClient } from "viem";
 import { decodeFunctionData, parseAbi } from "viem";
 import { gnosis } from "viem/chains";
@@ -13,7 +18,11 @@ import {
   WXDAI,
   ZERO_ADDRESS,
 } from "../../fixtures";
-import { recordedDonations, recordedLogins } from "../../fixtures/msw-handlers";
+import {
+  recordedDonations,
+  recordedLogins,
+  refusedProjects,
+} from "../../fixtures/msw-handlers";
 
 const donationHandlerAbi = parseAbi([
   "function donateETH(address recipientAddress, uint256 amount, bytes data)",
@@ -95,11 +104,15 @@ describe("Giveth > commands > donate > with wallet", () => {
 
   const fakeHash = (i: number) => `0x${i.toString(16).padStart(64, "0")}`;
 
-  const runDonate = async (script: string) => {
+  const runDonate = async (
+    script: string,
+    onBox?: (snapshot: Entry) => void,
+  ) => {
     const account = walletClient.account!;
     const evm = new Interpreter(evml.registry, {
       account: account.address,
       transports: getTransports(),
+      onEntry: onBox && boxListener(onBox),
     });
     evm.switchChainId(gnosis.id);
 
@@ -112,7 +125,7 @@ describe("Giveth > commands > donate > with wallet", () => {
         });
       }
       executed.push(action);
-      return { transactionHash: fakeHash(executed.length) };
+      return { transactionHash: fakeHash(executed.length), status: "success" };
     };
 
     await evm.interpret(`load giveth\n${script}`, actionCallback);
@@ -246,6 +259,33 @@ sim:fork --using anvil (
     expect(recordedLogins).to.have.length(0);
     expect(recordedDonations).to.have.length(0);
   }, 30000);
+
+  it("shows what was saved on Giveth, and what was not", async () => {
+    const boxes: Entry[] = [];
+    await runDonate(`giveth:donate 100e18 ${WXDAI} to evmcrispr`, (s) =>
+      boxes.push(s),
+    );
+    expect(boxes.at(-1)).to.deep.include({
+      title: "Save the donation on Giveth",
+      state: "done",
+      detail: "Saved",
+      steps: [{ state: "done", title: "Donation to evmcrispr" }],
+    });
+
+    refusedProjects.add(recordedDonations.at(-1)!.projectId);
+    const refused = await runDonate(
+      `giveth:donate 100e18 ${WXDAI} to evmcrispr --tip 5`,
+      (s) => boxes.push(s),
+    ).catch((err) => String(err.message));
+    refusedProjects.clear();
+    expect(refused).to.include("recording 1 donation(s)");
+    const last = boxes.at(-1)!;
+    expect(last.state).to.eq("failed");
+    expect(last.detail).to.match(
+      /^1 of 2 not saved: .*Project not active\. The donation was sent$/,
+    );
+    expect(last.steps!.map((step) => step.state)).to.eql(["failed", "done"]);
+  });
 
   it("sends a direct tip as a second transfer linked to the main donation", async () => {
     const executed = await runDonate(

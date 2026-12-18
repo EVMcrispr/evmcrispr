@@ -115,6 +115,9 @@ export const recordedBoosts: {
   authVersion: string | null;
 }[] = [];
 
+/** Project ids whose donations the mocked API refuses to record. */
+export const refusedProjects = new Set<number>();
+
 /** createDonation calls received by the mocked API (raw variables). */
 export const recordedDonations: Record<string, any>[] = [];
 
@@ -222,6 +225,9 @@ const resolveGraphql = async (request: Request) => {
   if (query.includes("createDonation")) {
     if (request.headers.get("authorization") !== `Bearer ${TEST_JWT}`) {
       return HttpResponse.json({ errors: [{ message: "unAuthorized" }] });
+    }
+    if (refusedProjects.has(variables.projectId)) {
+      return HttpResponse.json({ errors: [{ message: "Project not active" }] });
     }
     recordedDonations.push(variables);
     return HttpResponse.json({

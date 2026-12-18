@@ -1,20 +1,48 @@
-import type { Action, TransactionAction } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import type { Task, TransactionAction } from "@evmcrispr/sdk";
+import { descriptionOf, ErrorException, words } from "@evmcrispr/sdk";
 
-/** Send a transaction through the action callback and return its hash. */
-export async function executeTx(
-  actionCallback: (action: Action) => Promise<unknown>,
-  action: TransactionAction,
+const lowerFirst = (text: string) =>
+  text.charAt(0).toLowerCase() + text.slice(1);
+
+/**
+ * Sends `actions` one by one, now, each as a step of `task` that says what
+ * it was `described` as, and returns the hash of each: the Giveth backend
+ * records donations by transaction hash. They are stamped with the current
+ * chain id so the host sends them on the right network.
+ */
+export async function sendNow(
+  task: Task,
+  actions: TransactionAction[],
   chainId: number,
-): Promise<string> {
-  action.chainId = chainId;
-  const result = await actionCallback(action);
-  const hash =
-    typeof result === "string" ? result : (result as any)?.transactionHash;
-  if (typeof hash !== "string") {
-    throw new ErrorException(
-      "couldn't obtain the transaction hash from the wallet",
-    );
+): Promise<string[]> {
+  const hashes: string[] = [];
+  /** What stays on chain whatever comes next. */
+  const left: string[] = [];
+  const many = actions.length > 1;
+  for (const [i, action] of actions.entries()) {
+    const { does, noun, leaves } = descriptionOf(action)!;
+    action.chainId = chainId;
+    const receipt = (await task.ask(does, action, {
+      say: (status) =>
+        many
+          ? words`${i + 1} of ${actions.length}, ${does}: ${words.lower(status)}`
+          : status,
+      failed: (reason) =>
+        many
+          ? [
+              reason === "Reverted"
+                ? `The ${noun} reverted`
+                : `The ${noun} was not made: ${lowerFirst(reason)}`,
+              ...left,
+            ].join(". ")
+          : undefined,
+    })) as { transactionHash?: unknown };
+    if (typeof receipt.transactionHash !== "string")
+      throw new ErrorException(
+        "couldn't obtain the transaction hash from the wallet",
+      );
+    hashes.push(receipt.transactionHash);
+    if (leaves) left.push(leaves);
   }
-  return hash;
+  return hashes;
 }

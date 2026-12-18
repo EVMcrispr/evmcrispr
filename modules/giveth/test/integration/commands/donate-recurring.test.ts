@@ -253,7 +253,7 @@ describe("Giveth > commands > donate-recurring > with wallet", () => {
         });
       }
       executed.push(action as TransactionAction);
-      return { transactionHash: fakeHash(executed.length) };
+      return { transactionHash: fakeHash(executed.length), status: "success" };
     };
     await buildInterpreter().interpret(
       `load giveth\n${script}`,

@@ -3,11 +3,14 @@ import {
   chainLabel,
   coerceBoolean,
   defineCommand,
+  described,
   ErrorException,
   encodeAction,
   fieldItem,
   Num,
+  words,
 } from "@evmcrispr/sdk";
+
 import type { Address } from "viem";
 import { formatUnits, parseAbi, zeroAddress } from "viem";
 import type Giveth from "..";
@@ -21,7 +24,8 @@ import {
   getRecipientAddress,
   recordDonation,
 } from "../utils/graphql";
-import { executeTx } from "../utils/tx";
+import { saveOnGiveth } from "../utils/record";
+import { sendNow } from "../utils/tx";
 
 const erc20MetaAbi = parseAbi([
   "function symbol() view returns (string)",
@@ -90,7 +94,11 @@ export default defineCommand<Giveth>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { amount, token, to, projects }, { opts, interpreters }) {
+  async run(
+    module,
+    { amount, token, to, projects },
+    { opts, interpreters, report },
+  ) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -175,9 +183,18 @@ export default defineCommand<Giveth>({
     const simulation = interpreters.simulation === true;
 
     // Sign in before moving funds so a failed login aborts the donation.
-    const jwt = simulation
-      ? undefined
-      : await givethLogin(module, actionCallback);
+    const jwt = simulation ? undefined : await givethLogin(module, report);
+
+    const task = report.task(
+      slugs.length === 1
+        ? words`Donate ${words.amount(token, total)} to ${slugs[0]}`
+        : words`Donate ${words.amount(token, total)} to ${slugs.length} projects`,
+    );
+    const asDonation = (action: TransactionAction) =>
+      described(action, "donate", {
+        noun: "donation",
+        leaves: "The donation was sent",
+      });
 
     let txHash: string;
     let tipTxHash: string | undefined;
@@ -190,18 +207,12 @@ export default defineCommand<Giveth>({
               dest,
               Num.fromBigInt(value),
             ]);
-      txHash = await executeTx(
-        actionCallback,
-        sendTo(recipient, total),
-        chainId,
-      );
-      if (tipRecipient) {
-        tipTxHash = await executeTx(
-          actionCallback,
-          sendTo(tipRecipient, tip),
-          chainId,
+      const sends = [asDonation(sendTo(recipient, total))];
+      if (tipRecipient)
+        sends.push(
+          described(sendTo(tipRecipient, tip), "tip Giveth", { noun: "tip" }),
         );
-      }
+      [txHash, tipTxHash] = await sendNow(task, sends, chainId);
     } else {
       const allRecipients = [...recipients];
       const allAmounts = [...amounts];
@@ -212,24 +223,20 @@ export default defineCommand<Giveth>({
       const grandTotal = total + tip;
       const datas = allRecipients.map(() => "0x");
 
+      const approvals: TransactionAction[] = [];
       const skipApprove =
         opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
       if (!native && !skipApprove) {
         const owner = await module.getConnectedAccount(true);
-        const approvals = await buildApprovalActions(
-          module,
-          token,
-          owner,
-          handler,
-          grandTotal,
+        approvals.push(
+          ...((await buildApprovalActions(
+            module,
+            token,
+            owner,
+            handler,
+            grandTotal,
+          )) as TransactionAction[]),
         );
-        for (const approval of approvals) {
-          await executeTx(
-            actionCallback,
-            approval as TransactionAction,
-            chainId,
-          );
-        }
       }
 
       const action = native
@@ -268,15 +275,20 @@ export default defineCommand<Giveth>({
                 datas,
               ],
             );
-      txHash = await executeTx(actionCallback, action, chainId);
+      const hashes = await sendNow(
+        task,
+        [...approvals, asDonation(action)],
+        chainId,
+      );
+      txHash = hashes.at(-1)!;
       tipTxHash = tipRecipient ? txHash : undefined;
     }
+    // Over, whatever happens to its record.
+    task.done("Donated");
 
     if (jwt === undefined) {
-      module.context.log(
-        "simulation: donation not recorded in Giveth's database",
-      );
-      return [];
+      report.note("simulation: donation not recorded in Giveth's database");
+      return;
     }
 
     const records: DonationRecord[] = boosted.map((project, i) => ({
@@ -303,20 +315,19 @@ export default defineCommand<Giveth>({
       });
     }
 
-    const failures: string[] = [];
-    for (const record of records) {
-      try {
-        await recordDonation(module, jwt, record);
-      } catch (err: any) {
-        failures.push(err?.message ?? String(err));
-      }
-    }
+    const failures = await saveOnGiveth(
+      report,
+      { title: "Save the donation on Giveth", kept: "The donation was sent" },
+      records.map((record, i) => ({
+        label:
+          i < boosted.length ? words`Donation to ${slugs[i]}` : "Tip to Giveth",
+        save: () => recordDonation(module, jwt, record),
+      })),
+    );
     if (failures.length > 0) {
       throw new ErrorException(
         `the donation was sent on-chain (${txHash}) but recording ${failures.length} donation(s) in Giveth's database failed: ${failures[0]}`,
       );
     }
-
-    return [];
   },
 });
