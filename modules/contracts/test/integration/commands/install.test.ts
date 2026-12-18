@@ -1,8 +1,18 @@
 import "../../setup";
 import { afterAll, beforeEach, describe, expect, it } from "bun:test";
-import { type Action, isRpcAction, isTransactionAction } from "@evmcrispr/sdk";
-import { getPublicClient } from "@evmcrispr/test-utils";
-import { createInterpreter } from "@evmcrispr/test-utils/evml";
+import {
+  type Action,
+  type Entry,
+  isRpcAction,
+  isTransactionAction,
+} from "@evmcrispr/sdk";
+import { getTransports, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
+import {
+  boxListener,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
 import type { Subprocess } from "bun";
 import { createWalletClient, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -50,15 +60,24 @@ async function startAnvil() {
 beforeEach(startAnvil);
 afterAll(() => anvil?.kill());
 
+/** What the boxes of the last script said. */
+let boxes: Entry[] = [];
+const ended = () => boxes.filter((box) => box.state !== "active");
+
 const interpret = async (
   script: string,
   send?: (action: Action) => Promise<unknown>,
 ) => {
-  const interpreter = createInterpreter(script, getPublicClient());
   const logs: string[] = [];
-  interpreter.registerLogListener((line: string) => logs.push(line));
-  if (send) await interpreter.evm.interpret(script, send);
-  else await interpreter.interpret();
+  boxes = [];
+  const interpreter = new Interpreter(evml.registry, {
+    account: TEST_ACCOUNT_ADDRESS,
+    transports: getTransports(),
+    onLog: (line: string) => logs.push(line),
+    onEntry: boxListener((box) => boxes.push(box)),
+  });
+  interpreter.switchChainId(100);
+  await interpreter.interpret(script, send);
   return logs.join("\n");
 };
 
@@ -122,8 +141,51 @@ describe("contracts:install – on an anvil node", () => {
     ]);
     for (const c of all) {
       expect(logs).toContain(`${c.name} deployed at ${c.address}`);
-      expect(logs).toContain(`${c.name} is already at ${c.address}`);
     }
+    const n = all.length;
+    expect(
+      ended().map((box) => [box.state, box.detail, progressOf(box)]),
+    ).toEqual([
+      ["done", `${n} contracts deployed`, [n, n]],
+      ["done", `All ${n} contracts were already there`, [n, n]],
+    ]);
+  }, 300_000);
+
+  it("shows each contract as a step, with where its transaction stands", async () => {
+    await onNode(["contracts:install create2", "contracts:install permit2"]);
+    await onNode(["contracts:install create2 permit2 multicall3"]);
+    expect(boxes[0].title).toBe(
+      "Install the CREATE2 deployer, Permit2 and Multicall3 on Anvil",
+    );
+    expect(boxes.map((box) => box.detail)).toContain(
+      "Deploying Multicall3, 2 of 3: sending…",
+    );
+    // Only the missing one is open; the others are done from the start.
+    expect(
+      boxes
+        .find((box) => box.detail?.startsWith("Deploying Multicall3"))
+        ?.steps?.map((step) => step.state),
+    ).toEqual(["done", "active", "done"]);
+    expect(ended()[0].detail).toBe(
+      "3 contracts: 2 were already there, 1 deployed",
+    );
+  }, 300_000);
+
+  it("names the contract that could not be deployed", async () => {
+    await onNode(["contracts:install create2"]);
+    const run = interpret(
+      "load contracts\nswitch 31337\ncontracts:install permit2",
+      async (action) => {
+        if (isTransactionAction(action))
+          throw Object.assign(new Error("User rejected"), { code: 4001 });
+      },
+    );
+    await expect(run).rejects.toThrow("User rejected");
+    expect(ended()).toHaveLength(1);
+    expect(ended()[0]).toMatchObject({
+      state: "failed",
+      detail: "Permit2 was not deployed: rejected in wallet",
+    });
   }, 300_000);
 });
 
@@ -137,13 +199,12 @@ for (const using of ["ethereumjs", "revm"]) {
       ]);
       for (const c of all) {
         expect(logs).toContain(`${c.name} deployed at ${c.address}`);
-        expect(logs).toContain(`${c.name} is already at ${c.address}`);
       }
     }, 300_000);
 
     it("adds the deployer when a replay needs it", async () => {
       const logs = await run(using, ["contracts:install permit2"]);
-      expect(logs).toContain("The create2 set is installed too");
+      expect(logs).toContain("The others are deployed through it");
       expect(logs).toContain("Permit2 deployed at");
     }, 300_000);
   });

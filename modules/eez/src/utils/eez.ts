@@ -17,15 +17,14 @@ import {
   resolveChainId,
   withSender,
 } from "@evmcrispr/sdk";
+import { failedAssertion } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
-  decodeErrorResult,
   decodeFunctionData,
   encodeFunctionData,
   getAbiItem,
   getAddress,
   isAddress,
-  parseAbi,
   toFunctionSelector,
 } from "viem";
 import type Eez from "..";
@@ -245,30 +244,12 @@ export const CROSS_CHAIN_FALLBACK_GAS = 700_000n;
  *  `ExecutionNotInCurrentBlock()`. */
 const CROSS_CHAIN_REVERTS = new Set(CROSS_CHAIN_GATES);
 
-/** The Assertions core's failed-assertion error, for its message. */
-const CONSTRAINT_FAILED_ABI = parseAbi([
-  "error ConstraintFailed(string assertion, uint256 entryIndex, uint256 paramIndex, uint256 constraintIndex, uint8 constraintType, bytes32 actual, bytes referenceData)",
-]);
-
 /** Why a simulated far leg reverted, for humans: a failed assertion by its
  *  message, otherwise the generic description of the revert data. */
 export function describeRemoteRevert(data: Hex): string {
-  try {
-    const { errorName, args } = decodeErrorResult({
-      abi: CONSTRAINT_FAILED_ABI,
-      data,
-    });
-    // viem decodes `Error(string)` / `Panic` with any ABI: leave those to
-    // the generic description below.
-    if (errorName === "ConstraintFailed") {
-      const assertion = String(args[0]);
-      return assertion
-        ? `assertion failed: ${assertion}`
-        : "an assertion failed";
-    }
-  } catch {
-    // not the core's error
-  }
+  const assertion = failedAssertion(data);
+  if (assertion !== undefined)
+    return assertion ? `assertion failed: ${assertion}` : "an assertion failed";
   return describeRevertData(data) ?? "reverted without a reason";
 }
 

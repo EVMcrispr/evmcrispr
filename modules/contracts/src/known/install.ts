@@ -1,9 +1,5 @@
-import {
-  type Action,
-  ErrorException,
-  type Module,
-  sendInline,
-} from "@evmcrispr/sdk";
+import type { Action, CommandReport, Module, Words } from "@evmcrispr/sdk";
+import { ErrorException, explorerLink, words } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
 import { concatHex, keccak256, parseTransaction } from "viem";
 import { KNOWN_SETS, type KnownSetName, loadKnownSet } from "./index";
@@ -149,55 +145,114 @@ async function planPresigned(
 export const replayData = (contract: Create2Contract) =>
   concatHex([contract.salt, contract.initCode]);
 
+const lowerFirst = (text: string) =>
+  text.charAt(0).toLowerCase() + text.slice(1);
+
+const SET_TITLES: Record<KnownSetName, string> = {
+  create2: "the CREATE2 deployer",
+  multicall3: "Multicall3",
+  createx: "CreateX",
+  "smart-batches": "the smart-batch executor",
+  assertions: "the assertions contracts",
+  entrypoint: "the ERC-4337 EntryPoint",
+  permit2: "Permit2",
+  safe: "the Safe v1.5.0 contracts",
+};
+
+/** "Install Permit2 and CreateX on Chiado". */
+function installTitle(names: KnownSetName[], chainId: number): Words {
+  const sets = [...new Set(names)].map((name) => SET_TITLES[name]);
+  const what =
+    sets.length > 3
+      ? `${sets.length} sets of contracts`
+      : sets.length > 1
+        ? `${sets.slice(0, -1).join(", ")} and ${sets.at(-1)}`
+        : sets[0];
+  return words`Install ${what} on ${words.chain(chainId)}`;
+}
+
+/** What an installation did: "9 contracts: 2 were already there, 7
+ *  deployed". */
+function installed(total: number, present: number): Words {
+  const all = `${total} contract${total === 1 ? "" : "s"}`;
+  if (present === total)
+    return total === 1
+      ? words`It was already there`
+      : words`All ${all} were already there`;
+  if (present === 0) return words`${all} deployed`;
+  return words`${all}: ${present} ${present === 1 ? "was" : "were"} already there, ${total - present} deployed`;
+}
+
 /**
  * Put the contracts of `names` on the module's chain, the ones missing only,
  * sending each creation now through the host: what `contracts:install`
  * runs, for a command of any module that needs one of them on the chain.
- * Logs what it finds and what it deploys; fails if a contract is not at its
+ * Its task has a step per contract; it fails if a contract is not at its
  * address once its creation is mined.
  */
 export async function installKnownSets(
   module: Module,
-  interpreters: { actionCallback?: (action: Action) => Promise<unknown> },
+  report: CommandReport,
   names: KnownSetName[],
 ): Promise<void> {
   const chainId = await module.getChainId();
   const client = await module.getClient();
-  const plan = await planInstall(client, names);
-  for (const name of plan.added)
-    module.context.log(
-      `The ${name} set is installed too: the others are deployed through it`,
-    );
+  const task = report.task(installTitle(names, chainId));
+  const { steps, added } = await task.work(
+    "Checking which contracts are missing",
+    () => planInstall(client, names),
+    { uncounted: true },
+  );
+  const total = steps.length;
+  task.plan(
+    steps.map(({ kind, contract }) => ({
+      title: words`${contract.name}`,
+      done: kind === "present",
+      href: explorerLink(chainId, "address", contract.address),
+    })),
+  );
 
-  for (const step of plan.steps) {
-    const { contract } = step;
-    if (step.kind === "present") {
-      module.context.log(`${contract.name} is already at ${contract.address}`);
-      continue;
-    }
-    if (step.kind === "create2") {
-      await sendInline(module, interpreters, {
+  for (const [i, step] of steps.entries()) {
+    if (step.kind === "present") continue;
+    const { name, address } = step.contract;
+    const doing = words`Deploying ${name}, ${i + 1} of ${total}`;
+    const send = (action: Action) =>
+      task.ask("deploy it", action, {
+        step: i,
+        say: (status) => words`${doing}: ${words.lower(status)}`,
+        failed: (reason) => `${name} was not deployed: ${lowerFirst(reason)}`,
+      });
+    // The deployer was not asked for, unless it was.
+    if (address === ARACHNID_DEPLOYER && added.length)
+      task.note(words`${doing}. The others are deployed through it`);
+
+    if (step.kind === "create2")
+      await send({
         to: ARACHNID_DEPLOYER,
         data: replayData(step.contract),
         chainId,
       });
-    } else {
+    else {
       if (step.funding > 0n)
-        await sendInline(module, interpreters, {
-          to: step.contract.signer,
-          value: step.funding,
-          chainId,
-        });
-      await sendInline(module, interpreters, {
+        await send({ to: step.contract.signer, value: step.funding, chainId });
+      await send({
         type: "rpc",
         method: "eth_sendRawTransaction",
         params: [step.transaction.rawTransaction],
       });
     }
-    if (!(await hasCode(client, contract.address)))
-      throw new ErrorException(
-        `${contract.name} is not at ${contract.address} after its creation was mined`,
-      );
-    module.context.log(`${contract.name} deployed at ${contract.address}`);
+    await task.work(
+      doing,
+      async () => {
+        if (!(await hasCode(client, address)))
+          throw new ErrorException(
+            `${name} is not at ${address} after its creation was mined`,
+          );
+      },
+      { step: i },
+    );
+    task.note(words`${name} deployed at ${address}`);
   }
+  const present = steps.filter((step) => step.kind === "present").length;
+  task.done(installed(total, present));
 }

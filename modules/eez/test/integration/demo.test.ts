@@ -155,7 +155,6 @@ describe.skipIf(!devnet)(
         walletClient: wallets[chainId ?? L1_ID] ?? ctx.walletClient,
       });
 
-      const logs: string[] = [];
       const result = await executeScript(
         DEMO,
         evml.registry,
@@ -167,7 +166,6 @@ describe.skipIf(!devnet)(
         wallets[L1_ID],
         {
           prepareChains: false,
-          onLog: (m) => logs.push(m),
           handlers: {
             wallet: async (action, ctx) =>
               action.method === "wallet_switchEthereumChain"
@@ -188,9 +186,7 @@ describe.skipIf(!devnet)(
       for (const { result: receipt } of sent) {
         expect((receipt as any).status).to.equal("success");
       }
-      // Module and `print` output lands in the script's own log stream;
-      // `onLog` only carries the executor's status lines.
-      const log = [...result.logs, ...logs].join("\n");
+      const log = result.logs.join("\n");
       expect(log).to.include("Pass - Verified");
       expect(log).to.match(/badges on the rollup:\s*1\b/);
       expect(log).to.match(/note on the rollup:\s*admitted on L1/);

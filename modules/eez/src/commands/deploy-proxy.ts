@@ -1,4 +1,4 @@
-import { chainLabel, defineCommand } from "@evmcrispr/sdk";
+import { defineCommand, words } from "@evmcrispr/sdk";
 import type Eez from "..";
 import { eezConfig, ensureProxy, remoteLabel } from "../utils/eez";
 
@@ -26,7 +26,7 @@ export default defineCommand<Eez>({
         "Chain the target lives on (`--chain chiadoX`), or a bare rollup id. Defaults to the other side of the current chain.",
     },
   ],
-  async run(module, { target }, { opts }) {
+  async run(module, { target }, { opts, report }) {
     const config = await eezConfig(module);
     const { proxy, rollupId, actions } = await ensureProxy(
       module,
@@ -36,14 +36,13 @@ export default defineCommand<Eez>({
     );
     const where = `${remoteLabel(config, rollupId)} contract ${target}`;
     if (actions.length === 0) {
-      module.context.log(
-        `Cross-chain proxy for ${where} already exists at ${proxy} on ${chainLabel(config.chainId)}`,
+      report.note(
+        words`Cross-chain proxy for ${where} already exists at ${proxy} on ${words.chain(config.chainId)}`,
       );
-      return [];
+      return;
     }
-    module.context.log(
-      `Creating cross-chain proxy ${proxy} for ${where} on ${chainLabel(config.chainId)}`,
-    );
-    return actions;
+    return report
+      .task(words`Create the cross-chain proxy ${proxy}`)
+      .send("create the proxy", actions, { noun: "creation" });
   },
 });

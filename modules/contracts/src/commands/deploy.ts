@@ -9,6 +9,7 @@ import {
   fetchContractCreation,
   hasEtherscanAccess,
   resolveChainId,
+  words,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -146,7 +147,7 @@ export default defineCommand<Contracts>({
         "Transaction nonce override. For plain CREATE deployments it also pins the predicted contract address.",
     },
   ],
-  async run(module, { variable, bytecode: code }, { opts }) {
+  async run(module, { variable, bytecode: code }, { opts, report }) {
     const bytecode = Array.isArray(code)
       ? parseCompilation("deploy: <bytecode>", code)[0]
       : code;
@@ -224,8 +225,8 @@ export default defineCommand<Contracts>({
       const mirrorChain = mirrorChainOpt ?? targetChainId;
       const mirrorAddress = getAddress(mirrorAddressOpt as `0x${string}`);
 
-      module.context.log(
-        `deploy: fetching creation bytecode from ${chainLabel(mirrorChain)} at ${mirrorAddress}…`,
+      report.busy(
+        words`Fetching the creation bytecode of ${mirrorAddress} on ${words.chain(mirrorChain)}`,
       );
       const creation = await fetchContractCreation(mirrorChain, mirrorAddress);
       if (!creation) {
@@ -381,6 +382,8 @@ export default defineCommand<Contracts>({
       true,
     );
 
-    return [action];
+    return report
+      .task(words`Deploy a contract at ${predicted}`)
+      .send("deploy the contract", action, { noun: "deployment" });
   },
 });
