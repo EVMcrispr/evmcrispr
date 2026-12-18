@@ -4,7 +4,9 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
+
 import {
   amountParam,
   assertSmartComparison,
@@ -89,7 +91,11 @@ export default defineCommand<Superfluid>({
     to: () => [fieldItem("to")],
     over: () => [fieldItem("over")],
   },
-  async run(module, { amount, token, to, receiver, over, duration }, { opts }) {
+  async run(
+    module,
+    { amount, token, to, receiver, over, duration },
+    { opts, report },
+  ) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -206,6 +212,8 @@ export default defineCommand<Superfluid>({
         ],
       ),
     );
-    return actions;
+    return report
+      .task(words`Vest ${words.amount(superToken, total)}`)
+      .send("create the schedule", actions, { noun: "schedule" });
   },
 });

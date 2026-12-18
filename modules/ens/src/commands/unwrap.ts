@@ -1,4 +1,10 @@
-import { defineCommand, encodeAction, normalizeEnsName } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  normalizeEnsName,
+  words,
+} from "@evmcrispr/sdk";
 import { labelhash } from "viem";
 import type Ens from "..";
 import { nameWrapperMap, requireAddress } from "../addresses";
@@ -21,31 +27,35 @@ export default defineCommand<Ens>({
       description: "Wrapped ENS name (e.g. mydao.eth)",
     },
   ],
-  async run(module, { name }) {
+  async run(module, { name }, { report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     await refuseV2(await module.getClient(), chainId, name, "ens:unwrap");
     const nameWrapper = requireAddress(nameWrapperMap, chainId, "NameWrapper");
     const owner = await module.getSender();
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(words`Unwrap ${words.or(name, "the name")}`)
+        .send("unwrap the name", actions, { noun: "unwrap" });
 
     if (isEth2LD(name)) {
-      return [
+      return send(
         encodeAction(nameWrapper, "unwrapETH2LD(bytes32,address,address)", [
           labelhash(eth2LDLabel(name)),
           owner,
           owner,
         ]),
-      ];
+      );
     }
 
     const labels = normalizeEnsName(name).split(".");
     const parentNode = getNode(labels.slice(1).join("."));
-    return [
+    return send(
       encodeAction(nameWrapper, "unwrap(bytes32,bytes32,address)", [
         parentNode,
         labelhash(labels[0]),
         owner,
       ]),
-    ];
+    );
   },
 });

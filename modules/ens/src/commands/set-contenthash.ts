@@ -1,4 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Ens from "..";
 import { v2Name, v2Resolver } from "../ethRegistry";
@@ -24,27 +25,32 @@ export default defineCommand<Ens>({
         'Content hash ("ipfs://Qm…", "ipns://…", "skynet://…" or encoded 0x bytes)',
     },
   ],
-  async run(module, { name, hash }) {
+  async run(module, { name, hash }, { report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
     const v2 = await v2Name(client, chainId, name);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(words`Set the content hash of ${words.or(name, "the name")}`)
+        .send("set the content hash", actions, { noun: "change" });
+
     if (v2) {
       const resolver = v2Resolver(name, v2);
-      return [
+      return send(
         encodeAction(resolver, SET_CONTENTHASH, [
           dnsName(name),
           isRuntimeValue(hash) ? hash : encodeContenthash(hash),
         ]),
-      ];
+      );
     }
     const node = getNode(name);
     const resolver = await getRegistryResolver(client, chainId, node, name);
-    return [
+    return send(
       encodeAction(resolver, "setContenthash(bytes32,bytes)", [
         node,
         isRuntimeValue(hash) ? hash : encodeContenthash(hash),
       ]),
-    ];
+    );
   },
 });

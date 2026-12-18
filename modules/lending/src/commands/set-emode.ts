@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, Num } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, Num, words } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
@@ -24,7 +24,7 @@ export default defineCommand<Lending>({
         "Lending protocol: AaveV3, Spark or CompoundV3 (default: the best available on the chain)",
     },
   ],
-  async run(module, { categoryId }, { opts }) {
+  async run(module, { categoryId }, { opts, report }) {
     const category = isRuntimeValue(categoryId)
       ? categoryId
       : Num(categoryId).toBigInt();
@@ -42,6 +42,10 @@ export default defineCommand<Lending>({
       chainId,
       categoryId: isRuntimeValue(category) ? category : Number(category),
     });
-    return plan.actions;
+    return report
+      .task(
+        words`Set the e-mode of ${adapter.name} to ${words.or(category, "a category")}`,
+      )
+      .send("set the e-mode", plan.actions, { noun: "change" });
   },
 });

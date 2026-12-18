@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Token from "..";
 
 export default defineCommand<Token>({
@@ -26,12 +26,18 @@ export default defineCommand<Token>({
       description: "true to approve, false to revoke",
     },
   ],
-  async run(_module, { token, operator, approved }) {
-    return [
-      encodeAction(token, "setApprovalForAll(address,bool)", [
-        operator,
-        approved,
-      ]),
-    ];
+  async run(_module, { token, operator, approved }, { report }) {
+    return report
+      .task(
+        words`${approved === false ? "Revoke" : "Approve"} ${words.or(operator, "an operator")} for all of ${words.token(token)}`,
+      )
+      .send(
+        "set the operator",
+        encodeAction(token, "setApprovalForAll(address,bool)", [
+          operator,
+          approved,
+        ]),
+        { noun: "change" },
+      );
   },
 });

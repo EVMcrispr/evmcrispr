@@ -5,6 +5,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
+  words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
@@ -53,7 +54,7 @@ export default defineCommand<Superfluid>({
         "Let anyone distribute through the pool, not just the admin (default false)",
     },
   ],
-  async run(module, { variable, token }, { opts }) {
+  async run(module, { variable, token }, { opts, report }) {
     const chainId = await requireCore(module);
     const gdaAgreement = GDA_AGREEMENT[chainId];
     if (!gdaAgreement) {
@@ -91,12 +92,16 @@ export default defineCommand<Superfluid>({
       true,
     );
 
-    return [
-      encodeAction(GDA_FORWARDER, "createPool(address,address,(bool,bool))", [
-        superToken,
-        admin,
-        [transferableUnits, openDistribution],
-      ]),
-    ];
+    return report
+      .task(words`Create a pool of ${words.token(superToken)} at ${predicted}`)
+      .send(
+        "create the pool",
+        encodeAction(GDA_FORWARDER, "createPool(address,address,(bool,bool))", [
+          superToken,
+          admin,
+          [transferableUnits, openDistribution],
+        ]),
+        { noun: "creation" },
+      );
   },
 });

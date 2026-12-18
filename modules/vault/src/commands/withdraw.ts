@@ -3,9 +3,11 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
+import { vaultAsset } from "../erc4626";
 import { isAsyncRedeemVault } from "../erc7540";
 import { parseAmountOrMax, rejectNative } from "../utils/amounts";
 import { readVaultUint } from "../utils/smart";
@@ -44,7 +46,7 @@ export default defineCommand<Vault>({
     assets: () => [fieldItem("max")],
     from: () => [fieldItem("from")],
   },
-  async run(module, { assets, from, vault }, { opts }) {
+  async run(module, { assets, from, vault }, { opts, report }) {
     if (from !== "from") {
       throw new ErrorException(`expected keyword "from", got "${from}"`);
     }
@@ -64,12 +66,18 @@ export default defineCommand<Vault>({
     if (!isRuntimeValue(amount) && amount <= 0n) {
       throw new ErrorException("nothing to withdraw");
     }
-    return [
-      encodeAction(
-        vault,
-        "withdraw(uint256,address,address) returns (uint256)",
-        [amountParam(amount), receiver, owner],
-      ),
-    ];
+    return report
+      .task(
+        words`Withdraw ${words.amount(() => vaultAsset(module, vault), amount)} from the vault`,
+      )
+      .send(
+        "withdraw",
+        encodeAction(
+          vault,
+          "withdraw(uint256,address,address) returns (uint256)",
+          [amountParam(amount), receiver, owner],
+        ),
+        { noun: "withdrawal" },
+      );
   },
 });

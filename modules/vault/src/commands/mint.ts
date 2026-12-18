@@ -3,13 +3,14 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { isAsyncDepositVault } from "../erc7540";
 import { parseAmount, rejectNative } from "../utils/amounts";
-import { withApproval } from "../utils/plan";
+import { approved } from "../utils/plan";
 import { readVaultUint } from "../utils/smart";
 
 export default defineCommand<Vault>({
@@ -50,7 +51,7 @@ export default defineCommand<Vault>({
   completions: {
     of: () => [fieldItem("of")],
   },
-  async run(module, { shares, of, vault }, { opts }) {
+  async run(module, { shares, of, vault }, { opts, report }) {
     if (of !== "of") {
       throw new ErrorException(`expected keyword "of", got "${of}"`);
     }
@@ -72,6 +73,12 @@ export default defineCommand<Vault>({
       "mint(uint256,address) returns (uint256)",
       [amountParam(amount), receiver],
     );
-    return withApproval(module, [action], asset, owner, vault, required, opts);
+    return report
+      .task(words`Mint vault shares for ${words.amount(asset, required)}`)
+      .send(
+        "mint the shares",
+        await approved(module, [action], asset, owner, vault, required, opts),
+        { noun: "mint" },
+      );
   },
 });

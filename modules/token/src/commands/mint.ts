@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Token from "..";
 
@@ -33,10 +34,18 @@ export default defineCommand<Token>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(_module, { amount, token, to, account }) {
+  async run(_module, { amount, token, to, account }, { report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
-    return [encodeAction(token, "mint(address,uint256)", [account, amount])];
+    return report
+      .task(
+        words`Mint ${words.amount(token, amount)} to ${words.or(account, "an account")}`,
+      )
+      .send(
+        "mint",
+        encodeAction(token, "mint(address,uint256)", [account, amount]),
+        { noun: "mint" },
+      );
   },
 });

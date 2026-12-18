@@ -1,5 +1,10 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, encodeAction } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  encodeAction,
+  words,
+} from "@evmcrispr/sdk";
 import {
   amountParam,
   assertSmartComparison,
@@ -67,7 +72,7 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic allowance action",
     },
   ],
-  async run(module, { token }, { opts }) {
+  async run(module, { token }, { opts, report }) {
     const chainId = await requireCore(module);
     const manager = requirePeripheral(AUTOWRAP_MANAGER, chainId, "Auto-Wrap");
     const strategy = requirePeripheral(
@@ -142,6 +147,8 @@ export default defineCommand<Superfluid>({
         ],
       ),
     );
-    return actions;
+    return report
+      .task(words`Auto-wrap into ${words.token(superToken)}`)
+      .send("create the schedule", actions, { noun: "schedule" });
   },
 });

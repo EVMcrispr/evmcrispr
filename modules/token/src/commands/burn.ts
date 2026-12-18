@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Token from "..";
 
 export default defineCommand<Token>({
@@ -20,7 +20,11 @@ export default defineCommand<Token>({
       description: "Token address",
     },
   ],
-  async run(_module, { amount, token }) {
-    return [encodeAction(token, "burn(uint256)", [amount])];
+  async run(_module, { amount, token }, { report }) {
+    return report
+      .task(words`Burn ${words.amount(token, amount)}`)
+      .send("burn", encodeAction(token, "burn(uint256)", [amount]), {
+        noun: "burn",
+      });
   },
 });

@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Proxies from "..";
 
@@ -27,10 +28,18 @@ export default defineCommand<Proxies>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(_module, { beacon, to, implementation }) {
+  async run(_module, { beacon, to, implementation }, { report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
-    return [encodeAction(beacon, "upgradeTo(address)", [implementation])];
+    return report
+      .task(
+        words`Upgrade the beacon ${beacon} to ${words.or(implementation, "a new implementation")}`,
+      )
+      .send(
+        "upgrade the beacon",
+        encodeAction(beacon, "upgradeTo(address)", [implementation]),
+        { noun: "upgrade" },
+      );
   },
 });

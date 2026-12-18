@@ -3,10 +3,17 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  LONGEST_WAIT_SECONDS,
+  words,
 } from "@evmcrispr/sdk";
-import { amountParam, isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import {
+  amountParam,
+  getSmartCompileContext,
+  isRuntimeValue,
+} from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
-import { requireAsyncRedeem } from "../erc7540";
+import { requireAsyncRedeem, vaultShare } from "../erc7540";
+import { requestReader } from "../follow";
 import { parseAmountOrMax, rejectNative } from "../utils/amounts";
 import { vaultShareBalance } from "../utils/smart";
 
@@ -44,7 +51,7 @@ export default defineCommand<Vault>({
     shares: () => [fieldItem("max")],
     of: () => [fieldItem("of")],
   },
-  async run(module, { shares, of, vault }, { opts }) {
+  async run(module, { shares, of, vault }, { opts, report }) {
     if (of !== "of") {
       throw new ErrorException(`expected keyword "of", got "${of}"`);
     }
@@ -58,12 +65,26 @@ export default defineCommand<Vault>({
     if (!isRuntimeValue(amount) && amount <= 0n) {
       throw new ErrorException("nothing to redeem");
     }
-    return [
-      encodeAction(
-        vault,
-        "requestRedeem(uint256,address,address) returns (uint256)",
-        [amountParam(amount), controller, owner],
-      ),
-    ];
+    const action = encodeAction(
+      vault,
+      "requestRedeem(uint256,address,address) returns (uint256)",
+      [amountParam(amount), controller, owner],
+    );
+    const task = report
+      .task(
+        words`Request a redemption of ${words.amount(() => vaultShare(module, vault), amount)} from the vault`,
+      )
+      .send("request the redemption", action, { noun: "request" });
+    // A smart batch may take the controller from the chain.
+    if (getSmartCompileContext(module) || isRuntimeValue(controller))
+      return task;
+    return task.wait(1, {
+      read: (receipt, client) =>
+        requestReader(client, vault, controller, "redeem", receipt),
+      unread: "Requested. The vault does not say where it stands",
+      // It is claimable when the vault's manager says: there is no date.
+      atMost: LONGEST_WAIT_SECONDS,
+      stillThere: "The request is still pending",
+    });
   },
 });

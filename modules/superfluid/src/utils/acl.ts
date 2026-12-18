@@ -1,5 +1,6 @@
 import type { Action, Module } from "@evmcrispr/sdk";
-import { ErrorException, encodeAction, Num } from "@evmcrispr/sdk";
+import { described, ErrorException, encodeAction, Num } from "@evmcrispr/sdk";
+
 import {
   amountParam,
   getSmartCompileContext,
@@ -146,15 +147,19 @@ export async function buildOperatorGrantActions(
       : current.flowrateAllowance + rateAllowance;
 
   return [
-    encodeAction(
-      cfaForwarder(chainId),
-      "updateFlowOperatorPermissions(address,address,uint8,int96)",
-      [
-        token,
-        operator,
-        Num.fromBigInt(BigInt(mergedPermissions)),
-        Num.fromBigInt(mergedAllowance),
-      ],
+    described(
+      encodeAction(
+        cfaForwarder(chainId),
+        "updateFlowOperatorPermissions(address,address,uint8,int96)",
+        [
+          token,
+          operator,
+          Num.fromBigInt(BigInt(mergedPermissions)),
+          Num.fromBigInt(mergedAllowance),
+        ],
+      ),
+      "let the scheduler manage the stream",
+      { noun: "permission", leaves: "The permission stays" },
     ),
   ];
 }

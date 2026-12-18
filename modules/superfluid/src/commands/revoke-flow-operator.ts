@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
@@ -29,18 +30,24 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { from: () => [fieldItem("from")] },
-  async run(module, { token, from, operator }) {
+  async run(module, { token, from, operator }, { report }) {
     if (from !== "from") {
       throw new ErrorException(`expected keyword "from", got "${from}"`);
     }
     const chainId = await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
-    return [
-      encodeAction(
-        cfaForwarder(chainId),
-        "revokePermissions(address,address)",
-        [superToken, operator],
-      ),
-    ];
+    return report
+      .task(
+        words`Stop ${words.or(operator, "an operator")} from managing your streams of ${words.token(superToken)}`,
+      )
+      .send(
+        "revoke the permissions",
+        encodeAction(
+          cfaForwarder(chainId),
+          "revokePermissions(address,address)",
+          [superToken, operator],
+        ),
+        { noun: "revocation" },
+      );
   },
 });

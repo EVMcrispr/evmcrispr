@@ -1,4 +1,4 @@
-import { BindingsSpace, defineCommand } from "@evmcrispr/sdk";
+import { BindingsSpace, defineCommand, words } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { concatHex, getContractAddress, pad } from "viem";
 import type Proxies from "..";
@@ -49,7 +49,7 @@ export default defineCommand<Proxies>({
       deprecated: "Wrap the command in `switch --as <address> ( … )` instead.",
     },
   ],
-  async run(module, { variable, implementation }, { opts }) {
+  async run(module, { variable, implementation }, { opts, report }) {
     const initCode = cloneInitCode(implementation as Address);
     const from =
       (opts.from as Address | undefined) ??
@@ -82,6 +82,8 @@ export default defineCommand<Proxies>({
       true,
     );
 
-    return [action];
+    return report
+      .task(words`Deploy a clone of ${implementation} at ${predicted}`)
+      .send("deploy the clone", action, { noun: "deployment" });
   },
 });

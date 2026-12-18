@@ -1,8 +1,10 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { smartFunctionData } from "@evmcrispr/sdk/onchain";
 import { type AbiFunction, parseAbiItem } from "viem";
@@ -39,7 +41,11 @@ export default defineCommand<Proxies>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { proxy, to, implementation, signature, params }) {
+  async run(
+    module,
+    { proxy, to, implementation, signature, params },
+    { report },
+  ) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -58,28 +64,34 @@ export default defineCommand<Proxies>({
       : "0x";
 
     const client = await module.getClient();
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Upgrade ${words.or(proxy, "the proxy")} to ${words.or(implementation, "a new implementation")}`,
+        )
+        .send("upgrade the proxy", actions, { noun: "upgrade" });
 
     const admin = await readSlotAddress(client, proxy, ADMIN_SLOT);
     if (admin) {
       const adminCode = await client.getCode({ address: admin });
       if (adminCode && adminCode !== "0x") {
         // Transparent proxy owned by a ProxyAdmin contract
-        return [
+        return send(
           encodeAction(admin, "upgradeAndCall(address,address,bytes)", [
             proxy,
             implementation,
             data,
           ]),
-        ];
+        );
       }
       // Transparent proxy administered directly by an EOA (pre-v5 setups):
       // the admin calls the proxy itself
-      return [
+      return send(
         encodeAction(proxy, "upgradeToAndCall(address,bytes)", [
           implementation,
           data,
         ]),
-      ];
+      );
     }
 
     const currentImplementation = await readSlotAddress(
@@ -89,12 +101,12 @@ export default defineCommand<Proxies>({
     );
     if (currentImplementation) {
       // UUPS proxy: the upgrade function lives in the implementation
-      return [
+      return send(
         encodeAction(proxy, "upgradeToAndCall(address,bytes)", [
           implementation,
           data,
         ]),
-      ];
+      );
     }
 
     throw new ErrorException(

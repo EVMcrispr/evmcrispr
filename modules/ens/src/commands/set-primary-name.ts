@@ -1,4 +1,11 @@
-import { defineCommand, encodeAction, normalizeEnsName } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  normalizeEnsName,
+  words,
+} from "@evmcrispr/sdk";
+
 import { parseAbi } from "viem";
 import type Ens from "..";
 import { requireAddress, reverseRegistrarMap } from "../addresses";
@@ -21,7 +28,7 @@ export default defineCommand<Ens>({
         "Set the primary name of this contract instead (the caller must be the contract, its Ownable owner, or an approved operator)",
     },
   ],
-  async run(module, { name }, { opts }) {
+  async run(module, { name }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const reverseRegistrar = requireAddress(
@@ -30,6 +37,12 @@ export default defineCommand<Ens>({
       "ReverseRegistrar",
     );
     const normalized = normalizeEnsName(name);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Set "${words.or(normalized, "the name")}" as the primary name${opts.for ? words` of ${words.or(opts.for, "an account")}` : ""}`,
+        )
+        .send("set the primary name", actions, { noun: "change" });
 
     if (opts.for) {
       const client = await module.getClient();
@@ -38,15 +51,17 @@ export default defineCommand<Ens>({
         abi: parseAbi(["function defaultResolver() view returns (address)"]),
         functionName: "defaultResolver",
       });
-      return [
+      return send(
         encodeAction(
           reverseRegistrar,
           "setNameForAddr(address,address,address,string)",
           [opts.for, await module.getSender(), defaultResolver, normalized],
         ),
-      ];
+      );
     }
 
-    return [encodeAction(reverseRegistrar, "setName(string)", [normalized])];
+    return send(
+      encodeAction(reverseRegistrar, "setName(string)", [normalized]),
+    );
   },
 });

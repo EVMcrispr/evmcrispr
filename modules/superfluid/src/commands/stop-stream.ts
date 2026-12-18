@@ -1,9 +1,11 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   fieldItem,
   Num,
+  words,
 } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
@@ -40,31 +42,37 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { token, to, receiver }, { opts }) {
+  async run(module, { token, to, receiver }, { opts, report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
     const chainId = await requireCore(module);
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSmartSuperToken(module, token);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Stop the stream of ${words.token(superToken)} to ${words.or(receiver, "an account")}`,
+        )
+        .send("stop the stream", actions, { noun: "change" });
 
     if (opts.from === undefined) {
-      return [
+      return send(
         encodeAction(forwarder, "setFlowrate(address,address,int96)", [
           superToken,
           receiver,
           Num.fromBigInt(0n),
         ]),
-      ];
+      );
     }
 
-    return [
+    return send(
       encodeAction(forwarder, "deleteFlow(address,address,address,bytes)", [
         superToken,
         opts.from,
         receiver,
         "0x",
       ]),
-    ];
+    );
   },
 });
