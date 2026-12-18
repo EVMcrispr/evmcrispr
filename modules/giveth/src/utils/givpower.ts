@@ -4,8 +4,13 @@ import {
   ErrorException,
   type Module,
 } from "@evmcrispr/sdk";
-import type { Address } from "viem";
-import { encodeAbiParameters, keccak256 } from "viem";
+import type { Address, Log, PublicClient } from "viem";
+import {
+  encodeAbiParameters,
+  isAddressEqual,
+  keccak256,
+  parseEventLogs,
+} from "viem";
 import type Giveth from "..";
 import { erc20Abi, givpowerAbi } from "../abis";
 import {
@@ -115,6 +120,37 @@ export async function stillLockedBalance(
     ),
   );
   return values.reduce((acc, v) => acc + v, 0n);
+}
+
+const ROUND_SECONDS = 14 * 24 * 60 * 60;
+
+/** When (Unix seconds) what `account` locked in a transaction can be
+ *  unlocked: once the round its lock lasts until is over. Undefined when
+ *  the receipt does not say which. */
+export async function unlockDate(
+  client: PublicClient,
+  deployment: GivpowerDeployment,
+  receipt: unknown,
+  account: Address,
+): Promise<number | undefined> {
+  const { logs = [] } = (receipt ?? {}) as { logs?: Log[] };
+  const until = parseEventLogs({
+    abi: givpowerAbi,
+    eventName: "TokenLocked",
+    logs: logs.filter((log) => isAddressEqual(log.address, deployment.lm)),
+  }).findLast((log) => isAddressEqual(log.args.account, account))?.args
+    .untilRound;
+  if (until === undefined) return undefined;
+  const read = { address: deployment.lm, abi: givpowerAbi } as const;
+  const [round, endsIn] = await Promise.all([
+    client.readContract({ ...read, functionName: "currentRound" }),
+    client.readContract({ ...read, functionName: "roundEndsIn" }),
+  ]);
+  return (
+    Math.floor(Date.now() / 1000) +
+    Number(endsIn) +
+    Number(until - round) * ROUND_SECONDS
+  );
 }
 
 /** Raw GIV an account has staked: gGIV balance on the garden flavor, the

@@ -4,6 +4,8 @@ import {
   encodeAction,
   fieldItem,
   Num,
+  utcLabel,
+  words,
 } from "@evmcrispr/sdk";
 import {
   amountParam,
@@ -13,7 +15,11 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
 import { parseAmountOrMax } from "../utils/amounts";
-import { lockableBalance, requireGivpower } from "../utils/givpower";
+import {
+  lockableBalance,
+  requireGivpower,
+  unlockDate,
+} from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
 export default defineCommand<Giveth>({
@@ -39,7 +45,7 @@ export default defineCommand<Giveth>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount, rounds }, { interpreters }) {
+  async run(module, { amount, rounds }, { interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
     if (parsed === "max" && getSmartCompileContext(module))
       throw new ErrorException(
@@ -51,7 +57,7 @@ export default defineCommand<Giveth>({
     if (!isRuntimeValue(numRounds) && numRounds <= 0n) {
       throw new ErrorException("<rounds> must be greater than zero");
     }
-    const { chainId, deployment } = await requireGivpower(module);
+    const { chainId, giv, deployment } = await requireGivpower(module);
     const account = await module.getSender();
 
     const locked =
@@ -65,16 +71,34 @@ export default defineCommand<Giveth>({
           )
         : parsed;
     if (locked === 0n) {
-      return [];
+      return;
     }
 
     if (!isRuntimeValue(locked))
       recordVirtual(module, interpreters, chainId, account, { locked });
-    return [
-      encodeAction(deployment.lm, "lock(uint256,uint256)", [
-        amountParam(locked),
-        amountParam(numRounds),
-      ]),
-    ];
+    const action = encodeAction(deployment.lm, "lock(uint256,uint256)", [
+      amountParam(locked),
+      amountParam(numRounds),
+    ]);
+    const amountText = words.amount(giv, locked);
+    return report
+      .task(
+        isRuntimeValue(numRounds)
+          ? words`Lock ${amountText}`
+          : words`Lock ${amountText} for ${numRounds} round${numRounds === 1n ? "" : "s"}`,
+      )
+      .send("lock", action, { noun: "lock" })
+      .wait(0, {
+        read: (receipt, client) => async () => {
+          const until = await unlockDate(client, deployment, receipt, account);
+          return {
+            detail: until
+              ? `Locked. It can be unlocked from ${utcLabel(until)}`
+              : "Locked",
+            end: "done",
+          };
+        },
+        unread: "Locked",
+      });
   },
 });

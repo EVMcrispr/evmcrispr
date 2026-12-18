@@ -3,6 +3,7 @@ import {
   defineCommand,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import {
   amountParam,
@@ -42,7 +43,7 @@ export default defineCommand<Giveth>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount }, { opts, interpreters }) {
+  async run(module, { amount }, { opts, interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
     const { chainId, giv, deployment } = await requireGivpower(module);
     const owner = await module.getSender();
@@ -64,7 +65,7 @@ export default defineCommand<Giveth>({
         : parsed,
     );
     if (staked === 0n) {
-      return [];
+      return;
     }
 
     const spender =
@@ -85,6 +86,8 @@ export default defineCommand<Giveth>({
         giv: -staked,
         staked,
       });
-    return [...approvals, stakeAction];
+    return report
+      .task(words`Stake ${words.amount(giv, staked)}`)
+      .send("stake", [...approvals, stakeAction], { noun: "stake" });
   },
 });
