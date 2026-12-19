@@ -2,7 +2,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   Num,
   words,
 } from "@evmcrispr/sdk";
@@ -23,14 +22,14 @@ export default defineCommand<Superfluid>({
       runtime: true,
       description: "New unit count for the member (0 removes them)",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "member",
       type: "address",
       runtime: true,
       description: "Pool member",
     },
-    { name: "in", type: "command", description: "Keyword `in`" },
+    { name: "in", type: "keyword" },
     {
       name: "pool",
       type: "address",
@@ -38,17 +37,7 @@ export default defineCommand<Superfluid>({
       description: "GDA pool address",
     },
   ],
-  completions: {
-    to: () => [fieldItem("to")],
-    in: () => [fieldItem("in")],
-  },
-  async run(module, { units, to, member, in: inKeyword, pool }, { report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
-    if (inKeyword !== "in") {
-      throw new ErrorException(`expected keyword "in", got "${inKeyword}"`);
-    }
+  async run(module, { units, member, pool }, { report }) {
     await requireCore(module);
     let parsed: SmartAmount;
     try {

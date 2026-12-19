@@ -1,11 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveTarget } from "../utils/commands";
 import { permissionId } from "../utils/permissions";
@@ -21,13 +15,13 @@ export default defineCommand<AragonOSx>({
       type: "permission",
       description: "Permission name (e.g. EXECUTE) or bytes32 id",
     },
-    { name: "on", type: "command", description: "Keyword `on`" },
+    { name: "on", type: "keyword" },
     {
       name: "where",
       type: "plugin",
       description: "Target: `dao`, a plugin identifier, or an address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "who",
       runtime: true,
@@ -43,17 +37,7 @@ export default defineCommand<AragonOSx>({
       description: "PermissionCondition contract gating the permission",
     },
   ],
-  completions: {
-    on: () => [fieldItem("on")],
-    to: () => [fieldItem("to")],
-  },
-  async run(module, { permission, on, where, to, who }, { opts, report }) {
-    if (on !== "on") {
-      throw new ErrorException(`expected keyword "on", got "${on}"`);
-    }
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { permission, where, who }, { opts, report }) {
     const dao = module.requireCurrentDAO("grant");
     const target = resolveTarget(module, where, "grant");
     const id = permissionId(permission);

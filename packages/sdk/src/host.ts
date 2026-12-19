@@ -191,6 +191,7 @@ export {
   findAbiArgForRest,
   isBuiltinType,
   isChainGatewayDef,
+  wrongKeyword,
 } from "./utils/schema";
 export { sendInline } from "./utils/sendInline";
 export {

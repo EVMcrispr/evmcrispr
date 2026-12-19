@@ -84,7 +84,7 @@ export default defineCommand<Giveth>({
       description:
         "Keyword `total` (set the absolute rate; 0 stops), `more` or `less` (adjust the existing stream by <rate>)",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "project",
       type: "giveth-project",
@@ -115,22 +115,16 @@ export default defineCommand<Giveth>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  completions: {
-    mode: () => MODES.map((m) => fieldItem(m)),
-    to: () => [fieldItem("to")],
-  },
+  completions: { mode: () => MODES.map((m) => fieldItem(m)) },
   async run(
     module,
-    { rate, token, mode, to, project },
+    { rate, token, mode, project },
     { opts, interpreters, report },
   ) {
     if (!MODES.includes(mode as Mode)) {
       throw new ErrorException(
         `expected keyword \`total\`, \`more\` or \`less\`, got "${mode}"`,
       );
-    }
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
     const delta = parseFlowRateOrZero(rate);
     if (mode !== "total" && delta === 0n) {

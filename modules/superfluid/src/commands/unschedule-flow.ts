@@ -1,10 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { FLOW_SCHEDULER } from "../addresses";
 import { requireCore, requirePeripheral } from "../utils/protocol";
@@ -22,7 +16,7 @@ export default defineCommand<Superfluid>({
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "receiver",
       runtime: true,
@@ -30,11 +24,7 @@ export default defineCommand<Superfluid>({
       description: "Scheduled receiver",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(module, { token, to, receiver }, { report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { token, receiver }, { report }) {
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       FLOW_SCHEDULER,

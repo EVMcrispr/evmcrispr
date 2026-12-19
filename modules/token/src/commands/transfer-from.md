@@ -18,9 +18,9 @@ token:transfer-from <amount> <token> <from> <owner> <to> <recipient>
 |------|------|------------|-------------|
 | `amount` | `number` | Runtime in smart blocks | Amount in token units (wei) |
 | `token` | `address` | Runtime in smart blocks | Token address |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `owner` | `address` | Runtime in smart blocks | Account to debit |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `recipient` | `address` | Runtime in smart blocks | Recipient |
 
 <!-- HAND-WRITTEN -->

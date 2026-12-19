@@ -1,9 +1,7 @@
 import {
   coerceBoolean,
   defineCommand,
-  ErrorException,
   encodeAction,
-  fieldItem,
   words,
 } from "@evmcrispr/sdk";
 import type Superfluid from "..";
@@ -22,7 +20,7 @@ export default defineCommand<Superfluid>({
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "receiver",
       runtime: true,
@@ -38,11 +36,7 @@ export default defineCommand<Superfluid>({
         "End a running schedule immediately instead of deleting a pending one",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(module, { token, to, receiver }, { opts, report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { token, receiver }, { opts, report }) {
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       VESTING_SCHEDULER_V3,

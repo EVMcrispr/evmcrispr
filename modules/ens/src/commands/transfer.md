@@ -17,7 +17,7 @@ ens:transfer <name> <to> <newOwner>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `name` | `string` | Build time | ENS name (e.g. mydao.eth) |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `newOwner` | `address` | Runtime in smart blocks | New owner address |
 
 <!-- HAND-WRITTEN -->

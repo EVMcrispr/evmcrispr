@@ -1,10 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -21,7 +15,7 @@ export default defineCommand<Superfluid>({
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "operator",
       runtime: true,
@@ -29,11 +23,7 @@ export default defineCommand<Superfluid>({
       description: "Flow operator",
     },
   ],
-  completions: { from: () => [fieldItem("from")] },
-  async run(module, { token, from, operator }, { report }) {
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
+  async run(module, { token, operator }, { report }) {
     const chainId = await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
     return report

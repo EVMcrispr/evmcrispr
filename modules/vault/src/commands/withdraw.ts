@@ -26,7 +26,7 @@ export default defineCommand<Vault>({
       description:
         "Amount of the underlying asset to withdraw in base units (wei), or the keyword `max` for everything available",
     },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "vault",
       type: "address",
@@ -42,14 +42,8 @@ export default defineCommand<Vault>({
         "Receiver of the withdrawn assets (defaults to the connected account)",
     },
   ],
-  completions: {
-    assets: () => [fieldItem("max")],
-    from: () => [fieldItem("from")],
-  },
-  async run(module, { assets, from, vault }, { opts, report }) {
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
+  completions: { assets: () => [fieldItem("max")] },
+  async run(module, { assets, vault }, { opts, report }) {
     rejectNative(vault);
     if (await isAsyncRedeemVault(module, vault)) {
       throw new ErrorException(

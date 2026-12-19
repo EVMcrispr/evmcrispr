@@ -3,7 +3,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   Num,
   words,
 } from "@evmcrispr/sdk";
@@ -107,7 +106,7 @@ export default defineCommand<Token>({
       description: "Allowance in token units (wei)",
     },
     { name: "token", type: "address", description: "Token address" },
-    { name: "for", type: "command", description: "Keyword `for`" },
+    { name: "for", type: "keyword" },
     { name: "spender", type: "address", description: "Spender address" },
   ],
   opts: [
@@ -117,15 +116,11 @@ export default defineCommand<Token>({
       description: "Permit expiry as a Unix timestamp (defaults to no expiry)",
     },
   ],
-  completions: { for: () => [fieldItem("for")] },
   async run(
     module,
-    { amount, token, for: forKeyword, spender },
+    { amount, token, spender },
     { opts, interpreters, report },
   ) {
-    if (forKeyword !== "for") {
-      throw new ErrorException(`expected keyword "for", got "${forKeyword}"`);
-    }
     const { actionCallback, dispatch } = interpreters;
     if (!actionCallback || !dispatch) {
       throw new ErrorException(

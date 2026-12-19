@@ -19,9 +19,9 @@ aragonosx:revoke <permission> <on> <where> <from> <who>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `permission` | `permission` | Build time | Permission name (e.g. EXECUTE) or bytes32 id |
-| `on` | `command` | Build time | Keyword `on` |
+| `on` | `keyword` | Build time | Keyword `on` |
 | `where` | `plugin` | Build time | Target: `dao`, a plugin identifier, or an address |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `who` | `address` | Runtime in smart blocks | Address losing the permission (or ANY_ENTITY) |
 
 ## Examples

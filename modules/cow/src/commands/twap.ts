@@ -58,7 +58,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       description:
         "Token to sell; the zero address sells the native token, which the Safe wraps in the same transaction",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     { name: "tokenOut", type: "address", description: "ERC-20 token to buy" },
   ],
   opts: [
@@ -120,17 +120,12 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     },
   ],
   errors: TWAP_ERRORS,
-  completions: {
-    amount: () => [fieldItem("max")],
-    to: () => [fieldItem("to")],
-  },
+  completions: { amount: () => [fieldItem("max")] },
   async run(
     module,
-    { variable, amount, tokenIn: given, to, tokenOut },
+    { variable, amount, tokenIn: given, tokenOut },
     { opts, fail, report },
   ) {
-    if (to !== "to")
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
     // Both tokens are parsed here, so this order is refused before any
     // provider, quote or balance work a loop would otherwise pay for.
     if (isAddressEqual(given, tokenOut))

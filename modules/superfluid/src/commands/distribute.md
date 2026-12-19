@@ -20,7 +20,7 @@ superfluid:distribute <amount> <token> <to> <pool>
 |------|------|------------|-------------|
 | `amount` | `number` | Runtime in smart blocks | Amount to distribute, in base units (18 decimals) |
 | `token` | `supertoken` | Runtime in smart blocks | SuperToken symbol (e.g. USDCx) or address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `pool` | `address` | Runtime in smart blocks | GDA pool address |
 
 ## Options

@@ -445,6 +445,8 @@ function parseArgObjects(block: string): ArgDef[] {
         arg.supportsSmartBlock = true;
       const description = extractStringProp(objContent, "description");
       if (description !== null) arg.description = description;
+      else if (arg.type === "keyword")
+        arg.description = `Keyword \`${arg.name}\``;
       args.push(arg);
     }
     i = j;

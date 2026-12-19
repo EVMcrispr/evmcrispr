@@ -25,7 +25,7 @@ export default defineCommand<Vault>({
       description:
         "Amount of vault shares to redeem in base units (wei), or the keyword `max` for the full balance",
     },
-    { name: "of", type: "command", description: "Keyword `of`" },
+    { name: "of", type: "keyword" },
     {
       name: "vault",
       type: "address",
@@ -41,14 +41,8 @@ export default defineCommand<Vault>({
         "Receiver of the redeemed assets (defaults to the connected account)",
     },
   ],
-  completions: {
-    shares: () => [fieldItem("max")],
-    of: () => [fieldItem("of")],
-  },
-  async run(module, { shares, of, vault }, { opts, report }) {
-    if (of !== "of") {
-      throw new ErrorException(`expected keyword "of", got "${of}"`);
-    }
+  completions: { shares: () => [fieldItem("max")] },
+  async run(module, { shares, vault }, { opts, report }) {
     rejectNative(vault);
     if (await isAsyncRedeemVault(module, vault)) {
       throw new ErrorException(

@@ -19,7 +19,7 @@ proxies:upgrade-beacon <beacon> <to> <implementation>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `beacon` | `address` | Runtime in smart blocks | UpgradeableBeacon address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `implementation` | `address` | Runtime in smart blocks | New implementation address |
 
 <!-- HAND-WRITTEN -->

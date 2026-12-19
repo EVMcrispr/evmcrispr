@@ -1,9 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction } from "@evmcrispr/sdk";
 import type AccessControl from "..";
 import { named } from "../named";
 import { resolveSmartRole } from "../utils";
@@ -21,14 +16,14 @@ export default defineCommand<AccessControl>({
       description:
         "Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers",
     },
-    { name: "on", type: "command", description: "Keyword `on`" },
+    { name: "on", type: "keyword" },
     {
       name: "target",
       type: "address",
       runtime: true,
       description: "AccessControl contract or AccessManager address",
     },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "account",
       type: "address",
@@ -36,17 +31,7 @@ export default defineCommand<AccessControl>({
       description: "Account to revoke from",
     },
   ],
-  completions: {
-    on: () => [fieldItem("on")],
-    from: () => [fieldItem("from")],
-  },
-  async run(_module, { role, on, target, from, account }, { report }) {
-    if (on !== "on") {
-      throw new ErrorException(`expected keyword "on", got "${on}"`);
-    }
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
+  async run(_module, { role, target, account }, { report }) {
     const resolved = resolveSmartRole(role);
 
     if (resolved.system === "access-control") {

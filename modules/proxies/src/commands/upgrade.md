@@ -19,7 +19,7 @@ proxies:upgrade <proxy> <to> <implementation> [signature] [...params]
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `proxy` | `address` | Build time | Proxy address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `implementation` | `address` | Runtime in smart blocks | New implementation address |
 | `[signature]` | `write-abi` | Build time | Function to call on the new implementation after upgrading (e.g. a reinitializer) |
 | `[...params]` | `any` | Runtime in smart blocks | Arguments matching the signature types |

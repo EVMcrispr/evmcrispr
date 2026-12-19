@@ -20,7 +20,7 @@ cow:buy <amount> <tokenOut> <from> <tokenIn>
 |------|------|------------|-------------|
 | `amount` | `number` | Build time | Exact amount of tokenOut to buy, in base units (wei) |
 | `tokenOut` | `address` | Build time | Token to buy (the zero address buys the native token) |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `tokenIn` | `address` | Build time | ERC-20 token to spend (wrap the native token first) |
 
 ## Options

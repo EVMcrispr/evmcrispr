@@ -19,7 +19,7 @@ vault:redeem <shares> <of> <vault>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `shares` | `command \| number` | Runtime in smart blocks | Amount of vault shares to redeem in base units (wei), or the keyword `max` for the full balance |
-| `of` | `command` | Build time | Keyword `of` |
+| `of` | `keyword` | Build time | Keyword `of` |
 | `vault` | `address` | Build time | ERC-4626 vault address |
 
 ## Options

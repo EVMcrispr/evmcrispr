@@ -19,7 +19,7 @@ vault:claim-deposit <amount> <from> <vault>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `amount` | `command \| number` | Runtime in smart blocks | Amount to claim in base units (wei) — assets by default, shares with --exact shares — or the keyword `max` for everything claimable |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `vault` | `address` | Build time | ERC-7540 vault address |
 
 ## Options

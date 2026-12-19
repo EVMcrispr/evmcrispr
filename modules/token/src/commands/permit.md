@@ -18,7 +18,7 @@ token:permit <amount> <token> <for> <spender>
 |------|------|------------|-------------|
 | `amount` | `number` | Build time | Allowance in token units (wei) |
 | `token` | `address` | Build time | Token address |
-| `for` | `command` | Build time | Keyword `for` |
+| `for` | `keyword` | Build time | Keyword `for` |
 | `spender` | `address` | Build time | Spender address |
 
 ## Options

@@ -18,9 +18,9 @@ acl:transfer-ownership <of> <contract> <to> <newOwner>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `of` | `command` | Build time | Keyword `of` |
+| `of` | `keyword` | Build time | Keyword `of` |
 | `contract` | `address` | Runtime in smart blocks | Ownable contract address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `newOwner` | `address` | Runtime in smart blocks | New owner address |
 
 <!-- HAND-WRITTEN -->

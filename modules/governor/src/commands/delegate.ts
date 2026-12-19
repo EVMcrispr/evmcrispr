@@ -1,10 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Governor from "..";
 
 export default defineCommand<Governor>({
@@ -19,7 +13,7 @@ export default defineCommand<Governor>({
       runtime: true,
       description: "Votes token address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "delegatee",
       type: "address",
@@ -27,11 +21,7 @@ export default defineCommand<Governor>({
       description: "Account receiving the voting power",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(_module, { token, to, delegatee }, { report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(_module, { token, delegatee }, { report }) {
     return report
       .task(
         words`Delegate the votes of ${words.token(token)} to ${words.or(delegatee, "an account")}`,

@@ -19,7 +19,7 @@ superfluid:grant-flow-operator <token> <to> <operator>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `token` | `supertoken` | Build time | SuperToken symbol (e.g. USDCx) or address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `operator` | `address` | Runtime in smart blocks | Flow operator |
 
 ## Options

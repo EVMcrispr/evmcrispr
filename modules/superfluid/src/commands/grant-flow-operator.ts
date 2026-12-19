@@ -1,11 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, fieldItem, words } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { PERM_FULL, parsePermissions } from "../utils/acl";
@@ -24,7 +18,7 @@ export default defineCommand<Superfluid>({
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "operator",
       type: "address",
@@ -48,17 +42,13 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: {
-    to: () => [fieldItem("to")],
     permissions: () => [
       fieldItem("full"),
       fieldItem('"create,update,delete"'),
       fieldItem('"create,delete"'),
     ],
   },
-  async run(module, { token, to, operator }, { opts, report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { token, operator }, { opts, report }) {
     const chainId = await requireCore(module);
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSuperToken(module, token);

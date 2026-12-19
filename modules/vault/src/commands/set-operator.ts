@@ -1,9 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, fieldItem } from "@evmcrispr/sdk";
 import type Vault from "..";
 import { requireOperatorSupport } from "../erc7540";
 import { rejectNative } from "../utils/amounts";
@@ -20,7 +15,7 @@ export default defineCommand<Vault>({
       type: "address",
       description: "Operator account to approve or revoke",
     },
-    { name: "on", type: "command", description: "Keyword `on`" },
+    { name: "on", type: "keyword" },
     {
       name: "vault",
       type: "address",
@@ -34,14 +29,8 @@ export default defineCommand<Vault>({
       description: "Pass `false` to revoke the operator (defaults to `true`)",
     },
   ],
-  completions: {
-    on: () => [fieldItem("on")],
-    approved: () => [fieldItem("false")],
-  },
-  async run(module, { operator, on, vault, approved = true }, { report }) {
-    if (on !== "on") {
-      throw new ErrorException(`expected keyword "on", got "${on}"`);
-    }
+  completions: { approved: () => [fieldItem("false")] },
+  async run(module, { operator, vault, approved = true }, { report }) {
     rejectNative(vault);
     await requireOperatorSupport(module, vault);
     return report

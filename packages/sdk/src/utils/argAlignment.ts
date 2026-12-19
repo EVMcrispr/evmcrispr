@@ -6,6 +6,7 @@ import type { ArgDef, ArgType } from "./schema";
 export const SPECIAL_ARG_TYPES = new Set([
   "variable",
   "command",
+  "keyword",
   "helper",
   "expression",
   "block",
@@ -26,7 +27,10 @@ export function nodeMatchesSpecialType(type: ArgType, node: Node): boolean {
   if (types.includes("block") && node.type === NodeType.BlockExpression) {
     return true;
   }
-  if (types.includes("command") && node.type === NodeType.Bareword) {
+  if (
+    (types.includes("command") || types.includes("keyword")) &&
+    node.type === NodeType.Bareword
+  ) {
     return true;
   }
   if (

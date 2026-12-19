@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, fieldItem } from "@evmcrispr/sdk";
+import { defineCommand } from "@evmcrispr/sdk";
 import type Swaps from "..";
 import { runSwap } from "../utils/swap";
 
@@ -17,7 +17,7 @@ export default defineCommand<Swaps>({
       description: "Exact amount of tokenOut to buy, in base units (wei)",
     },
     { name: "tokenOut", type: "address", description: "Token to buy" },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "tokenIn",
       type: "address",
@@ -69,16 +69,11 @@ export default defineCommand<Swaps>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  completions: {
-    from: () => [fieldItem("from")],
-  },
   async run(
     module,
-    { amountOut, tokenOut, from, tokenIn },
+    { amountOut, tokenOut, tokenIn },
     { opts, interpreters, report },
   ) {
-    if (from !== "from")
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
     return runSwap(
       module,
       { kind: "exactOut", amount: amountOut, tokenIn, tokenOut },

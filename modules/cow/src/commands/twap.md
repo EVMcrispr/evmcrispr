@@ -21,7 +21,7 @@ cow:twap <variable> <amount> <tokenIn> <to> <tokenOut>
 | `variable` | `variable` | Build time | Variable to bind the order hash to |
 | `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the Safe's whole balance; rounded down to a multiple of --parts, the remainder stays in the Safe |
 | `tokenIn` | `address` | Build time | Token to sell; the zero address sells the native token, which the Safe wraps in the same transaction |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `tokenOut` | `address` | Build time | ERC-20 token to buy |
 
 ## Options

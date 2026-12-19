@@ -1,10 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -30,7 +24,7 @@ export default defineCommand<Superfluid>({
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "pool",
       type: "address",
@@ -47,11 +41,7 @@ export default defineCommand<Superfluid>({
         "Distributor account (defaults to the connected account; pools only accept third-party distributors when created with --open-distribution)",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(module, { rate, token, to, pool }, { opts, report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { rate, token, pool }, { opts, report }) {
     await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
     const flowRate = parseFlowRateOrZero(rate, "<rate>", module);

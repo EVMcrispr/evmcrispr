@@ -19,7 +19,7 @@ vault:mint <shares> <of> <vault>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `shares` | `number` | Runtime in smart blocks | Amount of vault shares to mint, in base units (wei) |
-| `of` | `command` | Build time | Keyword `of` |
+| `of` | `keyword` | Build time | Keyword `of` |
 | `vault` | `address` | Build time | ERC-4626 vault address |
 
 ## Options

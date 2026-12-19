@@ -18,7 +18,7 @@ token:burn-from <amount> <token> <from> <account>
 |------|------|------------|-------------|
 | `amount` | `number` | Runtime in smart blocks | Amount in token units (wei) |
 | `token` | `address` | Runtime in smart blocks | Token address |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `account` | `address` | Runtime in smart blocks | Account to burn from |
 
 <!-- HAND-WRITTEN -->

@@ -3,7 +3,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   words,
 } from "@evmcrispr/sdk";
 import {
@@ -44,14 +43,14 @@ export default defineCommand<Superfluid>({
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "receiver",
       type: "address",
       runtime: true,
       description: "Vesting receiver",
     },
-    { name: "over", type: "command", description: "Keyword `over`" },
+    { name: "over", type: "keyword" },
     {
       name: "duration",
       runtime: true,
@@ -86,21 +85,7 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic permission grant and allowance actions",
     },
   ],
-  completions: {
-    to: () => [fieldItem("to")],
-    over: () => [fieldItem("over")],
-  },
-  async run(
-    module,
-    { amount, token, to, receiver, over, duration },
-    { opts, report },
-  ) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
-    if (over !== "over") {
-      throw new ErrorException(`expected keyword "over", got "${over}"`);
-    }
+  async run(module, { amount, token, receiver, duration }, { opts, report }) {
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       VESTING_SCHEDULER_V3,

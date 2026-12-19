@@ -45,6 +45,7 @@ import {
   coerceArgType,
   type OptDef,
   validateArgType,
+  wrongKeyword,
 } from "./schema";
 import { silentReport } from "./silentReport";
 
@@ -66,6 +67,13 @@ function extractSpecialArg(
   }
   if (types.includes("expression") && astNode) {
     return { ok: true, value: astNode };
+  }
+  if (types.includes("keyword") && astNode) {
+    if (astNode.type !== NodeType.Bareword || astNode.value !== def.name)
+      throw new ErrorException(
+        wrongKeyword(def.name, astNode.value ?? astNode.type),
+      );
+    return { ok: true, value: astNode.value };
   }
   if (types.includes("command") && astNode?.type === NodeType.Bareword) {
     return { ok: true, value: astNode.value };
@@ -151,7 +159,12 @@ export function defineCommand<
   M extends Module,
   const E extends DeclaredErrors = NoDeclaredErrors,
 >(config: CommandConfig<M, E>): ICommand<M, E> {
-  const { args: argDefs, opts: optDefs = [], run } = config;
+  const { opts: optDefs = [], run } = config;
+  const argDefs = config.args.map((arg) =>
+    arg.type === "keyword" && !arg.description
+      ? { ...arg, description: `Keyword \`${arg.name}\`` }
+      : arg,
+  );
 
   const arityMeta = prepareCommandArity(argDefs);
 

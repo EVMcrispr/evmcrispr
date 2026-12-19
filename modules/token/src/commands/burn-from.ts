@@ -1,10 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Token from "..";
 
 export default defineCommand<Token>({
@@ -25,7 +19,7 @@ export default defineCommand<Token>({
       runtime: true,
       description: "Token address",
     },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "account",
       type: "address",
@@ -33,11 +27,7 @@ export default defineCommand<Token>({
       description: "Account to burn from",
     },
   ],
-  completions: { from: () => [fieldItem("from")] },
-  async run(_module, { amount, token, from, account }, { report }) {
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
+  async run(_module, { amount, token, account }, { report }) {
     return report
       .task(
         words`Burn ${words.amount(token, amount)} of ${words.or(account, "an account")}`,

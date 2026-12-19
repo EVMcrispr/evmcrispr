@@ -4,7 +4,6 @@ import {
   described,
   ErrorException,
   encodeAction,
-  fieldItem,
   words,
 } from "@evmcrispr/sdk";
 
@@ -34,7 +33,7 @@ export default defineCommand<Ens>({
     "Transfer ownership of an ENS name. An ENSv2 name (or subname) moves its registry token, with the owner's roles. On ENS v1, an unwrapped .eth name hands over both the registrant NFT and the Registry controller (reclaim); transferring to the current registrant just reclaims the controller role.",
   args: [
     { name: "name", type: "string", description: "ENS name (e.g. mydao.eth)" },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "newOwner",
       type: "address",
@@ -42,11 +41,7 @@ export default defineCommand<Ens>({
       description: "New owner address",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(module, { name, to, newOwner }, { report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { name, newOwner }, { report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();

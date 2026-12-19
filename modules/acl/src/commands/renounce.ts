@@ -1,9 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction } from "@evmcrispr/sdk";
 import type AccessControl from "..";
 import { named } from "../named";
 import { resolveSmartRole } from "../utils";
@@ -21,7 +16,7 @@ export default defineCommand<AccessControl>({
       description:
         "Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers",
     },
-    { name: "on", type: "command", description: "Keyword `on`" },
+    { name: "on", type: "keyword" },
     {
       name: "target",
       type: "address",
@@ -29,11 +24,7 @@ export default defineCommand<AccessControl>({
       description: "AccessControl contract or AccessManager address",
     },
   ],
-  completions: { on: () => [fieldItem("on")] },
-  async run(module, { role, on, target }, { report }) {
-    if (on !== "on") {
-      throw new ErrorException(`expected keyword "on", got "${on}"`);
-    }
+  async run(module, { role, target }, { report }) {
     const resolved = resolveSmartRole(role);
     // v5 renounceRole takes the caller's own address as confirmation
     const account = await module.getSender();

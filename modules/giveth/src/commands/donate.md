@@ -18,7 +18,7 @@ giveth:donate <amount> <token> <to> <projects>
 |------|------|------------|-------------|
 | `amount` | `array \| number` | Build time | Donation amount in token base units, or one amount per project (a single amount with several projects donates that amount to each) |
 | `token` | `address` | Build time | Token to donate (use @token(SYM); the native token resolves to the zero address) |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `projects` | `array \| giveth-project` | Build time | Giveth project URL slug, or several slugs |
 
 ## Options

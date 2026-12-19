@@ -20,7 +20,7 @@ swaps:swap-to <amountOut> <tokenOut> <from> <tokenIn>
 |------|------|------------|-------------|
 | `amountOut` | `number` | Runtime in smart blocks | Exact amount of tokenOut to buy, in base units (wei) |
 | `tokenOut` | `address` | Build time | Token to buy |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `tokenIn` | `address` | Build time | Token to spend (use @token(SYM); the native token resolves to the zero address) |
 
 ## Options

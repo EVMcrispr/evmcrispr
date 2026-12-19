@@ -1,9 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction } from "@evmcrispr/sdk";
 import type AccessControl from "..";
 import { named } from "../named";
 
@@ -13,14 +8,14 @@ export default defineCommand<AccessControl>({
   description:
     "Transfer ownership of an Ownable contract. On Ownable2Step contracts this stages the pending owner, who must then accept.",
   args: [
-    { name: "of", type: "command", description: "Keyword `of`" },
+    { name: "of", type: "keyword" },
     {
       name: "contract",
       type: "address",
       runtime: true,
       description: "Ownable contract address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "newOwner",
       type: "address",
@@ -28,17 +23,7 @@ export default defineCommand<AccessControl>({
       description: "New owner address",
     },
   ],
-  completions: {
-    of: () => [fieldItem("of")],
-    to: () => [fieldItem("to")],
-  },
-  async run(_module, { of, contract, to, newOwner }, { report }) {
-    if (of !== "of") {
-      throw new ErrorException(`expected keyword "of", got "${of}"`);
-    }
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(_module, { contract, newOwner }, { report }) {
     return named(
       report,
       encodeAction(contract, "transferOwnership(address)", [newOwner]),

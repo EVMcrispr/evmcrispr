@@ -19,7 +19,7 @@ superfluid:stop-vesting <token> <to> <receiver>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `token` | `supertoken` | Build time | SuperToken symbol (e.g. USDCx) or address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `receiver` | `address` | Runtime in smart blocks | Vesting receiver |
 
 ## Options

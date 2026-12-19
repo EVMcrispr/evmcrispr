@@ -24,7 +24,7 @@ giveth:donate-recurring <rate> <token> <mode> <to> <project>
 | `rate` | `number` | Build time | Flow rate in wei per second — use a rate literal like 100e18/mo |
 | `token` | `address` | Build time | Token to stream: underlying token, its SuperToken, or the zero address for the native token |
 | `mode` | `command` | Build time | Keyword `total` (set the absolute rate; 0 stops), `more` or `less` (adjust the existing stream by <rate>) |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `project` | `giveth-project` | Build time | Giveth project URL slug |
 
 ## Options

@@ -19,7 +19,7 @@ governor:delegate <token> <to> <delegatee>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `token` | `address` | Runtime in smart blocks | Votes token address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `delegatee` | `address` | Runtime in smart blocks | Account receiving the voting power |
 
 <!-- HAND-WRITTEN -->

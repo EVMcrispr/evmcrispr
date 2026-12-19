@@ -19,7 +19,7 @@ semaphore:add-member <commitment> <to> <group>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `commitment` | `any` | Runtime in smart blocks | Identity commitment, or an array of commitments |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `group` | `number` | Runtime in smart blocks | Group id |
 
 <!-- HAND-WRITTEN -->

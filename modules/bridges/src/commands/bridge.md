@@ -20,7 +20,7 @@ bridges:bridge <amount> <token> <to> <destChain>
 |------|------|------------|-------------|
 | `amount` | `number` | Runtime in smart blocks | Amount to bridge, in base units (wei) |
 | `token` | `address` | Build time | Token to bridge (use @token(SYM); the native token resolves to the zero address) |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `destChain` | `chain` | Build time | Destination chain name or id (e.g. optimism, base, 8453) |
 
 ## Options

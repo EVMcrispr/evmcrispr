@@ -54,6 +54,15 @@ class StubModule extends Module {
             args: [{ name: "n", type: "number" }],
             run: async () => [],
           }),
+          give: defineCommand({
+            name: "give",
+            args: [
+              { name: "what", type: "any" },
+              { name: "to", type: "keyword" },
+              { name: "whom", type: "any" },
+            ],
+            run: async () => [],
+          }),
           blockcmd: defineCommand({
             name: "blockcmd",
             args: [{ name: "body", type: "block" }],
@@ -442,6 +451,20 @@ describe("Analysis > semantic diagnostics", () => {
         'switch gnosis (\n  exec @me "foo()"\n) -?!> $failed',
       );
       expect(codes(ds)).to.include("capture-on-block-command");
+    });
+  });
+
+  describe("wrong-keyword", () => {
+    it("flags another word where a keyword goes, before the script runs", async () => {
+      const ds = await semantic("load stub\nstub:give bread into ana");
+      expect(ds.map((d) => [d.code, d.message])).to.deep.equal([
+        ["wrong-keyword", 'expected keyword "to", got "into"'],
+      ]);
+    });
+
+    it("says nothing of the keyword itself", async () => {
+      const ds = await semantic("load stub\nstub:give bread to ana");
+      expect(codes(ds)).to.not.include("wrong-keyword");
     });
   });
 

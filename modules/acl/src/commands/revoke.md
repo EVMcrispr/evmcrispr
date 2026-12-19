@@ -19,9 +19,9 @@ acl:revoke <role> <on> <target> <from> <account>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `role` | `number \| string` | Runtime in smart blocks | Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers |
-| `on` | `command` | Build time | Keyword `on` |
+| `on` | `keyword` | Build time | Keyword `on` |
 | `target` | `address` | Runtime in smart blocks | AccessControl contract or AccessManager address |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `account` | `address` | Runtime in smart blocks | Account to revoke from |
 
 <!-- HAND-WRITTEN -->

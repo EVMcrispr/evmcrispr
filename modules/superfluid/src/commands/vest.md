@@ -20,9 +20,9 @@ superfluid:vest <amount> <token> <to> <receiver> <over> <duration>
 |------|------|------------|-------------|
 | `amount` | `number` | Runtime in smart blocks | Total amount to vest, in base units (18 decimals) |
 | `token` | `supertoken` | Build time | SuperToken symbol (e.g. USDCx) or address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `receiver` | `address` | Runtime in smart blocks | Vesting receiver |
-| `over` | `command` | Build time | Keyword `over` |
+| `over` | `keyword` | Build time | Keyword `over` |
 | `duration` | `number` | Runtime in smart blocks | Total vesting duration, e.g. 1y or 730d |
 
 ## Options

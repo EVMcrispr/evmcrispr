@@ -37,21 +37,15 @@ export default defineCommand<Superfluid>({
       description:
         "SuperToken amount to unwrap in base units (18 decimals), or the keyword `max` for the full balance",
     },
-    { name: "of", type: "command", description: "Keyword `of`" },
+    { name: "of", type: "keyword" },
     {
       name: "token",
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
   ],
-  completions: {
-    amount: () => [fieldItem("max")],
-    of: () => [fieldItem("of")],
-  },
-  async run(module, { amount, of, token }, { report }) {
-    if (of !== "of") {
-      throw new ErrorException(`expected keyword "of", got "${of}"`);
-    }
+  completions: { amount: () => [fieldItem("max")] },
+  async run(module, { amount, token }, { report }) {
     await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
 

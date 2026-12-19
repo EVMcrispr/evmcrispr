@@ -2,7 +2,6 @@ import {
   chainLabel,
   defineCommand,
   ErrorException,
-  fieldItem,
   Num,
   registerRelayHandler,
   resolveChainId,
@@ -46,7 +45,7 @@ export default defineCommand<Bridges>({
       description:
         "Token to bridge (use @token(SYM); the native token resolves to the zero address)",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "destChain",
       type: "chain",
@@ -86,15 +85,11 @@ export default defineCommand<Bridges>({
     },
   ],
   batchable: true,
-  completions: { to: () => [fieldItem("to")] },
   async run(
     module,
-    { amount, token, to, destChain },
+    { amount, token, destChain },
     { opts, interpreters, report },
   ) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
     const srcChainId = await module.getChainId();
     const dstChainId = resolveChainId(destChain);
     if (srcChainId === dstChainId) {

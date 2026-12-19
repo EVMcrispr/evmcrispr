@@ -3,7 +3,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   words,
 } from "@evmcrispr/sdk";
 import { getSmartCompileContext } from "@evmcrispr/sdk/onchain";
@@ -33,7 +32,7 @@ export default defineCommand<Superfluid>({
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "receiver",
       type: "address",
@@ -56,11 +55,7 @@ export default defineCommand<Superfluid>({
       description: "Arbitrary user data forwarded to stream hooks",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(module, { rate, token, to, receiver }, { opts, report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { rate, token, receiver }, { opts, report }) {
     const chainId = await requireCore(module);
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSuperToken(module, token);

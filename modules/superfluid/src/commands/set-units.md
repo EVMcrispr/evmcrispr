@@ -19,9 +19,9 @@ superfluid:set-units <units> <to> <member> <in> <pool>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `units` | `number` | Runtime in smart blocks | New unit count for the member (0 removes them) |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `member` | `address` | Runtime in smart blocks | Pool member |
-| `in` | `command` | Build time | Keyword `in` |
+| `in` | `keyword` | Build time | Keyword `in` |
 | `pool` | `address` | Runtime in smart blocks | GDA pool address |
 
 ## Examples

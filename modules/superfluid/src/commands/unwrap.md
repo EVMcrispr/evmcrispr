@@ -19,7 +19,7 @@ superfluid:unwrap <amount> <of> <token>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `amount` | `command \| number` | Runtime in smart blocks | SuperToken amount to unwrap in base units (18 decimals), or the keyword `max` for the full balance |
-| `of` | `command` | Build time | Keyword `of` |
+| `of` | `keyword` | Build time | Keyword `of` |
 | `token` | `supertoken` | Build time | SuperToken symbol (e.g. USDCx) or address |
 
 ## Examples

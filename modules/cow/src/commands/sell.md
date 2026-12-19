@@ -20,7 +20,7 @@ cow:sell <amount> <tokenIn> <to> <tokenOut>
 |------|------|------------|-------------|
 | `amount` | `number` | Build time | Amount of tokenIn to sell, in base units (wei) |
 | `tokenIn` | `address` | Build time | Token to sell; the zero address sells the native token through CoW's EthFlow contract |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `tokenOut` | `address` | Build time | Token to buy (the zero address buys the native token) |
 
 ## Options

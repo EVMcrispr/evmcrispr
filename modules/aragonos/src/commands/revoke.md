@@ -17,9 +17,9 @@ aragonos:revoke <role> <on> <app> <from> <grantee> [removeManager]
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `role` | `permission` | Build time | Permission to revoke |
-| `on` | `command` | Build time | Keyword `on` |
+| `on` | `keyword` | Build time | Keyword `on` |
 | `app` | `app` | Build time | Target app |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `grantee` | `address` | Runtime in smart blocks | Address whose permission is revoked |
 | `[removeManager]` | `bool` | Build time | Also remove the permission manager |
 

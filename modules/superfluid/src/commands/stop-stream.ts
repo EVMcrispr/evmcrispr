@@ -1,12 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  Num,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -24,7 +17,7 @@ export default defineCommand<Superfluid>({
       type: "supertoken",
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "receiver",
       type: "address",
@@ -41,11 +34,7 @@ export default defineCommand<Superfluid>({
         "Stream sender when stopping a stream you don't send (as receiver or flow operator)",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(module, { token, to, receiver }, { opts, report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { token, receiver }, { opts, report }) {
     const chainId = await requireCore(module);
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSmartSuperToken(module, token);

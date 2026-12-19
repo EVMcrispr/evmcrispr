@@ -19,7 +19,7 @@ vault:request-deposit <assets> <into> <vault>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `assets` | `number` | Runtime in smart blocks | Amount of the underlying asset to deposit, in base units (wei) |
-| `into` | `command` | Build time | Keyword `into` |
+| `into` | `keyword` | Build time | Keyword `into` |
 | `vault` | `address` | Build time | ERC-7540 vault address |
 
 ## Options

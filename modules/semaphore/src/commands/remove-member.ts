@@ -7,7 +7,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   Num,
   words,
 } from "@evmcrispr/sdk";
@@ -30,14 +29,10 @@ export default defineCommand<Semaphore>({
       type: "number",
       description: "Identity commitment to remove",
     },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     { name: "group", type: "number", description: "Group id" },
   ],
-  completions: { from: () => [fieldItem("from")] },
-  async run(module, { commitment, from, group }, { report }) {
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
+  async run(module, { commitment, group }, { report }) {
     const { address } = await requireSemaphore(module);
     const groupId = parseGroupId(group);
     const target = parseFieldInput(commitment, "commitment");

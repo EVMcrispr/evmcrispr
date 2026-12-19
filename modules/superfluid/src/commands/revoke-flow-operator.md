@@ -19,7 +19,7 @@ superfluid:revoke-flow-operator <token> <from> <operator>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `token` | `supertoken` | Build time | SuperToken symbol (e.g. USDCx) or address |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `operator` | `address` | Runtime in smart blocks | Flow operator |
 
 ## Examples

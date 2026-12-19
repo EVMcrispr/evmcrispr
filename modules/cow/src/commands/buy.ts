@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, fieldItem, Num } from "@evmcrispr/sdk";
+import { defineCommand, Num } from "@evmcrispr/sdk";
 import { skipsApproval } from "@evmcrispr/sdk/onchain";
 import type Cow from "..";
 import { orderCommand } from "../order/command";
@@ -23,7 +23,7 @@ export default defineCommand<Cow>({
       type: "address",
       description: "Token to buy (the zero address buys the native token)",
     },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "tokenIn",
       type: "address",
@@ -58,17 +58,11 @@ export default defineCommand<Cow>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  completions: {
-    from: () => [fieldItem("from")],
-  },
   async run(
     module,
-    { amount, tokenOut, from, tokenIn },
+    { amount, tokenOut, tokenIn },
     { opts, interpreters, report },
   ) {
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
     return orderCommand(module, interpreters, report, {
       kind: "exactOut",
       amount: Num(amount).toBigInt(),

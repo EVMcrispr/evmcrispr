@@ -19,7 +19,7 @@ semaphore:validate <proof> <for> <group>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `proof` | `string` | Build time | Proof JSON from semaphore:prove |
-| `for` | `command` | Build time | Keyword `for` |
+| `for` | `keyword` | Build time | Keyword `for` |
 | `group` | `number` | Runtime in smart blocks | Group id |
 
 <!-- HAND-WRITTEN -->

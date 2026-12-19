@@ -2,7 +2,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   words,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
@@ -26,7 +25,7 @@ export default defineCommand<Vault>({
       type: "number",
       description: "Amount of vault shares to mint, in base units (wei)",
     },
-    { name: "of", type: "command", description: "Keyword `of`" },
+    { name: "of", type: "keyword" },
     {
       name: "vault",
       type: "address",
@@ -47,13 +46,7 @@ export default defineCommand<Vault>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  completions: {
-    of: () => [fieldItem("of")],
-  },
-  async run(module, { shares, of, vault }, { opts, report }) {
-    if (of !== "of") {
-      throw new ErrorException(`expected keyword "of", got "${of}"`);
-    }
+  async run(module, { shares, vault }, { opts, report }) {
     rejectNative(vault);
     if (await isAsyncDepositVault(module, vault)) {
       throw new ErrorException(

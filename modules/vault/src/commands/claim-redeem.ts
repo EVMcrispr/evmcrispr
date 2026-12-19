@@ -27,7 +27,7 @@ export default defineCommand<Vault>({
       description:
         "Amount to claim in base units (wei) — shares by default, assets with --exact assets — or the keyword `max` for everything claimable",
     },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "vault",
       type: "address",
@@ -63,14 +63,8 @@ export default defineCommand<Vault>({
         "Which amount is exact: `shares` (default, uses redeem) or `assets` (uses withdraw)",
     },
   ],
-  completions: {
-    amount: () => [fieldItem("max")],
-    from: () => [fieldItem("from")],
-  },
-  async run(module, { amount, from, vault }, { opts, report }) {
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
+  completions: { amount: () => [fieldItem("max")] },
+  async run(module, { amount, vault }, { opts, report }) {
     rejectNative(vault);
     const exact = parseExact(opts, "shares");
     const requestId = parseRequestId(opts);

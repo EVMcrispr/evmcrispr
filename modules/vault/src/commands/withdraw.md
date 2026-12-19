@@ -19,7 +19,7 @@ vault:withdraw <assets> <from> <vault>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `assets` | `command \| number` | Runtime in smart blocks | Amount of the underlying asset to withdraw in base units (wei), or the keyword `max` for everything available |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `vault` | `address` | Build time | ERC-4626 vault address |
 
 ## Options

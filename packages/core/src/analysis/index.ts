@@ -28,8 +28,10 @@ import {
   isExperimentalEnabled,
   isSpecialArgType,
   nodeMatchesSpecialType,
+  resolveArgDefIndex,
   selectCaptureErrorAbis,
   unsupportedSmartBlockMessage,
+  wrongKeyword,
 } from "@evmcrispr/sdk/host";
 
 import { isLoadCommand, lineHelpers } from "../astWalk";
@@ -990,6 +992,7 @@ class SemanticAnalyzer {
     if (cmd) {
       this.#checkArity(c, cmd);
       this.#checkOptions(c, cmd);
+      this.#checkKeywords(c, cmd);
       this.#checkLiteralTypes(c, cmd);
       if (batchStack.length > 0) this.#checkBatchable(c, cmd, batchStack);
       this.#checkVariableUses(c, cmd);
@@ -1291,6 +1294,20 @@ class SemanticAnalyzer {
       }
       seen.add(opt.name);
     }
+  }
+
+  #checkKeywords(c: CommandExpressionNode, cmd: ICommand): void {
+    c.args.forEach((node, i) => {
+      const def = cmd.argDefs[resolveArgDefIndex(cmd.argDefs, c.args, i)];
+      if (
+        def?.type === "keyword" &&
+        node.type === NodeType.Bareword &&
+        node.value !== def.name
+      )
+        this.#diagnostics.push(
+          diag(node, wrongKeyword(def.name, node.value), "wrong-keyword"),
+        );
+    });
   }
 
   #checkLiteralTypes(c: CommandExpressionNode, cmd: ICommand): void {

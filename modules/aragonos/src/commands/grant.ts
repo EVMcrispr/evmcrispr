@@ -106,9 +106,9 @@ export default defineCommand<AragonOS>({
     "Grant a permission on a DAO app to an entity, with an optional oracle.",
   args: [
     { name: "role", type: "permission", description: "Permission identifier" },
-    { name: "on", type: "command", description: "Keyword `on`" },
+    { name: "on", type: "keyword" },
     { name: "app", type: "app", description: "Target app" },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "grantee",
       runtime: true,
@@ -145,20 +145,12 @@ export default defineCommand<AragonOS>({
       }
       return [...roles].map(fieldItem);
     },
-    on: () => [fieldItem("on")],
-    to: () => [fieldItem("to")],
   },
   async run(
     module,
-    { role, on, app, to, grantee, permissionManager },
+    { role, app, grantee, permissionManager },
     { opts, report },
   ) {
-    if (on !== "on") {
-      throw new ErrorException(`expected keyword "on", got "${on}"`);
-    }
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
     const oracleOpt = opts.oracle;
 
     let params: ReturnType<Params> = [];

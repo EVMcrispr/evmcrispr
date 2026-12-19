@@ -1,11 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  Num,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Semaphore from "..";
 import { parseProofJson } from "../utils/proof";
@@ -22,14 +15,10 @@ export default defineCommand<Semaphore>({
       type: "string",
       description: "Proof JSON from semaphore:prove",
     },
-    { name: "for", type: "command", description: "Keyword `for`" },
+    { name: "for", type: "keyword" },
     { name: "group", type: "number", runtime: true, description: "Group id" },
   ],
-  completions: { for: () => [fieldItem("for")] },
-  async run(module, { proof, for: forKeyword, group }, { report }) {
-    if (forKeyword !== "for") {
-      throw new ErrorException(`expected keyword "for", got "${forKeyword}"`);
-    }
+  async run(module, { proof, group }, { report }) {
     const { address } = await requireSemaphore(module);
     const parsed = parseProofJson(proof);
     return report

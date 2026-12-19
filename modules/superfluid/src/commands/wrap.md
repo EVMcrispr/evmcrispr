@@ -19,7 +19,7 @@ superfluid:wrap <amount> <into> <token>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `amount` | `number` | Runtime in smart blocks | Amount to wrap, in the underlying token's base units |
-| `into` | `command` | Build time | Keyword `into` |
+| `into` | `keyword` | Build time | Keyword `into` |
 | `token` | `supertoken` | Build time | SuperToken symbol (e.g. USDCx) or address |
 
 ## Options

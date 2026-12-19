@@ -3,7 +3,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   words,
 } from "@evmcrispr/sdk";
 import { smartFunctionData } from "@evmcrispr/sdk/onchain";
@@ -18,7 +17,7 @@ export default defineCommand<Proxies>({
     "Upgrade an ERC-1967 proxy to a new implementation, detecting whether it is a transparent proxy (upgraded through its ProxyAdmin) or a UUPS proxy (upgraded through itself). Optionally calls an initializer on the new implementation.",
   args: [
     { name: "proxy", type: "address", description: "Proxy address" },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "implementation",
       runtime: true,
@@ -40,15 +39,7 @@ export default defineCommand<Proxies>({
       rest: true,
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(
-    module,
-    { proxy, to, implementation, signature, params },
-    { report },
-  ) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { proxy, implementation, signature, params }, { report }) {
     const data = signature
       ? smartFunctionData(module, {
           abi: [

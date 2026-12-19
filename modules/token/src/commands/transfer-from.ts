@@ -1,10 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Token from "..";
 
 export default defineCommand<Token>({
@@ -25,14 +19,14 @@ export default defineCommand<Token>({
       runtime: true,
       description: "Token address",
     },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "owner",
       type: "address",
       runtime: true,
       description: "Account to debit",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "recipient",
       type: "address",
@@ -40,21 +34,7 @@ export default defineCommand<Token>({
       description: "Recipient",
     },
   ],
-  completions: {
-    from: () => [fieldItem("from")],
-    to: () => [fieldItem("to")],
-  },
-  async run(
-    _module,
-    { amount, token, from, owner, to, recipient },
-    { report },
-  ) {
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(_module, { amount, token, owner, recipient }, { report }) {
     return report
       .task(
         words`Transfer ${words.amount(token, amount)} from ${words.or(owner, "an account")} to ${words.or(recipient, "an account")}`,

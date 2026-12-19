@@ -2,7 +2,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   words,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
@@ -31,7 +30,7 @@ export default defineCommand<Superfluid>({
       runtime: true,
       description: "Amount to wrap, in the underlying token's base units",
     },
-    { name: "into", type: "command", description: "Keyword `into`" },
+    { name: "into", type: "keyword" },
     {
       name: "token",
       type: "supertoken",
@@ -45,11 +44,7 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  completions: { into: () => [fieldItem("into")] },
-  async run(module, { amount, into, token }, { opts, report }) {
-    if (into !== "into") {
-      throw new ErrorException(`expected keyword "into", got "${into}"`);
-    }
+  async run(module, { amount, token }, { opts, report }) {
     const chainId = await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
     const parsed = parseAmount(amount, module);

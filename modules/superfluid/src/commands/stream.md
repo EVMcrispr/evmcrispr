@@ -20,7 +20,7 @@ superfluid:stream <rate> <token> <to> <receiver>
 |------|------|------------|-------------|
 | `rate` | `number` | Runtime in smart blocks | Flow rate in wei per second, e.g. 1000e18/mo |
 | `token` | `supertoken` | Build time | SuperToken symbol (e.g. USDCx) or address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `receiver` | `address` | Runtime in smart blocks | Stream receiver |
 
 ## Options

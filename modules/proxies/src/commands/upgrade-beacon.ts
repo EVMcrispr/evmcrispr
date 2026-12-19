@@ -1,10 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Proxies from "..";
 
 export default defineCommand<Proxies>({
@@ -19,7 +13,7 @@ export default defineCommand<Proxies>({
       runtime: true,
       description: "UpgradeableBeacon address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "implementation",
       type: "address",
@@ -27,11 +21,7 @@ export default defineCommand<Proxies>({
       description: "New implementation address",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(_module, { beacon, to, implementation }, { report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(_module, { beacon, implementation }, { report }) {
     return report
       .task(
         words`Upgrade the beacon ${beacon} to ${words.or(implementation, "a new implementation")}`,

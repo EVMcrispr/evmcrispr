@@ -19,7 +19,7 @@ safe:swap-owner <oldOwner> <for> <newOwner>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `oldOwner` | `address` | Build time | Owner to replace |
-| `for` | `command` | Build time | Keyword `for` |
+| `for` | `keyword` | Build time | Keyword `for` |
 | `newOwner` | `address` | Runtime in smart blocks | New owner address |
 
 <!-- HAND-WRITTEN -->

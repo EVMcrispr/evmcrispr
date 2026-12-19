@@ -19,7 +19,7 @@ vault:set-operator <operator> <on> <vault> [approved]
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `operator` | `address` | Runtime in smart blocks | Operator account to approve or revoke |
-| `on` | `command` | Build time | Keyword `on` |
+| `on` | `keyword` | Build time | Keyword `on` |
 | `vault` | `address` | Build time | ERC-7540 vault address |
 | `[approved]` | `bool` | Runtime in smart blocks | Pass `false` to revoke the operator (defaults to `true`) |
 

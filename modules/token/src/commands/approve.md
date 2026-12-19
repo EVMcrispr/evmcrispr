@@ -18,7 +18,7 @@ token:approve <amount> <token> <for> <spender>
 |------|------|------------|-------------|
 | `amount` | `number` | Runtime in smart blocks | Allowance in token units (wei) |
 | `token` | `address` | Runtime in smart blocks | Token address |
-| `for` | `command` | Build time | Keyword `for` |
+| `for` | `keyword` | Build time | Keyword `for` |
 | `spender` | `address` | Runtime in smart blocks | Spender address |
 
 <!-- HAND-WRITTEN -->

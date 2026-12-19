@@ -90,9 +90,9 @@ export default defineCommand<AragonOS>({
     "Revoke a permission from an entity on a DAO app, optionally removing the manager.",
   args: [
     { name: "role", type: "permission", description: "Permission to revoke" },
-    { name: "on", type: "command", description: "Keyword `on`" },
+    { name: "on", type: "keyword" },
     { name: "app", type: "app", description: "Target app" },
-    { name: "from", type: "command", description: "Keyword `from`" },
+    { name: "from", type: "keyword" },
     {
       name: "grantee",
       runtime: true,
@@ -124,7 +124,6 @@ export default defineCommand<AragonOS>({
       }
       return [...grantedRoles].map(fieldItem);
     },
-    on: () => [fieldItem("on")],
     app: async (ctx) => {
       if (!ctx.resolveNode) return [];
       const role = ctx.nodeArgs[0]
@@ -140,7 +139,6 @@ export default defineCommand<AragonOS>({
         )
         .map(([appIdentifier]) => fieldItem(appIdentifier));
     },
-    from: () => [fieldItem("from")],
     grantee: async (ctx) => {
       if (!ctx.resolveNode) return [];
       const role = ctx.nodeArgs[0]
@@ -187,17 +185,7 @@ export default defineCommand<AragonOS>({
       return hasManager ? [fieldItem("true")] : [];
     },
   },
-  async run(
-    module,
-    { role, on, app, from, grantee, removeManager },
-    { report },
-  ) {
-    if (on !== "on") {
-      throw new ErrorException(`expected keyword "on", got "${on}"`);
-    }
-    if (from !== "from") {
-      throw new ErrorException(`expected keyword "from", got "${from}"`);
-    }
+  async run(module, { role, app, grantee, removeManager }, { report }) {
     const args = [grantee, app, role, removeManager];
     const dao = getModuleDAO(module);
 

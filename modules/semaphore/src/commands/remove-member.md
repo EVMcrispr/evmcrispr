@@ -19,7 +19,7 @@ semaphore:remove-member <commitment> <from> <group>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `commitment` | `number` | Build time | Identity commitment to remove |
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `group` | `number` | Build time | Group id |
 
 <!-- HAND-WRITTEN -->

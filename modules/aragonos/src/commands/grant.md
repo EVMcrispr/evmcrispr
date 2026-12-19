@@ -17,9 +17,9 @@ aragonos:grant <role> <on> <app> <to> <grantee> [permissionManager]
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `role` | `permission` | Build time | Permission identifier |
-| `on` | `command` | Build time | Keyword `on` |
+| `on` | `keyword` | Build time | Keyword `on` |
 | `app` | `app` | Build time | Target app |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `grantee` | `address` | Runtime in smart blocks | Address to grant the permission to |
 | `[permissionManager]` | `app` | Build time | Entity managing this permission |
 

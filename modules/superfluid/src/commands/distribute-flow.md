@@ -20,7 +20,7 @@ superfluid:distribute-flow <rate> <token> <to> <pool>
 |------|------|------------|-------------|
 | `rate` | `number` | Runtime in smart blocks | Flow rate in wei per second (e.g. 1000e18/mo), or 0 to stop |
 | `token` | `supertoken` | Build time | SuperToken symbol (e.g. USDCx) or address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `pool` | `address` | Runtime in smart blocks | GDA pool address |
 
 ## Options

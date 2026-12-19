@@ -1,10 +1,4 @@
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { findListPredecessor } from "../utils";
 import { ownersAfterPending } from "../utils/pending";
@@ -15,7 +9,7 @@ export default defineCommand<Safe>({
   description: "Replace an owner of the Safe with a new address.",
   args: [
     { name: "oldOwner", type: "address", description: "Owner to replace" },
-    { name: "for", type: "command", description: "Keyword `for`" },
+    { name: "for", type: "keyword" },
     {
       name: "newOwner",
       runtime: true,
@@ -23,15 +17,7 @@ export default defineCommand<Safe>({
       description: "New owner address",
     },
   ],
-  completions: { for: () => [fieldItem("for")] },
-  async run(
-    module,
-    { oldOwner, for: forKeyword, newOwner },
-    { interpreters, report },
-  ) {
-    if (forKeyword !== "for") {
-      throw new ErrorException(`expected keyword "for", got "${forKeyword}"`);
-    }
+  async run(module, { oldOwner, newOwner }, { interpreters, report }) {
     const safe = await module.resolveSafe();
 
     const owners = await ownersAfterPending(module, interpreters, safe);

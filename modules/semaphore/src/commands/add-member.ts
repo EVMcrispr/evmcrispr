@@ -1,11 +1,5 @@
 import { parseFieldInput } from "@evmcrispr/module-circom";
-import {
-  defineCommand,
-  ErrorException,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import { isRuntimeValue, smartValueElement } from "@evmcrispr/sdk/onchain";
 import type Semaphore from "..";
 import { parseGroupId, requireSemaphore } from "../utils/semaphore";
@@ -22,14 +16,10 @@ export default defineCommand<Semaphore>({
       runtime: true,
       description: "Identity commitment, or an array of commitments",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     { name: "group", type: "number", runtime: true, description: "Group id" },
   ],
-  completions: { to: () => [fieldItem("to")] },
-  async run(module, { commitment, to, group }, { report }) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(module, { commitment, group }, { report }) {
     const { address } = await requireSemaphore(module);
     const groupId = isRuntimeValue(group) ? group : parseGroupId(group);
     if (isRuntimeValue(commitment) && /\[\]$/.test(commitment.abiType.type)) {

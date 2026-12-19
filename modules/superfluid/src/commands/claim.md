@@ -18,7 +18,7 @@ superfluid:claim <from> <pool>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `from` | `command` | Build time | Keyword `from` |
+| `from` | `keyword` | Build time | Keyword `from` |
 | `pool` | `address` | Runtime in smart blocks | GDA pool address |
 
 ## Options

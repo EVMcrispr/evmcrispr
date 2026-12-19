@@ -46,6 +46,7 @@ const BUILTIN_TYPES = new Set<string>([
   "block",
   "helper",
   "command",
+  "keyword",
   "expression",
 ]);
 
@@ -53,6 +54,10 @@ export function isBuiltinType(type: ArgType): boolean {
   if (Array.isArray(type)) return type.every((t) => BUILTIN_TYPES.has(t));
   return BUILTIN_TYPES.has(type);
 }
+
+/** What is wrong with a word written where a `keyword` argument is. */
+export const wrongKeyword = (name: string, got: unknown): string =>
+  `expected keyword "${name}", got "${got}"`;
 
 export interface ArgDef {
   /** This block argument accepts an explicit smart payload (`!(...)`). */
@@ -64,6 +69,8 @@ export interface ArgDef {
   /** Optional concrete ABI type for typed callback definitions. */
   abiType?: import("viem").AbiParameter;
   name: string;
+  /** `keyword` is a word that has to be written as it is, the argument's
+   *  name: `{ name: "to", type: "keyword" }`. */
   type: ArgType;
   optional?: boolean;
   rest?: boolean;
@@ -363,6 +370,7 @@ export function validateArgType(
     case "block":
     case "helper":
     case "command":
+    case "keyword":
     case "expression":
       break;
   }
@@ -484,6 +492,7 @@ export async function completionsForType(
         .map((name: string) => variableItem(name));
     case "helper":
     case "command":
+    case "keyword":
     case "expression":
       return [];
     default:

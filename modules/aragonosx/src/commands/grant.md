@@ -19,9 +19,9 @@ aragonosx:grant <permission> <on> <where> <to> <who>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `permission` | `permission` | Build time | Permission name (e.g. EXECUTE) or bytes32 id |
-| `on` | `command` | Build time | Keyword `on` |
+| `on` | `keyword` | Build time | Keyword `on` |
 | `where` | `plugin` | Build time | Target: `dao`, a plugin identifier, or an address |
-| `to` | `command` | Build time | Keyword `to` |
+| `to` | `keyword` | Build time | Keyword `to` |
 | `who` | `address` | Runtime in smart blocks | Address receiving the permission (or ANY_ENTITY) |
 
 ## Options

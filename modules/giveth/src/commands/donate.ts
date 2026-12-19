@@ -6,7 +6,6 @@ import {
   described,
   ErrorException,
   encodeAction,
-  fieldItem,
   Num,
   words,
 } from "@evmcrispr/sdk";
@@ -67,7 +66,7 @@ export default defineCommand<Giveth>({
       description:
         "Token to donate (use @token(SYM); the native token resolves to the zero address)",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "projects",
       type: ["array", "giveth-project"],
@@ -92,16 +91,11 @@ export default defineCommand<Giveth>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  completions: { to: () => [fieldItem("to")] },
   async run(
     module,
-    { amount, token, to, projects },
+    { amount, token, projects },
     { opts, interpreters, report },
   ) {
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
-
     const viaContract = Array.isArray(projects);
     const slugs = (viaContract ? projects : [projects]) as string[];
     if (slugs.length === 0) {

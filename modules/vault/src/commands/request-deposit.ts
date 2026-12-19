@@ -1,8 +1,6 @@
 import {
   defineCommand,
-  ErrorException,
   encodeAction,
-  fieldItem,
   LONGEST_WAIT_SECONDS,
   words,
 } from "@evmcrispr/sdk";
@@ -33,7 +31,7 @@ export default defineCommand<Vault>({
       description:
         "Amount of the underlying asset to deposit, in base units (wei)",
     },
-    { name: "into", type: "command", description: "Keyword `into`" },
+    { name: "into", type: "keyword" },
     {
       name: "vault",
       type: "address",
@@ -54,13 +52,7 @@ export default defineCommand<Vault>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  completions: {
-    into: () => [fieldItem("into")],
-  },
-  async run(module, { assets, into, vault }, { opts, report }) {
-    if (into !== "into") {
-      throw new ErrorException(`expected keyword "into", got "${into}"`);
-    }
+  async run(module, { assets, vault }, { opts, report }) {
     rejectNative(vault);
     const amount = parseAmount(assets, module);
     await requireAsyncDeposit(module, vault);

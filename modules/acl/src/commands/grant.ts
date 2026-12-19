@@ -2,7 +2,6 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  fieldItem,
   Num,
 } from "@evmcrispr/sdk";
 import type AccessControl from "..";
@@ -22,14 +21,14 @@ export default defineCommand<AccessControl>({
       description:
         "Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers",
     },
-    { name: "on", type: "command", description: "Keyword `on`" },
+    { name: "on", type: "keyword" },
     {
       name: "target",
       type: "address",
       runtime: true,
       description: "AccessControl contract or AccessManager address",
     },
-    { name: "to", type: "command", description: "Keyword `to`" },
+    { name: "to", type: "keyword" },
     {
       name: "account",
       type: "address",
@@ -46,17 +45,7 @@ export default defineCommand<AccessControl>({
         "Execution delay for the grantee, in time units (e.g. 1d; AccessManager role ids only)",
     },
   ],
-  completions: {
-    on: () => [fieldItem("on")],
-    to: () => [fieldItem("to")],
-  },
-  async run(_module, { role, on, target, to, account }, { opts, report }) {
-    if (on !== "on") {
-      throw new ErrorException(`expected keyword "on", got "${on}"`);
-    }
-    if (to !== "to") {
-      throw new ErrorException(`expected keyword "to", got "${to}"`);
-    }
+  async run(_module, { role, target, account }, { opts, report }) {
     const resolved = resolveSmartRole(role);
 
     if (resolved.system === "access-control") {

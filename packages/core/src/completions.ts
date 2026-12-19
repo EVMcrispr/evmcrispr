@@ -10,6 +10,7 @@ import type {
 import {
   BindingsManager,
   BindingsSpace,
+  fieldItem,
   NodeType,
   parseImportList,
   variableItem,
@@ -897,7 +898,9 @@ export async function getCompletions(
           resolveNode,
         };
 
-        // Completion override. For a pure keyword slot (`command` type, or
+        if (argDef.type === "keyword") return [fieldItem(argDef.name)];
+
+        // Completion override. For a word of the command's own (`command` type, or
         // any single-typed arg) it fully replaces the suggestions; on a
         // union type it only covers the `command` member (e.g. `max`) and
         // the remaining members keep their type-driven completions
