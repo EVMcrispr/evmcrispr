@@ -98,6 +98,33 @@ class ProofFreeStateManager extends RPCStateManager {
       codeHash: hexToBytes(keccak256(code as `0x${string}`)),
     });
   }
+
+  // RPCStateManager reads code and storage with a plain fetch: no time
+  // limit, deaf to a cancelled run, and a node's error taken for an answer.
+  override async getCode(address: EthjsAddress): Promise<Uint8Array> {
+    const cached = this._caches.code?.get(address)?.code;
+    if (cached !== undefined) return cached;
+    const params = [address.toString(), this._blockTag];
+    const code = hexToBytes(
+      await rpcFetch(this._provider, "eth_getCode", params, this.signal),
+    );
+    this._caches.code?.put(address, code);
+    return code;
+  }
+
+  override async getStorage(
+    address: EthjsAddress,
+    key: Uint8Array,
+  ): Promise<Uint8Array> {
+    if (this._caches.storage?.get(address, key) !== undefined)
+      return super.getStorage(address, key);
+    const params = [address.toString(), bytesToHex(key), this._blockTag];
+    const value = hexToBytes(
+      await rpcFetch(this._provider, "eth_getStorageAt", params, this.signal),
+    );
+    await this.putStorage(address, key, value);
+    return value;
+  }
 }
 
 /** The runs on each state, one after another: a run opens a checkpoint on
