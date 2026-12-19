@@ -3,7 +3,11 @@ import { commands, helpers } from "./_generated";
 import type { SimCowOrder } from "./order/sim";
 import type { TwapReference } from "./twap/types";
 
-export default class Cow extends defineModule("cow", commands, helpers) {
+export default class Cow extends defineModule({
+  name: "cow",
+  commands,
+  helpers,
+}) {
   /** Separate reservations for live clients and each simulation fork. Module
    * instances are recreated by the interpreter for every run. */
   readonly twapReservations = new WeakMap<object, Set<string>>();

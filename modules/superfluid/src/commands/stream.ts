@@ -6,7 +6,7 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { amountParam, getSmartCompileContext } from "@evmcrispr/sdk/onchain";
+import { getSmartCompileContext } from "@evmcrispr/sdk/onchain";
 import type { Abi } from "viem";
 import type Superfluid from "..";
 import { cfaForwarderAbi } from "../abis";
@@ -84,7 +84,7 @@ export default defineCommand<Superfluid>({
         encodeAction(forwarder, "setFlowrate(address,address,int96)", [
           superToken,
           receiver,
-          amountParam(flowRate),
+          flowRate,
         ]),
       );
     }
@@ -110,7 +110,7 @@ export default defineCommand<Superfluid>({
         superToken,
         sender,
         receiver,
-        amountParam(flowRate),
+        flowRate,
         userData,
       ]),
     );

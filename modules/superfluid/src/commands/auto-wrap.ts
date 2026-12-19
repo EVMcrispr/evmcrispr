@@ -6,7 +6,6 @@ import {
   words,
 } from "@evmcrispr/sdk";
 import {
-  amountParam,
   assertSmartComparison,
   getSmartCompileContext,
 } from "@evmcrispr/sdk/onchain";
@@ -137,14 +136,7 @@ export default defineCommand<Superfluid>({
       encodeAction(
         manager,
         "createWrapSchedule(address,address,address,uint64,uint64,uint64)",
-        [
-          superToken,
-          strategy,
-          underlying,
-          amountParam(expiry),
-          amountParam(lower),
-          amountParam(upper),
-        ],
+        [superToken, strategy, underlying, expiry, lower, upper],
       ),
     );
     return report

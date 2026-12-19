@@ -3,24 +3,27 @@ import { defineCommand, defineModule } from "@evmcrispr/sdk";
 import { createEvml, Interpreter } from "../../../src";
 
 let runs = 0;
-const BlockTestModule = defineModule("blocktest", {
-  pair: {
-    load: async () => ({
-      default: defineCommand({
-        name: "pair",
-        args: [
-          {
-            name: "payload",
-            type: ["block", "string"],
-            supportsSmartBlock: true,
+const BlockTestModule = defineModule({
+  name: "blocktest",
+  commands: {
+    pair: {
+      load: async () => ({
+        default: defineCommand({
+          name: "pair",
+          args: [
+            {
+              name: "payload",
+              type: ["block", "string"],
+              supportsSmartBlock: true,
+            },
+            { name: "body", type: "block" },
+          ],
+          run: async () => {
+            runs++;
           },
-          { name: "body", type: "block" },
-        ],
-        run: async () => {
-          runs++;
-        },
+        }),
       }),
-    }),
+    },
   },
 });
 const tag = createEvml().use(BlockTestModule);

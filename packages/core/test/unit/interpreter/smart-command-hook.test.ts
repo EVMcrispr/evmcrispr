@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, passOn } from "@evmcrispr/sdk";
 import {
   COMPOSABLE_EXECUTOR_ADDRESS,
   COMPOSABLE_STORAGE_ADDRESS,
@@ -10,10 +10,10 @@ import {
 import { createEvml, Interpreter, parseScript } from "../../../src";
 
 const account = "0x1111111111111111111111111111111111111111";
-it("passes raw AST to command compilation and captures the designated protocol call", async () => {
+it("captures the output of the call a command designates, not of the last one", async () => {
   const evm = new Interpreter(createEvml().registry, { account, chainId: 1 });
   const module = evm.getModule("std")!;
-  const node = parseScript("custom $unresolved -> [$amount]").ast.body[0];
+  const node = parseScript("custom 1 -> [$amount]").ast.body[0];
   const plan: SmartBatchPlan = {
     version: 1,
     salt: `0x${"11".repeat(32)}`,
@@ -40,40 +40,28 @@ it("passes raw AST to command compilation and captures the designated protocol c
       hasActions: false,
     },
   };
-  let ran = false;
-  const command = defineCommand({
+  const config = {
     name: "custom",
-    args: [{ name: "raw", type: "any" }],
-    async compile(ctx, ast) {
-      expect(ast).toBe(node);
-      expect(ctx.batch).toBe(state);
+    args: [{ name: "raw", type: "any" as const, runtime: true }],
+    primaryCall: 0,
+    async run() {
       expect(
         getSmartCompileContext(module)?.interpreters.batchContext?.smartState,
       ).toBe(state);
-      return {
-        actions: [
-          encodeAction(account, "approve(address,uint256)", [account, 1n]),
-          encodeAction(account, "deposit() returns (uint256)", []),
-        ],
-        primaryCall: 1,
-      };
+      return passOn([
+        encodeAction(account, "deposit() returns (uint256)", []),
+        encodeAction(account, "approve(address,uint256)", [account, 1n]),
+      ]);
     },
-    async run() {
-      ran = true;
-    },
-  });
-  await command.run(module, node, context);
-  expect(ran).toBe(false);
+  };
+  await defineCommand(config).run(module, node, context);
   expect(getSmartCompileContext(module)).toBeUndefined();
   expect(plan.captures).toEqual([
-    { name: "amount", type: { type: "uint256" }, step: 1, word: 0 },
+    { name: "amount", type: { type: "uint256" }, step: 0, word: 0 },
   ]);
   const incompatible = defineCommand({
-    name: "custom",
-    args: [{ name: "raw", type: "any" }],
+    ...config,
     batchable: () => "disabled mode",
-    compile: command.compile,
-    async run() {},
   });
   await expect(
     incompatible.run(module, parseScript("custom 1").ast.body[0], context),

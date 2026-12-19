@@ -74,11 +74,9 @@ export const testComposer: ForkComposer = {
 
 const commands: CommandImportMap = {};
 
-export default class TestComposer extends defineModule(
-  "testcomposer",
+export default class TestComposer extends defineModule({
+  name: "testcomposer",
   commands,
-  undefined,
-  {},
-) {
+}) {
   readonly forkComposer = testComposer;
 }

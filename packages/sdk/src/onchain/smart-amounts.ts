@@ -103,10 +103,6 @@ export async function snapshotSmartValue(
   }
   return value;
 }
-/** Pass symbolic amounts to the shared call builder without numeric coercion. */
-export const amountParam = (amount: SmartAmount): Num | RuntimeValue =>
-  isRuntimeValue(amount) ? amount : Num.fromBigInt(amount);
-
 export function positiveRuntimeAmount(
   module: Module,
   value: RuntimeValue,
@@ -276,7 +272,7 @@ export function smartOperation(
     module,
     ctx.operators,
     `${name}(uint256,uint256) returns (uint256)`,
-    [amountParam(left), amountParam(right)],
+    [left, right],
   );
 }
 

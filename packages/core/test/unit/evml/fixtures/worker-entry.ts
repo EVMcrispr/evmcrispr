@@ -39,11 +39,9 @@ const busy = defineHelper({
 
 const load = <T>(value: T) => ({ load: async () => ({ default: value }) });
 
-const Declaring = defineModule(
-  "declaring",
-  {},
-  { refuse: load(refuse), busy: load(busy) },
-  {},
-);
+const Declaring = defineModule({
+  name: "declaring",
+  helpers: { refuse: load(refuse), busy: load(busy) },
+});
 
 exposeEvmlWorker(createEvml().use(Http).use(Declaring));

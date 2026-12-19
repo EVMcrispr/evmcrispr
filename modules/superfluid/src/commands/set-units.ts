@@ -6,11 +6,7 @@ import {
   Num,
   words,
 } from "@evmcrispr/sdk";
-import {
-  amountParam,
-  isRuntimeValue,
-  type SmartAmount,
-} from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, type SmartAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -72,7 +68,7 @@ export default defineCommand<Superfluid>({
         encodeAction(
           GDA_FORWARDER,
           "updateMemberUnits(address,address,uint128,bytes)",
-          [pool, member, amountParam(parsed), "0x"],
+          [pool, member, parsed, "0x"],
         ),
         { noun: "change" },
       );

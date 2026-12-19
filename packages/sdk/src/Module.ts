@@ -44,42 +44,24 @@ export abstract class Module {
   /** Helpers declared `switchesChain` (only true values recorded). */
   readonly helperSwitchesChain: Record<string, boolean>;
 
-  constructor(
-    name: string,
-    commands: Commands<any>,
-    helpers: HelperFunctions<any>,
-    helperReturnTypes: Record<string, ArgType>,
-    helperHasArgs: Record<string, boolean>,
-    helperArgDefs: Record<string, HelperArgDefEntry[]>,
-    helperDescriptions: Record<string, string>,
-    commandDescriptions: Record<string, string>,
-    constants: Record<string, string>,
-    types: CustomArgTypes,
-    context: ModuleContext,
-    configs: ConfigDef[] = [],
-    experimentalCommands: string[] = [],
-    experimentalHelpers: string[] = [],
-    helperOnchain: Record<string, boolean> = {},
-    helperBatchable: Record<string, boolean> = {},
-    helperSwitchesChain: Record<string, boolean> = {},
-  ) {
-    this.name = name;
-    this.commands = commands;
-    this.helpers = helpers;
-    this.helperReturnTypes = helperReturnTypes;
-    this.helperHasArgs = helperHasArgs;
-    this.helperArgDefs = helperArgDefs;
-    this.helperDescriptions = helperDescriptions;
-    this.commandDescriptions = commandDescriptions;
-    this.constants = constants;
-    this.types = types;
+  constructor(data: ModuleData & { name: string }, context: ModuleContext) {
+    this.name = data.name;
     this.context = context;
-    this.configs = configs;
-    this.experimentalCommands = experimentalCommands;
-    this.experimentalHelpers = experimentalHelpers;
-    this.helperOnchain = helperOnchain;
-    this.helperBatchable = helperBatchable;
-    this.helperSwitchesChain = helperSwitchesChain;
+    this.commands = data.commands;
+    this.helpers = data.helpers;
+    this.helperReturnTypes = data.helperReturnTypes ?? {};
+    this.helperHasArgs = data.helperHasArgs ?? {};
+    this.helperArgDefs = data.helperArgDefs ?? {};
+    this.helperDescriptions = data.helperDescriptions ?? {};
+    this.commandDescriptions = data.commandDescriptions ?? {};
+    this.constants = data.constants ?? {};
+    this.types = data.types ?? {};
+    this.configs = data.configs ?? [];
+    this.experimentalCommands = data.experimentalCommands ?? [];
+    this.experimentalHelpers = data.experimentalHelpers ?? [];
+    this.helperOnchain = data.helperOnchain ?? {};
+    this.helperBatchable = data.helperBatchable ?? {};
+    this.helperSwitchesChain = data.helperSwitchesChain ?? {};
   }
 
   // --- Convenience accessors delegating to context ---
@@ -123,6 +105,7 @@ export abstract class Module {
       experimentalHelpers: this.experimentalHelpers,
       helperOnchain: this.helperOnchain,
       helperBatchable: this.helperBatchable,
+      helperSwitchesChain: this.helperSwitchesChain,
     };
   }
 

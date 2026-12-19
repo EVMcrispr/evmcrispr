@@ -5,7 +5,7 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { amountParam, isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { isAsyncRedeemVault } from "../erc7540";
@@ -75,7 +75,7 @@ export default defineCommand<Vault>({
         encodeAction(
           vault,
           "withdraw(uint256,address,address) returns (uint256)",
-          [amountParam(amount), receiver, owner],
+          [amount, receiver, owner],
         ),
         { noun: "withdrawal" },
       );

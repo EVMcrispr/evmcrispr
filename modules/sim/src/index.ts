@@ -34,12 +34,11 @@ export async function preloadSimulation(
   ]);
 }
 
-export default class Sim extends defineModule(
-  "sim",
+export default class Sim extends defineModule({
+  name: "sim",
   commands,
-  undefined,
   types,
-) {
+}) {
   #mode: SimMode | null = null;
 
   get mode(): SimMode | null {

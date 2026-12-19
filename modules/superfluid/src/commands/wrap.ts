@@ -5,7 +5,6 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Superfluid from "..";
 import { approved } from "../utils/plan";
@@ -79,9 +78,7 @@ export default defineCommand<Superfluid>({
     // upgrade() takes the 18-decimal SuperToken amount but pulls the
     // equivalent underlying amount, which is what the allowance covers.
     const superAmount = await toSuperTokenAmount(module, underlying, parsed);
-    const action = encodeAction(superToken, "upgrade(uint256)", [
-      amountParam(superAmount),
-    ]);
+    const action = encodeAction(superToken, "upgrade(uint256)", [superAmount]);
     return report
       .task(
         words`Wrap ${words.amount(underlying, parsed)} into ${words.token(superToken)}`,

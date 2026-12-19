@@ -8,7 +8,6 @@ import {
   words,
 } from "@evmcrispr/sdk";
 import {
-  amountParam,
   getSmartCompileContext,
   isRuntimeValue,
   positiveRuntimeAmount,
@@ -77,8 +76,8 @@ export default defineCommand<Giveth>({
     if (!isRuntimeValue(locked))
       recordVirtual(module, interpreters, chainId, account, { locked });
     const action = encodeAction(deployment.lm, "lock(uint256,uint256)", [
-      amountParam(locked),
-      amountParam(numRounds),
+      locked,
+      numRounds,
     ]);
     const amountText = words.amount(giv, locked);
     return report

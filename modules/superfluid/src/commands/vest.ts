@@ -8,7 +8,6 @@ import {
 } from "@evmcrispr/sdk";
 
 import {
-  amountParam,
   assertSmartComparison,
   isRuntimeValue,
   positiveRuntimeAmount,
@@ -201,15 +200,7 @@ export default defineCommand<Superfluid>({
       encodeAction(
         scheduler,
         "createVestingScheduleFromAmountAndDuration(address,address,uint256,uint32,uint32,uint32,uint32)",
-        [
-          superToken,
-          receiver,
-          amountParam(total),
-          amountParam(totalDuration),
-          amountParam(start),
-          amountParam(cliff),
-          amountParam(claimPeriod),
-        ],
+        [superToken, receiver, total, totalDuration, start, cliff, claimPeriod],
       ),
     );
     return report

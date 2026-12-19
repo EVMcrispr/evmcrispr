@@ -16,57 +16,25 @@ import type {
   CustomArgTypes,
   ModuleChainDef,
 } from "./schema";
+import type { EventImportMap } from "./suggestions";
 
 /** A name to the function that fetches its code. */
 type LoaderMap = Readonly<Record<string, () => Promise<unknown>>>;
-/**
- * Create a module class with the given name, commands, and helpers.
- */
-function createModuleClass<M extends Module>(
-  name: string,
-  commands: Commands<M>,
-  helpers: HelperFunctions<M>,
-  helperReturnTypes: Record<string, ArgType>,
-  helperHasArgs: Record<string, boolean>,
-  helperArgDefs: Record<string, HelperArgDefEntry[]>,
-  helperDescriptions: Record<string, string>,
-  commandDescriptions: Record<string, string>,
-  types: CustomArgTypes = {},
-  constants: Record<string, string> = {},
-  configs: ConfigDef[] = [],
-  experimentalCommands: string[] = [],
-  experimentalHelpers: string[] = [],
-  helperOnchain: Record<string, boolean> = {},
-  helperBatchable: Record<string, boolean> = {},
-  helperSwitchesChain: Record<string, boolean> = {},
-): IModuleConstructor {
-  return class extends Module {
-    static readonly moduleName = name;
-    static readonly commandLoaders = commands as LoaderMap;
-    static readonly helperLoaders = helpers as LoaderMap;
 
-    constructor(context: ModuleContext) {
-      super(
-        name,
-        commands,
-        helpers,
-        helperReturnTypes,
-        helperHasArgs,
-        helperArgDefs,
-        helperDescriptions,
-        commandDescriptions,
-        constants,
-        types,
-        context,
-        configs,
-        experimentalCommands,
-        experimentalHelpers,
-        helperOnchain,
-        helperBatchable,
-        helperSwitchesChain,
-      );
-    }
-  } as IModuleConstructor;
+export interface ModuleDefinition {
+  /** The name scripts load it by: `load <name>`. */
+  name: string;
+  /** Codegen's `commands`, `helpers`, `events` and `configs`. */
+  commands?: CommandImportMap;
+  helpers?: HelperImportMap;
+  events?: EventImportMap;
+  configs?: ConfigDef[];
+  /** Argument types of the module's own. */
+  types?: CustomArgTypes;
+  /** `@NAME` values. */
+  constants?: Record<string, string>;
+  /** Chains the module ships, which viem does not know. */
+  chains?: ModuleChainDef[];
 }
 
 /**
@@ -85,93 +53,82 @@ function createModuleClass<M extends Module>(
  * ```ts
  * import { commands, helpers } from "./_generated";
  *
- * export class MyModule extends defineModule("mymod", commands, helpers) {}
+ * export class MyModule extends defineModule({
+ *   name: "mymod",
+ *   commands,
+ *   helpers,
+ * }) {}
  * ```
  */
-export function defineModule(
-  name: string,
-  commandImports: CommandImportMap,
-  helperImports?: HelperImportMap,
-  types?: CustomArgTypes,
-  constants?: Record<string, string>,
-  configs?: ConfigDef[],
-  chains?: ModuleChainDef[],
-): IModuleConstructor {
+export function defineModule({
+  name,
+  commands: commandImports = {},
+  helpers: helperImports = {},
+  events,
+  configs,
+  types,
+  constants,
+  chains,
+}: ModuleDefinition): IModuleConstructor {
   // Chains a module ships become usable (`switch <id>`) as soon as the
   // module class exists, even before any of its commands load.
   if (chains?.length) registerChains(...chains);
   const experimentalOn = isExperimentalEnabled();
-  const experimentalCommands: string[] = [];
-  const experimentalHelpers: string[] = [];
 
   const commands: Commands = {};
-  const commandDescriptions: Record<string, string> = {};
-  for (const [k, entry] of Object.entries(commandImports)) {
-    if (entry.experimental && !experimentalOn) {
-      experimentalCommands.push(k);
-      continue;
-    }
-    commands[k] = () => entry.load().then((m) => m.default);
-    if (entry.description) {
-      commandDescriptions[k] = entry.description;
-    }
-  }
-
   const helpers: HelperFunctions = {};
-  const helperReturnTypes: Record<string, ArgType> = {};
-  const helperHasArgs: Record<string, boolean> = {};
-  const helperArgDefsMap: Record<string, HelperArgDefEntry[]> = {};
-  const helperDescriptions: Record<string, string> = {};
-  const helperOnchain: Record<string, boolean> = {};
-  const helperBatchable: Record<string, boolean> = {};
-  const helperSwitchesChain: Record<string, boolean> = {};
-  if (helperImports) {
-    for (const [k, entry] of Object.entries(helperImports)) {
-      if (entry.experimental && !experimentalOn) {
-        experimentalHelpers.push(k);
-        continue;
-      }
-      helpers[k] = () => entry.load().then((m) => m.default);
-      if (entry.onchain) {
-        helperOnchain[k] = true;
-      }
-      if (entry.batchable !== undefined) {
-        helperBatchable[k] = entry.batchable;
-      }
-      if (entry.switchesChain) {
-        helperSwitchesChain[k] = true;
-      }
-      if (entry.returnType) {
-        helperReturnTypes[k] = entry.returnType;
-      }
-      if (entry.hasArgs !== undefined) {
-        helperHasArgs[k] = entry.hasArgs;
-      }
-      if (entry.argDefs) {
-        helperArgDefsMap[k] = entry.argDefs;
-      }
-      if (entry.description) {
-        helperDescriptions[k] = entry.description;
-      }
-    }
-  }
-
-  return createModuleClass(
+  const data = {
     name,
     commands,
     helpers,
-    helperReturnTypes,
-    helperHasArgs,
-    helperArgDefsMap,
-    helperDescriptions,
-    commandDescriptions,
-    types ?? {},
-    constants ?? {},
-    configs ?? [],
-    experimentalCommands,
-    experimentalHelpers,
-    helperOnchain,
-    helperBatchable,
-    helperSwitchesChain,
-  );
+    types,
+    constants,
+    configs,
+    commandDescriptions: {} as Record<string, string>,
+    experimentalCommands: [] as string[],
+    experimentalHelpers: [] as string[],
+    helperReturnTypes: {} as Record<string, ArgType>,
+    helperHasArgs: {} as Record<string, boolean>,
+    helperArgDefs: {} as Record<string, HelperArgDefEntry[]>,
+    helperDescriptions: {} as Record<string, string>,
+    helperOnchain: {} as Record<string, boolean>,
+    helperBatchable: {} as Record<string, boolean>,
+    helperSwitchesChain: {} as Record<string, boolean>,
+  };
+
+  for (const [k, entry] of Object.entries(commandImports)) {
+    if (entry.experimental && !experimentalOn) {
+      data.experimentalCommands.push(k);
+      continue;
+    }
+    commands[k] = () => entry.load().then((m) => m.default);
+    if (entry.description) data.commandDescriptions[k] = entry.description;
+  }
+
+  for (const [k, entry] of Object.entries(helperImports)) {
+    if (entry.experimental && !experimentalOn) {
+      data.experimentalHelpers.push(k);
+      continue;
+    }
+    helpers[k] = () => entry.load().then((m) => m.default);
+    if (entry.onchain) data.helperOnchain[k] = true;
+    if (entry.batchable !== undefined)
+      data.helperBatchable[k] = entry.batchable;
+    if (entry.switchesChain) data.helperSwitchesChain[k] = true;
+    if (entry.returnType) data.helperReturnTypes[k] = entry.returnType;
+    if (entry.hasArgs !== undefined) data.helperHasArgs[k] = entry.hasArgs;
+    if (entry.argDefs) data.helperArgDefs[k] = entry.argDefs;
+    if (entry.description) data.helperDescriptions[k] = entry.description;
+  }
+
+  return class extends Module {
+    static readonly moduleName = name;
+    static readonly events = events;
+    static readonly commandLoaders = commands as LoaderMap;
+    static readonly helperLoaders = helpers as LoaderMap;
+
+    constructor(context: ModuleContext) {
+      super(data, context);
+    }
+  } as IModuleConstructor;
 }

@@ -1,6 +1,5 @@
 import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import {
-  amountParam,
   getSmartCompileContext,
   isRuntimeValue,
   smartRead,
@@ -48,7 +47,7 @@ export default defineCommand<Safe>({
         "add the owner",
         encodeAction(safe, "addOwnerWithThreshold(address,uint256)", [
           owner,
-          amountParam(threshold),
+          threshold,
         ]),
         { noun: "change" },
       );

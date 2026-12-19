@@ -41,29 +41,28 @@ export default class MyModule extends defineModule({
 
 ## Defining a Command
 
-Commands produce transactions (`Action[]`). Create `src/commands/my-command.ts`:
+A command returns a task: what it does, and the transactions it sends. Create `src/commands/my-command.ts`:
 
 ```typescript
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type MyModule from "..";
 
 export default defineCommand<MyModule>({
   name: "my-command",
   description: "Do something on-chain.",
   args: [
-    { name: "target", type: "address" },
     { name: "amount", type: "number" },
+    { name: "token", type: "address" },
+    { name: "recipient", type: "address" },
   ],
-  opts: [
-    { name: "from", type: "address" },
-  ],
-  async run(module, { target, amount }, { opts }) {
-    return [
-      encodeAction(target, "transfer(address,uint256)", [
-        opts.from ?? target,
-        amount,
-      ]),
-    ];
+  async run(module, { amount, token, recipient }, { report }) {
+    return report
+      .task(words`Send ${words.amount(token, amount)} to ${recipient}`)
+      .send(
+        "transfer",
+        encodeAction(token, "transfer(address,uint256)", [recipient, amount]),
+        { noun: "transfer" },
+      );
   },
 });
 ```
@@ -192,12 +191,10 @@ inside an active smart context. Never coerce a runtime value into a JavaScript
 number, boolean or address string. Use the executing account from
 `module.getSender()` for sender-dependent defaults.
 
-For commands that need the raw AST, supply `compile(ctx, node)` alongside `run`.
-This hook returns a `SmartCommandPlan` with ordered `actions` and an optional
-`primaryCall` index. `primaryCall` identifies the protocol call whose declared
-ABI outputs can be captured with `-> [$result]`; approvals must not be selected
-implicitly. The hook compiles only inside a smart block. AST nodes, module
-instances and SDK clients must not be included in the final execution action.
+When a command sends several transactions, `primaryCall` is the index of the
+protocol call whose declared ABI outputs can be captured with `-> [$result]`;
+approvals must not be selected implicitly. AST nodes, module instances and SDK
+clients must not be included in the final execution action.
 
 Reuse `compileOperand`, `smartValueParam`, the runtime ABI builders and
 `buildApprovalActions` from `@evmcrispr/sdk/onchain`. Assertions and smart batches

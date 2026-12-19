@@ -5,7 +5,6 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { isAsyncDepositVault } from "../erc7540";
@@ -68,7 +67,7 @@ export default defineCommand<Vault>({
     const action = encodeAction(
       vault,
       "deposit(uint256,address) returns (uint256)",
-      [amountParam(amount), receiver],
+      [amount, receiver],
     );
     return report
       .task(words`Deposit ${words.amount(asset, amount)} into the vault`)

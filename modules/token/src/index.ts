@@ -4,11 +4,10 @@ import { commands, events, helpers } from "./_generated";
 
 const types = { "token-symbol": tokenSymbolArgType };
 
-export default class Token extends defineModule(
-  "token",
+export default class Token extends defineModule({
+  name: "token",
   commands,
   helpers,
   types,
-) {
-  static readonly events = events;
-}
+  events,
+}) {}

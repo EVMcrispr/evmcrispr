@@ -5,7 +5,7 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { amountParam, isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { requireAsyncRedeem } from "../erc7540";
@@ -103,11 +103,7 @@ export default defineCommand<Vault>({
       )
       .send(
         "claim",
-        encodeAction(vault, signature, [
-          amountParam(claimable),
-          receiver,
-          controller,
-        ]),
+        encodeAction(vault, signature, [claimable, receiver, controller]),
         { noun: "claim" },
       );
   },

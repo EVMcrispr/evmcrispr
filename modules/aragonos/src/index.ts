@@ -16,16 +16,15 @@ export const constants = {
   BURN_ENTITY,
 };
 
-export default class AragonOS extends defineModule(
-  "aragonos",
+export default class AragonOS extends defineModule({
+  name: "aragonos",
   commands,
   helpers,
   types,
   constants,
   configs,
-) {
-  static readonly events = events;
-
+  events,
+}) {
   /** The DAO of the enclosing `connect` block, if any. */
   #currentDAO?: DaoContext;
 

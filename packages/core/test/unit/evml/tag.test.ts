@@ -4,7 +4,7 @@ import { expect } from "@evmcrispr/test-utils";
 import { EvmlScript } from "../../../src/evml/script";
 import { createEvml } from "../../../src/evml/tag";
 
-const StubModule = defineModule("stub", {});
+const StubModule = defineModule({ name: "stub" });
 
 describe("evml > tag", () => {
   it("builds EvmlScript from templates with serialized interpolations", () => {

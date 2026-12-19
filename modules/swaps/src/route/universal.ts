@@ -1,6 +1,5 @@
 import { described, ErrorException, encodeAction } from "@evmcrispr/sdk";
 import {
-  amountParam,
   isRuntimeValue,
   type RuntimeValue,
   smartAbiParameters,
@@ -533,8 +532,8 @@ export function withPermit2Approval(
       encodeAction(PERMIT2, "approve(address,address,uint160,uint48)", [
         req.tokenIn,
         spender,
-        amountParam(amount),
-        amountParam(expiration),
+        amount,
+        expiration,
       ]),
       "let Uniswap use the allowance",
       { noun: "permit" },

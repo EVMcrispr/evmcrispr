@@ -98,16 +98,14 @@ export class EvmlModule extends Module {
     }
 
     super(
-      alias,
-      commands,
-      helpers,
-      helperReturnTypes,
-      helperHasArgs,
-      helperArgDefs,
-      {},
-      {},
-      {},
-      {},
+      {
+        name: alias,
+        commands,
+        helpers,
+        helperReturnTypes,
+        helperHasArgs,
+        helperArgDefs,
+      },
       context,
     );
     this.canonicalName = canonicalName;

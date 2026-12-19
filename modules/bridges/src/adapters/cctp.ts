@@ -6,11 +6,7 @@ import {
   encodeAction,
   words,
 } from "@evmcrispr/sdk";
-import {
-  amountParam,
-  isRuntimeValue,
-  type RuntimeValue,
-} from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
   encodeFunctionData,
@@ -224,7 +220,7 @@ const cctp: BridgeAdapter = {
           CCTP_TOKEN_MESSENGER_V2,
           "depositForBurn(uint256,uint32,bytes32,address,bytes32,uint256,uint32)",
           [
-            amountParam(req.amount),
+            req.amount,
             String(CCTP_DOMAINS[req.dstChainId]),
             isRuntimeValue(req.recipient)
               ? ({

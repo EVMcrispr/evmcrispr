@@ -108,7 +108,6 @@ export interface CommandConfig<
   M extends Module,
   E extends DeclaredErrors = NoDeclaredErrors,
 > {
-  compile?: import("../onchain/smart-types").CommandCompile;
   smartSupport?: import("../types").ICommand["smartSupport"];
   primaryCall?: number;
   name: string;
@@ -272,26 +271,6 @@ export function defineCommand<
           c,
           optDefs.map((o) => o.name),
         );
-      }
-
-      if (
-        smartState &&
-        config.compile &&
-        typeof config.batchable !== "function"
-      ) {
-        if (config.batchable === false)
-          throw new ErrorException(
-            `command "${config.name}" cannot be used inside ${interpreters.batchContext!.name}`,
-          );
-        const result = await smartApi!.withSmartCompileContext(
-          module,
-          compileCtx!,
-          () => config.compile!({ ...compileCtx!, batch: smartState }, c),
-        );
-        await smartState.append(module, c, result);
-        if (smartState.plan.steps.length)
-          interpreters.batchContext!.hasActions = true;
-        return;
       }
 
       // 4. Interpret arguments by type. A cursor walks astArgs so optional
@@ -470,22 +449,7 @@ export function defineCommand<
         }
       }
 
-      if (smartState && config.compile) {
-        const result = await smartApi!.withSmartCompileContext(
-          module,
-          compileCtx!,
-          () => config.compile!({ ...compileCtx!, batch: smartState }, c),
-        );
-        await smartState.append(module, c, result);
-        if (smartState.plan.steps.length)
-          interpreters.batchContext!.hasActions = true;
-        return;
-      }
-
       // 9. Call user's run function
-      // The smart `compile` faces above get no `fail`: a compile-only
-      // step has no catchable declared refusal, the same rule as helper
-      // compile faces.
       const invoke = async (): Promise<Action[] | void> => {
         const result = await run(module as M, parsedArgs, {
           opts: parsedOpts,
@@ -513,7 +477,6 @@ export function defineCommand<
       return result;
     },
 
-    compile: config.compile,
     smartSupport: config.smartSupport,
     argDefs,
     optDefs,

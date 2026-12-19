@@ -5,7 +5,6 @@ import {
   fieldItem,
   Num,
 } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
 import { named } from "../named";
 import { resolveSmartRole } from "../utils";
@@ -81,7 +80,7 @@ export default defineCommand<AccessControl>({
     return named(
       report,
       encodeAction(target, "grantRole(uint64,address,uint32)", [
-        amountParam(resolved.roleId),
+        resolved.roleId,
         account,
         opts.delay ?? Num.fromBigInt(0n),
       ]),

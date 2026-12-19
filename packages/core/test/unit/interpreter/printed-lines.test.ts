@@ -55,8 +55,11 @@ const pair = defineCommand({
       .send("swap", { to: ACCOUNT, data: "0x02" }, { noun: "swap" });
   },
 });
-const Stub = defineModule("stub", {
-  pair: { load: async () => ({ default: pair }), description: "pair" },
+const Stub = defineModule({
+  name: "stub",
+  commands: {
+    pair: { load: async () => ({ default: pair }), description: "pair" },
+  },
 });
 const evml = createEvml({ account: ACCOUNT, transports: { 1: fakeTransport } });
 evml.use(Stub);

@@ -30,17 +30,17 @@ const collect = defineCommand({
   },
 });
 
-const Stub = defineModule(
-  "stub",
-  { collect: { load: async () => ({ default: collect }) } } as any,
-  {
+const Stub = defineModule({
+  name: "stub",
+  commands: { collect: { load: async () => ({ default: collect }) } } as any,
+  helpers: {
     near: { load: async () => ({ default: slow("near") }) },
     far: {
       load: async () => ({ default: slow("far", true) }),
       switchesChain: true,
     },
   } as any,
-);
+});
 
 async function run(line: string): Promise<string[]> {
   log = [];

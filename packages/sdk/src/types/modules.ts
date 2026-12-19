@@ -284,7 +284,6 @@ export interface ICommand<
   M extends Module = Module,
   E extends DeclaredErrors = DeclaredErrors,
 > {
-  compile?: import("../onchain/smart-types").CommandCompile;
   smartSupport?: {
     kind: "runtime" | "static" | "incompatible";
     reason?: string;

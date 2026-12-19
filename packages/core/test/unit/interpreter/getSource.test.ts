@@ -25,8 +25,11 @@ const grab = defineCommand({
     );
   },
 });
-const Stub = defineModule("stub", {
-  grab: { load: async () => ({ default: grab }), description: "grab" },
+const Stub = defineModule({
+  name: "stub",
+  commands: {
+    grab: { load: async () => ({ default: grab }), description: "grab" },
+  },
 });
 
 describe("ModuleContext.getSource", () => {

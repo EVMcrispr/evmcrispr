@@ -9,16 +9,15 @@ export { getChainNativeCurrency, resolveToken } from "./helpers/token";
 export { commands, helpers };
 export const constants = { ZERO_ADDRESS: zeroAddress };
 
-export default class Std extends defineModule(
-  "std",
+export default class Std extends defineModule({
+  name: "std",
   commands,
   helpers,
   types,
   constants,
   configs,
-) {
-  static readonly events = events;
-
+  events,
+}) {
   get modules(): Module[] {
     return this.context.modules;
   }

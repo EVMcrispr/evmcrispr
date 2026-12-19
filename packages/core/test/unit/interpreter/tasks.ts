@@ -94,9 +94,9 @@ export function runTasks(
       run: (module, { block }, context) =>
         run(context as CommandContext, module, block),
     });
-  const Stub = defineModule(
-    "stub",
-    Object.fromEntries(
+  const Stub = defineModule({
+    name: "stub",
+    commands: Object.fromEntries(
       Object.entries({ fork, ...runs }).map(([name, run]) => [
         name,
         {
@@ -105,7 +105,7 @@ export function runTasks(
         },
       ]),
     ),
-  );
+  });
   const evml = createEvml({ account: ACCOUNT, transports: { 1: chain } });
   evml.use(Stub);
 

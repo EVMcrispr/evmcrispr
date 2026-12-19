@@ -4,7 +4,6 @@ import {
   encodeAction,
   fieldItem,
 } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
 import { named } from "../named";
 import { resolveSmartRole } from "../utils";
@@ -55,7 +54,7 @@ export default defineCommand<AccessControl>({
     return named(
       report,
       encodeAction(target, "renounceRole(uint64,address)", [
-        amountParam(resolved.roleId),
+        resolved.roleId,
         account,
       ]),
       "Renounce a role on",

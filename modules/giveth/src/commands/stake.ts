@@ -6,7 +6,6 @@ import {
   words,
 } from "@evmcrispr/sdk";
 import {
-  amountParam,
   getSmartCompileContext,
   isRuntimeValue,
   smartRead,
@@ -78,8 +77,8 @@ export default defineCommand<Giveth>({
 
     const stakeAction =
       deployment.kind === "garden"
-        ? encodeAction(spender, "wrap(uint256)", [amountParam(staked)])
-        : encodeAction(spender, "stake(uint256)", [amountParam(staked)]);
+        ? encodeAction(spender, "wrap(uint256)", [staked])
+        : encodeAction(spender, "stake(uint256)", [staked]);
 
     if (!isRuntimeValue(staked))
       recordVirtual(module, interpreters, chainId, owner, {

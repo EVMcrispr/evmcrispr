@@ -34,8 +34,11 @@ const fork = defineCommand({
     else module.context.suggest?.report([SUGGESTION], { truncated });
   },
 });
-class Sim extends defineModule("sim", {
-  fork: { load: async () => ({ default: fork }) },
+class Sim extends defineModule({
+  name: "sim",
+  commands: {
+    fork: { load: async () => ({ default: fork }) },
+  },
 }) {}
 
 const evml = createEvml();

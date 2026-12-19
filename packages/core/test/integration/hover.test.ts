@@ -284,20 +284,21 @@ describe("Core > hover", () => {
       class ChainProbeModule extends Module {
         constructor(context: ModuleContext, alias?: string) {
           super(
-            "chainprobe",
-            {},
             {
-              chainProbe: async (module) => String(await module.getChainId()),
+              name: "chainprobe",
+              commands: {},
+              helpers: {
+                chainProbe: async (module) => String(await module.getChainId()),
+              },
+              helperReturnTypes: { chainProbe: "string" },
+              helperHasArgs: { chainProbe: false },
+              helperArgDefs: { chainProbe: [] },
+              helperDescriptions: {
+                chainProbe: "Return the active chain id as a string.",
+              },
+              configs: alias,
             },
-            { chainProbe: "string" },
-            { chainProbe: false },
-            { chainProbe: [] },
-            { chainProbe: "Return the active chain id as a string." },
-            {},
-            {},
-            {},
             context,
-            alias,
           );
         }
       }
@@ -377,29 +378,30 @@ describe("Core > hover", () => {
       class PrewarmRaceModule extends Module {
         constructor(context: ModuleContext, alias?: string) {
           super(
-            "prewarmrace",
-            {},
             {
-              raceValue: async (_module, h, interpreters) => {
-                const value = String(
-                  await interpreters.interpretNode(h.args[0]),
-                );
-                if (value === "old") {
-                  resolveOldStarted();
-                  await oldGate;
-                }
-                return value;
+              name: "prewarmrace",
+              commands: {},
+              helpers: {
+                raceValue: async (_module, h, interpreters) => {
+                  const value = String(
+                    await interpreters.interpretNode(h.args[0]),
+                  );
+                  if (value === "old") {
+                    resolveOldStarted();
+                    await oldGate;
+                  }
+                  return value;
+                },
               },
+              helperReturnTypes: { raceValue: "string" },
+              helperHasArgs: { raceValue: true },
+              helperArgDefs: { raceValue: [{ name: "value", type: "string" }] },
+              helperDescriptions: {
+                raceValue: "Return a controllable test value.",
+              },
+              configs: alias,
             },
-            { raceValue: "string" },
-            { raceValue: true },
-            { raceValue: [{ name: "value", type: "string" }] },
-            { raceValue: "Return a controllable test value." },
-            {},
-            {},
-            {},
             context,
-            alias,
           );
         }
       }

@@ -15,7 +15,12 @@ bun add @evmcrispr/sdk viem
 ```
 
 ```ts
-import { defineCommand, defineModule, encodeAction } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  defineModule,
+  encodeAction,
+  words,
+} from "@evmcrispr/sdk";
 
 const burn = defineCommand({
   name: "burn",
@@ -24,12 +29,20 @@ const burn = defineCommand({
     { name: "amount", type: "number", description: "Amount in token units (wei)" },
     { name: "token", type: "address", description: "Token address" },
   ],
-  async run(_module, { amount, token }) {
-    return [encodeAction(token, "burn(uint256)", [amount])];
+  async run(_module, { amount, token }, { report }) {
+    return report
+      .task(words`Burn ${words.amount(token, amount)}`)
+      .send("burn", encodeAction(token, "burn(uint256)", [amount]), {
+        noun: "burn",
+      });
   },
 });
 
-export default class MyModule extends defineModule("mymodule", [burn], []) {}
+export default class MyModule extends defineModule({
+  name: "mymodule",
+  // In a module of its own, codegen writes this map from `src/commands/`.
+  commands: { burn: { load: async () => ({ default: burn }) } },
+}) {}
 ```
 
 Register it on the shared tag with `evml.use(MyModule)` and `load mymodule` works inside scripts. `defineHelper` works the same way for `@mymodule:helper`-style helpers.

@@ -59,6 +59,8 @@ export type ModuleData = {
   /** Declared `batchable: false` flags (keyed by helper name; only
    *  false values are recorded). */
   helperBatchable?: Record<string, boolean>;
+  /** Helpers declared `switchesChain` (only true values recorded). */
+  helperSwitchesChain?: Record<string, boolean>;
   /** Human-readable descriptions for each command (keyed by command name). */
   commandDescriptions?: Record<string, string>;
   /** Module constants (zero-arg `@NAME` values). */

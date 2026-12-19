@@ -28,12 +28,9 @@ for (const module of await readdir(new URL("../modules", import.meta.url))) {
       );
     if (
       entry.kind === "runtime" &&
-      !command.compile &&
       ![...command.argDefs, ...command.optDefs].some((field) => field.runtime)
     )
-      throw new Error(
-        `${name}: runtime classification has no compiler or runtime fields`,
-      );
+      throw new Error(`${name}: runtime classification has no runtime fields`);
   }
 }
 for (const name of Object.keys(inventory))

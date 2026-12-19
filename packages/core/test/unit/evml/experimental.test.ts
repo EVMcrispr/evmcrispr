@@ -16,21 +16,23 @@ const setEnv = (value: string | undefined) => {
 
 afterEach(() => setEnv(savedEnv));
 
-const StableModule = defineModule("stable", {
-  noop: {
-    load: async () => ({
-      default: defineCommand({ name: "noop", args: [], run: async () => [] }),
-    }),
+const StableModule = defineModule({
+  name: "stable",
+  commands: {
+    noop: {
+      load: async () => ({
+        default: defineCommand({ name: "noop", args: [], run: async () => [] }),
+      }),
+    },
   },
 });
 
 // Defined with the env forced OFF so the experimental helper lands in
 // `experimentalHelpers` (defineModule filters at definition time).
 function makeMixedModule() {
-  return defineModule(
-    "mixed",
-    {},
-    {
+  return defineModule({
+    name: "mixed",
+    helpers: {
       exph: {
         load: async () => ({
           default: defineHelper({
@@ -43,7 +45,7 @@ function makeMixedModule() {
         experimental: true,
       },
     },
-  );
+  });
 }
 
 describe("evml > experimental gating", () => {

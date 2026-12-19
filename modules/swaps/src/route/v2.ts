@@ -1,5 +1,4 @@
 import { encodeAction } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
 import type { SwapPlan, SwapRequest } from "../types";
@@ -14,11 +13,11 @@ export function buildV2Swap(
   const nativeOut = req.tokenOut === zeroAddress;
   const pathParam = path as string[];
   const to = req.recipient;
-  const deadline = amountParam(req.deadline);
+  const deadline = req.deadline;
 
   if (req.kind === "exactIn") {
-    const minOut = amountParam(req.limit);
-    const amountIn = amountParam(req.amount);
+    const minOut = req.limit;
+    const amountIn = req.amount;
     if (nativeIn) {
       return {
         actions: [
@@ -49,8 +48,8 @@ export function buildV2Swap(
     };
   }
 
-  const amountOut = amountParam(req.amount);
-  const maxIn = amountParam(req.limit);
+  const amountOut = req.amount;
+  const maxIn = req.limit;
   if (nativeIn) {
     return {
       actions: [

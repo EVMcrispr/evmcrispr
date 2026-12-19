@@ -2,7 +2,6 @@ import type { Action, Module } from "@evmcrispr/sdk";
 import { described, ErrorException, encodeAction, Num } from "@evmcrispr/sdk";
 
 import {
-  amountParam,
   getSmartCompileContext,
   type SmartAmount,
   smartArithmetic,
@@ -118,15 +117,13 @@ export async function buildOperatorGrantActions(
         [
           token,
           operator,
-          amountParam(
-            smartOperation(
-              module,
-              "bitOr",
-              existingPermissions,
-              BigInt(permissions),
-            ),
+          smartOperation(
+            module,
+            "bitOr",
+            existingPermissions,
+            BigInt(permissions),
           ),
-          amountParam(smartOperation(module, "min", wanted, INT96_MAX)),
+          smartOperation(module, "min", wanted, INT96_MAX),
         ],
       ),
     ];

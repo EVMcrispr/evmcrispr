@@ -13,14 +13,12 @@ interface MemberCacheEntry {
   lastBlock: bigint;
 }
 
-export default class Semaphore extends defineModule(
-  "semaphore",
+export default class Semaphore extends defineModule({
+  name: "semaphore",
   commands,
   helpers,
-  undefined,
-  undefined,
   configs,
-) {
+}) {
   /**
    * Identity secrets live only here for the session, keyed by commitment —
    * never in bindings, so scripts can print and share every variable.

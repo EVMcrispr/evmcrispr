@@ -7,7 +7,6 @@ import {
   words,
 } from "@evmcrispr/sdk";
 import {
-  amountParam,
   getSmartCompileContext,
   isRuntimeValue,
   type SmartAmount,
@@ -85,9 +84,7 @@ export default defineCommand<Superfluid>({
     const chainId = await module.getChainId();
     if (isNativeSuperToken(chainId, superToken)) {
       return send(
-        encodeAction(superToken, "downgradeToETH(uint256)", [
-          amountParam(parsed),
-        ]),
+        encodeAction(superToken, "downgradeToETH(uint256)", [parsed]),
       );
     }
 
@@ -97,8 +94,6 @@ export default defineCommand<Superfluid>({
         `${superToken} is a pure SuperToken with no underlying token to unwrap`,
       );
     }
-    return send(
-      encodeAction(superToken, "downgrade(uint256)", [amountParam(parsed)]),
-    );
+    return send(encodeAction(superToken, "downgrade(uint256)", [parsed]));
   },
 });

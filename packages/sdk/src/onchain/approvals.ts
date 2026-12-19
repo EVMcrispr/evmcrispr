@@ -7,7 +7,7 @@ import { encodeAction } from "../utils/encoders";
 import { Num } from "../utils/Num";
 import { words } from "../utils/words";
 import { getSmartCompileContext } from "./smart";
-import { amountParam, type SmartAmount } from "./smart-amounts";
+import type { SmartAmount } from "./smart-amounts";
 import { isRuntimeValue } from "./smart-types";
 
 const allowanceAbi = parseAbiItem(
@@ -37,10 +37,7 @@ export async function buildApprovalActions(
         spender,
         Num.fromBigInt(0n),
       ]),
-      encodeAction(token, "approve(address,uint256)", [
-        spender,
-        amountParam(amount),
-      ]),
+      encodeAction(token, "approve(address,uint256)", [spender, amount]),
     ];
   }
   if (isRuntimeValue(needed))

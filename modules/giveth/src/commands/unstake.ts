@@ -6,11 +6,7 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import {
-  amountParam,
-  getSmartCompileContext,
-  isRuntimeValue,
-} from "@evmcrispr/sdk/onchain";
+import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
 import { parseAmountOrMax } from "../utils/amounts";
 import { lockableBalance, requireGivpower } from "../utils/givpower";
@@ -69,13 +65,9 @@ export default defineCommand<Giveth>({
       });
     if (deployment.kind === "garden") {
       return send(
-        encodeAction(deployment.garden!, "unwrap(uint256)", [
-          amountParam(unstaked),
-        ]),
+        encodeAction(deployment.garden!, "unwrap(uint256)", [unstaked]),
       );
     }
-    return send(
-      encodeAction(deployment.lm, "withdraw(uint256)", [amountParam(unstaked)]),
-    );
+    return send(encodeAction(deployment.lm, "withdraw(uint256)", [unstaked]));
   },
 });

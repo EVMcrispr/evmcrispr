@@ -1,6 +1,5 @@
 import { ErrorException, encodeAction } from "@evmcrispr/sdk";
 import {
-  amountParam,
   callReadOperand,
   directReadOperand,
   encodeCond,
@@ -71,7 +70,7 @@ export function makeAaveStyleAdapter(
         actions: [
           encodeAction(pool, "supply(address,uint256,address,uint16)", [
             req.token,
-            amountParam(amount),
+            amount,
             req.onBehalfOf,
             REFERRAL_CODE,
           ]),
@@ -90,7 +89,7 @@ export function makeAaveStyleAdapter(
           encodeAction(
             pool,
             "withdraw(address,uint256,address) returns (uint256)",
-            [req.token, amountParam(amount), req.to],
+            [req.token, amount, req.to],
           ),
         ],
       };
@@ -104,7 +103,7 @@ export function makeAaveStyleAdapter(
         actions: [
           encodeAction(pool, "borrow(address,uint256,uint256,uint16,address)", [
             req.token,
-            amountParam(req.amount as SmartAmount),
+            req.amount as SmartAmount,
             VARIABLE_RATE,
             REFERRAL_CODE,
             req.onBehalfOf,
@@ -176,7 +175,7 @@ export function makeAaveStyleAdapter(
           encodeAction(
             pool,
             "repay(address,uint256,uint256,address) returns (uint256)",
-            [req.token, amountParam(amount), VARIABLE_RATE, req.onBehalfOf],
+            [req.token, amount, VARIABLE_RATE, req.onBehalfOf],
           ),
         ],
       };

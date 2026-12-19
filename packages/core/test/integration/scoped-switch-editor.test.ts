@@ -9,31 +9,30 @@ import { evml, Module, type ModuleContext } from "../../src";
 // script: `scopeprobe:at <cursor>` completes to `chain-<id>`, and
 // `@scopeprobe:chain()` evaluates to the id (hover shows it on a variable).
 class ScopeProbeModule extends Module {
-  constructor(context: ModuleContext, alias?: string) {
+  constructor(context: ModuleContext) {
     super(
-      "scopeprobe",
       {
-        at: defineCommand({
-          name: "at",
-          args: [{ name: "where", type: "probechain" }],
-          run: async () => [],
-        }),
-      },
-      { chain: async (module) => String(await module.getChainId()) },
-      { chain: "string" },
-      { chain: false },
-      { chain: [] },
-      { chain: "The active chain id." },
-      {},
-      {},
-      {
-        probechain: {
-          validate() {},
-          completions: (ctx) => [fieldItem(`chain-${ctx.chainId}`)],
+        name: "scopeprobe",
+        commands: {
+          at: defineCommand({
+            name: "at",
+            args: [{ name: "where", type: "probechain" }],
+            run: async () => [],
+          }),
+        },
+        helpers: { chain: async (module) => String(await module.getChainId()) },
+        helperReturnTypes: { chain: "string" },
+        helperHasArgs: { chain: false },
+        helperArgDefs: { chain: [] },
+        helperDescriptions: { chain: "The active chain id." },
+        types: {
+          probechain: {
+            validate() {},
+            completions: (ctx) => [fieldItem(`chain-${ctx.chainId}`)],
+          },
         },
       },
       context,
-      alias,
     );
   }
 }

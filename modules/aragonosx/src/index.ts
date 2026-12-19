@@ -8,16 +8,15 @@ import type { DaoContext, PluginInfo } from "./types";
 /** `address(type(uint160).max)` — OSx wildcard for `who`/`where`. */
 export const ANY_ENTITY = "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF";
 
-export default class AragonOSx extends defineModule(
-  "aragonosx",
+export default class AragonOSx extends defineModule({
+  name: "aragonosx",
   commands,
   helpers,
   types,
-  { ANY_ENTITY },
+  constants: { ANY_ENTITY },
   configs,
-) {
-  static readonly events = events;
-
+  events,
+}) {
   /** The DAO of the enclosing `connect` block, if any. */
   #currentDAO?: DaoContext;
   /** Discovery cache: `chainId:address` → loaded DAO. */

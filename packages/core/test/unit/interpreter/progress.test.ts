@@ -38,12 +38,11 @@ const hang = defineCommand({
   },
 });
 const load = <T>(value: T) => ({ load: async () => ({ default: value }) });
-const Stub = defineModule(
-  "stub",
-  { work: load(work), hang: load(hang) },
-  { slow: load(slow) },
-  {},
-);
+const Stub = defineModule({
+  name: "stub",
+  commands: { work: load(work), hang: load(hang) },
+  helpers: { slow: load(slow) },
+});
 
 const run = async (script: string, signal?: AbortSignal) => {
   /** What a host shows as busy, or null once nothing is. */

@@ -131,9 +131,7 @@ const commands: CommandImportMap = {
   },
 };
 
-export default class TestBridge extends defineModule(
-  "testbridge",
+export default class TestBridge extends defineModule({
+  name: "testbridge",
   commands,
-  undefined,
-  {},
-) {}
+}) {}

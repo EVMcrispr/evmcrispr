@@ -69,12 +69,11 @@ const where = defineCommand({
 });
 
 const load = <T>(value: T) => ({ load: async () => ({ default: value }) });
-const Stub = defineModule(
-  "stub",
-  { talk: load(talk), prove: load(prove), where: load(where) },
-  { noted: load(noteHelper) },
-  {},
-);
+const Stub = defineModule({
+  name: "stub",
+  commands: { talk: load(talk), prove: load(prove), where: load(where) },
+  helpers: { noted: load(noteHelper) },
+});
 
 const run = async (script: string) => {
   const entries: Entry[] = [];

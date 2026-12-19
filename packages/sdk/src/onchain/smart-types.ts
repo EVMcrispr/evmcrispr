@@ -110,15 +110,6 @@ export interface SmartCommandPlan {
   primaryCall?: number;
 }
 
-export interface SmartCompileCtx extends CompileCtx {
-  batch: SmartBatchState;
-}
-
-export type CommandCompile = (
-  ctx: SmartCompileCtx,
-  node: CommandExpressionNode,
-) => Promise<SmartCommandPlan>;
-
 /** One lexical loop; each flag refers to a frozen boolean in batch storage. */
 export interface SmartLoopFrame {
   parent?: SmartLoopFrame;

@@ -1,6 +1,5 @@
 import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import {
-  amountParam,
   getSmartCompileContext,
   isRuntimeValue,
   type SmartAmount,
@@ -54,7 +53,7 @@ export default defineCommand<Safe>({
         encodeAction(safe, "removeOwner(address,address,uint256)", [
           prevOwner,
           owner,
-          amountParam(threshold),
+          threshold,
         ]),
         { noun: "change" },
       );

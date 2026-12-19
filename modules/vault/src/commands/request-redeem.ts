@@ -6,11 +6,7 @@ import {
   LONGEST_WAIT_SECONDS,
   words,
 } from "@evmcrispr/sdk";
-import {
-  amountParam,
-  getSmartCompileContext,
-  isRuntimeValue,
-} from "@evmcrispr/sdk/onchain";
+import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { requireAsyncRedeem, vaultShare } from "../erc7540";
 import { requestReader } from "../follow";
@@ -68,7 +64,7 @@ export default defineCommand<Vault>({
     const action = encodeAction(
       vault,
       "requestRedeem(uint256,address,address) returns (uint256)",
-      [amountParam(amount), controller, owner],
+      [amount, controller, owner],
     );
     const task = report
       .task(

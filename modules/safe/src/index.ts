@@ -5,16 +5,13 @@ import { isAddressEqual } from "viem";
 import { commands, configs, events, helpers } from "./_generated";
 import type { SafeSignable } from "./utils/signables";
 
-export default class Safe extends defineModule(
-  "safe",
+export default class Safe extends defineModule({
+  name: "safe",
   commands,
   helpers,
-  undefined,
-  undefined,
   configs,
-) {
-  static readonly events = events;
-
+  events,
+}) {
   /** Active nesting stack (push/pop). Tracks the Safe targeted by the
    *  enclosing `safe:propose` / `safe:execute` block, if any, and whether
    *  a `safe:upgrade` earlier in that block will move it to v1.5.0. */

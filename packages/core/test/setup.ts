@@ -29,80 +29,82 @@ import { evml } from "../src";
 class CoreTestModule extends Module {
   constructor(context: ModuleContext) {
     super(
-      "coretest",
       {
-        "coretest-cmd": {
-          description: "Stub command exercised by core cross-module tests.",
-          argDefs: [],
-          optDefs: [],
-          run: async () => [],
+        name: "coretest",
+        commands: {
+          "coretest-cmd": {
+            description: "Stub command exercised by core cross-module tests.",
+            argDefs: [],
+            optDefs: [],
+            run: async () => [],
+          },
+          risky: defineCommand({
+            name: "risky",
+            args: [{ name: "value", type: "any", optional: true }],
+            errors: {
+              BelowMinimum: {
+                description:
+                  "A part is worth less than the minimum order value",
+                fields: [{ name: "minimum", type: "number" }],
+              },
+              SameToken: { description: "The sell and buy token are the same" },
+              Shared: {
+                description: "Declared by the command with a code",
+                fields: [{ name: "code", type: "number" }],
+              },
+              Twin: { description: "Declared identically by both owners" },
+            },
+            run: async () => [],
+          }),
         },
-        risky: defineCommand({
-          name: "risky",
-          args: [{ name: "value", type: "any", optional: true }],
-          errors: {
-            BelowMinimum: {
-              description: "A part is worth less than the minimum order value",
-              fields: [{ name: "minimum", type: "number" }],
+        helpers: {
+          "coretest-helper": async () => "ok",
+          hfail: defineHelper({
+            name: "hfail",
+            args: [],
+            errors: {
+              NoExplorer: {
+                description: "The chain has no supported explorer",
+                fields: [{ name: "chain", type: "number" }],
+              },
+              Shared: { description: "Declared by the helper without fields" },
+              Twin: { description: "Declared identically by both owners" },
             },
-            SameToken: { description: "The sell and buy token are the same" },
-            Shared: {
-              description: "Declared by the command with a code",
-              fields: [{ name: "code", type: "number" }],
-            },
-            Twin: { description: "Declared identically by both owners" },
+            run: async () => "ok",
+          }),
+        },
+        helperReturnTypes: { "coretest-helper": "string", hfail: "string" },
+        helperHasArgs: { "coretest-helper": false, hfail: false },
+        helperArgDefs: { "coretest-helper": [], hfail: [] },
+        helperDescriptions: {
+          "coretest-helper":
+            "Stub helper exercised by core cross-module tests.",
+          hfail: "Stub helper that declares errors.",
+        },
+        commandDescriptions: {
+          "coretest-cmd": "Stub command exercised by core cross-module tests.",
+          risky: "Stub command that declares errors.",
+        },
+        configs: [
+          {
+            name: "serviceUrl",
+            type: "string",
+            description: "Stub config with no default.",
           },
-          run: async () => [],
-        }),
-      },
-      {
-        "coretest-helper": async () => "ok",
-        hfail: defineHelper({
-          name: "hfail",
-          args: [],
-          errors: {
-            NoExplorer: {
-              description: "The chain has no supported explorer",
-              fields: [{ name: "chain", type: "number" }],
-            },
-            Shared: { description: "Declared by the helper without fields" },
-            Twin: { description: "Declared identically by both owners" },
+          {
+            name: "endpoint",
+            type: "string",
+            description: "Stub config with a chain-dependent default.",
+            default: "https://example.com/{chainId}",
           },
-          run: async () => "ok",
-        }),
+          {
+            name: "target",
+            type: "address",
+            description: "Stub address-typed config.",
+          },
+        ],
       },
-      { "coretest-helper": "string", hfail: "string" },
-      { "coretest-helper": false, hfail: false },
-      { "coretest-helper": [], hfail: [] },
-      {
-        "coretest-helper": "Stub helper exercised by core cross-module tests.",
-        hfail: "Stub helper that declares errors.",
-      },
-      {
-        "coretest-cmd": "Stub command exercised by core cross-module tests.",
-        risky: "Stub command that declares errors.",
-      },
-      {},
-      {},
       context,
-      [
-        {
-          name: "serviceUrl",
-          type: "string",
-          description: "Stub config with no default.",
-        },
-        {
-          name: "endpoint",
-          type: "string",
-          description: "Stub config with a chain-dependent default.",
-          default: "https://example.com/{chainId}",
-        },
-        {
-          name: "target",
-          type: "address",
-          description: "Stub address-typed config.",
-        },
-      ],
     );
   }
 }

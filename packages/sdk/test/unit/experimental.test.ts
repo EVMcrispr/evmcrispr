@@ -113,7 +113,11 @@ describe("defineModule experimental filtering", () => {
   };
 
   it("omits experimental entries while disabled and lists them", () => {
-    const Ctor = defineModule("stub", commandImports, helperImports);
+    const Ctor = defineModule({
+      name: "stub",
+      commands: commandImports,
+      helpers: helperImports,
+    });
     const mod = new Ctor({} as any);
     expect(Object.keys(mod.commands)).toEqual(["stable"]);
     expect(Object.keys(mod.helpers)).toEqual(["visible"]);
@@ -125,7 +129,11 @@ describe("defineModule experimental filtering", () => {
   });
 
   it("interpretCommand/interpretHelper explain hidden experimental names", async () => {
-    const Ctor = defineModule("stub", commandImports, helperImports);
+    const Ctor = defineModule({
+      name: "stub",
+      commands: commandImports,
+      helpers: helperImports,
+    });
     const mod = new Ctor({} as any);
     await expect(
       mod.interpretCommand({ name: "hidden" } as any, interpreters),
@@ -137,7 +145,11 @@ describe("defineModule experimental filtering", () => {
 
   it("includes everything when enabled", () => {
     setEnv("true");
-    const Ctor = defineModule("stub", commandImports, helperImports);
+    const Ctor = defineModule({
+      name: "stub",
+      commands: commandImports,
+      helpers: helperImports,
+    });
     const mod = new Ctor({} as any);
     expect(Object.keys(mod.commands).sort()).toEqual(["hidden", "stable"]);
     expect(Object.keys(mod.helpers).sort()).toEqual(["secret", "visible"]);

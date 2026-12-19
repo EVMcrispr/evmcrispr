@@ -6,7 +6,6 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { PERM_FULL, parsePermissions } from "../utils/acl";
@@ -88,12 +87,7 @@ export default defineCommand<Superfluid>({
       encodeAction(
         forwarder,
         "updateFlowOperatorPermissions(address,address,uint8,int96)",
-        [
-          superToken,
-          operator,
-          amountParam(BigInt(permissions)),
-          amountParam(allowance),
-        ],
+        [superToken, operator, BigInt(permissions), allowance],
       ),
     );
   },

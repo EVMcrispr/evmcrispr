@@ -1,6 +1,5 @@
 import { ErrorException, encodeAction } from "@evmcrispr/sdk";
 import {
-  amountParam,
   callReadOperand,
   directReadOperand,
   getSmartCompileContext,
@@ -37,12 +36,12 @@ const compoundV3: LendingAdapter = {
     const action = sameAddress(req.onBehalfOf, req.from)
       ? encodeAction(deployment.comet, "supply(address,uint256)", [
           req.token,
-          amountParam(amount),
+          amount,
         ])
       : encodeAction(deployment.comet, "supplyTo(address,address,uint256)", [
           req.onBehalfOf,
           req.token,
-          amountParam(amount),
+          amount,
         ]);
     return {
       approvalTarget: deployment.comet,
@@ -59,12 +58,12 @@ const compoundV3: LendingAdapter = {
     const action = sameAddress(req.to, req.from)
       ? encodeAction(deployment.comet, "withdraw(address,uint256)", [
           req.token,
-          amountParam(amount),
+          amount,
         ])
       : encodeAction(deployment.comet, "withdrawTo(address,address,uint256)", [
           req.to,
           req.token,
-          amountParam(amount),
+          amount,
         ]);
     return { actions: [action] };
   },
@@ -81,7 +80,7 @@ const compoundV3: LendingAdapter = {
       actions: [
         encodeAction(comet, "withdraw(address,uint256)", [
           req.token,
-          amountParam(req.amount as SmartAmount),
+          req.amount as SmartAmount,
         ]),
       ],
     };
@@ -127,14 +126,11 @@ const compoundV3: LendingAdapter = {
     }
     // Repaying is supplying the base asset while in debt.
     const action = sameAddress(req.onBehalfOf, req.from)
-      ? encodeAction(comet, "supply(address,uint256)", [
-          req.token,
-          amountParam(amount),
-        ])
+      ? encodeAction(comet, "supply(address,uint256)", [req.token, amount])
       : encodeAction(comet, "supplyTo(address,address,uint256)", [
           req.onBehalfOf,
           req.token,
-          amountParam(amount),
+          amount,
         ]);
     return { approvalTarget: comet, approvalAmount, actions: [action] };
   },

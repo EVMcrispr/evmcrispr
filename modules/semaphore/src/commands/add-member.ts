@@ -6,11 +6,7 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import {
-  amountParam,
-  isRuntimeValue,
-  smartValueElement,
-} from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, smartValueElement } from "@evmcrispr/sdk/onchain";
 import type Semaphore from "..";
 import { parseGroupId, requireSemaphore } from "../utils/semaphore";
 
@@ -44,7 +40,7 @@ export default defineCommand<Semaphore>({
         .send(
           "add to the group",
           encodeAction(address, "addMembers(uint256,uint256[])", [
-            amountParam(groupId),
+            groupId,
             commitment,
           ]),
           { noun: "addition" },
@@ -70,8 +66,8 @@ export default defineCommand<Semaphore>({
         .send(
           "add to the group",
           encodeAction(address, "addMembers(uint256,uint256[])", [
-            amountParam(groupId),
-            commitments.map(amountParam),
+            groupId,
+            commitments,
           ]),
           { noun: "addition" },
         );
@@ -83,10 +79,10 @@ export default defineCommand<Semaphore>({
       .send(
         "add to the group",
         encodeAction(address, "addMember(uint256,uint256)", [
-          amountParam(groupId),
+          groupId,
           isRuntimeValue(commitment)
             ? commitment
-            : amountParam(parseFieldInput(commitment, "commitment")),
+            : parseFieldInput(commitment, "commitment"),
         ]),
         { noun: "addition" },
       );

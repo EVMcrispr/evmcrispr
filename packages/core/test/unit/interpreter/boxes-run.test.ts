@@ -214,16 +214,19 @@ const ask = defineCommand({
     task.done(words`Signed ${signature}`);
   },
 });
-const Stub = defineModule("stub", {
-  create: { load: async () => ({ default: create }), description: "create" },
-  ask: { load: async () => ({ default: ask }), description: "ask" },
-  travel: { load: async () => ({ default: travel }), description: "travel" },
-  pair: { load: async () => ({ default: pair }), description: "pair" },
-  single: { load: async () => ({ default: single }), description: "single" },
-  raw: { load: async () => ({ default: raw }), description: "raw" },
-  follow: { load: async () => ({ default: follow }), description: "follow" },
-  wrap: { load: async () => ({ default: wrap }), description: "wrap" },
-  fork: { load: async () => ({ default: fork }), description: "fork" },
+const Stub = defineModule({
+  name: "stub",
+  commands: {
+    create: { load: async () => ({ default: create }), description: "create" },
+    ask: { load: async () => ({ default: ask }), description: "ask" },
+    travel: { load: async () => ({ default: travel }), description: "travel" },
+    pair: { load: async () => ({ default: pair }), description: "pair" },
+    single: { load: async () => ({ default: single }), description: "single" },
+    raw: { load: async () => ({ default: raw }), description: "raw" },
+    follow: { load: async () => ({ default: follow }), description: "follow" },
+    wrap: { load: async () => ({ default: wrap }), description: "wrap" },
+    fork: { load: async () => ({ default: fork }), description: "fork" },
+  },
 });
 const evml = createEvml({ account: ACCOUNT, transports: { 1: fakeTransport } });
 evml.use(Stub);

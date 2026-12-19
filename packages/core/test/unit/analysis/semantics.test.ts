@@ -14,214 +14,207 @@ import { createEvml, type EvmlTag } from "../../../src";
 class StubModule extends Module {
   constructor(context: ModuleContext) {
     super(
-      "stub",
       {
-        needtwo: defineCommand({
-          name: "needtwo",
-          args: [
+        name: "stub",
+        commands: {
+          needtwo: defineCommand({
+            name: "needtwo",
+            args: [
+              { name: "a", type: "string" },
+              { name: "b", type: "string" },
+            ],
+            run: async () => [],
+          }),
+          optone: defineCommand({
+            name: "optone",
+            args: [],
+            opts: [{ name: "foo", type: "string" }],
+            run: async () => [],
+          }),
+          olddep: defineCommand({
+            name: "olddep",
+            args: [],
+            opts: [
+              { name: "foo", type: "string" },
+              {
+                name: "old",
+                type: "string",
+                deprecated: "Write --foo instead.",
+              },
+            ],
+            run: async () => [],
+          }),
+          addrone: defineCommand({
+            name: "addrone",
+            args: [{ name: "x", type: "address" }],
+            run: async () => [],
+          }),
+          numone: defineCommand({
+            name: "numone",
+            args: [{ name: "n", type: "number" }],
+            run: async () => [],
+          }),
+          blockcmd: defineCommand({
+            name: "blockcmd",
+            args: [{ name: "body", type: "block" }],
+            run: async () => [],
+          }),
+          nob: defineCommand({
+            name: "nob",
+            args: [],
+            batchable: false,
+            run: async () => [],
+          }),
+          openbatch: defineCommand({
+            name: "openbatch",
+            args: [{ name: "body", type: "block" }],
+            createsBatchContext: true,
+            run: async () => [],
+          }),
+          setv: defineCommand({
+            name: "setv",
+            args: [
+              { name: "v", type: "variable" },
+              { name: "val", type: "any" },
+            ],
+            run: async () => [],
+          }),
+          // Declares errors; its optional argument is where a declaring
+          // helper goes when a test needs both owners on one line.
+          risky: defineCommand({
+            name: "risky",
+            args: [{ name: "value", type: "any", optional: true }],
+            errors: {
+              BelowMinimum: {
+                description: "Amount below the minimum",
+                fields: [{ name: "minimum", type: "number" }],
+              },
+              SameToken: { description: "Both sides are the same token" },
+              Shared: {
+                description: "Declared by the command with a code",
+                fields: [{ name: "code", type: "number" }],
+              },
+              Twin: { description: "Declared identically by both owners" },
+            },
+            run: async () => [],
+          }),
+          // Takes a write-abi argument: it can raise contract errors, which
+          // must not disable the declaration checks on its helpers.
+          abicall: defineCommand({
+            name: "abicall",
+            args: [
+              { name: "target", type: "address" },
+              { name: "signature", type: "write-abi" },
+              { name: "params", type: "any", rest: true },
+            ],
+            run: async () => [],
+          }),
+        },
+        helpers: {
+          htwo: defineHelper({
+            name: "htwo",
+            args: [
+              { name: "a", type: "string" },
+              { name: "b", type: "string" },
+            ],
+            run: async () => "ok",
+          }),
+          hnob: defineHelper({
+            name: "hnob",
+            args: [],
+            batchable: false,
+            run: async () => "ok",
+          }),
+          // hnob's on-chain face: same file, same declared flag, but a `!`
+          // node never evaluates at batch-build time.
+          "hnob!": defineHelper({
+            name: "hnob!",
+            args: [],
+            batchable: false,
+            run: async () => "ok",
+          }),
+          hopt: defineHelper({
+            name: "hopt",
+            args: [
+              { name: "a", type: "string" },
+              { name: "b", type: "string", optional: true },
+              { name: "c", type: "number", optional: true },
+            ],
+            run: async () => "ok",
+          }),
+          // Batchable flag carried ONLY by registry metadata (below) — the
+          // wrapper deliberately has no `.batchable` so the analyzer must
+          // read the declared flag without dynamically importing.
+          hmeta: defineHelper({
+            name: "hmeta",
+            args: [],
+            run: async () => "ok",
+          }),
+          // Declares errors of its own; `Shared` collides with the command's
+          // same-named declaration, `Twin` is identical to it.
+          hfail: defineHelper({
+            name: "hfail",
+            args: [],
+            errors: {
+              NoExplorer: {
+                description: "The chain has no supported explorer",
+                fields: [{ name: "chain", type: "number" }],
+              },
+              Failure: {
+                description: "The helper refused",
+                fields: [
+                  { name: "first", type: "number" },
+                  { name: "second", type: "number" },
+                ],
+              },
+              Shared: { description: "Declared by the helper without fields" },
+              Twin: { description: "Declared identically by both owners" },
+            },
+            run: async () => "ok",
+          }),
+        },
+        helperReturnTypes: {
+          htwo: "string",
+          hnob: "string",
+          "hnob!": "string",
+          hopt: "string",
+          hmeta: "string",
+          hfail: "string",
+        },
+        helperHasArgs: {
+          htwo: true,
+          hnob: false,
+          "hnob!": false,
+          hopt: true,
+          hmeta: false,
+          hfail: false,
+        },
+        helperArgDefs: {
+          htwo: [
             { name: "a", type: "string" },
             { name: "b", type: "string" },
           ],
-          run: async () => [],
-        }),
-        optone: defineCommand({
-          name: "optone",
-          args: [],
-          opts: [{ name: "foo", type: "string" }],
-          run: async () => [],
-        }),
-        olddep: defineCommand({
-          name: "olddep",
-          args: [],
-          opts: [
-            { name: "foo", type: "string" },
-            {
-              name: "old",
-              type: "string",
-              deprecated: "Write --foo instead.",
-            },
-          ],
-          run: async () => [],
-        }),
-        addrone: defineCommand({
-          name: "addrone",
-          args: [{ name: "x", type: "address" }],
-          run: async () => [],
-        }),
-        numone: defineCommand({
-          name: "numone",
-          args: [{ name: "n", type: "number" }],
-          run: async () => [],
-        }),
-        blockcmd: defineCommand({
-          name: "blockcmd",
-          args: [{ name: "body", type: "block" }],
-          run: async () => [],
-        }),
-        nob: defineCommand({
-          name: "nob",
-          args: [],
-          batchable: false,
-          run: async () => [],
-        }),
-        openbatch: defineCommand({
-          name: "openbatch",
-          args: [{ name: "body", type: "block" }],
-          createsBatchContext: true,
-          run: async () => [],
-        }),
-        setv: defineCommand({
-          name: "setv",
-          args: [
-            { name: "v", type: "variable" },
-            { name: "val", type: "any" },
-          ],
-          run: async () => [],
-        }),
-        // Declares errors; its optional argument is where a declaring
-        // helper goes when a test needs both owners on one line.
-        risky: defineCommand({
-          name: "risky",
-          args: [{ name: "value", type: "any", optional: true }],
-          errors: {
-            BelowMinimum: {
-              description: "Amount below the minimum",
-              fields: [{ name: "minimum", type: "number" }],
-            },
-            SameToken: { description: "Both sides are the same token" },
-            Shared: {
-              description: "Declared by the command with a code",
-              fields: [{ name: "code", type: "number" }],
-            },
-            Twin: { description: "Declared identically by both owners" },
-          },
-          run: async () => [],
-        }),
-        // Takes a write-abi argument: it can raise contract errors, which
-        // must not disable the declaration checks on its helpers.
-        abicall: defineCommand({
-          name: "abicall",
-          args: [
-            { name: "target", type: "address" },
-            { name: "signature", type: "write-abi" },
-            { name: "params", type: "any", rest: true },
-          ],
-          run: async () => [],
-        }),
-      },
-      {
-        htwo: defineHelper({
-          name: "htwo",
-          args: [
-            { name: "a", type: "string" },
-            { name: "b", type: "string" },
-          ],
-          run: async () => "ok",
-        }),
-        hnob: defineHelper({
-          name: "hnob",
-          args: [],
-          batchable: false,
-          run: async () => "ok",
-        }),
-        // hnob's on-chain face: same file, same declared flag, but a `!`
-        // node never evaluates at batch-build time.
-        "hnob!": defineHelper({
-          name: "hnob!",
-          args: [],
-          batchable: false,
-          run: async () => "ok",
-        }),
-        hopt: defineHelper({
-          name: "hopt",
-          args: [
+          hnob: [],
+          hfail: [],
+          hopt: [
             { name: "a", type: "string" },
             { name: "b", type: "string", optional: true },
             { name: "c", type: "number", optional: true },
           ],
-          run: async () => "ok",
-        }),
-        // Batchable flag carried ONLY by registry metadata (below) — the
-        // wrapper deliberately has no `.batchable` so the analyzer must
-        // read the declared flag without dynamically importing.
-        hmeta: defineHelper({
-          name: "hmeta",
-          args: [],
-          run: async () => "ok",
-        }),
-        // Declares errors of its own; `Shared` collides with the command's
-        // same-named declaration, `Twin` is identical to it.
-        hfail: defineHelper({
-          name: "hfail",
-          args: [],
-          errors: {
-            NoExplorer: {
-              description: "The chain has no supported explorer",
-              fields: [{ name: "chain", type: "number" }],
-            },
-            Failure: {
-              description: "The helper refused",
-              fields: [
-                { name: "first", type: "number" },
-                { name: "second", type: "number" },
-              ],
-            },
-            Shared: { description: "Declared by the helper without fields" },
-            Twin: { description: "Declared identically by both owners" },
-          },
-          run: async () => "ok",
-        }),
-      },
-      {
-        htwo: "string",
-        hnob: "string",
-        "hnob!": "string",
-        hopt: "string",
-        hmeta: "string",
-        hfail: "string",
-      },
-      {
-        htwo: true,
-        hnob: false,
-        "hnob!": false,
-        hopt: true,
-        hmeta: false,
-        hfail: false,
-      },
-      {
-        htwo: [
-          { name: "a", type: "string" },
-          { name: "b", type: "string" },
-        ],
-        hnob: [],
-        hfail: [],
-        hopt: [
-          { name: "a", type: "string" },
-          { name: "b", type: "string", optional: true },
-          { name: "c", type: "number", optional: true },
-        ],
-      },
-      {},
-      {},
-      {},
-      {},
-      context,
-      [
-        { name: "svc", type: "string", description: "Service URL." },
-        { name: "target", type: "address", description: "Address config." },
-        {
-          name: "endpoint",
-          type: "string",
-          description: "Config with a default.",
-          default: "https://example.com",
         },
-      ],
-      [],
-      [],
-      {},
-      // Registry-declared batchable metadata: hmeta's wrapper carries no
-      // `.batchable`, so the analyzer only sees this map.
-      { hmeta: false },
+        configs: [
+          { name: "svc", type: "string", description: "Service URL." },
+          { name: "target", type: "address", description: "Address config." },
+          {
+            name: "endpoint",
+            type: "string",
+            description: "Config with a default.",
+            default: "https://example.com",
+          },
+        ],
+        helperBatchable: { hmeta: false },
+      },
+      context,
     );
   }
 }

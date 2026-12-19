@@ -6,11 +6,7 @@ import {
   LONGEST_WAIT_SECONDS,
   words,
 } from "@evmcrispr/sdk";
-import {
-  amountParam,
-  getSmartCompileContext,
-  isRuntimeValue,
-} from "@evmcrispr/sdk/onchain";
+import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { requireAsyncDeposit } from "../erc7540";
@@ -70,7 +66,7 @@ export default defineCommand<Vault>({
     const action = encodeAction(
       vault,
       "requestDeposit(uint256,address,address) returns (uint256)",
-      [amountParam(amount), controller, owner],
+      [amount, controller, owner],
     );
     const actions = await approved(
       module,

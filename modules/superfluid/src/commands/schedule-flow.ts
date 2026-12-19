@@ -6,7 +6,7 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { amountParam, snapshotSmartAmount } from "@evmcrispr/sdk/onchain";
+import { snapshotSmartAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { FLOW_SCHEDULER } from "../addresses";
 import {
@@ -165,11 +165,11 @@ export default defineCommand<Superfluid>({
         [
           superToken,
           receiver,
-          amountParam(start),
-          amountParam(startWindow),
-          amountParam(flowRate),
-          amountParam(startAmount),
-          amountParam(end),
+          start,
+          startWindow,
+          flowRate,
+          startAmount,
+          end,
           "0x",
           "0x",
         ],

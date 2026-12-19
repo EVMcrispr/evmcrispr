@@ -2,9 +2,9 @@ import { defineModule } from "@evmcrispr/sdk";
 import { commands, helpers } from "./_generated";
 import { types } from "./argTypes";
 
-export default class Lending extends defineModule(
-  "lending",
+export default class Lending extends defineModule({
+  name: "lending",
   commands,
   helpers,
   types,
-) {}
+}) {}

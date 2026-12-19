@@ -5,7 +5,6 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -67,7 +66,7 @@ export default defineCommand<Superfluid>({
         encodeAction(
           GDA_FORWARDER,
           "distributeFlow(address,address,address,int96,bytes)",
-          [superToken, from, pool, amountParam(flowRate), "0x"],
+          [superToken, from, pool, flowRate, "0x"],
         ),
         { noun: "distribution" },
       );

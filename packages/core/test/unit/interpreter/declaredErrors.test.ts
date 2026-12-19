@@ -224,15 +224,15 @@ const onchain = defineHelper<Module, typeof HELPER_SHARED>({
 
 const load = <T>(value: T) => ({ load: async () => ({ default: value }) });
 
-const Declared = defineModule(
-  "declared",
-  {
+const Declared = defineModule({
+  name: "declared",
+  commands: {
     refuse: load(refuse),
     send: load(send),
     wrap: load(wrap),
     collect: load(collect),
   },
-  {
+  helpers: {
     gonnaFail: load(gonnaFail),
     id: load(id),
     shared: load(shared),
@@ -243,9 +243,8 @@ const Declared = defineModule(
     answer: load(answer),
     "onchain!": { ...load(onchain), onchain: true },
   },
-  {},
-  { answer: "42" },
-);
+  constants: { answer: "42" },
+});
 
 const fakeTransport = custom({
   request: async ({ method }: { method: string }) => {
