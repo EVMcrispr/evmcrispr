@@ -144,7 +144,12 @@ general smart contract interaction. Scripts run in a web terminal
 - Codegen script: `packages/sdk/scripts/codegen.ts`
 - ArgDef types: `address`, `number`, `string`, `bytes`, `bytes32`, `bool`,
   `array`, `any`, `write-abi`, `read-abi`, `token-symbol`, `block`,
-  `variable`, `helper`, `command`, `expression`, `dao`, `json-path`
+  `variable`, `helper`, `command`, `keyword`, `expression`, `dao`, `json-path`
+- A connector word is `{ name: "to", type: "keyword" }`: the framework checks
+  it, completes it and describes it, so `run` does not.
+- Before writing a chain argument, an amount, an approval, a block that is
+  sent as one transaction or a web request, look at "Shared Pieces" in
+  `writing-a-module.md`: the SDK has one of each.
 - Helpers return values.
 - The DSL is modular: `std` is loaded by default, others via `load <module>`
 

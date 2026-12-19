@@ -107,7 +107,8 @@ export default defineHelper<MyModule>({
 | `block` | Block of sub-commands |
 | `variable` | Variable name (`$name`) |
 | `helper` | Helper reference (`@name`) |
-| `command` | Command reference |
+| `command` | A bare word the command gives a meaning to (`max`) |
+| `keyword` | A word written as it is, the argument's own name: `{ name: "to", type: "keyword" }` |
 | `expression` | Expression to be evaluated |
 | `dao` | DAO identifier |
 | `json-path` | JSON path expression |
@@ -156,6 +157,23 @@ async run(module, args) {
   // ...
 }
 ```
+
+## Shared Pieces
+
+Use these instead of writing them again, so that every module behaves the
+same way:
+
+| Name | From | What it does |
+|------|------|--------------|
+| `module.setVariable(name, value)` | the module | Stores what a command made in its `variable` argument |
+| `collectBlock(module, block, interpreters, { name, sender })` | `@evmcrispr/sdk` | Runs the block of a command that sends its calls itself, and returns its transactions |
+| `asCalls(actions, name)` | `@evmcrispr/sdk` | Those transactions as `(to, value, data)`, refusing deployments and delegatecalls |
+| `chainArgType` | `@evmcrispr/sdk` | Argument type for a chain, by name or id |
+| `fetchJson(url, { service })` | `@evmcrispr/sdk` | Asks a web service, with a time limit and an error that names it |
+| `fetchGraphql(url, { query, variables }, { service })` | `@evmcrispr/sdk` | The same for a GraphQL service |
+| `parseAmount(value, module)` | `@evmcrispr/sdk/onchain` | An amount in base units, more than zero |
+| `parseAmountOrMax(value, module)` | `@evmcrispr/sdk/onchain` | The same, or the word `max` |
+| `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first; none with `--no-approve` |
 
 ## What a command shows
 

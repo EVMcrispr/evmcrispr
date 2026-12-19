@@ -266,6 +266,22 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 
 - `defineModule` takes one object, `defineModule({ name, commands, helpers, types, constants, configs, chains, events })`, in place of a list of arguments; `static readonly events` becomes its `events`. A class that extends `Module` directly calls `super(data, context)`, where `data` is a `ModuleData` with a `name`.
 - A name that moved to another entry has no alias in the old one, and what only the SDK's own code used is no longer exported.
+- A command has no `compile` hook, and an amount goes into a call as it is, without `amountParam`.
+
+**New, shared by every module:**
+
+- An argument of type `keyword` is a word written as it is (`to`, `from`, `into`). The editor now flags a wrong one before the script runs.
+- `chainArgType`, `module.setVariable`, `collectBlock`, `asCalls`, `fetchJson` and `fetchGraphql`; in `/onchain`, `parseAmount`, `parseAmountOrMax` and `approvalsFor`.
+
+**Behaviour changes:**
+
+- `governor` proposals and `aragonos:forward` refuse a delegatecall, and `aragonos:forward` refuses native value. Before, they were sent as something else.
+- A `governor` command inside a batch that already holds actions refuses, in its own block, a value read while the script is built: the actions before it could change that value.
+- `superfluid:distribute-flow` and `superfluid:schedule-flow` refuse a rate too small to be one unit per second, such as `1/y`, instead of setting it to zero.
+- A simulated Across or CCIP delivery fails when the recipient's balance cannot be read, instead of taking it for zero.
+- Bridges and `ens` take the name of a chain a module declares, such as `chiadoX`.
+- `giveth:claim` claims for the account that sends it (the Safe, inside a Safe block) and not for the connected wallet.
+- Most requests to web services (subgraphs, token lists, Across, Circle, Uniswap, Giveth) give up after 30 seconds, and their errors name the service.
 
 ## 0.11.1
 
