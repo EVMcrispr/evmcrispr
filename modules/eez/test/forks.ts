@@ -1,13 +1,20 @@
 /**
  * Local anvil forks of ChiadoX (Gnosis Chiado and its `chiadoX` rollup), one
- * per chain, for the eez tests. Nothing is sent upstream: the forks only read
- * from the testnets' RPCs (overridable with EEZ_FORK_UPSTREAM_<id>).
+ * per chain, for the eez tests. They read the testnets from the recordings
+ * in `fixtures/` (see scripts/rpc-recording.ts), so a run calls no RPC.
+ *
+ * To record the testnets as they are now, from the repo root:
+ *
+ *   EVMCRISPR_RPC_RECORD=1 bun scripts/run-integration-tests.ts --no-cache eez
+ *
+ * To run on the live testnets or on another node, set EEZ_FORK_UPSTREAM_<id>
+ * to its RPC.
  *
  * Each fork gets a free port of its own, so parallel runners never share
- * one, and both are stopped when the test process exits.
+ * one, and both are stopped once every test file has run.
  */
 
-import { afterAll } from "bun:test";
+import { join } from "node:path";
 import { getTransports } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import type { Address, Hex, PublicClient, TestClient } from "viem";
@@ -18,6 +25,8 @@ import {
   parseEther,
   toHex,
 } from "viem";
+import { atTestRunEnd } from "../../../scripts/anvil-config";
+import { serveRecordedRpc } from "../../../scripts/rpc-recording";
 import { EEZ_CHAINS } from "../src/constants";
 
 export const L1_ID = 10200;
@@ -25,15 +34,34 @@ export const L2_ID = 699169;
 /** The rollup's id in the registries (not its chain id). */
 export const L2_ROLLUP_ID = EEZ_CHAINS[L2_ID].rollupId;
 
+/** The RPC each chain is read from: the one given, or its recording. */
+function rpcOf(chainId: number, name: string, testnet: string): string {
+  const given = process.env[`EEZ_FORK_UPSTREAM_${chainId}`];
+  if (given) return given;
+  const rpc = serveRecordedRpc({
+    upstream: testnet,
+    file: join(import.meta.dir, "fixtures", `${name}.json.gz`),
+  });
+  atTestRunEnd.push(() => {
+    rpc.save();
+    rpc.stop();
+    if (rpc.missed.length > 0)
+      console.warn(
+        `${rpc.missed.length} reads of ${name} are not in its recording and went to ${testnet}: record it again (see modules/eez/test/forks.ts). ${rpc.missed.slice(0, 5).join(", ")}`,
+      );
+  });
+  return rpc.url;
+}
+
 const UPSTREAM: Record<number, string> = {
-  [L1_ID]: "https://chiadox.eez.dev/rpc/l1",
-  [L2_ID]: "https://chiadox.eez.dev/rpc/l2",
+  [L1_ID]: rpcOf(L1_ID, "chiado", "https://chiadox.eez.dev/rpc/l1"),
+  [L2_ID]: rpcOf(L2_ID, "chiadox", "https://chiadox.eez.dev/rpc/l2"),
 };
 
 export interface Fork {
   chainId: number;
   url: string;
-  /** The testnet RPC the fork reads from. */
+  /** The RPC the fork reads from. */
   upstream: string;
   client: PublicClient;
   test: TestClient<"anvil">;
@@ -59,8 +87,6 @@ async function chainIdAt(url: string): Promise<number | undefined> {
   }
 }
 
-const stops: (() => void)[] = [];
-
 /** A port nothing listens on, from the system: the shared anvil's port
  *  locks are reentrant within a process, so they cannot hand out two. */
 function freePort(): number {
@@ -75,14 +101,13 @@ function freePort(): number {
 }
 
 async function startFork(chainId: number): Promise<Fork> {
-  const upstream =
-    process.env[`EEZ_FORK_UPSTREAM_${chainId}`] ?? UPSTREAM[chainId];
+  const upstream = UPSTREAM[chainId];
   const port = freePort();
   const proc = Bun.spawn(
     ["anvil", "--fork-url", upstream, "--port", String(port), "--silent"],
     { stderr: "ignore", stdout: "ignore" },
   );
-  stops.push(() => proc.kill());
+  atTestRunEnd.push(() => proc.kill());
   const url = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 60_000;
   // Another program (an anvil nobody claimed the port of) may answer on
@@ -103,16 +128,15 @@ async function startFork(chainId: number): Promise<Fork> {
 }
 
 /**
- * Scripts read the two chains from their testnet RPCs, read-only, and send
+ * Scripts read the two chains from the same RPCs, read-only, and send
  * only inside `sim:fork`, whose node is the test run's own anvil (re-forked
  * to each chain it visits). The forks above stay out of it: a script's run
  * never resets them.
  */
 export function readTestnets(): void {
   for (const [id, url] of Object.entries(UPSTREAM)) {
-    const upstream = process.env[`EEZ_FORK_UPSTREAM_${id}`] ?? url;
-    process.env[`EVMCRISPR_RPC_URL_${id}`] = upstream;
-    process.env[`EVMCRISPR_FORK_URL_${id}`] = upstream;
+    process.env[`EVMCRISPR_RPC_URL_${id}`] = url;
+    process.env[`EVMCRISPR_FORK_URL_${id}`] = url;
   }
 }
 
@@ -125,13 +149,6 @@ export function eezForks(): Promise<{ l1: Fork; l2: Fork }> {
   );
   return forks;
 }
-
-afterAll(() => {
-  for (const stop of stops.splice(0)) stop();
-});
-process.on("exit", () => {
-  for (const stop of stops.splice(0)) stop();
-});
 
 /** Give `address` native currency on a fork. */
 export async function fund(

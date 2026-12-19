@@ -239,6 +239,11 @@ export async function followForkedBlock(): Promise<void> {
   await rpc("evm_setBlockGasLimit", [block.gasLimit]);
 }
 
+/** What to do when a `bun test` process is done, after every file: the test
+ *  preload runs them. An `afterAll` in a module that test files share runs
+ *  after the first file that loads it instead. */
+export const atTestRunEnd: (() => void)[] = [];
+
 /**
  * Reset a running anvil back to a pristine fork: discards every mutation
  * (mints, balances, sim:fork's reset-to-latest) so each caller starts

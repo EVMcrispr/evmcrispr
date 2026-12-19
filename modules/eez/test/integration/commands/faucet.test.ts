@@ -6,8 +6,8 @@ import { keccak256, stringToHex, toHex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { eezForks, type Fork, fund, L1_ID, readTestnets } from "../../forks";
 
-/** Fresh recipient per run: its balance starts at zero. */
-const recipient: `0x${string}` = `0x${toHex(BigInt(Date.now()) + 7n, { size: 20 }).slice(2)}`;
+/** A recipient nobody has funded: its balance starts at zero. */
+const recipient: `0x${string}` = `0x${toHex(0xe2e3007n, { size: 20 }).slice(2)}`;
 
 /** A test key, funded on the fork of Chiado the faucet sends on: the
  *  testnet has no pre-funded key. */

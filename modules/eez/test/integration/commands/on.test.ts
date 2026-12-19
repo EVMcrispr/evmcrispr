@@ -52,8 +52,8 @@ const valueAbi = parseAbi(["function setValue(uint256 v)"]);
 const ownerAbi = parseAbi(["function setOwner(address a)"]);
 const { registry } = EEZ_CHAINS[L1_ID];
 const freshAddress = (offset: bigint): `0x${string}` =>
-  `0x${toHex(BigInt(Date.now()) + offset, { size: 20 }).slice(2)}`;
-/** Targets nobody has proxied: fresh per run, so the create action is emitted. */
+  `0x${toHex(0xe2e2000n + offset, { size: 20 }).slice(2)}`;
+/** Targets nobody has proxied, so the create action is emitted. */
 const fresh = freshAddress(1n);
 const fresh2 = freshAddress(2n);
 const fresh4 = freshAddress(4n);
