@@ -28,17 +28,18 @@ export function parseRunnerArgs(argv: readonly string[]): RunnerArgs {
   return args;
 }
 
-/** Run `task` on each item, in order, at most `jobs` at once. */
+/** Run `task` on each item, in order, at most `jobs` at once; `worker`, from
+ *  0, is that of no other task running meanwhile. */
 export async function runPool<T>(
   items: readonly T[],
   jobs: number,
-  task: (item: T) => Promise<void>,
+  task: (item: T, worker: number) => Promise<void>,
 ): Promise<void> {
   const queue = [...items];
   await Promise.all(
-    Array.from({ length: Math.min(jobs, queue.length) }, async () => {
+    Array.from({ length: Math.min(jobs, queue.length) }, async (_, worker) => {
       for (let item = queue.shift(); item !== undefined; item = queue.shift())
-        await task(item);
+        await task(item, worker);
     }),
   );
 }

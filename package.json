@@ -19,6 +19,7 @@
     "test:unit": "bun scripts/with-anvil.ts turbo run test:unit --continue && bun test ./scripts/test",
     "test:integration": "bun scripts/run-integration-tests.ts",
     "test:coverage": "bun scripts/run-coverage.ts",
+    "test:check": "bun scripts/check-tests.ts",
     "dev:terminal": "bun --filter evmcrispr-terminal dev",
     "generate-docs": "bun scripts/generate-docs.ts",
     "sync-modules": "bun scripts/sync-modules.ts",
@@ -34,6 +35,7 @@
     "@types/node": "^26.6.2",
     "husky": "^9.1.7",
     "lint-staged": "^17.5.1",
+    "rolldown": "^1.2.9",
     "turbo": "^2.11.3",
     "typescript": "^7.0.2"
   },

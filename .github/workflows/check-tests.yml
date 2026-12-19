@@ -1,0 +1,70 @@
+name: Check the tests
+# Breaks the code in a few places and lists, in the job's summary, the
+# breakages no test noticed (scripts/check-tests.ts). It informs: a miss does
+# not fail the job.
+on:
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: How many places to break
+        default: "60"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Do the tests notice?
+    # A fork's pull request gets no RPC key, without which most suites fail.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # The same build as in ci.yml, where the choice is explained.
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: nightly-3e21718f4ac6c92c4e1867ddbe84ae9610e8317b
+      - name: Install Dependencies
+        run: bun i
+      - name: Build
+        run: bun run build
+      - name: Break the code and run its tests
+        run: |
+          echo "VITE_DRPC_API_KEY=$VITE_DRPC_API_KEY" >> .env
+          echo "VITE_PINATA_JWT=$VITE_PINATA_JWT" >> .env
+          if [ -n "$BASE" ]; then
+            bun scripts/check-tests.ts --jobs 3 --changed "origin/$BASE" --sample 20
+          else
+            bun scripts/check-tests.ts --jobs 3 --sample "${SAMPLE:-60}"
+          fi
+        env:
+          BASE: ${{ github.base_ref }}
+          SAMPLE: ${{ inputs.sample }}
+          VITE_DRPC_API_KEY: ${{ secrets.VITE_DRPC_API_KEY }}
+          VITE_PINATA_JWT: ${{ secrets.VITE_PINATA_JWT }}
+      - name: Keep the verdicts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-tests
+          path: coverage/check-tests.json
+          if-no-files-found: ignore

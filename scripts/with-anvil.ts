@@ -27,7 +27,10 @@ export async function runWithAnvilPort(
     anvil = undefined;
     release?.();
   };
+  let child: ReturnType<typeof Bun.spawn> | undefined;
   const onSignal = (signal: NodeJS.Signals) => {
+    // Not asked but stopped: a test in an endless loop answers no signal.
+    child?.kill("SIGKILL");
     cleanUp();
     process.exit(signal === "SIGINT" ? 130 : 143);
   };
@@ -41,7 +44,7 @@ export async function runWithAnvilPort(
       const endpoint = getEndpoint();
       if (release && !anvil && endpoint) await resetAnvil(endpoint);
     }
-    const child = Bun.spawn(argv, {
+    child = Bun.spawn(argv, {
       stdio: ["inherit", "inherit", "inherit"],
       env: process.env,
     });
