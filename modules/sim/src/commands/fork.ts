@@ -899,7 +899,7 @@ export default defineCommand<Sim>({
           action.method === "evm_increaseTime" &&
           (mode === "anvil" || mode === "hardhat")
         ) {
-          forkManager.noteTimeWarp(BigInt(action.params[0] as string));
+          forkManager.noteTimeWarp();
         }
       }
 
