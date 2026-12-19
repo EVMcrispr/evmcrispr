@@ -1,6 +1,5 @@
 import {
   artifactName,
-  BindingsSpace,
   defineCommand,
   downloadProgress,
   ErrorException,
@@ -165,14 +164,7 @@ export default defineCommand<Circom>({
       },
     );
 
-    module.bindingsManager.setBinding(
-      variable,
-      JSON.stringify({ proof, publicSignals }),
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, JSON.stringify({ proof, publicSignals }));
     const count = publicSignals.length;
     task.done(
       words`Proof generated with ${count} public signal${count === 1 ? "" : "s"}`,

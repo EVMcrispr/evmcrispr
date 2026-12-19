@@ -1,4 +1,4 @@
-import { BindingsSpace, defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, words } from "@evmcrispr/sdk";
 import { getAddress, isAddress, zeroAddress } from "viem";
 import type AragonOSx from "..";
 import { DAO_FACTORY_ABI } from "../abis";
@@ -93,14 +93,7 @@ export default defineCommand<AragonOSx>({
       account: await module.getConnectedAccount(true),
     });
 
-    module.bindingsManager.setBinding(
-      variable,
-      daoAddress,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, daoAddress);
 
     // Pre-cache the predicted DAO so a later `connect $variable` in the same
     // script works without waiting for indexing.

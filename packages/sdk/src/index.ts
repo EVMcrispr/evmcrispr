@@ -110,8 +110,16 @@ export {
   readBytes,
 } from "./utils/artifacts";
 export {
+  asCalls,
+  type BlockOptions,
+  collectBlock,
+  type PlainCall,
+} from "./utils/block";
+export {
   chainArgType,
   chainIdForName,
+  chainNameForId,
+  chainNames,
   resolveChainId,
 } from "./utils/chainArgType";
 export {

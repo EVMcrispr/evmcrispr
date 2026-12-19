@@ -1,5 +1,4 @@
 import {
-  BindingsSpace,
   chainLabel,
   defineCommand,
   ErrorException,
@@ -62,14 +61,7 @@ export default defineCommand<AragonOS>({
     const factoryAddr = MINIME_TOKEN_FACTORIES.get(chainId)!;
     const newTokenAddress = await module.reserveNextAddress(factoryAddr);
 
-    module.bindingsManager.setBinding(
-      variable,
-      newTokenAddress,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, newTokenAddress);
 
     return report
       .task(words`Create the token ${symbol} at ${newTokenAddress}`)

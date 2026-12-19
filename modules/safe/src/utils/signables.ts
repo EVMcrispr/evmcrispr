@@ -1,9 +1,4 @@
-import {
-  BindingsSpace,
-  decodeLocalCall,
-  ErrorException,
-  type Module,
-} from "@evmcrispr/sdk";
+import { decodeLocalCall, ErrorException, type Module } from "@evmcrispr/sdk";
 import {
   COMPOSABLE_EXECUTOR_ADDRESS,
   SMART_EXECUTOR_CODE_HASH,
@@ -153,13 +148,9 @@ export function bindSafeOutput(
   value: unknown,
 ) {
   if (name)
-    module.bindingsManager.setBinding(
+    module.setVariable(
       name,
       typeof value === "string" ? value : stringifySafeTransaction(value),
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
     );
 }
 function bytes(value: unknown): Hex {

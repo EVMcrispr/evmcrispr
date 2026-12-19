@@ -6,6 +6,7 @@ import {
   ErrorException,
   fieldItem,
   Num,
+  resolveChainId,
   tokenAmountFormatter,
   words,
 } from "@evmcrispr/sdk";
@@ -19,7 +20,6 @@ import { parseAbiItem, zeroAddress } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
 import type { BridgeFeeQuote } from "../adapters/types";
-import { resolveChainId } from "../argTypes";
 import { buildApprovalActions } from "../utils/approval";
 import { transferReading, transferTitle } from "../utils/follow";
 import { registerSimRelayHandler } from "../utils/sim";

@@ -1,6 +1,5 @@
 import type { Param, TransactionAction } from "@evmcrispr/sdk";
 import {
-  BindingsSpace,
   chainLabel,
   defineCommand,
   ErrorException,
@@ -373,14 +372,7 @@ export default defineCommand<Contracts>({
       throw new ErrorException("deploy: predicted address is zero");
     }
 
-    module.bindingsManager.setBinding(
-      variable,
-      predicted,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, predicted);
 
     return report
       .task(words`Deploy a contract at ${predicted}`)

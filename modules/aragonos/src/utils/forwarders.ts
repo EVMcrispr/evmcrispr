@@ -4,13 +4,7 @@ import type {
   Module,
   TransactionAction,
 } from "@evmcrispr/sdk";
-import {
-  ErrorException,
-  ErrorInvalid,
-  encodeAction,
-  isTransactionAction,
-  NodeType,
-} from "@evmcrispr/sdk";
+import { ErrorInvalid, encodeAction, NodeType } from "@evmcrispr/sdk";
 import {
   buildApprovalActions,
   constraint,
@@ -25,22 +19,6 @@ import {
 import type { PublicClient } from "viem";
 import { parseAbi, toHex, zeroAddress } from "viem";
 import { encodeSmartCallScript } from "./evmscripts";
-
-/**
- * Asserts that all actions are transaction actions.
- * Used by both connect and forward commands.
- */
-export const assertAllTransactionActions = (
-  actions: Action[],
-  commandName: string,
-): actions is TransactionAction[] => {
-  if (actions.find((a) => !isTransactionAction(a))) {
-    throw new ErrorException(
-      `can't use non-transaction actions inside a ${commandName} command`,
-    );
-  }
-  return true;
-};
 
 export const FORWARDER_TYPES = {
   NOT_IMPLEMENTED: 0,

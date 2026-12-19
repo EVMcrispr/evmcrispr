@@ -1,5 +1,5 @@
 import type { Module, TransactionAction } from "@evmcrispr/sdk";
-import { ErrorException, getEncodedCall } from "@evmcrispr/sdk";
+import { asCalls, ErrorException, getEncodedCall } from "@evmcrispr/sdk";
 import {
   byteLenParamOf,
   canonicalBytesParam,
@@ -136,17 +136,15 @@ export function encodeSmartCallScript(
   module: Module,
   actions: TransactionAction[],
 ): string | RuntimeValue {
+  for (const { operation, value } of actions)
+    if (operation === 1 || value)
+      throw new ErrorException(
+        "a forwarder's script cannot hold delegatecalls, or calls that send native value",
+      );
   const ctx = getSmartCompileContext(module);
-  if (!ctx) return encodeCallScript(actions as CallScriptAction[]);
+  if (!ctx) return encodeCallScript(asCalls(actions, "forward"));
   const parts: InputParam[] = [rawParam("0x00000001")];
   for (const action of actions) {
-    if (
-      action.operation === 1 ||
-      (action.value !== undefined && action.value !== 0n)
-    )
-      throw new ErrorException(
-        "CallsScript cannot represent delegatecalls or per-call native value",
-      );
     const call = getEncodedCall(action);
     const target = call?.target ?? action.to;
     if (!target) throw new ErrorException("CallsScript requires a target");

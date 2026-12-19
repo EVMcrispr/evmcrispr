@@ -110,14 +110,7 @@ export default defineCommand<Std>({
         "write",
       );
       validateArgType(variable, value, def.type);
-      module.bindingsManager.setBinding(
-        variable,
-        value,
-        USER,
-        true,
-        undefined,
-        true,
-      );
+      module.setVariable(variable, value);
       return;
     }
 

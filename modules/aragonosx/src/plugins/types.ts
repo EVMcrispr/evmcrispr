@@ -1,6 +1,5 @@
-import type { Action, Stage } from "@evmcrispr/sdk";
+import type { Action, PlainCall, Stage } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
-import type { OsxAction } from "../utils/osxActions";
 
 /** Options collected by `propose` and handed to the adapter. */
 export interface ProposeOpts {
@@ -33,7 +32,7 @@ export interface GovernanceAdapter {
   repoSubdomains: string[];
   buildCreateProposal(
     plugin: Address,
-    actions: OsxAction[],
+    actions: PlainCall[],
     opts: ProposeOpts,
   ): Action[];
   /** Absent for a plugin whose proposals are not followed. */

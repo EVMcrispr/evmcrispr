@@ -1,4 +1,4 @@
-import { BindingsSpace, defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, words } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { encodeFunctionData } from "viem";
 import type Ens from "..";
@@ -58,14 +58,7 @@ export default defineCommand<Ens>({
       sender,
       opts.salt as Hex | undefined,
     );
-    module.bindingsManager.setBinding(
-      variable,
-      address,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, address);
     return report
       .task(words`Deploy a resolver at ${address}`)
       .send("deploy the resolver", action, { noun: "deployment" });

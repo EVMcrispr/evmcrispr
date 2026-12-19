@@ -1,10 +1,4 @@
-import {
-  BindingsSpace,
-  defineCommand,
-  ErrorException,
-  Num,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, Num, words } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { deriveIdentity, IDENTITY_MESSAGE } from "../utils/identity";
 
@@ -46,14 +40,7 @@ export default defineCommand<Semaphore>({
     }
     const identity = await deriveIdentity(seed);
     module.storeIdentity(identity);
-    module.bindingsManager.setBinding(
-      variable,
-      Num.fromBigInt(identity.commitment),
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, Num.fromBigInt(identity.commitment));
     task.done(words`Ready, commitment \`${identity.commitment}\``);
   },
 });

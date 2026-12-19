@@ -1,6 +1,5 @@
 import type { Action, Address } from "@evmcrispr/sdk";
 import {
-  BindingsSpace,
   chainLabel,
   defineCommand,
   ErrorException,
@@ -72,14 +71,7 @@ export default defineCommand<AragonOS>({
     }
     const newDaoAddress = await module.reserveNextAddress(daoFactory);
 
-    module.bindingsManager.setBinding(
-      variable,
-      newDaoAddress,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, newDaoAddress);
 
     const registerName = await registerAragonId(module, daoName, newDaoAddress);
 

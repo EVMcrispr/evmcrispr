@@ -182,14 +182,7 @@ export default defineCommand<AragonOS>({
       kernel.address,
     );
 
-    module.bindingsManager.setBinding(
-      variable,
-      proxyContractAddress,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, proxyContractAddress);
 
     setApp(
       dao,

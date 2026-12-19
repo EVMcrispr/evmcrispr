@@ -4,6 +4,7 @@ import {
   appDisplayName,
   decodeCallScript,
   encodeCallScript,
+  encodeSmartCallScript,
   isCallScript,
   isRepoIdentifier,
   normalizeRole,
@@ -17,6 +18,14 @@ describe("AragonOS > utils > evmscripts", () => {
   const addr2 = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
   describe("encodeCallScript / decodeCallScript", () => {
+    it("refuses what a script would silently drop", () => {
+      const to = "0x1111111111111111111111111111111111111111";
+      for (const lost of [{ value: 1n }, { operation: 1 as const }])
+        expect(() =>
+          encodeSmartCallScript({} as never, [{ to, data: "0x", ...lost }]),
+        ).to.throw("a forwarder's script cannot hold");
+    });
+
     it("should encode and decode a single action", () => {
       const actions = [
         { to: addr1 as `0x${string}`, data: "0x11111111" as `0x${string}` },

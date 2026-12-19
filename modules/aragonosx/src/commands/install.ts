@@ -1,9 +1,4 @@
-import {
-  BindingsSpace,
-  defineCommand,
-  ErrorException,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
 import { getAddress, isAddress } from "viem";
 import type AragonOSx from "..";
 import { getDeployment, type KnownRepo } from "../addresses";
@@ -87,14 +82,7 @@ export default defineCommand<AragonOSx>({
       account: dao.address,
     });
 
-    module.bindingsManager.setBinding(
-      variable,
-      pluginAddress,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, pluginAddress);
 
     // Register the predicted plugin so later commands in the same script can
     // reference it by subdomain (and instance index).

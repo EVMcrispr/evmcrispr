@@ -1,24 +1,16 @@
-import type {
-  Action,
-  ActionOutcome,
-  BlockExpressionNode,
-  TransactionAction,
-} from "@evmcrispr/sdk";
+import type { ActionOutcome } from "@evmcrispr/sdk";
 import {
+  collectBlock,
   commaListItems,
   defineCommand,
   ErrorException,
   outsideText,
-  withSender,
   words,
 } from "@evmcrispr/sdk";
 
 import { isAddress } from "viem";
 import type AragonOS from "..";
-import {
-  assertAllTransactionActions,
-  batchForwarderActions,
-} from "../utils/forwarders";
+import { batchForwarderActions } from "../utils/forwarders";
 import { startedVote, voteReader } from "../utils/votes";
 
 export default defineCommand<AragonOS>({
@@ -57,8 +49,6 @@ export default defineCommand<AragonOS>({
     { forwarders = [], block },
     { opts, interpreters, report },
   ) {
-    const { interpretNode } = interpreters;
-
     const forwarderAppAddresses = forwarders as any[];
 
     const invalidForwarderApps: any[] = [];
@@ -77,25 +67,14 @@ export default defineCommand<AragonOS>({
 
     // The last forwarder in the chain is what the targets see as
     // msg.sender: `@sender` inside the block.
-    const blockActions = (await withSender(
-      module,
-      forwarderAppAddresses[forwarderAppAddresses.length - 1],
-      () =>
-        interpretNode(block as BlockExpressionNode, {
-          // Inherit hasActions from any enclosing batch context: reads inside
-          // this block can't see the outer batch's actions either.
-          batchContext: {
-            name: "forward",
-            hasActions: interpreters.batchContext?.hasActions ?? false,
-          },
-        }),
-    )) as Action[];
-
-    assertAllTransactionActions(blockActions, "forward");
+    const blockActions = await collectBlock(module, block, interpreters, {
+      name: "forward",
+      sender: forwarderAppAddresses[forwarderAppAddresses.length - 1],
+    });
 
     const actions = await batchForwarderActions(
       module,
-      blockActions as TransactionAction[],
+      blockActions,
       forwarderAppAddresses.reverse(),
       opts.context,
       opts["check-forwarder"],

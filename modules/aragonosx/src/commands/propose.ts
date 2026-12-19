@@ -1,13 +1,10 @@
-import type {
-  Action,
-  ActionOutcome,
-  BlockExpressionNode,
-} from "@evmcrispr/sdk";
+import type { ActionOutcome } from "@evmcrispr/sdk";
 import {
+  asCalls,
+  collectBlock,
   defineCommand,
   ErrorException,
   LONGEST_WAIT_SECONDS,
-  withSender,
   words,
 } from "@evmcrispr/sdk";
 
@@ -16,7 +13,6 @@ import { executedAtOnce, proposalTitle, stageOf } from "../follow";
 import { resolveAdapter } from "../plugins/registry";
 import { VOTE_OPTIONS } from "../plugins/types";
 import { toMetadataBytes } from "../utils/metadata";
-import { toOsxActions } from "../utils/osxActions";
 
 export default defineCommand<AragonOSx>({
   smartSupport: {
@@ -78,24 +74,16 @@ export default defineCommand<AragonOSx>({
     { plugin: pluginIdentifier, block },
     { opts, interpreters, report },
   ) {
-    const { interpretNode } = interpreters;
-
     const { dao, plugin } = module.resolvePlugin(pluginIdentifier, "propose");
     const adapter = resolveAdapter(plugin);
 
     // A passed proposal executes from the DAO: `@sender` inside the block.
-    const blockActions = (await withSender(module, dao.address, () =>
-      interpretNode(block as BlockExpressionNode, {
-        // Inherit hasActions from any enclosing batch context: reads inside
-        // this block can't see the outer batch's actions either.
-        batchContext: {
-          name: "propose",
-          hasActions: interpreters.batchContext?.hasActions ?? false,
-        },
-      }),
-    )) as Action[];
+    const blockActions = await collectBlock(module, block, interpreters, {
+      name: "propose",
+      sender: dao.address,
+    });
 
-    const osxActions = toOsxActions(blockActions, "propose");
+    const osxActions = asCalls(blockActions, "propose");
 
     let vote: number | undefined;
     if (opts.vote !== undefined) {

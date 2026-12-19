@@ -1,9 +1,14 @@
 import type { Reading } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, isNear, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  isNear,
+  resolveChainId,
+  words,
+} from "@evmcrispr/sdk";
 import type Bridges from "..";
 import { ADAPTERS, resolveAdapter } from "../adapters/registry";
 import type { BridgeAdapter, ClaimPlan } from "../adapters/types";
-import { resolveChainId } from "../argTypes";
 import { transferReading, transferTitle } from "../utils/follow";
 import {
   assertTxHash,

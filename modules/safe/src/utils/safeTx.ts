@@ -24,21 +24,6 @@ export interface SafeTx {
   nonce: bigint;
 }
 
-export const assertAllTransactionActions = (
-  actions: unknown[],
-  commandName: string,
-): TransactionAction[] => {
-  const invalid = actions.filter(
-    (a) => a && typeof a === "object" && "type" in (a as any),
-  );
-  if (invalid.length) {
-    throw new ErrorException(
-      `can't use non-transaction actions inside a ${commandName} command`,
-    );
-  }
-  return actions as TransactionAction[];
-};
-
 /**
  * Collapse a list of inner actions into the (to, value, data, operation) of
  * a single Safe transaction. One action passes through untouched; several

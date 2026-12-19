@@ -6,7 +6,6 @@ import {
   parseFieldInput,
 } from "@evmcrispr/module-circom";
 import {
-  BindingsSpace,
   defineCommand,
   downloadProgress,
   ErrorException,
@@ -176,7 +175,7 @@ export default defineCommand<Semaphore>({
       },
     );
 
-    module.bindingsManager.setBinding(
+    module.setVariable(
       variable,
       buildProofJson({
         merkleTreeDepth: BigInt(depth),
@@ -186,10 +185,6 @@ export default defineCommand<Semaphore>({
         scope: rawScope,
         points: packPoints(proof),
       }),
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
     );
     task.done("Membership proof generated");
   },

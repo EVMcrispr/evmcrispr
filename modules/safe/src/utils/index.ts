@@ -1,11 +1,10 @@
 import type {
-  Action,
   Address,
   BlockExpressionNode,
   NodesInterpreters,
   TransactionAction,
 } from "@evmcrispr/sdk";
-import { ErrorException, Num, withSender } from "@evmcrispr/sdk";
+import { collectBlock, ErrorException, Num } from "@evmcrispr/sdk";
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import {
   compileSmartBatch,
@@ -18,7 +17,6 @@ import { isAddressEqual } from "viem";
 import type Safe from "..";
 import { looksLikeTypedData } from "./hashes";
 import { joinBatch } from "./pending";
-import { assertAllTransactionActions } from "./safeTx";
 import {
   parseSafeSignable,
   type SafeMessageContent,
@@ -153,7 +151,7 @@ export const interpretSafeBlock = async (
     sentWithEnclosing?: boolean;
   } = {},
 ): Promise<TransactionAction[]> => {
-  let actions: Action[];
+  let actions: TransactionAction[];
   let pushed = false;
   const smartBatch = !!interpreters.batchContext?.smartState;
   if (block.smart && smartBatch)
@@ -178,31 +176,25 @@ export const interpretSafeBlock = async (
       smartPlans.set(lowered, plan);
       return lowered;
     }
-    // Inherit hasActions from any enclosing batch context: reads inside
-    // this block can't see the outer batch's actions either.
-    const batchContext = {
-      name: commandName,
-      hasActions: interpreters.batchContext?.hasActions ?? false,
-    };
-    if (options.sentWithEnclosing)
-      joinBatch(interpreters.batchContext, batchContext);
-    // The block's calls execute from the Safe: `@sender` is the Safe.
     // Inside a smart batch the block is still an ordinary one: it is built
     // now into the fixed transaction the Safe executes, not compiled.
-    actions = (await withSender(module, safe, () =>
-      withoutSmartCompileContext(module, () =>
-        interpreters.interpretNode(block, {
-          // Safe commands work unprefixed inside the block (like aragonos
-          // connect); std commands (`exec`, `batch`, …) resolve via the usual
-          // std fallback since no safe command shadows them.
-          blockInitializer: async () => {
-            module.pushSafe(safe);
-            pushed = true;
-          },
-          batchContext,
-        }),
-      ),
-    )) as Action[];
+    actions = await withoutSmartCompileContext(module, () =>
+      collectBlock(module, block, interpreters, {
+        name: commandName,
+        sender: safe,
+        // Safe commands work unprefixed inside the block (like aragonos
+        // connect); std commands (`exec`, `batch`, …) resolve via the usual
+        // std fallback since no safe command shadows them.
+        blockInitializer: async () => {
+          module.pushSafe(safe);
+          pushed = true;
+        },
+        onContext: (context) => {
+          if (options.sentWithEnclosing)
+            joinBatch(interpreters.batchContext, context);
+        },
+      }),
+    );
     // The Safe's transaction is hashed, reviewed and signed now: it cannot
     // hold a value the smart batch only resolves when it runs.
     if (smartBatch && hasRuntimeValue(actions))
@@ -213,5 +205,5 @@ export const interpretSafeBlock = async (
     if (pushed) module.popSafe();
   }
 
-  return assertAllTransactionActions(actions, commandName);
+  return actions;
 };

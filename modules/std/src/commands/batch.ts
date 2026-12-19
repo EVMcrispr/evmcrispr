@@ -1,13 +1,8 @@
-import type {
-  Action,
-  BatchedAction,
-  BlockExpressionNode,
-  TransactionAction,
-} from "@evmcrispr/sdk";
+import type { BatchedAction, BlockExpressionNode } from "@evmcrispr/sdk";
 import {
+  collectBlock,
   defineCommand,
   ErrorException,
-  isTransactionAction,
   passOn,
 } from "@evmcrispr/sdk";
 import { compileSmartBatch } from "@evmcrispr/sdk/onchain";
@@ -60,20 +55,9 @@ export default defineCommand<Std>({
         { type: "smartBatch", chainId: plan.chainId, from: account, plan },
       ]);
     }
-    const { interpretNode } = interpreters;
-
-    const blockActions = (await interpretNode(block as BlockExpressionNode, {
-      batchContext: { name: "batch", hasActions: false },
-    })) as Action[];
-
-    if (blockActions.find((a) => !isTransactionAction(a))) {
-      throw new ErrorException(
-        "can't use non-transaction actions inside a batch command",
-      );
-    }
-
-    const txActions = blockActions as TransactionAction[];
-
+    const txActions = await collectBlock(module, block, interpreters, {
+      name: "batch",
+    });
     if (txActions.length === 0) {
       return;
     }

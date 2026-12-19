@@ -1,10 +1,10 @@
-import type { Action, Module, NodesInterpreters } from "@evmcrispr/sdk";
-import {
-  ErrorException,
-  isTransactionAction,
-  Num,
-  withSender,
+import type {
+  Action,
+  BlockExpressionNode,
+  Module,
+  NodesInterpreters,
 } from "@evmcrispr/sdk";
+import { asCalls, collectBlock, ErrorException, Num } from "@evmcrispr/sdk";
 
 import type { Address, Hex, PublicClient } from "viem";
 import { encodeAbiParameters, keccak256, parseAbi, toHex } from "viem";
@@ -130,61 +130,31 @@ export interface BlockActions {
 }
 
 /**
- * Interpret a block of commands into the (targets, values, calldatas)
- * arrays a Governor proposal is made of, mirroring how std's `batch`
- * collects its actions.
+ * Run a block of commands into the (targets, values, calldatas) arrays a
+ * Governor proposal is made of. `sender` is who its calls are made from.
  */
 export async function collectBlockActions(
   commandName: string,
-  block: any,
+  block: BlockExpressionNode,
   interpreters: NodesInterpreters,
-  /** Who the block's calls execute from (`@sender` inside it). */
-  as?: { module: Module; sender: Address },
+  { module, sender }: { module: Module; sender: Address },
 ): Promise<BlockActions> {
-  const interpret = () =>
-    interpreters.interpretNode(block, {
-      // A batch around it may already hold actions, which reads in the block
-      // cannot see either.
-      batchContext: {
-        name: `governor:${commandName}`,
-        hasActions: interpreters.batchContext?.hasActions ?? false,
-      },
-    }) as Promise<Action[]>;
-  const blockActions = as
-    ? await withSender(as.module, as.sender, interpret)
-    : await interpret();
+  const name = `governor:${commandName}`;
+  const inner = await collectBlock(module, block, interpreters, {
+    name,
+    sender,
+  });
+  if (inner.length === 0)
+    throw new ErrorException(`${name} block must contain at least one action`);
 
-  if (blockActions.find((a) => !isTransactionAction(a))) {
-    throw new ErrorException(
-      `can't use non-transaction actions inside a governor:${commandName} block`,
-    );
-  }
-
-  const targets: Address[] = [];
-  const values: Num[] = [];
-  const calldatas: Hex[] = [];
-  let totalValue = 0n;
-
-  for (const action of blockActions) {
-    if (!isTransactionAction(action)) continue;
-    if (!action.to) {
-      throw new ErrorException(
-        `can't use contract-creation actions inside a governor:${commandName} block`,
-      );
-    }
-    targets.push(action.to);
-    values.push(Num.fromBigInt(action.value ?? 0n));
-    calldatas.push(action.data ?? "0x");
-    totalValue += action.value ?? 0n;
-  }
-
-  if (targets.length === 0) {
-    throw new ErrorException(
-      `governor:${commandName} block must contain at least one action`,
-    );
-  }
-
-  return { inner: blockActions, targets, values, calldatas, totalValue };
+  const calls = asCalls(inner, name);
+  return {
+    inner,
+    targets: calls.map((call) => call.to),
+    values: calls.map((call) => Num.fromBigInt(call.value)),
+    calldatas: calls.map((call) => call.data),
+    totalValue: calls.reduce((sum, call) => sum + call.value, 0n),
+  };
 }
 
 /**

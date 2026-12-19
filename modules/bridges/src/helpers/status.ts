@@ -1,8 +1,12 @@
-import { defineHelper, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  ErrorNotFound,
+  resolveChainId,
+} from "@evmcrispr/sdk";
 import type Bridges from "..";
 import { ADAPTERS } from "../adapters/registry";
 import type { BridgeAdapter } from "../adapters/types";
-import { resolveChainId } from "../argTypes";
 import {
   assertTxHash,
   findSourceReceipt,

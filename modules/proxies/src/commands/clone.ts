@@ -1,4 +1,4 @@
-import { BindingsSpace, defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, words } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { concatHex, getContractAddress, pad } from "viem";
 import type Proxies from "..";
@@ -73,14 +73,7 @@ export default defineCommand<Proxies>({
       action = { data: initCode, from };
     }
 
-    module.bindingsManager.setBinding(
-      variable,
-      predicted,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, predicted);
 
     return report
       .task(words`Deploy a clone of ${implementation} at ${predicted}`)

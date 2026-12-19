@@ -1,9 +1,4 @@
-import {
-  BindingsSpace,
-  defineCommand,
-  encodeAction,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { operationReader } from "../follow";
 import {
@@ -85,14 +80,7 @@ export default defineCommand<Governor>({
       salt,
     );
     if (variable) {
-      module.bindingsManager.setBinding(
-        variable,
-        operationId,
-        BindingsSpace.USER,
-        true,
-        undefined,
-        true,
-      );
+      module.setVariable(variable, operationId);
     }
 
     return report

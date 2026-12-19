@@ -1,6 +1,5 @@
 import {
   artifactName,
-  BindingsSpace,
   defineCommand,
   downloadProgress,
   ErrorException,
@@ -134,13 +133,9 @@ export default defineCommand<Noir>({
       { failed: unsatisfied },
     );
 
-    module.bindingsManager.setBinding(
+    module.setVariable(
       variable,
       JSON.stringify({ proof, publicInputs, oracle }),
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
     );
     const count = publicInputs.length;
     task.done(

@@ -1,8 +1,13 @@
-import { chainLabel, defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  defineHelper,
+  ErrorException,
+  Num,
+  resolveChainId,
+} from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
-import { resolveChainId } from "../argTypes";
 
 export default defineHelper<Bridges>({
   name: "fee",

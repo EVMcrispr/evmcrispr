@@ -1,6 +1,5 @@
 import type { WalletAction, Words } from "@evmcrispr/sdk";
 import {
-  BindingsSpace,
   defineCommand,
   ErrorException,
   NodeType,
@@ -12,7 +11,6 @@ import { getTypesForEIP712Domain, hashDomain, hashStruct } from "viem";
 import type Std from "..";
 
 const { VariableIdentifier } = NodeType;
-const { USER } = BindingsSpace;
 
 export default defineCommand<Std>({
   smartSupport: {
@@ -119,13 +117,6 @@ export default defineCommand<Std>({
     })) as string;
     task.done("Signed");
 
-    module.bindingsManager.setBinding(
-      varName,
-      signature,
-      USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(varName, signature);
   },
 });

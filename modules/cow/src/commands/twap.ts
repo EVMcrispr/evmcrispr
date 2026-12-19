@@ -1,6 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
-  BindingsSpace,
   coerceBoolean,
   compactAmount,
   defineCommand,
@@ -269,14 +268,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
         untilFilled: true,
       });
     rememberReference(module, ref);
-    module.bindingsManager.setBinding(
-      variable,
-      hash,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, hash);
     const actions: Action[] = [...setup.calls, provider.create(params)];
     if (native) actions.unshift(wrapAction(chainId, total));
     setup.commit();

@@ -1,6 +1,5 @@
-import { defineHelper, Num } from "@evmcrispr/sdk";
+import { defineHelper, Num, resolveChainId } from "@evmcrispr/sdk";
 import type Ens from "..";
-import { resolveChainId } from "../argTypes";
 
 // SLIP-44 coin type for ETH; every other EVM chain derives its coin type
 // from the chain id per ENSIP-11.

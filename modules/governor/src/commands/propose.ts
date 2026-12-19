@@ -1,5 +1,4 @@
 import {
-  BindingsSpace,
   defineCommand,
   encodeAction,
   LONGEST_WAIT_SECONDS,
@@ -71,14 +70,7 @@ export default defineCommand<Governor>({
     if (variable) {
       const proposalId = await resolveId(await module.getClient());
       known = proposalId;
-      module.bindingsManager.setBinding(
-        variable,
-        Num.fromBigInt(proposalId),
-        BindingsSpace.USER,
-        true,
-        undefined,
-        true,
-      );
+      module.setVariable(variable, Num.fromBigInt(proposalId));
     }
 
     // Only a governor with a timelock queues what passed.

@@ -1,10 +1,4 @@
-import {
-  BindingsSpace,
-  defineCommand,
-  encodeAction,
-  Num,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { readSemaphore, requireSemaphore } from "../utils/semaphore";
 
@@ -39,14 +33,7 @@ export default defineCommand<Semaphore>({
       members: [],
       lastBlock: await client.getBlockNumber(),
     });
-    module.bindingsManager.setBinding(
-      variable,
-      Num.fromBigInt(groupId),
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, Num.fromBigInt(groupId));
     return report
       .task(words`Create group ${groupId}`)
       .send(

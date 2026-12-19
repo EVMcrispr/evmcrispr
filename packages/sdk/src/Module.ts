@@ -13,6 +13,7 @@ import type {
   ModuleContext,
   ModuleData,
   NodesInterpreters,
+  UserBinding,
 } from "./types";
 import { BindingsSpace, resolveCommand, resolveHelper } from "./types";
 import { substituteConfigDefault } from "./utils/configVars";
@@ -209,6 +210,19 @@ export abstract class Module {
       from: address,
       nonce: BigInt(Math.max(txCount, this.nonces[key] ?? 0) + offset),
     });
+  }
+
+  /** Set a variable of the script, as `set $name value` does: for a command
+   *  that stores what it made in a `variable` argument. */
+  setVariable(name: string, value: NonNullable<UserBinding["value"]>): void {
+    this.bindingsManager.setBinding(
+      name,
+      value,
+      BindingsSpace.USER,
+      true,
+      undefined,
+      true,
+    );
   }
 
   async getClient(): Promise<PublicClient> {

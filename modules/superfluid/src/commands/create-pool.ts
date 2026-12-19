@@ -1,5 +1,4 @@
 import {
-  BindingsSpace,
   chainLabel,
   coerceBoolean,
   defineCommand,
@@ -83,14 +82,7 @@ export default defineCommand<Superfluid>({
       throw new ErrorException("create-pool: predicted address is zero");
     }
 
-    module.bindingsManager.setBinding(
-      variable,
-      predicted,
-      BindingsSpace.USER,
-      true,
-      undefined,
-      true,
-    );
+    module.setVariable(variable, predicted);
 
     return report
       .task(words`Create a pool of ${words.token(superToken)} at ${predicted}`)

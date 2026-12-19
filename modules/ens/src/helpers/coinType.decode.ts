@@ -1,6 +1,9 @@
-import { defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
+import {
+  chainNameForId,
+  defineHelper,
+  HelperFunctionError,
+} from "@evmcrispr/sdk";
 import type Ens from "..";
-import { chainNameOf } from "../argTypes";
 
 export default defineHelper<Ens>({
   name: "coinType.decode",
@@ -24,6 +27,6 @@ export default defineHelper<Ens>({
       );
     }
     const chainId = value & 0x7fffffff;
-    return chainNameOf(chainId) ?? String(chainId);
+    return chainNameForId(chainId) ?? String(chainId);
   },
 });
