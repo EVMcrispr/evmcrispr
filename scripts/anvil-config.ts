@@ -218,9 +218,9 @@ export async function isAnvilHealthy(): Promise<boolean> {
  * the latest block then shows the fork's base fee and gas limit, but the node
  * goes on asking for the ones it had: a transaction priced from the latest
  * block is refused ("max fee per gas less than block base fee") whenever an
- * earlier test left the fee high.
+ * earlier test left the fee high. The chain id is kept the same way.
  */
-export async function followForkedBlock(): Promise<void> {
+export async function followForkedBlock(chainId = 100): Promise<void> {
   const rpc = async (method: string, params: unknown[]): Promise<any> => {
     const res = await fetch(anvilUrl(), {
       method: "POST",
@@ -236,6 +236,7 @@ export async function followForkedBlock(): Promise<void> {
     return result;
   };
   const block = await rpc("eth_getBlockByNumber", ["latest", false]);
+  await rpc("anvil_setChainId", [chainId]);
   if (block.baseFeePerGas)
     await rpc("anvil_setNextBlockBaseFeePerGas", [block.baseFeePerGas]);
   await rpc("evm_setBlockGasLimit", [block.gasLimit]);

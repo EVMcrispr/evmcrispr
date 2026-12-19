@@ -56,7 +56,7 @@ async function requestReset(
     if (!res.ok) return false;
     const body = (await res.json()) as { error?: unknown };
     if (body.error !== undefined) return false;
-    await followForkedBlock();
+    await followForkedBlock(chainId);
     return true;
   } catch {
     return false;

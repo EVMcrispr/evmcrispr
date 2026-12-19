@@ -110,6 +110,45 @@ const forkTransport = (url: string) => http(url, { timeout: 60_000 });
  *  misses and the next one would come a whole block time later. */
 const LOCAL_POLLING_MS = 100;
 
+/** The ids a local node is given to tell it from the chain it forks. */
+const LOCAL_CHAIN_IDS = [1337, 31337];
+
+/** What the node a fork is about to reset was started with, when it is on
+ *  the chain it was started on. An earlier simulation may have left it on
+ *  another, with that one's id and gas limit. */
+async function startedWith(
+  client: PublicClient,
+  chainId: number,
+): Promise<LocalNodeChainState["started"]> {
+  const id = await client.getChainId();
+  if (id !== chainId && !LOCAL_CHAIN_IDS.includes(id)) return undefined;
+  const { gasLimit } = await client.getBlock({ blockTag: "pending" });
+  return { chainId: id, gasLimit };
+}
+
+/** Anvil's reset changes the chain's state and nothing else: the next block
+ *  would keep the chain id, base fee and gas limit of the chain it was on. */
+async function followChain(
+  handle: ForkHandle,
+  started: LocalNodeChainState["started"],
+): Promise<void> {
+  const set = (method: string, value: unknown) =>
+    handle.walletClient!.request({
+      method: method as any,
+      params: [value] as any,
+    });
+  const block = await handle.publicClient.getBlock();
+  await set("anvil_setChainId", started?.chainId ?? handle.chainId);
+  await set(
+    "anvil_setNextBlockBaseFeePerGas",
+    numberToHex(block.baseFeePerGas ?? 0n),
+  );
+  await set(
+    "evm_setBlockGasLimit",
+    numberToHex(started?.gasLimit ?? block.gasLimit),
+  );
+}
+
 /** Loose equality for RPC URLs that should be treated as the same node. */
 export function isSameLocalRpc(a: string, b: string): boolean {
   const normalize = (u: string) =>
@@ -190,6 +229,9 @@ interface LocalNodeChainState {
    *  was started on, which a reset keeps when it names no URL. */
   ownFork?: boolean;
   forkBlockNumber?: bigint;
+  /** What the node itself was started with, for the chain it forks: an id
+   *  or a gas limit of its own is kept. */
+  started?: { chainId?: number; gasLimit?: bigint };
   stateBlob?: `0x${string}`;
   /** A `wait` moved its clock. */
   warped: boolean;
@@ -601,6 +643,10 @@ export class ForkManager {
         ownFork,
         forkBlockNumber:
           pinBlockNumber !== undefined ? BigInt(pinBlockNumber) : undefined,
+        started:
+          ownFork && this.#nodeOnOwnFork
+            ? await startedWith(handle.publicClient, chainId)
+            : undefined,
         warped: false,
       };
       this.#local.set(chainId, state);
@@ -651,6 +697,8 @@ export class ForkManager {
       );
     }
     if (!state.ownFork && state.upstreamRpcUrl) this.#nodeOnOwnFork = false;
+
+    if (prefix === "anvil") await followChain(handle, state.started);
 
     // Pin the fork base on first visit so revisits re-fork the same block.
     if (state.forkBlockNumber === undefined) {
