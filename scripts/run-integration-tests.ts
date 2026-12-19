@@ -1,9 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Integration test runner script
- * Starts Anvil, runs integration tests sequentially for each module, then stops Anvil.
- * This ensures tests don't run in parallel against the same Anvil instance.
- */
 import {
   existsSync,
   mkdirSync,
@@ -12,6 +7,18 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+/**
+ * Integration test runner script
+ *
+ *   bun scripts/run-integration-tests.ts [--jobs N] [--no-cache] [filter…]
+ *
+ * Runs each workspace's integration tests against an anvil that nothing else
+ * uses. With several jobs (the default), that many workspaces run at once,
+ * each in a runner of its own with its own anvil and port, and each one's
+ * output is printed whole when it ends. Within a workspace the files run one
+ * after another: they share its anvil, and change its state.
+ */
+import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import {
   ANVIL_PORT_ENV,
@@ -24,6 +31,7 @@ import {
   spawnAnvil,
   waitForAnvil,
 } from "./anvil-config";
+import { parseRunnerArgs, runPool } from "./test-pool";
 
 // Every workspace with a test/integration directory — derived from the
 // filesystem so new modules are picked up without touching this script.
@@ -40,37 +48,17 @@ const allPackages = ["packages", "modules"].flatMap((group) =>
     .map((entry) => `${group}/${entry.name}`)
     .sort(),
 );
-const argv = process.argv.slice(2);
-const useCache =
-  !argv.includes("--no-cache") && process.env.FORCE_INTEGRATION !== "1";
-const filters = argv.filter((a) => a !== "--no-cache");
-const PACKAGES_WITH_INTEGRATION_TESTS =
-  filters.length === 0
+const args = parseRunnerArgs(process.argv.slice(2));
+const useCache = !args.noCache && process.env.FORCE_INTEGRATION !== "1";
+const PACKAGES_WITH_INTEGRATION_TESTS = args.only
+  ? [args.only]
+  : args.filters.length === 0
     ? allPackages
-    : allPackages.filter((pkg) => filters.some((f) => pkg.includes(f)));
-
-// Claim a port before anything touches anvil, and export it so the child test
-// processes inherit it. Two runners in the same checkout otherwise share one
-// anvil, and whichever resets the fork first breaks the other's suite in ways
-// that reproduce nowhere.
-const anvilPortLock = acquireAnvilPort();
-process.env[ANVIL_PORT_ENV] = String(anvilPortLock.port);
-if (anvilPortLock.port !== 8545) {
-  console.log(
-    `anvil: port ${anvilPortLock.port} (8545 is in use by another runner)`,
-  );
-}
-
-await loadEnv();
-
-const endpoint = getEndpoint();
-if (!endpoint) {
-  console.error("ERROR: set EVMCRISPR_RPC_URL_100 or VITE_DRPC_API_KEY");
-  process.exit(1);
-}
-
-console.log("Starting Anvil...");
-let anvil = await ensureAnvil();
+    : allPackages.filter((pkg) => args.filters.some((f) => pkg.includes(f)));
+// A suite mostly waits for its anvil and the RPC behind it: more than two
+// cores each gains little, and past eight the longest suite sets the time.
+const JOBS =
+  args.jobs ?? Math.min(8, Math.max(2, Math.floor(availableParallelism() / 2)));
 
 /**
  * Skip a suite whose inputs have not changed since it last passed.
@@ -82,8 +70,8 @@ let anvil = await ensureAnvil();
  * re-runs one.
  *
  * Deliberately NOT turbo: turbo would run the suites in parallel against a
- * single shared anvil, and these tests mutate chain state and reset between
- * packages. Order already matters enough to have produced flaky failures.
+ * single shared anvil, and these tests mutate chain state. Here each job has
+ * an anvil of its own.
  *
  * Only PASSES are recorded, so a failing suite always re-runs. Chain state is
  * not part of the key — the fork block moves on its own, so pass
@@ -104,7 +92,7 @@ function hashTree(dir: string, hasher: Bun.CryptoHasher): void {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       hashTree(full, hasher);
-    } else if (/\.(ts|json|md|sol)$/.test(entry.name)) {
+    } else if (/\.(ts|json|md|sol|gz)$/.test(entry.name)) {
       // Size plus mtime rather than contents: a full sweep would otherwise
       // read tens of megabytes to decide it has nothing to do.
       const st = statSync(full);
@@ -171,29 +159,74 @@ function memoryCapPrefix(): string[] {
   ];
 }
 
-const capPrefix = memoryCapPrefix();
-if (capPrefix.length === 0) {
-  console.warn("systemd-run unavailable — suites run without a memory cap");
+/** Time each suite took when it last ran, to start the longest first. */
+const TIMES_FILE = join(CACHE_DIR, "integration-times.json");
+function readTimes(): Record<string, number> {
+  try {
+    return JSON.parse(readFileSync(TIMES_FILE, "utf8"));
+  } catch {
+    return {};
+  }
 }
 
-let exitCode = 0;
+/** The size of a suite's tests: what stands for its time until it has run. */
+function testBytes(dir: string): number {
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    total += entry.isDirectory() ? testBytes(full) : statSync(full).size;
+  }
+  return total;
+}
 
-try {
-  const cache = useCache ? readCache() : {};
-  let skipped = 0;
+/** Run one workspace's tests on this process's anvil; its exit code. */
+async function runSuite(pkg: string): Promise<number> {
+  // Claim a port before anything touches anvil, and export it so the child test
+  // processes inherit it. Two runners in the same checkout otherwise share one
+  // anvil, and whichever resets the fork first breaks the other's suite in ways
+  // that reproduce nowhere.
+  const anvilPortLock = acquireAnvilPort();
+  process.env[ANVIL_PORT_ENV] = String(anvilPortLock.port);
+  if (anvilPortLock.port !== 8545) {
+    console.log(
+      `anvil: port ${anvilPortLock.port} (8545 is in use by another runner)`,
+    );
+  }
 
-  for (const pkg of PACKAGES_WITH_INTEGRATION_TESTS) {
-    const key = suiteKey(pkg);
-    if (useCache && cache[pkg] === key) {
-      console.log(`--- ${pkg}: unchanged since it last passed, skipping ---`);
-      skipped += 1;
-      continue;
-    }
+  let anvil: Awaited<ReturnType<typeof ensureAnvil>>;
+  let suite: ReturnType<typeof Bun.spawn> | undefined;
+  const cleanUp = () => {
+    suite?.kill();
+    anvil?.kill();
+    anvilPortLock.release();
+  };
+  const onSignal = (signal: NodeJS.Signals) => {
+    cleanUp();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
 
-    // Every package starts from the pristine pinned fork: a reset discards
-    // whatever the previous suite mutated (mints, sim:fork resets...). It
-    // doubles as a health check — anvil 1.5.x occasionally wedges (alive
-    // but unresponsive), so a failed reset triggers a restart.
+  await loadEnv();
+
+  const endpoint = getEndpoint();
+  if (!endpoint) {
+    console.error("ERROR: set EVMCRISPR_RPC_URL_100 or VITE_DRPC_API_KEY");
+    return 1;
+  }
+
+  console.log("Starting Anvil...");
+  anvil = await ensureAnvil();
+
+  const capPrefix = memoryCapPrefix();
+  if (capPrefix.length === 0)
+    console.warn("systemd-run unavailable — suites run without a memory cap");
+
+  try {
+    // Start from the pristine pinned fork, whatever an anvil left on this
+    // port has been through. It doubles as a health check — anvil 1.5.x
+    // occasionally wedges (alive but unresponsive), so a failed reset
+    // triggers a restart.
     if (!(await resetAnvil(endpoint))) {
       console.warn("anvil: reset failed — restarting…");
       anvil?.kill();
@@ -201,16 +234,13 @@ try {
       anvil = await spawnAnvil(endpoint);
       if (!(await waitForAnvil(30_000))) {
         console.error("ERROR: could not restart anvil, aborting");
-        exitCode = 1;
-        break;
+        return 1;
       }
     }
-
-    console.log(`\n--- Running integration tests: ${pkg} ---`);
     // A cold fork pulls every account and slot it touches from the upstream
     // RPC: a lifecycle test spends most of its time there, ~27s on anvil up
     // to 1.7 (too close to the old 30s) and ~52s from 1.8, which fetches more.
-    const result = Bun.spawnSync(
+    suite = Bun.spawn(
       [
         ...capPrefix,
         "bun",
@@ -220,31 +250,92 @@ try {
         "./test/integration",
       ],
       {
-        cwd: resolve(import.meta.dir, "..", pkg),
+        cwd: resolve(ROOT, pkg),
         env: process.env,
         stdout: "inherit",
         stderr: "inherit",
       },
     );
-    if (result.exitCode === 0) {
-      cache[pkg] = key;
-      if (useCache) writeCache(cache);
-    } else {
-      exitCode = 1;
-      delete cache[pkg];
-      if (useCache) writeCache(cache);
-    }
+    return await suite.exited;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    cleanUp();
   }
-
-  if (skipped > 0) {
-    console.log(
-      `\n${skipped} suite(s) skipped as unchanged — \`--no-cache\` runs everything.`,
-    );
-  }
-} finally {
-  console.log("\nStopping Anvil...");
-  anvil?.kill();
-  anvilPortLock.release();
 }
+if (args.only) process.exit(await runSuite(args.only));
 
-process.exit(exitCode);
+const cache = useCache ? readCache() : {};
+const times = readTimes();
+const keys = new Map(
+  PACKAGES_WITH_INTEGRATION_TESTS.map((pkg) => [pkg, suiteKey(pkg)]),
+);
+const todo = PACKAGES_WITH_INTEGRATION_TESTS.filter(
+  (pkg) => !(useCache && cache[pkg] === keys.get(pkg)),
+);
+const skipped = PACKAGES_WITH_INTEGRATION_TESTS.length - todo.length;
+const size = new Map(
+  todo.map((pkg) => [pkg, testBytes(resolve(ROOT, pkg, "test/integration"))]),
+);
+// Those not timed yet first, the largest first: one may be the longest.
+todo.sort(
+  (a, b) =>
+    (times[b] ?? Number.POSITIVE_INFINITY) -
+      (times[a] ?? Number.POSITIVE_INFINITY) || size.get(b)! - size.get(a)!,
+);
+
+const started = Date.now();
+const seconds = (ms: number) => `${(ms / 1000).toFixed(0)} s`;
+const running = new Set<ReturnType<typeof Bun.spawn>>();
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.once(signal, async () => {
+    // Each runner stops its own suite and anvil.
+    for (const child of running) child.kill("SIGTERM");
+    await Promise.all([...running].map((child) => child.exited));
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  });
+
+const failed: string[] = [];
+const alone = Math.min(JOBS, todo.length) <= 1;
+await runPool(todo, JOBS, async (pkg) => {
+  const from = Date.now();
+  if (alone) console.log(`\n--- Running integration tests: ${pkg} ---`);
+  const child = Bun.spawn(["bun", import.meta.path, "--only", pkg], {
+    stdout: alone ? "inherit" : "pipe",
+    stderr: alone ? "inherit" : "pipe",
+  });
+  running.add(child);
+  const output = alone
+    ? []
+    : await Promise.all(
+        [child.stdout, child.stderr].map((stream) =>
+          new Response(stream as ReadableStream).text(),
+        ),
+      );
+  const code = await child.exited;
+  running.delete(child);
+  const took = Date.now() - from;
+  if (!alone)
+    console.log(
+      `\n--- Integration tests: ${pkg} (${code === 0 ? "passed" : "FAILED"}, ${seconds(took)}) ---\n${output.join("")}`,
+    );
+  if (code === 0) {
+    cache[pkg] = keys.get(pkg)!;
+    times[pkg] = took;
+  } else {
+    failed.push(pkg);
+    delete cache[pkg];
+  }
+  mkdirSync(CACHE_DIR, { recursive: true });
+  writeFileSync(TIMES_FILE, JSON.stringify(times, null, 2));
+  if (useCache) writeCache(cache);
+});
+
+if (skipped > 0)
+  console.log(
+    `\n${skipped} suite(s) skipped as unchanged — \`--no-cache\` runs everything.`,
+  );
+console.log(
+  `\n${todo.length - failed.length} of ${todo.length} suites passed in ${seconds(Date.now() - started)}, ${Math.min(JOBS, todo.length)} at a time.${failed.length > 0 ? ` Failed: ${failed.join(", ")}` : ""}`,
+);
+process.exit(failed.length > 0 ? 1 : 0);
