@@ -298,13 +298,16 @@ export async function createRpcBackend(
   }
 
   /** A failed call as the in-process engines report it: the decoded
-   *  reason, else `fallback` (the node's own words describe its tracer, not
-   *  the contract). */
+   *  reason, else the one the node gives as text only, else `fallback` (its
+   *  other words describe its tracer, not the contract). */
   function failure(result: CallResult, fallback: string): RevertError {
     const data = result.error?.data ?? result.returnData;
     const reason = data && data !== "0x" ? describeRevertData(data) : undefined;
+    const said = /^execution reverted: (.+)$/s.exec(
+      result.error?.message ?? "",
+    )?.[1];
     return new RevertError(
-      reason ?? fallback,
+      reason ?? said ?? fallback,
       data && data !== "0x" ? data : undefined,
     );
   }
