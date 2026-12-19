@@ -20,6 +20,7 @@ import type {
 } from "../types";
 import { BindingsSpace, isTransactionAction, NodeType } from "../types";
 import { coerceAbiValue, getEncodedCall } from "../utils/encoders";
+import { evaluateAll } from "../utils/evaluateAll";
 import { Num } from "../utils/Num";
 import { withSender } from "../utils/sender";
 import { guardAbiInteger } from "./abi-guards";
@@ -171,18 +172,16 @@ export async function interpretSmartValue(
     const elements = (node as any).elements as Node[];
     if (elements?.every((n) => n.type === NodeType.NamedArg)) {
       return Object.fromEntries(
-        await Promise.all(
-          elements.map(async (n: any) => [
-            n.name,
-            await interpretSmartValue(ctx, n.value),
-          ]),
-        ),
+        await evaluateAll(ctx.interpreters, elements, async (n: any) => [
+          n.name,
+          await interpretSmartValue(ctx, n.value),
+        ]),
       );
     }
-    return Promise.all(
-      (elements ?? node.value ?? []).map((n: Node) =>
-        interpretSmartValue(ctx, n),
-      ),
+    return evaluateAll(
+      ctx.interpreters,
+      (elements ?? node.value ?? []) as Node[],
+      (n) => interpretSmartValue(ctx, n),
     );
   }
   if (isBangHelperNode(node)) {

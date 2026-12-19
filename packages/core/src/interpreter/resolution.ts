@@ -113,6 +113,22 @@ export function locateHelper(
   };
 }
 
+/** Whether evaluating `h` may point the script at another chain
+ *  (`switchesChain`). A `def` may call any helper, so it may too as soon
+ *  as a loaded module has one that does. */
+export function mayChangeChain(
+  h: HelperFunctionNode,
+  input: ResolutionInput,
+): boolean {
+  const target = locateHelper(h, input);
+  if (target.kind === "module")
+    return target.module.helperSwitchesChain[target.localName] === true;
+  return (
+    target.kind === "def" &&
+    input.modules().some((m) => Object.keys(m.helperSwitchesChain).length > 0)
+  );
+}
+
 export function locateCommand(
   c: CommandExpressionNode,
   input: ResolutionInput,

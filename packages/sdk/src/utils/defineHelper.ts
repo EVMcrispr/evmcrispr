@@ -110,6 +110,11 @@ export interface HelperConfigShared<
    *  actions in the same batch. (Smart batches lift the gate: their
    *  compile-faced reads evaluate on-chain, in sequence.) */
   batchable?: boolean;
+  /** Whether evaluating it, on either face, points the script at another chain while it evaluates
+   *  its arguments. The current chain is one for the whole script, so the
+   *  values evaluated beside such a helper (array elements, a call's
+   *  arguments) wait for each other instead of overlapping. */
+  switchesChain?: boolean;
   /** Only available when `VITE_PUBLIC_EXPERIMENTAL` is enabled. */
   experimental?: boolean;
   /** Off-chain face: interpret the helper at composition time. Optional

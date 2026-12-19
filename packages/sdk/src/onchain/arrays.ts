@@ -385,15 +385,17 @@ export async function typedArrayParts(
   nodes: readonly Node[],
   helper: string,
 ): Promise<TypedArrayArg[]> {
-  const parts = await Promise.all(
-    nodes.map(async (node) => {
+  const parts = await evaluateAll(
+    ctx.interpreters,
+    nodes,
+    async (node): Promise<{ array?: TypedArrayArg; value?: unknown[] }> => {
       if (node.type === NodeType.CallExpression || isBangHelperNode(node))
         return { array: await typedArrayArg(ctx, node, helper) };
       const value = await ctx.interpreters.interpretNode(node);
       if (!Array.isArray(value))
         throw new ErrorException(`@${helper} expects array parts`);
       return { value };
-    }),
+    },
   );
   const element =
     parts.find((p) => p.array)?.array?.element ??
@@ -528,6 +530,7 @@ export function packedArrayOperand(
   };
 }
 
+import { evaluateAll } from "../utils/evaluateAll";
 import {
   canonicalArgSpec,
   canonicalBytesParam,

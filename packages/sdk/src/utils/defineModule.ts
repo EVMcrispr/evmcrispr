@@ -38,6 +38,7 @@ function createModuleClass<M extends Module>(
   experimentalHelpers: string[] = [],
   helperOnchain: Record<string, boolean> = {},
   helperBatchable: Record<string, boolean> = {},
+  helperSwitchesChain: Record<string, boolean> = {},
 ): IModuleConstructor {
   return class extends Module {
     static readonly moduleName = name;
@@ -62,6 +63,7 @@ function createModuleClass<M extends Module>(
         experimentalHelpers,
         helperOnchain,
         helperBatchable,
+        helperSwitchesChain,
       );
     }
   } as IModuleConstructor;
@@ -122,6 +124,7 @@ export function defineModule(
   const helperDescriptions: Record<string, string> = {};
   const helperOnchain: Record<string, boolean> = {};
   const helperBatchable: Record<string, boolean> = {};
+  const helperSwitchesChain: Record<string, boolean> = {};
   if (helperImports) {
     for (const [k, entry] of Object.entries(helperImports)) {
       if (entry.experimental && !experimentalOn) {
@@ -134,6 +137,9 @@ export function defineModule(
       }
       if (entry.batchable !== undefined) {
         helperBatchable[k] = entry.batchable;
+      }
+      if (entry.switchesChain) {
+        helperSwitchesChain[k] = true;
       }
       if (entry.returnType) {
         helperReturnTypes[k] = entry.returnType;
@@ -166,5 +172,6 @@ export function defineModule(
     experimentalHelpers,
     helperOnchain,
     helperBatchable,
+    helperSwitchesChain,
   );
 }

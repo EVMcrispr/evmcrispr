@@ -341,6 +341,18 @@ export default defineCommand<Sim>({
       entry.running(dstChainId, forkManager.tenderlyLinks);
     };
 
+    module.visitFork = async (chainId, fn) => {
+      const back = forkManager.active.chainId;
+      if (chainId !== back && !forkManager.visited(chainId)) return fn();
+      const { publicClient } = await forkManager.activate(chainId);
+      module.context.setClient(publicClient);
+      try {
+        return await fn();
+      } finally {
+        await forkManager.activate(back);
+      }
+    };
+
     // ── Virtual admin methods for relay deliveries ───────────────────────
 
     const readTokenBalance = (token: Address, owner: Address) =>
@@ -1164,6 +1176,7 @@ export default defineCommand<Sim>({
       module.pendingDeliveries.length = 0;
       module.mode = null;
       module.activeChainId = null;
+      module.visitFork = null;
       module.relayHandlers.length = 0;
       // Simulated off-chain effects (recorded by commands that skipped a
       // real API write) must not outlive the fork.

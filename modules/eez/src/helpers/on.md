@@ -4,7 +4,7 @@ title: "@eez:on"
 
 Evaluate an expression as if the script were on another chain, and return its value: helpers, `::` calls, variables and arithmetic resolve against that chain (reads only).
 
-**On-chain (`@eez:on!`)**: Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; `sim:fork --using anvil` composes it on forks.
+**On-chain (`@eez:on!`)**: Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; forks need `sim:fork --using anvil`.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -35,7 +35,7 @@ print @eez:on(chiadoX @balance(ETH @me))
 
 ## Notes
 
-- The expression runs with the script's client switched to the target chain and the previous client restored afterwards. Inside a `sim:fork` it reads the target chain itself, not its fork: read a fork through a `switch` block. Everything inside resolves against the target chain: `@balance`, `@token:balance`, `::` reads, other modules' helpers (e.g. `@eez:proxy` computes the proxy on that chain), nested `@eez:on`.
+- The expression runs with the script's client switched to the target chain and the previous client restored afterwards. Inside a `sim:fork` it reads the target chain's fork, with what the simulation did there; a chain the simulation has not been to is read as it is. Everything inside resolves against the target chain: `@balance`, `@token:balance`, `::` reads, other modules' helpers (e.g. `@eez:proxy` computes the proxy on that chain), nested `@eez:on`.
 - Read-only by construction: helpers cannot emit actions, so `exec`-style writes are not possible inside the expression. Use the [eez:on](../commands/on.md) command to write.
 - Module config variables (`$eez:registry`, `$std:tokenlist`, …) are global, not per chain: a value `set` for the script's own chain is also seen while evaluating on the other one.
 - Editor completions inside the expression assume the script's current chain, not the target.
