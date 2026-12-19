@@ -1019,22 +1019,26 @@ print @helper(
       expect(perByte(400)).to.be.lessThan(perByte(50) * 1.5);
     });
 
-    it("takes four times as long, not sixteen, on four times the comments of wide characters", () => {
-      let parses = 0;
-      // The fastest of three, each on a text not parsed before.
-      const time = (lines: number) =>
-        Math.min(
-          ...[0, 1, 2].map(() => {
-            const script = `${Array(lines)
-              .fill(`# ${"═".repeat(70)}`)
-              .join("\n")}\n# ${parses++}`;
-            const start = performance.now();
-            parseScript(script);
-            return performance.now() - start;
-          }),
+    it("never looks for the end of a comment inside a wide character", () => {
+      // There the parser has to put the rest of the script together again,
+      // each time: what made a script of such comments quadratic. It opens
+      // that text with replacement characters.
+      const repeat = String.prototype.repeat;
+      let inside = 0;
+      String.prototype.repeat = function (this: string, count: number) {
+        if (String(this) === "\uFFFD") inside++;
+        return repeat.call(this, count);
+      };
+      try {
+        parseScript(
+          Array(50)
+            .fill(`# ${"═".repeat(70)}`)
+            .join("\n"),
         );
-
-      expect(time(2000)).to.be.lessThan(time(500) * 8);
+      } finally {
+        String.prototype.repeat = repeat;
+      }
+      expect(inside).to.equal(0);
     });
 
     it("reads a chain of calls no more times on a longer script", () => {

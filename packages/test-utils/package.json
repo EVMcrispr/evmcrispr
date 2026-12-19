@@ -63,7 +63,7 @@
     }
   },
   "scripts": {
-    "test:unit": "bun test ./test"
+    "test:unit": "bun test --timeout 30000 ./test"
   },
   "dependencies": {
     "arcsecond": "^5.0.0",

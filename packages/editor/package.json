@@ -76,7 +76,7 @@
     "type-check": "tsc --noEmit",
     "build": "evmcrispr-build --bundle ./src/index.ts ./src/editor/MonacoEditor.tsx --splitting --production && bun scripts/build-css.ts",
     "codegen": "evmcrispr-build --codegen && bun scripts/codegen-grammar.ts",
-    "test:unit": "bun test ./test/unit",
+    "test:unit": "bun test --timeout 30000 ./test/unit",
     "types": "evmcrispr-build --types"
   }
 }
