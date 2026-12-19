@@ -38,6 +38,30 @@ const NATIVE_EVENTS: Record<string, AbiEvent> = {
   ) as AbiEvent,
 };
 
+/** What a log of the native currency says: a transfer, or a balance a
+ *  selfdestruct burned. */
+export type NativeLog =
+  | { event: "Transfer"; from: Address; to: Address; value: bigint }
+  | { event: "Burn"; account: Address; value: bigint };
+
+/** Reads a log the chain itself emitted for its native currency (EIP-7708);
+ *  undefined for any other log, a token's `Transfer` included. */
+export function decodeNativeLog(
+  log: Pick<Log, "address" | "topics" | "data">,
+): NativeLog | undefined {
+  if (log.address.toLowerCase() !== NATIVE_LOG_ADDRESS) return undefined;
+  try {
+    const { eventName, args } = decodeEventLog({
+      abi: Object.values(NATIVE_EVENTS),
+      topics: log.topics,
+      data: log.data,
+    });
+    return { event: eventName, ...(args as object) } as NativeLog;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The native currency's own event: its signature is known. */
 function nativeEventAbi(capture: EventCaptureNode): AbiEvent {
   if (capture.eventParams && capture.eventParams.length > 0)
