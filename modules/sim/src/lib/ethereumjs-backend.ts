@@ -24,11 +24,14 @@ import {
 import { custom, getAddress, keccak256 } from "viem";
 import {
   type BalanceChange,
+  checkTxGas,
+  type ForkRules,
   fetchForkBlock,
   padToBytes32,
   rawTransactionAction,
   resolveLatestBlockNumber,
   rpcFetch,
+  rulesOverTime,
   type SimBackend,
   type SimBackendOpts,
   type SyntheticReceipt,
@@ -97,22 +100,75 @@ class ProofFreeStateManager extends RPCStateManager {
   }
 }
 
+/** The runs on each state, one after another: a run opens a checkpoint on
+ *  it and reverts or commits it, so two at once (the views a
+ *  suggestion reads together) would close each other's. */
+const queues = new WeakMap<object, Promise<unknown>>();
+function oneAtATime<T>(state: object, run: () => Promise<T>): Promise<T> {
+  const result = (queues.get(state) ?? Promise.resolve()).then(run, run);
+  queues.set(
+    state,
+    result.catch(() => {}),
+  );
+  return result;
+}
+
+/** The hardfork ethereumjs runs each of a fork's rules as. */
+const HARDFORKS: Record<ForkRules, Hardfork> = {
+  prague: Hardfork.Prague,
+  osaka: Hardfork.Osaka,
+  amsterdam: Hardfork.Amsterdam,
+};
+
+/** What a transaction pays before it runs, its calldata aside: 21,000
+ *  until Amsterdam, then the base cost of EIP-2780 (12,000), with the
+ *  recipient's access (3,000) and the value it is sent (6,000) when it is
+ *  another account. */
+function baseTxGas(
+  rules: ForkRules,
+  action: { from?: string; to?: string; value?: bigint },
+): bigint {
+  if (rules !== "amsterdam") return 21_000n;
+  const other =
+    action.to !== undefined &&
+    action.to.toLowerCase() !== action.from?.toLowerCase();
+  return (
+    12_000n +
+    (other ? 3_000n : 0n) +
+    (other && (action.value ?? 0n) > 0n ? 6_000n : 0n)
+  );
+}
+
 export async function createEthereumJSBackend(
   opts: SimBackendOpts,
 ): Promise<SimBackend> {
   const { upstreamRpcUrl, chainId, signal } = opts;
 
-  // Prague enables EIP-7702, so calls to EOAs carrying a 0xef0100 delegation
-  // designator resolve to the delegate's code (used for batch simulation).
-  // Mainnet's rules on the forked chain's id: CHAINID answers it, so what is
-  // signed over the chain (EIP-712 domains, permits) checks as it would there.
-  const common = createCustomCommon({ chainId }, Mainnet, {
-    hardfork: Hardfork.Prague,
-  });
-
   const blockTag: bigint | "earliest" = opts.blockNumber
     ? BigInt(opts.blockNumber)
     : await resolveLatestBlockNumber(upstreamRpcUrl, signal);
+
+  let currentBlockNumber = typeof blockTag === "bigint" ? blockTag : 0n;
+  let timestampOffset = 0n;
+
+  const forkBlock = await fetchForkBlock(
+    upstreamRpcUrl,
+    currentBlockNumber,
+    signal,
+  );
+  const { timestamp: baseTimestamp, baseFee } = forkBlock;
+  const rulesAt = rulesOverTime(upstreamRpcUrl, forkBlock, signal);
+  let { rules, defaultGas } = forkBlock;
+  const prevRandao = hexToBytes(forkBlock.prevRandao);
+
+  // The forked chain's rules at the forked block (Prague at least, so calls
+  // to EOAs carrying a 0xef0100 delegation designator resolve to the
+  // delegate's code), on the forked chain's id: CHAINID answers it, so what
+  // is signed over the chain (EIP-712 domains, permits) checks as it would
+  // there.
+  const common = createCustomCommon({ chainId }, Mainnet, {
+    hardfork: HARDFORKS[rules],
+  });
 
   const stateManager = new ProofFreeStateManager({
     provider: upstreamRpcUrl,
@@ -135,18 +191,7 @@ export async function createEthereumJSBackend(
     },
   };
 
-  const vm = await createVM({ common, stateManager, blockchain });
-
-  let currentBlockNumber = typeof blockTag === "bigint" ? blockTag : 0n;
-  let timestampOffset = 0n;
-
-  const forkBlock = await fetchForkBlock(
-    upstreamRpcUrl,
-    currentBlockNumber,
-    signal,
-  );
-  const { timestamp: baseTimestamp, baseFee } = forkBlock;
-  const prevRandao = hexToBytes(forkBlock.prevRandao);
+  let vm = await createVM({ common, stateManager, blockchain });
 
   function getCurrentTimestamp(): bigint {
     return baseTimestamp + timestampOffset;
@@ -160,11 +205,12 @@ export async function createEthereumJSBackend(
         timestamp: getCurrentTimestamp(),
         difficulty: 0n,
         // What a contract reads of the forked block (GASLIMIT, PREVRANDAO,
-        // BLOBBASEFEE); transactions are not capped by its gas limit.
+        // BLOBBASEFEE, SLOTNUM); transactions are not capped by its gas limit.
         prevRandao,
         gasLimit: forkBlock.gasLimit,
         baseFeePerGas: baseFee,
         getBlobGasPrice: () => forkBlock.blobBaseFee,
+        slotNumber: forkBlock.slotNumber,
       },
     };
   }
@@ -176,6 +222,15 @@ export async function createEthereumJSBackend(
     if (method === "evm_increaseTime") {
       const seconds = BigInt(params[0] as string);
       timestampOffset += seconds;
+      const now = await rulesAt(getCurrentTimestamp());
+      if (now.rules !== rules)
+        // A new VM over the same state, between runs: the EVM sets up what
+        // a hardfork needs (Amsterdam's access list) only when created.
+        await oneAtATime(stateManager, async () => {
+          common.setHardfork(HARDFORKS[now.rules]);
+          vm = await createVM({ common, stateManager, blockchain });
+          ({ rules, defaultGas } = now);
+        });
       return;
     }
 
@@ -218,6 +273,7 @@ export async function createEthereumJSBackend(
     action: Action,
   ): Promise<SyntheticReceipt | undefined> {
     if (!isTransactionAction(action)) return undefined;
+    checkTxGas(rules, action.gas);
 
     const senderAddr = action.from
       ? createAddressFromString(action.from)
@@ -246,7 +302,7 @@ export async function createEthereumJSBackend(
       to: toAddr,
       data: action.data ? hexToBytes(action.data) : undefined,
       value: action.value ?? 0n,
-      gasLimit: action.gas ?? 30_000_000n,
+      gasLimit: action.gas ?? defaultGas,
       block: makeBlockContext(),
       skipBalance: true,
     });
@@ -274,7 +330,7 @@ export async function createEthereumJSBackend(
     // runs: the base cost and its calldata, counted at the dearer rate.
     const gasUsed =
       result.execResult.executionGasUsed +
-      21_000n +
+      baseTxGas(rules, action) +
       16n * BigInt(action.data ? (action.data.length - 2) / 2 : 0);
 
     // runCall charges no fee: one that the transaction gives is what its
@@ -334,19 +390,20 @@ export async function createEthereumJSBackend(
     };
   }
 
+  const handleTransaction = (action: Action) =>
+    oneAtATime(stateManager, () => handleTransactionAction(action));
+
   async function handleAction(
     action: Action,
   ): Promise<SyntheticReceipt | undefined> {
     if (isRpcAction(action)) {
       if (action.method === "eth_sendRawTransaction")
-        return handleTransactionAction(
-          await rawTransactionAction(action.params[0]),
-        );
+        return handleTransaction(await rawTransactionAction(action.params[0]));
       await handleRpcAction(action.method, action.params);
       return undefined;
     }
     if (isTransactionAction(action)) {
-      return handleTransactionAction(action);
+      return handleTransaction(action);
     }
     return undefined;
   }
@@ -356,7 +413,9 @@ export async function createEthereumJSBackend(
       const p = params ?? [];
       switch (method) {
         case "eth_call":
-          return await handleEthCall(vm, stateManager, p, makeBlockContext());
+          return await oneAtATime(stateManager, () =>
+            handleEthCall(vm, stateManager, p, makeBlockContext(), defaultGas),
+          );
         case "eth_getBalance":
           return await handleGetBalance(stateManager, p);
         case "eth_getCode":
@@ -395,6 +454,7 @@ async function handleEthCall(
   stateManager: RPCStateManager,
   params: any[],
   blockContext: ReturnType<() => { header: any }>,
+  defaultGas: bigint,
 ): Promise<string> {
   const callObj = params[0] ?? {};
   await stateManager.checkpoint();
@@ -406,7 +466,7 @@ async function handleEthCall(
       to: callObj.to ? createAddressFromString(callObj.to) : undefined,
       data: callObj.data ? hexToBytes(callObj.data) : undefined,
       value: callObj.value ? BigInt(callObj.value) : 0n,
-      gasLimit: callObj.gas ? BigInt(callObj.gas) : 30_000_000n,
+      gasLimit: callObj.gas ? BigInt(callObj.gas) : defaultGas,
       block: blockContext,
       skipBalance: true,
     });

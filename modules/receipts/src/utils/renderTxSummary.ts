@@ -1,6 +1,7 @@
 import type { Address, EnsResolver, Module } from "@evmcrispr/sdk";
 import {
   chainLabel,
+  decodeNativeLog,
   fetchAbi,
   fetchVerifiedContract,
   findAbiFunctionBySelector,
@@ -127,9 +128,21 @@ async function describeCall(
 
 async function describeLog(
   log: Log,
+  symbol: string,
   resolveEns: EnsResolver,
   getCachedAbi: (address: Address) => Promise<Abi | null>,
 ): Promise<string> {
+  // The chain's own log of its currency: no contract, so no ABI to fetch.
+  const native = decodeNativeLog(log);
+  if (native) {
+    const who = (address: Address) =>
+      renderAbiValue({ type: "address" }, address, resolveEns);
+    // Whole, unlike a fee: a transfer of 1 wei is not one of 0.
+    const amount = `${formatEther(native.value)} ${symbol}`;
+    return native.event === "Transfer"
+      ? `  ${symbol} transfer: ${amount} from ${await who(native.from)} to ${await who(native.to)}`
+      : `  ${symbol} burned: ${amount} from ${await who(native.account)}`;
+  }
   const emitter = getAddress(log.address);
   const abi = await getCachedAbi(emitter);
   if (abi) {
@@ -219,7 +232,7 @@ export async function renderTxSummary(
       lines.push(`Logs (${receipt.logs.length}):`);
       const shown = receipt.logs.slice(0, MAX_LOGS);
       const rendered = await Promise.all(
-        shown.map((log) => describeLog(log, resolveEns, getCachedAbi)),
+        shown.map((log) => describeLog(log, symbol, resolveEns, getCachedAbi)),
       );
       lines.push(...rendered);
       if (receipt.logs.length > MAX_LOGS) {

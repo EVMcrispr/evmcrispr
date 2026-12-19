@@ -25,6 +25,7 @@ import {
   floorAfter,
   line,
   MAX_SUGGESTION_LOGS,
+  NATIVE_LOG_ADDRESS,
   nativeBalances,
   nativeCurrency,
   nativeFloor,
@@ -187,6 +188,75 @@ describe("collectSuggestions", () => {
       env: env(async () => 7n),
     });
     expect(out.map((s) => s.module)).toEqual(["t"]);
+  });
+
+  it("leaves the chain's own logs of its currency out (EIP-7708)", async () => {
+    const asked: Address[] = [];
+    const read: SuggestEnv["read"] = async (address) => {
+      asked.push(address);
+      return 7n;
+    };
+    const named: Address[] = [];
+    const native = log(PING, NATIVE_LOG_ADDRESS, { who: OTHER, value: 7n });
+    const out = await collectSuggestions({
+      modules: [{ name: "t", events }],
+      logs: [native],
+      env: {
+        ...env(read),
+        emitterName: async (address) => {
+          named.push(address);
+          return undefined;
+        },
+      },
+    });
+    expect(out).toEqual([]);
+    // Nothing is read of an address that no contract answers at.
+    expect(asked).toEqual([]);
+    expect(named).toEqual([]);
+
+    // Nor do they take the place of a contract's events in the limit.
+    const after = await collectSuggestions({
+      modules: [{ name: "t", events }],
+      logs: [
+        ...Array.from({ length: MAX_SUGGESTION_LOGS }, () => native),
+        log(PING, TOKEN, { who: OTHER, value: 7n }),
+      ],
+      env: env(read),
+    });
+    expect(after.map((s) => s.emitter)).toEqual([TOKEN]);
+  });
+
+  it("names an address for all it did, its native balance included", async () => {
+    // `OTHER` is the event's `account`, and receives the chain's currency.
+    const out = await collectSuggestions({
+      modules: [{ name: "t", events }],
+      logs: [log(PING, TOKEN, { who: OTHER, value: 7n })],
+      env: { ...env(async () => 7n), hasCode: async () => true },
+      native: async () => ({
+        executor: { before: 10n ** 18n, after: 10n ** 18n },
+        others: [{ address: OTHER, before: 0n, after: 10n ** 18n }],
+      }),
+    });
+    expect(out.map((s) => [s.module, s.event, s.emitter, s.line])).toEqual([
+      [
+        "t",
+        "ping",
+        TOKEN,
+        "assert $contract::!{pinged(address)(uint256) $contract2} == 7",
+      ],
+      [
+        "std",
+        "native",
+        EXEC,
+        "assert @balance!(ETH $executor) >= @token:amount(ETH 1)",
+      ],
+      [
+        "std",
+        "nativeBalance",
+        OTHER,
+        "assert @balance!(ETH $contract2) >= @token:amount(ETH 0.99)",
+      ],
+    ]);
   });
 
   it("a declaration that throws loses only its own suggestions", async () => {

@@ -2,6 +2,7 @@ import type {
   DestructureSlot,
   ErrorCaptureNode,
   EventCaptureNode,
+  HelperFunctionNode,
   Node,
   NodeParser,
   TxCaptureNode,
@@ -23,6 +24,7 @@ import {
   sequenceOf,
   str,
 } from "arcsecond";
+import { helperFunctionParser } from "./helper";
 import {
   createNodeLocation,
   locate,
@@ -135,8 +137,38 @@ export const captureSlotsParser: NodeParser<DestructureSlot[]> =
   );
 
 /**
- * Matches the contract filter prefix: `$var:` or `0xADDRESS:`.
- * Returns a Node (VariableIdentifierNode or AddressLiteralNode).
+ * A token symbol before `:` (`ETH:`, `USDC:`), read as `@token(SYMBOL)`:
+ * the chain's native symbol is the native currency, whose transfers a
+ * chain logs from Glamsterdam (EIP-7708), any other a token of the list.
+ */
+const symbolFilterParser: NodeParser<HelperFunctionNode> =
+  locate<HelperFunctionNode>(
+    coroutine((run) => {
+      const symbol: string = run(
+        regex(/^[A-Za-z0-9][A-Za-z0-9._]*(?=:[a-zA-Z])/),
+      );
+      return [symbol];
+    }),
+    ({ data, index, result: [initialContext, [symbol]] }) => {
+      const loc = createNodeLocation(initialContext, {
+        line: data.line,
+        index,
+        offset: data.offset,
+      });
+      return {
+        type: NodeType.HelperFunctionExpression,
+        name: "token",
+        args: [{ type: NodeType.Bareword, value: symbol as string, loc }],
+        loc,
+      };
+    },
+  );
+
+/**
+ * Matches the emitter filter prefix: `$var:`, `0xADDRESS:`, a helper call
+ * (`@token(ETH):`) or a token symbol (`ETH:`, `USDC:`).
+ * Returns a Node (VariableIdentifierNode, AddressLiteralNode or
+ * HelperFunctionNode).
  */
 const contractFilterParser = coroutine((run) => {
   const varMatch = run(
@@ -179,6 +211,23 @@ const contractFilterParser = coroutine((run) => {
       type: NodeType.AddressLiteral,
       value: addr,
     } as Node;
+  }
+
+  const helper: [HelperFunctionNode, string] | null = run(
+    possibly(
+      sequenceOf([
+        helperFunctionParser,
+        char(":"),
+        lookAhead(regex(/^[a-zA-Z]/)),
+      ]) as never,
+    ),
+  );
+  if (helper) return helper[0] as Node;
+
+  const symbol: HelperFunctionNode | null = run(possibly(symbolFilterParser));
+  if (symbol) {
+    run(char(":"));
+    return symbol as Node;
   }
 
   return null;

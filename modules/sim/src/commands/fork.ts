@@ -206,8 +206,9 @@ export default defineCommand<Sim>({
             .catch(() => undefined)
         : undefined;
 
-    // Where the chain's own currency went. Plain transfers of it leave no
-    // event, so each transaction's state changes are read instead: the
+    // Where the chain's own currency went. A chain logs transfers of it only
+    // from Glamsterdam (EIP-7708), and never fees, so each transaction's
+    // state changes are read instead, which holds on every chain: the
     // in-process backends report them, and a node is asked for its state
     // diff. Folded per account over the run (first before, last after).
     const nativeChanges = new Map<

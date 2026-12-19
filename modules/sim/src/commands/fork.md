@@ -127,6 +127,13 @@ timestamp on). The gas limit is not a cap: a transaction may ask for more.
 On `rpc` the node simulates the blocks after the forked one, so a contract
 reads their number, timestamp and hashes instead.
 
+`ethereumjs` and `revm` run the rules the chain has at the forked block
+(Prague, Osaka or Amsterdam, the execution layer's name for Glamsterdam).
+When `wait` takes the fork past the time the chain activates Amsterdam, they
+run Amsterdam's from then on: its gas, and a log for each transfer of the
+native currency. That time is read from the node (`eth_config`); a node that
+has none scheduled, or does not answer, keeps the forked block's rules.
+
 ```evml
 load sim
 
