@@ -19,6 +19,7 @@ export * from "./declaredErrors";
 export * from "./defineCommand";
 export * from "./defineHelper";
 export * from "./defineModule";
+export * from "./delegated-batch";
 export * from "./described";
 export * from "./destructure";
 export * from "./encoders";
