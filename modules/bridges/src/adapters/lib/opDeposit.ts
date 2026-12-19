@@ -1,5 +1,5 @@
 import type { Module } from "@evmcrispr/sdk";
-import { clientFor } from "@evmcrispr/sdk";
+import { clientFor, rethrowUnanswered } from "@evmcrispr/sdk";
 import type { Address, Hex, Log } from "viem";
 import { hexToBigInt, hexToNumber, size, slice, toEventSelector } from "viem";
 import { mainnet } from "viem/chains";
@@ -63,9 +63,11 @@ export async function getOpDepositStatus(
   try {
     const [hash] = getL2TransactionHashes({ logs: src.logs });
     const l2 = await clientFor(module, Number(l2ChainId));
-    const receipt = await l2
-      .getTransactionReceipt({ hash })
-      .catch(() => undefined);
+    const receipt = await l2.getTransactionReceipt({ hash }).catch((err) => {
+      // Not mined yet, unless nobody answered: then it is not known.
+      rethrowUnanswered(err);
+      return undefined;
+    });
     if (!receipt) return "pending";
     const failed = receipt.logs.some(
       (l) => l.topics?.[0]?.toLowerCase() === FAILED_RELAYED_MESSAGE,

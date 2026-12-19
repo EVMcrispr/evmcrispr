@@ -1,5 +1,5 @@
 import type { Address } from "@evmcrispr/sdk";
-import { ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import { chainLabel, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
 import { getAddress, isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
 import { CHAIN_SHORT_NAMES, TX_SERVICE_SLUGS } from "../addresses";
@@ -26,7 +26,7 @@ export const getChainShortName = (chainId: number): string => {
   const shortName = CHAIN_SHORT_NAMES.get(chainId);
   if (!shortName) {
     throw new ErrorException(
-      `chain ${chainId} is not supported by the Safe Transaction Service; set $safe:serviceUrl to use a custom service`,
+      `${chainLabel(chainId)} is not supported by the Safe Transaction Service; set $safe:serviceUrl to use a custom service`,
     );
   }
   return shortName;
@@ -38,6 +38,12 @@ const getServiceBaseUrl = (module: Safe, chainId: number): string => {
   const slug = TX_SERVICE_SLUGS.get(chainId) ?? getChainShortName(chainId);
   return `https://api.safe.global/tx-service/${slug}`;
 };
+
+/** Whether there is a service to ask about this chain. */
+const isServed = (module: Safe, chainId: number): boolean =>
+  !!module.getConfigBinding("serviceUrl") ||
+  TX_SERVICE_SLUGS.has(chainId) ||
+  CHAIN_SHORT_NAMES.has(chainId);
 
 const getServiceHeaders = (module: Safe): Record<string, string> => {
   const headers: Record<string, string> = {
@@ -56,6 +62,7 @@ const serviceFetch = async (
 ): Promise<any> => {
   const url = `${getServiceBaseUrl(module, chainId)}${path}`;
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(30_000),
     ...init,
     headers: { ...getServiceHeaders(module), ...init?.headers },
   });
@@ -87,6 +94,7 @@ export const getNextNonce = async (
   let next = simulatedTransactions(module, chainId, safe)
     .filter((t) => !t.executed)
     .reduce((n, t) => maxOf(n, t.signable.tx.nonce + 1n), chainNonce);
+  if (!isServed(module, chainId)) return next;
   try {
     const queue = await serviceFetch(
       module,
@@ -96,9 +104,12 @@ export const getNextNonce = async (
     const maxQueued = queue?.results?.[0]?.nonce;
     if (maxQueued !== undefined && maxQueued !== null)
       next = maxOf(next, BigInt(maxQueued) + 1n);
-  } catch {
-    // Service unavailable for this Safe (e.g. not indexed yet): fall back
-    // to the on-chain nonce.
+  } catch (err) {
+    // It does not know this Safe (not indexed yet), so nothing is queued.
+    if (err instanceof ErrorNotFound) return next;
+    throw new ErrorException(
+      `couldn't ask the Safe Transaction Service which nonces ${safe} has queued, and a nonce in use would compete with its transaction: try again, or choose one with --nonce where the command takes it (${(err as Error).message})`,
+    );
   }
   return next;
 };

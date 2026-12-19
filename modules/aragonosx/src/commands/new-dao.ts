@@ -6,11 +6,7 @@ import { getDeployment, type KnownRepo } from "../addresses";
 
 import { abiAction } from "../utils/encode";
 import { toMetadataBytes } from "../utils/metadata";
-import {
-  encodeSetupData,
-  fetchBuildMetadata,
-  resolveVersion,
-} from "../utils/psp";
+import { resolveVersion, setupData } from "../utils/psp";
 import { resolveRepoAddress } from "../utils/repos";
 
 export default defineCommand<AragonOSx>({
@@ -63,9 +59,12 @@ export default defineCommand<AragonOSx>({
 
     const repoAddress = await resolveRepoAddress(module, repo);
     const version = await resolveVersion(module, repoAddress, opts.version);
-    const metadata = await fetchBuildMetadata(module, version.buildMetadata);
-    const inputs = metadata?.pluginSetup?.prepareInstallation?.inputs ?? [];
-    const data = encodeSetupData(inputs, params as any[]);
+    const data = await setupData(
+      module,
+      version.buildMetadata,
+      (setup) => setup?.prepareInstallation?.inputs,
+      params as any[],
+    );
 
     const daoSettings = {
       trustedForwarder: zeroAddress,
@@ -90,7 +89,7 @@ export default defineCommand<AragonOSx>({
       abi: DAO_FACTORY_ABI,
       functionName: "createDao",
       args: [daoSettings, pluginSettings],
-      account: await module.getConnectedAccount(true),
+      account: await module.getSender(),
     });
 
     module.setVariable(variable, daoAddress);

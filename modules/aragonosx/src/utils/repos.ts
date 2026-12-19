@@ -1,5 +1,5 @@
 import type { Address } from "@evmcrispr/sdk";
-import { ErrorNotFound } from "@evmcrispr/sdk";
+import { ErrorNotFound, rethrowUnanswered } from "@evmcrispr/sdk";
 import { getAddress, isAddress } from "viem";
 import { normalize } from "viem/ens";
 import type AragonOSx from "..";
@@ -26,7 +26,8 @@ export async function resolveRepoAddress(
       name: normalize(`${repo}.${deployment.pluginEnsDomain}`),
     });
     if (address) return getAddress(address);
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     // no ENS on this chain
   }
 

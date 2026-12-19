@@ -8,7 +8,7 @@ import {
   keccak256,
   parseAbi,
 } from "viem";
-import { ErrorException } from "../errors";
+import { ErrorException, rethrowUnanswered } from "../errors";
 import type { BatchedAction, TransactionAction } from "../types";
 import { SMART_DEPENDENCY_HASHES } from "./dependency-hashes";
 import {
@@ -118,7 +118,8 @@ export async function prepareSmartAccountTransaction(
         args: [ERC7579_SINGLE_MODE],
       }),
     ]);
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw new ErrorException(
       "account does not expose a compatible ERC-7579 executor route; for a Safe use safe:propose <safe> !(...) or safe:execute <safe> !(...) with an owner wallet",
     );

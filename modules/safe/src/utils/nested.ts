@@ -1,5 +1,5 @@
 import type { Address, CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
-import { ErrorException, words } from "@evmcrispr/sdk";
+import { ErrorException, rethrowUnanswered, words } from "@evmcrispr/sdk";
 
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import { isAddressEqual, type PublicClient } from "viem";
@@ -31,7 +31,8 @@ const safeVersionOf = async (
     const code = await client.getCode({ address });
     if (!code || code === "0x") return undefined;
     return await getSafeVersion(client, address);
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     return undefined;
   }
 };

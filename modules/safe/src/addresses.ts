@@ -1,4 +1,5 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
+import { rethrowUnanswered } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   getAddress,
@@ -291,7 +292,8 @@ export async function batchDeployment(
           abi: VERSION_ABI,
           functionName: "VERSION",
         });
-      } catch {
+      } catch (err) {
+        rethrowUnanswered(err);
         return refuse(
           `${safe} does not answer VERSION(), so the MultiSend of its release is not known and several calls can't be made in one Safe transaction`,
         );

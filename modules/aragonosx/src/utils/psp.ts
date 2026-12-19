@@ -69,26 +69,38 @@ export async function resolveVersion(
   };
 }
 
-/** Fetch and parse the version's build metadata JSON from IPFS. */
-export async function fetchBuildMetadata(
+type SetupMetadata = Record<string, any> | undefined;
+
+/**
+ * The data a plugin's setup takes, from the parameters written in the script
+ * and what the version's build metadata, on IPFS, says they are. Metadata
+ * that cannot be read matters only when there are parameters to encode: a
+ * setup that needs them refuses to be prepared without.
+ */
+export async function setupData(
   module: AragonOSx,
   buildMetadata: Hex,
-): Promise<Record<string, any>> {
-  const uri = hexToString(buildMetadata);
-  const cid = uri.replace(/^ipfs:\/\//, "");
-  if (!cid) return {};
+  inputsOf: (pluginSetup: SetupMetadata) => AbiParameter[] | undefined,
+  params: any[],
+): Promise<Hex> {
+  const cid = hexToString(buildMetadata).replace(/^ipfs:\/\//, "");
+  let metadata: SetupMetadata;
   try {
-    return await module.ipfsResolver.json(cid);
-  } catch {
-    return {};
+    if (cid) metadata = await module.ipfsResolver.json(cid);
+  } catch (err) {
+    if (params.length)
+      throw new ErrorException(
+        `couldn't read which parameters this plugin setup takes: ${(err as Error).message}`,
+      );
   }
+  return encodeSetupData(inputsOf(metadata?.pluginSetup) ?? [], params);
 }
 
 /**
  * ABI-encode plugin setup parameters against the inputs declared in the
  * version's build metadata.
  */
-export function encodeSetupData(inputs: AbiParameter[], params: any[]): Hex {
+function encodeSetupData(inputs: AbiParameter[], params: any[]): Hex {
   if (!inputs.length) {
     if (params.length) {
       throw new ErrorException(

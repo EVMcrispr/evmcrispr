@@ -282,6 +282,12 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - Bridges and `ens` take the name of a chain a module declares, such as `chiadoX`.
 - `giveth:claim` claims for the account that sends it (the Safe, inside a Safe block) and not for the connected wallet.
 - Most requests to web services (subgraphs, token lists, Across, Circle, Uniswap, Giveth) give up after 30 seconds, and their errors name the service.
+- A read the network did not answer is an error that says so. It used to count as the contract's answer: a governor without a timelock, an app that is not a forwarder, an address that is not a Safe or a vault, a signature that is not valid, a deposit still pending.
+- `@reverts` and `@orElse` no longer take a failure of the RPC a simulation forks for a revert.
+- `aragonosx` finds a DAO's plugins, and `semaphore` a group's members, on RPCs that only search a few thousand blocks at a time.
+- `safe:propose` stops when the Safe Transaction Service cannot say which nonces are queued, instead of proposing at a nonce that may be taken. A chain without a service, or a Safe it does not know, still uses the Safe's own nonce.
+- `aragonosx` says when a plugin's metadata could not be read, instead of that the plugin takes no parameters.
+- `aragonosx:new-dao` predicts the DAO for the account that creates it. `@contracts:account` and the address card do not call an account they could not read an EOA, nor show a tiny balance as zero.
 
 ## 0.11.1
 

@@ -221,6 +221,91 @@ export class DeclaredError extends ErrorException {
   }
 }
 
+/** viem's errors for a request that came back with no answer about the
+ *  chain. By name, since a module may carry its own copy of viem. */
+const UNANSWERED = new Set([
+  "HttpRequestError",
+  "TimeoutError",
+  "WebSocketRequestError",
+  "SocketClosedError",
+  "ProviderDisconnectedError",
+  "ChainDisconnectedError",
+]);
+
+/** Codes an RPC gives only to a call that ran: a revert, a VM error. */
+const EXECUTED_CODES = new Set([3, -32015]);
+
+/** What nodes say of a call that ran and failed. Anything else an RPC
+ *  answers with (a rate limit, a missing block, "internal error") is its own
+ *  trouble, and every provider words that differently. */
+const EXECUTED =
+  /revert|invalid opcode|bad instruction|out ?of ?gas|gas required exceeds|invalid jump|stack ?(under|over)flow|VM (execution|exception)|EVM error/i;
+
+/** How a simulation that runs here says that the RPC it forks failed. */
+const FORK_UNANSWERED = /upstream RPC|error sending request/i;
+
+interface Failure {
+  name?: string;
+  code?: unknown;
+  shortMessage?: string;
+  message?: string;
+  details?: string;
+  raw?: unknown;
+  data?: unknown;
+  revertData?: unknown;
+  cause?: unknown;
+}
+
+const failureText = ({ details, shortMessage, message }: Failure): string =>
+  details || shortMessage || message || "";
+
+/** Data the contract returned with its revert: proof that it was asked. */
+const hasRevertData = ({ raw, data, revertData }: Failure): boolean =>
+  [raw, data, (data as Failure | undefined)?.data, revertData].some(
+    (bytes) => typeof bytes === "string" && /^0x[0-9a-f]{8}/i.test(bytes),
+  );
+
+/** The link of `error`'s chain of causes that says the network did not
+ *  answer, if that is why it failed. */
+function unansweredIn(error: unknown): Failure | undefined {
+  const links: Failure[] = [];
+  for (
+    let link = error as Failure | undefined;
+    link && links.length < 12;
+    link = link.cause as Failure | undefined
+  )
+    links.push(link);
+  if (links.some(hasRevertData)) return undefined;
+  return links.find((link) => {
+    if (UNANSWERED.has(link.name ?? "")) return true;
+    const text = failureText(link);
+    if (link.name === "RpcRequestError")
+      return !EXECUTED_CODES.has(Number(link.code)) && !EXECUTED.test(text);
+    return !link.cause && FORK_UNANSWERED.test(text) && !EXECUTED.test(text);
+  });
+}
+
+/**
+ * For the `catch` of a read whose failure means something ("it reverted, so
+ * this is not a Safe"): throws when the read failed because the network did
+ * not answer, which says nothing about the contract, and returns when the
+ * contract is what refused.
+ */
+export function rethrowUnanswered(error: unknown): void {
+  const failure = unansweredIn(error);
+  if (!failure) return;
+  // What an RPC says is in the details; a failed request's may hold its URL.
+  const why = (
+    (failure.name !== "RpcRequestError" && failure.shortMessage) ||
+    failureText(failure)
+  ).trim();
+  const unanswered = new ErrorException(
+    `the network did not answer, try again${why ? ` (${why.replace(/\.$/, "")})` : ""}`,
+  );
+  unanswered.cause = error;
+  throw unanswered;
+}
+
 /** viem error names that mean "the chain executed the call and it did not
  *  produce a value": a revert (with or without a reason), or a response the
  *  ABI cannot decode because there was nothing there — a call into an
@@ -247,6 +332,7 @@ const CHAIN_FAILURE_NAMES = new Set([
  * own node-located error on top.
  */
 export function isChainFailure(err: unknown): boolean {
+  if (unansweredIn(err)) return false;
   for (let e: unknown = err, depth = 0; e && depth < 10; depth++) {
     if (e instanceof Error && CHAIN_FAILURE_NAMES.has(e.name)) return true;
     e = (e as { cause?: unknown }).cause;

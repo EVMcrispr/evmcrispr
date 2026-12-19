@@ -1,4 +1,9 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  Num,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import {
   coreCall,
   encodeOrElse,
@@ -60,7 +65,8 @@ export default defineHelper<Governor>({
           args: [parsedTargets, parsedValues, parsedCalldatas, descriptionHash],
         });
         return Num.fromBigInt(id);
-      } catch {
+      } catch (err) {
+        rethrowUnanswered(err);
         // fall through to the next resolution strategy
       }
     }

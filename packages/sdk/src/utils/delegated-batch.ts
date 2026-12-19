@@ -1,5 +1,6 @@
 import type { Address, Hex, PublicClient } from "viem";
 import { encodeAbiParameters, encodeFunctionData, parseAbi } from "viem";
+import { rethrowUnanswered } from "../errors";
 import { detectDelegation } from "./address-info";
 
 /** ERC-7579 / ERC-7821 execution mode: a batch (call type 0x01) that
@@ -75,7 +76,8 @@ export async function delegatedBatch(
       functionName: "supportsExecutionMode",
       args: [BATCH_EXECUTION_MODE],
     });
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     return null;
   }
   if (!supported) return null;

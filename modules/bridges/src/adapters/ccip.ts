@@ -5,6 +5,7 @@ import {
   ErrorException,
   encodeAction,
   fetchJson,
+  rethrowUnanswered,
   words,
 } from "@evmcrispr/sdk";
 import {
@@ -477,7 +478,8 @@ async function resolveDestinationToken(
     if (remote && remote.length >= 42) {
       return `0x${remote.slice(-40)}` as Address;
     }
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     // Pool lookups are best-effort; fall through.
   }
   return token;

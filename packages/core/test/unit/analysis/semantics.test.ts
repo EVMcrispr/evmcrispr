@@ -462,6 +462,19 @@ describe("Analysis > semantic diagnostics", () => {
       ]);
     });
 
+    it("flags the keyword in quotes, and a value in its place", async () => {
+      for (const [written, message] of [
+        ['"to"', "the keyword to is written without quotes"],
+        ["@me", 'expected keyword "to"'],
+        ["5", 'expected keyword "to"'],
+      ]) {
+        const ds = await semantic(`load stub\nstub:give bread ${written} ana`);
+        expect(ds.map((d) => [d.code, d.message])).to.deep.equal([
+          ["wrong-keyword", message],
+        ]);
+      }
+    });
+
     it("says nothing of the keyword itself", async () => {
       const ds = await semantic("load stub\nstub:give bread to ana");
       expect(codes(ds)).to.not.include("wrong-keyword");

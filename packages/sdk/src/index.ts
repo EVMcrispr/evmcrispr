@@ -21,6 +21,7 @@ export {
   isChainFailure,
   ReturnSignal,
   RevertError,
+  rethrowUnanswered,
 } from "./errors";
 export { Module } from "./Module";
 export {
@@ -192,6 +193,7 @@ export { expWad, lnWad, log2, rpow } from "./utils/fixed";
 export {
   chainLabel,
   compactAmount,
+  nativeAmount,
   outsideText,
   tokenAmountFormatter,
   tokenLabel,

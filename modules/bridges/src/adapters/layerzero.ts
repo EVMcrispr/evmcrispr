@@ -4,6 +4,7 @@ import {
   clientFor,
   ErrorException,
   encodeAction,
+  rethrowUnanswered,
   words,
 } from "@evmcrispr/sdk";
 import {
@@ -106,7 +107,8 @@ async function resolveOft(
       abi: oftAbi,
       functionName: "oftVersion",
     });
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw new ErrorException(
       `${token} is not a LayerZero OFT on ${chainLabel(chainId)}; pass the OFT/OFT-adapter address as <token> or use another adapter`,
     );
@@ -127,7 +129,8 @@ async function resolveOft(
       abi: oftAbi,
       functionName: "approvalRequired",
     })) as boolean;
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     // Older OFTs omit approvalRequired(): infer it from whether the OFT
     // escrows a separate token.
     needsApproval = underlying.toLowerCase() !== candidate.toLowerCase();

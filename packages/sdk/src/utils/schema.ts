@@ -2,8 +2,13 @@ import type { AbiFunction } from "viem";
 import { isAddress, toFunctionSignature, toHex } from "viem";
 
 import { ErrorException } from "../errors";
-import type { Binding, CompletionContext, CompletionItem } from "../types";
-import { BindingsSpace } from "../types";
+import type {
+  Binding,
+  CompletionContext,
+  CompletionItem,
+  Node,
+} from "../types";
+import { BindingsSpace, NodeType } from "../types";
 import { abiBindingKey, fetchAbi } from "./abis";
 import { isBoolean, isHexString, isNum, isString } from "./args";
 import { Num } from "./Num";
@@ -56,8 +61,13 @@ export function isBuiltinType(type: ArgType): boolean {
 }
 
 /** What is wrong with a word written where a `keyword` argument is. */
-export const wrongKeyword = (name: string, got: unknown): string =>
-  `expected keyword "${name}", got "${got}"`;
+export function wrongKeyword(name: string, node: Node): string {
+  if (node.type === NodeType.Bareword)
+    return `expected keyword "${name}", got "${node.value}"`;
+  return node.value === name
+    ? `the keyword ${name} is written without quotes`
+    : `expected keyword "${name}"`;
+}
 
 export interface ArgDef {
   /** This block argument accepts an explicit smart payload (`!(...)`). */

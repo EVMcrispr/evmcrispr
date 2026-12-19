@@ -5,11 +5,10 @@ import { getDeployment } from "../addresses";
 import { pluginDisplayName } from "../dao";
 import { abiAction } from "../utils/encode";
 import {
-  encodeSetupData,
-  fetchBuildMetadata,
   hashHelpers,
   PSP_ABI,
   resolveVersion,
+  setupData,
   UPGRADE_PLUGIN_PERMISSION_ID,
   withRootGrant,
 } from "../utils/psp";
@@ -84,11 +83,12 @@ export default defineCommand<AragonOSx>({
       );
     }
 
-    const metadata = await fetchBuildMetadata(module, newVersion.buildMetadata);
-    const inputs =
-      metadata?.pluginSetup?.prepareUpdate?.[String(newVersion.tag.build)]
-        ?.inputs ?? [];
-    const data = encodeSetupData(inputs, params as any[]);
+    const data = await setupData(
+      module,
+      newVersion.buildMetadata,
+      (setup) => setup?.prepareUpdate?.[String(newVersion.tag.build)]?.inputs,
+      params as any[],
+    );
 
     const setupPayload = {
       plugin: plugin.address,

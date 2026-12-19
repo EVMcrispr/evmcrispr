@@ -1,5 +1,10 @@
 import type { Action, Address, Param, Report } from "@evmcrispr/sdk";
-import { ErrorException, encodeAction, words } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  encodeAction,
+  rethrowUnanswered,
+  words,
+} from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { isAddressEqual, parseAbi, zeroAddress } from "viem";
 import type Safe from "..";
@@ -39,7 +44,8 @@ export async function encodeGuardChange(
     let version: string;
     try {
       version = await getSafeVersion(client, safe);
-    } catch {
+    } catch (err) {
+      rethrowUnanswered(err);
       throw new ErrorException(
         `${safe} does not look like a Safe contract (no VERSION())`,
       );
@@ -78,7 +84,10 @@ export async function encodeGuardChange(
             functionName: "supportsInterface",
             args: [id],
           })
-          .catch(() => false);
+          .catch((err) => {
+            rethrowUnanswered(err);
+            return false;
+          });
       if (!(await supports(interfaceId))) {
         const hint =
           !moduleGuard && (await supports(MODULE_GUARD_INTERFACE_ID))

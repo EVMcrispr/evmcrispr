@@ -1,4 +1,9 @@
-import { decodeLocalCall, ErrorException, type Module } from "@evmcrispr/sdk";
+import {
+  decodeLocalCall,
+  ErrorException,
+  type Module,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import {
   COMPOSABLE_EXECUTOR_ADDRESS,
   SMART_EXECUTOR_CODE_HASH,
@@ -618,7 +623,8 @@ export async function isValidContractSignature(
         args: [payload, signature],
       })) === "0x20c13b0b"
     );
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     return false;
   }
 }

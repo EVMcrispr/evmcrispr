@@ -4,6 +4,7 @@ import {
   ErrorException,
   fetchTokenList,
   Num,
+  rethrowUnanswered,
   tokenLabel,
 } from "@evmcrispr/sdk";
 import type { Abi, Address } from "viem";
@@ -117,7 +118,8 @@ export async function resolveDonationSuperToken(
       underlying: underlying === zeroAddress ? given : getAddress(underlying),
       native: false,
     };
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     // Not a SuperToken — treat it as an underlying and look its wrapper up.
   }
 

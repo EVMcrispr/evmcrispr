@@ -1,5 +1,9 @@
 import type { Address } from "@evmcrispr/sdk";
-import { ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  ErrorNotFound,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import type { Hex, PublicClient } from "viem";
 import { getAddress, isAddressEqual, parseAbi, sliceHex } from "viem";
 import { GUARD_STORAGE_SLOT, SENTINEL } from "../addresses";
@@ -27,7 +31,8 @@ export const getOwners = async (
         functionName: "getOwners",
       })),
     ];
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw new ErrorException(`${safe} does not look like a Safe contract`);
   }
 };
@@ -63,7 +68,8 @@ export const assertSafeVersion = async (
   let version: string;
   try {
     version = await getSafeVersion(client, safe);
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw new ErrorException(
       `${safe} does not look like a Safe contract (no VERSION())`,
     );

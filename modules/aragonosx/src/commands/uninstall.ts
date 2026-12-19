@@ -4,10 +4,9 @@ import { getDeployment } from "../addresses";
 import { pluginDisplayName } from "../dao";
 import { abiAction } from "../utils/encode";
 import {
-  encodeSetupData,
-  fetchBuildMetadata,
   PSP_ABI,
   resolveVersion,
+  setupData,
   withRootGrant,
 } from "../utils/psp";
 
@@ -64,9 +63,12 @@ export default defineCommand<AragonOSx>({
         plugin.repoAddress,
         `${plugin.versionTag.release}.${plugin.versionTag.build}`,
       );
-      const metadata = await fetchBuildMetadata(module, version.buildMetadata);
-      const inputs = metadata?.pluginSetup?.prepareUninstallation?.inputs ?? [];
-      data = encodeSetupData(inputs, params as any[]);
+      data = await setupData(
+        module,
+        version.buildMetadata,
+        (setup) => setup?.prepareUninstallation?.inputs,
+        params as any[],
+      );
     }
 
     const pluginSetupRef = {

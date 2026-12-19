@@ -2,11 +2,12 @@ import type { Address } from "@evmcrispr/sdk";
 import {
   type AddressInfo,
   classifyAddress,
+  nativeAmount,
   type VerifiedContractInfo,
   viemChainById,
 } from "@evmcrispr/sdk";
 import type { Chain, PublicClient } from "viem";
-import { formatEther, getAddress } from "viem";
+import { getAddress } from "viem";
 
 import type { HoverInfo } from "./types";
 
@@ -77,16 +78,6 @@ function chainLabel(
 // Formatting helpers
 // ---------------------------------------------------------------------------
 
-function formatBalance(wei: bigint, symbol: string): string {
-  const ether = formatEther(wei);
-  const [whole, frac = ""] = ether.split(".");
-  const wholeWithCommas = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const fracTrimmed = frac.replace(/0+$/, "").slice(0, 6);
-  return fracTrimmed.length > 0
-    ? `${wholeWithCommas}.${fracTrimmed} ${symbol}`
-    : `${wholeWithCommas} ${symbol}`;
-}
-
 function formatNumber(n: number | bigint): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
@@ -100,7 +91,7 @@ function shortAddress(address: Address): string {
 // ---------------------------------------------------------------------------
 
 function renderHeader(
-  kind: "EOA" | "Delegated EOA" | "Contract",
+  kind: "Address" | "EOA" | "Delegated EOA" | "Contract",
   chain: Chain | undefined,
   chainId: number | undefined,
   address: Address,
@@ -136,11 +127,12 @@ function renderEoa(
 ): string {
   const symbol = chain?.nativeCurrency.symbol ?? "ETH";
   const lines: string[] = [];
-  lines.push(renderHeader("EOA", chain, chainId, info.address));
+  const kind = info.kind === "unknown" ? "Address" : "EOA";
+  lines.push(renderHeader(kind, chain, chainId, info.address));
 
   if (info.ensName) lines.push(`- ENS: \`${info.ensName}\``);
   if (info.balance !== undefined)
-    lines.push(`- Balance: ${formatBalance(info.balance, symbol)}`);
+    lines.push(`- Balance: ${nativeAmount(info.balance, symbol)}`);
   if (info.txCount !== undefined)
     lines.push(`- Tx count: ${formatNumber(info.txCount)}`);
 
@@ -167,7 +159,7 @@ function renderDelegatedEoa(
   lines.push(`- Delegate: \`${shortAddress(delegate)}\`${delegateName}`);
 
   if (info.balance !== undefined)
-    lines.push(`- Balance: ${formatBalance(info.balance, symbol)}`);
+    lines.push(`- Balance: ${nativeAmount(info.balance, symbol)}`);
   if (info.txCount !== undefined)
     lines.push(`- Tx count: ${formatNumber(info.txCount)}`);
 
@@ -216,7 +208,7 @@ function renderContract(
   }
 
   if (info.balance !== undefined)
-    lines.push(`- Balance: ${formatBalance(info.balance, symbol)}`);
+    lines.push(`- Balance: ${nativeAmount(info.balance, symbol)}`);
 
   if (info.codeSize > 0)
     lines.push(`- Code size: ${formatNumber(info.codeSize)} bytes`);
@@ -272,7 +264,7 @@ export async function getAddressHoverInfo(
     if (!info) return null;
 
     const rendered =
-      info.kind === "eoa"
+      info.kind === "eoa" || info.kind === "unknown"
         ? renderEoa(chain, chainId, info)
         : info.kind === "delegated-eoa"
           ? renderDelegatedEoa(chain, chainId, info, info.delegate as Address)

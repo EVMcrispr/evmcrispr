@@ -1,5 +1,5 @@
 import type { Module } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, rethrowUnanswered } from "@evmcrispr/sdk";
 import type { Abi, Address } from "viem";
 import { parseAbi } from "viem";
 
@@ -40,7 +40,8 @@ export async function vaultAsset(
       abi: erc4626Abi as Abi,
       functionName: "asset",
     })) as Address;
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw notAVault(vault, "asset");
   }
 }
@@ -60,7 +61,8 @@ export async function readVaultUint(
       functionName,
       args,
     })) as bigint;
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw notAVault(vault, functionName);
   }
 }

@@ -1,5 +1,5 @@
 import type { Module } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, rethrowUnanswered } from "@evmcrispr/sdk";
 import type { Abi, Address, Hex } from "viem";
 import { parseAbi } from "viem";
 import { readVaultUint } from "./erc4626";
@@ -61,7 +61,8 @@ export async function supportsInterface(
       functionName: "supportsInterface",
       args: [interfaceId],
     })) as boolean;
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     return false;
   }
 }
@@ -96,7 +97,8 @@ export async function vaultShare(
       abi: erc7540Abi as Abi,
       functionName: "share",
     })) as Address;
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     return vault;
   }
 }
@@ -116,7 +118,8 @@ export async function readVault7540Uint(
       functionName,
       args,
     })) as bigint;
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw notA7540Vault(vault, functionName);
   }
 }
@@ -144,7 +147,8 @@ export async function vaultShareBalance(
       functionName: "balanceOf",
       args: [owner],
     })) as bigint;
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw new ErrorException(
       `${share} does not look like a share token (balanceOf() reverted or returned no data)`,
     );

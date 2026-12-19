@@ -1,5 +1,10 @@
 import type { Module } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException, fetchTokenList } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  ErrorException,
+  fetchTokenList,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import {
   isRuntimeValue,
   type RuntimeValue,
@@ -86,7 +91,8 @@ export async function getUnderlyingToken(
       abi: superTokenAbi as Abi,
       functionName: "getUnderlyingToken",
     })) as Address;
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw new ErrorException(
       `${superToken} does not look like a SuperToken (getUnderlyingToken() reverted)`,
     );

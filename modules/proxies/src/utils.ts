@@ -1,3 +1,4 @@
+import { rethrowUnanswered } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { getAddress, parseAbi } from "viem";
 
@@ -41,7 +42,10 @@ export async function reportingAdmin(
       functionName: "getProxyImplementation",
       args: [proxy],
     })
-    .catch(() => undefined);
+    .catch((err) => {
+      rethrowUnanswered(err);
+      return undefined;
+    });
   return reported && getAddress(reported) === implementation
     ? admin
     : undefined;

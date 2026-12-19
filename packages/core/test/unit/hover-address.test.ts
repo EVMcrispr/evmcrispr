@@ -95,11 +95,11 @@ describe("Core > hover > getAddressHoverInfo", () => {
       expect(c).to.include("[Etherscan ↗](https://etherscan.io/address/");
     });
 
-    it("renders a minimal EOA card when there is no client", async () => {
+    it("says nothing of what the account is when there is no client", async () => {
       const result = await getAddressHoverInfo(EOA, undefined, undefined);
       expect(result).to.not.be.null;
       const c = result!.contents.join("\n");
-      expect(c).to.include("**EOA**");
+      expect(c).to.include("**Address**");
       expect(c).to.include("unknown chain");
     });
 

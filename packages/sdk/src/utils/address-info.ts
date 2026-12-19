@@ -13,8 +13,8 @@ import { fetchImplementationAddress } from "./proxies";
 // ---------------------------------------------------------------------------
 
 export interface AddressChainData {
-  /** Raw account code (undefined when the getCode call failed). */
-  raw?: `0x${string}`;
+  /** Raw account code; null when it could not be read. */
+  raw?: `0x${string}` | null;
   balance?: bigint;
   txCount?: number;
   ensName?: string | null;
@@ -41,7 +41,8 @@ export interface AddressContractExtras {
  */
 export interface AddressInfo extends AddressChainData, AddressContractExtras {
   address: Address;
-  kind: "eoa" | "delegated-eoa" | "contract";
+  /** `unknown` when the account's code could not be read. */
+  kind: "eoa" | "delegated-eoa" | "contract" | "unknown";
   codeSize: number;
   /** EIP-7702 delegation target, when `kind` is `delegated-eoa`. */
   delegate?: Address;
@@ -89,7 +90,7 @@ export async function fetchAddressChainData(
   client: PublicClient | undefined,
   chain: Chain | undefined,
 ): Promise<AddressChainData> {
-  if (!client) return {};
+  if (!client) return { raw: null };
 
   const ensSupported =
     !!chain?.contracts?.ensRegistry ||
@@ -97,7 +98,7 @@ export async function fetchAddressChainData(
       ?.ensUniversalResolver;
 
   const [code, balance, txCount, ensName] = await Promise.all([
-    client.getCode({ address }).catch(() => undefined),
+    client.getCode({ address }).catch(() => null),
     client.getBalance({ address }).catch(() => undefined),
     client.getTransactionCount({ address }).catch(() => undefined),
     ensSupported
@@ -165,6 +166,8 @@ export async function classifyAddress(
 
   const chain = viemChainById(chainId);
   const data = await fetchAddressChainData(address, client, chain);
+  if (data.raw === null)
+    return { ...data, address, kind: "unknown", codeSize: 0 };
   const hasCode = !!data.raw && data.raw !== "0x";
 
   if (!hasCode) {

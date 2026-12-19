@@ -92,6 +92,16 @@ export async function tokenAmountFormatter(
   };
 }
 
+/** An account's balance for reading, cut at 6 decimals; one too small to
+ *  show in them is said to be so, never zero. */
+export function nativeAmount(wei: bigint, symbol: string): string {
+  const [units, decimals = ""] = formatUnits(wei, 18).split(".");
+  const shown = decimals.slice(0, 6).replace(/0+$/, "");
+  if (wei > 0n && units === "0" && !shown) return `<0.000001 ${symbol}`;
+  const grouped = units.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${shown ? `${grouped}.${shown}` : grouped} ${symbol}`;
+}
+
 const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
 const fraction = new Intl.NumberFormat("en-US", {
   maximumSignificantDigits: 4,

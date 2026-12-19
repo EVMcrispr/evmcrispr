@@ -1,4 +1,8 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
 import type { AbiFunction } from "viem";
 import { getAbiItem } from "viem";
@@ -41,7 +45,8 @@ export default defineHelper<Vault>({
         args: [account, operator],
       })) as boolean;
       return approved.toString();
-    } catch {
+    } catch (err) {
+      rethrowUnanswered(err);
       throw new ErrorException(
         `${vault} does not look like an ERC-7540 vault (isOperator() reverted or returned no data)`,
       );

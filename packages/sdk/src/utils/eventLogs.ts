@@ -25,14 +25,26 @@ export interface EventLogSearch {
   onProgress?: (done: number, total: number) => void;
 }
 
-/** No connection at all, which fewer blocks do not help with. */
-const isUnreachable = (error: unknown): boolean => {
-  const { name, status } = error as { name?: string; status?: number };
-  return (
-    name === "HttpRequestError" &&
-    (status === undefined || [401, 403, 429].includes(status))
-  );
-};
+/** Whether the RPC refuses us, not the range: asking for less, which takes
+ *  more requests, does not help. */
+function isTurnedAway(error: unknown): boolean {
+  for (
+    let link = error as Record<string, unknown> | undefined;
+    link;
+    link = link.cause as Record<string, unknown> | undefined
+  ) {
+    const { name, status, code, details, message } = link;
+    if (name === "HttpRequestError" && status === undefined) return true;
+    if ([401, 403, 429].includes(Number(status ?? code))) return true;
+    if (
+      /too many request|rate limit|request limit|per second|unauthori[sz]ed|forbidden/i.test(
+        String(details || message),
+      )
+    )
+      return true;
+  }
+  return false;
+}
 
 /**
  * The logs of a contract's events over any number of blocks, in the order
@@ -71,12 +83,13 @@ export async function fetchEventLogs(
       );
       found = perEvent.flat();
     } catch (error) {
-      if (width === NARROWEST || isUnreachable(error)) throw error;
-      width = width / 10n < NARROWEST ? NARROWEST : width / 10n;
+      const asked = to - from + 1n;
+      if (asked <= NARROWEST || isTurnedAway(error)) throw error;
+      width = asked / 10n < NARROWEST ? NARROWEST : asked / 10n;
       const ranges = (toBlock - from) / width + 1n;
       if (search.maxRanges !== undefined && ranges > BigInt(search.maxRanges))
         throw new ErrorException(
-          `this chain's RPC did not return the events of ${to - from + 1n} blocks at once, and ${toBlock - from + 1n} blocks have to be read: use an RPC that allows wider searches`,
+          `this chain's RPC did not return the events of ${asked} blocks at once, and ${toBlock - from + 1n} blocks have to be read: use an RPC that allows wider searches`,
         );
       continue;
     }

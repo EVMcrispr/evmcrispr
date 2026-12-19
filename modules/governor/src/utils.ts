@@ -4,7 +4,13 @@ import type {
   Module,
   NodesInterpreters,
 } from "@evmcrispr/sdk";
-import { asCalls, collectBlock, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  asCalls,
+  collectBlock,
+  ErrorException,
+  Num,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 
 import type { Address, Hex, PublicClient } from "viem";
 import { encodeAbiParameters, keccak256, parseAbi, toHex } from "viem";
@@ -38,7 +44,8 @@ export async function governorExecutor(
       abi: governorAbi,
       functionName: "timelock",
     });
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     return governor;
   }
 }
@@ -178,7 +185,8 @@ export async function resolveProposalId(
         functionName,
         args: [targets, values, calldatas, descriptionHash],
       });
-    } catch {
+    } catch (err) {
+      rethrowUnanswered(err);
       // fall through to the next resolution strategy
     }
   }

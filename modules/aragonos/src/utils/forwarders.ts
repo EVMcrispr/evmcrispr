@@ -4,7 +4,12 @@ import type {
   Module,
   TransactionAction,
 } from "@evmcrispr/sdk";
-import { ErrorInvalid, encodeAction, NodeType } from "@evmcrispr/sdk";
+import {
+  ErrorInvalid,
+  encodeAction,
+  NodeType,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import {
   buildApprovalActions,
   constraint,
@@ -36,7 +41,8 @@ export const isForwarder = async (
       abi: parseAbi(forwarderABI),
       functionName: "isForwarder",
     });
-  } catch (_err) {
+  } catch (err) {
+    rethrowUnanswered(err);
     return false;
   }
 };
@@ -52,7 +58,8 @@ export const getForwarderFee = async (
       abi: parseAbi(forwarderABI),
       functionName: "forwardFee",
     });
-  } catch (_err) {
+  } catch (err) {
+    rethrowUnanswered(err);
     return;
   }
 };
@@ -68,7 +75,8 @@ export const getForwarderType = async (
       abi: parseAbi(forwarderABI),
       functionName: "forwarderType",
     });
-  } catch (_err) {
+  } catch (err) {
+    rethrowUnanswered(err);
     return FORWARDER_TYPES.NO_CONTEXT;
   }
 };

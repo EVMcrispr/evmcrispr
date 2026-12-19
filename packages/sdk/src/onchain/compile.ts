@@ -10,7 +10,7 @@ import {
   stringToHex,
   toFunctionSelector,
 } from "viem";
-import { ErrorException } from "../errors";
+import { ErrorException, rethrowUnanswered } from "../errors";
 import type { Module } from "../Module";
 import type {
   Abi,
@@ -375,7 +375,8 @@ async function resolveChainAddress(
     let result: Hex | undefined;
     try {
       ({ data: result } = await client.call({ to, data }));
-    } catch {
+    } catch (err) {
+      rethrowUnanswered(err);
       result = undefined;
     }
     if (!result || result.length < 2 + 64) {

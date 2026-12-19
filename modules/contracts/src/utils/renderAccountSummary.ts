@@ -1,18 +1,9 @@
 import type { AddressInfo, VerifiedContractInfo } from "@evmcrispr/sdk";
-import { chainLabel, viemChainById } from "@evmcrispr/sdk";
-import { formatEther, getAddress } from "viem";
+import { chainLabel, nativeAmount, viemChainById } from "@evmcrispr/sdk";
+import { getAddress } from "viem";
 
 function formatNumber(n: number | bigint): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-function formatNative(wei: bigint, symbol: string): string {
-  const ether = formatEther(wei);
-  const [whole, frac = ""] = ether.split(".");
-  const fracTrimmed = frac.replace(/0+$/, "").slice(0, 6);
-  return fracTrimmed
-    ? `${whole}.${fracTrimmed} ${symbol}`
-    : `${whole} ${symbol}`;
 }
 
 /**
@@ -70,7 +61,7 @@ export function renderAccountSummary(
   }
 
   if (info.balance !== undefined)
-    lines.push(`Balance: ${formatNative(info.balance, symbol)}`);
+    lines.push(`Balance: ${nativeAmount(info.balance, symbol)}`);
   if (info.txCount !== undefined)
     lines.push(`Tx count: ${formatNumber(info.txCount)}`);
 

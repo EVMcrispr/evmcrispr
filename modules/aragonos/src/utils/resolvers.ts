@@ -1,5 +1,5 @@
 import type { Address } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { chainLabel, ErrorException } from "@evmcrispr/sdk";
 
 export { normalizeEnsName, resolveName } from "@evmcrispr/sdk";
 
@@ -13,7 +13,7 @@ export function getAragonEnsResolver(chainId: number): Address | never {
       return "0xaafca6b0c89521752e559650206d7c925fd0e530";
     default:
       throw new ErrorException(
-        `No Aragon ENS resolver found for chain id ${chainId}`,
+        `No Aragon ENS resolver found on ${chainLabel(chainId)}`,
       );
   }
 }

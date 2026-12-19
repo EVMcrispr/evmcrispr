@@ -70,9 +70,7 @@ function extractSpecialArg(
   }
   if (types.includes("keyword") && astNode) {
     if (astNode.type !== NodeType.Bareword || astNode.value !== def.name)
-      throw new ErrorException(
-        wrongKeyword(def.name, astNode.value ?? astNode.type),
-      );
+      throw new ErrorException(wrongKeyword(def.name, astNode));
     return { ok: true, value: astNode.value };
   }
   if (types.includes("command") && astNode?.type === NodeType.Bareword) {

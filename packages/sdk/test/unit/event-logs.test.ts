@@ -59,3 +59,24 @@ it("does not retry a connection that is not there", async () => {
   await expect(fetchEventLogs(client, search)).rejects.toThrow("no");
   expect(asked).toHaveLength(1);
 });
+
+it("does not take a rate limit for a range that is too wide", async () => {
+  const limited = Object.assign(new Error("RPC Request failed."), {
+    name: "RpcRequestError",
+    code: 429,
+    details: "slow down",
+  });
+  const { client, asked } = node(0n, [], limited);
+  await expect(
+    fetchEventLogs(client, { ...search, maxRanges: 1 }),
+  ).rejects.toThrow("RPC Request failed.");
+  expect(asked).toHaveLength(1);
+});
+
+it("asks once for a range that cannot be made smaller", async () => {
+  const { client, asked } = node(10n, []);
+  await expect(
+    fetchEventLogs(client, { ...search, toBlock: 500n }),
+  ).rejects.toThrow("too wide");
+  expect(asked).toHaveLength(1);
+});

@@ -1,5 +1,9 @@
 import type { Address } from "@evmcrispr/sdk";
-import { ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  ErrorNotFound,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { getAddress, isAddress, isAddressEqual } from "viem";
 import { normalize } from "viem/ens";
@@ -68,7 +72,8 @@ export async function resolveDaoAddress(
       name: normalize(`${name}.${deployment.daoEnsDomain}`),
     });
     if (address) return getAddress(address);
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     // no ENS on this chain
   }
 

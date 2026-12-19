@@ -1,5 +1,6 @@
 import type { Address } from "@evmcrispr/sdk";
 import {
+  chainLabel,
   classifyAddress,
   clientFor,
   defineHelper,
@@ -33,6 +34,10 @@ export default defineHelper<Contracts>({
     if (!info) {
       throw new ErrorException(`invalid address ${address}`);
     }
+    if (info.kind === "unknown")
+      throw new ErrorException(
+        `${chainLabel(chainId)} did not answer what ${address} is, try again`,
+      );
     return renderAccountSummary(info, chainId);
   },
 });

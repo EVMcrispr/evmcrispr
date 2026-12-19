@@ -4,11 +4,10 @@ import type AragonOSx from "..";
 import { getDeployment, type KnownRepo } from "../addresses";
 import { abiAction } from "../utils/encode";
 import {
-  encodeSetupData,
-  fetchBuildMetadata,
   hashHelpers,
   PSP_ABI,
   resolveVersion,
+  setupData,
   withRootGrant,
 } from "../utils/psp";
 import { resolveRepoAddress } from "../utils/repos";
@@ -63,9 +62,12 @@ export default defineCommand<AragonOSx>({
     const repoAddress = await resolveRepoAddress(module, repo);
     const version = await resolveVersion(module, repoAddress, opts.version);
 
-    const metadata = await fetchBuildMetadata(module, version.buildMetadata);
-    const inputs = metadata?.pluginSetup?.prepareInstallation?.inputs ?? [];
-    const data = encodeSetupData(inputs, params as any[]);
+    const data = await setupData(
+      module,
+      version.buildMetadata,
+      (setup) => setup?.prepareInstallation?.inputs,
+      params as any[],
+    );
 
     const pluginSetupRef = {
       versionTag: version.tag,

@@ -1,6 +1,7 @@
 import type { TransactionAction, Words } from "@evmcrispr/sdk";
 import {
   ErrorException,
+  rethrowUnanswered,
   tokenAmountFormatter,
   tokenLabel,
   words,
@@ -60,9 +61,10 @@ export async function isSafeAccount(
       }),
     ]);
     return true;
-  } catch (error) {
-    if (error instanceof ContractFunctionExecutionError) return false;
-    throw error;
+  } catch (err) {
+    rethrowUnanswered(err);
+    if (err instanceof ContractFunctionExecutionError) return false;
+    throw err;
   }
 }
 

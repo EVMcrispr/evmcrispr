@@ -1299,13 +1299,11 @@ class SemanticAnalyzer {
   #checkKeywords(c: CommandExpressionNode, cmd: ICommand): void {
     c.args.forEach((node, i) => {
       const def = cmd.argDefs[resolveArgDefIndex(cmd.argDefs, c.args, i)];
-      if (
-        def?.type === "keyword" &&
-        node.type === NodeType.Bareword &&
-        node.value !== def.name
-      )
+      if (def?.type !== "keyword" || node.type === NodeType.BlockExpression)
+        return;
+      if (node.type !== NodeType.Bareword || node.value !== def.name)
         this.#diagnostics.push(
-          diag(node, wrongKeyword(def.name, node.value), "wrong-keyword"),
+          diag(node, wrongKeyword(def.name, node), "wrong-keyword"),
         );
     });
   }

@@ -1,4 +1,8 @@
-import { defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  HelperFunctionError,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import {
   coreCall,
   encodeChain,
@@ -87,7 +91,10 @@ export default defineHelper<Proxies>({
         ? await ctx.module
             .getClient()
             .then((client) => reportingAdmin(client, proxy as Address))
-            .catch(() => undefined)
+            .catch((err) => {
+              rethrowUnanswered(err);
+              return undefined;
+            })
         : undefined;
     if (!admin) return coreCall(ctx, exposed, "Address");
     return coreCall(

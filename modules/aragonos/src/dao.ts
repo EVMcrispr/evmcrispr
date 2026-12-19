@@ -1,5 +1,5 @@
 import type { Abi, Address } from "@evmcrispr/sdk";
-import { AddressMap, fetchAbi } from "@evmcrispr/sdk";
+import { AddressMap, fetchAbi, rethrowUnanswered } from "@evmcrispr/sdk";
 import type { Hex, PublicClient } from "viem";
 import {
   getContractAddress,
@@ -63,6 +63,7 @@ async function resolveCodeAddresses(
   });
 
   results.forEach((result, i) => {
+    if (result.status === "failure") rethrowUnanswered(result.error);
     if (result.status === "success" && result.result !== zeroAddress) {
       apps[i].codeAddress = result.result;
     }

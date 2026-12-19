@@ -1,5 +1,10 @@
 import type { Module } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException, tokenLabel } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  ErrorException,
+  rethrowUnanswered,
+  tokenLabel,
+} from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import type { CometDeployment } from "../../addresses";
 import { COMPOUND_V3 } from "../../addresses";
@@ -79,7 +84,8 @@ export async function marketForToken(
         args: [token],
       });
       return { deployment, isBase: false };
-    } catch {
+    } catch (err) {
+      rethrowUnanswered(err);
       // Reverts when the asset is not listed on this comet; try the next.
     }
   }

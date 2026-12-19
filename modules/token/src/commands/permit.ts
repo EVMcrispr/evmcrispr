@@ -4,6 +4,7 @@ import {
   ErrorException,
   encodeAction,
   Num,
+  rethrowUnanswered,
   words,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
@@ -59,7 +60,8 @@ async function resolveDomain(
       chainId: Number(domainChainId),
       verifyingContract,
     };
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     // pre-EIP-5267 token
   }
 
@@ -70,7 +72,8 @@ async function resolveDomain(
       abi: PERMIT_ABI,
       functionName: "name",
     });
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     throw new ErrorException(
       "could not read the token name to build the EIP-712 domain",
     );
@@ -83,7 +86,8 @@ async function resolveDomain(
       abi: PERMIT_ABI,
       functionName: "version",
     });
-  } catch {
+  } catch (err) {
+    rethrowUnanswered(err);
     // tokens without version() almost always use "1"
   }
 
@@ -148,7 +152,8 @@ export default defineCommand<Token>({
           functionName: "DOMAIN_SEPARATOR",
         }),
       ]);
-    } catch {
+    } catch (err) {
+      rethrowUnanswered(err);
       throw new ErrorException(
         "token does not support EIP-2612 permit (missing nonces(address) or DOMAIN_SEPARATOR())",
       );
