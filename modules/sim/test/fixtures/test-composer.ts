@@ -33,6 +33,12 @@ export const OPERATOR: Address = "0x000000000000000000000000000000000000093e";
 /** The chain the composer reaches into. */
 export const FAR_CHAIN = 1;
 
+/** Set to have the node's next block hold a third of the latest one's gas,
+ *  when the composed call is tried: what a reset can leave, by which the fork
+ *  shows its chain's blocks and the node goes on mining its own. Less than
+ *  each transaction's half of the latest, so one that gets it is refused. */
+export const nextBlock = { smaller: false };
+
 export const testComposer: ForkComposer = {
   id: "test-composer",
   async compose(tx, ctx) {
@@ -44,6 +50,21 @@ export const testComposer: ForkComposer = {
       fork.rpc("anvil_setBalance", [MARKED, toHex(MARK)]),
     );
     const before = [{ from: OPERATOR, to: BLOCK_GATED, data: "0x" as const }];
+    const { gasLimit } = await ctx.publicClient.getBlock();
+    const shrink = async () => {
+      if (nextBlock.smaller)
+        await ctx.rpc("evm_setBlockGasLimit", [toHex(gasLimit / 3n)]);
+    };
+    if (nextBlock.smaller) {
+      // The gas of one that cannot be estimated (it fails) fits it too.
+      const snapshot = await ctx.rpc("evm_snapshot", []);
+      await shrink();
+      const { status } = await ctx.send({ ...tx, from: OPERATOR });
+      if (status !== "reverted")
+        throw new ErrorException("the gated call should fail on its own");
+      await ctx.rpc("evm_revert", [snapshot]);
+    }
+    await shrink();
     const together = await ctx.trial(before, tx);
     if (together.error)
       throw new ErrorException(`the composed call fails: ${together.error}`);

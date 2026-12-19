@@ -7,7 +7,6 @@ import {
   resetAnvil,
 } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
-import { toHex } from "viem";
 import { gnosis } from "viem/chains";
 import TestBridge from "../../fixtures/test-bridge";
 import TestComposer, {
@@ -16,6 +15,7 @@ import TestComposer, {
   FAR_CHAIN,
   MARK,
   MARKED,
+  nextBlock,
   OPERATOR,
 } from "../../fixtures/test-composer";
 
@@ -55,16 +55,7 @@ sim:fork --using anvil (
   }, 240_000);
 
   it("fits the block the node mines next, not the one it forked", async () => {
-    // A reset moves the fork, but Anvil goes on mining with the limit it
-    // had: here one below the forked block's.
-    const client = getPublicClient();
-    const setLimit = (gas: bigint) =>
-      client.request({
-        method: "evm_setBlockGasLimit",
-        params: [toHex(gas)],
-      } as never);
-    const { gasLimit } = await client.getBlock({ blockTag: "pending" });
-    await setLimit(gasLimit - 1_000_000n);
+    nextBlock.smaller = true;
     try {
       await createRunner().interpret(`load sim
 load testcomposer
@@ -73,7 +64,7 @@ sim:fork --using anvil (
   exec ${BLOCK_GATED} ping()
 )`);
     } finally {
-      await setLimit(gasLimit);
+      nextBlock.smaller = false;
     }
   }, 240_000);
 
