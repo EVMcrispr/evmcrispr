@@ -6,13 +6,14 @@ import type {
   TransactionAction,
 } from "@evmcrispr/sdk";
 import {
+  activeSimMode,
   compactAmount,
   ErrorException,
   encodeAction,
   tokenMeta,
   words,
 } from "@evmcrispr/sdk";
-
+import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
   encodeFunctionData,
@@ -24,8 +25,6 @@ import {
   zeroAddress,
 } from "viem";
 import type Cow from "..";
-import { buildApprovalActions } from "../utils/approval";
-import { activeSimMode } from "../utils/sim";
 import { isContract, wrappedNative } from "../utils/wrap";
 import type { CowOrder, CowQuote, CowSigningScheme } from "./api";
 import {

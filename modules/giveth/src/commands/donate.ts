@@ -10,13 +10,12 @@ import {
   Num,
   words,
 } from "@evmcrispr/sdk";
-
+import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { formatUnits, parseAbi, zeroAddress } from "viem";
 import type Giveth from "..";
 import { DONATION_HANDLER, GIVETH_TIP_SLUG } from "../addresses";
-import { parseAmount, tipAmount } from "../utils/amounts";
-import { buildApprovalActions } from "../utils/approval";
+import { tipAmount } from "../utils/amounts";
 import { givethLogin } from "../utils/auth";
 import type { DonationRecord } from "../utils/graphql";
 import {
@@ -39,7 +38,7 @@ function parseAmounts(value: unknown, count: number): bigint[] {
         `<amounts> length (${value.length}) does not match <projects> length (${count})`,
       );
     }
-    return value.map(parseAmount);
+    return value.map((amount) => parseAmount(amount));
   }
   const amount = parseAmount(value);
   return Array.from({ length: count }, () => amount);
@@ -223,21 +222,16 @@ export default defineCommand<Giveth>({
       const grandTotal = total + tip;
       const datas = allRecipients.map(() => "0x");
 
-      const approvals: TransactionAction[] = [];
-      const skipApprove =
-        opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
-      if (!native && !skipApprove) {
-        const owner = await module.getConnectedAccount(true);
-        approvals.push(
-          ...((await buildApprovalActions(
-            module,
-            token,
-            owner,
-            handler,
-            grandTotal,
-          )) as TransactionAction[]),
-        );
-      }
+      const approvals = (await approvalsFor(
+        module,
+        {
+          token,
+          owner: await module.getConnectedAccount(true),
+          spender: handler,
+          amount: grandTotal,
+        },
+        opts,
+      )) as TransactionAction[];
 
       const action = native
         ? allRecipients.length === 1

@@ -1,4 +1,5 @@
 import type { Action, Module } from "@evmcrispr/sdk";
+import { registerRelayHandler } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import {
   decodeEventLog,
@@ -211,14 +212,6 @@ function decodePreSignature(log: { topics: Hex[]; data: Hex }) {
  * outside simulations.
  */
 export function registerSimCowSolver(module: Cow): void {
-  const sim = module.context.modules.find((m) => m.name === "sim") as
-    | (Module & {
-        mode?: string | null;
-        registerRelayHandler?: (h: unknown) => void;
-      })
-    | undefined;
-  if (!sim?.mode || typeof sim.registerRelayHandler !== "function") return;
-
   /** The orders a log makes fillable: the one a pre-signature names, or
    *  the EthFlow orders its sender created. */
   const pending = (
@@ -239,7 +232,7 @@ export function registerSimCowSolver(module: Cow): void {
       : [];
   };
 
-  sim.registerRelayHandler({
+  registerRelayHandler(module, {
     id: "cow",
     sourceEvents: (chainId: number) =>
       chainId in COW_NETWORKS
@@ -248,15 +241,9 @@ export function registerSimCowSolver(module: Cow): void {
             { topic: ORDER_PLACEMENT_TOPIC, address: ETH_FLOW },
           ]
         : [],
-    parse: async (
-      log: { topics: Hex[]; data: Hex },
-      { srcChainId }: { srcChainId: number },
-    ) => (pending(log, srcChainId).length ? { dstChainId: srcChainId } : null),
-    buildDelivery: async (
-      _module: Module,
-      log: { topics: Hex[]; data: Hex },
-      { dstChainId }: { dstChainId: number },
-    ) => {
+    parse: async (log, { srcChainId }) =>
+      pending(log, srcChainId).length ? { dstChainId: srcChainId } : null,
+    buildDelivery: async (_module, log, { dstChainId }) => {
       const actions: Action[] = [];
       for (const order of pending(log, dstChainId)) {
         module.simCowOrders.delete(order.uid.toLowerCase());

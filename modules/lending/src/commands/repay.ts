@@ -1,8 +1,9 @@
 import { defineCommand, fieldItem, words } from "@evmcrispr/sdk";
+import { parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
-import { parseAmountOrMax, rejectNative } from "../utils/amounts";
-import { planActions } from "../utils/plan";
+import { rejectNative } from "../utils/amounts";
+import { withApproval } from "../utils/plan";
 
 export default defineCommand<Lending>({
   smartSupport: { kind: "runtime" },
@@ -65,7 +66,7 @@ export default defineCommand<Lending>({
     });
     return report
       .task(words`Repay ${words.amount(token, parsed)} to ${adapter.name}`)
-      .send("repay", await planActions(module, plan, token, from, opts), {
+      .send("repay", await withApproval(module, plan, token, from, opts), {
         noun: "repayment",
       });
   },

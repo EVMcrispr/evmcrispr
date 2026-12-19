@@ -1,6 +1,12 @@
-import type { Action, NodesInterpreters, Report, Stage } from "@evmcrispr/sdk";
+import type {
+  Action,
+  NodesInterpreters,
+  RelayHandler,
+  Report,
+  Stage,
+} from "@evmcrispr/sdk";
 import type { RuntimeValue, SmartAmount } from "@evmcrispr/sdk/onchain";
-import type { Address, Hex } from "viem";
+import type { Address } from "viem";
 import type Bridges from "..";
 import type { SourceTx } from "../utils/receipts";
 
@@ -101,32 +107,6 @@ export interface ClaimPlan {
   amount?: string;
 }
 
-/**
- * Sim auto-relay descriptor — structurally identical to the sim module's
- * RelayHandler (modules/sim/src/lib/relay.ts); kept duck-typed so neither
- * package depends on the other.
- */
-export interface BridgeRelayHandler {
-  id: string;
-  /** What a simulation calls it: "CCTP". */
-  name: string;
-  sourceEvents(srcChainId: number): { topic: Hex; address?: Address }[];
-  parse(
-    log: { address: Address; topics: Hex[]; data: Hex },
-    ctx: { srcChainId: number; txLogs: { topics: Hex[]; data: Hex }[] },
-  ): Promise<{ dstChainId: number; note?: string } | null>;
-  buildDelivery(
-    module: any,
-    log: { address: Address; topics: Hex[]; data: Hex },
-    ctx: {
-      srcChainId: number;
-      dstChainId: number;
-      txLogs: { address: Address; topics: Hex[]; data: Hex }[];
-      report: Report;
-    },
-  ): Promise<Action[]>;
-}
-
 /** What an adapter builds a transfer with, besides the request. */
 export interface BuildContext {
   interpreters: NodesInterpreters;
@@ -178,5 +158,5 @@ export interface BridgeAdapter {
     sent: SentTransfer,
   ): Promise<TransferStage>;
   /** Sim auto-relay hooks; absent ⇒ sim cannot relay this adapter. */
-  relayHandler?: BridgeRelayHandler;
+  relayHandler?: RelayHandler;
 }

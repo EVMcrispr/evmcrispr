@@ -1,36 +1,21 @@
 import type { Action, Module } from "@evmcrispr/sdk";
-import { coerceBoolean } from "@evmcrispr/sdk";
-
+import { approvalsFor } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type { LendingPlan } from "../adapters/types";
-import { buildApprovalActions } from "./approval";
 
-/**
- * Prepend the auto-approve actions a plan asks for, honoring the
- * --no-approve escape hatch.
- */
-export async function planActions(
+/** The plan's calls, after the approval it asks for. */
+export async function withApproval(
   module: Module,
   plan: LendingPlan,
   token: Address,
   owner: Address,
   opts: Record<string, any>,
 ): Promise<Action[]> {
-  const skipApprove =
-    opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
-  if (
-    skipApprove ||
-    !plan.approvalTarget ||
-    plan.approvalAmount === undefined
-  ) {
-    return plan.actions;
-  }
-  const approvals = await buildApprovalActions(
+  if (plan.approvalAmount === undefined) return plan.actions;
+  const approvals = await approvalsFor(
     module,
-    token,
-    owner,
-    plan.approvalTarget,
-    plan.approvalAmount,
+    { token, owner, spender: plan.approvalTarget, amount: plan.approvalAmount },
+    opts,
   );
   return [...approvals, ...plan.actions];
 }

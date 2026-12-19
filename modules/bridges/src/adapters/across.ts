@@ -1,5 +1,10 @@
 import type { Action } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException, words } from "@evmcrispr/sdk";
+import {
+  activeSimMode,
+  chainLabel,
+  ErrorException,
+  words,
+} from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import {
   decodeEventLog,
@@ -10,7 +15,7 @@ import {
 } from "viem";
 import { ACROSS_SPOKE_POOL, USDC } from "../addresses";
 import type { SourceTx } from "../utils/receipts";
-import { activeSimMode, creditToken } from "../utils/sim";
+import { creditToken } from "../utils/sim";
 import { txLink } from "../utils/words";
 import { fetchDepositStatus, fetchSuggestedFees } from "./lib/acrossApi";
 import type {

@@ -1,11 +1,8 @@
 import "../setup";
 import { describe, expect, it } from "bun:test";
+import type { ReceiptLog, RelayHandler } from "@evmcrispr/sdk";
 import Sim from "../../src";
-import {
-  matchesSourceEvent,
-  type ReceiptLog,
-  type RelayHandler,
-} from "../../src/lib/relay";
+import { matchesSourceEvent } from "../../src/lib/relay";
 
 const TOPIC =
   "0x8c5261668696ce22758910d05bab8f186d6eb247ceac2af2e82c7dc17669b036" as const;

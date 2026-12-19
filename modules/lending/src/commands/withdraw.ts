@@ -1,7 +1,8 @@
 import { defineCommand, fieldItem, words } from "@evmcrispr/sdk";
+import { parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
-import { parseAmountOrMax, rejectNative } from "../utils/amounts";
+import { rejectNative } from "../utils/amounts";
 
 export default defineCommand<Lending>({
   smartSupport: { kind: "runtime" },

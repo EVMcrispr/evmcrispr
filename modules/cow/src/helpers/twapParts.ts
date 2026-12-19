@@ -1,9 +1,8 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { activeSimMode, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import type Cow from "..";
 import { integer } from "../twap/cow";
 import { resolveReference } from "../twap/reference";
 import { twapSnapshot } from "../twap/status";
-import { activeSimMode } from "../utils/sim";
 
 export default defineHelper<Cow>({
   name: "twapParts",

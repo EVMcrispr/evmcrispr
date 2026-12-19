@@ -1,8 +1,7 @@
-import type { CommandImportMap } from "@evmcrispr/sdk";
+import type { CommandImportMap, ForkComposer } from "@evmcrispr/sdk";
 import { defineModule, ErrorException } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { toHex } from "viem";
-import type { ForkComposer } from "../../src/lib/composer";
 
 /**
  * A module whose fork composer stands for a cross-chain protocol: a call to

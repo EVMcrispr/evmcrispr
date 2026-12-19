@@ -6,7 +6,12 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { snapshotSmartAmount } from "@evmcrispr/sdk/onchain";
+import {
+  buildApprovalActions,
+  parseAmount,
+  skipsApproval,
+  snapshotSmartAmount,
+} from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { FLOW_SCHEDULER } from "../addresses";
 import {
@@ -14,11 +19,8 @@ import {
   PERM_CREATE,
   PERM_DELETE,
 } from "../utils/acl";
-import { buildApprovalActions } from "../utils/approval";
-import { skipPrereqs } from "../utils/plan";
 import { requireCore, requirePeripheral } from "../utils/protocol";
 import {
-  parseAmount,
   parseDuration,
   parseFlowRate,
   parseFlowRateOrZero,
@@ -101,9 +103,9 @@ export default defineCommand<Superfluid>({
     const start =
       opts.start === undefined
         ? 0n
-        : parseAmount(opts.start, "--start", module);
+        : parseAmount(opts.start, module, "--start");
     const end =
-      opts.end === undefined ? 0n : parseAmount(opts.end, "--end", module);
+      opts.end === undefined ? 0n : parseAmount(opts.end, module, "--end");
     if (start === 0n && end === 0n) {
       throw new ErrorException(
         "schedule-flow needs at least one of --start or --end",
@@ -117,7 +119,7 @@ export default defineCommand<Superfluid>({
       module,
       opts["start-amount"] === undefined
         ? 0n
-        : parseAmount(opts["start-amount"], "--start-amount", module),
+        : parseAmount(opts["start-amount"], module, "--start-amount"),
     );
     if (opts["start-amount"] !== undefined && start === 0n) {
       throw new ErrorException("--start-amount requires --start");
@@ -131,7 +133,7 @@ export default defineCommand<Superfluid>({
     const account = await module.getSender();
     const actions: Action[] = [];
 
-    if (!skipPrereqs(opts)) {
+    if (!skipsApproval(opts)) {
       const permissions =
         (opts.start !== undefined ? PERM_CREATE : 0) |
         (opts.end !== undefined ? PERM_DELETE : 0);

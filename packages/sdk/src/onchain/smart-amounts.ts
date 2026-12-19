@@ -121,6 +121,60 @@ export function positiveRuntimeAmount(
   );
 }
 
+/** An amount argument as base units, more than zero. `module` lets it be a
+ *  value a smart batch reads when it runs; `name` is what errors call it. */
+export function parseAmount(
+  value: unknown,
+  module?: undefined,
+  name?: string,
+): bigint;
+export function parseAmount(
+  value: unknown,
+  module: Module,
+  name?: string,
+): SmartAmount;
+export function parseAmount(
+  value: unknown,
+  module?: Module,
+  name = "<amount>",
+): SmartAmount {
+  return amountOf(value, module, name, "a number");
+}
+
+/** The same for an argument declared `["command", "number"]`, where the word
+ *  `max` stands for everything there is. */
+export function parseAmountOrMax(
+  value: unknown,
+  module?: Module,
+  name = "<amount>",
+): SmartAmount | "max" {
+  return value === "max"
+    ? "max"
+    : amountOf(value, module, name, "a number or the keyword `max`");
+}
+
+function amountOf(
+  value: unknown,
+  module: Module | undefined,
+  name: string,
+  expected: string,
+): SmartAmount {
+  if (isRuntimeValue(value)) {
+    if (!module)
+      throw new ErrorException("runtime amount requires a compilation context");
+    return positiveRuntimeAmount(module, value);
+  }
+  let amount: bigint;
+  try {
+    amount = Num(value as string).toBigInt();
+  } catch {
+    throw new ErrorException(`${name} must be ${expected}, got ${value}`);
+  }
+  if (amount <= 0n)
+    throw new ErrorException(`${name} must be greater than zero`);
+  return amount;
+}
+
 export function smartRead(
   module: Module,
   target: Address,

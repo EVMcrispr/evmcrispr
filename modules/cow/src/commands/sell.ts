@@ -1,10 +1,5 @@
-import {
-  coerceBoolean,
-  defineCommand,
-  ErrorException,
-  fieldItem,
-  Num,
-} from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, fieldItem, Num } from "@evmcrispr/sdk";
+import { skipsApproval } from "@evmcrispr/sdk/onchain";
 import type Cow from "..";
 import { orderCommand } from "../order/command";
 
@@ -86,8 +81,7 @@ export default defineCommand<Cow>({
         opts.slippage === undefined ? undefined : Num(opts.slippage).toNumber(),
       recipient: opts.to,
       deadline: opts.deadline,
-      skipApproval:
-        opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]),
+      skipApproval: skipsApproval(opts),
     });
   },
 });

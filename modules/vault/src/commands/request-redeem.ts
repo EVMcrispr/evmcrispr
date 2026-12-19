@@ -6,11 +6,15 @@ import {
   LONGEST_WAIT_SECONDS,
   words,
 } from "@evmcrispr/sdk";
-import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import {
+  getSmartCompileContext,
+  isRuntimeValue,
+  parseAmountOrMax,
+} from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { requireAsyncRedeem, vaultShare } from "../erc7540";
 import { requestReader } from "../follow";
-import { parseAmountOrMax, rejectNative } from "../utils/amounts";
+import { rejectNative } from "../utils/amounts";
 import { vaultShareBalance } from "../utils/smart";
 
 export default defineCommand<Vault>({

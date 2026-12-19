@@ -1,5 +1,6 @@
 import type { Reading } from "@evmcrispr/sdk";
 import {
+  activeSimMode,
   defineCommand,
   ErrorException,
   isNear,
@@ -15,7 +16,6 @@ import {
   findSourceReceipt,
   type SourceTx,
 } from "../utils/receipts";
-import { activeSimMode } from "../utils/sim";
 import { NotClaimableYet } from "../utils/wait";
 
 /** Match the source receipt's logs against each adapter's watched topics. */

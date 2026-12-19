@@ -5,11 +5,11 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
+import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { isAsyncDepositVault } from "../erc7540";
-import { parseAmount, rejectNative } from "../utils/amounts";
-import { approved } from "../utils/plan";
+import { rejectNative } from "../utils/amounts";
 import { readVaultUint } from "../utils/smart";
 
 export default defineCommand<Vault>({
@@ -76,7 +76,14 @@ export default defineCommand<Vault>({
       .task(words`Mint vault shares for ${words.amount(asset, required)}`)
       .send(
         "mint the shares",
-        await approved(module, [action], asset, owner, vault, required, opts),
+        [
+          ...(await approvalsFor(
+            module,
+            { token: asset, owner, spender: vault, amount: required },
+            opts,
+          )),
+          action,
+        ],
         { noun: "mint" },
       );
   },

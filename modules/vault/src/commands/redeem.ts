@@ -5,10 +5,10 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { isAsyncRedeemVault } from "../erc7540";
-import { parseAmountOrMax, rejectNative } from "../utils/amounts";
+import { rejectNative } from "../utils/amounts";
 import { vaultShareBalance } from "../utils/smart";
 
 export default defineCommand<Vault>({

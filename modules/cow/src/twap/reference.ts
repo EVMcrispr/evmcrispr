@@ -1,8 +1,12 @@
-import { chainLabel, ErrorException, matchingLogs } from "@evmcrispr/sdk";
+import {
+  activeSimMode,
+  chainLabel,
+  ErrorException,
+  matchingLogs,
+} from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { decodeEventLog, getAddress, isAddressEqual, isHash } from "viem";
 import type Cow from "..";
-import { activeSimMode } from "../utils/sim";
 import { programmaticOrder } from "./api";
 import { COMPOSABLE_COW, cowAbi, decodeSchedule, orderHash } from "./cow";
 import { TWAP_NETWORKS } from "./networks";

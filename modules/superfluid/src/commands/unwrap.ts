@@ -9,6 +9,7 @@ import {
 import {
   getSmartCompileContext,
   isRuntimeValue,
+  parseAmount,
   type SmartAmount,
   smartRead,
 } from "@evmcrispr/sdk/onchain";
@@ -16,7 +17,6 @@ import type { Abi } from "viem";
 import type Superfluid from "..";
 import { superTokenAbi } from "../abis";
 import { requireCore } from "../utils/protocol";
-import { parseAmount } from "../utils/rate";
 import {
   getUnderlyingToken,
   isNativeSuperToken,
@@ -75,7 +75,7 @@ export default defineCommand<Superfluid>({
           })) as bigint);
       if (!isRuntimeValue(parsed) && parsed <= 0n)
         throw new ErrorException("nothing to unwrap");
-    } else parsed = parseAmount(amount, "<amount>", module);
+    } else parsed = parseAmount(amount, module);
     const send = (actions: Action | Action[]) =>
       report
         .task(words`Unwrap ${words.amount(superToken, parsed)}`)

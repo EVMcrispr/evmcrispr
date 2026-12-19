@@ -1,11 +1,6 @@
+import { defineCommand, encodeAction, fieldItem, words } from "@evmcrispr/sdk";
 import {
-  coerceBoolean,
-  defineCommand,
-  encodeAction,
-  fieldItem,
-  words,
-} from "@evmcrispr/sdk";
-import {
+  approvalsFor,
   getSmartCompileContext,
   isRuntimeValue,
   smartRead,
@@ -13,7 +8,6 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
 import { parseAmountOrMax } from "../utils/amounts";
-import { buildApprovalActions } from "../utils/approval";
 import { requireGivpower, stakableBalance } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
@@ -69,11 +63,11 @@ export default defineCommand<Giveth>({
 
     const spender =
       deployment.kind === "garden" ? deployment.garden! : deployment.lm;
-    const skipApprove =
-      opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
-    const approvals = skipApprove
-      ? []
-      : await buildApprovalActions(module, giv, owner, spender, staked);
+    const approvals = await approvalsFor(
+      module,
+      { token: giv, owner, spender, amount: staked },
+      opts,
+    );
 
     const stakeAction =
       deployment.kind === "garden"

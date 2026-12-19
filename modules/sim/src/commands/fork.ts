@@ -1,6 +1,11 @@
 import type {
   Action,
   BlockExpressionNode,
+  CallFrame,
+  ComposeCtx,
+  ComposeFork,
+  ComposeTx,
+  ReceiptLog,
   TransactionAction,
 } from "@evmcrispr/sdk";
 import {
@@ -34,14 +39,7 @@ import {
   foldBalanceChanges,
   tracedBalanceChanges,
 } from "../lib/balance-changes";
-import {
-  type CallFrame,
-  type ComposeCtx,
-  type ComposeFork,
-  type ComposeTx,
-  ComposeUnsupported,
-  composersOf,
-} from "../lib/composer";
+import { ComposeUnsupported, composersOf } from "../lib/composer";
 import {
   DELEGATOR_ADDRESS,
   DELEGATOR_BYTECODE,
@@ -62,7 +60,7 @@ import {
   type TenderlyAuth,
 } from "../lib/forks";
 import { rpcPrefix } from "../lib/modes";
-import { matchesSourceEvent, type ReceiptLog } from "../lib/relay";
+import { matchesSourceEvent } from "../lib/relay";
 import { buildWaitActions } from "../lib/wait";
 
 const BALANCE_OF_ABI = [

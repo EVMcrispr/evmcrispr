@@ -26,15 +26,6 @@ export function parseAmountOrMax(
   return amount;
 }
 
-/** Parse a plain amount arg into a positive bigint. */
-export function parseAmount(value: unknown): bigint {
-  const amount = Num(value as string).toBigInt();
-  if (amount <= 0n) {
-    throw new ErrorException("<amount> must be greater than zero");
-  }
-  return amount;
-}
-
 /** Parse `--tip` (a percentage, 0-100) into the tip amount for `amount`. */
 export function tipAmount(amount: bigint, tip: unknown): bigint {
   const percent = Number(tip);

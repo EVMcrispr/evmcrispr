@@ -1,6 +1,10 @@
 import type { Module } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
-import { activeSimMode } from "../utils/sim";
+import {
+  activeSimMode,
+  chainLabel,
+  ErrorException,
+  ErrorNotFound,
+} from "@evmcrispr/sdk";
 import aaveV3 from "./aave-v3";
 import compoundV3 from "./compound-v3";
 import spark from "./spark";

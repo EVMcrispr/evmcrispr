@@ -1,16 +1,12 @@
+import type { RelayHandler } from "@evmcrispr/sdk";
 import { defineModule } from "@evmcrispr/sdk";
 import { commands } from "./_generated";
 import { type SIMULATION_MODES, types } from "./argTypes";
-import type { PendingDelivery, RelayHandler } from "./lib/relay";
+import type { PendingDelivery } from "./lib/relay";
 
 export type SimMode = (typeof SIMULATION_MODES)[number];
 
-export type {
-  PendingDelivery,
-  ReceiptLog,
-  RelayHandler,
-  RelaySourceEvent,
-} from "./lib/relay";
+export type { PendingDelivery } from "./lib/relay";
 
 /**
  * Fetches the code a fork run loads on first use: the `fork` command, the
@@ -53,8 +49,8 @@ export default class Sim extends defineModule({
   activeChainId: number | null = null;
 
   /**
-   * Cross-chain relay handlers, registered structurally by bridge modules
-   * (see lib/relay.ts). Instance state — reset on every interpreter run.
+   * Cross-chain relay handlers, registered by bridge modules
+   * (`registerRelayHandler`). Instance state — reset on every interpreter run.
    */
   readonly relayHandlers: RelayHandler[] = [];
 

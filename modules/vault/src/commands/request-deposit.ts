@@ -6,13 +6,17 @@ import {
   LONGEST_WAIT_SECONDS,
   words,
 } from "@evmcrispr/sdk";
-import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import {
+  approvalsFor,
+  getSmartCompileContext,
+  isRuntimeValue,
+  parseAmount,
+} from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { requireAsyncDeposit } from "../erc7540";
 import { requestReader } from "../follow";
-import { parseAmount, rejectNative } from "../utils/amounts";
-import { approved } from "../utils/plan";
+import { rejectNative } from "../utils/amounts";
 
 export default defineCommand<Vault>({
   smartSupport: { kind: "runtime" },
@@ -68,15 +72,14 @@ export default defineCommand<Vault>({
       "requestDeposit(uint256,address,address) returns (uint256)",
       [amount, controller, owner],
     );
-    const actions = await approved(
-      module,
-      [action],
-      asset,
-      owner,
-      vault,
-      amount,
-      opts,
-    );
+    const actions = [
+      ...(await approvalsFor(
+        module,
+        { token: asset, owner, spender: vault, amount },
+        opts,
+      )),
+      action,
+    ];
     const task = report
       .task(
         words`Request a deposit of ${words.amount(asset, amount)} into the vault`,

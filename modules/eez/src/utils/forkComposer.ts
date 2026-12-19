@@ -2,7 +2,7 @@
  * The EEZ composer, inside `sim:fork`: a transaction that calls through an
  * EEZ proxy on a fork is composed the way the chain's composer would, with
  * the far call run on the fork of the other chain (see compose.ts for the
- * entries, and sim's lib/composer.ts for the hook).
+ * entries, and the SDK's simulation.ts for the hook).
  *
  * The forks keep the deployed contracts. The rollup's proof system is the
  * only thing replaced: a proof system of the fork's own, accepting any
@@ -12,6 +12,12 @@
  * composing them needs the entries of every hop, worked out together.
  */
 
+import type {
+  CallFrame,
+  ComposeCtx,
+  ComposeFork,
+  ComposeTx,
+} from "@evmcrispr/sdk";
 import { chainLabel, ErrorException, isChainFailure } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import {
@@ -43,40 +49,6 @@ import {
   staticOnL1,
   staticOnL2,
 } from "./compose";
-
-// The shapes of sim's hook (modules/sim/src/lib/composer.ts), repeated
-// here: the two packages do not depend on each other.
-export interface ComposeTx {
-  from: Address;
-  to?: Address;
-  data?: Hex;
-  value?: bigint;
-  gas?: bigint;
-  maxFeePerGas?: bigint;
-  maxPriorityFeePerGas?: bigint;
-}
-export interface CallFrame {
-  type: string;
-  from: Address;
-  to?: Address;
-  input: Hex;
-  output?: Hex;
-  value?: Hex;
-  error?: string;
-  calls?: CallFrame[];
-}
-export interface ComposeFork {
-  chainId: number;
-  publicClient: PublicClient;
-  rpc(method: string, params: unknown[]): Promise<unknown>;
-  send(tx: ComposeTx): Promise<{ status: string; hash: Hex }>;
-}
-export interface ComposeCtx extends ComposeFork {
-  supported: boolean;
-  traces: boolean;
-  trial(before: ComposeTx[], tx: ComposeTx): Promise<CallFrame>;
-  onFork<T>(chainId: number, fn: (fork: ComposeFork) => Promise<T>): Promise<T>;
-}
 
 /** The proof system the forks register for the rollup: any proof passes. */
 const FORK_PROOF_SYSTEM: Address = "0x00000000000000000000000000000000000E2e01";

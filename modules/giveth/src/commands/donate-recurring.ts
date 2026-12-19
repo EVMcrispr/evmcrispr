@@ -11,12 +11,11 @@ import {
   tokenAmountFormatter,
   words,
 } from "@evmcrispr/sdk";
-
+import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type { Abi, Address } from "viem";
 import type Giveth from "..";
 import { GIVETH_TIP_SLUG } from "../addresses";
-import { parseAmount, tipAmount } from "../utils/amounts";
-import { buildApprovalActions } from "../utils/approval";
+import { tipAmount } from "../utils/amounts";
 import { givethLogin } from "../utils/auth";
 import type { RecurringDonationRecord } from "../utils/graphql";
 import {
@@ -223,18 +222,18 @@ export default defineCommand<Giveth>({
             `${superToken} has no underlying token to wrap`,
           );
         }
-        const skipApprove =
-          opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
-        if (!skipApprove) {
-          const approvals = await buildApprovalActions(
+        wrapActions.push(
+          ...((await approvalsFor(
             module,
-            resolved.underlying,
-            account,
-            superToken,
-            wrapAmount,
-          );
-          wrapActions.push(...(approvals as TransactionAction[]));
-        }
+            {
+              token: resolved.underlying,
+              owner: account,
+              spender: superToken,
+              amount: wrapAmount,
+            },
+            opts,
+          )) as TransactionAction[]),
+        );
         // upgrade() takes the 18-decimal SuperToken amount but pulls the
         // equivalent underlying amount.
         wrappedSuperAmount = await toSuperTokenAmount(

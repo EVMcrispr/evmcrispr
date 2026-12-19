@@ -6,11 +6,13 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-
 import {
   assertSmartComparison,
+  buildApprovalActions,
   isRuntimeValue,
+  parseAmount,
   positiveRuntimeAmount,
+  skipsApproval,
   smartArithmetic,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
@@ -19,10 +21,8 @@ import type Superfluid from "..";
 import { vestingSchedulerAbi } from "../abis";
 import { VESTING_SCHEDULER_V3 } from "../addresses";
 import { buildOperatorGrantActions, PERM_FULL } from "../utils/acl";
-import { buildApprovalActions } from "../utils/approval";
-import { skipPrereqs } from "../utils/plan";
 import { requireCore, requirePeripheral } from "../utils/protocol";
-import { parseAmount, parseDuration } from "../utils/rate";
+import { parseDuration } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
 
 export default defineCommand<Superfluid>({
@@ -108,7 +108,7 @@ export default defineCommand<Superfluid>({
       "VestingScheduler",
     );
     const superToken = await resolveSuperToken(module, token);
-    const total = parseAmount(amount, undefined, module);
+    const total = parseAmount(amount, module);
     const totalDuration = await snapshotSmartAmount(
       module,
       parseDuration(duration, "<duration>", module),
@@ -116,7 +116,7 @@ export default defineCommand<Superfluid>({
     const start =
       opts.start === undefined
         ? 0n
-        : parseAmount(opts.start, "--start", module);
+        : parseAmount(opts.start, module, "--start");
     const cliff = await snapshotSmartAmount(
       module,
       opts.cliff === undefined
@@ -147,7 +147,7 @@ export default defineCommand<Superfluid>({
     const account = await module.getSender();
     const actions: Action[] = [];
 
-    if (!skipPrereqs(opts)) {
+    if (!skipsApproval(opts)) {
       actions.push(
         ...(await buildOperatorGrantActions(
           module,

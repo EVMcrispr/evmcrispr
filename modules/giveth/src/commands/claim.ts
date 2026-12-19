@@ -18,7 +18,7 @@ export default defineCommand<Giveth>({
   async run(module, _, { interpreters, report }) {
     const distro = await requireDistro(module);
     const chainId = await module.getChainId();
-    const account = await module.getConnectedAccount(true);
+    const account = await module.getSender();
     const client = await module.getClient();
 
     const actions = [];

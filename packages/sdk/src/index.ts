@@ -240,6 +240,18 @@ export {
   lookupFunctionSignature,
 } from "./utils/signatures";
 export {
+  activeSimMode,
+  type CallFrame,
+  type ComposeCtx,
+  type ComposeFork,
+  type ComposeTx,
+  type ForkComposer,
+  type ReceiptLog,
+  type RelayHandler,
+  type RelaySourceEvent,
+  registerRelayHandler,
+} from "./utils/simulation";
+export {
   isNear,
   LONGEST_WAIT_SECONDS,
   optionalRead,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import type { ComposeCtx } from "@evmcrispr/sdk";
 import {
   ContractFunctionExecutionError,
   ContractFunctionZeroDataError,
@@ -6,7 +7,7 @@ import {
   type PublicClient,
 } from "viem";
 import { eezBaseAbi } from "../../src/abis";
-import { type ComposeCtx, eezForkComposer } from "../../src/utils/forkComposer";
+import { eezForkComposer } from "../../src/utils/forkComposer";
 
 const FROM = "0x00000000000000000000000000000000000000aa";
 const TO = "0x00000000000000000000000000000000000000bb";

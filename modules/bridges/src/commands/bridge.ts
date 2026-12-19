@@ -1,16 +1,16 @@
-import type { Action } from "@evmcrispr/sdk";
 import {
   chainLabel,
-  coerceBoolean,
   defineCommand,
   ErrorException,
   fieldItem,
   Num,
+  registerRelayHandler,
   resolveChainId,
   tokenAmountFormatter,
   words,
 } from "@evmcrispr/sdk";
 import {
+  approvalsFor,
   getSmartCompileContext,
   isRuntimeValue,
   positiveRuntimeAmount,
@@ -20,9 +20,7 @@ import { parseAbiItem, zeroAddress } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
 import type { BridgeFeeQuote } from "../adapters/types";
-import { buildApprovalActions } from "../utils/approval";
 import { transferReading, transferTitle } from "../utils/follow";
-import { registerSimRelayHandler } from "../utils/sim";
 
 const balanceOfAbi = parseAbiItem(
   "function balanceOf(address owner) view returns (uint256)",
@@ -142,19 +140,16 @@ export default defineCommand<Bridges>({
           },
           { interpreters, opts, report },
         );
-        const skip =
-          opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
-        const approvalToken = plan.approvalToken ?? token;
-        const approvals =
-          !skip && approvalToken !== zeroAddress && plan.approvalTarget
-            ? await buildApprovalActions(
-                module,
-                approvalToken,
-                owner,
-                plan.approvalTarget,
-                plan.approvalAmount ?? resolved,
-              )
-            : [];
+        const approvals = await approvalsFor(
+          module,
+          {
+            token: plan.approvalToken ?? token,
+            owner,
+            spender: plan.approvalTarget,
+            amount: plan.approvalAmount ?? resolved,
+          },
+          opts,
+        );
         return report
           .task(transferTitle("Bridge", adapter, srcChainId, dstChainId))
           .send("approve", approvals, { noun: "approval" })
@@ -235,28 +230,23 @@ export default defineCommand<Bridges>({
       { interpreters, opts, report },
     );
 
-    const approvals: Action[] = [];
-    const skipApprove =
-      opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
     // An OFT adapter escrows the underlying ERC-20, so the plan may name a
     // different token to approve than the one being bridged.
-    const approvalToken = plan.approvalToken ?? token;
-    if (approvalToken !== zeroAddress && !skipApprove && plan.approvalTarget) {
-      approvals.push(
-        ...(await buildApprovalActions(
-          module,
-          approvalToken,
-          owner,
-          plan.approvalTarget,
-          plan.approvalAmount ?? amountIn,
-        )),
-      );
-    }
+    const approvals = await approvalsFor(
+      module,
+      {
+        token: plan.approvalToken ?? token,
+        owner,
+        spender: plan.approvalTarget,
+        amount: plan.approvalAmount ?? amountIn,
+      },
+      opts,
+    );
 
     // Inside a simulation, teach sim how to deliver this transfer's
     // destination leg when the script switches to the destination chain.
     if (adapter.relayHandler) {
-      registerSimRelayHandler(module, adapter.relayHandler as any);
+      registerRelayHandler(module, adapter.relayHandler);
     }
 
     const format = await tokenAmountFormatter(module, token, { compact: true });

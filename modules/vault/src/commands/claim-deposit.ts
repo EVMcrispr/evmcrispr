@@ -5,11 +5,11 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { requireAsyncDeposit } from "../erc7540";
-import { parseAmountOrMax, rejectNative } from "../utils/amounts";
+import { rejectNative } from "../utils/amounts";
 import { parseExact, parseRequestId } from "../utils/requests";
 import { readVault7540Uint } from "../utils/smart";
 

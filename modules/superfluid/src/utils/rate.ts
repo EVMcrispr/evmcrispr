@@ -81,35 +81,6 @@ export function parseFlowRateOrZero(
   return rate;
 }
 
-/** Parse a plain amount arg into a positive bigint. */
-export function parseAmount(value: unknown, name?: string): bigint;
-export function parseAmount(
-  value: unknown,
-  name: string | undefined,
-  module: Module,
-): SmartAmount;
-export function parseAmount(
-  value: unknown,
-  name = "<amount>",
-  module?: Module,
-): SmartAmount {
-  if (isRuntimeValue(value)) {
-    if (!module)
-      throw new ErrorException("runtime amount requires a compilation context");
-    return boundedRuntimeAmount(module, value, 1n, 2n ** 256n - 1n, "uint256");
-  }
-  let amount: bigint;
-  try {
-    amount = Num(value as string).toBigInt();
-  } catch {
-    throw new ErrorException(`${name} must be a number, got ${value}`);
-  }
-  if (amount <= 0n) {
-    throw new ErrorException(`${name} must be greater than zero`);
-  }
-  return amount;
-}
-
 /** Parse a duration/period arg (duration literals arrive in seconds). */
 export function parseDuration(value: unknown, name?: string): bigint;
 export function parseDuration(

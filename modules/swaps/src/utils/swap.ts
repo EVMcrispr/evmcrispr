@@ -1,12 +1,13 @@
 import type { CommandReport, NodesInterpreters, Task } from "@evmcrispr/sdk";
-import { coerceBoolean, ErrorException, Num, words } from "@evmcrispr/sdk";
-
+import { ErrorException, Num, words } from "@evmcrispr/sdk";
 import {
+  approvalsFor,
   getSmartCompileContext,
   isRuntimeValue,
   positiveRuntimeAmount,
   type RuntimeValue,
   type SmartAmount,
+  skipsApproval,
 } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
@@ -17,7 +18,6 @@ import type { SwapRoute } from "../route/search";
 import { resolveVia } from "../route/via";
 import { selectSources } from "../sources";
 import { applySlippageDown, applySlippageUp, pctToBps } from "./amounts";
-import { buildApprovalActions } from "./approval";
 import { resolveDeadline } from "./deadline";
 import { sameAddress } from "./tokens";
 
@@ -142,8 +142,7 @@ export async function runSwap(
       : applySlippageUp(quote.amountIn, slippageBps);
   }
 
-  const skipApproval =
-    opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
+  const skipApproval = skipsApproval(opts);
   const plan = buildRoute(module, route, {
     chainId,
     tokenIn,
@@ -157,16 +156,16 @@ export async function runSwap(
     skipApproval,
   });
 
-  const approvals =
-    tokenIn !== zeroAddress && !skipApproval && plan.approvalTarget
-      ? await buildApprovalActions(
-          module,
-          tokenIn,
-          owner,
-          plan.approvalTarget,
-          plan.approvalAmount ?? (exactIn ? amount : limit),
-        )
-      : [];
+  const approvals = await approvalsFor(
+    module,
+    {
+      token: tokenIn,
+      owner,
+      spender: plan.approvalTarget,
+      amount: plan.approvalAmount ?? (exactIn ? amount : limit),
+    },
+    opts,
+  );
   const sold = words.amount(tokenIn, exactIn ? amount : undefined);
   const bought = words.amount(tokenOut, exactIn ? undefined : amount);
   return report

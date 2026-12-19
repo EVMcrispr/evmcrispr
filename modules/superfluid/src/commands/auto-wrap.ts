@@ -7,15 +7,16 @@ import {
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
+  buildApprovalActions,
   getSmartCompileContext,
+  parseAmount,
+  skipsApproval,
 } from "@evmcrispr/sdk/onchain";
 import { maxUint256 } from "viem";
 import type Superfluid from "..";
 import { AUTOWRAP_MANAGER, AUTOWRAP_STRATEGY } from "../addresses";
-import { buildApprovalActions } from "../utils/approval";
-import { skipPrereqs } from "../utils/plan";
 import { requireCore, requirePeripheral } from "../utils/protocol";
-import { parseAmount, parseDuration } from "../utils/rate";
+import { parseDuration } from "../utils/rate";
 import {
   getUnderlyingToken,
   isPureSuperToken,
@@ -104,7 +105,7 @@ export default defineCommand<Superfluid>({
     );
     if (
       getSmartCompileContext(module) &&
-      !skipPrereqs(opts) &&
+      !skipsApproval(opts) &&
       opts.allowance === undefined
     )
       throw new ErrorException(
@@ -113,15 +114,15 @@ export default defineCommand<Superfluid>({
     const expiry =
       opts.expiry === undefined
         ? DEFAULT_EXPIRY
-        : parseAmount(opts.expiry, "--expiry", module);
+        : parseAmount(opts.expiry, module, "--expiry");
     const allowance =
       opts.allowance === undefined
         ? maxUint256
-        : parseAmount(opts.allowance, "--allowance", module);
+        : parseAmount(opts.allowance, module, "--allowance");
 
     const account = await module.getSender();
     const actions: Action[] = [];
-    if (!skipPrereqs(opts)) {
+    if (!skipsApproval(opts)) {
       actions.push(
         ...(await buildApprovalActions(
           module,

@@ -1,5 +1,6 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
+  activeSimMode,
   coerceBoolean,
   compactAmount,
   defineCommand,
@@ -9,7 +10,6 @@ import {
   tokenMeta,
   words,
 } from "@evmcrispr/sdk";
-
 import { erc20Abi, formatUnits, isAddressEqual, toHex } from "viem";
 import type Cow from "..";
 import {
@@ -29,7 +29,6 @@ import { resolveTwap } from "../twap/registry";
 import { isSafeAccount, prepareOwnSafe } from "../twap/safe";
 import type { TwapReference, TwapSchedule } from "../twap/types";
 import { type TwapNote, watchTwap } from "../twap/watch";
-import { activeSimMode } from "../utils/sim";
 import { isNative, wrapAction, wrappedNative } from "../utils/wrap";
 
 export default defineCommand<Cow, typeof TWAP_ERRORS>({

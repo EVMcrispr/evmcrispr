@@ -5,11 +5,10 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
+import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Superfluid from "..";
-import { approved } from "../utils/plan";
 import { requireCore } from "../utils/protocol";
-import { parseAmount } from "../utils/rate";
 import {
   getUnderlyingToken,
   isNativeSuperToken,
@@ -53,7 +52,7 @@ export default defineCommand<Superfluid>({
     }
     const chainId = await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
-    const parsed = parseAmount(amount, undefined, module);
+    const parsed = parseAmount(amount, module);
 
     if (isNativeSuperToken(chainId, superToken)) {
       return report
@@ -85,15 +84,14 @@ export default defineCommand<Superfluid>({
       )
       .send(
         "wrap",
-        await approved(
-          module,
-          [action],
-          underlying,
-          owner,
-          superToken,
-          parsed,
-          opts,
-        ),
+        [
+          ...(await approvalsFor(
+            module,
+            { token: underlying, owner, spender: superToken, amount: parsed },
+            opts,
+          )),
+          action,
+        ],
         { noun: "wrap" },
       );
   },

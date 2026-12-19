@@ -5,10 +5,10 @@ import {
   fieldItem,
   words,
 } from "@evmcrispr/sdk";
+import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
-import { parseAmount } from "../utils/rate";
 import { resolveSmartSuperToken } from "../utils/supertoken";
 
 export default defineCommand<Superfluid>({
@@ -53,7 +53,7 @@ export default defineCommand<Superfluid>({
     }
     await requireCore(module);
     const superToken = await resolveSmartSuperToken(module, token);
-    const parsed = parseAmount(amount, undefined, module);
+    const parsed = parseAmount(amount, module);
     const account = await module.getSender();
     const from = opts.from ?? account;
     return report

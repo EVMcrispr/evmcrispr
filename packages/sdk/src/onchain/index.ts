@@ -5,7 +5,12 @@
  */
 export { guardAbiInteger } from "./abi-guards";
 export { CORE_ADDRESS } from "./addresses";
-export { buildApprovalActions } from "./approvals";
+export {
+  type Approval,
+  approvalsFor,
+  buildApprovalActions,
+  skipsApproval,
+} from "./approvals";
 export { markCrossChain } from "./assertion";
 export {
   canonicalBytesParam,
@@ -85,6 +90,8 @@ export {
 export {
   assertSmartComparison,
   boundedRuntimeAmount,
+  parseAmount,
+  parseAmountOrMax,
   positiveRuntimeAmount,
   type SmartAmount,
   smartArithmetic,
