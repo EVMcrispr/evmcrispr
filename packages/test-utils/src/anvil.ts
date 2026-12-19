@@ -3,6 +3,7 @@ import { arbitrum, gnosis, mainnet, optimism, polygon } from "viem/chains";
 import {
   anvilUrl,
   ensureAnvil,
+  followForkedBlock,
   getEndpoint,
   getForkBlockNumber,
   isAnvilHealthy,
@@ -54,7 +55,9 @@ async function requestReset(
     });
     if (!res.ok) return false;
     const body = (await res.json()) as { error?: unknown };
-    return body.error === undefined;
+    if (body.error !== undefined) return false;
+    await followForkedBlock();
+    return true;
   } catch {
     return false;
   }
