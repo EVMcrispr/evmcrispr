@@ -169,16 +169,20 @@ token:permit 100e18 ${GNO} for ${SOME_ADDRESS} --deadline 1800000000`,
     expect(recovered).to.equal(account.address);
   });
 
-  it("refuses a token that names another contract as its signing domain", async () => {
-    const fake = "0x00000000000000000000000000000000000F4Ce1";
+  /** A token whose own signing domain names `contract` on `chainId`. */
+  async function tokenSigningFor(
+    token: `0x${string}`,
+    contract: `0x${string}`,
+    chainId: bigint,
+  ) {
     const domain = {
       name: "Gnosis Token on xDai",
       version: "1",
-      chainId: 100n,
-      verifyingContract: GNO,
+      chainId,
+      verifyingContract: contract,
     } as const;
     const word = (value: bigint) => toHex(value, { size: 32 });
-    await installSelectorMock(getPublicClient(), fake, [
+    await installSelectorMock(getPublicClient(), token, [
       { selector: toFunctionSelector("nonces(address)"), data: word(0n) },
       {
         selector: toFunctionSelector("DOMAIN_SEPARATOR()"),
@@ -200,19 +204,39 @@ token:permit 100e18 ${GNO} for ${SOME_ADDRESS} --deadline 1800000000`,
           parseAbiParameters(
             "bytes1, string, string, uint256, address, bytes32, uint256[]",
           ),
-          ["0x0f", domain.name, "1", 100n, GNO, word(0n), []],
+          ["0x0f", domain.name, "1", chainId, contract, word(0n), []],
         ),
       },
     ]);
+  }
+
+  const FAKE = "0x00000000000000000000000000000000000F4Ce1";
+  for (const [what, contract, chainId, says] of [
+    ["another contract", GNO, 100n, `is of ${GNO} on Gnosis`],
+    ["another chain", FAKE, 1n, `is of ${FAKE} on Ethereum`],
+  ] as const)
+    it(`refuses a token that names ${what} as its signing domain`, async () => {
+      await tokenSigningFor(FAKE, contract, chainId);
+      const { evm, actionCallback, getTypedData } = createRunner();
+      const refused = await evm
+        .interpret(
+          `load token\ntoken:permit 100e18 ${FAKE} for ${SOME_ADDRESS}`,
+          actionCallback,
+        )
+        .catch((err) => String(err.message));
+      expect(refused).to.include(says);
+      expect(refused).to.include("the permit was not signed");
+      expect(getTypedData()).to.equal(undefined);
+    });
+
+  it("signs for a token that names itself on this chain", async () => {
+    await tokenSigningFor(FAKE, FAKE, 100n);
     const { evm, actionCallback, getTypedData } = createRunner();
-    const refused = await evm
-      .interpret(
-        `load token\ntoken:permit 100e18 ${fake} for ${SOME_ADDRESS}`,
-        actionCallback,
-      )
-      .catch((err) => String(err.message));
-    expect(refused).to.include("the permit was not signed");
-    expect(getTypedData()).to.equal(undefined);
+    await evm.interpret(
+      `load token\ntoken:permit 100e18 ${FAKE} for ${SOME_ADDRESS}`,
+      actionCallback,
+    );
+    expect(getTypedData().domain.verifyingContract).to.equal(FAKE);
   });
 
   it("should default the deadline to max uint256", async () => {

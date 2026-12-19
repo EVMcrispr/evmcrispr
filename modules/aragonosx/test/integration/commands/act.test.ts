@@ -40,6 +40,24 @@ describeCommand("act", {
         },
       ],
     },
+    {
+      name: "says which actions may fail",
+      script: `aragonosx:connect ${DAO_ADDRESS} (
+  aragonosx:act --call-id "evmcrispr" --allow-failure-map 1 (
+    aragonosx:grant EXECUTE on dao to ${TEST_ACCOUNT_ADDRESS}
+  )
+)`,
+      expectedActions: [
+        {
+          to: DAO_ADDRESS,
+          data: encodeFunctionData({
+            abi: DAO_ABI,
+            functionName: "execute",
+            args: [stringToHex("evmcrispr", { size: 32 }), INNER_ACTIONS, 1n],
+          }),
+        },
+      ],
+    },
   ],
   errorCases: [
     {

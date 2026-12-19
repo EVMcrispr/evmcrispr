@@ -74,4 +74,54 @@ sim:fork --using anvil (
     // The multisig plugin was deployed, applied and holds EXECUTE_PERMISSION.
     expect(true).to.be.true;
   }, 180_000);
+
+  const run = (block: string) => {
+    const evm = new Interpreter(evml.registry, {
+      account: TEST_ACCOUNT_ADDRESS,
+      transports: getTransports(),
+    });
+    evm.switchChainId(mainnet.id);
+    return evm.interpret(`load sim
+load ens
+load contracts
+load aragonosx
+set $none 0x0000000000000000000000000000000000000000
+sim:fork --using anvil (
+${block}
+)`);
+  };
+  const canExecute = (plugin: string) =>
+    `@get($dao "hasPermission(address,address,bytes32,bytes)(bool)" $dao ${plugin} @aragonosx:permission("EXECUTE") 0x)`;
+  const canDoAnything = (who: string) =>
+    `@get($dao "hasPermission(address,address,bytes32,bytes)(bool)" $dao ${who} @aragonosx:permission("ROOT") 0x)`;
+  /** OSx's PluginSetupProcessor on mainnet. */
+  const PSP = "0xE978942c691e43f65c1B7c7F8f1dc8cDF061B13f";
+
+  it("upgrades an installed plugin to a newer build, then uninstalls it", async () => {
+    const implementation =
+      "@contracts:storageAt($ms 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc)";
+    const propose = (command: string) => `  aragonosx:connect $dao (
+    aragonosx:propose admin (
+      ${command}
+    )
+  )`;
+    await run(`  aragonosx:new-dao $dao admin @me [$none 0]
+${propose("aragonosx:install $ms multisig [@me] [true 1] --version 1.2")}
+  sim:expect ${canExecute("$ms")}
+  set $before ${implementation}
+${propose("aragonosx:upgrade $ms [$none 0] 0x1234 --version 1.3")}
+  sim:expect ${canExecute("$ms")}
+  sim:expect @bool(${implementation} != $before)
+  sim:expect @bool(@get($ms "getMetadata()(bytes)") == 0x1234)
+${propose("aragonosx:uninstall $ms")}
+  sim:expect @bool(${canExecute("$ms")} == false)
+  sim:expect @bool(${canDoAnything(PSP)} == false)`);
+  }, 240_000);
+
+  it("gives a new DAO its ENS subdomain and its URI", async () => {
+    await run(`  aragonosx:new-dao $dao admin @me [$none 0] --subdomain evmcrispr-test-dao --dao-uri "ipfs://evmcrispr"
+  sim:expect @bool(@get($dao "daoURI()(string)") == "ipfs://evmcrispr")
+  set $resolver @get(0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e "resolver(bytes32)(address)" @ens:namehash("evmcrispr-test-dao.dao.eth"))
+  sim:expect @bool(@get($resolver "addr(bytes32)(address)" @ens:namehash("evmcrispr-test-dao.dao.eth")) == $dao)`);
+  }, 240_000);
 });

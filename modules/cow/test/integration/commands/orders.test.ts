@@ -624,12 +624,16 @@ describe("Cow > commands > sell > inside safe:execute", () => {
         `load safe
 load swaps\nload cow
 safe:execute ${safe} (
+  set $quote @cow:quote(100e18 ${WXDAI} ${GNO})
   cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17
 )`,
         actionCallback,
       );
 
       expect(walletRequests).to.have.length(0);
+      // Both quoted for the Safe, not for the wallet that runs the script.
+      expect(cowState.quoteRequests[0].from).to.eq(safe);
+      expect(new Set(cowState.quoteRequests.map((q) => q.from)).size).to.eq(1);
       const order = cowState.orders[0];
       expect(order.signingScheme).to.eq("presign");
       expect(order.from).to.eq(safe);

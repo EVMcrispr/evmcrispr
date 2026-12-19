@@ -103,7 +103,7 @@ describe("Semaphore > commands > lifecycle (create-group / add-member / prove / 
     async () => {
       await expectScriptError(
         `${OPEN_FORK}
-  semaphore:prove $proof --group $group --message 1 --scope 7
+  semaphore:prove $proof --group $group --message 1 --scope 7 --identity $me
   semaphore:validate $proof for $group
   semaphore:prove $again --group $group --message 2 --scope 7
   semaphore:validate $again for $group
@@ -132,6 +132,20 @@ sim:fork --using anvil (
     },
     { timeout: 60_000 },
   );
+
+  it("only proves with an identity of this session (--identity)", async () => {
+    await expectScriptError(
+      `load sim
+semaphore:identity $me
+sim:fork --using anvil (
+  sim:set-balance @me 1000e18
+  semaphore:create-group $group
+  semaphore:add-member [$me ${BOB}] to $group
+  semaphore:prove $proof --group $group --message 1 --scope 1 --identity ${BOB}
+)`,
+      `no identity with commitment ${BOB} in this session`,
+    );
+  });
 
   it("requires an identity for prove", async () => {
     await expectScriptError(

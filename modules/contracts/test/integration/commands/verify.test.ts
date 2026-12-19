@@ -592,6 +592,23 @@ contracts:verify ${VERIFIED_ADDR} --source @contracts:solidity('https://sources.
     );
   });
 
+  it("polling: gives up after --timeout", async () => {
+    etherscanVerifyState.statusQueue = Array.from({ length: 1000 }, () => ({
+      status: "0",
+      message: "NOTOK",
+      result: "Pending in queue",
+    }));
+    const started = Date.now();
+    const error = await boxed(
+      `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 0.05 --timeout 1`,
+    ).done.then(
+      () => undefined,
+      (err: Error) => err,
+    );
+    expect(error?.message).to.include("timed out after 1s");
+    expect(Date.now() - started).to.be.lessThan(10_000);
+  });
+
   it("box: says the explorer's words when it refuses, without its markup", async () => {
     etherscanVerifyState.statusResponse = {
       status: "0",

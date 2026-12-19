@@ -36,8 +36,10 @@ import { gnosis } from "viem/chains";
 import {
   COMPATIBILITY_FALLBACK_HANDLER,
   DELAY_MASTERCOPIES,
+  ROLES_MASTERCOPIES,
   SAFE_L2_SINGLETON,
   SAFE_PROXY_FACTORY,
+  SCOPE_GUARD_MASTERCOPIES,
 } from "../../src/addresses";
 import type { SafeTx } from "../../src/utils";
 import {
@@ -1842,6 +1844,117 @@ describe("Safe > integration", () => {
       );
       expect(await readSlot(legacy, moduleGuardSlot)).to.equal(moduleGuardMock);
     });
+  });
+
+  describe("what can act for a Safe, or stop it", () => {
+    const zodiacAbi = parseAbi([
+      "function owner() view returns (address)",
+      "function avatar() view returns (address)",
+      "function target() view returns (address)",
+    ]);
+    const ask = (
+      address: Address,
+      functionName: "owner" | "avatar" | "target",
+    ) => client.readContract({ address, abi: zodiacAbi, functionName });
+    const moduleEnabled = (target: Address, module: Address) =>
+      client.readContract({
+        address: target,
+        abi: safeAbi,
+        functionName: "isModuleEnabled",
+        args: [module],
+      });
+    const refusal = (script: string) =>
+      run(script).then(
+        () => "",
+        (err) => String(err.message),
+      );
+
+    it("enables a module, once the script names it", async () => {
+      const target = await deploy141(handler141, deploySalt + 40n);
+      const module: Address = "0x0000000000000000000000000000000000002001";
+      const script = `load safe\nsafe:execute ${target} (\n  safe:enable-module ${module}\n)`;
+      expect(await refusal(script)).to.include("--allow-new-modules");
+      expect(await moduleEnabled(target, module)).to.be.false;
+      await run(`${script} --allow-new-modules ${module}`);
+      expect(await moduleEnabled(target, module)).to.be.true;
+    });
+
+    it("installs a Roles modifier that only the Safe controls", async () => {
+      const target = await deploy141(handler141, deploySalt + 41n);
+      const roles = predictZodiacModuleAddress(
+        await pickDeployedMastercopy(client, ROLES_MASTERCOPIES, "Roles"),
+        encodeSetUp("address owner, address avatar, address target", [
+          target,
+          target,
+          target,
+        ]),
+        7n,
+      );
+      const script = `load safe\nsafe:execute ${target} (\n  safe:install-roles --salt 7\n)`;
+      expect(await refusal(script)).to.include("--allow-new-modules");
+      await run(`${script} --allow-new-modules ${roles}`);
+      expect(await moduleEnabled(target, roles)).to.be.true;
+      for (const role of ["owner", "avatar", "target"] as const)
+        expect(await ask(roles, role), role).to.equal(target);
+    });
+
+    it("installs a ScopeGuard that only the Safe controls", async () => {
+      const target = await deploy141(handler141, deploySalt + 42n);
+      const guard = predictZodiacModuleAddress(
+        await pickDeployedMastercopy(
+          client,
+          SCOPE_GUARD_MASTERCOPIES,
+          "ScopeGuard",
+        ),
+        encodeSetUp("address owner", [target]),
+        7n,
+      );
+      const script = `load safe\nsafe:execute ${target} (\n  safe:install-scope-guard --salt 7\n)`;
+      expect(await refusal(script)).to.include("--allow-guard-to");
+      await run(`${script} --allow-guard-to ${guard}`);
+      // keccak256("guard_manager.guard.address"), not taken from the code.
+      const slot = await client.getStorageAt({
+        address: target,
+        slot: "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8",
+      });
+      expect(getAddress(sliceHex(slot as Hex, 12, 32))).to.equal(guard);
+      expect(await ask(guard, "owner")).to.equal(target);
+    });
+  });
+
+  it("upgrades to the flavour asked for, keeping the handler when asked", async () => {
+    const target = await deploy141(handler141, deploySalt + 43n);
+    const { logs } = await run(
+      `load safe\nsafe:execute ${target} (\n  safe:upgrade --l2 false --keep-fallback-handler true\n)`,
+    );
+    expect(logs.join("\n")).to.include("migrateSingleton");
+    const at = async (slot: Hex) =>
+      getAddress(
+        sliceHex(
+          (await client.getStorageAt({ address: target, slot })) as Hex,
+          12,
+          32,
+        ),
+      );
+    // The plain v1.5.0 singleton, and the v1.4.1 handler it had
+    // (keccak256("fallback_manager.handler.address")).
+    expect(await at(toHex(0n, { size: 32 }))).to.equal(
+      "0xFf51A5898e281Db6DfC7855790607438dF2ca44b",
+    );
+    expect(
+      await at(
+        "0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5",
+      ),
+    ).to.equal(handler141);
+  });
+
+  it("tells the service which app proposes, when the script says", async () => {
+    const target = await deploy141(handler141, deploySalt + 44n);
+    serviceState.reset();
+    await run(
+      `load safe\nsafe:propose ${target} (\n  safe:add-owner ${ownerB}\n) --origin "My app" --allow-new-owners ${ownerB}`,
+    );
+    expect(serviceState.proposals.map((p) => p.origin)).to.eql(["My app"]);
   });
 
   it("says when the sender is not an owner of the Safe it executes on", async () => {

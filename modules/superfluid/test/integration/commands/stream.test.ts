@@ -41,6 +41,23 @@ describeCommand("stream", {
       },
     },
     {
+      name: "creates the stream itself to carry --user-data",
+      script: `superfluid:stream 1000e18/mo ${XDAIX} to ${RECEIVER} --user-data 0x1234`,
+      validate: (actions) => {
+        expect(actions).to.have.length(1);
+        const { functionName, args } = decodeFunctionData({
+          abi: parseAbi([
+            "function createFlow(address token, address sender, address receiver, int96 flowRate, bytes userData)",
+          ]),
+          data: (actions[0] as any).data,
+        });
+        expect(functionName).to.eq("createFlow");
+        expect(args[2].toLowerCase()).to.eq(RECEIVER.toLowerCase());
+        expect(args[3]).to.eq(RATE_1000_PER_MONTH);
+        expect(args[4]).to.eq("0x1234");
+      },
+    },
+    {
       name: "streams, retargets and stops on a fork, checking flow rates",
       script: `load sim
 sim:fork --using anvil (
