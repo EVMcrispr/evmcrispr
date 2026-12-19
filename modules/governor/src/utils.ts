@@ -143,7 +143,12 @@ export async function collectBlockActions(
 ): Promise<BlockActions> {
   const interpret = () =>
     interpreters.interpretNode(block, {
-      batchContext: { name: `governor:${commandName}`, hasActions: false },
+      // A batch around it may already hold actions, which reads in the block
+      // cannot see either.
+      batchContext: {
+        name: `governor:${commandName}`,
+        hasActions: interpreters.batchContext?.hasActions ?? false,
+      },
     }) as Promise<Action[]>;
   const blockActions = as
     ? await withSender(as.module, as.sender, interpret)

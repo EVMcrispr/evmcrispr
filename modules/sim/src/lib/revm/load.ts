@@ -18,6 +18,10 @@ export function loadRevm(): Promise<typeof import("./pkg/revm_sim")> {
       await mod.default({ module_or_path: url });
     }
     return mod;
-  })();
+  })().catch((err) => {
+    // A download that failed is tried again by the next run.
+    ready = null;
+    throw err;
+  });
   return ready;
 }

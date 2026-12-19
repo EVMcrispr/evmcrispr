@@ -15,6 +15,6 @@ export const named = <N extends string>(
     .task(
       typeof about === "string" && isAddress(about)
         ? words`${title} ${about}`
-        : words`${title.replace(/ \\w+$/, "")}`,
+        : words`${title.replace(/ \w+$/, "")}`,
     )
     .send(words`${does}`, action, { noun });

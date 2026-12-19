@@ -6,12 +6,11 @@ import {
   encodeFunctionData,
   parseAbi,
   toEventSelector,
-  toHex,
   zeroAddress,
 } from "viem";
 import { ACROSS_SPOKE_POOL, USDC } from "../addresses";
 import type { SourceTx } from "../utils/receipts";
-import { activeSimMode } from "../utils/sim";
+import { activeSimMode, creditToken } from "../utils/sim";
 import { txLink } from "../utils/words";
 import { fetchDepositStatus, fetchSuggestedFees } from "./lib/acrossApi";
 import type {
@@ -344,24 +343,7 @@ const across: BridgeAdapter = {
      *  with the output token on the destination fork. */
     async buildDelivery(module, log): Promise<Action[]> {
       const { outputToken, recipient, outputAmount } = decodeDeposit(log);
-      // sim_dealToken sets an absolute balance — add on top of the
-      // recipient's current holdings on the destination fork.
-      const client = await module.getClient();
-      const current = (await client
-        .readContract({
-          address: outputToken,
-          abi: parseAbi(["function balanceOf(address) view returns (uint256)"]),
-          functionName: "balanceOf",
-          args: [recipient],
-        })
-        .catch(() => 0n)) as bigint;
-      return [
-        {
-          type: "rpc",
-          method: "sim_dealToken",
-          params: [outputToken, recipient, toHex(current + outputAmount)],
-        },
-      ];
+      return [await creditToken(module, outputToken, recipient, outputAmount)];
     },
   },
 };

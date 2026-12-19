@@ -18,7 +18,6 @@ import {
   encodeFunctionData,
   parseAbi,
   toEventSelector,
-  toHex,
   zeroAddress,
 } from "viem";
 import {
@@ -28,6 +27,7 @@ import {
   CCIP_SELECTORS,
 } from "../addresses";
 import type { SourceTx } from "../utils/receipts";
+import { creditToken } from "../utils/sim";
 import { received } from "../utils/words";
 import { decodeCcipMessageSent } from "./lib/ccipMessage";
 import type {
@@ -299,25 +299,13 @@ const ccip: BridgeAdapter = {
       ctx.report.warn(
         "CCIP delivery is simulated by crediting the recipient — the OffRamp is not executed",
       );
-      const client = await module.getClient();
-      const current = (await client
-        .readContract({
-          address: destToken,
-          abi: parseAbi(["function balanceOf(address) view returns (uint256)"]),
-          functionName: "balanceOf",
-          args: [transfer.recipient],
-        })
-        .catch(() => 0n)) as bigint;
       return [
-        {
-          type: "rpc",
-          method: "sim_dealToken",
-          params: [
-            destToken,
-            transfer.recipient,
-            toHex(current + transfer.amount),
-          ],
-        },
+        await creditToken(
+          module,
+          destToken,
+          transfer.recipient,
+          transfer.amount,
+        ),
       ];
     },
   },

@@ -1,4 +1,6 @@
-import type { Module } from "@evmcrispr/sdk";
+import type { Action, Address, Module } from "@evmcrispr/sdk";
+import { isChainFailure } from "@evmcrispr/sdk";
+import { erc20Abi, toHex } from "viem";
 
 /**
  * Non-null while a sim:fork block is executing. Detected structurally
@@ -41,4 +43,32 @@ export function registerSimRelayHandler(
 export function simRpcPrefix(module: Module): string {
   const mode = activeSimMode(module) ?? "anvil";
   return mode === "tenderly-multichain" ? "tenderly" : mode;
+}
+
+/** The action that adds `amount` to what `recipient` holds on the fork it is
+ *  run on: `sim_dealToken` sets a balance whole. A balance that could not be
+ *  asked for is an error, not 0, which would take what they hold away. */
+export async function creditToken(
+  module: Module,
+  token: Address,
+  recipient: Address,
+  amount: bigint,
+): Promise<Action> {
+  const client = await module.getClient();
+  const held = await client
+    .readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [recipient],
+    })
+    .catch((err) => {
+      if (isChainFailure(err)) return 0n;
+      throw err;
+    });
+  return {
+    type: "rpc",
+    method: "sim_dealToken",
+    params: [token, recipient, toHex(held + amount)],
+  };
 }

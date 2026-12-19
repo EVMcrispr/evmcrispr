@@ -54,6 +54,12 @@ describe("parseFlowRateOrZero", () => {
   it("rejects negative rates", () => {
     expect(() => parseFlowRateOrZero(Num.fromBigInt(-1n))).toThrow("negative");
   });
+
+  it("rejects a rate too small to flow, which would stop it", () => {
+    expect(() => parseFlowRateOrZero(Num(1n, 31536000n))).toThrow(
+      "must not floor to zero",
+    );
+  });
 });
 
 describe("parseDuration", () => {

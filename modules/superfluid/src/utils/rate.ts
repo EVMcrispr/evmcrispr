@@ -72,6 +72,12 @@ export function parseFlowRateOrZero(
   if (rate < 0n) {
     throw new ErrorException(`${name} must not be negative`);
   }
+  // Here 0 means stop: a rate too small to flow is not a request for that.
+  if (rate === 0n && Num(value as string).gt(Num(0n))) {
+    throw new ErrorException(
+      `${name} must not floor to zero — a tiny rate like 1/y is 0 wei/second`,
+    );
+  }
   return rate;
 }
 
