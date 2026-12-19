@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { createServer } from "node:net";
 import { createEvml, Interpreter } from "@evmcrispr/core";
 import type { BatchedAction, TransactionAction } from "@evmcrispr/sdk";
+import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import MultiSend from "@safe-global/safe-smart-account/build/artifacts/contracts/libraries/MultiSend.sol/MultiSend.json";
 import MultiSendCallOnly from "@safe-global/safe-smart-account/build/artifacts/contracts/libraries/MultiSendCallOnly.sol/MultiSendCallOnly.json";
 import SafeToL2Setup from "@safe-global/safe-smart-account/build/artifacts/contracts/libraries/SafeToL2Setup.sol/SafeToL2Setup.json";
@@ -24,7 +24,7 @@ import { safeAbi } from "../../src/utils/reads";
 
 const chainId = 31337;
 const tag = createEvml().use(Safe);
-let process: ReturnType<typeof Bun.spawn>;
+let process: LocalNode;
 let transport: ReturnType<typeof http>;
 let client: PublicClient;
 let wallet: ReturnType<typeof createWalletClient>;
@@ -101,32 +101,9 @@ const submitEach = async (batch: BatchedAction) => {
 };
 
 beforeAll(async () => {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  process = Bun.spawn(
-    [
-      "anvil",
-      "--port",
-      String(port),
-      "--chain-id",
-      String(chainId),
-      "--silent",
-    ],
-    { stdout: "ignore", stderr: "pipe" },
-  );
-  transport = http(`http://127.0.0.1:${port}`, { retryCount: 0 });
+  process = await startNode(["--chain-id", String(chainId)]);
+  transport = http(process.url, { retryCount: 0 });
   client = createPublicClient({ transport });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await client.getChainId();
-      break;
-    } catch (error) {
-      if (attempt > 50) throw error;
-      await Bun.sleep(40);
-    }
-  }
   [owner, stranger] = (await client.request({
     method: "eth_accounts",
   } as never)) as Address[];

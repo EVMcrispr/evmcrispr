@@ -15,7 +15,7 @@
  */
 
 import { join } from "node:path";
-import { getTransports } from "@evmcrispr/test-utils";
+import { getTransports, startNode } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import type { Address, Hex, PublicClient, TestClient } from "viem";
 import {
@@ -67,56 +67,16 @@ export interface Fork {
   test: TestClient<"anvil">;
 }
 
-async function chainIdAt(url: string): Promise<number | undefined> {
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "eth_chainId",
-        params: [],
-      }),
-      signal: AbortSignal.timeout(2_000),
-    });
-    const json = (await res.json()) as { result?: string };
-    return json.result ? Number(json.result) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** A port nothing listens on, from the system: the shared anvil's port
- *  locks are reentrant within a process, so they cannot hand out two. */
-function freePort(): number {
-  const server = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: { data() {} },
-  });
-  const { port } = server;
-  server.stop(true);
-  return port;
-}
-
 async function startFork(chainId: number): Promise<Fork> {
   const upstream = UPSTREAM[chainId];
-  const port = freePort();
-  const proc = Bun.spawn(
-    ["anvil", "--fork-url", upstream, "--port", String(port), "--silent"],
-    { stderr: "ignore", stdout: "ignore" },
-  );
-  atTestRunEnd.push(() => proc.kill());
-  const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 60_000;
-  // Another program (an anvil nobody claimed the port of) may answer on
-  // the port: only this fork's chain id counts.
-  while ((await chainIdAt(url)) !== chainId) {
-    if (proc.exitCode !== null || Date.now() > deadline)
-      throw new Error(`anvil fork of ${chainId} did not start on ${url}`);
-    await Bun.sleep(25);
-  }
+  const node = await startNode([
+    "--chain-id",
+    String(chainId),
+    "--fork-url",
+    upstream,
+  ]);
+  atTestRunEnd.push(node.kill);
+  const { url } = node;
   const transport = http(url, { timeout: 60_000 });
   return {
     chainId,

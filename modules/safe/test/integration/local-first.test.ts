@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtemp, open, readFile, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evml } from "@evmcrispr/core";
+import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import Handler141 from "@safe-global/safe-contracts/build/artifacts/contracts/handler/CompatibilityFallbackHandler.sol/CompatibilityFallbackHandler.json";
 import Proxy141 from "@safe-global/safe-contracts/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json";
 import Safe141 from "@safe-global/safe-contracts/build/artifacts/contracts/Safe.sol/Safe.json";
@@ -51,21 +51,13 @@ const abi = parseAbi([
   "function changeThreshold(uint256)",
   "function approveHash(bytes32)",
 ]);
-let anvilProcess: ChildProcess;
+let anvilProcess: LocalNode;
 let url: string;
 let client: PublicClient;
 let wallets: ReturnType<typeof createWalletClient>[];
 beforeAll(async () => {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((resolve, reject) =>
-    server.close((e) => (e ? reject(e) : resolve())),
-  );
-  url = `http://127.0.0.1:${port}`;
-  anvilProcess = spawn("anvil", ["--port", String(port), "--silent"], {
-    stdio: "ignore",
-  });
+  anvilProcess = await startNode();
+  url = anvilProcess.url;
   client = createPublicClient({
     chain: anvil,
     transport: http(url, { retryCount: 0, timeout: 500 }),
@@ -74,16 +66,7 @@ beforeAll(async () => {
   wallets = accounts.map((account) =>
     createWalletClient({ chain: anvil, account, transport: http(url) }),
   );
-  for (let i = 0; i < 100; i++) {
-    try {
-      await client.getBlockNumber();
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 30));
-    }
-  }
-  throw new Error("local Anvil did not start");
-}, 15000);
+}, 60_000);
 afterAll(() => {
   anvilProcess?.kill();
 });

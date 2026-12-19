@@ -6,14 +6,18 @@ import {
   isRpcAction,
   isTransactionAction,
 } from "@evmcrispr/sdk";
-import { getTransports, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
+import {
+  getTransports,
+  type LocalNode,
+  startNode,
+  TEST_ACCOUNT_ADDRESS,
+} from "@evmcrispr/test-utils";
 import {
   boxListener,
   evml,
   Interpreter,
   progressOf,
 } from "@evmcrispr/test-utils/evml";
-import type { Subprocess } from "bun";
 import { createWalletClient, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { KNOWN_SETS, loadKnownSet } from "../../../src/known";
@@ -21,8 +25,6 @@ import { KNOWN_SETS, loadKnownSet } from "../../../src/known";
 // A chain of its own, empty: none of the known contracts is on it and none
 // of the presigned signers has sent anything. 31337 is a local chain's id,
 // pointed here.
-const PORT = Number(process.env.EVMCRISPR_INSTALL_PORT ?? 8598);
-process.env.EVMCRISPR_RPC_URL_31337 = `http://127.0.0.1:${PORT}`;
 const ARACHNID = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
 /** Anvil's first account: a public key, on a local node only. */
 const ANVIL_0 =
@@ -30,32 +32,15 @@ const ANVIL_0 =
 
 // `sim:fork --using anvil` runs on the chain's own local anvil, so each test
 // gets a new, empty one.
-let anvil: Subprocess | undefined;
+let anvil: LocalNode;
 async function startAnvil() {
   anvil?.kill();
-  await anvil?.exited;
-  anvil = Bun.spawn(
-    [
-      "anvil",
-      "--chain-id",
-      "31337",
-      "--port",
-      String(PORT),
-      "--disable-default-create2-deployer",
-      "--silent",
-    ],
-    { stdout: "ignore", stderr: "ignore" },
-  );
-  for (let i = 0; i < 100; i++) {
-    const up = await fetch(`http://127.0.0.1:${PORT}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}',
-    }).catch(() => undefined);
-    if (up?.ok) return;
-    await Bun.sleep(100);
-  }
-  throw new Error("anvil did not start");
+  anvil = await startNode([
+    "--chain-id",
+    "31337",
+    "--disable-default-create2-deployer",
+  ]);
+  process.env.EVMCRISPR_RPC_URL_31337 = anvil.url;
 }
 beforeEach(startAnvil);
 afterAll(() => anvil?.kill());
@@ -82,7 +67,7 @@ const interpret = async (
 };
 
 const nodeRpc = async (method: string, params: unknown[]) => {
-  const response = await fetch(`http://127.0.0.1:${PORT}`, {
+  const response = await fetch(anvil.url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -99,7 +84,7 @@ const nodeHost = async (action: Action): Promise<unknown> => {
   if (isTransactionAction(action)) {
     const wallet = createWalletClient({
       account: privateKeyToAccount(ANVIL_0),
-      transport: http(`http://127.0.0.1:${PORT}`),
+      transport: http(anvil.url),
     });
     return wallet.sendTransaction({
       chain: null,

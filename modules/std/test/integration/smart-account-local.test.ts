@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { createServer } from "node:net";
 import { createEvml, Interpreter } from "@evmcrispr/core";
 import Contracts from "@evmcrispr/module-contracts";
 import Sim from "@evmcrispr/module-sim";
@@ -32,6 +31,7 @@ import {
   toWord,
   withSmartCompileContext,
 } from "@evmcrispr/sdk/onchain";
+import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
   type Address,
   createPublicClient,
@@ -64,7 +64,7 @@ import {
   encodeSmartCallScript,
 } from "../../../aragonos/src/utils/evmscripts";
 
-let process: ReturnType<typeof Bun.spawn>;
+let process: LocalNode;
 let client: PublicClient;
 let wallet: ReturnType<typeof createWalletClient>;
 let transport: ReturnType<typeof http>;
@@ -84,25 +84,9 @@ const compile = async (account: Address, body: string) =>
   )[0] as SmartBatchAction;
 
 beforeAll(async () => {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  process = Bun.spawn(
-    ["anvil", "--port", String(port), "--chain-id", "1", "--silent"],
-    { stdout: "ignore", stderr: "pipe" },
-  );
-  transport = http(`http://127.0.0.1:${port}`, { retryCount: 0 });
+  process = await startNode(["--chain-id", "1"]);
+  transport = http(process.url, { retryCount: 0 });
   client = createPublicClient({ transport, pollingInterval: 100 });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await client.getChainId();
-      break;
-    } catch (error) {
-      if (attempt > 50) throw error;
-      await Bun.sleep(40);
-    }
-  }
   wallet = createWalletClient({ account: fixtureOwner, transport });
   await client.request({
     method: "anvil_setCode",

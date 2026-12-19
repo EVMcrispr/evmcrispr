@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Interpreter } from "@evmcrispr/core";
-import { nodeReady } from "@evmcrispr/test-utils";
+import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import { evml, registerAllModules } from "@evmcrispr/test-utils/evml";
 import {
   ASSERTIONS_RUNTIME_BYTECODE,
@@ -13,6 +13,7 @@ import {
   encodeAbiParameters,
   type Hex,
   http,
+  type PublicClient,
   parseAbiParameters,
   toFunctionSelector,
 } from "viem";
@@ -37,23 +38,19 @@ import { CORE_ABI } from "../../src/onchain/core";
 import { type Node, NodeType } from "../../src/types";
 
 // An isolated, unforked EVM makes these differential tests independent of RPCs.
-const port = 20000 + Math.floor(Math.random() * 20000);
-const client = createPublicClient({
-  chain: foundry,
-  transport: http(`http://127.0.0.1:${port}`, { retryCount: 0 }),
-});
+let client: PublicClient;
 registerAllModules();
-let process: ReturnType<typeof Bun.spawn>;
+let process: LocalNode;
 const ctx = {
   core: "0x0000000000000000000000000000000000001001",
   operators: "0x0000000000000000000000000000000000001002",
 } as unknown as CompileCtx;
 beforeAll(async () => {
-  process = Bun.spawn(["anvil", "--port", String(port), "--silent"], {
-    stdout: "ignore",
-    stderr: "ignore",
+  process = await startNode();
+  client = createPublicClient({
+    chain: foundry,
+    transport: http(process.url, { retryCount: 0 }),
   });
-  await nodeReady(client);
   await client.request({
     method: "anvil_setCode" as any,
     params: [ctx.core, ASSERTIONS_RUNTIME_BYTECODE] as any,
@@ -216,7 +213,7 @@ describe("signed ABI provenance through the interpreter", () => {
       });
       const interpreter = new Interpreter(evml.registry, {
         chainId: 31337,
-        transports: { 31337: http(`http://127.0.0.1:${port}`) },
+        transports: { 31337: http(process.url) },
       });
       await expect(
         interpreter.interpret(`load lang

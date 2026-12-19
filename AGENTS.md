@@ -261,7 +261,10 @@ after a migration, an upgrade or a rotation cannot satisfy.
   each chain ends at one block: a fork at "latest" is the same fork in every
   test. A test that needs a newer block names its RPC itself
   (`EVMCRISPR_RPC_URL_<id>`). Start a node of a test's own with
-  `nodeReady(client)` from test-utils, never a fixed number of tries.
+  `startNode(args)` from test-utils: it finds the port and waits.
+- **Browser tests**: `bun run test:e2e` in `apps/evmcrispr-terminal` builds
+  the app and tests the build, which refuses IPFS content that does not
+  match its address: give a fixture its own (`singleBlockCid`).
 - **What the tests miss**: `bun test:coverage` gives the lines none runs;
   `bun test:check --sample 40` (or `--changed origin/next`) breaks the code
   one place at a time and lists what no test noticed. A miss is a place to

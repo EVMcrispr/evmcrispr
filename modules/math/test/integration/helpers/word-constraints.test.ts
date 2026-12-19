@@ -22,7 +22,7 @@ import {
   staticCallParam,
   toWord,
 } from "@evmcrispr/sdk/onchain";
-import { nodeReady } from "@evmcrispr/test-utils";
+import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
   ASSERTIONS_RUNTIME_BYTECODE,
   OPERATIONS_RUNTIME_BYTECODE,
@@ -34,6 +34,7 @@ import {
   encodeAbiParameters,
   type Hex,
   http,
+  type PublicClient,
 } from "viem";
 import { foundry } from "viem/chains";
 import { indexParam } from "../../../../lang/src/utils/genericCollections";
@@ -41,22 +42,18 @@ import exp from "../../../src/helpers/exp";
 import ln from "../../../src/helpers/ln";
 
 // Dedicated, unforked EVM: exercise the pinned positional-constraint runtime.
-const port = 20000 + Math.floor(Math.random() * 20000);
-const client = createPublicClient({
-  chain: foundry,
-  transport: http(`http://127.0.0.1:${port}`, { retryCount: 0 }),
-});
+let client: PublicClient;
 const ctx = {
   core: "0x0000000000000000000000000000000000001001",
   operators: "0x0000000000000000000000000000000000001002",
 } as unknown as CompileCtx;
-let anvil: ReturnType<typeof Bun.spawn>;
+let anvil: LocalNode;
 beforeAll(async () => {
-  anvil = Bun.spawn(["anvil", "--port", String(port), "--silent"], {
-    stdout: "ignore",
-    stderr: "ignore",
+  anvil = await startNode();
+  client = createPublicClient({
+    chain: foundry,
+    transport: http(anvil.url, { retryCount: 0 }),
   });
-  await nodeReady(client);
   for (const [address, code] of [
     [ctx.core, ASSERTIONS_RUNTIME_BYTECODE],
     [ctx.operators, OPERATIONS_RUNTIME_BYTECODE],
