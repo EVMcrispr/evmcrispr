@@ -22,6 +22,7 @@ import {
   staticCallParam,
   toWord,
 } from "@evmcrispr/sdk/onchain";
+import { nodeReady } from "@evmcrispr/test-utils";
 import {
   ASSERTIONS_RUNTIME_BYTECODE,
   OPERATIONS_RUNTIME_BYTECODE,
@@ -55,14 +56,7 @@ beforeAll(async () => {
     stdout: "ignore",
     stderr: "ignore",
   });
-  for (let i = 0; i < 100; i++) {
-    try {
-      await client.getBlockNumber();
-      break;
-    } catch {
-      await Bun.sleep(20);
-    }
-  }
+  await nodeReady(client);
   for (const [address, code] of [
     [ctx.core, ASSERTIONS_RUNTIME_BYTECODE],
     [ctx.operators, OPERATIONS_RUNTIME_BYTECODE],

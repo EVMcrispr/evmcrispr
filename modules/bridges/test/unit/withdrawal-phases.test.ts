@@ -48,31 +48,36 @@ type Answers = Record<
 /** A chain whose contracts answer `answers`, by function name; a function
  *  without an answer reverts, as a contract that does not have it. */
 const chain = (abi: readonly unknown[], answers: Answers, rpc: Answers = {}) =>
-  custom({
-    async request({ method, params }: { method: string; params: any[] }) {
-      if (method in rpc) {
-        const answer = rpc[method];
-        return typeof answer === "function" ? answer(params) : answer;
-      }
-      if (method !== "eth_call") throw new Error(`not mocked: ${method}`);
-      const data = params[0].data as Hex;
-      const item = (abi as AbiFunction[]).find(
-        (x) =>
-          x.type === "function" && toFunctionSelector(x) === data.slice(0, 10),
-      );
-      if (!item || !(item.name in answers))
-        throw Object.assign(new Error("execution reverted"), { code: 3 });
-      const { args = [] } = decodeFunctionData({ abi: [item], data });
-      const answer = answers[item.name];
-      return encodeFunctionResult({
-        abi: [item],
-        functionName: item.name,
-        result: (typeof answer === "function"
-          ? answer(args as readonly unknown[])
-          : answer) as never,
-      });
+  custom(
+    {
+      async request({ method, params }: { method: string; params: any[] }) {
+        if (method in rpc) {
+          const answer = rpc[method];
+          return typeof answer === "function" ? answer(params) : answer;
+        }
+        if (method !== "eth_call") throw new Error(`not mocked: ${method}`);
+        const data = params[0].data as Hex;
+        const item = (abi as AbiFunction[]).find(
+          (x) =>
+            x.type === "function" &&
+            toFunctionSelector(x) === data.slice(0, 10),
+        );
+        if (!item || !(item.name in answers))
+          throw Object.assign(new Error("execution reverted"), { code: 3 });
+        const { args = [] } = decodeFunctionData({ abi: [item], data });
+        const answer = answers[item.name];
+        return encodeFunctionResult({
+          abi: [item],
+          functionName: item.name,
+          result: (typeof answer === "function"
+            ? answer(args as readonly unknown[])
+            : answer) as never,
+        });
+      },
     },
-  });
+    // What it refuses, it refuses for good: nothing to wait for.
+    { retryCount: 0 },
+  );
 
 const moduleOn = (transports: Record<number, ReturnType<typeof custom>>) => {
   const client = createPublicClient({

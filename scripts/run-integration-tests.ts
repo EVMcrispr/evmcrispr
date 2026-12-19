@@ -31,6 +31,7 @@ import {
   spawnAnvil,
   waitForAnvil,
 } from "./anvil-config";
+import { cacheChainReads } from "./rpc-cache";
 import { parseRunnerArgs, runPool } from "./test-pool";
 
 // Every workspace with a test/integration directory — derived from the
@@ -295,12 +296,18 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     process.exit(signal === "SIGINT" ? 130 : 143);
   });
 
+// One cache for every suite: they fork the same block.
+await loadEnv();
+const chainReads = todo.length > 0 ? await cacheChainReads() : undefined;
+
 const failed: string[] = [];
 const alone = Math.min(JOBS, todo.length) <= 1;
 await runPool(todo, JOBS, async (pkg) => {
   const from = Date.now();
   if (alone) console.log(`\n--- Running integration tests: ${pkg} ---`);
   const child = Bun.spawn(["bun", import.meta.path, "--only", pkg], {
+    // Not inherited by default: it names the cache.
+    env: process.env,
     stdout: alone ? "inherit" : "pipe",
     stderr: alone ? "inherit" : "pipe",
   });
@@ -338,4 +345,5 @@ if (skipped > 0)
 console.log(
   `\n${todo.length - failed.length} of ${todo.length} suites passed in ${seconds(Date.now() - started)}, ${Math.min(JOBS, todo.length)} at a time.${failed.length > 0 ? ` Failed: ${failed.join(", ")}` : ""}`,
 );
+if (chainReads) console.log(chainReads.stats());
 process.exit(failed.length > 0 ? 1 : 0);

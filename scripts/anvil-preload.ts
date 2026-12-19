@@ -20,8 +20,10 @@ import {
   loadEnv,
   resetAnvil,
 } from "./anvil-config";
+import { cacheChainReads } from "./rpc-cache";
 
 await loadEnv();
+const stopCache = await cacheChainReads();
 
 // Module suites exercise experimental modules/commands/helpers, so tests run
 // with experimental enabled by default. Gating-off tests override locally.
@@ -54,4 +56,5 @@ afterAll(() => {
   for (const end of atTestRunEnd.splice(0)) end();
   anvil?.kill();
   release?.();
+  stopCache();
 });

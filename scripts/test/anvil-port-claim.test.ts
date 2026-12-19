@@ -4,6 +4,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -138,3 +139,41 @@ describe("the lock directory", () => {
     }
   });
 });
+
+it("gives runners that start together a port each, over the locks of dead ones", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "claims-"));
+  const locks = join(dir, "evmcrispr-anvil-ports");
+  mkdirSync(locks, { mode: 0o700 });
+  // Locks to take over: what races is replacing one.
+  for (let port = 8545; port < 8549; port++)
+    writeFileSync(join(locks, `${port}.lock`), "999999999");
+  try {
+    const runners = Array.from({ length: 12 }, () =>
+      Bun.spawn(
+        [
+          process.execPath,
+          "-e",
+          `const { acquireAnvilPort } = require(${JSON.stringify(join(import.meta.dir, "../anvil-config.ts"))});
+          console.log(acquireAnvilPort().port);
+          await new Response(Bun.stdin.stream()).text();`,
+        ],
+        {
+          stdin: "pipe",
+          stdout: "pipe",
+          env: { ...process.env, XDG_RUNTIME_DIR: dir },
+        },
+      ),
+    );
+    const ports = await Promise.all(
+      runners.map(async (runner) => {
+        const { value } = await runner.stdout.getReader().read();
+        return Number(new TextDecoder().decode(value));
+      }),
+    );
+    for (const runner of runners) runner.stdin.end();
+    await Promise.all(runners.map((runner) => runner.exited));
+    expect(new Set(ports).size).toBe(12);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);

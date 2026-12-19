@@ -115,7 +115,7 @@ async function startFork(chainId: number): Promise<Fork> {
   while ((await chainIdAt(url)) !== chainId) {
     if (proc.exitCode !== null || Date.now() > deadline)
       throw new Error(`anvil fork of ${chainId} did not start on ${url}`);
-    await Bun.sleep(300);
+    await Bun.sleep(25);
   }
   const transport = http(url, { timeout: 60_000 });
   return {

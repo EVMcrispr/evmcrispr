@@ -256,6 +256,12 @@ after a migration, an upgrade or a rotation cannot satisfy.
 - **Run tests**: `bun test:unit` / `bun test:integration` (needs anvil)
   The integration suites run several at a time, each on its own anvil
   (`--jobs N`, `--no-cache`, and filters: `bun test:integration std vault`)
+- **What the tests read of a chain** goes through a cache
+  (`scripts/rpc-cache.ts`, kept a day in `~/.cache/evmcrispr-tests`), where
+  each chain ends at one block: a fork at "latest" is the same fork in every
+  test. A test that needs a newer block names its RPC itself
+  (`EVMCRISPR_RPC_URL_<id>`). Start a node of a test's own with
+  `nodeReady(client)` from test-utils, never a fixed number of tries.
 - **What the tests miss**: `bun test:coverage` gives the lines none runs;
   `bun test:check --sample 40` (or `--changed origin/next`) breaks the code
   one place at a time and lists what no test noticed. A miss is a place to

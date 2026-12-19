@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Interpreter } from "@evmcrispr/core";
+import { nodeReady } from "@evmcrispr/test-utils";
 import { evml, registerAllModules } from "@evmcrispr/test-utils/evml";
 import {
   ASSERTIONS_RUNTIME_BYTECODE,
@@ -52,14 +53,7 @@ beforeAll(async () => {
     stdout: "ignore",
     stderr: "ignore",
   });
-  for (let i = 0; i < 100; i++) {
-    try {
-      await client.getBlockNumber();
-      break;
-    } catch {
-      await Bun.sleep(20);
-    }
-  }
+  await nodeReady(client);
   await client.request({
     method: "anvil_setCode" as any,
     params: [ctx.core, ASSERTIONS_RUNTIME_BYTECODE] as any,
