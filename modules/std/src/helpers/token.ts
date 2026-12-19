@@ -1,8 +1,9 @@
-import type { Address, Chain, Module, TokenListEntry } from "@evmcrispr/sdk";
+import type { Address, Chain, Module } from "@evmcrispr/sdk";
 import {
   chainLabel,
   defineHelper,
   ErrorException,
+  fetchTokenList,
   readConfigValue,
   tokenInList,
 } from "@evmcrispr/sdk";
@@ -59,9 +60,7 @@ export const resolveToken = async (
     return zeroAddress;
   }
   const tokenList = await getTokenList(module, chainId);
-  const { tokens }: { tokens: TokenListEntry[] } = await fetch(tokenList).then(
-    (r) => r.json(),
-  );
+  const tokens = await fetchTokenList(tokenList);
   const tokenAddress = tokenInList(tokens, chainId, tokenSymbolOrAddress);
 
   if (!tokenAddress) {

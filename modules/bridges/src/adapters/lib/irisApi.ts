@@ -1,4 +1,4 @@
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, fetchJson, WebRequestError } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { IRIS_API } from "../../addresses";
 
@@ -41,6 +41,7 @@ export async function requestReattestation(nonce: Hex): Promise<void> {
   const res = await fetch(`${IRIS_API}/v2/reattest/${nonce}`, {
     method: "POST",
     headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) {
     throw new ErrorException(
@@ -54,13 +55,13 @@ export async function fetchIrisMessages(
   txHash: Hex,
 ): Promise<IrisMessage[]> {
   const url = `${IRIS_API}/v2/messages/${sourceDomain}?transactionHash=${txHash}`;
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
-  if (res.status === 404) return [];
-  if (!res.ok) {
-    throw new ErrorException(
-      `Circle Iris API request failed (${res.status}): ${await res.text()}`,
-    );
+  let body: { messages?: IrisMessage[] };
+  try {
+    body = await fetchJson(url, { service: "Circle" });
+  } catch (err) {
+    // Not listed yet.
+    if (err instanceof WebRequestError && err.status === 404) return [];
+    throw err;
   }
-  const body = (await res.json()) as { messages?: IrisMessage[] };
   return body.messages ?? [];
 }

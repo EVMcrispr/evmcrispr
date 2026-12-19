@@ -3,6 +3,7 @@ import {
   BindingsSpace,
   chainArgType,
   ErrorException,
+  fetchTokenList,
   readConfigValue,
 } from "@evmcrispr/sdk";
 import type { Chain } from "viem";
@@ -53,9 +54,7 @@ export const tokenSymbolArgType: CustomArgTypes[string] = {
     if (!tokenListUrl.startsWith("https://")) return [];
 
     try {
-      const { tokens }: { tokens: TokenEntry[] } = await fetch(
-        tokenListUrl,
-      ).then((r) => r.json());
+      const tokens = await fetchTokenList<TokenEntry>(tokenListUrl);
 
       const filtered = tokens.filter((t) => t.chainId === ctx.chainId);
 

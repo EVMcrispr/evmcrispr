@@ -1,5 +1,5 @@
 import type { Module } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException } from "@evmcrispr/sdk";
+import { chainLabel, ErrorException, fetchTokenList } from "@evmcrispr/sdk";
 import {
   isRuntimeValue,
   type RuntimeValue,
@@ -39,9 +39,7 @@ export async function fetchSuperTokens(
   chainId: number,
 ): Promise<SuperTokenEntry[]> {
   const url = tokenListUrl(module);
-  const { tokens }: { tokens: SuperTokenEntry[] } = await fetch(url).then((r) =>
-    r.json(),
-  );
+  const tokens = await fetchTokenList<SuperTokenEntry>(url);
   return tokens.filter(
     (t) => t.chainId === chainId && t.extensions?.superTokenInfo !== undefined,
   );

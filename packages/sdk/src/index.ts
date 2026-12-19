@@ -298,9 +298,16 @@ export {
 export { timeText, timeUnits } from "./utils/time";
 export { fetchTokenHoldings } from "./utils/token-holdings";
 export {
+  fetchTokenList,
   symbolInList,
   type TokenListEntry,
   tokenInList,
 } from "./utils/tokenlist";
 export { splitReadAbiSignature } from "./utils/web3";
+export {
+  fetchGraphql,
+  fetchJson,
+  type WebRequest,
+  WebRequestError,
+} from "./utils/webRequest";
 export { functionName, Words, words } from "./utils/words";

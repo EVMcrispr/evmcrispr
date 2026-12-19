@@ -1,5 +1,10 @@
 import type { CompletionItem, CustomArgTypes } from "@evmcrispr/sdk";
-import { BindingsSpace, ErrorException, readConfigValue } from "@evmcrispr/sdk";
+import {
+  BindingsSpace,
+  ErrorException,
+  fetchTokenList,
+  readConfigValue,
+} from "@evmcrispr/sdk";
 import { SUPERFLUID_TOKENLIST_URL } from "./addresses";
 import type { SuperTokenEntry } from "./utils/supertoken";
 
@@ -39,9 +44,7 @@ export const types: CustomArgTypes = {
       if (!url.startsWith("https://")) return [];
 
       try {
-        const { tokens }: { tokens: SuperTokenEntry[] } = await fetch(url).then(
-          (r) => r.json(),
-        );
+        const tokens = await fetchTokenList<SuperTokenEntry>(url);
 
         const filtered = tokens.filter(
           (t) =>

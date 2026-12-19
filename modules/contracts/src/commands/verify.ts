@@ -5,6 +5,7 @@ import {
   ErrorException,
   encodeConstructorParams,
   etherscanUrl,
+  fetchJson,
   fetchVerifiedContractFull,
   outsideText,
   registeredChain,
@@ -204,22 +205,8 @@ interface SubmitVerifyResponse {
   result?: string;
 }
 
-async function submitVerification(
-  url: URL,
-  body: URLSearchParams,
-): Promise<SubmitVerifyResponse> {
-  const res = await fetch(url.toString(), {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-  if (!res.ok) {
-    throw new ErrorException(
-      `verify: Etherscan submit failed (HTTP ${res.status} ${res.statusText})`,
-    );
-  }
-  return (await res.json()) as SubmitVerifyResponse;
-}
+/** Longest an explorer may take to accept a source, which can be megabytes. */
+const SUBMIT_TIMEOUT = 60_000;
 
 async function pollVerification(
   endpoint: VerifyEndpoint,
@@ -231,24 +218,10 @@ async function pollVerification(
   const deadline = Date.now() + timeoutSec * 1000;
 
   while (Date.now() < deadline) {
-    const url = endpoint.statusUrl(guid);
-
-    let json: SubmitVerifyResponse;
-    try {
-      const res = await fetch(url.toString());
-      if (!res.ok) {
-        throw new ErrorException(
-          `verify: status check failed (HTTP ${res.status} ${res.statusText})`,
-        );
-      }
-      json = (await res.json()) as SubmitVerifyResponse;
-    } catch (err) {
-      if (err instanceof ErrorException) throw err;
-      throw new ErrorException(
-        `verify: status check error – ${err instanceof Error ? err.message : err}`,
-      );
-    }
-
+    const json = await fetchJson<SubmitVerifyResponse>(
+      endpoint.statusUrl(guid).toString(),
+      { service: endpoint.label },
+    );
     const result = (json.result ?? "").toString();
     const lower = result.toLowerCase();
 
@@ -609,7 +582,11 @@ export default defineCommand<Contracts>({
         busy("Submitting the source");
         let submit: SubmitVerifyResponse;
         for (;;) {
-          submit = await submitVerification(url, body);
+          submit = await fetchJson<SubmitVerifyResponse>(url.toString(), {
+            service: endpoint.label,
+            form: body,
+            timeout: SUBMIT_TIMEOUT,
+          });
           const lower = (submit.result ?? "").toString().toLowerCase();
           const notIndexed =
             submit.status !== "1" &&

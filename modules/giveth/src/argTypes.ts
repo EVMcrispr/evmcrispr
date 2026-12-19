@@ -3,7 +3,7 @@ import type {
   CompletionItem,
   CustomArgTypes,
 } from "@evmcrispr/sdk";
-import { ErrorException, isNum, isString } from "@evmcrispr/sdk";
+import { ErrorException, fetchGraphql, isNum, isString } from "@evmcrispr/sdk";
 import { CORS_PROXY_PREFIX, GIVETH_GRAPHQL_URL } from "./addresses";
 import { cleanSlug } from "./utils/graphql";
 
@@ -27,16 +27,13 @@ query GetTopProjects($limit: Int!) {
 const projectItems = new WeakMap<BindingsManager, Promise<CompletionItem[]>>();
 
 async function fetchTopProjects(): Promise<CompletionItem[]> {
-  const res = await fetch(CORS_PROXY_PREFIX + GIVETH_GRAPHQL_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      query: TOP_PROJECTS_QUERY,
-      variables: { limit: PROJECT_LIMIT },
-    }),
-  }).then((r) => r.json() as Promise<any>);
+  const data = await fetchGraphql(
+    CORS_PROXY_PREFIX + GIVETH_GRAPHQL_URL,
+    { query: TOP_PROJECTS_QUERY, variables: { limit: PROJECT_LIMIT } },
+    { service: "Giveth" },
+  );
   const projects: { title?: string; slug?: string }[] =
-    res?.data?.allProjects?.projects ?? [];
+    data?.allProjects?.projects ?? [];
   return projects
     .filter((p) => typeof p.slug === "string" && p.slug)
     .map((p) => {

@@ -1,37 +1,24 @@
 import type { Address } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { fetchGraphql } from "@evmcrispr/sdk";
 import { getAddress } from "viem";
 import type { RawPlugin } from "./types";
-
-type QueryResult = {
-  data: any;
-  errors?: { message: string }[];
-};
 
 export async function querySubgraph<T>(
   subgraphUrl: string,
   query: string,
   variables: Record<string, any>,
 ): Promise<T> {
-  const rawResponse = await fetch(subgraphUrl, {
-    body: JSON.stringify({ query, variables }),
-    headers: {
-      "Content-Type": "application/json",
-      Origin: "https://evmcrispr.com",
-      Referer: "https://evmcrispr.com/",
+  return fetchGraphql<T>(
+    subgraphUrl,
+    { query, variables },
+    {
+      service: "the Aragon subgraph",
+      headers: {
+        Origin: "https://evmcrispr.com",
+        Referer: "https://evmcrispr.com/",
+      },
     },
-    method: "POST",
-  });
-
-  const { data, errors } = (await rawResponse.json()) as QueryResult;
-
-  if (errors?.length) {
-    throw new ErrorException(
-      `An error happened while querying subgraph: ${JSON.stringify(errors[0])}`,
-    );
-  }
-
-  return data;
+  );
 }
 
 const DAO_QUERY = `

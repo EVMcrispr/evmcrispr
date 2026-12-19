@@ -1,5 +1,5 @@
 import type { CommandReport, Module } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, fetchJson } from "@evmcrispr/sdk";
 
 import { getAddress } from "viem";
 import { CORS_PROXY_PREFIX, GIVETH_AUTH_URL } from "../addresses";
@@ -19,9 +19,10 @@ export async function givethLogin(
   const account = getAddress(await module.getConnectedAccount(true));
   const chainId = await module.getChainId();
 
-  const nonceRes = await fetch(
+  const nonceRes = await fetchJson(
     `${CORS_PROXY_PREFIX}${GIVETH_AUTH_URL}/nonce`,
-  ).then((r) => r.json() as Promise<any>);
+    { service: "Giveth's sign-in" },
+  );
   const nonce = nonceRes?.message;
   if (!nonce) {
     throw new ErrorException("couldn't obtain a Giveth login nonce");
@@ -51,14 +52,10 @@ export async function givethLogin(
     params: [message, account],
   });
 
-  const authRes = await fetch(
+  const authRes = await fetchJson(
     `${CORS_PROXY_PREFIX}${GIVETH_AUTH_URL}/authentication`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ signature, message, nonce }),
-    },
-  ).then((r) => r.json() as Promise<any>);
+    { service: "Giveth's sign-in", json: { signature, message, nonce } },
+  );
   if (!authRes?.jwt) {
     throw new ErrorException(
       `Giveth sign-in failed${authRes?.message ? `: ${authRes.message}` : ""}`,

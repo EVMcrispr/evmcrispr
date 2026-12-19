@@ -1,5 +1,11 @@
 import type { Module } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException, Num, tokenLabel } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  ErrorException,
+  fetchTokenList,
+  Num,
+  tokenLabel,
+} from "@evmcrispr/sdk";
 import type { Abi, Address } from "viem";
 import { getAddress, parseAbi, zeroAddress } from "viem";
 
@@ -57,9 +63,7 @@ interface TokenListEntry {
 }
 
 async function fetchSuperTokens(chainId: number): Promise<TokenListEntry[]> {
-  const { tokens }: { tokens: TokenListEntry[] } = await fetch(
-    SUPERFLUID_TOKENLIST_URL,
-  ).then((r) => r.json());
+  const tokens = await fetchTokenList<TokenListEntry>(SUPERFLUID_TOKENLIST_URL);
   return tokens.filter(
     (t) => t.chainId === chainId && t.extensions?.superTokenInfo !== undefined,
   );

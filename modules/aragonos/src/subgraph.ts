@@ -1,5 +1,10 @@
 import type { Address } from "@evmcrispr/sdk";
-import { ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  ErrorException,
+  ErrorNotFound,
+  fetchGraphql,
+} from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import type { ParsedApp } from "./types";
 import type { GraphQLBody } from "./utils";
@@ -14,14 +19,9 @@ export function subgraphUrlFromChainId(chainId: number): string | never {
     case 100:
       return "https://gateway-arbitrum.network.thegraph.com/api/458055b0bdee8336f889084f8378d7fa/subgraphs/id/4xcBUyAqw61JTtP4SwvTw8f7RgRA6A1bxENatnK9cF33";
     default:
-      throw new ErrorException(`No subgraph found for chain id ${chainId}`);
+      throw new ErrorException(`No subgraph found for ${chainLabel(chainId)}`);
   }
 }
-
-type QueryResult = {
-  data: any;
-  errors?: { message: string }[];
-};
 
 const getSubgraphUrl = (
   chainId: number,
@@ -33,23 +33,13 @@ export async function querySubgraph<T>(
   body: GraphQLBody,
   parser?: (data: any) => T | Promise<T>,
 ): Promise<T> {
-  const rawResponse = await fetch(subgraphUrl, {
-    body: JSON.stringify(body),
+  const data = await fetchGraphql(subgraphUrl, body, {
+    service: "the Aragon subgraph",
     headers: {
-      "Content-Type": "application/json",
       Origin: "https://evmcrispr.com",
       Referer: "https://evmcrispr.com/",
     },
-    method: "POST",
   });
-
-  const { data, errors } = (await rawResponse.json()) as QueryResult;
-
-  if (errors?.length) {
-    throw new ErrorException(
-      `An error happened while querying subgraph: ${JSON.stringify(errors[0])}`,
-    );
-  }
 
   return parser ? parser(data) : data;
 }

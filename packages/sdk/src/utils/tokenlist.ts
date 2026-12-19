@@ -1,11 +1,25 @@
 import type { Address } from "viem";
 import { getAddress, isAddress } from "viem";
+import { ErrorException } from "../errors";
+import { fetchJson } from "./webRequest";
 
 /** What a token list says about one token, as far as symbols go. */
 export interface TokenListEntry {
   symbol: string;
   chainId: number;
   address: string;
+}
+
+/** The tokens of the list at `url`. */
+export async function fetchTokenList<T extends TokenListEntry>(
+  url: string,
+): Promise<T[]> {
+  const list = await fetchJson<{ tokens?: T[] } | null>(url, {
+    service: `the token list ${url}`,
+  });
+  if (!Array.isArray(list?.tokens))
+    throw new ErrorException(`${url} is not a token list`);
+  return list.tokens;
 }
 
 /** A symbol that can be written bare in a script and read back as itself. */

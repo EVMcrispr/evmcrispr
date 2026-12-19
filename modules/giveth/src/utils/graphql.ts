@@ -1,4 +1,9 @@
-import { ErrorException, type Module, overlaid } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  fetchGraphql,
+  type Module,
+  overlaid,
+} from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { getAddress } from "viem";
 import { CORS_PROXY_PREFIX, GIVETH_GRAPHQL_URL } from "../addresses";
@@ -32,15 +37,11 @@ export async function postGraphql(
   variables: Record<string, unknown>,
   headers: Record<string, string> = {},
 ): Promise<any> {
-  const res = await fetch(CORS_PROXY_PREFIX + GIVETH_GRAPHQL_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify({ query, variables }),
-  }).then((r) => r.json() as Promise<any>);
-  if (res?.errors?.length) {
-    throw new ErrorException(`Giveth API error: ${res.errors[0].message}`);
-  }
-  return res?.data;
+  return fetchGraphql(
+    CORS_PROXY_PREFIX + GIVETH_GRAPHQL_URL,
+    { query, variables },
+    { service: "Giveth", headers },
+  );
 }
 
 const PROJECT_QUERY = `

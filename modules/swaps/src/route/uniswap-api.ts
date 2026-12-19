@@ -1,5 +1,5 @@
 import type { Param } from "@evmcrispr/sdk";
-import { ErrorException, Num } from "@evmcrispr/sdk";
+import { ErrorException, fetchJson, Num } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
 import type Swaps from "..";
@@ -44,33 +44,11 @@ async function post<T>(module: Swaps, path: string, body: unknown): Promise<T> {
     throw new ErrorException(
       "@swaps:uniswapRoute needs an API key: set $swaps:uniswapApiKey to a key from the Uniswap developer portal (developers.uniswap.org)",
     );
-  let res: Response;
-  try {
-    res = await fetch(`${BASE_URL}${path}`, {
-      method: "POST",
-      headers: {
-        "x-api-key": String(apiKey),
-        "content-type": "application/json",
-        accept: "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    throw new ErrorException(
-      `Uniswap's API request failed: ${err instanceof Error ? err.message : err}`,
-    );
-  }
-  if (!res.ok) {
-    const text = await res.text();
-    let detail = text.slice(0, 200);
-    try {
-      detail = JSON.parse(text).detail ?? detail;
-    } catch {}
-    throw new ErrorException(
-      `Uniswap's API ${path.slice(1)} failed (HTTP ${res.status}): ${detail}`,
-    );
-  }
-  return res.json() as Promise<T>;
+  return fetchJson<T>(`${BASE_URL}${path}`, {
+    service: "Uniswap's API",
+    headers: { "x-api-key": String(apiKey) },
+    json: body,
+  });
 }
 
 /** The API's best route for a swap, its pools as `--via` records. */

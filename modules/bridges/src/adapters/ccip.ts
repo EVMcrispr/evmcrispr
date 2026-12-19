@@ -4,6 +4,7 @@ import {
   clientFor,
   ErrorException,
   encodeAction,
+  fetchJson,
   words,
 } from "@evmcrispr/sdk";
 import {
@@ -63,15 +64,12 @@ export const CCIP_MESSAGE_SENT_TOPIC = toEventSelector(
 async function fetchCcipMessage(
   txHash: Hex,
 ): Promise<{ status?: string; readyForManualExecution?: boolean } | undefined> {
-  const res = await fetch(
-    `${CCIP_API}/messages?sourceTransactionHash=${txHash}`,
-    { headers: { Accept: "application/json" } },
-  ).catch(() => undefined);
-  if (!res?.ok) return undefined;
-  const body = (await res.json().catch(() => ({}))) as {
+  const body = await fetchJson<{
     data?: { status?: string; readyForManualExecution?: boolean }[];
-  };
-  return body.data?.[0];
+  }>(`${CCIP_API}/messages?sourceTransactionHash=${txHash}`, {
+    service: "Chainlink",
+  }).catch(() => undefined);
+  return body?.data?.[0];
 }
 
 function encodeExtraArgs(gasLimit: bigint): Hex {

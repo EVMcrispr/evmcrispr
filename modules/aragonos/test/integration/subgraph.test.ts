@@ -24,7 +24,7 @@ describe("AragonOS > subgraph", () => {
   it("should fail when resolving an unsupported chain id", async () => {
     await expectThrowAsync(
       () => subgraphUrlFromChainId(999),
-      new ErrorException("No subgraph found for chain id 999"),
+      new ErrorException("No subgraph found for HyperEVM"),
     );
   });
 
