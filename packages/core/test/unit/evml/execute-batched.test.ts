@@ -1,5 +1,6 @@
 import { describe, it } from "bun:test";
 import type { BatchedAction } from "@evmcrispr/sdk";
+import { silentReport } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import { BundleTooLargeError, UserRejectedRequestError } from "viem";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";
@@ -16,7 +17,7 @@ function makeCtx(overrides: Partial<ActionHandlerCtx> = {}): ActionHandlerCtx {
       waitForCallsStatus: async () => ({ status: "success", receipts: [] }),
     } as any,
     getPublicClient: () => ({}) as any,
-    onLog: () => {},
+    report: silentReport,
     next: async () => undefined,
     ...overrides,
   };

@@ -1,5 +1,6 @@
 import type { Action, TerminalAction } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+
 import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { encodeFunctionData } from "viem";
@@ -94,7 +95,7 @@ export default defineCommand<Ens>({
         "Which part of the flow to run: commit-wait-reveal (default), only-commit, only-reveal, only-commit-and-wait, only-wait-and-reveal",
     },
   ],
-  async run(module, { name, owner, duration }, { opts }) {
+  async run(module, { name, owner, duration }, { opts, report }) {
     const step = (opts.step ?? "commit-wait-reveal") as Step;
     if (!STEPS.includes(step)) {
       throw new ErrorException(
@@ -113,7 +114,7 @@ export default defineCommand<Ens>({
     const doWait = step !== "only-commit" && step !== "only-reveal";
     const doReveal = step !== "only-commit" && step !== "only-commit-and-wait";
 
-    const actions: Action[] = [];
+    const task = report.task(words`Register ${label}.eth`);
 
     if (doCommit) {
       const minDuration = await client.readContract({
@@ -132,14 +133,15 @@ export default defineCommand<Ens>({
         functionName: "makeCommitment",
         args: commitmentArgs(registration),
       });
-      actions.push({
+      const commit: Action = {
         to: registrar,
         data: encodeFunctionData({
           abi: ethRegistrarAbi,
           functionName: "commit",
           args: [commitment],
         }),
-      });
+      };
+      task.send("commit to the name", commit, { noun: "commitment" });
     }
 
     if (doWait) {
@@ -153,7 +155,7 @@ export default defineCommand<Ens>({
         command: "wait",
         args: { seconds: Number(minCommitmentAge) + WAIT_MARGIN_SECONDS },
       };
-      actions.push(wait);
+      task.send("wait before registering", wait, { noun: "wait" });
     }
 
     if (doReveal) {
@@ -175,16 +177,14 @@ export default defineCommand<Ens>({
           );
         });
       const payer = await module.getSender();
-      actions.push(
-        ...(await buildApprovalActions(
-          module,
-          paymentToken,
-          payer,
-          registrar,
-          base + premium,
-        )),
+      const approvals = await buildApprovalActions(
+        module,
+        paymentToken,
+        payer,
+        registrar,
+        base + premium,
       );
-      actions.push({
+      const register: Action = {
         to: registrar,
         data: encodeFunctionData({
           abi: ethRegistrarAbi,
@@ -200,9 +200,10 @@ export default defineCommand<Ens>({
             registration.referrer,
           ],
         }),
-      });
+      };
+      task.send("register", [...approvals, register], { noun: "registration" });
     }
 
-    return actions;
+    return task;
   },
 });

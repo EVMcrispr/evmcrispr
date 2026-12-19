@@ -82,9 +82,8 @@ export default defineHelper<Governor>({
     // The proposal is hashed from what the script fixes; the governor
     // asked may be live.
     const governor = await readTarget(ctx, "proposalId!", node.args[0]);
-    const [targets, values, calldatas, description] = await Promise.all(
-      node.args.slice(1).map((n) => ctx.interpreters.interpretNode(n)),
-    );
+    const [targets, values, calldatas, description] =
+      await ctx.interpreters.interpretNodes(node.args.slice(1));
     const parsedTargets = (targets as unknown[]).map((t) => {
       if (typeof t !== "string" || !isAddress(t)) {
         throw new ErrorException(`<targets> must contain addresses, got ${t}`);

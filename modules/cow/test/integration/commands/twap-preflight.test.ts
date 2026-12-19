@@ -1,5 +1,5 @@
 import "../../setup";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   CANONICAL_DEPLOYMENT,
   encodeSafeDeployment,
@@ -98,10 +98,11 @@ describe("TWAP > creation preflight", () => {
     );
     return { interpreter, actions };
   }
-  afterEach(() => {
-    server.resetHandlers();
-    cowState.reset();
-  });
+  // The files share this process and its mock orderbook, so another one's
+  // orders may still be in it. Reset here and not in `setup.ts`: a hook of
+  // an imported module runs only for the first file that imports it.
+  beforeEach(() => cowState.reset());
+  afterEach(() => server.resetHandlers());
 
   it("freezes the quoted net limit and quotes the Safe with the selected recipient", async () => {
     const { actions } = await run(
@@ -119,13 +120,7 @@ describe("TWAP > creation preflight", () => {
       priceQuality: "verified",
     });
     expect(actions.every(isTransactionAction)).toBe(true);
-    // Creating the TWAP posts no order from this Safe. (Only this Safe's:
-    // a run of another file can still be posting in the background.)
-    expect(
-      cowState.orders.filter(
-        (o) => o.from?.toLowerCase() === safe.toLowerCase(),
-      ),
-    ).toEqual([]);
+    expect(cowState.orders).toEqual([]);
   }, 120000);
 
   it("permits a fixed minimum above today's quote and never silently makes it cheaper", async () => {

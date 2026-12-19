@@ -2,13 +2,16 @@ import type { TransactionAction } from "@evmcrispr/sdk";
 import {
   coerceBoolean,
   defineCommand,
+  described,
   ErrorException,
   encodeAction,
   fieldItem,
   Num,
   timeUnits,
   tokenAmountFormatter,
+  words,
 } from "@evmcrispr/sdk";
+
 import type { Abi, Address } from "viem";
 import type Giveth from "..";
 import { GIVETH_TIP_SLUG } from "../addresses";
@@ -23,6 +26,7 @@ import {
   updateRecurringDonation,
   verifyRecurringDonation,
 } from "../utils/graphql";
+import { saveOnGiveth } from "../utils/record";
 import {
   CFA_FORWARDER,
   cfaForwarderAbi,
@@ -34,7 +38,7 @@ import {
   superTokenAbi,
   toSuperTokenAmount,
 } from "../utils/superfluid";
-import { executeTx } from "../utils/tx";
+import { sendNow } from "../utils/tx";
 
 const MODES = ["more", "less", "total"] as const;
 type Mode = (typeof MODES)[number];
@@ -119,7 +123,7 @@ export default defineCommand<Giveth>({
   async run(
     module,
     { rate, token, mode, to, project },
-    { opts, interpreters },
+    { opts, interpreters, report },
   ) {
     if (!MODES.includes(mode as Mode)) {
       throw new ErrorException(
@@ -284,89 +288,106 @@ export default defineCommand<Giveth>({
     const simulation = interpreters.simulation === true;
 
     // Sign in before moving funds so a failed login aborts the donation.
-    const jwt = simulation
-      ? undefined
-      : await givethLogin(module, actionCallback);
+    const jwt = simulation ? undefined : await givethLogin(module, report);
 
-    for (const action of wrapActions) {
-      await executeTx(actionCallback, action, chainId);
-    }
-    const txHash = await executeTx(
-      actionCallback,
-      setFlowrateAction(superToken, anchor, target),
-      chainId,
+    const sends = [...wrapActions];
+    const wrap = wrapActions.at(-1);
+    if (wrap)
+      described(wrap, "wrap the funds", {
+        noun: "wrap",
+        leaves: "The wrapped funds stay",
+      });
+    sends.push(
+      described(
+        setFlowrateAction(superToken, anchor, target),
+        "set the stream",
+        { noun: "stream", leaves: "The stream is set" },
+      ),
     );
-    let tipTxHash: string | undefined;
-    if (tipRate > 0n && tipAnchor) {
-      // The tip stream is additive: increasing a donation's tip tops up the
-      // existing stream to Giveth rather than replacing it.
-      tipTxHash = await executeTx(
-        actionCallback,
-        setFlowrateAction(superToken, tipAnchor, prevTip + tipRate),
-        chainId,
+    // The tip stream is additive: increasing a donation's tip tops up the
+    // existing stream to Giveth rather than replacing it.
+    if (tipRate > 0n && tipAnchor)
+      sends.push(
+        described(
+          setFlowrateAction(superToken, tipAnchor, prevTip + tipRate),
+          "set the stream of the tip",
+          { noun: "tip" },
+        ),
       );
-    }
+    const task = report.task(
+      words`Recurring donation of ${words.token(superToken)}`,
+    );
+    const hashes = await sendNow(task, sends, chainId);
+    // Over, whatever happens to its record.
+    task.done("The stream is set");
+    const txHash = hashes[wrapActions.length];
+    const tipTxHash: string | undefined = hashes[wrapActions.length + 1];
 
     if (jwt === undefined) {
-      module.context.log(
+      report.note(
         "simulation: recurring donation not recorded in Giveth's database",
       );
-      return [];
+      return;
     }
 
     const currency = await donationCurrency(module, resolved);
-    const failures: string[] = [];
-    const report = async (
+    const save = async (
       record: RecurringDonationRecord,
       existing: boolean,
       ended: boolean,
     ) => {
-      try {
-        const id = ended
-          ? await updateRecurringDonation(module, jwt, record, "ended")
-          : existing
-            ? await updateRecurringDonation(module, jwt, record)
-            : await createRecurringDonation(module, jwt, record);
-        if (!ended) {
-          await verifyRecurringDonation(module, jwt, id);
-        }
-      } catch (err: any) {
-        failures.push(err?.message ?? String(err));
-      }
+      const id = ended
+        ? await updateRecurringDonation(module, jwt, record, "ended")
+        : existing
+          ? await updateRecurringDonation(module, jwt, record)
+          : await createRecurringDonation(module, jwt, record);
+      if (!ended) await verifyRecurringDonation(module, jwt, id);
     };
 
-    await report(
+    const records: Parameters<typeof saveOnGiveth>[2] = [
       {
-        txHash,
-        chainId,
-        flowRate: target,
-        currency,
-        projectId: boosted.id,
-        anonymous,
+        label: words`Recurring donation to ${boosted.slug}`,
+        save: () =>
+          save(
+            {
+              txHash,
+              chainId,
+              flowRate: target,
+              currency,
+              projectId: boosted.id,
+              anonymous,
+            },
+            prev > 0n,
+            stopping,
+          ),
       },
-      prev > 0n,
-      stopping,
-    );
+    ];
     if (tipRate > 0n && tipTxHash && tipProjectId !== undefined) {
-      await report(
-        {
-          txHash: tipTxHash,
-          chainId,
-          flowRate: prevTip + tipRate,
-          currency,
-          projectId: tipProjectId,
-          anonymous,
-        },
-        prevTip > 0n,
-        false,
-      );
+      const tip = {
+        txHash: tipTxHash,
+        chainId,
+        flowRate: prevTip + tipRate,
+        currency,
+        projectId: tipProjectId,
+        anonymous,
+      };
+      records.push({
+        label: "Tip to Giveth",
+        save: () => save(tip, prevTip > 0n, false),
+      });
     }
+    const failures = await saveOnGiveth(
+      report,
+      {
+        title: "Save the recurring donation on Giveth",
+        kept: "The stream was updated on-chain",
+      },
+      records,
+    );
     if (failures.length > 0) {
       throw new ErrorException(
         `the stream was updated on-chain (${txHash}) but recording it in Giveth's database failed: ${failures[0]}`,
       );
     }
-
-    return [];
   },
 });

@@ -4,6 +4,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam, snapshotSmartAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
@@ -85,7 +86,7 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { rate, token, to, receiver }, { opts }) {
+  async run(module, { rate, token, to, receiver }, { opts, report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -174,6 +175,8 @@ export default defineCommand<Superfluid>({
         ],
       ),
     );
-    return actions;
+    return report
+      .task(words`Schedule a stream of ${words.token(superToken)}`)
+      .send("create the schedule", actions, { noun: "schedule" });
   },
 });

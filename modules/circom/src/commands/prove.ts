@@ -1,14 +1,16 @@
-import { BindingsSpace, defineCommand, ErrorException } from "@evmcrispr/sdk";
+import {
+  artifactName,
+  BindingsSpace,
+  defineCommand,
+  downloadProgress,
+  ErrorException,
+  words,
+} from "@evmcrispr/sdk";
 import type Circom from "..";
-import { compileCircomCached } from "../utils/circom";
+import { circuitName, compileCircomCached } from "../utils/circom";
 import { parseZkeyProtocol } from "../utils/proof";
 import { parsePtauValue, parseSystemValue, setupCached } from "../utils/setup";
-import {
-  fetchArtifact,
-  fullProve,
-  type ProofSystem,
-  parseProveInputs,
-} from "../utils/snarkjs";
+import { fetchArtifact, fullProve, parseProveInputs } from "../utils/snarkjs";
 
 export default defineCommand<Circom>({
   smartSupport: {
@@ -63,7 +65,7 @@ export default defineCommand<Circom>({
         "Circuit input signals: a record like [a:3 b:11] (equivalently [[a 3] [b 11]]; nest values for array signals), or a JSON object string",
     },
   ],
-  async run(module, { variable }, { opts }) {
+  async run(module, { variable }, { opts, report }) {
     if (opts.circom !== undefined) {
       if (opts.wasm !== undefined || opts.zkey !== undefined) {
         throw new ErrorException(
@@ -93,62 +95,76 @@ export default defineCommand<Circom>({
     }
     const inputs = parseProveInputs(opts.inputs);
 
-    const checkAborted = () => {
-      if (module.context.signal?.aborted) {
-        throw new ErrorException("circom:prove: aborted");
-      }
-    };
-    const ctx = {
-      log: (message: string) => module.context.log(message),
+    const base = {
       fetchIpfs: (cidPath: string) => module.ipfsResolver.bytes(cidPath),
     };
-
-    checkAborted();
-    let wasm: Uint8Array;
-    let zkey: Uint8Array;
-    let system: ProofSystem;
-    if (opts.circom !== undefined) {
-      const ptau = parsePtauValue(opts.ptau) ?? { kind: "auto" as const };
-      if (opts.ptau !== undefined && ptau.kind === "auto") {
-        throw new ErrorException(
-          `circom:prove: --ptau must be "dev" or a http(s)/ipfs URL, got ${opts.ptau}`,
-        );
-      }
-      system =
-        opts.system !== undefined
-          ? parseSystemValue(String(opts.system))
-          : "groth16";
-      const source = String(opts.circom);
-      const [compiled, setup] = await Promise.all([
-        compileCircomCached(source, ctx),
-        setupCached(source, { ptau, system }, ctx),
-      ]);
-      wasm = compiled.wasm;
-      zkey = setup.zkey;
-    } else {
-      module.context.log("circom:prove: fetching circuit artifacts…");
-      [wasm, zkey] = await Promise.all([
-        fetchArtifact(opts.wasm, "wasm", ctx),
-        fetchArtifact(opts.zkey, "zkey", ctx),
-      ]);
-      system = parseZkeyProtocol(zkey);
-    }
-
-    checkAborted();
-    module.context.log(
-      "circom:prove: generating proof… (this can take a while for large circuits)",
-    );
-    let proof: Record<string, unknown>;
-    let publicSignals: string[];
-    try {
-      ({ proof, publicSignals } = await fullProve(system, inputs, wasm, zkey));
-    } catch (err) {
+    const ptau = parsePtauValue(opts.ptau) ?? { kind: "auto" as const };
+    if (opts.ptau !== undefined && ptau.kind === "auto") {
       throw new ErrorException(
-        `circom:prove: proving failed — ${(err as Error).message ?? err}`,
+        `circom:prove: --ptau must be "dev" or a http(s)/ipfs URL, got ${opts.ptau}`,
       );
     }
+    const inPlaceSystem =
+      opts.system !== undefined
+        ? parseSystemValue(String(opts.system))
+        : "groth16";
 
-    checkAborted();
+    const name =
+      opts.circom !== undefined
+        ? circuitName(String(opts.circom))
+        : artifactName(String(opts.wasm));
+    const task = report
+      .task(words`Prove ${name ?? "a circuit"} with Circom`)
+      .plan([{ title: "prepare the circuit" }, { title: "prove it" }]);
+    const { wasm, zkey, system } = await task.work(
+      "prepare the circuit",
+      async (busy) => {
+        const ctx = { ...base, report: { ...report, busy } };
+        if (opts.circom !== undefined) {
+          busy("Preparing the circuit");
+          const source = String(opts.circom);
+          const [compiled, setup] = await Promise.all([
+            compileCircomCached(source, ctx),
+            setupCached(source, { ptau, system: inPlaceSystem }, ctx),
+          ]);
+          return {
+            wasm: compiled.wasm,
+            zkey: setup.zkey,
+            system: inPlaceSystem,
+          };
+        }
+        busy("Fetching the circuit artifacts");
+
+        const download = downloadProgress(
+          ctx.report,
+          "Fetching the circuit artifacts",
+        );
+        const [wasm, zkey] = await Promise.all([
+          fetchArtifact(opts.wasm, "wasm", { ...ctx, onBytes: download() }),
+          fetchArtifact(opts.zkey, "zkey", { ...ctx, onBytes: download() }),
+        ]);
+        return { wasm, zkey, system: parseZkeyProtocol(zkey) };
+      },
+    );
+
+    const { proof, publicSignals } = await task.work(
+      "prove it",
+      (busy) => {
+        busy("Generating the proof. Large circuits take a while");
+        return fullProve(system, inputs, wasm, zkey).catch((err) => {
+          throw new ErrorException(
+            `circom:prove: proving failed — ${(err as Error).message ?? err}`,
+          );
+        });
+      },
+      {
+        failed: (reason) =>
+          /assert failed/i.test(reason)
+            ? "The inputs do not satisfy the circuit"
+            : undefined,
+      },
+    );
+
     module.bindingsManager.setBinding(
       variable,
       JSON.stringify({ proof, publicSignals }),
@@ -157,10 +173,9 @@ export default defineCommand<Circom>({
       undefined,
       true,
     );
-    module.context.log(
-      `:success: circom:prove: proof generated (${publicSignals.length} public signal(s))`,
+    const count = publicSignals.length;
+    task.done(
+      words`Proof generated with ${count} public signal${count === 1 ? "" : "s"}`,
     );
-
-    return [];
   },
 });

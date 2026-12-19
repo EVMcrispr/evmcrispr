@@ -9,6 +9,7 @@ import {
 import { getDefaultChainId, getRpcUrl } from "../lib/config";
 import { followNotice } from "../lib/follow-notice";
 import { registerAllModules } from "../lib/modules";
+import { progressLine } from "../lib/progress-line";
 import { readScriptSource, readStdin } from "../lib/read-source";
 
 const USAGE = `Usage: evmcrispr run <file|-> [--wallet-rpc URL --account ADDRESS]
@@ -65,13 +66,15 @@ export async function runScript(args: string[]) {
   // ended (while it follows status boxes) it only stops following: the run
   // succeeded, so it exits 0.
   const controller = new AbortController();
+  const progress = progressLine(process.stderr);
+  const status = (line: string) => progress.print(() => console.error(line));
   const onInterrupt = () => {
-    console.error("Cancelling…");
+    status("Cancelling…");
     controller.abort();
   };
   process.once("SIGINT", onInterrupt);
   let finished = false;
-  const notice = followNotice((line) => console.error(line));
+  const notice = followNotice(status);
   try {
     await evml
       .with({
@@ -79,10 +82,13 @@ export async function runScript(args: string[]) {
         stdin,
         account,
         transports,
-        // Status box lines arrive here too (tagged), one per update.
-        onLog: (line) => console.error(line),
-        onOutput: (line) => process.stdout.write(`${line}\n`),
-        onBox: notice.onBox,
+        onLog: status,
+        onOutput: (line) =>
+          progress.print(() => process.stdout.write(`${line}\n`)),
+        onEntry: (entry) => {
+          notice.onEntry(entry);
+          progress.onEntry(entry);
+        },
         onLine: notice.onLine,
       })
       .script(source)

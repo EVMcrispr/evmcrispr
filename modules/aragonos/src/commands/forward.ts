@@ -1,5 +1,6 @@
 import type {
   Action,
+  ActionOutcome,
   BlockExpressionNode,
   TransactionAction,
 } from "@evmcrispr/sdk";
@@ -7,14 +8,18 @@ import {
   commaListItems,
   defineCommand,
   ErrorException,
+  outsideText,
   withSender,
+  words,
 } from "@evmcrispr/sdk";
+
 import { isAddress } from "viem";
 import type AragonOS from "..";
 import {
   assertAllTransactionActions,
   batchForwarderActions,
 } from "../utils/forwarders";
+import { startedVote, voteReader } from "../utils/votes";
 
 export default defineCommand<AragonOS>({
   smartSupport: {
@@ -47,7 +52,11 @@ export default defineCommand<AragonOS>({
       description: "Verify forwarder can forward before submitting",
     },
   ],
-  async run(module, { forwarders = [], block }, { opts, interpreters }) {
+  async run(
+    module,
+    { forwarders = [], block },
+    { opts, interpreters, report },
+  ) {
     const { interpretNode } = interpreters;
 
     const forwarderAppAddresses = forwarders as any[];
@@ -84,12 +93,36 @@ export default defineCommand<AragonOS>({
 
     assertAllTransactionActions(blockActions, "forward");
 
-    return batchForwarderActions(
+    const actions = await batchForwarderActions(
       module,
       blockActions as TransactionAction[],
       forwarderAppAddresses.reverse(),
       opts.context,
       opts["check-forwarder"],
     );
+
+    const count =
+      blockActions.length === 1
+        ? "an action"
+        : `${blockActions.length} actions`;
+    return report
+      .task(
+        opts.context
+          ? words`Forward: ${outsideText(String(opts.context), 80)}`
+          : words`Forward ${count} through ${forwarderAppAddresses[0]}`,
+      )
+      .send("forward", actions, { noun: "forwarding" })
+      .wait(0, {
+        // A forwarder may run the actions or put them to a vote: its
+        // receipt says which, for whatever follows them.
+        carried: (receipt): ActionOutcome =>
+          startedVote(receipt, forwarderAppAddresses)
+            ? { kind: "not-sent", reason: "Put to a vote" }
+            : { kind: "confirmed", receipt },
+        read: (receipt, client) =>
+          voteReader(client, startedVote(receipt, forwarderAppAddresses)),
+        unread: "Put to a vote. The app does not say where it stands",
+      })
+      .carry(blockActions);
   },
 });

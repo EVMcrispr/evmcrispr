@@ -14,9 +14,9 @@ export default defineHelper<Circom>({
       description: "circom source code, or a http(s)/ipfs URL to fetch it from",
     },
   ],
-  async run(module, { source }) {
+  async run(module, { source }, { report }) {
     const { constraints } = await compileCircomCached(String(source), {
-      log: (message) => module.context.log(message),
+      report,
       fetchIpfs: (cidPath) => module.ipfsResolver.bytes(cidPath),
     });
     return Num.fromBigInt(BigInt(constraints));

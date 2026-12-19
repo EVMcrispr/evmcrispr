@@ -81,7 +81,7 @@ const refuse = defineCommand<Module, typeof COMMAND_ERRORS>({
   errors: COMMAND_ERRORS,
   async run(_module, { reason }, { fail }) {
     calls.refuse += 1;
-    if (reason === "ok") return [];
+    if (reason === "ok") return;
     if (reason === "shared") fail("Shared", { code: 7n }, "shared by command");
     if (reason === "same") fail("Same", "same by command");
     fail("Refused", { reason }, `refused: ${reason}`);
@@ -127,7 +127,6 @@ const collect = defineCommand({
     await interpreters.interpretNode(block as BlockExpressionNode, {
       batchContext: { name: "collect", hasActions: false },
     });
-    return [];
   },
 });
 

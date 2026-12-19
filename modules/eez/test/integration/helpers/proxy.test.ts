@@ -5,7 +5,7 @@ import { isAddressEqual } from "viem";
 import { helpers } from "../../../src/_generated";
 import { eezBaseAbi } from "../../../src/abis";
 import { EEZ_CHAINS } from "../../../src/constants";
-import { devnet, L1_ID, L2_ID, L2_ROLLUP_ID, l1 } from "../../devnet";
+import { L1_ID, L2_ID, L2_ROLLUP_ID, l1 } from "../../forks";
 
 const DEAD = "0x000000000000000000000000000000000000dEaD";
 
@@ -21,7 +21,6 @@ describeHelper(
   "@eez:proxy",
   {
     module: "eez",
-    skip: !devnet,
     preamble: "switch gnosisChiado",
     cases: [
       {

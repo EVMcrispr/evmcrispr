@@ -9,7 +9,7 @@ import {
 } from "@evmcrispr/module-safe/transactions";
 import {
   BindingsSpace,
-  type BoxSnapshot,
+  type Entry,
   isTransactionAction,
   type TransactionAction,
 } from "@evmcrispr/sdk";
@@ -18,7 +18,7 @@ import {
   getTransports,
   getWalletClients,
 } from "@evmcrispr/test-utils";
-import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import { boxListener, evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import type { Address, Hex } from "viem";
 import { concatHex, encodeFunctionData, erc20Abi, parseAbi, toHex } from "viem";
@@ -541,16 +541,16 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
       ),
     );
     try {
-      const boxes = new Map<string, BoxSnapshot>();
+      const boxes = new Map<string, Entry>();
       let changed = () => {};
       const interpreter = new Interpreter(evml.registry, {
         account: owner,
         transports: getTransports(),
         follow: true,
-        onBox: (box: BoxSnapshot) => {
+        onEntry: boxListener((box) => {
           boxes.set(box.id, box);
           changed();
-        },
+        }),
       });
       const twapBox = () =>
         [...boxes.values()].find((box) => box.title.startsWith("TWAP "));
@@ -561,7 +561,9 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
         });
       await fund(total);
       const running = run(fromSafe(twapLine), interpreter);
-      await until(() => twapBox()?.detail === "Executed 0/3");
+      const waiting =
+        "Executed 0/3\n\nOffline: the quote and the service were not checked";
+      await until(() => twapBox()?.detail === waiting);
       // Shown only after its registration confirmed: after every
       // transaction box, never before.
       const firstSeen = [...boxes.keys()];
@@ -590,7 +592,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
       expect(box.detail).toMatch(
         /^Executed 3\/3 \(avg [\d,.]+ (WXDAI\/GNO|GNO\/WXDAI)\)$/,
       );
-      expect(box.history).toContain("Executed 0/3");
+      expect(box.history).toContain(waiting);
       expect(box.parent).toBeDefined();
       // No visible links: each settled segment of the bar links to its
       // settled order on CoW Explorer.

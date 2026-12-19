@@ -53,6 +53,8 @@ interface HelperMeta {
   /** Whether the config declares `batchable: false` (recorded as registry
    *  metadata so the analyzer needs no dynamic import). */
   batchableFalse: boolean;
+  /** Whether the config declares `switchesChain: true`. */
+  switchesChain: boolean;
 }
 
 /**
@@ -188,6 +190,7 @@ function extractHelperMeta(dir: string, name: string): HelperMeta {
       hasRun: true,
       hasCompile: false,
       batchableFalse: false,
+      switchesChain: false,
     };
   const raw = readFileSync(filePath, "utf-8");
   // Anchor extraction at the define call: `name:`/`description:` matches
@@ -220,6 +223,7 @@ function extractHelperMeta(dir: string, name: string): HelperMeta {
     hasRun,
     hasCompile,
     batchableFalse: /\bbatchable:\s*false/.test(topLevel),
+    switchesChain: /\bswitchesChain:\s*true/.test(topLevel),
   };
 }
 
@@ -330,12 +334,14 @@ if (helperNames.length > 0) {
     if (meta.hasRun || !meta.hasCompile) {
       const runParts = [...parts, ...descProp()];
       if (meta.batchableFalse) runParts.push("batchable: false");
+      if (meta.switchesChain) runParts.push("switchesChain: true");
       lines.push(
         `  ${JSON.stringify(key)}: { ${load}, ${runParts.join(", ")} },`,
       );
     }
     if (meta.hasCompile) {
       const compileParts = [...parts, ...descProp(meta.compileDescription)];
+      if (meta.switchesChain) compileParts.push("switchesChain: true");
       lines.push(
         `  ${JSON.stringify(`${key}!`)}: { ${load}, ${compileParts.join(", ")}, onchain: true },`,
       );

@@ -223,7 +223,7 @@ describe("Bridges > Arbitrum deposits > status and claim", () => {
   });
 
   it("redeems an open ticket on Arbitrum", async () => {
-    const actions = await native.buildClaim?.(
+    const plan = await native.buildClaim?.(
       moduleOn(
         arbitrumWith({
           creation: "0x1",
@@ -234,8 +234,8 @@ describe("Bridges > Arbitrum deposits > status and claim", () => {
       tokenSrc as any,
       arbitrum.id,
     );
-    expect(actions).toHaveLength(1);
-    const [action] = actions as { to: string; data: Hex }[];
+    expect(plan?.actions).toHaveLength(1);
+    const [action] = plan!.actions as { to: string; data: Hex }[];
     expect(action.to).toBe(ARB_RETRYABLE_TX);
     expect(
       decodeFunctionData({

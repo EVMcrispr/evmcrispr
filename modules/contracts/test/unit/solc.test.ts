@@ -5,6 +5,7 @@ import {
   compileCacheKey,
   DEFAULT_OPTIONS,
   parsePragma,
+  pinnedReleases,
   selectContract,
   selectVersion,
 } from "../../src/utils/solc";
@@ -60,6 +61,20 @@ describe("Contracts > utils > solc", () => {
         ">=0.7.0 <0.9.0",
       );
       expect(parsePragma("contract A {}")).toBeUndefined();
+    });
+  });
+
+  describe("pinnedReleases", () => {
+    it("leaves out a release published after the hashes were pinned", () => {
+      const releases = {
+        "0.8.38": "0.8.38+commit.1835d247",
+        "0.8.39": "0.8.39+commit.ce47f2c8",
+      };
+      const pinned = { "0.8.38+commit.1835d247": "0xabc" };
+      expect(pinnedReleases(releases, pinned)).toEqual(["0.8.38"]);
+      expect(selectVersion("^0.8.20", pinnedReleases(releases, pinned))).toBe(
+        "0.8.38",
+      );
     });
   });
 

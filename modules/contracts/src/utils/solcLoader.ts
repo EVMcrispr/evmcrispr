@@ -1,15 +1,20 @@
 import {
+  downloadProgress,
   ErrorException,
   fetchNpmLatestVersion,
   fetchVerifiedNpmFile,
   parseNpmFileSpec,
   parseNpmPackageName,
+  type Report,
+  readBytes,
+  words,
 } from "@evmcrispr/sdk";
 import type { CompileOptions } from "./solc";
 import {
   buildStandardJson,
   compileCacheKey,
   parsePragma,
+  pinnedReleases,
   selectContract,
   selectVersion,
 } from "./solc";
@@ -38,7 +43,8 @@ export interface CompileResult {
 }
 
 export interface CompileContext {
-  log?: (message: string) => void;
+  /** Where the compilation says what it is doing. */
+  report?: Report;
   /** Fetch an IPFS cid (or cid/path) as text, hash-verified against the CID. */
   fetchIpfs?: (cidPath: string) => Promise<string>;
 }
@@ -50,14 +56,17 @@ interface ReleaseList {
   releases: Record<string, string>;
 }
 
+const networkError = (what: string, url: string, err: unknown) =>
+  new ErrorException(
+    `@solidity: network error fetching ${what} (${url}): ${(err as Error).message}`,
+  );
+
 async function fetchText(url: string, what: string): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url);
-  } catch {
-    throw new ErrorException(
-      `@solidity: network error fetching ${what} (${url})`,
-    );
+  } catch (err) {
+    throw networkError(what, url, err);
   }
   if (!res.ok) {
     throw new ErrorException(
@@ -69,7 +78,8 @@ async function fetchText(url: string, what: string): Promise<Response> {
 
 let releaseListPromise: Promise<ReleaseList> | undefined;
 
-/** Fetch (once per session) the solc release list from binaries.soliditylang.org. */
+/** Fetch (once per session, once it is had) the solc release list from
+ *  binaries.soliditylang.org. */
 export function fetchReleaseList(): Promise<ReleaseList> {
   releaseListPromise ??= (async () => {
     const res = await fetchText(
@@ -85,6 +95,10 @@ export function fetchReleaseList(): Promise<ReleaseList> {
     }
     return { releases };
   })();
+  // A failure is not kept: the next compile asks again.
+  releaseListPromise.catch(() => {
+    releaseListPromise = undefined;
+  });
   return releaseListPromise;
 }
 
@@ -174,7 +188,7 @@ function instantiateInWorker(src: string): Promise<CompileFn> {
 /** Download and instantiate a soljson build (memoized per version). */
 export function loadCompiler(
   longVersion: string,
-  log?: (message: string) => void,
+  report?: Report,
 ): Promise<CompileFn> {
   let cached = compilerCache.get(longVersion);
   if (!cached) {
@@ -185,14 +199,18 @@ export function loadCompiler(
           `@solidity: solc v${longVersion} has no repo-pinned hash — regenerate it (bun modules/contracts/scripts/generate-solc-hashes.ts) or pin an older release`,
         );
       }
-      log?.(
-        `@solidity: downloading solc v${longVersion} (~9 MB, first use only)…`,
+      const download = downloadProgress(
+        report,
+        words`Downloading solc ${longVersion.split("+")[0]}`,
       );
-      const res = await fetchText(
-        `${BINARIES_BASE}/soljson-v${longVersion}.js`,
-        `solc v${longVersion}`,
-      );
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const url = `${BINARIES_BASE}/soljson-v${longVersion}.js`;
+      const what = `solc v${longVersion}`;
+      const res = await fetchText(url, what);
+      // The connection may also drop midway, which a browser reports with no
+      // word of what it was reading.
+      const bytes = await readBytes(res, download()).catch((err) => {
+        throw networkError(what, url, err);
+      });
       const digest = new Uint8Array(
         await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer),
       );
@@ -208,7 +226,6 @@ export function loadCompiler(
       const compile = isNode
         ? await instantiateInProcess(src)
         : await instantiateInWorker(src);
-      log?.(`@solidity: solc v${longVersion} ready`);
       return compile;
     })();
     compilerCache.set(longVersion, cached);
@@ -334,7 +351,7 @@ export async function crawlImports(
           `@solidity: import graph exceeds ${MAX_SOURCES} files`,
         );
       }
-      ctx.log?.(`@solidity: fetching ${resolved}…`);
+      ctx.report?.busy(words`Fetching ${words.url(resolved)}`);
       sources[resolved] = await fetchSource(resolved, resolved, ctx);
       queue.push(resolved);
     }
@@ -386,14 +403,14 @@ async function compileFresh(
         "@solidity: no `pragma solidity` found — pin a compiler with version:<x.y.z>",
       );
     }
-    version = selectVersion(pragma, Object.keys(releases));
+    version = selectVersion(pragma, pinnedReleases(releases, SOLC_SHA256));
   }
   const longVersion = releases[version];
 
   // 4. Compile.
   const standardJson = buildStandardJson(sources, opts);
-  const compile = await loadCompiler(longVersion, ctx.log);
-  ctx.log?.(`@solidity: compiling with solc v${version}…`);
+  const compile = await loadCompiler(longVersion, ctx.report);
+  ctx.report?.busy(words`Compiling with solc ${version}`);
   const output = JSON.parse(await compile(standardJson)) as {
     errors?: SolcError[];
     contracts?: Record<string, Record<string, any>>;

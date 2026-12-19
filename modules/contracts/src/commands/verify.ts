@@ -1,4 +1,4 @@
-import type { EtherscanSourceResult, Param } from "@evmcrispr/sdk";
+import type { EtherscanSourceResult, Param, Report } from "@evmcrispr/sdk";
 import {
   chainLabel,
   defineCommand,
@@ -6,9 +6,13 @@ import {
   encodeConstructorParams,
   etherscanUrl,
   fetchVerifiedContractFull,
+  outsideText,
   registeredChain,
   resolveChainId,
+  viemChainById,
+  words,
 } from "@evmcrispr/sdk";
+
 import { getAddress, isAddressEqual } from "viem";
 import type Contracts from "..";
 import { parseCompilation } from "../utils/compilation";
@@ -177,6 +181,23 @@ function normalizeConstructorArgs(raw: string | undefined): string {
   return raw.startsWith("0x") ? raw.slice(2) : raw;
 }
 
+/** "Counter" of "src/Counter.sol:Counter". */
+const bareName = (contractName: string) =>
+  outsideText(contractName.slice(contractName.lastIndexOf(":") + 1), 64);
+
+/** The explorer's page of the contract's source. */
+function sourceLink(
+  chainId: number,
+  address: string,
+): Record<string, string> | undefined {
+  const explorer = viemChainById(chainId)?.blockExplorers?.default;
+  return explorer
+    ? {
+        [explorer.name]: `${explorer.url.replace(/\/$/, "")}/address/${address}#code`,
+      }
+    : undefined;
+}
+
 interface SubmitVerifyResponse {
   status: string;
   message?: string;
@@ -205,7 +226,7 @@ async function pollVerification(
   guid: string,
   timeoutSec: number,
   intervalSec: number,
-  log: (msg: string) => void,
+  busy: Report["busy"],
 ): Promise<void> {
   const deadline = Date.now() + timeoutSec * 1000;
 
@@ -232,7 +253,6 @@ async function pollVerification(
     const lower = result.toLowerCase();
 
     if (lower.includes("pass") || lower.includes("already verified")) {
-      log(`verified: ${result}`);
       return;
     }
     if (
@@ -251,6 +271,7 @@ async function pollVerification(
       }
     }
 
+    if (result) busy(words`${result}`);
     await new Promise((r) => setTimeout(r, intervalSec * 1000));
   }
 
@@ -337,7 +358,7 @@ export default defineCommand<Contracts>({
       description: "Time between status polls, in time units (default 3s).",
     },
   ],
-  async run(module, { address }, { opts, interpreters }) {
+  async run(module, { address }, { opts, interpreters, report }) {
     // Inside a sim:fork block verification becomes a local dry-run, which
     // needs no access to Etherscan. Mirror-mode *fetching* is also keyless
     // (Blockscout fallback); only the real Etherscan submission needs a key
@@ -416,9 +437,6 @@ export default defineCommand<Contracts>({
         );
       }
 
-      module.context.log(
-        `verify: fetching verified source from ${chainLabel(mirrorChain)} at ${mirrorAddress}…`,
-      );
       const mirror = await fetchVerifiedContractFull(
         mirrorChain,
         mirrorAddress,
@@ -482,10 +500,11 @@ export default defineCommand<Contracts>({
             ...(explicitName ? { contract: explicitName } : {}),
           }),
           {
-            log: (m) => module.context.log(m),
+            report,
             fetchIpfs: (cidPath) => module.ipfsResolver.text(cidPath),
           },
         );
+        report.busy(null);
         sourceCode = compiled.standardJson;
         contractName = compiled.qualifiedName;
         compilerVersion = normalizeCompilerVersion(
@@ -506,38 +525,46 @@ export default defineCommand<Contracts>({
       constructorArgsHex = mirrorCtorArgsHex;
     }
 
-    if (simulation) {
-      // ── sim:fork dry-run: compile locally and diff against fork code ──
-      const bareVersion = compilerVersion.replace(/^v/, "");
-      module.context.log(
-        `verify (dry-run): compiling ${contractName} with solc v${bareVersion}…`,
-      );
-      const output = await compileStandardJson(
-        withDeployedBytecodeSelection(sourceCode),
-        bareVersion,
-        (m) => module.context.log(m),
-      );
-      const target = selectVerifyTarget(output, contractName);
-      const client = await module.getClient();
-      const onchain = await client.getCode({ address: targetAddress });
-      if (!onchain || onchain === "0x") {
-        throw new ErrorException(
-          `verify: no deployed code at ${targetAddress} on the fork`,
+    const endpoint = simulation ? undefined : verifyEndpoint(targetChainId);
+    const task = report.task(
+      words`Verify ${bareName(contractName)} on ${endpoint?.label ?? "Etherscan"}`,
+    );
+    if (!endpoint) {
+      await task.work("compile the source", async (busy) => {
+        busy("Compiling the source");
+        // ── sim:fork dry-run: compile locally and diff against fork code ──
+        const bareVersion = compilerVersion.replace(/^v/, "");
+        const output = await compileStandardJson(
+          withDeployedBytecodeSelection(sourceCode),
+          bareVersion,
+          { ...report, busy },
         );
-      }
-      const result = matchesDeployedBytecode(onchain, target.deployedBytecode, {
-        immutableReferences: target.immutableReferences,
-        linkReferences: target.linkReferences,
+        const target = selectVerifyTarget(output, contractName);
+        const client = await module.getClient();
+        const onchain = await client.getCode({ address: targetAddress });
+        if (!onchain || onchain === "0x") {
+          throw new ErrorException(
+            `verify: no deployed code at ${targetAddress} on the fork`,
+          );
+        }
+        const result = matchesDeployedBytecode(
+          onchain,
+          target.deployedBytecode,
+          {
+            immutableReferences: target.immutableReferences,
+            linkReferences: target.linkReferences,
+          },
+        );
+        if (!result.match) {
+          throw new ErrorException(
+            `verify: deployed bytecode at ${targetAddress} does not match ${contractName} compiled with solc v${bareVersion} — ${result.reason}`,
+          );
+        }
       });
-      if (!result.match) {
-        throw new ErrorException(
-          `verify: deployed bytecode at ${targetAddress} does not match ${contractName} compiled with solc v${bareVersion} — ${result.reason}`,
-        );
-      }
-      module.context.log(
-        `:success: verify (dry-run): ${targetAddress} matches ${contractName} — would verify on Etherscan`,
+      task.done(
+        words`Dry run: ${targetAddress} matches ${bareName(contractName)}, so it would verify`,
       );
-      return [];
+      return;
     }
 
     // Etherscan V2 requires `chainid`, `module`, and `action` (and the
@@ -546,7 +573,6 @@ export default defineCommand<Contracts>({
     // (sourceCode etc.) is sent as the form body — `sourceCode` would
     // otherwise blow the URL length limit. Blockscout's compatible API
     // takes the same shape without a key.
-    const endpoint = verifyEndpoint(targetChainId);
     const url = endpoint.submitUrl;
 
     const body = new URLSearchParams();
@@ -565,10 +591,6 @@ export default defineCommand<Contracts>({
       body.set("constructorArguements", constructorArgsHex);
     }
 
-    module.context.log(
-      `verify: submitting ${targetAddress} on ${chainLabel(targetChainId)} to ${endpoint.label}…`,
-    );
-
     const timeoutSec = Number(opts.timeout ?? 60);
     const intervalSec = Number(opts["poll-interval"] ?? 3);
 
@@ -576,44 +598,55 @@ export default defineCommand<Contracts>({
     // then answer "not a smart contract" / "unable to locate". Keep
     // resubmitting within the timeout before giving up.
     const deadline = Date.now() + timeoutSec * 1000;
-    let submit: SubmitVerifyResponse;
-    for (;;) {
-      submit = await submitVerification(url, body);
-      const lower = (submit.result ?? "").toString().toLowerCase();
-      const notIndexed =
-        submit.status !== "1" &&
-        (lower.includes("not a smart contract") ||
-          lower.includes("unable to locate"));
-      if (!notIndexed || Date.now() >= deadline) break;
-      module.context.log(
-        `verify: ${endpoint.label} has not indexed ${targetAddress} yet — retrying`,
-      );
-      await new Promise((r) => setTimeout(r, intervalSec * 1000));
-    }
+    task.plan([
+      { title: "submit the source" },
+      { title: "wait for it to be indexed" },
+      { title: "wait for it to be verified" },
+    ]);
+    const guid = await task.work(
+      "submit the source",
+      async (busy) => {
+        busy("Submitting the source");
+        let submit: SubmitVerifyResponse;
+        for (;;) {
+          submit = await submitVerification(url, body);
+          const lower = (submit.result ?? "").toString().toLowerCase();
+          const notIndexed =
+            submit.status !== "1" &&
+            (lower.includes("not a smart contract") ||
+              lower.includes("unable to locate"));
+          if (!notIndexed || Date.now() >= deadline) break;
+          busy(
+            words`Submitted. ${endpoint.label} has not indexed ${targetAddress} yet, trying again`,
+          );
+          await new Promise((r) => setTimeout(r, intervalSec * 1000));
+        }
 
-    // Etherscan replies with `status: "0"` and `result: "Contract source
-    // code already verified"` when re-submitting an address that's already
-    // verified. The user's intent (have this address verified) is met, so
-    // treat it as success and skip polling — there's no GUID to poll.
-    const submitResultLower = (submit.result ?? "").toString().toLowerCase();
-    if (submitResultLower.includes("already verified")) {
-      module.context.log(`verify: ${submit.result}`);
-      return [];
-    }
+        // Etherscan replies with `status: "0"` and `result: "Contract source
+        // code already verified"` when re-submitting an address that's already
+        // verified. The user's intent (have this address verified) is met, so
+        // treat it as success and skip polling — there's no GUID to poll.
+        const result = (submit.result ?? "").toString();
+        if (result.toLowerCase().includes("already verified")) return undefined;
 
-    if (submit.status !== "1" || !submit.result) {
-      throw new ErrorException(
-        `verify: ${endpoint.label} rejected submission – ${submit.result || submit.message || "unknown error"}`,
-      );
-    }
-
-    const guid = submit.result;
-    module.context.log(`verify: submitted (guid=${guid}); polling status…`);
-
-    await pollVerification(endpoint, guid, timeoutSec, intervalSec, (msg) =>
-      module.context.log(`verify: ${msg}`),
+        if (submit.status !== "1" || !submit.result) {
+          throw new ErrorException(
+            `verify: ${endpoint.label} rejected submission – ${submit.result || submit.message || "unknown error"}`,
+          );
+        }
+        return submit.result;
+      },
+      { steps: 2 },
     );
-
-    return [];
+    await task.work("wait for it to be verified", async (busy) => {
+      if (guid === undefined) return busy("Already verified");
+      busy(words`Submitted. Waiting for ${endpoint.label}`);
+      await pollVerification(endpoint, guid, timeoutSec, intervalSec, busy);
+    });
+    for (const [label, link] of Object.entries(
+      sourceLink(targetChainId, targetAddress) ?? {},
+    ))
+      task.link(words`${label}`, link);
+    task.done(guid === undefined ? "Already verified" : "Verified");
   },
 });

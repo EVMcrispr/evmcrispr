@@ -1,14 +1,9 @@
-import {
-  chainLabel,
-  clientFor,
-  defineHelper,
-  ErrorException,
-} from "@evmcrispr/sdk";
+import { chainLabel, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import { callReadOperand } from "@evmcrispr/sdk/onchain";
 import type { AbiFunction } from "viem";
 import type Eez from "..";
 import { eezBaseAbi } from "../abis";
-import { eezChainId, eezConfig, eezConfigFor } from "../utils/eez";
+import { eezChainId, eezConfig, eezConfigFor, onChain } from "../utils/eez";
 
 const authorizedProxiesFn = eezBaseAbi.find(
   (f) => f.type === "function" && f.name === "authorizedProxies",
@@ -17,6 +12,7 @@ const authorizedProxiesFn = eezBaseAbi.find(
 export default defineHelper<Eez>({
   name: "target",
   batchable: false,
+  switchesChain: true,
   description:
     "The remote contract a cross-chain proxy stands in for: the reverse of @eez:proxy. Fails if the address is not a registered proxy on that chain.",
   compileDescription:
@@ -37,13 +33,14 @@ export default defineHelper<Eez>({
   async run(module, { chain, proxy }) {
     const chainId = eezChainId(chain);
     const config = await eezConfigFor(module, chainId);
-    const client = await clientFor(module, chainId);
-    const [exists, originalAddress] = await client.readContract({
-      address: config.registry,
-      abi: eezBaseAbi,
-      functionName: "authorizedProxies",
-      args: [proxy],
-    });
+    const [exists, originalAddress] = await onChain(module, chainId, async () =>
+      (await module.getClient()).readContract({
+        address: config.registry,
+        abi: eezBaseAbi,
+        functionName: "authorizedProxies",
+        args: [proxy],
+      }),
+    );
     if (!exists) {
       throw new ErrorException(
         `${proxy} is not a cross-chain proxy on ${chainLabel(chainId)}`,

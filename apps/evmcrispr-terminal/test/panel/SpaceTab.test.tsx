@@ -288,6 +288,30 @@ test("a finished run is a card that opens on its console; an earlier one is clos
   ).toBeTruthy();
 });
 
+test("a run saved before consoles kept entries still opens, with its status and output", async () => {
+  const t = await setup("print 1", [{ log: "hello-from-run" }]);
+  const started = await t.app.runs.start(t.id, { mode: "real" });
+  if (!started.ok) throw new Error(started.reason);
+  await started.ended;
+  const { records } = t.app.storage;
+  const [record] = (await records.loadTimeline(t.id)).runs;
+  const console = {
+    slots: [{ kind: "line", text: "hello-from-run" }],
+    boxes: {},
+    live: 0,
+  };
+  await records.mergeTimeline(t.id, {
+    runs: [{ ...record, console, updatedAt: record.updatedAt + 1 }],
+  });
+  const other = t.browser.tab();
+  const space = (await other.spaces.acquire(t.id))!;
+  other.spaces.show(t.id);
+  renderInSpace(<SpaceTab />, { app: other, space });
+  const card = screen.getByRole("region", { name: "Run, Done" });
+  expect(card.textContent).toContain("No output.");
+  await more("Download output");
+});
+
 test("the filter chips narrow the rows", async () => {
   const t = await setup("print 1", [{ log: "x" }]);
   const started = await t.app.runs.start(t.id, { mode: "real" });

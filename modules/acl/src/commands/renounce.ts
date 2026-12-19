@@ -6,6 +6,7 @@ import {
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
+import { named } from "../named";
 import { resolveSmartRole } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -30,7 +31,7 @@ export default defineCommand<AccessControl>({
     },
   ],
   completions: { on: () => [fieldItem("on")] },
-  async run(module, { role, on, target }) {
+  async run(module, { role, on, target }, { report }) {
     if (on !== "on") {
       throw new ErrorException(`expected keyword "on", got "${on}"`);
     }
@@ -39,19 +40,27 @@ export default defineCommand<AccessControl>({
     const account = await module.getSender();
 
     if (resolved.system === "access-control") {
-      return [
+      return named(
+        report,
         encodeAction(target, "renounceRole(bytes32,address)", [
           resolved.role,
           account,
         ]),
-      ];
+        "Renounce a role on",
+        target,
+        { does: "renounce the role", noun: "renunciation" },
+      );
     }
 
-    return [
+    return named(
+      report,
       encodeAction(target, "renounceRole(uint64,address)", [
         amountParam(resolved.roleId),
         account,
       ]),
-    ];
+      "Renounce a role on",
+      target,
+      { does: "renounce the role", noun: "renunciation" },
+    );
   },
 });

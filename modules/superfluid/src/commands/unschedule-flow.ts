@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { FLOW_SCHEDULER } from "../addresses";
@@ -30,7 +31,7 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { token, to, receiver }) {
+  async run(module, { token, to, receiver }, { report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -41,12 +42,18 @@ export default defineCommand<Superfluid>({
       "FlowScheduler",
     );
     const superToken = await resolveSmartSuperToken(module, token);
-    return [
-      encodeAction(scheduler, "deleteFlowSchedule(address,address,bytes)", [
-        superToken,
-        receiver,
-        "0x",
-      ]),
-    ];
+    return report
+      .task(
+        words`Delete the scheduled stream of ${words.token(superToken)} to ${words.or(receiver, "an account")}`,
+      )
+      .send(
+        "delete the schedule",
+        encodeAction(scheduler, "deleteFlowSchedule(address,address,bytes)", [
+          superToken,
+          receiver,
+          "0x",
+        ]),
+        { noun: "deletion" },
+      );
   },
 });

@@ -1,4 +1,4 @@
-import { ErrorException, encodeAction } from "@evmcrispr/sdk";
+import { described, ErrorException, encodeAction } from "@evmcrispr/sdk";
 import {
   amountParam,
   isRuntimeValue,
@@ -529,12 +529,16 @@ export function withPermit2Approval(
   plan.approvalTarget = PERMIT2;
   plan.approvalAmount = amount;
   plan.actions.unshift(
-    encodeAction(PERMIT2, "approve(address,address,uint160,uint48)", [
-      req.tokenIn,
-      spender,
-      amountParam(amount),
-      amountParam(expiration),
-    ]),
+    described(
+      encodeAction(PERMIT2, "approve(address,address,uint160,uint48)", [
+        req.tokenIn,
+        spender,
+        amountParam(amount),
+        amountParam(expiration),
+      ]),
+      "let Uniswap use the allowance",
+      { noun: "permit" },
+    ),
   );
   return plan;
 }

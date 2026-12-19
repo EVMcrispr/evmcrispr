@@ -69,12 +69,12 @@ export default defineCommand<Cow>({
   async run(
     module,
     { amount, tokenOut, from, tokenIn },
-    { opts, interpreters },
+    { opts, interpreters, report },
   ) {
     if (from !== "from") {
       throw new ErrorException(`expected keyword "from", got "${from}"`);
     }
-    return orderCommand(module, interpreters, {
+    return orderCommand(module, interpreters, report, {
       kind: "exactOut",
       amount: Num(amount).toBigInt(),
       tokenIn,

@@ -182,7 +182,7 @@ export class EvmlWorkspace {
         throw new ErrorException("getSender not available in workspace");
       },
       setSender: () => {},
-      log: () => {},
+      output: () => {},
       loadModule: async (name) => {
         if (this.registry.isExperimental(name) && !isExperimentalEnabled()) {
           throw new ExperimentalDisabledError(
@@ -538,7 +538,7 @@ export class EvmlWorkspace {
           );
         },
         setSender: () => {},
-        log: () => {},
+        output: () => {},
         loadModule: async (name) => {
           const l = this.registry.get(name);
           if (!l) throw new ErrorException(`Module ${name} not found`);

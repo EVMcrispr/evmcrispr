@@ -1,9 +1,13 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
+  described,
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
+
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { labelhash, parseAbi } from "viem";
 import type Ens from "..";
@@ -39,7 +43,7 @@ export default defineCommand<Ens>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { name, to, newOwner }) {
+  async run(module, { name, to, newOwner }, { report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -47,6 +51,12 @@ export default defineCommand<Ens>({
     assertSupportedChain(chainId);
     const client = await module.getClient();
     const node = getNode(name);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Transfer ${words.or(name, "the name")} to ${words.or(newOwner, "an account")}`,
+        )
+        .send("transfer the name", actions, { noun: "transfer" });
 
     const v2 = await v2Name(client, chainId, name);
     if (v2) {
@@ -63,32 +73,32 @@ export default defineCommand<Ens>({
       // which a registration gives). A subname's registry that is not
       // emancipated refuses safeTransferFrom; it takes unsafeTransfer.
       if (!(await isEmancipated(client, v2.registry))) {
-        return [
+        return send(
           encodeAction(v2.registry, "unsafeTransfer(address,uint256,bytes)", [
             newOwner,
             v2.tokenId,
             "0x",
           ]),
-        ];
+        );
       }
-      return [
+      return send(
         encodeAction(
           v2.registry,
           "safeTransferFrom(address,address,uint256,uint256,bytes)",
           [v2.owner, newOwner, v2.tokenId, 1, "0x"],
         ),
-      ];
+      );
     }
 
     if (await isWrapped(client, chainId, node)) {
       const { owner } = await getWrappedData(client, chainId, node);
-      return [
+      return send(
         encodeAction(
           requireAddress(nameWrapperMap, chainId, "NameWrapper"),
           "safeTransferFrom(address,address,uint256,uint256,bytes)",
           [owner, newOwner, BigInt(node), 1, "0x"],
         ),
-      ];
+      );
     }
 
     if (isEth2LD(name)) {
@@ -111,10 +121,14 @@ export default defineCommand<Ens>({
       // Transferring to the current registrant is a pure reclaim — the NFT
       // hop is skipped.
       const actions = [
-        encodeAction(baseRegistrar, "reclaim(uint256,address)", [
-          tokenId,
-          newOwner,
-        ]),
+        described(
+          encodeAction(baseRegistrar, "reclaim(uint256,address)", [
+            tokenId,
+            newOwner,
+          ]),
+          "hand over its control",
+          { noun: "handover" },
+        ),
       ];
       if (
         isRuntimeValue(newOwner) ||
@@ -128,15 +142,15 @@ export default defineCommand<Ens>({
           ),
         );
       }
-      return actions;
+      return send(actions);
     }
 
-    return [
+    return send(
       encodeAction(
         requireAddress(registryMap, chainId, "registry"),
         "setOwner(bytes32,address)",
         [node, newOwner],
       ),
-    ];
+    );
   },
 });

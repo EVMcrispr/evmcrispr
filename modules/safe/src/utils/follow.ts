@@ -1,10 +1,10 @@
-import type { ActionOutcome, Address, BoxHandle } from "@evmcrispr/sdk";
-import { matchingLogs, viemChainById } from "@evmcrispr/sdk";
+import type { Address, Reading, Stage } from "@evmcrispr/sdk";
+import { explorerLink, matchingLogs, words } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { keccak256, toHex } from "viem";
 import type Safe from "..";
 import { safeAbi } from "./reads";
-import { getQueueLink, getServiceTransaction } from "./txService";
+import { getServiceTransaction } from "./txService";
 
 const EXECUTION_SUCCESS = keccak256(toHex("ExecutionSuccess(bytes32,uint256)"));
 const EXECUTION_FAILURE = keccak256(toHex("ExecutionFailure(bytes32,uint256)"));
@@ -38,90 +38,91 @@ const findExecution = (
   return undefined;
 };
 
-/** Follows a proposed Safe transaction until it executes or its nonce is
- *  used by another one. Confirmation counts come from the service;
+/** Where a proposed Safe transaction stands, until it executes or its nonce
+ *  is used by another one. Confirmation counts come from the service;
  *  execution is proven on-chain by the Safe's ExecutionSuccess (or
  *  ExecutionFailure) event, searched only in the blocks where the Safe's
- *  nonce moved past the proposal's, in bounded windows. "Replaced" is only
- *  concluded after the last window missed on two polls (an RPC's log index
- *  can trail its state) and the service does not point at an execution. */
-export async function followProposal(
+ *  nonce moved past the proposal's, in bounded windows. "Replaced" is said
+ *  when the last window missed and the service does not point at an
+ *  execution; as any failure, it counts once two readings agree (an RPC's
+ *  log index can trail its state). */
+export const proposalReading = (
   module: Safe,
-  box: BoxHandle,
   input: {
     chainId: number;
     safe: Address;
     safeTxHash: Hex;
     nonce: bigint;
+    /** The wallet proposed it as a delegate, which confirms nothing. */
+    asDelegate?: boolean;
     /** A block at or before the proposal was posted. */
     fromBlock: bigint;
   },
-): Promise<ActionOutcome> {
-  const client = await module.getClient();
-  let outcome: ActionOutcome | undefined;
-  // The last block at which the proposal's nonce was still unused.
-  let unusedAt = input.fromBlock;
-  // Once the nonce is used: the latest head block read since it was seen
-  // used (the execution is in [unusedAt, usedBy]), the next block left to
-  // search, and whether the whole range already missed once.
-  let usedBy: bigint | undefined;
-  let searchFrom = input.fromBlock;
-  let missedOnce = false;
+): Reading => ({
+  every: followTiming.every,
+  read: (_, client) => {
+    // The last block at which the proposal's nonce was still unused.
+    let unusedAt = input.fromBlock;
+    // Once the nonce is used: the latest head block read since it was seen
+    // used (the execution is in [unusedAt, usedBy]), and the next block left
+    // to search.
+    let usedBy: bigint | undefined;
+    let searchFrom = input.fromBlock;
+    let amount: Stage["amount"];
 
-  const finish = (found: { log: ExecutionLog; success: boolean }) => {
-    const tx = found.log.transactionHash ?? undefined;
-    // Like a sent transaction's box: the full hash, linked on the explorer
-    // when the chain has one.
-    const explorer = viemChainById(input.chainId)?.blockExplorers?.default.url;
-    const link =
-      tx && explorer ? `${explorer.replace(/\/$/, "")}/tx/${tx}` : undefined;
-    if (link) box.update({ links: { Transaction: link } });
-    const short = !tx
-      ? "an unknown transaction"
-      : link
-        ? `[${tx.slice(0, 10)}…](${link})`
-        : tx;
-    if (found.success) {
-      outcome = { kind: "confirmed", receipt: tx };
-      box.done(`Executed in ${short}`);
-    } else {
-      outcome = {
-        kind: "reverted",
-        reason: `Executed but reverted in ${short}`,
+    const executed = (found: {
+      log: ExecutionLog;
+      success: boolean;
+    }): Stage => {
+      const tx = found.log.transactionHash ?? undefined;
+      // Like a sent transaction's entry: the full hash, linked on the
+      // explorer when the chain has one.
+      const link = tx && explorerLink(input.chainId, "tx", tx);
+      const where = !tx
+        ? words`an unknown transaction`
+        : link
+          ? words.link(tx, link)
+          : words`${tx}`;
+      return {
+        end: found.success ? "done" : "failed",
+        sure: true,
+        detail: found.success
+          ? words`Executed in ${where}`
+          : words`Executed but reverted in ${where}`,
+        amount,
+        ...(link ? { links: { Transaction: link } } : {}),
+        outcome: found.success
+          ? { kind: "confirmed", receipt: tx }
+          : {
+              kind: "reverted",
+              reason: `Executed but reverted in ${tx ?? "an unknown transaction"}`,
+            },
       };
-      box.fail(outcome.reason);
-    }
-    return "stop" as const;
-  };
+    };
 
-  /** Asks the service where it saw the proposal execute and checks that
-   *  transaction's receipt for the Safe's event. */
-  const serviceExecution = async () => {
-    const service = await getServiceTransaction(
-      module,
-      input.chainId,
-      input.safeTxHash,
-    );
-    if (!service.isExecuted || !service.transactionHash) return undefined;
-    const receipt = await client.getTransactionReceipt({
-      hash: service.transactionHash,
-    });
-    return findExecution(
-      receipt.logs.filter(
-        (l) =>
-          !("address" in l) ||
-          l.address.toLowerCase() === input.safe.toLowerCase(),
-      ),
-      input.safeTxHash,
-    );
-  };
+    /** Asks the service where it saw the proposal execute and checks that
+     *  transaction's receipt for the Safe's event. */
+    const serviceExecution = async () => {
+      const service = await getServiceTransaction(
+        module,
+        input.chainId,
+        input.safeTxHash,
+      );
+      if (!service.isExecuted || !service.transactionHash) return undefined;
+      const receipt = await client.getTransactionReceipt({
+        hash: service.transactionHash,
+      });
+      return findExecution(
+        receipt.logs.filter(
+          (l) =>
+            !("address" in l) ||
+            l.address.toLowerCase() === input.safe.toLowerCase(),
+        ),
+        input.safeTxHash,
+      );
+    };
 
-  // No Safe{Wallet} queue on chains served only by a custom service.
-  try {
-    box.update({ links: { Queue: getQueueLink(input.chainId, input.safe) } });
-  } catch {}
-  await box.poll(
-    async () => {
+    return async (): Promise<Stage> => {
       const block = await client.getBlockNumber({ cacheTime: 0 });
       if (usedBy === undefined) {
         const nonce = await client.readContract({
@@ -160,21 +161,18 @@ export async function followProposal(
             matchingLogs(logs, { address: input.safe }),
             input.safeTxHash,
           );
-          if (found) return finish(found);
+          if (found) return executed(found);
           if (to < last) searchFrom = to + 1n;
         }
         const fromService = await serviceExecution().catch(() => undefined);
-        if (fromService) return finish(fromService);
-        if (!missedOnce) {
-          missedOnce = true;
-          return "continue";
-        }
-        outcome = {
-          kind: "replaced",
-          reason: `Replaced by another transaction at nonce ${input.nonce}`,
+        if (fromService) return executed(fromService);
+        const reason = `Replaced by another transaction at nonce ${input.nonce}`;
+        return {
+          end: "failed",
+          detail: words`${reason}`,
+          amount,
+          outcome: { kind: "replaced", reason },
         };
-        box.fail(outcome.reason);
-        return "stop";
       }
       unusedAt = block;
       const service = await getServiceTransaction(
@@ -182,21 +180,13 @@ export async function followProposal(
         input.chainId,
         input.safeTxHash,
       );
-      box.update({
-        detail: `${service.confirmations.length}/${service.confirmationsRequired} confirmations`,
-        progress: [service.confirmations.length, service.confirmationsRequired],
-      });
-      return "continue";
-    },
-    { every: followTiming.every },
-  );
-  if (outcome) return outcome;
-  // The box ended without an answer (cancel, script failure, or the host
-  // stopped following): the abort reason is the box's final detail.
-  const reason = box.signal.reason;
-  return {
-    kind: "failed",
-    reason:
-      reason instanceof Error ? reason.message : String(reason ?? "Stopped"),
-  };
-}
+      const have = service.confirmations.length;
+      const need = service.confirmationsRequired;
+      amount = [have, need];
+      return {
+        detail: words`${input.asDelegate ? words`Proposed as a delegate. ` : ""}${have}/${need} confirmations, nonce ${input.nonce}`,
+        amount,
+      };
+    };
+  },
+});

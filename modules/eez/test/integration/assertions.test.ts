@@ -6,7 +6,7 @@ import type { PublicClient } from "viem";
 import { getAddress } from "viem";
 import { eezBaseAbi } from "../../src/abis";
 import { EEZ_CHAINS } from "../../src/constants";
-import { devnet, L1_ID, L2_ID, l1, l2 } from "../devnet";
+import { L1_ID, L2_ID, l1, l2 } from "../forks";
 
 const DEAD = "0x000000000000000000000000000000000000dEaD";
 
@@ -24,8 +24,8 @@ async function proxyFor(client: PublicClient, chainId: number) {
   });
 }
 
-const PROXY_L1 = devnet ? await proxyFor(l1, L1_ID) : DEAD;
-const PROXY_L2 = devnet ? await proxyFor(l2, L2_ID) : DEAD;
+const PROXY_L1 = await proxyFor(l1, L1_ID);
+const PROXY_L2 = await proxyFor(l2, L2_ID);
 
 for (const [label, chainId, client, proxy] of [
   ["L1", L1_ID, l1, PROXY_L1],
@@ -35,9 +35,8 @@ for (const [label, chainId, client, proxy] of [
   const read = `${registry}::!{computeCrossChainProxyAddress(address,uint64)(address) ${DEAD} ${peerRollupId}}`;
 
   describeCommand("assert", {
-    describeName: `Eez > assertions runtime on EEZ Devnet ${label}`,
+    describeName: `Eez > assertions runtime on ChiadoX ${label}`,
     chainId,
-    skip: !devnet,
     cases: [
       {
         name: "a passing assertion executes through the deployed core",

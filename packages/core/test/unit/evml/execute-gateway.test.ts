@@ -1,6 +1,11 @@
 import { afterEach, expect as bunExpect, describe, it } from "bun:test";
-import type { TransactionAction } from "@evmcrispr/sdk";
-import { chainGateway, registerChains } from "@evmcrispr/sdk";
+import type { Module, TransactionAction } from "@evmcrispr/sdk";
+import {
+  chainGateway,
+  readWords,
+  registerChains,
+  silentReport,
+} from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";
 import {
@@ -117,7 +122,10 @@ function makeCtx(
           transactionHash: HASH,
         }),
       }) as any,
-    onLog: (message) => logs.push(message),
+    report: {
+      ...silentReport,
+      warn: (text) => logs.push(readWords(text, {} as Module) as string),
+    },
     next: async () => undefined,
   };
   return { ctx, sent, logs };

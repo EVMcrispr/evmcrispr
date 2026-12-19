@@ -1,7 +1,7 @@
 import "../../setup";
 import { expect } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
-import { L1_ID, L2_ID } from "../../devnet";
+import { L1_ID, L2_ID } from "../../forks";
 
 /**
  * A module's chains are addressable by key from std's `switch` without

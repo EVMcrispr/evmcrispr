@@ -1,6 +1,16 @@
-import { BindingsSpace, defineCommand, encodeAction } from "@evmcrispr/sdk";
+import {
+  BindingsSpace,
+  defineCommand,
+  encodeAction,
+  words,
+} from "@evmcrispr/sdk";
 import type Governor from "..";
-import { collectBlockActions, hashOperationBatchLocal } from "../utils";
+import { operationReader } from "../follow";
+import {
+  callCount,
+  collectBlockActions,
+  hashOperationBatchLocal,
+} from "../utils";
 
 const ZERO_BYTES32 = `0x${"00".repeat(32)}` as const;
 
@@ -53,9 +63,9 @@ export default defineCommand<Governor>({
   async run(
     module,
     { variable, timelock, delay, actions },
-    { opts, interpreters },
+    { opts, interpreters, report },
   ) {
-    const { targets, values, calldatas } = await collectBlockActions(
+    const { inner, targets, values, calldatas } = await collectBlockActions(
       "timelock-schedule",
       actions,
       interpreters,
@@ -67,14 +77,14 @@ export default defineCommand<Governor>({
     const predecessor = opts.predecessor ?? ZERO_BYTES32;
     const salt = opts.salt ?? ZERO_BYTES32;
 
+    const operationId = hashOperationBatchLocal(
+      targets,
+      values.map((v) => v.toBigInt()),
+      calldatas,
+      predecessor,
+      salt,
+    );
     if (variable) {
-      const operationId = hashOperationBatchLocal(
-        targets,
-        values.map((v) => v.toBigInt()),
-        calldatas,
-        predecessor,
-        salt,
-      );
       module.bindingsManager.setBinding(
         variable,
         operationId,
@@ -85,12 +95,22 @@ export default defineCommand<Governor>({
       );
     }
 
-    return [
-      encodeAction(
-        timelock,
-        "scheduleBatch(address[],uint256[],bytes[],bytes32,bytes32,uint256)",
-        [targets, values, calldatas, predecessor, salt, delay],
-      ),
-    ];
+    return report
+      .task(words`Schedule ${callCount(targets)} on timelock ${timelock}`)
+      .send(
+        "schedule",
+        encodeAction(
+          timelock,
+          "scheduleBatch(address[],uint256[],bytes[],bytes32,bytes32,uint256)",
+          [targets, values, calldatas, predecessor, salt, delay],
+        ),
+        { noun: "scheduling" },
+      )
+      .wait(1, {
+        read: (_receipt, client) =>
+          operationReader(client, timelock, operationId),
+        unread: "Scheduled. The timelock does not say until when",
+      })
+      .carry(inner, "Scheduled, not executed");
   },
 });

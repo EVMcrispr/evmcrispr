@@ -82,10 +82,7 @@ export default defineCommand<Std>({
     },
   ],
   async run(module, { values }, { opts }) {
-    const output = (text: string) =>
-      module.context.output
-        ? module.context.output(text)
-        : module.context.log(text);
+    const output = (text: string) => module.context.output(text);
     if (opts.headers !== undefined) {
       output(renderColumnsTable(opts.headers, values as any[]));
       return;

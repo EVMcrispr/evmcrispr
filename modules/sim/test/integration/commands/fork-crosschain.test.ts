@@ -1,8 +1,13 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
-import { isWalletAction } from "@evmcrispr/sdk";
+import { type Entry, isWalletAction } from "@evmcrispr/sdk";
 import { expect, getTransports, resetAnvil } from "@evmcrispr/test-utils";
-import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
 import { gnosis } from "viem/chains";
 import TestBridge, {
   EMITTER,
@@ -19,10 +24,12 @@ const ADDR_B = "0x1d96f2f6bef1202e4ce1ff6dad0c2cb002861d3e";
 
 function createRunner() {
   const logs: string[] = [];
+  const boxes: Entry[] = [];
   const evm = new Interpreter(evml.registry, {
     account: SENDER,
     transports: getTransports(),
     onLog: (message: string) => logs.push(message),
+    onEntry: boxListener((box) => boxes.push(box)),
   });
   evm.switchChainId(gnosis.id);
   // Every change of chain the fork was asked for, in order.
@@ -31,7 +38,7 @@ function createRunner() {
     if (isWalletAction(action))
       moves.push((action.params[0] as { chainId: string }).chainId);
   });
-  return { evm, logs, moves };
+  return { evm, logs, moves, boxes };
 }
 
 describe("Sim > commands > fork > cross-chain (ethereumjs)", () => {
@@ -59,7 +66,7 @@ sim:fork (
   });
 
   it("auto-relays a bridge transfer when switching to the destination chain", async () => {
-    const { evm, logs } = createRunner();
+    const { evm, logs, boxes } = createRunner();
     await evm.interpret(`load sim
 load testbridge
 sim:fork (
@@ -69,14 +76,35 @@ sim:fork (
   testbridge:assert-balance ${ADDR_A} 5000000
 )`);
 
+    // A step per chain, and one box for the whole run.
+    expect(new Set(boxes.map((box) => box.id)).size).to.eq(1);
+    const last = boxes.at(-1)!;
+    expect(last.title).to.eq("Simulate on Gnosis and Ethereum");
+    expect(last.state).to.eq("done");
+    expect(last.simulated).to.be.true;
+    expect(last.detail).to.eq("All transactions succeeded on the Revm fork");
+    expect(progressOf(last)).to.eql([2, 2]);
+    expect(
+      boxes.some(
+        (box) =>
+          box.detail?.startsWith("Delivering") &&
+          box.steps?.[0].state === "done" &&
+          box.steps[1].state === "active",
+      ),
+    ).to.be.true;
+
     expect(
       logs.some((l) =>
-        l.includes("Queued test-bridge transfer Gnosis → Ethereum"),
+        l.includes(
+          "test-bridge transfer from Gnosis to Ethereum is on its way",
+        ),
       ),
     ).to.be.true;
     expect(
       logs.some((l) =>
-        l.includes("Delivering test-bridge transfer from Gnosis"),
+        l.includes(
+          "Delivering the test-bridge transfer from Gnosis to Ethereum",
+        ),
       ),
     ).to.be.true;
   });
@@ -137,11 +165,13 @@ sim:fork (
 )`);
     expect(
       logs.some((l) =>
-        l.includes("Delivering test-bridge transfer from Ethereum"),
+        l.includes(
+          "Delivering the test-bridge transfer from Ethereum to Gnosis",
+        ),
       ),
     ).to.be.true;
     const warning = logs.find((l) => l.includes("never delivered"));
-    expect(warning).to.include("1 bridge transfer(s)");
+    expect(warning).to.include("1 bridge transfer was");
     expect(warning).to.include("OP Mainnet");
   });
 
@@ -158,7 +188,7 @@ sim:fork (
   });
 
   it("when its block throws on another chain, restores the script and asks for nothing more", async () => {
-    const { evm, moves } = createRunner();
+    const { evm, moves, boxes } = createRunner();
     let error: Error | undefined;
     try {
       await evm.interpret(`load sim
@@ -170,19 +200,31 @@ sim:fork --as ${ADDR_B} (
       error = err as Error;
     }
     expect(error?.message).to.include("An assertion failed");
+    expect(boxes.at(-1)!.state).to.eq("failed");
+    expect(boxes.at(-1)!.detail).to.include("An assertion failed");
     expect(moves).to.eql(["0x1"]);
     expect(await evm.getChainId()).to.eq(gnosis.id);
     expect(await evm.getConnectedAccount()).to.eq(SENDER);
   });
 
   it("warns about transfers whose destination chain was never activated", async () => {
-    const { evm, logs } = createRunner();
+    const { evm, logs, boxes } = createRunner();
     await evm.interpret(`load sim
 load testbridge
 sim:fork (
   sim:set-code ${EMITTER} ${EMITTER_BYTECODE}
   testbridge:send 1 ${ADDR_A} 42
 )`);
+
+    expect(boxes.at(-1)).to.include({
+      state: "failed",
+      detail:
+        "1 bridge transfer was never delivered: the script did not switch to Ethereum",
+    });
+    expect(boxes.at(-1)!.steps?.map((step) => step.state)).to.eql([
+      "done",
+      "pending",
+    ]);
 
     expect(
       logs.some((l) => l.includes("never delivered") && l.includes("Ethereum")),

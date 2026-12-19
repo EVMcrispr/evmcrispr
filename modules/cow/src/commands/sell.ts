@@ -68,11 +68,15 @@ export default defineCommand<Cow>({
   completions: {
     to: () => [fieldItem("to")],
   },
-  async run(module, { amount, tokenIn, tokenOut, to }, { opts, interpreters }) {
+  async run(
+    module,
+    { amount, tokenIn, tokenOut, to },
+    { opts, interpreters, report },
+  ) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
-    return orderCommand(module, interpreters, {
+    return orderCommand(module, interpreters, report, {
       kind: "exactIn",
       amount: Num(amount).toBigInt(),
       tokenIn,

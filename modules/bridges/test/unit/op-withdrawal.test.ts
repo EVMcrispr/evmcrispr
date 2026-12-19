@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
+import { utcLabel } from "@evmcrispr/sdk";
 import { base, mainnet } from "viem/chains";
 import {
   opTargetChain,
   type ProofFacts,
-  utcLabel,
   type WithdrawalFacts,
   withdrawalPhase,
 } from "../../src/adapters/lib/opWithdrawal";

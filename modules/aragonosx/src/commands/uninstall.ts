@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { getDeployment } from "../addresses";
 import { pluginDisplayName } from "../dao";
@@ -36,7 +36,7 @@ export default defineCommand<AragonOSx>({
   async run(
     module,
     { plugin: pluginIdentifier, params = [] },
-    { interpreters },
+    { interpreters, report },
   ) {
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
@@ -89,17 +89,23 @@ export default defineCommand<AragonOSx>({
 
     dao.plugins.splice(dao.plugins.indexOf(plugin), 1);
 
-    return [
-      abiAction(psp, PSP_ABI, "prepareUninstallation", [
-        dao.address,
-        { pluginSetupRef, setupPayload },
-      ]),
-      ...withRootGrant(dao.address, psp, [
-        abiAction(psp, PSP_ABI, "applyUninstallation", [
-          dao.address,
-          { plugin: plugin.address, pluginSetupRef, permissions },
-        ]),
-      ]),
-    ];
+    return report
+      .task(words`Uninstall the plugin ${pluginDisplayName(plugin)}`)
+      .send(
+        "uninstall the plugin",
+        [
+          abiAction(psp, PSP_ABI, "prepareUninstallation", [
+            dao.address,
+            { pluginSetupRef, setupPayload },
+          ]),
+          ...withRootGrant(dao.address, psp, [
+            abiAction(psp, PSP_ABI, "applyUninstallation", [
+              dao.address,
+              { plugin: plugin.address, pluginSetupRef, permissions },
+            ]),
+          ]),
+        ],
+        { noun: "removal" },
+      );
   },
 });

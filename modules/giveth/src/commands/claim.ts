@@ -15,7 +15,7 @@ export default defineCommand<Giveth>({
   description:
     "Harvest GIV rewards: collect the accrued GIVpower staking rewards (when the chain has a staking contract) and claim the GIV the GIVstream has already released. Does nothing when there is nothing to claim.",
   args: [],
-  async run(module, _, { interpreters }) {
+  async run(module, _, { interpreters, report }) {
     const distro = await requireDistro(module);
     const chainId = await module.getChainId();
     const account = await module.getConnectedAccount(true);
@@ -57,6 +57,8 @@ export default defineCommand<Giveth>({
       claimed: claimable,
       giv: claimable,
     });
-    return actions;
+    return report
+      .task("Claim GIV rewards")
+      .send("claim", actions, { noun: "claim" });
   },
 });

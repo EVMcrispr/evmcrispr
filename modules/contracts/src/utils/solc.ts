@@ -197,6 +197,16 @@ function satisfies(v: Semver, c: Comparator): boolean {
  * "0.8.26") satisfying `constraint` (a pragma expression or an exact pin).
  * Releases older than MIN_SOLC_VERSION are never selected.
  */
+/** The releases whose build has a hash pinned in the repo: one published
+ *  since the hashes were last generated cannot be verified, so a version
+ *  range never picks it. */
+export function pinnedReleases(
+  releases: Record<string, string>,
+  pinned: Record<string, string>,
+): string[] {
+  return Object.keys(releases).filter((version) => pinned[releases[version]]);
+}
+
 export function selectVersion(constraint: string, releases: string[]): string {
   const comparators = parseConstraint(constraint);
   const min = parseSemver(MIN_SOLC_VERSION) as Semver;

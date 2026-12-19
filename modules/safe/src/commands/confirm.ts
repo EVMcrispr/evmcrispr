@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import {
@@ -46,7 +46,7 @@ export default defineCommand<Safe>({
     },
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, hash }, { opts, interpreters }) {
+  async run(module, { safe, hash }, { opts, interpreters, report }) {
     const chainId = await module.getChainId();
     const input = classifySafeInput(hash, {
       chainId,
@@ -67,6 +67,7 @@ export default defineCommand<Safe>({
         `Safe transaction ${input.hash} has already been executed`,
       );
     await gateSignable(module, signable, opts, "safe:confirm", {
+      report,
       competing: true,
     });
     const path = await resolveOwnerPath(
@@ -89,15 +90,14 @@ export default defineCommand<Safe>({
         isAddressEqual(s.owner, owner),
       )
     ) {
-      module.context.log(
-        `${owner} already confirmed this ${kindLabel(signable)}`,
+      report.note(
+        words`${owner} already confirmed this ${kindLabel(signable)}`,
       );
-      return [];
+      return;
     }
-    await confirmThroughPath(module, interpreters, signable, path, {
+    await confirmThroughPath(module, interpreters, report, signable, path, {
       commandName: "safe:confirm",
       origin: "evmcrispr",
     });
-    return [];
   },
 });

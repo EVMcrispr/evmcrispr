@@ -1,5 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
 import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { encodeFunctionData } from "viem";
@@ -42,7 +42,7 @@ export default defineCommand<Ens>({
         "ERC-20 the renewal is paid in, from the sender: USDC (default) or DAI",
     },
   ],
-  async run(module, { domains, duration }, { opts }) {
+  async run(module, { domains, duration }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const renewers = [
@@ -125,6 +125,10 @@ export default defineCommand<Ens>({
         }),
       });
     }
-    return actions;
+    const names =
+      labels.length === 1 ? `${labels[0]}.eth` : `${labels.length} names`;
+    return report
+      .task(words`Renew ${names}`)
+      .send("renew", actions, { noun: "renewal" });
   },
 });

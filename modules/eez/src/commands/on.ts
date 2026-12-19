@@ -3,7 +3,8 @@ import type {
   BlockExpressionNode,
   TransactionAction,
 } from "@evmcrispr/sdk";
-import { defineCommand } from "@evmcrispr/sdk";
+import { defineCommand, words } from "@evmcrispr/sdk";
+
 import type Eez from "..";
 import {
   CROSS_CHAIN_OVERHEAD,
@@ -14,6 +15,7 @@ import {
   interpretRemoteBlock,
   isDeployed,
   isProxyOn,
+  onChain,
   remoteLabel,
   splitFarProxyCreations,
 } from "../utils/eez";
@@ -40,7 +42,7 @@ export default defineCommand<Eez>({
         "Commands whose calls execute on that chain (`exec`, `if`, `loop`, other modules' commands)",
     },
   ],
-  async run(module, { chain, block }, { interpreters }) {
+  async run(module, { chain, block }, { interpreters, report }) {
     const {
       config,
       remote,
@@ -77,9 +79,6 @@ export default defineCommand<Eez>({
       if (!(await isDeployed(module, proxy))) {
         creates.push(createProxyAction(config.registry, target, rollupId));
       }
-      module.context.log(
-        `Calling ${target} on ${remoteLabel(config, rollupId)} through proxy ${proxy}`,
-      );
     }
 
     const route = async (call: CrossChainCall): Promise<TransactionAction> => {
@@ -126,8 +125,24 @@ export default defineCommand<Eez>({
       return action;
     };
 
+    // All of them in one visit: they read the other chain.
     const routed: TransactionAction[] = [];
-    for (const call of calls) routed.push(await route(call));
-    return [...direct, ...creates, ...routed];
+    if (calls.length > 0)
+      await onChain(module, targetChainId, async () => {
+        for (const call of calls) routed.push(await route(call));
+      });
+    const there = remoteLabel(config, rollupId);
+    return report
+      .task(
+        calls.length === 1
+          ? words`Call ${calls[0].to} on ${there}`
+          : calls.length
+            ? words`Make ${calls.length} calls on ${there}`
+            : words`Create the cross-chain proxies for ${there}`,
+      )
+      .send("create a cross-chain proxy", [...direct, ...creates], {
+        noun: "proxy creation",
+      })
+      .send(words`make the call on ${there}`, routed, { noun: "call" });
   },
 });

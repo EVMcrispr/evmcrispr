@@ -7,6 +7,7 @@ import type {
   Module,
 } from "@evmcrispr/sdk";
 import { BindingsSpace } from "@evmcrispr/sdk";
+import type { EntryRegistry } from "./entries";
 
 /**
  * Name resolution for execution mode: which definition a command or helper
@@ -23,6 +24,8 @@ export interface ResolutionInput {
   std: () => Module;
   /** User-loaded modules (excluding std). */
   modules: () => Module[];
+  /** Where calls say what they do. Only where scripts run. */
+  entries?: () => EntryRegistry;
 }
 
 type DefHelperValue = Extract<DefValue, { kind: "helper" }>;
@@ -108,6 +111,22 @@ export function locateHelper(
     kind: "missing",
     message: `helper @${h.name} not found — qualify it as @<module>:${h.name} or add it to the module's load import list`,
   };
+}
+
+/** Whether evaluating `h` may point the script at another chain
+ *  (`switchesChain`). A `def` may call any helper, so it may too as soon
+ *  as a loaded module has one that does. */
+export function mayChangeChain(
+  h: HelperFunctionNode,
+  input: ResolutionInput,
+): boolean {
+  const target = locateHelper(h, input);
+  if (target.kind === "module")
+    return target.module.helperSwitchesChain[target.localName] === true;
+  return (
+    target.kind === "def" &&
+    input.modules().some((m) => Object.keys(m.helperSwitchesChain).length > 0)
+  );
 }
 
 export function locateCommand(

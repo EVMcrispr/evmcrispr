@@ -4,6 +4,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
+  words,
 } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type AragonOS from "..";
@@ -48,6 +49,7 @@ export default defineCommand<AragonOS>({
   async run(
     module,
     { variable, name, symbol, controller, decimals = 18, transferable = true },
+    { report },
   ) {
     const chainId = await module.getChainId();
 
@@ -69,13 +71,23 @@ export default defineCommand<AragonOS>({
       true,
     );
 
-    return [
-      encodeAction(
-        factoryAddr,
-        "createCloneToken(address,uint,string,uint8,string,bool) returns (address)",
-        [zeroAddress, 0, name, decimals, symbol, transferable],
-      ),
-      encodeAction(newTokenAddress, "changeController(address)", [controller]),
-    ];
+    return report
+      .task(words`Create the token ${symbol} at ${newTokenAddress}`)
+      .send(
+        "create the token",
+        encodeAction(
+          factoryAddr,
+          "createCloneToken(address,uint,string,uint8,string,bool) returns (address)",
+          [zeroAddress, 0, name, decimals, symbol, transferable],
+        ),
+        { noun: "creation" },
+      )
+      .send(
+        "set its controller",
+        encodeAction(newTokenAddress, "changeController(address)", [
+          controller,
+        ]),
+        { noun: "handover" },
+      );
   },
 });

@@ -1,5 +1,6 @@
 import { ErrorException } from "@evmcrispr/sdk";
 import { parseAbi } from "viem";
+import { readTokenVote } from "../follow";
 import { abiAction } from "../utils/encode";
 import type { GovernanceAdapter } from "./types";
 
@@ -12,6 +13,7 @@ export const TOKEN_VOTING_ABI = parseAbi([
 const tokenVoting: GovernanceAdapter = {
   id: "token-voting",
   repoSubdomains: ["token-voting"],
+  readProposal: readTokenVote,
 
   buildCreateProposal(plugin, actions, opts) {
     if (opts.approve !== undefined) {

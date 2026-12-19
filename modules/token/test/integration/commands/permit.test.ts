@@ -1,15 +1,32 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
-import { type Action, isWalletAction } from "@evmcrispr/sdk";
-import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
-import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import { type Action, type Entry, isWalletAction } from "@evmcrispr/sdk";
+import {
+  expect,
+  getPublicClient,
+  getTransports,
+  getWalletClients,
+} from "@evmcrispr/test-utils";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
+import { installSelectorMock } from "@evmcrispr/test-utils/onchain";
 import type { WalletClient } from "viem";
 import {
   decodeFunctionData,
+  encodeAbiParameters,
+  hashDomain,
   maxUint256,
   parseAbi,
+  parseAbiParameters,
   recoverTypedDataAddress,
   serializeSignature,
+  toFunctionSelector,
+  toHex,
 } from "viem";
 import { gnosis } from "viem/chains";
 import { GNO, SDAI, SOME_ADDRESS, WXDAI } from "../../fixtures";
@@ -73,6 +90,37 @@ describe("Token > commands > permit > with wallet", () => {
     return { account, evm, actionCallback, getTypedData: () => typedData };
   }
 
+  it("is one box: the signature, then the transaction", async () => {
+    const account = walletClient.account!;
+    const boxes: Entry[] = [];
+    const evm = new Interpreter(evml.registry, {
+      account: account.address,
+      transports: getTransports(),
+      onEntry: boxListener((box) => boxes.push(box)),
+    });
+    evm.switchChainId(gnosis.id);
+    await evm.interpret(
+      `load token\ntoken:permit 100e18 ${GNO} for ${SOME_ADDRESS}`,
+      async (action) => {
+        if (!isWalletAction(action)) return { status: "success" };
+        return `0x${"11".repeat(64)}1b`;
+      },
+    );
+    expect(new Set(boxes.map((box) => box.id)).size).to.eq(1);
+    expect(boxes[0].title).to.eq(`Permit 100 GNO to ${SOME_ADDRESS}`);
+    const details = boxes.map((box) => [box.detail, progressOf(box)[0]]);
+    expect(details).to.deep.include([
+      `Signature: waiting for wallet…\n\nToken \`${GNO}\``,
+      0,
+    ]);
+    expect(details).to.deep.include(["Waiting for wallet…", 1]);
+    expect(boxes.at(-1)).to.deep.include({
+      state: "done",
+      detail: "Permitted",
+    });
+    expect(progressOf(boxes.at(-1)!)).to.eql([2, 2]);
+  });
+
   it("should encode a valid permit call for an EIP-2612 token exposing version()", async () => {
     const { account, evm, actionCallback, getTypedData } = createRunner();
 
@@ -119,6 +167,52 @@ token:permit 100e18 ${GNO} for ${SOME_ADDRESS} --deadline 1800000000`,
       signature: serializeSignature({ r, s, v: BigInt(v) }),
     });
     expect(recovered).to.equal(account.address);
+  });
+
+  it("refuses a token that names another contract as its signing domain", async () => {
+    const fake = "0x00000000000000000000000000000000000F4Ce1";
+    const domain = {
+      name: "Gnosis Token on xDai",
+      version: "1",
+      chainId: 100n,
+      verifyingContract: GNO,
+    } as const;
+    const word = (value: bigint) => toHex(value, { size: 32 });
+    await installSelectorMock(getPublicClient(), fake, [
+      { selector: toFunctionSelector("nonces(address)"), data: word(0n) },
+      {
+        selector: toFunctionSelector("DOMAIN_SEPARATOR()"),
+        data: hashDomain({
+          domain,
+          types: {
+            EIP712Domain: [
+              { name: "name", type: "string" },
+              { name: "version", type: "string" },
+              { name: "chainId", type: "uint256" },
+              { name: "verifyingContract", type: "address" },
+            ],
+          },
+        }),
+      },
+      {
+        selector: toFunctionSelector("eip712Domain()"),
+        data: encodeAbiParameters(
+          parseAbiParameters(
+            "bytes1, string, string, uint256, address, bytes32, uint256[]",
+          ),
+          ["0x0f", domain.name, "1", 100n, GNO, word(0n), []],
+        ),
+      },
+    ]);
+    const { evm, actionCallback, getTypedData } = createRunner();
+    const refused = await evm
+      .interpret(
+        `load token\ntoken:permit 100e18 ${fake} for ${SOME_ADDRESS}`,
+        actionCallback,
+      )
+      .catch((err) => String(err.message));
+    expect(refused).to.include("the permit was not signed");
+    expect(getTypedData()).to.equal(undefined);
   });
 
   it("should default the deadline to max uint256", async () => {

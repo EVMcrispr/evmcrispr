@@ -1,5 +1,6 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Governor from "..";
+import { proposalName } from "../follow";
 import {
   collectBlockActions,
   governorExecutor,
@@ -29,7 +30,11 @@ export default defineCommand<Governor>({
       description: "Block of commands making up the proposal",
     },
   ],
-  async run(module, { governor, description, actions }, { interpreters }) {
+  async run(
+    module,
+    { governor, description, actions },
+    { interpreters, report },
+  ) {
     const { targets, values, calldatas, totalValue } =
       await collectBlockActions("execute", actions, interpreters, {
         module,
@@ -44,6 +49,8 @@ export default defineCommand<Governor>({
       totalValue > 0n ? { value: totalValue } : undefined,
     );
 
-    return [action];
+    return report
+      .task(words`Execute proposal: ${proposalName(description)}`)
+      .send("execute", action, { noun: "execution" });
   },
 });

@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import {
   amountParam,
   getSmartCompileContext,
@@ -28,7 +28,7 @@ export default defineCommand<Safe>({
         "New signature threshold (defaults to the current one, capped at the remaining owner count)",
     },
   ],
-  async run(module, { owner }, { opts, interpreters }) {
+  async run(module, { owner }, { opts, interpreters, report }) {
     const safe = await module.resolveSafe();
 
     const owners = await ownersAfterPending(module, interpreters, safe);
@@ -47,12 +47,16 @@ export default defineCommand<Safe>({
       threshold = smartOperation(module, "min", current, remaining);
     }
 
-    return [
-      encodeAction(safe, "removeOwner(address,address,uint256)", [
-        prevOwner,
-        owner,
-        amountParam(threshold),
-      ]),
-    ];
+    return report
+      .task(words`Remove owner ${owner} from Safe ${safe}`)
+      .send(
+        "remove the owner",
+        encodeAction(safe, "removeOwner(address,address,uint256)", [
+          prevOwner,
+          owner,
+          amountParam(threshold),
+        ]),
+        { noun: "change" },
+      );
   },
 });

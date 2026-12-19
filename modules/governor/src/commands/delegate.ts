@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Governor from "..";
 
@@ -27,10 +28,16 @@ export default defineCommand<Governor>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(_module, { token, to, delegatee }) {
+  async run(_module, { token, to, delegatee }, { report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
-    return [encodeAction(token, "delegate(address)", [delegatee])];
+    return report
+      .task(
+        words`Delegate the votes of ${words.token(token)} to ${words.or(delegatee, "an account")}`,
+      )
+      .send("delegate", encodeAction(token, "delegate(address)", [delegatee]), {
+        noun: "delegation",
+      });
   },
 });

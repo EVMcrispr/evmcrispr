@@ -4,6 +4,7 @@ import {
   encodeAction,
   fieldItem,
   Num,
+  words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Semaphore from "..";
@@ -25,28 +26,32 @@ export default defineCommand<Semaphore>({
     { name: "group", type: "number", runtime: true, description: "Group id" },
   ],
   completions: { for: () => [fieldItem("for")] },
-  async run(module, { proof, for: forKeyword, group }) {
+  async run(module, { proof, for: forKeyword, group }, { report }) {
     if (forKeyword !== "for") {
       throw new ErrorException(`expected keyword "for", got "${forKeyword}"`);
     }
     const { address } = await requireSemaphore(module);
     const parsed = parseProofJson(proof);
-    return [
-      encodeAction(
-        address,
-        "validateProof(uint256,(uint256,uint256,uint256,uint256,uint256,uint256[8]))",
-        [
-          isRuntimeValue(group) ? group : Num.fromBigInt(parseGroupId(group)),
+    return report
+      .task(words`Validate a proof for group ${group}`)
+      .send(
+        "validate the proof",
+        encodeAction(
+          address,
+          "validateProof(uint256,(uint256,uint256,uint256,uint256,uint256,uint256[8]))",
           [
-            Num.fromBigInt(parsed.merkleTreeDepth),
-            Num.fromBigInt(parsed.merkleTreeRoot),
-            Num.fromBigInt(parsed.nullifier),
-            Num.fromBigInt(parsed.message),
-            Num.fromBigInt(parsed.scope),
-            parsed.points.map(Num.fromBigInt),
+            isRuntimeValue(group) ? group : Num.fromBigInt(parseGroupId(group)),
+            [
+              Num.fromBigInt(parsed.merkleTreeDepth),
+              Num.fromBigInt(parsed.merkleTreeRoot),
+              Num.fromBigInt(parsed.nullifier),
+              Num.fromBigInt(parsed.message),
+              Num.fromBigInt(parsed.scope),
+              parsed.points.map(Num.fromBigInt),
+            ],
           ],
-        ],
-      ),
-    ];
+        ),
+        { noun: "validation" },
+      );
   },
 });

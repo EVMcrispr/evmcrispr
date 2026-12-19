@@ -5,7 +5,13 @@ import {
   loadPoseidon2,
   parseFieldInput,
 } from "@evmcrispr/module-circom";
-import { BindingsSpace, defineCommand, ErrorException } from "@evmcrispr/sdk";
+import {
+  BindingsSpace,
+  defineCommand,
+  downloadProgress,
+  ErrorException,
+  words,
+} from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { getGroupMembers } from "../utils/members";
 import {
@@ -58,7 +64,7 @@ export default defineCommand<Semaphore>({
         "Identity commitment to prove with (default: the only identity of this session)",
     },
   ],
-  async run(module, { variable }, { opts }) {
+  async run(module, { variable }, { opts, report }) {
     const missing = ["group", "message", "scope"].filter(
       (name) => opts[name] === undefined,
     );
@@ -76,84 +82,100 @@ export default defineCommand<Semaphore>({
         : undefined,
     );
 
-    const checkAborted = () => {
-      if (module.context.signal?.aborted) {
-        throw new ErrorException("semaphore:prove: aborted");
-      }
-    };
-    const ctx = {
-      log: (message: string) => module.context.log(message),
-      fetchIpfs: (cidPath: string) => module.ipfsResolver.bytes(cidPath),
-    };
-
-    checkAborted();
+    const task = report
+      .task(words`Prove membership of group ${groupId}`)
+      .plan([
+        { title: "read the group" },
+        { title: "fetch the circuit" },
+        { title: "prove it" },
+      ]);
     const h = await loadPoseidon2();
-    const members = await getGroupMembers(module, groupId, h);
-    const index = members.indexOf(identity.commitment);
-    if (index === -1) {
-      throw new ErrorException(
-        `semaphore: commitment ${identity.commitment} is not a member of group ${groupId}`,
-      );
-    }
-    const { pathIndex, siblings } = leanProof(members, index, h);
-    const depth = Math.max(
-      Number(await readSemaphore(module, "getMerkleTreeDepth", [groupId])),
-      1,
+    const { depth, siblings, pathIndex } = await task.work(
+      "read the group",
+      async (busy) => {
+        busy("Reading the group's members");
+        const members = await getGroupMembers(module, groupId, h, {
+          ...report,
+          busy,
+        });
+        const index = members.indexOf(identity.commitment);
+        if (index === -1) {
+          throw new ErrorException(
+            `semaphore: commitment ${identity.commitment} is not a member of group ${groupId}`,
+          );
+        }
+        const depth = Math.max(
+          Number(await readSemaphore(module, "getMerkleTreeDepth", [groupId])),
+          1,
+        );
+        return { depth, ...leanProof(members, index, h) };
+      },
     );
-    const paddedSiblings = [
-      ...siblings,
-      ...Array.from({ length: depth - siblings.length }, () => 0n),
-    ];
 
-    checkAborted();
     const urls = artifactUrls(depth);
-    module.context.log(
-      `semaphore: fetching the depth-${depth} ceremony artifacts (first use only)…`,
+    const [wasm, zkey] = await task.work("fetch the circuit", (busy) => {
+      busy("Fetching the circuit artifacts");
+      const ctx = {
+        report: { ...report, busy },
+        fetchIpfs: (cidPath: string) => module.ipfsResolver.bytes(cidPath),
+      };
+      const download = downloadProgress(
+        ctx.report,
+        "Fetching the circuit artifacts",
+      );
+      return Promise.all([
+        fetchArtifact(urls.wasm, "semaphore wasm", {
+          ...ctx,
+          onBytes: download(),
+        }),
+        fetchArtifact(urls.zkey, "semaphore zkey", {
+          ...ctx,
+          onBytes: download(),
+        }),
+      ]);
+    });
+
+    const { proof, publicSignals } = await task.work(
+      "prove it",
+      async (busy) => {
+        busy("Generating the membership proof");
+        const hashedScope = hashSignal(rawScope);
+        const result = await fullProve(
+          "groth16",
+          {
+            secret: identity.secretScalar.toString(),
+            merkleProofLength: siblings.length.toString(),
+            merkleProofIndex: pathIndex.toString(),
+            merkleProofSiblings: [
+              ...siblings,
+              ...Array.from({ length: depth - siblings.length }, () => 0n),
+            ].map(String),
+            message: hashSignal(rawMessage).toString(),
+            scope: hashedScope.toString(),
+          },
+          wasm,
+          zkey,
+        ).catch((err) => {
+          throw new ErrorException(
+            `semaphore:prove: proving failed — ${(err as Error).message ?? err}`,
+          );
+        });
+
+        // Sanity: the circuit outputs [merkleRoot, nullifier] — they must
+        // match the reconstructed tree and the locally derived nullifier.
+        const [root, nullifier] = result.publicSignals;
+        if (
+          BigInt(root) !== (await readRoot(module, groupId)) ||
+          BigInt(nullifier) !== h(hashedScope, identity.secretScalar)
+        ) {
+          throw new ErrorException(
+            "semaphore:prove: proof public signals do not match the group state — retry (the group may have changed mid-proof)",
+          );
+        }
+        return result;
+      },
     );
-    const [wasm, zkey] = await Promise.all([
-      fetchArtifact(urls.wasm, "semaphore wasm", ctx),
-      fetchArtifact(urls.zkey, "semaphore zkey", ctx),
-    ]);
 
-    checkAborted();
-    module.context.log("semaphore: generating the membership proof…");
-    const hashedMessage = hashSignal(rawMessage);
-    const hashedScope = hashSignal(rawScope);
-    let proof: Record<string, unknown>;
-    let publicSignals: string[];
-    try {
-      ({ proof, publicSignals } = await fullProve(
-        "groth16",
-        {
-          secret: identity.secretScalar.toString(),
-          merkleProofLength: siblings.length.toString(),
-          merkleProofIndex: pathIndex.toString(),
-          merkleProofSiblings: paddedSiblings.map(String),
-          message: hashedMessage.toString(),
-          scope: hashedScope.toString(),
-        },
-        wasm,
-        zkey,
-      ));
-    } catch (err) {
-      throw new ErrorException(
-        `semaphore:prove: proving failed — ${(err as Error).message ?? err}`,
-      );
-    }
-
-    // Sanity: the circuit outputs [merkleRoot, nullifier] — they must match
-    // the reconstructed tree and the locally derived nullifier.
-    const expectedNullifier = h(hashedScope, identity.secretScalar);
-    if (
-      BigInt(publicSignals[0]) !== (await readRoot(module, groupId)) ||
-      BigInt(publicSignals[1]) !== expectedNullifier
-    ) {
-      throw new ErrorException(
-        "semaphore:prove: proof public signals do not match the group state — retry (the group may have changed mid-proof)",
-      );
-    }
-
-    checkAborted();
     module.bindingsManager.setBinding(
       variable,
       buildProofJson({
@@ -169,8 +191,7 @@ export default defineCommand<Semaphore>({
       undefined,
       true,
     );
-    module.context.log(":success: semaphore: membership proof generated");
-    return [];
+    task.done("Membership proof generated");
   },
 });
 

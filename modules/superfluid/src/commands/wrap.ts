@@ -3,10 +3,12 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
+import { zeroAddress } from "viem";
 import type Superfluid from "..";
-import { withApproval } from "../utils/plan";
+import { approved } from "../utils/plan";
 import { requireCore } from "../utils/protocol";
 import { parseAmount } from "../utils/rate";
 import {
@@ -46,7 +48,7 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { into: () => [fieldItem("into")] },
-  async run(module, { amount, into, token }, { opts }) {
+  async run(module, { amount, into, token }, { opts, report }) {
     if (into !== "into") {
       throw new ErrorException(`expected keyword "into", got "${into}"`);
     }
@@ -55,9 +57,15 @@ export default defineCommand<Superfluid>({
     const parsed = parseAmount(amount, undefined, module);
 
     if (isNativeSuperToken(chainId, superToken)) {
-      return [
-        encodeAction(superToken, "upgradeByETH()", [], { value: parsed }),
-      ];
+      return report
+        .task(
+          words`Wrap ${words.amount(zeroAddress, parsed)} into ${words.token(superToken)}`,
+        )
+        .send(
+          "wrap",
+          encodeAction(superToken, "upgradeByETH()", [], { value: parsed }),
+          { noun: "wrap" },
+        );
     }
 
     const underlying = await getUnderlyingToken(module, superToken);
@@ -74,14 +82,22 @@ export default defineCommand<Superfluid>({
     const action = encodeAction(superToken, "upgrade(uint256)", [
       amountParam(superAmount),
     ]);
-    return withApproval(
-      module,
-      [action],
-      underlying,
-      owner,
-      superToken,
-      parsed,
-      opts,
-    );
+    return report
+      .task(
+        words`Wrap ${words.amount(underlying, parsed)} into ${words.token(superToken)}`,
+      )
+      .send(
+        "wrap",
+        await approved(
+          module,
+          [action],
+          underlying,
+          owner,
+          superToken,
+          parsed,
+          opts,
+        ),
+        { noun: "wrap" },
+      );
   },
 });

@@ -4,6 +4,7 @@ import {
   clientFor,
   ErrorException,
   encodeAction,
+  words,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -27,6 +28,7 @@ import {
   LZ_ENDPOINT_V2,
   OFT_BOOK,
 } from "../addresses";
+import { received } from "../utils/words";
 import {
   bytes32ToAddress,
   decodeLzPacket,
@@ -270,8 +272,8 @@ const layerzero: BridgeAdapter = {
     };
   },
 
-  async buildBridge(module, req) {
-    const quote = req.quote ?? (await layerzero.quote(module, req));
+  async buildBridge(module, req, { report }) {
+    const quote = req.quote ?? (await layerzero.quote(module, req, report));
     const route = quote.route as {
       oft: Address;
       sendParam: ReturnType<typeof buildSendParam>;
@@ -316,6 +318,36 @@ const layerzero: BridgeAdapter = {
     return LZ_STUCK.includes(status) ? "failed" : "unknown";
   },
 
+  stepsAfterSend() {
+    return 1;
+  },
+
+  async stage(_module, src, sent) {
+    const links = { Message: `https://layerzeroscan.com/tx/${src.hash}` };
+    // Not on LayerZero Scan yet: it is indexed a moment after it is sent.
+    const status = await fetchLzMessageStatus(src.hash);
+    if (status === "DELIVERED")
+      return { over: 1, end: "done", detail: received(sent), links };
+    if (status === "FAILED" || status === "PAYLOAD_STORED")
+      return {
+        over: 0,
+        end: "failed",
+        detail: words`Arrived but did not run. Anyone can retry it`,
+        links,
+      };
+    if (status && LZ_STUCK.includes(status))
+      return {
+        over: 0,
+        end: "failed",
+        detail:
+          status === "BLOCKED"
+            ? words`Blocked by the configuration of the token's contracts`
+            : words`The token's contract on the destination dropped it`,
+        links,
+      };
+    return { over: 0, detail: words`On its way`, links };
+  },
+
   async buildClaim(_module, src) {
     const status = await fetchLzMessageStatus(src.hash);
     const scan = `https://layerzeroscan.com/tx/${src.hash}`;
@@ -336,6 +368,7 @@ const layerzero: BridgeAdapter = {
 
   relayHandler: {
     id: "lz-oft",
+    name: "LayerZero",
     sourceEvents() {
       return [{ topic: PACKET_SENT_TOPIC, address: LZ_ENDPOINT_V2 }];
     },

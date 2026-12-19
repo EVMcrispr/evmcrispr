@@ -1,5 +1,6 @@
-import type { Action, Module } from "@evmcrispr/sdk";
+import type { CommandReport, Module } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
+
 import { getAddress } from "viem";
 import { CORS_PROXY_PREFIX, GIVETH_AUTH_URL } from "../addresses";
 
@@ -7,13 +8,14 @@ const SIWE_STATEMENT = "Login into Giveth services";
 
 /**
  * SIWE-login the connected account against the Giveth auth microservice and
- * return the session JWT. The signature request goes through `actionCallback`,
- * so callers must run inside an execution context with wallet access.
+ * return the session JWT, in a task of its own. Callers must run inside an
+ * execution context with wallet access.
  */
 export async function givethLogin(
   module: Module,
-  actionCallback: (action: Action) => Promise<unknown>,
+  report: CommandReport,
 ): Promise<string> {
+  const task = report.task("Sign in to Giveth");
   const account = getAddress(await module.getConnectedAccount(true));
   const chainId = await module.getChainId();
 
@@ -43,11 +45,11 @@ export async function givethLogin(
     `Issued At: ${new Date().toISOString()}`,
   ].join("\n");
 
-  const signature = (await actionCallback({
+  const signature = await task.ask("sign in", {
     type: "wallet",
     method: "personal_sign",
     params: [message, account],
-  })) as string;
+  });
 
   const authRes = await fetch(
     `${CORS_PROXY_PREFIX}${GIVETH_AUTH_URL}/authentication`,
@@ -62,5 +64,6 @@ export async function givethLogin(
       `Giveth sign-in failed${authRes?.message ? `: ${authRes.message}` : ""}`,
     );
   }
+  task.done("Signed in");
   return authRes.jwt;
 }

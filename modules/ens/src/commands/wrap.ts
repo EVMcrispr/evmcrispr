@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   Num,
+  words,
 } from "@evmcrispr/sdk";
 import { smartAbiParameters } from "@evmcrispr/sdk/onchain";
 import { labelhash, toHex, zeroAddress } from "viem";
@@ -40,13 +41,14 @@ export default defineCommand<Ens>({
         "Owner-controlled fuses to burn while wrapping (.eth second-level names only; use @ens:fuses)",
     },
   ],
-  async run(module, { name }, { opts }) {
+  async run(module, { name }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     await refuseV2(await module.getClient(), chainId, name, "ens:wrap");
     const nameWrapper = requireAddress(nameWrapperMap, chainId, "NameWrapper");
     const owner = await module.getSender();
     const resolver = opts.resolver ?? zeroAddress;
+    const task = report.task(words`Wrap ${words.or(name, "the name")}`);
 
     if (isEth2LD(name)) {
       const label = eth2LDLabel(name);
@@ -55,7 +57,8 @@ export default defineCommand<Ens>({
       if (fuses) validateFusePrereqs(fuses, PARENT_CANNOT_CONTROL);
       // The NameWrapper wraps on receipt of the registrant NFT
       // (onERC721Received), so no prior approval is needed.
-      return [
+      return task.send(
+        "wrap the name",
         encodeAction(
           requireAddress(baseRegistrarMap, chainId, "BaseRegistrar"),
           "safeTransferFrom(address,address,uint256,bytes)",
@@ -75,7 +78,8 @@ export default defineCommand<Ens>({
             ),
           ],
         ),
-      ];
+        { noun: "wrap" },
+      );
     }
 
     if (opts.fuses !== undefined) {
@@ -84,17 +88,24 @@ export default defineCommand<Ens>({
       );
     }
 
-    return [
-      encodeAction(
-        requireAddress(registryMap, chainId, "registry"),
-        "setApprovalForAll(address,bool)",
-        [nameWrapper, true],
-      ),
-      encodeAction(nameWrapper, "wrap(bytes,address,address)", [
-        toHex(packetToBytes(normalize(name))),
-        owner,
-        resolver,
-      ]),
-    ];
+    return task
+      .send(
+        "let the NameWrapper manage your names",
+        encodeAction(
+          requireAddress(registryMap, chainId, "registry"),
+          "setApprovalForAll(address,bool)",
+          [nameWrapper, true],
+        ),
+        { noun: "approval", leaves: "The approval stays" },
+      )
+      .send(
+        "wrap the name",
+        encodeAction(nameWrapper, "wrap(bytes,address,address)", [
+          toHex(packetToBytes(normalize(name))),
+          owner,
+          resolver,
+        ]),
+        { noun: "wrap" },
+      );
   },
 });

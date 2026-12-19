@@ -153,7 +153,7 @@ async function compileNoirFresh(
   const fm = createFileManager(dataDir);
   await fm.writeFile("./Nargo.toml", await textStream(NARGO_TOML));
   await fm.writeFile("./src/main.nr", await textStream(source));
-  ctx.log?.("@noir:compile: compiling…");
+  ctx.report?.busy("Compiling the circuit");
   let artifacts: Awaited<ReturnType<typeof compile_program>>;
   try {
     artifacts = await compile_program(

@@ -23,9 +23,9 @@ export default defineHelper<Noir>({
         "Proof transcript: `oracle:keccak` (default) or `oracle:poseidon`",
     },
   ],
-  async run(module, { source, oracle }) {
+  async run(module, { source, oracle }, { report }) {
     const ctx = {
-      log: (message: string) => module.context.log(message),
+      report,
       fetchIpfs: (cidPath: string) => module.ipfsResolver.bytes(cidPath),
     };
     const compiled = await compileNoirCached(String(source), ctx);

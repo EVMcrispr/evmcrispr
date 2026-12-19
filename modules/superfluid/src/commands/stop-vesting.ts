@@ -4,6 +4,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { VESTING_SCHEDULER_V3 } from "../addresses";
@@ -38,7 +39,7 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { token, to, receiver }, { opts }) {
+  async run(module, { token, to, receiver }, { opts, report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -53,6 +54,14 @@ export default defineCommand<Superfluid>({
     const fn = endNow
       ? "endVestingScheduleNow(address,address)"
       : "deleteVestingSchedule(address,address)";
-    return [encodeAction(scheduler, fn, [superToken, receiver])];
+    return report
+      .task(
+        words`Stop the vesting of ${words.token(superToken)} to ${words.or(receiver, "an account")}`,
+      )
+      .send(
+        "stop the vesting",
+        encodeAction(scheduler, fn, [superToken, receiver]),
+        { noun: "change" },
+      );
   },
 });

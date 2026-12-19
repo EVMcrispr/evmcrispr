@@ -1,6 +1,6 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Governor from "..";
-import { collectBlockActions } from "../utils";
+import { callCount, collectBlockActions } from "../utils";
 
 const ZERO_BYTES32 = `0x${"00".repeat(32)}` as const;
 
@@ -38,7 +38,7 @@ export default defineCommand<Governor>({
       description: "Salt used when scheduling (default zero)",
     },
   ],
-  async run(module, { timelock, actions }, { opts, interpreters }) {
+  async run(module, { timelock, actions }, { opts, interpreters, report }) {
     const { targets, values, calldatas, totalValue } =
       await collectBlockActions("timelock-execute", actions, interpreters, {
         module,
@@ -58,6 +58,8 @@ export default defineCommand<Governor>({
       // executeBatch is payable: forward the ETH the actions spend
       totalValue > 0n ? { value: totalValue } : undefined,
     );
-    return [action];
+    return report
+      .task(words`Execute ${callCount(targets)} on timelock ${timelock}`)
+      .send("execute", action, { noun: "execution" });
   },
 });

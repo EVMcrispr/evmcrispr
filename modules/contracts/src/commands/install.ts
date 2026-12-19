@@ -21,7 +21,7 @@ export default defineCommand<Contracts>({
     },
   ],
   batchable: false,
-  async run(module, { sets = [] }, { interpreters }) {
+  async run(module, { sets = [] }, { report }) {
     const names = (sets as string[]).map((name) => {
       if (!isKnownSet(name))
         throw new ErrorException(
@@ -33,7 +33,6 @@ export default defineCommand<Contracts>({
       throw new ErrorException(
         `name at least one set to install: ${KNOWN_SETS.join(", ")}`,
       );
-    await installKnownSets(module, interpreters, names);
-    return [];
+    await installKnownSets(module, report, names);
   },
 });

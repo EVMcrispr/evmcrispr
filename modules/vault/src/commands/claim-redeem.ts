@@ -3,9 +3,11 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
+import { vaultAsset } from "../erc4626";
 import { requireAsyncRedeem } from "../erc7540";
 import { parseAmountOrMax, rejectNative } from "../utils/amounts";
 import { parseExact, parseRequestId } from "../utils/requests";
@@ -65,7 +67,7 @@ export default defineCommand<Vault>({
     amount: () => [fieldItem("max")],
     from: () => [fieldItem("from")],
   },
-  async run(module, { amount, from, vault }, { opts }) {
+  async run(module, { amount, from, vault }, { opts, report }) {
     if (from !== "from") {
       throw new ErrorException(`expected keyword "from", got "${from}"`);
     }
@@ -93,12 +95,20 @@ export default defineCommand<Vault>({
       exact === "shares"
         ? "redeem(uint256,address,address) returns (uint256)"
         : "withdraw(uint256,address,address) returns (uint256)";
-    return [
-      encodeAction(vault, signature, [
-        amountParam(claimable),
-        receiver,
-        controller,
-      ]),
-    ];
+    return report
+      .task(
+        exact === "shares"
+          ? words`Claim the assets of ${words.amount(vault, claimable)} redeemed`
+          : words`Claim ${words.amount(() => vaultAsset(module, vault), claimable)} from the vault`,
+      )
+      .send(
+        "claim",
+        encodeAction(vault, signature, [
+          amountParam(claimable),
+          receiver,
+          controller,
+        ]),
+        { noun: "claim" },
+      );
   },
 });

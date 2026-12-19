@@ -4,6 +4,7 @@ import { expect } from "@evmcrispr/test-utils";
 import {
   CIRCOM_WASM_SHA256,
   CIRCOM2_VERSION,
+  circuitName,
   compileCircomCached,
   crawlIncludes,
   INLINE_ROOT_NAME,
@@ -14,6 +15,20 @@ import {
 import { MULTIPLIER2_R1CS_B64 } from "../fixtures/multiplier2";
 
 describe("circom utils > circom", () => {
+  it("names a circuit after its main template, or the file at its URL", () => {
+    const main = (line: string) => circuitName(`template X(){}\n${line}`);
+    expect(main("component main = Transfer();")).to.equal("Transfer");
+    expect(
+      main(
+        "// component main = Old();\ncomponent main {public [a, b]} = Vote(20);",
+      ),
+    ).to.equal("Vote");
+    expect(main("")).to.equal(undefined);
+    expect(circuitName("https://x.test/a/transfer.circom")).to.equal(
+      "transfer",
+    );
+  });
+
   it("pins CIRCOM2_VERSION to the installed dependency", () => {
     const pkg = JSON.parse(
       readFileSync(

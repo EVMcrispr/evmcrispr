@@ -1,8 +1,12 @@
 import {
+  artifactName,
   BindingsSpace,
   defineCommand,
+  downloadProgress,
   ErrorException,
   fetchArtifact,
+  outsideText,
+  words,
 } from "@evmcrispr/sdk";
 import type Noir from "..";
 import {
@@ -14,9 +18,18 @@ import { parseNoirInputs } from "../utils/inputs";
 import {
   artifactCompileKey,
   compileNoirCached,
-  type NoirProgramArtifact,
   parseArtifactJson,
 } from "../utils/noir";
+
+/** The words of a failed `assert`, with its message when it has one. */
+function unsatisfied(message: string): string | undefined {
+  const failed = message.match(
+    /Circuit execution failed: (.*)|Cannot satisfy constraint/s,
+  );
+  if (!failed) return undefined;
+  const text = "The inputs do not satisfy the circuit";
+  return failed[1] ? `${text}: ${outsideText(failed[1])}` : text;
+}
 
 export default defineCommand<Noir>({
   smartSupport: {
@@ -60,7 +73,7 @@ export default defineCommand<Noir>({
         "Circuit inputs: an entries array like [[x 3] [y 11]] (nest values for array inputs), or a JSON object string (required for struct inputs)",
     },
   ],
-  async run(module, { variable }, { opts }) {
+  async run(module, { variable }, { opts, report }) {
     if (opts.noir !== undefined && opts.artifact !== undefined) {
       throw new ErrorException(
         "noir:prove: --noir is mutually exclusive with --artifact",
@@ -78,44 +91,49 @@ export default defineCommand<Noir>({
         ? parseOracleValue(String(opts.oracle))
         : "keccak";
 
-    const checkAborted = () => {
-      if (module.context.signal?.aborted) {
-        throw new ErrorException("noir:prove: aborted");
-      }
-    };
-    const ctx = {
-      log: (message: string) => module.context.log(message),
-      fetchIpfs: (cidPath: string) => module.ipfsResolver.bytes(cidPath),
-    };
+    const fetchIpfs = (cidPath: string) => module.ipfsResolver.bytes(cidPath);
 
-    checkAborted();
-    let program: NoirProgramArtifact;
-    let compileKey: string;
-    if (opts.noir !== undefined) {
-      const compiled = await compileNoirCached(String(opts.noir), ctx);
-      program = compiled.program;
-      compileKey = compiled.compileKey;
-    } else {
-      module.context.log("noir:prove: fetching the circuit artifact…");
-      const bytes = await fetchArtifact(String(opts.artifact), "artifact", {
-        ...ctx,
-        errorPrefix: "noir:prove: ",
-      });
-      const json = new TextDecoder().decode(bytes);
-      program = parseArtifactJson(json, "noir:prove: --artifact");
-      compileKey = artifactCompileKey(json);
-    }
-
-    checkAborted();
-    const { proof, publicInputs } = await proveUltraHonk(
-      compileKey,
-      program,
-      inputs,
-      oracle,
-      ctx,
+    // A program is always `main`: only its file can name it.
+    const name = artifactName(String(opts.artifact ?? opts.noir));
+    const task = report
+      .task(words`Prove ${name ?? "a circuit"} with Noir`)
+      .plan([{ title: "prepare the circuit" }, { title: "prove it" }]);
+    const { program, compileKey } = await task.work(
+      "prepare the circuit",
+      async (busy) => {
+        const ctx = { fetchIpfs, report: { ...report, busy } };
+        if (opts.noir !== undefined) {
+          busy("Compiling the circuit");
+          return compileNoirCached(String(opts.noir), ctx);
+        }
+        busy("Fetching the circuit artifact");
+        const download = downloadProgress(
+          ctx.report,
+          "Fetching the circuit artifact",
+        );
+        const bytes = await fetchArtifact(String(opts.artifact), "artifact", {
+          ...ctx,
+          onBytes: download(),
+          errorPrefix: "noir:prove: ",
+        });
+        const json = new TextDecoder().decode(bytes);
+        return {
+          program: parseArtifactJson(json, "noir:prove: --artifact"),
+          compileKey: artifactCompileKey(json),
+        };
+      },
     );
 
-    checkAborted();
+    const { proof, publicInputs } = await task.work(
+      "prove it",
+      (busy) =>
+        proveUltraHonk(compileKey, program, inputs, oracle, {
+          fetchIpfs,
+          report: { ...report, busy },
+        }),
+      { failed: unsatisfied },
+    );
+
     module.bindingsManager.setBinding(
       variable,
       JSON.stringify({ proof, publicInputs, oracle }),
@@ -124,10 +142,9 @@ export default defineCommand<Noir>({
       undefined,
       true,
     );
-    module.context.log(
-      `:success: noir:prove: proof generated (${publicInputs.length} public input(s))`,
+    const count = publicInputs.length;
+    task.done(
+      words`Proof generated with ${count} public input${count === 1 ? "" : "s"}`,
     );
-
-    return [];
   },
 });

@@ -46,6 +46,7 @@
     "@radix-ui/react-popover": "^1.1.23",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "ethereum-blockies-base64": "^1.0.2",
     "monaco-editor": "0.57.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",

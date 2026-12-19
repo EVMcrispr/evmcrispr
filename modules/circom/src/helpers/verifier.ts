@@ -28,10 +28,10 @@ export default defineHelper<Circom>({
         "Proof system: `system:groth16|plonk|fflonk` (default groth16)",
     },
   ],
-  async run(module, { source, ptau, system }) {
+  async run(module, { source, ptau, system }, { report }) {
     const parsed = buildCircomSetupOptions({ ptau, system });
     const { verifierSource } = await setupCached(String(source), parsed, {
-      log: (message) => module.context.log(message),
+      report,
       fetchIpfs: (cidPath) => module.ipfsResolver.bytes(cidPath),
     });
     return verifierSource;

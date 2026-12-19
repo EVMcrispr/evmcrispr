@@ -1,7 +1,8 @@
 import { describe, it } from "bun:test";
 import type { TransactionAction } from "@evmcrispr/sdk";
-import { failureTiming } from "@evmcrispr/sdk";
+import { failureTiming, silentReport } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
+import { encodeErrorResult, parseAbi } from "viem";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";
 import { makeDefaultHandlers } from "../../../src/evml/execute";
 
@@ -22,7 +23,7 @@ function makeCtx(status: "success" | "reverted"): ActionHandlerCtx {
           transactionHash: HASH,
         }),
       }) as any,
-    onLog: () => {},
+    report: silentReport,
     next: async () => undefined,
   };
   return ctx;
@@ -47,14 +48,11 @@ describe("evml > execute > transaction handler", () => {
 
   it("reports the sent hash and leaves the confirmation to the transaction box", async () => {
     const sent: string[] = [];
-    const logs: string[] = [];
     await handlers.transaction(action, {
       ...makeCtx("success"),
-      onLog: (m) => logs.push(m),
       onSent: (hash) => sent.push(hash),
     });
     expect(sent).to.deep.equal([HASH]);
-    expect(logs.some((m) => m.includes("confirmed"))).to.be.false;
   });
 
   it("fails loudly when the mined transaction reverted", async () => {
@@ -89,6 +87,46 @@ describe("evml > execute > transaction handler", () => {
     } catch (err: any) {
       expect(err.message).to.include("https://ingress.example");
     }
+  });
+
+  it("says why an assertion does not hold", async () => {
+    const check = (data?: `0x${string}`) =>
+      Promise.resolve(
+        handlers.transaction({ ...action, readOnly: true } as never, {
+          ...makeCtx("success"),
+          getPublicClient: () =>
+            ({
+              call: async () => {
+                throw Object.assign(new Error("reverted"), { data });
+              },
+            }) as any,
+        }),
+      ).catch((err) => err.message);
+    const failed = (message: string) =>
+      encodeErrorResult({
+        abi: parseAbi([
+          "error ConstraintFailed(string assertion, uint256 entryIndex, uint256 paramIndex, uint256 constraintIndex, uint8 constraintType, bytes32 actual, bytes referenceData)",
+        ]),
+        args: [message, 0n, 0n, 0n, 1, `0x${"00".repeat(32)}`, "0x"],
+      });
+    expect(await check(failed("Too few"))).to.equal(
+      "Assertion failed: Too few",
+    );
+    // "PARAM" is what the core says when the script gave no message.
+    for (const none of ["", "PARAM"])
+      expect(await check(failed(none))).to.equal(
+        "Assertion failed: it does not hold",
+      );
+    // A value it reads reverted, or the node gave no data.
+    expect(
+      await check(
+        encodeErrorResult({
+          abi: parseAbi(["error Error(string)"]),
+          args: ["paused"],
+        }),
+      ),
+    ).to.equal("Assertion failed: paused");
+    expect(await check()).to.equal("Assertion failed: reverted");
   });
 
   it("reports the hash of a transaction observed from another signer", async () => {

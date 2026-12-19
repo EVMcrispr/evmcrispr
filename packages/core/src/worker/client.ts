@@ -2,8 +2,9 @@ import type {
   Action,
   ActionHoldState,
   ActionReport,
-  BoxSnapshot,
+  Entry,
 } from "@evmcrispr/sdk";
+import { endEntry } from "@evmcrispr/sdk";
 import type { Transport, WalletClient } from "viem";
 import { http } from "viem";
 
@@ -15,6 +16,7 @@ import {
 import { ModuleRegistry } from "../evml/registry";
 import type { SimulateOptions, SimulationResult } from "../evml/simulate";
 import type { EvmlConfig } from "../evml/types";
+import { EntryLines } from "../interpreter/entry-lines";
 import {
   deserializeError,
   type MainToWorkerMessage,
@@ -34,14 +36,10 @@ export type {
 
 /** Worker config plus the main-thread callbacks the client bridges. */
 export interface WorkerEvmlClientConfig extends WorkerEvmlConfig {
-  /** `meta.box` tags lines that belong to a status box. */
-  onLog?: (
-    message: string,
-    prevMessages: string[],
-    meta?: { box?: string },
-  ) => void;
-  /** Status box listener: a complete snapshot on every change. */
-  onBox?: (snapshot: BoxSnapshot) => void;
+  /** The lines of a run, for hosts that only print. */
+  onLog?: (line: string) => void;
+  /** An entry that is new or changed, whole each time. */
+  onEntry?: (entry: Entry) => void;
   onOutput?: (message: string) => void;
   onLine?: (line: number | null) => void;
 }
@@ -67,8 +65,7 @@ export interface WorkerEvml {
 }
 
 interface RunCallbacks {
-  onLog?(message: string, meta?: { box?: string }): void;
-  onBox?(snapshot: BoxSnapshot): void;
+  onEntry?(entry: Entry): void;
   onOutput?(message: string): void;
   onLine?(line: number | null): void;
   onAction?(actionId: number, action: Action): void;
@@ -83,9 +80,9 @@ interface PendingRun extends RunCallbacks {
    *  as handled before rejecting them (teardown must not surface
    *  unhandled-rejection noise for consumers that already moved on). */
   result?: Promise<unknown>;
-  /** The boxes the worker last reported live: a killed or crashed worker
-   *  never ends them, so the client does. */
-  live: Map<string, BoxSnapshot>;
+  /** The entries the worker last reported going on: a killed or crashed
+   *  worker never ends them, so the client does. */
+  live: Map<string, Entry>;
 }
 
 /** How long a soft abort may go unanswered before the worker is killed —
@@ -134,7 +131,7 @@ class WorkerManager {
     this.#worker?.terminate();
     this.#worker = null;
     this.#ready = null;
-    // What the boxes followed may still be going on (a sent transaction,
+    // What the entries followed may still be going on (a sent transaction,
     // a posted proposal): they only stop being followed.
     const detail =
       error.message === "Execution cancelled"
@@ -142,15 +139,12 @@ class WorkerManager {
         : "Stopped following: the EVML worker crashed";
     for (const run of pending) {
       run.cleanup();
-      for (const box of run.live.values()) {
-        run.onBox?.({
-          ...box,
-          state: "cancelled",
-          detail,
-          history: box.detail ? [...box.history, box.detail] : box.history,
-        });
-        run.onLog?.(`${box.title}: ${detail}`, { box: box.id });
-      }
+      for (const entry of run.live.values())
+        run.onEntry?.(
+          entry.permanent
+            ? endEntry(entry, "stopped", detail)
+            : { ...entry, state: "stopped" },
+        );
       run.live.clear();
       run.reject(error);
     }
@@ -171,17 +165,13 @@ class WorkerManager {
     const run = this.#pending.get(msg.id);
     if (!run) return;
     switch (msg.kind) {
-      case "log":
-        run.onLog?.(msg.message, msg.box ? { box: msg.box } : undefined);
-        break;
-      case "box":
-        if (msg.snapshot.state === "live")
-          run.live.set(msg.snapshot.id, msg.snapshot);
-        else run.live.delete(msg.snapshot.id);
-        run.onBox?.(msg.snapshot);
+      case "entry":
+        if (msg.entry.state === "active") run.live.set(msg.entry.id, msg.entry);
+        else run.live.delete(msg.entry.id);
+        run.onEntry?.(msg.entry);
         break;
       case "output":
-        (run.onOutput ?? run.onLog)?.(msg.message);
+        run.onOutput?.(msg.message);
         break;
       case "line":
         run.onLine?.(msg.line);
@@ -352,15 +342,27 @@ function makeWorkerEvml(
   const script = (source: string): WorkerEvmlScript => ({
     async simulate(options: SimulateOptions = {}): Promise<SimulationResult> {
       const { signal, ...rest } = options;
+      const lines = new EntryLines((line) => config.onLog?.(line));
+      const onEntry = (entry: Entry) => {
+        config.onEntry?.(entry);
+        lines.entry(entry);
+      };
+      let printed = 0;
       const { result } = manager.run(
         { kind: "simulate", source, config: workerConfig(), options: rest },
         {
           signal,
-          onLog:
-            config.onLog &&
-            ((message, meta) => config.onLog?.(message, [], meta)),
-          onBox: config.onBox,
-          onOutput: config.onOutput,
+          onEntry,
+          onOutput:
+            config.onOutput ??
+            ((title) =>
+              onEntry({
+                id: `output-${++printed}`,
+                title,
+                state: "done",
+                severity: "info",
+                permanent: true,
+              })),
           onLine: config.onLine,
         },
       );
@@ -379,7 +381,7 @@ function makeWorkerEvml(
         chainId: config.chainId,
         transports: toTransports(config.rpcUrls),
         onLog: config.onLog,
-        onBox: config.onBox,
+        onEntry: config.onEntry,
         onOutput: config.onOutput,
         onLine: config.onLine,
       };
@@ -401,8 +403,7 @@ function makeWorkerEvml(
               },
               {
                 signal: hooks.signal,
-                onLog: hooks.onLog,
-                onBox: hooks.onBox,
+                onEntry: hooks.onEntry,
                 onOutput: hooks.onOutput,
                 onLine: hooks.onLine,
                 onAction: (actionId, action) => {

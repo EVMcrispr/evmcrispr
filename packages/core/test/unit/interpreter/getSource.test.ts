@@ -23,7 +23,6 @@ const grab = defineCommand({
         block as BlockExpressionNode,
       )!,
     );
-    return [];
   },
 });
 const Stub = defineModule("stub", {

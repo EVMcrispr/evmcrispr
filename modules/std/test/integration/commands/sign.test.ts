@@ -1,8 +1,18 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
-import { type Action, BindingsSpace, isWalletAction } from "@evmcrispr/sdk";
+import {
+  type Action,
+  BindingsSpace,
+  type Entry,
+  isWalletAction,
+} from "@evmcrispr/sdk";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
-import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+} from "@evmcrispr/test-utils/evml";
 import type { WalletClient } from "viem";
 import { gnosis } from "viem/chains";
 
@@ -167,6 +177,42 @@ set $ok @sigValid(@me '${typedData}' $sig)`;
     await evm.interpret(script, actionCallback);
 
     expect(evm.getBinding("$ok", BindingsSpace.USER)).to.equal("true");
+  });
+});
+
+describe("Std > commands > sign > its box", () => {
+  const run = async (script: string) => {
+    const boxes: Entry[] = [];
+    const evm = new Interpreter(evml.registry, {
+      account: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      chainId: gnosis.id,
+      transports: getTransports(),
+      onEntry: boxListener((box) => boxes.push(box)),
+    });
+    await evm.interpret(script, async () => "0xsigned");
+    return boxes.map((box) => [box.title, box.state, box.detail]);
+  };
+
+  it("shows a message while the wallet is asked", async () => {
+    expect(await run('sign $sig "hello"')).to.eql([
+      ["Sign a message", "active", "Waiting for wallet…"],
+      ["Sign a message", "done", "Signed"],
+    ]);
+  });
+
+  it("shows typed data with the hashes a hardware wallet shows", async () => {
+    const typed = JSON.stringify({
+      types: { Test: [{ name: "value", type: "uint256" }] },
+      primaryType: "Test",
+      domain: { name: "Test" },
+      message: { value: "1" },
+    });
+    const boxes = await run(`sign $sig --typed '${typed}'`);
+    expect(boxes[0][0]).to.eq("Sign Test");
+    expect(boxes[0][2]).to.match(
+      /^Waiting for wallet…\n\nDomain hash `0x[0-9a-f]{64}`\n\nMessage hash `0x[0-9a-f]{64}`$/,
+    );
+    expect(boxes.at(-1)).to.eql(["Sign Test", "done", "Signed"]);
   });
 });
 

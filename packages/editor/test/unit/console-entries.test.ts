@@ -1,118 +1,139 @@
 import { describe, expect, it } from "bun:test";
-import type { BoxSnapshot } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk";
 import {
   CONSOLE_LIMITS,
-  consoleEntries,
+  consoleItems,
   consoleSize,
   emptyConsole,
+  isLine,
   parseConsole,
   reduceConsole,
+  storedConsole,
 } from "../../src/console/entries";
 
-const snap = (over: Partial<BoxSnapshot>): BoxSnapshot => ({
+const snap = (over: Partial<Entry>): Entry => ({
   id: "b1",
-  state: "live",
+  state: "active",
+  severity: "info",
+  permanent: true,
   title: "T",
   detail: "d",
-  history: [],
   simulated: false,
   ...over,
 });
+const line = (id: string, title: string, over: Partial<Entry> = {}): Entry => ({
+  id,
+  title,
+  state: "done",
+  severity: "info",
+  permanent: true,
+  ...over,
+});
+const named = (s: ReturnType<typeof reduceConsole>) =>
+  consoleItems(s).map((e) => (e.kind === "output" ? e.text : e.entry.id));
 
 describe("console entries", () => {
-  it("keeps plain lines in order and drops box-tagged lines", () => {
+  it("keeps what was printed and the entries in order", () => {
     let s = emptyConsole;
-    s = reduceConsole(s, { kind: "line", text: "hello" });
-    s = reduceConsole(s, { kind: "box", snapshot: snap({}) });
-    s = reduceConsole(s, { kind: "line", text: "T: d", box: "b1" });
-    s = reduceConsole(s, { kind: "line", text: "bye" });
-    expect(
-      consoleEntries(s).map((e) => (e.kind === "line" ? e.text : e.box.id)),
-    ).toEqual(["hello", "b1", "bye"]);
+    s = reduceConsole(s, { kind: "output", text: "hello" });
+    s = reduceConsole(s, { kind: "entry", entry: snap({}) });
+    s = reduceConsole(s, { kind: "entry", entry: line("l", "a note") });
+    s = reduceConsole(s, { kind: "output", text: "bye" });
+    expect(named(s)).toEqual(["hello", "b1", "l", "bye"]);
   });
 
-  it("keeps a box-tagged line as plain text when its box never arrived", () => {
-    // Hosts that wire `onLog` but not `onBox` still see box updates.
-    let s = emptyConsole;
-    s = reduceConsole(s, { kind: "line", text: "Tx: Sent", box: "b9" });
-    s = reduceConsole(s, { kind: "line", text: "Tx: Confirmed", box: "b9" });
-    expect(
-      consoleEntries(s).map((e) => (e.kind === "line" ? e.text : e.box.id)),
-    ).toEqual(["Tx: Sent", "Tx: Confirmed"]);
+  it("never keeps an entry that is not permanent", () => {
+    const busy = snap({ id: "busy", permanent: false });
+    const s = reduceConsole(emptyConsole, { kind: "entry", entry: busy });
+    expect(s).toEqual(emptyConsole);
+  });
+
+  it("tells a line from a box by what it says", () => {
+    expect(isLine(line("l", "a"))).toBe(true);
+    expect(isLine(line("l", "a", { exact: "x" }))).toBe(true);
+    expect(isLine(line("l", "a", { state: "failed" }))).toBe(true);
+    expect(isLine(line("l", "a", { detail: "d" }))).toBe(false);
+    expect(isLine(line("l", "a", { state: "active" }))).toBe(false);
+    expect(isLine(line("l", "a", { steps: [{ state: "done" }] }))).toBe(false);
+  });
+
+  it("opens empty when it was saved in another shape", () => {
+    expect(storedConsole({ slots: [], boxes: {}, live: 1 })).toBe(emptyConsole);
+    expect(storedConsole(undefined)).toBe(emptyConsole);
+    const s = reduceConsole(emptyConsole, { kind: "output", text: "a" });
+    expect(storedConsole(s)).toBe(s);
   });
 
   it("updates a box in place", () => {
-    let s = reduceConsole(emptyConsole, { kind: "box", snapshot: snap({}) });
+    let s = reduceConsole(emptyConsole, { kind: "entry", entry: snap({}) });
     s = reduceConsole(s, {
-      kind: "box",
-      snapshot: snap({ detail: "1/4", history: ["d"] }),
+      kind: "entry",
+      entry: snap({ detail: "1/4", history: ["d"] }),
     });
-    const [entry] = consoleEntries(s);
-    expect(entry.kind === "box" && entry.box.detail).toBe("1/4");
+    const [item] = consoleItems(s);
+    expect(item.kind === "entry" && item.entry.detail).toBe("1/4");
   });
 
   it("keeps boxes flat, in the order they opened, whatever carries them", () => {
     let s = emptyConsole;
-    s = reduceConsole(s, { kind: "line", text: "first" });
+    s = reduceConsole(s, { kind: "output", text: "first" });
     s = reduceConsole(s, {
-      kind: "box",
-      snapshot: snap({ id: "twap", title: "TWAP" }),
+      kind: "entry",
+      entry: snap({ id: "twap", title: "TWAP" }),
     });
     s = reduceConsole(s, {
-      kind: "box",
-      snapshot: snap({ id: "safe", title: "Safe tx" }),
+      kind: "entry",
+      entry: snap({ id: "safe", title: "Safe tx" }),
     });
     // The TWAP learns its carrier: that orders endings, not the layout.
     s = reduceConsole(s, {
-      kind: "box",
-      snapshot: snap({ id: "twap", title: "TWAP", parent: "safe" }),
+      kind: "entry",
+      entry: snap({ id: "twap", title: "TWAP", parent: "safe" }),
     });
-    expect(
-      consoleEntries(s).map((e) => (e.kind === "line" ? e.text : e.box.id)),
-    ).toEqual(["first", "twap", "safe"]);
+    expect(named(s)).toEqual(["first", "twap", "safe"]);
   });
 
   it("counts live boxes", () => {
-    let s = reduceConsole(emptyConsole, { kind: "box", snapshot: snap({}) });
+    let s = reduceConsole(emptyConsole, { kind: "entry", entry: snap({}) });
     expect(s.live).toBe(1);
-    s = reduceConsole(s, { kind: "box", snapshot: snap({ state: "done" }) });
+    s = reduceConsole(s, { kind: "entry", entry: snap({ state: "done" }) });
     expect(s.live).toBe(0);
   });
 
   it("ends every live box when the run dies, keeping ended ones", () => {
     let s = emptyConsole;
-    s = reduceConsole(s, { kind: "box", snapshot: snap({ id: "a" }) });
+    s = reduceConsole(s, { kind: "entry", entry: snap({ id: "a" }) });
     s = reduceConsole(s, {
-      kind: "box",
-      snapshot: snap({ id: "b", state: "done", detail: "Executed" }),
+      kind: "entry",
+      entry: snap({ id: "b", state: "done", detail: "Executed" }),
     });
     s = reduceConsole(s, {
-      kind: "box",
-      snapshot: snap({ id: "c", simulated: true }),
+      kind: "entry",
+      entry: snap({ id: "c", simulated: true }),
     });
     s = reduceConsole(s, { kind: "end-live", detail: "Stopped following" });
     expect(s.live).toBe(0);
-    expect(s.boxes.a).toMatchObject({
-      state: "cancelled",
+    expect(s.entries.a).toMatchObject({
+      state: "stopped",
       detail: "Stopped following",
       history: ["d"],
     });
-    expect(s.boxes.c.state).toBe("cancelled");
-    expect(s.boxes.b).toMatchObject({ state: "done", detail: "Executed" });
-    expect(s.slots).toHaveLength(3);
+    expect(s.entries.c.state).toBe("stopped");
+    expect(s.entries.b).toMatchObject({ state: "done", detail: "Executed" });
+    expect(s.items).toHaveLength(3);
   });
 });
 
 describe("a live console is bounded where it grows", () => {
   const lines = (s: ReturnType<typeof reduceConsole>) =>
-    consoleEntries(s).flatMap((e) => (e.kind === "line" ? [e.text] : []));
+    consoleItems(s).flatMap((e) => (e.kind === "output" ? [e.text] : []));
 
   it("many small lines: the oldest go, and a marker says so", () => {
     let s = emptyConsole;
-    const line = "x".repeat(1_000);
+    const long = "x".repeat(1_000);
     const count = CONSOLE_LIMITS.total / 1_000 + 50;
     for (let i = 0; i < count; i++)
-      s = reduceConsole(s, { kind: "line", text: `${i} ${line}` });
+      s = reduceConsole(s, { kind: "output", text: `${i} ${long}` });
     expect(consoleSize(s)).toBeLessThanOrEqual(CONSOLE_LIMITS.total);
     expect(s.dropped).toBeGreaterThanOrEqual(50);
     const shown = lines(s);
@@ -123,7 +144,7 @@ describe("a live console is bounded where it grows", () => {
 
   it("one huge line is cut to the length of a line", () => {
     const s = reduceConsole(emptyConsole, {
-      kind: "line",
+      kind: "output",
       text: "x".repeat(CONSOLE_LIMITS.total * 2),
     });
     expect(consoleSize(s)).toBeLessThanOrEqual(CONSOLE_LIMITS.line + 100);
@@ -132,8 +153,8 @@ describe("a live console is bounded where it grows", () => {
 
   it("one box with a huge history, detail, steps and links keeps a bounded part", () => {
     const s = reduceConsole(emptyConsole, {
-      kind: "box",
-      snapshot: snap({
+      kind: "entry",
+      entry: snap({
         title: "t".repeat(10_000),
         detail: "d".repeat(CONSOLE_LIMITS.line * 3),
         history: Array.from(
@@ -142,6 +163,7 @@ describe("a live console is bounded where it grows", () => {
         ),
         steps: Array.from({ length: 5_000 }, () => ({
           state: "done" as const,
+          title: "s".repeat(50_000),
         })),
         links: Object.fromEntries(
           Array.from({ length: 500 }, (_, i) => [
@@ -151,46 +173,46 @@ describe("a live console is bounded where it grows", () => {
         ),
       }),
     });
-    const box = s.boxes.b1;
+    const box = s.entries.b1;
     expect(box.title.length).toBeLessThanOrEqual(CONSOLE_LIMITS.title + 10);
-    expect(box.detail.length).toBeLessThanOrEqual(CONSOLE_LIMITS.line + 10);
-    expect(box.history.length).toBeLessThanOrEqual(CONSOLE_LIMITS.history);
+    expect(box.detail!.length).toBeLessThanOrEqual(CONSOLE_LIMITS.line + 10);
+    expect(box.history!.length).toBeLessThanOrEqual(CONSOLE_LIMITS.history);
     // The latest of its history is what is kept.
-    expect(box.history.at(-1)?.startsWith("4999 ")).toBe(true);
+    expect(box.history?.at(-1)?.startsWith("4999 ")).toBe(true);
     expect(box.steps?.length).toBeLessThanOrEqual(CONSOLE_LIMITS.steps);
     expect(Object.keys(box.links ?? {}).length).toBeLessThanOrEqual(
       CONSOLE_LIMITS.links,
     );
-    expect(consoleSize(s)).toBeLessThanOrEqual(CONSOLE_LIMITS.box + 1_000);
+    expect(consoleSize(s)).toBeLessThanOrEqual(CONSOLE_LIMITS.entry + 1_000);
   });
 
   it("boxes count toward the total: finished ones go with the oldest lines, live ones stay", () => {
     let s = reduceConsole(emptyConsole, {
-      kind: "box",
-      snapshot: snap({ id: "live", detail: "going" }),
+      kind: "entry",
+      entry: snap({ id: "live", detail: "going" }),
     });
     for (let i = 0; i < 400; i++)
       s = reduceConsole(s, {
-        kind: "box",
-        snapshot: snap({
+        kind: "entry",
+        entry: snap({
           id: `b${i}`,
           state: "done",
           detail: "d".repeat(CONSOLE_LIMITS.line),
         }),
       });
     expect(consoleSize(s)).toBeLessThanOrEqual(CONSOLE_LIMITS.total);
-    expect(s.boxes.live).toBeDefined();
-    expect(s.boxes.b0).toBeUndefined();
-    expect(s.boxes.b399).toBeDefined();
+    expect(s.entries.live).toBeDefined();
+    expect(s.entries.b0).toBeUndefined();
+    expect(s.entries.b399).toBeDefined();
     expect(s.live).toBe(1);
     expect(s.dropped).toBeGreaterThan(0);
   });
 
   it("the size kept is the size there is", () => {
     let s = emptyConsole;
-    s = reduceConsole(s, { kind: "line", text: "hello" });
-    s = reduceConsole(s, { kind: "box", snapshot: snap({}) });
-    s = reduceConsole(s, { kind: "box", snapshot: snap({ detail: "longer" }) });
+    s = reduceConsole(s, { kind: "output", text: "hello" });
+    s = reduceConsole(s, { kind: "entry", entry: snap({}) });
+    s = reduceConsole(s, { kind: "entry", entry: snap({ detail: "longer" }) });
     const { size: _, ...rest } = s;
     expect(s.size).toBe(consoleSize(rest));
   });
@@ -199,18 +221,19 @@ describe("a live console is bounded where it grows", () => {
 describe("parseConsole", () => {
   const made = () => {
     let s = emptyConsole;
-    s = reduceConsole(s, { kind: "line", text: "hello" });
+    s = reduceConsole(s, { kind: "output", text: "hello" });
     s = reduceConsole(s, {
-      kind: "box",
-      snapshot: snap({
+      kind: "entry",
+      entry: snap({
         parent: "p",
         links: { tx: "https://example.org/tx/1" },
-        progress: [1, 2],
+        amount: { done: 1, total: 2 },
+        listed: true,
         steps: [
-          { state: "done", href: "https://example.org/a", current: true },
-          { state: "pending" },
+          { state: "done", href: "https://example.org/a" },
+          { state: "pending", title: "$a == 1" },
         ],
-        countdown: { label: "Next", from: 1, until: 2, segment: 1 },
+        eta: { label: "Next", from: 1, until: 2, step: 1 },
       }),
     });
     return s;
@@ -221,103 +244,138 @@ describe("parseConsole", () => {
     const parsed = parseConsole(raw(), "Not followed here");
     expect(parsed.live).toBe(0);
     expect(parsed.unverified).toBe(true);
-    expect(parsed.slots).toEqual(made().slots);
+    expect(parsed.items).toEqual(made().items);
     // Every entry of it says so, whoever draws it.
-    expect(consoleEntries(parsed).every((e) => e.unverified === true)).toBe(
-      true,
-    );
-    expect(consoleEntries(made()).some((e) => e.unverified)).toBe(false);
+    expect(consoleItems(parsed).every((e) => e.unverified === true)).toBe(true);
+    expect(consoleItems(made()).some((e) => e.unverified)).toBe(false);
     // And it stays so through anything done to it later.
-    expect(reduceConsole(parsed, { kind: "line", text: "x" }).unverified).toBe(
-      true,
-    );
     expect(
-      reduceConsole(parsed, { kind: "box", snapshot: snap({ id: "n" }) })
+      reduceConsole(parsed, { kind: "output", text: "x" }).unverified,
+    ).toBe(true);
+    expect(
+      reduceConsole(parsed, { kind: "entry", entry: snap({ id: "n" }) })
         .unverified,
     ).toBe(true);
-    expect(parsed.boxes.b1).toEqual({
+    expect(parsed.entries.b1).toEqual({
       id: "b1",
       parent: "p",
-      state: "cancelled",
+      state: "stopped",
       title: "T",
       detail: "Not followed here",
       history: ["d"],
-      progress: [1, 2],
-      steps: [{ state: "done" }, { state: "pending" }],
+      severity: "info",
+      permanent: true,
+      amount: { done: 1, total: 2 },
+      listed: true,
+      steps: [{ state: "done" }, { state: "pending", title: "$a == 1" }],
       simulated: false,
     });
+  });
+
+  it("a label cut by this page can be read back", () => {
+    const s = reduceConsole(emptyConsole, {
+      kind: "entry",
+      entry: snap({ steps: [{ state: "done", title: "s".repeat(9_000) }] }),
+    });
+    const { steps } = parseConsole(structuredClone(s), "x").entries.b1;
+    expect(steps).toEqual(s.entries.b1.steps!);
+  });
+
+  it("one exported before consoles kept entries is empty", () => {
+    const parsed = parseConsole({ slots: [], boxes: {}, live: 1 }, "x");
+    expect(parsed).toEqual({ ...emptyConsole, size: 0, unverified: true });
+  });
+
+  it("a note keeps its length, and its exact text, here and back", () => {
+    const note = line("l", "n".repeat(5_000), {
+      severity: "warning",
+      exact: '{ "a": [1] }\n  <b>',
+    });
+    const s = reduceConsole(emptyConsole, { kind: "entry", entry: note });
+    expect(s.entries.l).toEqual(note);
+    expect(consoleSize(s)).toBe(5_000 + 1 + note.exact!.length);
+    expect(parseConsole(structuredClone(s), "x").entries.l).toEqual(note);
   });
 
   it("only known fields are kept", () => {
     const state = raw();
     state.extra = 1;
-    state.boxes.b1.extra = 1;
-    state.slots[0].extra = 1;
+    state.entries.b1.extra = 1;
+    state.items[0].extra = 1;
     expect(JSON.stringify(parseConsole(state, "x"))).not.toContain("extra");
   });
 
   it("refuses what is not a console state, or is more than one holds", () => {
     const broken: ((s: Record<string, any>) => void)[] = [
       (s) => {
-        s.slots = {};
+        s.items = {};
       },
       (s) => {
-        s.slots.push({ kind: "box", id: "missing" });
+        s.items.push({ kind: "entry", id: "missing" });
       },
       (s) => {
-        s.slots.push({ kind: "box", id: "constructor" });
+        s.items.push({ kind: "entry", id: "constructor" });
       },
       (s) => {
-        s.slots[0].text = 1;
+        s.items[0].text = 1;
       },
       (s) => {
-        s.slots[0].text = "x".repeat(CONSOLE_LIMITS.line + 1);
+        s.items[0].text = "x".repeat(CONSOLE_LIMITS.line + 50);
       },
       (s) => {
-        s.slots = Array.from({ length: CONSOLE_LIMITS.slots + 1 }, () => ({
-          kind: "line",
+        s.items = Array.from({ length: CONSOLE_LIMITS.items + 1 }, () => ({
+          kind: "output",
           text: "",
         }));
       },
       (s) => {
-        s.slots = Array.from({ length: 100 }, () => ({
-          kind: "line",
+        s.items = Array.from({ length: 100 }, () => ({
+          kind: "output",
           text: "x".repeat(CONSOLE_LIMITS.line),
         }));
       },
       (s) => {
-        s.boxes.b1.history = Array.from({ length: 150 }, () =>
+        s.entries.b1.history = Array.from({ length: 150 }, () =>
           "h".repeat(CONSOLE_LIMITS.line),
         );
       },
       (s) => {
-        s.boxes.b1.id = "other";
+        s.entries.b1.id = "other";
       },
       (s) => {
-        s.boxes.b1.state = "exploded";
+        s.entries.b1.state = "exploded";
       },
       (s) => {
-        s.boxes.b1.history = "none";
+        s.entries.b1.history = "none";
       },
       (s) => {
-        s.boxes.b1.progress = [1];
+        s.entries.b1.amount = { done: "1" };
       },
       (s) => {
-        s.boxes.b1.progress = [5, 2];
+        s.entries.b1.amount = { done: -1 };
       },
       (s) => {
-        s.boxes.b1.progress = [1, 1e9];
+        s.entries.b1.amount = { done: 1, unit: "kg" };
       },
       (s) => {
-        s.boxes.b1.steps = Array.from({ length: 5000 }, () => ({
+        s.entries.b1.steps = Array.from({ length: 5000 }, () => ({
           state: "done",
         }));
       },
       (s) => {
-        s.boxes.b1.steps[0].state = "odd";
+        s.entries.b1.steps[0].state = "odd";
       },
       (s) => {
-        s.boxes.b1.parent = 7;
+        s.entries.b1.parent = 7;
+      },
+      (s) => {
+        s.entries.b1.permanent = false;
+      },
+      (s) => {
+        s.entries.b1.severity = "fatal";
+      },
+      (s) => {
+        s.entries.b1.exact = "x".repeat(CONSOLE_LIMITS.line + 50);
       },
     ];
     for (const breakIt of broken) {
@@ -328,7 +386,10 @@ describe("parseConsole", () => {
     expect(() => parseConsole(null, "x")).toThrow();
     expect(() => parseConsole([], "x")).toThrow();
     expect(() =>
-      parseConsole(JSON.parse('{"slots":[],"boxes":{"__proto__":{}}}'), "x"),
+      parseConsole(
+        JSON.parse('{"version":2,"items":[],"entries":{"__proto__":{}}}'),
+        "x",
+      ),
     ).toThrow();
   });
 });

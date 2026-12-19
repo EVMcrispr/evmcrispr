@@ -5,6 +5,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { isAddress, zeroAddress } from "viem";
@@ -150,7 +151,7 @@ export default defineCommand<AragonOS>({
   async run(
     module,
     { role, on, app, to, grantee, permissionManager },
-    { opts },
+    { opts, report },
   ) {
     if (on !== "on") {
       throw new ErrorException(`expected keyword "on", got "${on}"`);
@@ -177,6 +178,10 @@ export default defineCommand<AragonOS>({
 
     const dao = getModuleDAO(module);
 
-    return _grant(dao, permission);
+    return report
+      .task(
+        words`Grant ${words.or(role, "a role")} on ${words.or(app, "an app")} to ${words.or(grantee, "an account")}`,
+      )
+      .send("grant the permission", _grant(dao, permission), { noun: "grant" });
   },
 });

@@ -79,7 +79,7 @@ print $signed
         .execute(undefined, {
           handlers: {
             wallet: async (action) => {
-              expect(logs.join("\n")).toContain("EIP-712 signing payload");
+              expect(logs.join("\n")).toContain("Domain hash `0x");
               expect(output).toBe("");
               return account.signTypedData(JSON.parse(action.params[1]));
             },
@@ -116,7 +116,7 @@ print $signed
         cli.exited,
       ]);
       expect(exit).toBe(0);
-      expect(stderr).toContain("EIP-712 signing payload");
+      expect(stderr).toContain("Domain hash `0x");
       expect(stdout).toBe(output);
       expect(JSON.parse(output).signatures).toHaveLength(1);
       expect(output).toContain("9007199254740993");

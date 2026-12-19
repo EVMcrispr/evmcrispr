@@ -39,6 +39,7 @@ import {
   roundedExpressionParts,
 } from "../utils/checkedArithmetic";
 import { encodeCalldata } from "../utils/encoders";
+import { evaluateAll } from "../utils/evaluateAll";
 import { rpow } from "../utils/fixed";
 import { Num } from "../utils/Num";
 import { guardAbiInteger } from "./abi-guards";
@@ -2182,7 +2183,7 @@ export async function variadicOperands(
   if (argNodes.length < 2) {
     throw new ErrorException(`@${helper} needs at least two operands`);
   }
-  return Promise.all(argNodes.map((n) => compileOperand(ctx, n)));
+  return evaluateAll(ctx.interpreters, argNodes, (n) => compileOperand(ctx, n));
 }
 
 // ---------------------------------------------------------------------------

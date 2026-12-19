@@ -3,7 +3,8 @@ import { evml } from "@evmcrispr/core";
 import {
   custom,
   encodeFunctionData,
-  hashTypedData,
+  hashDomain,
+  hashStruct,
   parseAbi,
   type TypedDataDefinition,
   toHex,
@@ -49,6 +50,20 @@ describe("generic local-first helpers", () => {
       primaryType: "Test",
       message: { value: "9007199254740993" },
     };
+    const domainHash = hashDomain({
+      domain: { name: "Test", chainId: 1n },
+      types: {
+        EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "chainId", type: "uint256" },
+        ],
+      },
+    });
+    const messageHash = hashStruct({
+      data: { value: 9007199254740993n },
+      primaryType: "Test",
+      types: { Test: [{ name: "value", type: "uint256" }] },
+    });
     const logs: string[] = [];
     await evml
       .with({
@@ -60,7 +75,9 @@ describe("generic local-first helpers", () => {
       .execute(undefined, {
         handlers: {
           wallet: async (action) => {
-            expect(logs.join("\n")).toContain(hashTypedData(typed));
+            const shown = logs.join("\n");
+            expect(shown).toContain(`Domain hash \`${domainHash}\``);
+            expect(shown).toContain(`Message hash \`${messageHash}\``);
             expect(JSON.parse(action.params[1])).toEqual(typed);
             return account.signTypedData(typed);
           },

@@ -4,6 +4,7 @@ import {
   clientFor,
   ErrorException,
   encodeAction,
+  words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
@@ -28,8 +29,14 @@ import {
   OP_ROUTES,
   OP_TOKEN_PAIRS,
 } from "../addresses";
-import { buildArbDepositClaim, getArbDepositPhase } from "./lib/arbDeposit";
+import { received } from "../utils/words";
 import {
+  arbDepositStage,
+  buildArbDepositClaim,
+  getArbDepositPhase,
+} from "./lib/arbDeposit";
+import {
+  arbWithdrawalStage,
   buildArbWithdrawalClaim,
   getArbWithdrawalStatus,
 } from "./lib/arbWithdrawal";
@@ -41,6 +48,7 @@ import {
 import {
   buildOpWithdrawalClaim,
   getOpWithdrawalStatus,
+  opWithdrawalStage,
 } from "./lib/opWithdrawal";
 import type {
   BridgeAdapter,
@@ -146,6 +154,7 @@ function remoteToken(
 
 const native: BridgeAdapter = {
   name: "NativeBridge",
+  label: "native",
   kind: "onchain",
 
   supports(srcChainId, dstChainId, token) {
@@ -163,7 +172,7 @@ const native: BridgeAdapter = {
     return route?.kind === "op-withdrawal" || route?.kind === "arb-withdrawal";
   },
 
-  async quote(module, req): Promise<BridgeFeeQuote> {
+  async quote(module, req, report): Promise<BridgeFeeQuote> {
     const route = routeFor(req.srcChainId, req.dstChainId);
     if (!route) {
       throw new ErrorException(
@@ -177,8 +186,8 @@ const native: BridgeAdapter = {
     }
 
     if (route.kind === "op-withdrawal" || route.kind === "arb-withdrawal") {
-      module.context.log(
-        ":warning: canonical withdrawals take days (about 7 on OP Mainnet and Arbitrum, 1 to 5 on Base); finalize them with bridges:claim <tx-hash> after switching to mainnet",
+      report.warn(
+        "canonical withdrawals take days (about 7 on OP Mainnet and Arbitrum, 1 to 5 on Base); finalize them with bridges:claim <tx-hash> after switching to mainnet",
       );
     }
 
@@ -362,6 +371,38 @@ const native: BridgeAdapter = {
     return getOpDepositStatus(module, src);
   },
 
+  stepsAfterSend(srcChainId, dstChainId) {
+    const route = routeFor(srcChainId, dstChainId);
+    // Provable, proven and finalized; or confirmed and executed.
+    if (route?.kind === "op-withdrawal") return 3;
+    return route?.kind === "arb-withdrawal" ? 2 : 1;
+  },
+
+  async stage(module, src, sent) {
+    if (OP_L2_CHAINS.includes(src.chainId))
+      return opWithdrawalStage(module, src.chainId, src.hash, sent);
+    if (src.chainId === arbitrum.id)
+      return arbWithdrawalStage(module, src.logs, sent);
+    const arb = await arbDepositStage(module, src.logs, sent);
+    if (arb) return arb;
+    const status = await getOpDepositStatus(module, src);
+    const on = chainLabel(sent.dstChainId);
+    switch (status) {
+      case "done":
+        return { over: 1, end: "done", detail: received(sent) };
+      case "failed":
+        return {
+          over: 0,
+          end: "failed",
+          detail: words`Arrived but did not run. It can be replayed on ${on}`,
+        };
+      case "pending":
+        return { over: 0, detail: words`On its way to ${on}` };
+      default:
+        throw new ErrorException(`could not read the deposit on ${on}`);
+    }
+  },
+
   async buildClaim(module, src, dstChainId) {
     // A token deposit to Arbitrum whose automatic redeem failed: redeem
     // its ticket there.
@@ -386,6 +427,7 @@ const native: BridgeAdapter = {
 
   relayHandler: {
     id: "native",
+    name: "canonical bridge",
 
     sourceEvents(srcChainId) {
       if (srcChainId === mainnet.id) {
@@ -427,7 +469,7 @@ const native: BridgeAdapter = {
     },
 
     /** Replay the derived destination transaction the sequencer would run. */
-    async buildDelivery(module, log, ctx): Promise<Action[]> {
+    async buildDelivery(_module, log, ctx): Promise<Action[]> {
       const topic = log.topics[0]?.toLowerCase();
 
       if (topic === TRANSACTION_DEPOSITED_TOPIC.toLowerCase()) {
@@ -490,9 +532,8 @@ const native: BridgeAdapter = {
         ];
       }
 
-      void ctx;
       // Arbitrum ETH deposit: the retryable credits the sender on L2.
-      module.context.log(
+      ctx.report.note(
         "Arbitrum ETH deposits are credited to the sender on the destination fork",
       );
       return [];

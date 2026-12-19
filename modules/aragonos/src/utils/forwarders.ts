@@ -10,7 +10,6 @@ import {
   encodeAction,
   isTransactionAction,
   NodeType,
-  Num,
 } from "@evmcrispr/sdk";
 import {
   buildApprovalActions,
@@ -24,7 +23,7 @@ import {
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
 import type { PublicClient } from "viem";
-import { erc20Abi, parseAbi, toHex, zeroAddress } from "viem";
+import { parseAbi, toHex, zeroAddress } from "viem";
 import { encodeSmartCallScript } from "./evmscripts";
 
 /**
@@ -178,7 +177,7 @@ export const batchForwarderActions = async (
       // Check if fees are in ETH
       if (feeTokenAddress === zeroAddress) {
         value = feeAmount;
-      } else if (getSmartCompileContext(module)) {
+      } else {
         actions.push(
           ...(await buildApprovalActions(
             module,
@@ -188,30 +187,6 @@ export const batchForwarderActions = async (
             feeAmount,
           )),
         );
-      } else {
-        const allowance = await client.readContract({
-          address: feeTokenAddress,
-          abi: erc20Abi,
-          functionName: "allowance",
-          args: [await module.getSender(), forwarderAddress],
-        });
-
-        if (allowance > 0n && allowance < quotedFee) {
-          actions.push(
-            encodeAction(feeTokenAddress, "approve(address,uint256)", [
-              forwarderAddress,
-              Num.fromBigInt(0n),
-            ]),
-          );
-        }
-        if (allowance === 0n) {
-          actions.push(
-            encodeAction(feeTokenAddress, "approve(address,uint256)", [
-              forwarderAddress,
-              Num.fromBigInt(quotedFee),
-            ]),
-          );
-        }
       }
     }
 

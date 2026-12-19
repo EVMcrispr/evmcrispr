@@ -1,9 +1,11 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   Num,
   normalizeEnsName,
+  words,
 } from "@evmcrispr/sdk";
 import { labelhash } from "viem";
 import type Ens from "..";
@@ -49,7 +51,7 @@ export default defineCommand<Ens>({
         "New expiry timestamp (parent-controlled fuses only; defaults to the current expiry)",
     },
   ],
-  async run(module, { name, fuse, moreFuses }, { opts }) {
+  async run(module, { name, fuse, moreFuses }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     await refuseV2(await module.getClient(), chainId, name, "ens:set-fuses");
@@ -63,6 +65,11 @@ export default defineCommand<Ens>({
     }
 
     const fuses = encodeFuses([fuse, ...moreFuses]);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(words`Burn fuses of ${words.or(name, "the name")}`)
+        .send("burn the fuses", actions, { noun: "change" });
+
     const { fuses: currentFuses } = await getWrappedData(client, chainId, node);
     const nameWrapper = requireAddress(nameWrapperMap, chainId, "NameWrapper");
 
@@ -76,7 +83,7 @@ export default defineCommand<Ens>({
         );
       }
       const parentNode = getNode(labels.slice(1).join("."));
-      return [
+      return send(
         encodeAction(
           nameWrapper,
           "setChildFuses(bytes32,bytes32,uint32,uint64)",
@@ -87,15 +94,15 @@ export default defineCommand<Ens>({
             opts.expiry ?? Num.fromBigInt(0n),
           ],
         ),
-      ];
+      );
     }
 
     validateFusePrereqs(fuses, currentFuses);
-    return [
+    return send(
       encodeAction(nameWrapper, "setFuses(bytes32,uint16)", [
         node,
         Num.fromBigInt(BigInt(fuses)),
       ]),
-    ];
+    );
   },
 });

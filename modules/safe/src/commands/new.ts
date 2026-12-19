@@ -1,5 +1,5 @@
 import type { Address } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { safeDeployment } from "../addresses";
 import { toBigInt } from "../utils";
@@ -39,7 +39,7 @@ export default defineCommand<Safe>({
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, { owners }, { opts }) {
+  async run(module, { owners }, { opts, report }) {
     if (!owners?.length) {
       throw new ErrorException("at least one owner is required");
     }
@@ -66,10 +66,14 @@ export default defineCommand<Safe>({
       singleton,
     );
 
-    module.context.log(`Deploying new Safe at ${predicted}`);
+    report.note(words`Deploying new Safe at ${predicted}`);
 
-    return [
-      encodeSafeDeployment(deployment, initializer, saltNonce, singleton),
-    ];
+    return report
+      .task(words`Deploy Safe ${predicted}`)
+      .send(
+        "deploy",
+        encodeSafeDeployment(deployment, initializer, saltNonce, singleton),
+        { noun: "deployment" },
+      );
   },
 });

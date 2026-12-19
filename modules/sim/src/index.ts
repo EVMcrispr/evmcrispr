@@ -62,6 +62,20 @@ export default class Sim extends defineModule(
   /** In-flight cross-chain transfers awaiting their destination leg. */
   readonly pendingDeliveries: PendingDelivery[] = [];
 
+  /**
+   * Does something on the fork of another chain, then comes back: what a
+   * module that reads a chain other than the script's uses inside
+   * `sim:fork` (found structurally, as `forkComposer` is). The client
+   * points at that fork while `fn` runs; putting the caller's back is the
+   * caller's part. A chain the simulation has not been to is as it is
+   * upstream, so `fn` runs with the client it has. Null outside forks.
+   *
+   * One visit at a time (a visit inside another is fine): the forks of
+   * anvil and hardhat share one node, which goes from chain to chain.
+   */
+  visitFork: (<T>(chainId: number, fn: () => Promise<T>) => Promise<T>) | null =
+    null;
+
   registerRelayHandler(handler: RelayHandler): void {
     if (!this.relayHandlers.some((h) => h.id === handler.id)) {
       this.relayHandlers.push(handler);

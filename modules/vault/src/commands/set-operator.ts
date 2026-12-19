@@ -38,14 +38,22 @@ export default defineCommand<Vault>({
     on: () => [fieldItem("on")],
     approved: () => [fieldItem("false")],
   },
-  async run(module, { operator, on, vault, approved = true }) {
+  async run(module, { operator, on, vault, approved = true }, { report }) {
     if (on !== "on") {
       throw new ErrorException(`expected keyword "on", got "${on}"`);
     }
     rejectNative(vault);
     await requireOperatorSupport(module, vault);
-    return [
-      encodeAction(vault, "setOperator(address,bool)", [operator, approved]),
-    ];
+    return report
+      .task(
+        approved === false
+          ? "Revoke an operator of the vault"
+          : "Approve an operator of the vault",
+      )
+      .send(
+        "set the operator",
+        encodeAction(vault, "setOperator(address,bool)", [operator, approved]),
+        { noun: "change" },
+      );
   },
 });
