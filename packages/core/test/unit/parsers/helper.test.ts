@@ -1,6 +1,11 @@
 import { describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
-import { runCases, runErrorCase, runParser } from "@evmcrispr/test-utils/evml";
+import {
+  at,
+  runCases,
+  runErrorCase,
+  runParser,
+} from "@evmcrispr/test-utils/evml";
 import {
   HELPER_PARSER_ERROR,
   helperFunctionParser,
@@ -21,28 +26,25 @@ export const helperParserDescribe = () =>
                 target: {
                   type: "Bareword",
                   value: "anotherToken",
-                  loc: {
-                    start: { line: 1, col: 16 },
-                    end: { line: 1, col: 28 },
-                  },
+                  loc: at(1, 16, 28),
                 },
                 method: "symbol",
                 args: [],
-                loc: { start: { line: 1, col: 16 }, end: { line: 1, col: 38 } },
+                loc: at(1, 16, 38),
               },
               {
                 type: "StringLiteral",
                 value: "this is a string param",
-                loc: { start: { line: 1, col: 39 }, end: { line: 1, col: 63 } },
+                loc: at(1, 39, 63),
               },
               {
                 type: "NumberLiteral",
                 value: "10",
                 power: 18,
-                loc: { start: { line: 1, col: 64 }, end: { line: 1, col: 69 } },
+                loc: at(1, 64, 69),
               },
             ],
-            loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 70 } },
+            loc: at(1, 0, 70),
           },
           "invalid helper with call expression match",
         ],
@@ -51,14 +53,8 @@ export const helperParserDescribe = () =>
           {
             type: "HelperFunctionExpression",
             name: "token",
-            args: [
-              {
-                type: "Bareword",
-                value: "WETH",
-                loc: { start: { line: 1, col: 7 }, end: { line: 1, col: 11 } },
-              },
-            ],
-            loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 12 } },
+            args: [{ type: "Bareword", value: "WETH", loc: at(1, 7, 11) }],
+            loc: at(1, 0, 12),
           },
           "invalid helper match",
         ],
@@ -68,7 +64,7 @@ export const helperParserDescribe = () =>
             type: "HelperFunctionExpression",
             name: "now",
             args: [],
-            loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 4 } },
+            loc: at(1, 0, 4),
           },
           "invalid helper without args match",
         ],
@@ -78,46 +74,25 @@ export const helperParserDescribe = () =>
             type: "HelperFunctionExpression",
             name: "token",
             args: [
-              {
-                type: "StringLiteral",
-                value: "DAI",
-                loc: { start: { line: 1, col: 7 }, end: { line: 1, col: 12 } },
-              },
+              { type: "StringLiteral", value: "DAI", loc: at(1, 7, 12) },
               {
                 type: "HelperFunctionExpression",
                 name: "calc",
                 args: [
-                  {
-                    type: "NumberLiteral",
-                    value: "34",
-                    loc: {
-                      start: { line: 1, col: 19 },
-                      end: { line: 1, col: 21 },
-                    },
-                  },
+                  { type: "NumberLiteral", value: "34", loc: at(1, 19, 21) },
                   {
                     type: "HelperFunctionExpression",
                     name: "innerHelper",
                     args: [
-                      {
-                        type: "BoolLiteral",
-                        value: true,
-                        loc: {
-                          start: { line: 1, col: 35 },
-                          end: { line: 1, col: 39 },
-                        },
-                      },
+                      { type: "BoolLiteral", value: true, loc: at(1, 35, 39) },
                     ],
-                    loc: {
-                      start: { line: 1, col: 22 },
-                      end: { line: 1, col: 40 },
-                    },
+                    loc: at(1, 22, 40),
                   },
                 ],
-                loc: { start: { line: 1, col: 13 }, end: { line: 1, col: 41 } },
+                loc: at(1, 13, 41),
               },
             ],
-            loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 42 } },
+            loc: at(1, 0, 42),
           },
           "invalid nested helper match",
         ],
@@ -242,34 +217,19 @@ describe("Parsers - helper function (multiline)", () => {
       name: "helper",
     });
     expect(result.args).to.have.lengthOf(3);
-    expect(result.args[0]).to.deep.include({
-      type: "Bareword",
-      value: "arg1",
-    });
-    expect(result.args[0].loc).to.eql({
-      start: { line: 2, col: 2 },
-      end: { line: 2, col: 6 },
-    });
+    expect(result.args[0]).to.deep.include({ type: "Bareword", value: "arg1" });
+    expect(result.args[0].loc).to.eql(at(2, 2, 6));
     expect(result.args[1]).to.deep.include({
       type: "StringLiteral",
       value: "two\n  lines",
     });
-    expect(result.args[1].loc).to.eql({
-      start: { line: 3, col: 2 },
-      end: { line: 4, col: 8 },
-    });
+    expect(result.args[1].loc).to.eql(at(3, 2, 8, 4));
     expect(result.args[2]).to.deep.include({
       type: "NumberLiteral",
       value: "42",
     });
-    expect(result.args[2].loc).to.eql({
-      start: { line: 5, col: 2 },
-      end: { line: 5, col: 4 },
-    });
-    expect(result.loc).to.eql({
-      start: { line: 1, col: 0 },
-      end: { line: 6, col: 1 },
-    });
+    expect(result.args[2].loc).to.eql(at(5, 2, 4));
+    expect(result.loc).to.eql(at(1, 0, 1, 6));
   });
 
   it("should parse a helper with newlines around the parens", () => {

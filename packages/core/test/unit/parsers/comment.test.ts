@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { type Case, runCases } from "@evmcrispr/test-utils/evml";
+import { at, type Case, runCases } from "@evmcrispr/test-utils/evml";
 import { parseScript, scriptParser } from "../../../src";
 
 describe("Parsers - comment", () => {
@@ -21,61 +21,17 @@ describe("Parsers - comment", () => {
             type: "CommandExpression",
             name: "load",
             args: [
-              {
-                type: "Bareword",
-                value: "aragonos",
-                loc: {
-                  start: {
-                    line: 3,
-                    col: 13,
-                  },
-                  end: {
-                    line: 3,
-                    col: 21,
-                  },
-                },
-              },
+              { type: "Bareword", value: "aragonos", loc: at(3, 13, 21) },
               {
                 type: "ArrayExpression",
                 elements: [
-                  {
-                    type: "Bareword",
-                    value: "connect",
-                    loc: {
-                      start: {
-                        line: 3,
-                        col: 23,
-                      },
-                      end: {
-                        line: 3,
-                        col: 30,
-                      },
-                    },
-                  },
+                  { type: "Bareword", value: "connect", loc: at(3, 23, 30) },
                 ],
-                loc: {
-                  start: {
-                    line: 3,
-                    col: 22,
-                  },
-                  end: {
-                    line: 3,
-                    col: 31,
-                  },
-                },
+                loc: at(3, 22, 31),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 3,
-                col: 8,
-              },
-              end: {
-                line: 3,
-                col: 31,
-              },
-            },
+            loc: at(3, 8, 31),
           },
           {
             type: "CommandExpression",
@@ -84,44 +40,17 @@ describe("Parsers - comment", () => {
               {
                 type: "VariableIdentifier",
                 value: "$var1",
-                loc: {
-                  start: {
-                    line: 6,
-                    col: 12,
-                  },
-                  end: {
-                    line: 6,
-                    col: 17,
-                  },
-                },
+                loc: at(6, 12, 17),
               },
               {
                 type: "NumberLiteral",
                 value: "1",
                 power: 18,
-                loc: {
-                  start: {
-                    line: 6,
-                    col: 18,
-                  },
-                  end: {
-                    line: 6,
-                    col: 22,
-                  },
-                },
+                loc: at(6, 18, 22),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 6,
-                col: 8,
-              },
-              end: {
-                line: 6,
-                col: 22,
-              },
-            },
+            loc: at(6, 8, 22),
           },
         ],
       },
@@ -143,61 +72,17 @@ describe("Parsers - comment", () => {
             type: "CommandExpression",
             name: "load",
             args: [
-              {
-                type: "Bareword",
-                value: "aragonos",
-                loc: {
-                  start: {
-                    line: 2,
-                    col: 15,
-                  },
-                  end: {
-                    line: 2,
-                    col: 23,
-                  },
-                },
-              },
+              { type: "Bareword", value: "aragonos", loc: at(2, 15, 23) },
               {
                 type: "ArrayExpression",
                 elements: [
-                  {
-                    type: "Bareword",
-                    value: "connect",
-                    loc: {
-                      start: {
-                        line: 2,
-                        col: 25,
-                      },
-                      end: {
-                        line: 2,
-                        col: 32,
-                      },
-                    },
-                  },
+                  { type: "Bareword", value: "connect", loc: at(2, 25, 32) },
                 ],
-                loc: {
-                  start: {
-                    line: 2,
-                    col: 24,
-                  },
-                  end: {
-                    line: 2,
-                    col: 33,
-                  },
-                },
+                loc: at(2, 24, 33),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 2,
-                col: 10,
-              },
-              end: {
-                line: 2,
-                col: 33,
-              },
-            },
+            loc: at(2, 10, 33),
           },
           {
             type: "CommandExpression",
@@ -206,44 +91,17 @@ describe("Parsers - comment", () => {
               {
                 type: "VariableIdentifier",
                 value: "$var1",
-                loc: {
-                  start: {
-                    line: 3,
-                    col: 14,
-                  },
-                  end: {
-                    line: 3,
-                    col: 19,
-                  },
-                },
+                loc: at(3, 14, 19),
               },
               {
                 type: "NumberLiteral",
                 value: "1",
                 power: 18,
-                loc: {
-                  start: {
-                    line: 3,
-                    col: 20,
-                  },
-                  end: {
-                    line: 3,
-                    col: 24,
-                  },
-                },
+                loc: at(3, 20, 24),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 3,
-                col: 10,
-              },
-              end: {
-                line: 3,
-                col: 24,
-              },
-            },
+            loc: at(3, 10, 24),
           },
         ],
       },
@@ -268,23 +126,17 @@ describe("Parsers - comment", () => {
               {
                 type: "VariableIdentifier",
                 value: "$var1",
-                loc: {
-                  start: { line: 3, col: 12 },
-                  end: { line: 3, col: 17 },
-                },
+                loc: at(3, 12, 17),
               },
               {
                 type: "NumberLiteral",
                 value: "1",
                 power: 18,
-                loc: {
-                  start: { line: 3, col: 18 },
-                  end: { line: 3, col: 22 },
-                },
+                loc: at(3, 18, 22),
               },
             ],
             opts: [],
-            loc: { start: { line: 3, col: 8 }, end: { line: 3, col: 22 } },
+            loc: at(3, 8, 22),
           },
         ],
       },
@@ -309,23 +161,17 @@ describe("Parsers - comment", () => {
               {
                 type: "VariableIdentifier",
                 value: "$var1",
-                loc: {
-                  start: { line: 3, col: 12 },
-                  end: { line: 3, col: 17 },
-                },
+                loc: at(3, 12, 17),
               },
               {
                 type: "NumberLiteral",
                 value: "1",
                 power: 18,
-                loc: {
-                  start: { line: 3, col: 18 },
-                  end: { line: 3, col: 22 },
-                },
+                loc: at(3, 18, 22),
               },
             ],
             opts: [],
-            loc: { start: { line: 3, col: 8 }, end: { line: 3, col: 22 } },
+            loc: at(3, 8, 22),
           },
         ],
       },

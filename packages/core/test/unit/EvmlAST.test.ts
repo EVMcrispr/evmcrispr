@@ -1,5 +1,6 @@
 import { beforeEach, describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
+import { at } from "@evmcrispr/test-utils/evml";
 import { DAO, DAO2, DAO3 } from "../../../../modules/aragonos/test/fixtures";
 import type { EvmlAST } from "../../src/EvmlAST";
 import { parseScript } from "../../src/parsers/script";
@@ -34,33 +35,9 @@ describe("EvmlAST", () => {
       expect(ast.getCommandAtLine(9)).to.eql({
         type: "CommandExpression",
         name: "install",
-        args: [
-          {
-            type: "Bareword",
-            value: "vault:new",
-            loc: {
-              start: {
-                line: 9,
-                col: 16,
-              },
-              end: {
-                line: 9,
-                col: 25,
-              },
-            },
-          },
-        ],
+        args: [{ type: "Bareword", value: "vault:new", loc: at(9, 16, 25) }],
         opts: [],
-        loc: {
-          start: {
-            line: 9,
-            col: 8,
-          },
-          end: {
-            line: 9,
-            col: 25,
-          },
-        },
+        loc: at(9, 8, 25),
       });
     });
 
@@ -83,64 +60,16 @@ describe("EvmlAST", () => {
         {
           type: "CommandExpression",
           name: "load",
-          args: [
-            {
-              type: "Bareword",
-              value: "aragonos",
-              loc: {
-                start: {
-                  line: 2,
-                  col: 9,
-                },
-                end: {
-                  line: 2,
-                  col: 17,
-                },
-              },
-            },
-          ],
+          args: [{ type: "Bareword", value: "aragonos", loc: at(2, 9, 17) }],
           opts: [],
-          loc: {
-            start: {
-              line: 2,
-              col: 4,
-            },
-            end: {
-              line: 2,
-              col: 17,
-            },
-          },
+          loc: at(2, 4, 17),
         },
         {
           type: "CommandExpression",
           name: "load",
-          args: [
-            {
-              type: "Bareword",
-              value: "giveth",
-              loc: {
-                start: {
-                  line: 3,
-                  col: 9,
-                },
-                end: {
-                  line: 3,
-                  col: 15,
-                },
-              },
-            },
-          ],
+          args: [{ type: "Bareword", value: "giveth", loc: at(3, 9, 15) }],
           opts: [],
-          loc: {
-            start: {
-              line: 3,
-              col: 4,
-            },
-            end: {
-              line: 3,
-              col: 15,
-            },
-          },
+          loc: at(3, 4, 15),
         },
         {
           type: "CommandExpression",
@@ -150,16 +79,7 @@ describe("EvmlAST", () => {
             {
               type: "AddressLiteral",
               value: "0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8",
-              loc: {
-                start: {
-                  line: 5,
-                  col: 21,
-                },
-                end: {
-                  line: 5,
-                  col: 63,
-                },
-              },
+              loc: at(5, 21, 63),
             },
             {
               type: "BlockExpression",
@@ -171,43 +91,12 @@ describe("EvmlAST", () => {
                     {
                       type: "VariableIdentifier",
                       value: "$dao1Variable",
-                      loc: {
-                        start: {
-                          line: 6,
-                          col: 10,
-                        },
-                        end: {
-                          line: 6,
-                          col: 23,
-                        },
-                      },
+                      loc: at(6, 10, 23),
                     },
-                    {
-                      type: "Bareword",
-                      value: "agent",
-                      loc: {
-                        start: {
-                          line: 6,
-                          col: 24,
-                        },
-                        end: {
-                          line: 6,
-                          col: 29,
-                        },
-                      },
-                    },
+                    { type: "Bareword", value: "agent", loc: at(6, 24, 29) },
                   ],
                   opts: [],
-                  loc: {
-                    start: {
-                      line: 6,
-                      col: 6,
-                    },
-                    end: {
-                      line: 6,
-                      col: 29,
-                    },
-                  },
+                  loc: at(6, 6, 29),
                 },
                 {
                   type: "CommandExpression",
@@ -216,16 +105,7 @@ describe("EvmlAST", () => {
                     {
                       type: "AddressLiteral",
                       value: "0x8ccbeab14b5ac4a431fffc39f4bec4089020a155",
-                      loc: {
-                        start: {
-                          line: 7,
-                          col: 14,
-                        },
-                        end: {
-                          line: 7,
-                          col: 56,
-                        },
-                      },
+                      loc: at(7, 14, 56),
                     },
                     {
                       type: "BlockExpression",
@@ -237,43 +117,16 @@ describe("EvmlAST", () => {
                             {
                               type: "VariableIdentifier",
                               value: "$dao2Variable",
-                              loc: {
-                                start: {
-                                  line: 8,
-                                  col: 12,
-                                },
-                                end: {
-                                  line: 8,
-                                  col: 25,
-                                },
-                              },
+                              loc: at(8, 12, 25),
                             },
                             {
                               type: "Bareword",
                               value: "vault",
-                              loc: {
-                                start: {
-                                  line: 8,
-                                  col: 26,
-                                },
-                                end: {
-                                  line: 8,
-                                  col: 31,
-                                },
-                              },
+                              loc: at(8, 26, 31),
                             },
                           ],
                           opts: [],
-                          loc: {
-                            start: {
-                              line: 8,
-                              col: 8,
-                            },
-                            end: {
-                              line: 8,
-                              col: 31,
-                            },
-                          },
+                          loc: at(8, 8, 31),
                         },
                         {
                           type: "CommandExpression",
@@ -282,79 +135,25 @@ describe("EvmlAST", () => {
                             {
                               type: "Bareword",
                               value: "vault:new",
-                              loc: {
-                                start: {
-                                  line: 9,
-                                  col: 16,
-                                },
-                                end: {
-                                  line: 9,
-                                  col: 25,
-                                },
-                              },
+                              loc: at(9, 16, 25),
                             },
                           ],
                           opts: [],
-                          loc: {
-                            start: {
-                              line: 9,
-                              col: 8,
-                            },
-                            end: {
-                              line: 9,
-                              col: 25,
-                            },
-                          },
+                          loc: at(9, 8, 25),
                         },
                       ],
-                      loc: {
-                        start: {
-                          line: 7,
-                          col: 57,
-                        },
-                        end: {
-                          line: 10,
-                          col: 7,
-                        },
-                      },
+                      loc: at(7, 57, 7, 10),
                     },
                   ],
                   opts: [],
-                  loc: {
-                    start: {
-                      line: 7,
-                      col: 6,
-                    },
-                    end: {
-                      line: 10,
-                      col: 7,
-                    },
-                  },
+                  loc: at(7, 6, 7, 10),
                 },
               ],
-              loc: {
-                start: {
-                  line: 5,
-                  col: 64,
-                },
-                end: {
-                  line: 11,
-                  col: 5,
-                },
-              },
+              loc: at(5, 64, 5, 11),
             },
           ],
           opts: [],
-          loc: {
-            start: {
-              line: 5,
-              col: 4,
-            },
-            end: {
-              line: 11,
-              col: 5,
-            },
-          },
+          loc: at(5, 4, 5, 11),
         },
       ]);
     });
@@ -364,64 +163,16 @@ describe("EvmlAST", () => {
           {
             type: "CommandExpression",
             name: "load",
-            args: [
-              {
-                type: "Bareword",
-                value: "aragonos",
-                loc: {
-                  start: {
-                    line: 2,
-                    col: 9,
-                  },
-                  end: {
-                    line: 2,
-                    col: 17,
-                  },
-                },
-              },
-            ],
+            args: [{ type: "Bareword", value: "aragonos", loc: at(2, 9, 17) }],
             opts: [],
-            loc: {
-              start: {
-                line: 2,
-                col: 4,
-              },
-              end: {
-                line: 2,
-                col: 17,
-              },
-            },
+            loc: at(2, 4, 17),
           },
           {
             type: "CommandExpression",
             name: "load",
-            args: [
-              {
-                type: "Bareword",
-                value: "giveth",
-                loc: {
-                  start: {
-                    line: 3,
-                    col: 9,
-                  },
-                  end: {
-                    line: 3,
-                    col: 15,
-                  },
-                },
-              },
-            ],
+            args: [{ type: "Bareword", value: "giveth", loc: at(3, 9, 15) }],
             opts: [],
-            loc: {
-              start: {
-                line: 3,
-                col: 4,
-              },
-              end: {
-                line: 3,
-                col: 15,
-              },
-            },
+            loc: at(3, 4, 15),
           },
           {
             type: "CommandExpression",
@@ -431,16 +182,7 @@ describe("EvmlAST", () => {
               {
                 type: "AddressLiteral",
                 value: "0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8",
-                loc: {
-                  start: {
-                    line: 5,
-                    col: 21,
-                  },
-                  end: {
-                    line: 5,
-                    col: 63,
-                  },
-                },
+                loc: at(5, 21, 63),
               },
               {
                 type: "BlockExpression",
@@ -452,43 +194,12 @@ describe("EvmlAST", () => {
                       {
                         type: "VariableIdentifier",
                         value: "$dao1Variable",
-                        loc: {
-                          start: {
-                            line: 6,
-                            col: 10,
-                          },
-                          end: {
-                            line: 6,
-                            col: 23,
-                          },
-                        },
+                        loc: at(6, 10, 23),
                       },
-                      {
-                        type: "Bareword",
-                        value: "agent",
-                        loc: {
-                          start: {
-                            line: 6,
-                            col: 24,
-                          },
-                          end: {
-                            line: 6,
-                            col: 29,
-                          },
-                        },
-                      },
+                      { type: "Bareword", value: "agent", loc: at(6, 24, 29) },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 6,
-                        col: 6,
-                      },
-                      end: {
-                        line: 6,
-                        col: 29,
-                      },
-                    },
+                    loc: at(6, 6, 29),
                   },
                   {
                     type: "CommandExpression",
@@ -497,16 +208,7 @@ describe("EvmlAST", () => {
                       {
                         type: "AddressLiteral",
                         value: "0x8ccbeab14b5ac4a431fffc39f4bec4089020a155",
-                        loc: {
-                          start: {
-                            line: 7,
-                            col: 14,
-                          },
-                          end: {
-                            line: 7,
-                            col: 56,
-                          },
-                        },
+                        loc: at(7, 14, 56),
                       },
                       {
                         type: "BlockExpression",
@@ -518,43 +220,16 @@ describe("EvmlAST", () => {
                               {
                                 type: "VariableIdentifier",
                                 value: "$dao2Variable",
-                                loc: {
-                                  start: {
-                                    line: 8,
-                                    col: 12,
-                                  },
-                                  end: {
-                                    line: 8,
-                                    col: 25,
-                                  },
-                                },
+                                loc: at(8, 12, 25),
                               },
                               {
                                 type: "Bareword",
                                 value: "vault",
-                                loc: {
-                                  start: {
-                                    line: 8,
-                                    col: 26,
-                                  },
-                                  end: {
-                                    line: 8,
-                                    col: 31,
-                                  },
-                                },
+                                loc: at(8, 26, 31),
                               },
                             ],
                             opts: [],
-                            loc: {
-                              start: {
-                                line: 8,
-                                col: 8,
-                              },
-                              end: {
-                                line: 8,
-                                col: 31,
-                              },
-                            },
+                            loc: at(8, 8, 31),
                           },
                           {
                             type: "CommandExpression",
@@ -563,79 +238,25 @@ describe("EvmlAST", () => {
                               {
                                 type: "Bareword",
                                 value: "vault:new",
-                                loc: {
-                                  start: {
-                                    line: 9,
-                                    col: 16,
-                                  },
-                                  end: {
-                                    line: 9,
-                                    col: 25,
-                                  },
-                                },
+                                loc: at(9, 16, 25),
                               },
                             ],
                             opts: [],
-                            loc: {
-                              start: {
-                                line: 9,
-                                col: 8,
-                              },
-                              end: {
-                                line: 9,
-                                col: 25,
-                              },
-                            },
+                            loc: at(9, 8, 25),
                           },
                         ],
-                        loc: {
-                          start: {
-                            line: 7,
-                            col: 57,
-                          },
-                          end: {
-                            line: 10,
-                            col: 7,
-                          },
-                        },
+                        loc: at(7, 57, 7, 10),
                       },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 7,
-                        col: 6,
-                      },
-                      end: {
-                        line: 10,
-                        col: 7,
-                      },
-                    },
+                    loc: at(7, 6, 7, 10),
                   },
                 ],
-                loc: {
-                  start: {
-                    line: 5,
-                    col: 64,
-                  },
-                  end: {
-                    line: 11,
-                    col: 5,
-                  },
-                },
+                loc: at(5, 64, 5, 11),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 5,
-                col: 4,
-              },
-              end: {
-                line: 11,
-                col: 5,
-              },
-            },
+            loc: at(5, 4, 5, 11),
           },
           {
             type: "CommandExpression",
@@ -644,43 +265,12 @@ describe("EvmlAST", () => {
               {
                 type: "VariableIdentifier",
                 value: "$dao1Variable",
-                loc: {
-                  start: {
-                    line: 6,
-                    col: 10,
-                  },
-                  end: {
-                    line: 6,
-                    col: 23,
-                  },
-                },
+                loc: at(6, 10, 23),
               },
-              {
-                type: "Bareword",
-                value: "agent",
-                loc: {
-                  start: {
-                    line: 6,
-                    col: 24,
-                  },
-                  end: {
-                    line: 6,
-                    col: 29,
-                  },
-                },
-              },
+              { type: "Bareword", value: "agent", loc: at(6, 24, 29) },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 6,
-                col: 6,
-              },
-              end: {
-                line: 6,
-                col: 29,
-              },
-            },
+            loc: at(6, 6, 29),
           },
           {
             type: "CommandExpression",
@@ -689,16 +279,7 @@ describe("EvmlAST", () => {
               {
                 type: "AddressLiteral",
                 value: "0x8ccbeab14b5ac4a431fffc39f4bec4089020a155",
-                loc: {
-                  start: {
-                    line: 7,
-                    col: 14,
-                  },
-                  end: {
-                    line: 7,
-                    col: 56,
-                  },
-                },
+                loc: at(7, 14, 56),
               },
               {
                 type: "BlockExpression",
@@ -710,43 +291,12 @@ describe("EvmlAST", () => {
                       {
                         type: "VariableIdentifier",
                         value: "$dao2Variable",
-                        loc: {
-                          start: {
-                            line: 8,
-                            col: 12,
-                          },
-                          end: {
-                            line: 8,
-                            col: 25,
-                          },
-                        },
+                        loc: at(8, 12, 25),
                       },
-                      {
-                        type: "Bareword",
-                        value: "vault",
-                        loc: {
-                          start: {
-                            line: 8,
-                            col: 26,
-                          },
-                          end: {
-                            line: 8,
-                            col: 31,
-                          },
-                        },
-                      },
+                      { type: "Bareword", value: "vault", loc: at(8, 26, 31) },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 8,
-                        col: 8,
-                      },
-                      end: {
-                        line: 8,
-                        col: 31,
-                      },
-                    },
+                    loc: at(8, 8, 31),
                   },
                   {
                     type: "CommandExpression",
@@ -755,54 +305,18 @@ describe("EvmlAST", () => {
                       {
                         type: "Bareword",
                         value: "vault:new",
-                        loc: {
-                          start: {
-                            line: 9,
-                            col: 16,
-                          },
-                          end: {
-                            line: 9,
-                            col: 25,
-                          },
-                        },
+                        loc: at(9, 16, 25),
                       },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 9,
-                        col: 8,
-                      },
-                      end: {
-                        line: 9,
-                        col: 25,
-                      },
-                    },
+                    loc: at(9, 8, 25),
                   },
                 ],
-                loc: {
-                  start: {
-                    line: 7,
-                    col: 57,
-                  },
-                  end: {
-                    line: 10,
-                    col: 7,
-                  },
-                },
+                loc: at(7, 57, 7, 10),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 7,
-                col: 6,
-              },
-              end: {
-                line: 10,
-                col: 7,
-              },
-            },
+            loc: at(7, 6, 7, 10),
           },
           {
             type: "CommandExpression",
@@ -811,74 +325,21 @@ describe("EvmlAST", () => {
               {
                 type: "VariableIdentifier",
                 value: "$dao2Variable",
-                loc: {
-                  start: {
-                    line: 8,
-                    col: 12,
-                  },
-                  end: {
-                    line: 8,
-                    col: 25,
-                  },
-                },
+                loc: at(8, 12, 25),
               },
-              {
-                type: "Bareword",
-                value: "vault",
-                loc: {
-                  start: {
-                    line: 8,
-                    col: 26,
-                  },
-                  end: {
-                    line: 8,
-                    col: 31,
-                  },
-                },
-              },
+              { type: "Bareword", value: "vault", loc: at(8, 26, 31) },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 8,
-                col: 8,
-              },
-              end: {
-                line: 8,
-                col: 31,
-              },
-            },
+            loc: at(8, 8, 31),
           },
           {
             type: "CommandExpression",
             name: "install",
             args: [
-              {
-                type: "Bareword",
-                value: "vault:new",
-                loc: {
-                  start: {
-                    line: 9,
-                    col: 16,
-                  },
-                  end: {
-                    line: 9,
-                    col: 25,
-                  },
-                },
-              },
+              { type: "Bareword", value: "vault:new", loc: at(9, 16, 25) },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 9,
-                col: 8,
-              },
-              end: {
-                line: 9,
-                col: 25,
-              },
-            },
+            loc: at(9, 8, 25),
           },
         ]);
       });
@@ -888,64 +349,16 @@ describe("EvmlAST", () => {
           {
             type: "CommandExpression",
             name: "load",
-            args: [
-              {
-                type: "Bareword",
-                value: "aragonos",
-                loc: {
-                  start: {
-                    line: 2,
-                    col: 9,
-                  },
-                  end: {
-                    line: 2,
-                    col: 17,
-                  },
-                },
-              },
-            ],
+            args: [{ type: "Bareword", value: "aragonos", loc: at(2, 9, 17) }],
             opts: [],
-            loc: {
-              start: {
-                line: 2,
-                col: 4,
-              },
-              end: {
-                line: 2,
-                col: 17,
-              },
-            },
+            loc: at(2, 4, 17),
           },
           {
             type: "CommandExpression",
             name: "load",
-            args: [
-              {
-                type: "Bareword",
-                value: "giveth",
-                loc: {
-                  start: {
-                    line: 3,
-                    col: 9,
-                  },
-                  end: {
-                    line: 3,
-                    col: 15,
-                  },
-                },
-              },
-            ],
+            args: [{ type: "Bareword", value: "giveth", loc: at(3, 9, 15) }],
             opts: [],
-            loc: {
-              start: {
-                line: 3,
-                col: 4,
-              },
-              end: {
-                line: 3,
-                col: 15,
-              },
-            },
+            loc: at(3, 4, 15),
           },
           {
             type: "CommandExpression",
@@ -955,16 +368,7 @@ describe("EvmlAST", () => {
               {
                 type: "AddressLiteral",
                 value: "0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8",
-                loc: {
-                  start: {
-                    line: 5,
-                    col: 21,
-                  },
-                  end: {
-                    line: 5,
-                    col: 63,
-                  },
-                },
+                loc: at(5, 21, 63),
               },
               {
                 type: "BlockExpression",
@@ -976,43 +380,12 @@ describe("EvmlAST", () => {
                       {
                         type: "VariableIdentifier",
                         value: "$dao1Variable",
-                        loc: {
-                          start: {
-                            line: 6,
-                            col: 10,
-                          },
-                          end: {
-                            line: 6,
-                            col: 23,
-                          },
-                        },
+                        loc: at(6, 10, 23),
                       },
-                      {
-                        type: "Bareword",
-                        value: "agent",
-                        loc: {
-                          start: {
-                            line: 6,
-                            col: 24,
-                          },
-                          end: {
-                            line: 6,
-                            col: 29,
-                          },
-                        },
-                      },
+                      { type: "Bareword", value: "agent", loc: at(6, 24, 29) },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 6,
-                        col: 6,
-                      },
-                      end: {
-                        line: 6,
-                        col: 29,
-                      },
-                    },
+                    loc: at(6, 6, 29),
                   },
                   {
                     type: "CommandExpression",
@@ -1021,16 +394,7 @@ describe("EvmlAST", () => {
                       {
                         type: "AddressLiteral",
                         value: "0x8ccbeab14b5ac4a431fffc39f4bec4089020a155",
-                        loc: {
-                          start: {
-                            line: 7,
-                            col: 14,
-                          },
-                          end: {
-                            line: 7,
-                            col: 56,
-                          },
-                        },
+                        loc: at(7, 14, 56),
                       },
                       {
                         type: "BlockExpression",
@@ -1042,43 +406,16 @@ describe("EvmlAST", () => {
                               {
                                 type: "VariableIdentifier",
                                 value: "$dao2Variable",
-                                loc: {
-                                  start: {
-                                    line: 8,
-                                    col: 12,
-                                  },
-                                  end: {
-                                    line: 8,
-                                    col: 25,
-                                  },
-                                },
+                                loc: at(8, 12, 25),
                               },
                               {
                                 type: "Bareword",
                                 value: "vault",
-                                loc: {
-                                  start: {
-                                    line: 8,
-                                    col: 26,
-                                  },
-                                  end: {
-                                    line: 8,
-                                    col: 31,
-                                  },
-                                },
+                                loc: at(8, 26, 31),
                               },
                             ],
                             opts: [],
-                            loc: {
-                              start: {
-                                line: 8,
-                                col: 8,
-                              },
-                              end: {
-                                line: 8,
-                                col: 31,
-                              },
-                            },
+                            loc: at(8, 8, 31),
                           },
                           {
                             type: "CommandExpression",
@@ -1087,79 +424,25 @@ describe("EvmlAST", () => {
                               {
                                 type: "Bareword",
                                 value: "vault:new",
-                                loc: {
-                                  start: {
-                                    line: 9,
-                                    col: 16,
-                                  },
-                                  end: {
-                                    line: 9,
-                                    col: 25,
-                                  },
-                                },
+                                loc: at(9, 16, 25),
                               },
                             ],
                             opts: [],
-                            loc: {
-                              start: {
-                                line: 9,
-                                col: 8,
-                              },
-                              end: {
-                                line: 9,
-                                col: 25,
-                              },
-                            },
+                            loc: at(9, 8, 25),
                           },
                         ],
-                        loc: {
-                          start: {
-                            line: 7,
-                            col: 57,
-                          },
-                          end: {
-                            line: 10,
-                            col: 7,
-                          },
-                        },
+                        loc: at(7, 57, 7, 10),
                       },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 7,
-                        col: 6,
-                      },
-                      end: {
-                        line: 10,
-                        col: 7,
-                      },
-                    },
+                    loc: at(7, 6, 7, 10),
                   },
                 ],
-                loc: {
-                  start: {
-                    line: 5,
-                    col: 64,
-                  },
-                  end: {
-                    line: 11,
-                    col: 5,
-                  },
-                },
+                loc: at(5, 64, 5, 11),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 5,
-                col: 4,
-              },
-              end: {
-                line: 11,
-                col: 5,
-              },
-            },
+            loc: at(5, 4, 5, 11),
           },
           {
             type: "CommandExpression",
@@ -1168,43 +451,12 @@ describe("EvmlAST", () => {
               {
                 type: "VariableIdentifier",
                 value: "$dao1Variable",
-                loc: {
-                  start: {
-                    line: 6,
-                    col: 10,
-                  },
-                  end: {
-                    line: 6,
-                    col: 23,
-                  },
-                },
+                loc: at(6, 10, 23),
               },
-              {
-                type: "Bareword",
-                value: "agent",
-                loc: {
-                  start: {
-                    line: 6,
-                    col: 24,
-                  },
-                  end: {
-                    line: 6,
-                    col: 29,
-                  },
-                },
-              },
+              { type: "Bareword", value: "agent", loc: at(6, 24, 29) },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 6,
-                col: 6,
-              },
-              end: {
-                line: 6,
-                col: 29,
-              },
-            },
+            loc: at(6, 6, 29),
           },
           {
             type: "CommandExpression",
@@ -1213,43 +465,12 @@ describe("EvmlAST", () => {
               {
                 type: "VariableIdentifier",
                 value: "$dao2Variable",
-                loc: {
-                  start: {
-                    line: 8,
-                    col: 12,
-                  },
-                  end: {
-                    line: 8,
-                    col: 25,
-                  },
-                },
+                loc: at(8, 12, 25),
               },
-              {
-                type: "Bareword",
-                value: "vault",
-                loc: {
-                  start: {
-                    line: 8,
-                    col: 26,
-                  },
-                  end: {
-                    line: 8,
-                    col: 31,
-                  },
-                },
-              },
+              { type: "Bareword", value: "vault", loc: at(8, 26, 31) },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 8,
-                col: 8,
-              },
-              end: {
-                line: 8,
-                col: 31,
-              },
-            },
+            loc: at(8, 8, 31),
           },
           {
             type: "CommandExpression",
@@ -1259,45 +480,10 @@ describe("EvmlAST", () => {
               {
                 type: "ArrayExpression",
                 elements: [
-                  {
-                    type: "Bareword",
-                    value: "object",
-                    loc: {
-                      start: {
-                        line: 13,
-                        col: 22,
-                      },
-                      end: {
-                        line: 13,
-                        col: 28,
-                      },
-                    },
-                  },
-                  {
-                    type: "Bareword",
-                    value: "Object",
-                    loc: {
-                      start: {
-                        line: 13,
-                        col: 29,
-                      },
-                      end: {
-                        line: 13,
-                        col: 35,
-                      },
-                    },
-                  },
+                  { type: "Bareword", value: "object", loc: at(13, 22, 28) },
+                  { type: "Bareword", value: "Object", loc: at(13, 29, 35) },
                 ],
-                loc: {
-                  start: {
-                    line: 13,
-                    col: 21,
-                  },
-                  end: {
-                    line: 13,
-                    col: 36,
-                  },
-                },
+                loc: at(13, 21, 36),
               },
               {
                 type: "BlockExpression",
@@ -1309,82 +495,28 @@ describe("EvmlAST", () => {
                       {
                         type: "Bareword",
                         value: "voting",
-                        loc: {
-                          start: {
-                            line: 14,
-                            col: 13,
-                          },
-                          end: {
-                            line: 14,
-                            col: 19,
-                          },
-                        },
+                        loc: at(14, 13, 19),
                       },
                       {
                         type: "Bareword",
                         value: "token-manager",
-                        loc: {
-                          start: {
-                            line: 14,
-                            col: 20,
-                          },
-                          end: {
-                            line: 14,
-                            col: 33,
-                          },
-                        },
+                        loc: at(14, 20, 33),
                       },
                       {
                         type: "Bareword",
                         value: "MINT_ROLE",
-                        loc: {
-                          start: {
-                            line: 14,
-                            col: 34,
-                          },
-                          end: {
-                            line: 14,
-                            col: 43,
-                          },
-                        },
+                        loc: at(14, 34, 43),
                       },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 14,
-                        col: 6,
-                      },
-                      end: {
-                        line: 14,
-                        col: 43,
-                      },
-                    },
+                    loc: at(14, 6, 43),
                   },
                 ],
-                loc: {
-                  start: {
-                    line: 13,
-                    col: 37,
-                  },
-                  end: {
-                    line: 15,
-                    col: 5,
-                  },
-                },
+                loc: at(13, 37, 5, 15),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 13,
-                col: 4,
-              },
-              end: {
-                line: 15,
-                col: 5,
-              },
-            },
+            loc: at(13, 4, 5, 15),
           },
           {
             type: "CommandExpression",
@@ -1393,43 +525,12 @@ describe("EvmlAST", () => {
               {
                 type: "VariableIdentifier",
                 value: "$globalScopeVariable",
-                loc: {
-                  start: {
-                    line: 17,
-                    col: 8,
-                  },
-                  end: {
-                    line: 17,
-                    col: 28,
-                  },
-                },
+                loc: at(17, 8, 28),
               },
-              {
-                type: "StringLiteral",
-                value: "test",
-                loc: {
-                  start: {
-                    line: 17,
-                    col: 29,
-                  },
-                  end: {
-                    line: 17,
-                    col: 35,
-                  },
-                },
-              },
+              { type: "StringLiteral", value: "test", loc: at(17, 29, 35) },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 17,
-                col: 4,
-              },
-              end: {
-                line: 17,
-                col: 35,
-              },
-            },
+            loc: at(17, 4, 35),
           },
         ]);
       });
