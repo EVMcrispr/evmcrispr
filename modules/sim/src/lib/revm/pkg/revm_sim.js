@@ -249,9 +249,10 @@ export class RevmFork {
      * @param {string} prevrandao
      * @param {bigint} excess_blob_gas
      * @param {string} blob_base_fee
+     * @param {bigint} slot_number
      * @returns {string}
      */
-    setBlockHeader(gas_limit, prevrandao, excess_blob_gas, blob_base_fee) {
+    setBlockHeader(gas_limit, prevrandao, excess_blob_gas, blob_base_fee, slot_number) {
         let deferred3_0;
         let deferred3_1;
         try {
@@ -260,7 +261,7 @@ export class RevmFork {
             const len0 = WASM_VECTOR_LEN;
             const ptr1 = passStringToWasm0(blob_base_fee, wasm.__wbindgen_export, wasm.__wbindgen_export2);
             const len1 = WASM_VECTOR_LEN;
-            wasm.revmfork_setBlockHeader(retptr, this.__wbg_ptr, gas_limit, ptr0, len0, excess_blob_gas, ptr1, len1);
+            wasm.revmfork_setBlockHeader(retptr, this.__wbg_ptr, gas_limit, ptr0, len0, excess_blob_gas, ptr1, len1, slot_number);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             deferred3_0 = r0;
@@ -294,6 +295,29 @@ export class RevmFork {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * @param {string} spec
+     * @param {bigint} default_gas
+     * @returns {string}
+     */
+    setRules(spec, default_gas) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(spec, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.revmfork_setRules(retptr, this.__wbg_ptr, ptr0, len0, default_gas);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
         }
     }
     /**

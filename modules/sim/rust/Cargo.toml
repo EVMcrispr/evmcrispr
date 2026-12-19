@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 # Exact pin: revm's embedding API churns between majors. Pure-Rust crypto only —
 # the default `secp256k1`/`c-kzg`/`blst` features need clang and don't build for
 # wasm32-unknown-unknown; without them revm falls back to k256/ark-bn254/ark-bls12-381.
-revm = { version = "=42.0.1", default-features = false, features = [
+revm = { version = "=43.0.3", default-features = false, features = [
   "std",
   "serde",
   "optional_balance_check",

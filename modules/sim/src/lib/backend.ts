@@ -228,6 +228,17 @@ export async function resolveLatestBlockNumber(
 const BLOCK_FETCH_ATTEMPTS = 5;
 const BLOCK_FETCH_RETRY_MS = 1_500;
 
+/** The rules an in-process engine runs a fork with: the forked chain's at
+ *  the forked block, as far as `forkRules` can tell them apart. */
+export type ForkRules = "prague" | "osaka" | "amsterdam";
+
+/** EIP-7825: the most gas one transaction may have from Osaka. From
+ *  Amsterdam it caps only the regular gas (EIP-8037), not the transaction. */
+export const TX_GAS_LIMIT_CAP = 1n << 24n;
+
+/** The gas a transaction that gives none runs with before Osaka. */
+const PRE_OSAKA_DEFAULT_GAS = 30_000_000n;
+
 /** What a fork's block environment takes from the forked block. */
 export interface ForkBlock {
   timestamp: bigint;
@@ -241,12 +252,127 @@ export interface ForkBlock {
    *  excess blob gas it comes from; 1 and 0 on a chain without blobs. */
   blobBaseFee: bigint;
   excessBlobGas: bigint;
+  /** SLOTNUM (EIP-7843): the block's slot, however far the fork's clock
+   *  moves; 0 for a block from before Amsterdam, whose header has none. */
+  slotNumber: bigint;
+  /** The chain's rules at the block (`forkRules`). */
+  rules: ForkRules;
+  /** The gas a transaction that gives none runs with: what the chain would
+   *  let it have under those rules. */
+  defaultGas: bigint;
+}
+
+/** Init code that runs CLZ (EIP-7939, Osaka) on 1 and returns the result,
+ *  255; an older chain stops at the unknown opcode. */
+const CLZ_PROBE = "0x60011e60005260206000f3";
+
+/**
+ * The rules the chain runs at a block. An Amsterdam header carries the
+ * hash of the block's access list and its slot number (EIP-7928, EIP-7843),
+ * which no earlier header has. Osaka adds nothing to the header, so a call
+ * at the block tells it apart: CLZ is an Osaka opcode. A chain the probe
+ * cannot read runs Prague's rules, as every fork did before.
+ */
+export async function forkRules(
+  rpcUrl: string,
+  block: { blockAccessListHash?: unknown; slotNumber?: unknown },
+  tag: string,
+  signal?: AbortSignal,
+): Promise<ForkRules> {
+  if (block.blockAccessListHash != null || block.slotNumber != null)
+    return "amsterdam";
+  const clz = await rpcFetch(
+    rpcUrl,
+    "eth_call",
+    [{ data: CLZ_PROBE }, tag],
+    signal,
+  ).catch(() => undefined);
+  return typeof clz === "string" && BigInt(clz) === 255n ? "osaka" : "prague";
+}
+
+/** The gas a transaction that gives none runs with under a chain's rules:
+ *  at most the transaction cap from Osaka, the block's own gas limit from
+ *  Amsterdam (which lifts that cap for the transaction as a whole). */
+export function defaultGasFor(rules: ForkRules, blockGasLimit: bigint): bigint {
+  if (rules === "amsterdam") return blockGasLimit;
+  if (rules === "osaka") return TX_GAS_LIMIT_CAP;
+  return PRE_OSAKA_DEFAULT_GAS;
+}
+
+/** Refuses a transaction that asks for more gas than the rules let one have,
+ *  as a node does before running it (EIP-7825). Calls are not held to it. */
+export function checkTxGas(rules: ForkRules, gas: bigint | undefined): void {
+  if (rules === "osaka" && gas !== undefined && gas > TX_GAS_LIMIT_CAP)
+    throw new ErrorException(
+      `The gas limit (${gas}) is too high: the chain gives a transaction at most ${TX_GAS_LIMIT_CAP} (EIP-7825)`,
+    );
+}
+
+/** One entry of the node's fork schedule (`eth_config`, EIP-7910). */
+interface ForkConfig {
+  activationTime?: number | string;
+  systemContracts?: Record<string, unknown>;
+}
+
+/**
+ * When the chain activates Amsterdam, as its node has it scheduled. A
+ * config names no fork, but Amsterdam's is the first with the builder
+ * deposit contract (EIP-8282). Osaka is not looked for: its mark, the
+ * P256 precompile, is one that many L2s had before it. Undefined when
+ * nothing is scheduled, or when the node does not say.
+ */
+async function amsterdamTime(
+  rpcUrl: string,
+  signal?: AbortSignal,
+): Promise<bigint | undefined> {
+  try {
+    const { current, next, last } = (await rpcFetch(
+      rpcUrl,
+      "eth_config",
+      [],
+      signal,
+    )) as Record<"current" | "next" | "last", ForkConfig | null>;
+    // In the order they activate: the first that has it is the fork.
+    const config = [current, next, last].find(
+      (c) => c?.systemContracts?.BUILDER_DEPOSIT_CONTRACT_ADDRESS,
+    );
+    return config?.activationTime === undefined
+      ? undefined
+      : BigInt(config.activationTime);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The rules of a fork whose clock moves: the forked block's, until its time
+ * reaches Amsterdam's activation. The schedule is asked for once, when the
+ * clock first moves, so a run that never waits asks nothing.
+ */
+export function rulesOverTime(
+  rpcUrl: string,
+  block: Pick<ForkBlock, "rules" | "defaultGas" | "gasLimit">,
+  signal?: AbortSignal,
+): (timestamp: bigint) => Promise<{ rules: ForkRules; defaultGas: bigint }> {
+  let activation: Promise<bigint | undefined> | undefined;
+  return async (timestamp) => {
+    if (block.rules !== "amsterdam") {
+      activation ??= amsterdamTime(rpcUrl, signal);
+      const at = await activation;
+      if (at !== undefined && timestamp >= at)
+        return {
+          rules: "amsterdam",
+          defaultGas: defaultGasFor("amsterdam", block.gasLimit),
+        };
+    }
+    return { rules: block.rules, defaultGas: block.defaultGas };
+  };
 }
 
 const ZERO_WORD = `0x${"00".repeat(32)}` as const;
 
 /** The forked block's environment: its timestamp, base fee, gas limit,
- *  mixHash and blob base fee. */
+ *  mixHash, blob base fee and slot. */
 export async function fetchForkBlock(
   rpcUrl: string,
   blockNumber: bigint,
@@ -263,20 +389,24 @@ export async function fetchForkBlock(
     if (block != null) {
       // The chain's own price for the block's blobs (a chain's schedule
       // can differ from mainnet's): the block's own, the first of the two.
-      const history = await rpcFetch(
-        rpcUrl,
-        "eth_feeHistory",
-        ["0x1", tag, []],
-        signal,
-      ).catch(() => undefined);
+      const [history, rules] = await Promise.all([
+        rpcFetch(rpcUrl, "eth_feeHistory", ["0x1", tag, []], signal).catch(
+          () => undefined,
+        ),
+        forkRules(rpcUrl, block, tag, signal),
+      ]);
       const blobFee = history?.baseFeePerBlobGas?.[0];
+      const gasLimit = BigInt(block.gasLimit ?? 30_000_000);
       return {
         timestamp: BigInt(block.timestamp),
         baseFee: block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n,
-        gasLimit: BigInt(block.gasLimit ?? 30_000_000),
+        gasLimit,
         prevRandao: (block.mixHash as `0x${string}` | undefined) ?? ZERO_WORD,
         blobBaseFee: blobFee && BigInt(blobFee) > 0n ? BigInt(blobFee) : 1n,
         excessBlobGas: block.excessBlobGas ? BigInt(block.excessBlobGas) : 0n,
+        slotNumber: BigInt(block.slotNumber ?? 0),
+        rules,
+        defaultGas: defaultGasFor(rules, gasLimit),
       };
     }
     if (attempt >= BLOCK_FETCH_ATTEMPTS) {
