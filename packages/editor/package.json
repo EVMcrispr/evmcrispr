@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "@evmcrispr/core": "workspace:^",
+    "@evmcrispr/sdk": "workspace:^",
     "@heroicons/react": "^2.2.0",
     "@monaco-editor/react": "^4.7.0",
     "@radix-ui/react-popover": "^1.1.23",
@@ -60,7 +61,6 @@
     "viem": "^2.56.8"
   },
   "devDependencies": {
-    "@evmcrispr/sdk": "workspace:*",
     "@tailwindcss/cli": "^4.3.3",
     "@tailwindcss/typography": "^0.5.20",
     "@types/bun": "^1.5.0",

@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@evmcrispr/sdk": "workspace:^",
+    "@wasmer/wasmfs": "^0.12.0",
     "@zk-kit/eddsa-poseidon": "^1.1.0",
     "buffer": "^6.0.3",
     "circom2": "^0.2.23",
@@ -36,7 +37,6 @@
     "@evmcrispr/module-contracts": "workspace:*",
     "@evmcrispr/module-sim": "workspace:*",
     "@evmcrispr/test-utils": "workspace:*",
-    "@wasmer/wasmfs": "^0.12.0",
     "@zk-kit/lean-imt": "^2.2.5"
   },
   "peerDependencies": {
