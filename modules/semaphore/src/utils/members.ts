@@ -16,8 +16,9 @@
 import { type Hash2, leanRoot } from "@evmcrispr/module-circom";
 import {
   ErrorException,
+  type EventLog,
+  fetchEventLogs,
   type Module,
-  matchingLogs,
   type Report,
   words,
 } from "@evmcrispr/sdk";
@@ -32,9 +33,6 @@ import {
   requireSemaphore,
 } from "./semaphore";
 
-/** Block window per eth_getLogs request (public RPCs cap wide ranges). */
-const LOG_CHUNK = 5_000_000n;
-
 const MEMBER_EVENTS: AbiEvent[] = [
   MEMBER_ADDED,
   MEMBERS_ADDED,
@@ -42,71 +40,30 @@ const MEMBER_EVENTS: AbiEvent[] = [
   MEMBER_REMOVED,
 ];
 
-interface MemberLog {
-  eventName: string;
-  args: Record<string, unknown>;
-  blockNumber: bigint;
-  logIndex: number;
-}
-
 async function getMemberLogs(
   module: Module,
   groupId: bigint,
   fromBlock: bigint,
   toBlock: bigint,
   report?: Report,
-): Promise<MemberLog[]> {
+): Promise<EventLog[]> {
   const { address } = await requireSemaphore(module);
   const client = await module.getClient();
-  const logs: MemberLog[] = [];
-  // Providers cap getLogs ranges anywhere from 5M blocks down to 1000
-  // (fork upstreams especially) — shrink the window on range errors.
-  let chunk = LOG_CHUNK;
-  let from = fromBlock;
-  while (from <= toBlock) {
-    report?.busy(words`Scanning blocks for the members of group ${groupId}`, {
-      done: Number(from - fromBlock),
-      total: Number(toBlock - fromBlock + 1n),
-    });
-    const to = from + chunk - 1n > toBlock ? toBlock : from + chunk - 1n;
-    let results: unknown[][];
-    try {
-      // `args` filters only work with a single event, so query one by one.
-      results = await Promise.all(
-        MEMBER_EVENTS.map((event) =>
-          client.getLogs({
-            address,
-            event,
-            args: { groupId },
-            fromBlock: from,
-            toBlock: to,
-          }),
-        ),
-      );
-    } catch (err) {
-      if (chunk > 1000n && /range|limit|10000|1000/i.test(String(err))) {
-        chunk = chunk / 10n < 1000n ? 1000n : chunk / 10n;
-        continue;
-      }
-      throw err;
-    }
-    logs.push(
-      ...(
-        matchingLogs(results.flat() as any[], { address }) as MemberLog[]
-      ).sort((a, b) =>
-        a.blockNumber === b.blockNumber
-          ? a.logIndex - b.logIndex
-          : a.blockNumber < b.blockNumber
-            ? -1
-            : 1,
-      ),
-    );
-    from = to + 1n;
-  }
-  return logs;
+  return fetchEventLogs(client, {
+    address,
+    events: MEMBER_EVENTS,
+    args: { groupId },
+    fromBlock,
+    toBlock,
+    onProgress: (done, total) =>
+      report?.busy(words`Scanning blocks for the members of group ${groupId}`, {
+        done,
+        total,
+      }),
+  });
 }
 
-function replay(members: bigint[], logs: MemberLog[]): void {
+function replay(members: bigint[], logs: EventLog[]): void {
   for (const log of logs) {
     const args = log.args;
     switch (log.eventName) {

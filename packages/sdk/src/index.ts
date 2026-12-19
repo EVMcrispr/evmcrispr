@@ -184,6 +184,7 @@ export {
 export { normalizeEnsName, resolveName } from "./utils/ens";
 export { describeRevertData, extractRevertData } from "./utils/error-capture";
 export { errorAbiFromSignature, errorSelector } from "./utils/error-signatures";
+export { type EventLog, fetchEventLogs } from "./utils/eventLogs";
 export { decodeNativeLog, NATIVE_LOG_ADDRESS } from "./utils/events";
 export { failureText } from "./utils/failure";
 export { chargedFees, unpaidFeeError } from "./utils/fees";

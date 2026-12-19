@@ -1,5 +1,5 @@
 import type { Address } from "@evmcrispr/sdk";
-import { matchingLogs } from "@evmcrispr/sdk";
+import { fetchEventLogs } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { getAddress, parseAbiItem } from "viem";
 import type { OsxDeployment } from "./addresses";
@@ -21,45 +21,8 @@ const UNINSTALLATION_APPLIED = parseAbiItem(
   "event UninstallationApplied(address indexed dao, address indexed plugin, bytes32 preparedSetupId)",
 );
 
-/** Block window per eth_getLogs request (public RPCs cap wide ranges). */
-const LOG_CHUNK = 5_000_000n;
-
-async function getLogsChunked(
-  client: PublicClient,
-  psp: Address,
-  events: any[],
-  dao: Address,
-  fromBlock: bigint,
-): Promise<any[]> {
-  const latest = await client.getBlockNumber();
-  const logs: any[] = [];
-  for (let from = fromBlock; from <= latest; from += LOG_CHUNK) {
-    const to = from + LOG_CHUNK - 1n > latest ? latest : from + LOG_CHUNK - 1n;
-    // `args` filters only work with a single event, so query them one by one
-    // (`dao` is an indexed parameter on every PSP event we care about).
-    const chunkLogs = await Promise.all(
-      events.map((event) =>
-        client.getLogs({
-          address: psp,
-          event,
-          args: { dao },
-          fromBlock: from,
-          toBlock: to,
-        }),
-      ),
-    );
-    logs.push(
-      ...matchingLogs(chunkLogs.flat(), { address: psp }).sort((a, b) =>
-        a.blockNumber === b.blockNumber
-          ? a.logIndex - b.logIndex
-          : a.blockNumber < b.blockNumber
-            ? -1
-            : 1,
-      ),
-    );
-  }
-  return logs;
-}
+/** Enough for every block of a fast chain, a few thousand at a time. */
+const MAX_RANGES = 500;
 
 /**
  * Reconstruct a DAO's installed plugins from PluginSetupProcessor events.
@@ -70,19 +33,20 @@ export async function fetchDaoPluginsOnchain(
   deployment: OsxDeployment,
   dao: Address,
 ): Promise<RawPlugin[]> {
-  const logs = await getLogsChunked(
-    client,
-    deployment.pluginSetupProcessor,
-    [
+  const logs = await fetchEventLogs(client, {
+    address: deployment.pluginSetupProcessor,
+    events: [
       INSTALLATION_PREPARED,
       UPDATE_PREPARED,
       INSTALLATION_APPLIED,
       UPDATE_APPLIED,
       UNINSTALLATION_APPLIED,
     ],
-    dao,
-    deployment.pluginSetupProcessorBlock,
-  );
+    args: { dao },
+    fromBlock: deployment.pluginSetupProcessorBlock,
+    toBlock: await client.getBlockNumber(),
+    maxRanges: MAX_RANGES,
+  });
 
   // Preparations by setup id, so applied events can recover version/helpers.
   const preparations = new Map<
