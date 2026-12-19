@@ -147,3 +147,34 @@ export async function ensClient(module: {
     ? module.getClient()
     : mainnetClient(module);
 }
+
+/** Longest the place an avatar is kept may take to answer. */
+const AVATAR_TIMEOUT = 10_000;
+
+/** What `read` gives. Reading an avatar asks the server its record names
+ *  whether an image is there, and some take the request and never answer. */
+export async function avatarInTime<T>(
+  read: Promise<T>,
+  name: string,
+  timeout = AVATAR_TIMEOUT,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      read,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new ErrorException(
+                `the server that keeps the avatar of ${name} does not answer`,
+              ),
+            ),
+          timeout,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

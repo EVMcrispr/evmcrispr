@@ -1,7 +1,7 @@
 import { getAddress } from "viem";
-
 import type { Address } from "../types";
 import { fetchBlockscoutSource } from "./blockscout";
+import { fetchInTime } from "./fetchInTime";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -213,7 +213,7 @@ export async function fetchSourcifyContract(
 ): Promise<SourcifyContract | null> {
   if (!sourcifyApi || hasEtherscanAccess()) return null;
   try {
-    const res = await fetch(
+    const res = await fetchInTime(
       `${sourcifyApi}/v2/contract/${chainId}/${getAddress(address)}?fields=${fields}`,
     );
     if (!res.ok) return null;
@@ -298,7 +298,7 @@ export async function fetchContractApi<T>(
 ): Promise<T | null> {
   if (!contractApi || hasEtherscanAccess()) return null;
   try {
-    const res = await fetch(
+    const res = await fetchInTime(
       `${contractApi}/${route}/${chainId}/${getAddress(address)}`,
     );
     if (!res.ok) return null;
@@ -422,7 +422,7 @@ async function fetchEtherscanEntry(
   try {
     url.searchParams.set("address", getAddress(address));
 
-    const res = await fetch(url.toString());
+    const res = await fetchInTime(url.toString());
     if (!res.ok) return null;
     const json = (await res.json()) as EtherscanSourceResponse;
     return extractEntry(json);
@@ -580,7 +580,7 @@ export async function fetchContractCreation(
   try {
     url.searchParams.set("contractaddresses", getAddress(address));
 
-    const res = await fetch(url.toString());
+    const res = await fetchInTime(url.toString());
     if (!res.ok) return null;
     const json = (await res.json()) as EtherscanCreationResponse;
     if (json.status !== "1" || !Array.isArray(json.result) || !json.result[0]) {

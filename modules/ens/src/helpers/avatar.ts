@@ -1,7 +1,7 @@
 import { defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
 import { normalize } from "viem/ens";
 import type Ens from "..";
-import { ensClient } from "../utils";
+import { avatarInTime, ensClient } from "../utils";
 
 export default defineHelper<Ens>({
   name: "avatar",
@@ -17,7 +17,10 @@ export default defineHelper<Ens>({
   ],
   async run(module, { name }, { node }) {
     const client = await ensClient(module);
-    const avatar = await client.getEnsAvatar({ name: normalize(name) });
+    const avatar = await avatarInTime(
+      client.getEnsAvatar({ name: normalize(name) }),
+      name,
+    );
     if (!avatar) {
       throw new HelperFunctionError(node, `no avatar found for ${name}`);
     }

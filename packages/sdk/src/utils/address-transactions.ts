@@ -1,8 +1,8 @@
 import { getAddress } from "viem";
-
 import type { Address } from "../types";
 import { blockscoutApiUrl } from "./blockscout";
 import { etherscanUrl } from "./contract-verification";
+import { fetchInTime } from "./fetchInTime";
 
 /**
  * One entry of an address's transaction history, as reported by the
@@ -82,7 +82,7 @@ function parseEntries(json: TxlistResponse): AddressTxSummary[] | null {
 
 async function fetchTxlist(url: URL): Promise<AddressTxSummary[] | null> {
   try {
-    const res = await fetch(url.toString());
+    const res = await fetchInTime(url.toString());
     if (!res.ok) return null;
     return parseEntries((await res.json()) as TxlistResponse);
   } catch {
