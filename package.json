@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.14",
-    "@types/bun": "^1.4.2",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.2",
     "husky": "^9.1.7",
     "lint-staged": "^17.5.1",
@@ -38,9 +38,9 @@
     "typescript": "^7.0.2"
   },
   "name": "evmcrispr-monorepo",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.5.0"
   },
   "workspaces": [
     "apps/*",

@@ -47,7 +47,7 @@ Search/extract also have quotas, bounding use of the server's Tavily key.
 
 ## Run locally
 
-From the repository root, with Bun 1.4.4 or newer:
+From the repository root, with Bun 1.5.0 or newer:
 
 ```sh
 bun install --frozen-lockfile

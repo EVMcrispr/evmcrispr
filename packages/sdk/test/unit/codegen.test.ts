@@ -7,7 +7,7 @@ const CODEGEN = join(import.meta.dirname, "../../scripts/codegen.ts");
 
 /** Run codegen over a fresh src dir containing the given helper files. */
 function runCodegen(helpers: Record<string, string>): {
-  exitCode: number;
+  exitCode: number | null;
   stderr: string;
   generated: string;
 } {

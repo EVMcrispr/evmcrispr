@@ -62,7 +62,7 @@
     "@evmcrispr/sdk": "workspace:*",
     "@tailwindcss/cli": "^4.3.3",
     "@tailwindcss/typography": "^0.5.20",
-    "@types/bun": "^1.4.2",
+    "@types/bun": "^1.5.0",
     "@types/react": "^19.3.0",
     "tailwindcss": "^4.3.3"
   },

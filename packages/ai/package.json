@@ -36,7 +36,7 @@
   },
   "devDependencies": {
     "@evmcrispr/core": "workspace:*",
-    "@types/bun": "^1.4.2",
+    "@types/bun": "^1.5.0",
     "@types/react": "^19.3.0",
     "vite": "^8.3.0"
   },
