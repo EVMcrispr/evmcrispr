@@ -15,6 +15,7 @@ import {
   interpretRemoteBlock,
   isDeployed,
   isProxyOn,
+  onChain,
   remoteLabel,
   splitFarProxyCreations,
 } from "../utils/eez";
@@ -124,8 +125,12 @@ export default defineCommand<Eez>({
       return action;
     };
 
+    // All of them in one visit: they read the other chain.
     const routed: TransactionAction[] = [];
-    for (const call of calls) routed.push(await route(call));
+    if (calls.length > 0)
+      await onChain(module, targetChainId, async () => {
+        for (const call of calls) routed.push(await route(call));
+      });
     const there = remoteLabel(config, rollupId);
     return report
       .task(

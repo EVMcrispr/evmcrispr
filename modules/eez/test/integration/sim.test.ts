@@ -200,6 +200,110 @@ sim:fork --using ethereumjs (
     );
   }, 300_000);
 
+  // ── What a script reads of the other chain is its fork ────────────────
+
+  for (const using of ["anvil", "ethereumjs"])
+    it(`reads the other chain's fork with @eez:on (${using})`, async () => {
+      await runner(L1_ID).interpret(`load sim
+load eez
+sim:fork --using ${using} (
+  ${SETUP}
+  sim:expect @bool(@eez:on(chiadoX ${readValue(VALUE_L2)}) == 99)
+  # And is back on its own afterwards, with what it had done there.
+  exec ${VALUE_L1} setValue(uint256) 5
+  sim:expect @bool(@eez:on(chiadoX @eez:on(gnosisChiado ${readValue(VALUE_L1)})) == 5)
+  sim:expect @bool(${readValue(VALUE_L1)} == 5)
+)`);
+    }, 300_000);
+
+  it("reads several chains in one expression, each on its fork", async () => {
+    await runner(L1_ID).interpret(`load sim
+load eez
+sim:fork --using anvil (
+  ${SETUP}
+  exec ${VALUE_L1} setValue(uint256) 5
+  set [$a $b $c $d] [@eez:on(chiadoX ${readValue(VALUE_L2)}) ${readValue(VALUE_L1)} @eez:on(chiadoX ${readValue(VALUE_L2)}) ${readValue(VALUE_L1)}]
+  sim:expect @bool($a == 99)
+  sim:expect @bool($b == 5)
+  sim:expect @bool($c == 99)
+  sim:expect @bool($d == 5)
+)`);
+  }, 300_000);
+
+  it("evaluates a block on the other chain's fork", async () => {
+    await runner(L1_ID).interpret(`load sim
+load eez
+sim:fork --using anvil (
+  ${SETUP}
+  eez:on chiadoX (
+    exec ${VALUE_L2} setValue(uint256) @num(${readValue(VALUE_L2)} + 1)
+  )
+  switch chiadoX (
+    sim:expect @bool(${readValue(VALUE_L2)} == 100)
+  )
+)`);
+  }, 300_000);
+
+  it("checks a call on the other chain's fork before it is sent", async () => {
+    const err = await failure(
+      runner(L1_ID).interpret(`load sim
+load eez
+sim:fork --using anvil (
+  switch chiadoX (
+    sim:set-code ${VALUE_L2} 0x5f5ffd
+  )
+  eez:on chiadoX (
+    exec ${VALUE_L2} setValue(uint256) 7
+  )
+)`),
+    );
+    expect(err?.message).to.include(`the call to ${VALUE_L2} would revert on`);
+  }, 300_000);
+
+  it("leaves both clocks where they were after reading the other chain", async () => {
+    // Runtime that returns block.timestamp.
+    const clock = `sim:set-code ${SINK_L2} 0x425f5260205ff3`;
+    const now = `@get(${SINK_L2} "now()(uint256)")`;
+    await runner(L1_ID).interpret(`load sim
+load eez
+sim:fork --using anvil (
+  ${clock}
+  switch chiadoX (
+    ${clock}
+    wait 1d
+  )
+  wait 1d
+  set $near ${now}
+  set $far @eez:on(chiadoX ${now})
+  set $far2 @eez:on(chiadoX ${now})
+  set $far3 @eez:on(chiadoX ${now})
+  sim:expect @bool(@num(${now} - $near) < 3600)
+  sim:expect @bool(@num($far3 - $far) < 3600)
+)`);
+  }, 300_000);
+
+  it("composes a later call whose failure its caller ignores", async () => {
+    // Calls the address in the first word twice, with the 36 bytes that
+    // follow and the 36 after those, and looks at neither result.
+    const call = "5f5f60245f5f5f355af150";
+    const twice = `0x602460205f37${call}602460445f37${call}00`;
+    const set = (value: number) =>
+      encodeFunctionData({
+        abi: parseAbi(["function setValue(uint256)"]),
+        args: [BigInt(value)],
+      }).slice(2);
+    await runner(L1_ID).interpret(`load sim
+load eez
+sim:fork --using anvil (
+  ${SETUP}
+  sim:set-code ${SINK_L2} ${twice}
+  eez:deploy-proxy ${VALUE_L2}
+  set $proxy @eez:proxy(chiadoX ${VALUE_L2})
+  send ${SINK_L2} --data @abi.encodePacked("bytes12,address,bytes" 0x000000000000000000000000 $proxy 0x${set(7)}${set(8)})
+  sim:expect @bool(@eez:on(chiadoX ${readValue(VALUE_L2)}) == 8)
+)`);
+  }, 300_000);
+
   it("runs two writes of one transaction on the rollup, in order", async () => {
     // Runtime `sstore(0, sload(0) * 10 + calldataload(4))`: a digit a call.
     const digits = "0x6004355f54600a02015f5500";

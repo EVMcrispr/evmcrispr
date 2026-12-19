@@ -18,16 +18,18 @@ import {
   eezChainId,
   eezConfig,
   isDeployed,
+  onChain,
   resolveRollup,
 } from "../utils/eez";
 
 export default defineHelper<Eez>({
   name: "on",
   batchable: false,
+  switchesChain: true,
   description:
     "Evaluate an expression as if the script were on another chain, and return its value: helpers, `::` calls, variables and arithmetic resolve against that chain (reads only).",
   compileDescription:
-    "Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; `sim:fork --using anvil` composes it on forks.",
+    "Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; forks need `sim:fork --using anvil`.",
   returnType: "any",
   args: [
     {
@@ -55,21 +57,7 @@ export default defineHelper<Eez>({
     const current = await module.getChainId();
     if (target === current) return interpreters.interpretNode(node);
 
-    const previous = await module.getClient();
-    try {
-      module.switchChainId(target);
-    } catch {
-      throw new ErrorException(
-        `${chainLabel(target)} is not configured — no RPC is known for it in this environment`,
-      );
-    }
-    try {
-      return await interpreters.interpretNode(node);
-    } finally {
-      // Restore the exact previous client (not a rebuilt one): inside a
-      // simulation that keeps the fork the script was running against.
-      module.context.setClient(previous);
-    }
+    return onChain(module, target, () => interpreters.interpretNode(node));
   },
   compile: async (ctx, node) => {
     const [chainNode, exprNode] = node.args;
@@ -95,20 +83,9 @@ export default defineHelper<Eez>({
       );
     }
 
-    const previous = await module.getClient();
-    try {
-      module.switchChainId(target);
-    } catch {
-      throw new ErrorException(
-        `${chainLabel(target)} is not configured — no RPC is known for it in this environment`,
-      );
-    }
-    let inner: Operand;
-    try {
-      inner = await compileOperand(ctx, exprNode);
-    } finally {
-      module.context.setClient(previous);
-    }
+    const inner: Operand = await onChain(module, target, () =>
+      compileOperand(ctx, exprNode),
+    );
     if (inner.kind === "const") return inner;
 
     // `resolve(param)` on the far core raw-returns the resolved bytes, and

@@ -198,6 +198,12 @@ export type NodesInterpreter = (
 export type NodesInterpreters = {
   interpretNode: NodeInterpreter;
   interpretNodes: NodesInterpreter;
+  /** Evaluates several nodes in a way of the caller's own: see
+   *  `evaluateAll` in utils, which is how to use it. */
+  evaluateAll?<N extends Node, T>(
+    nodes: readonly N[],
+    evaluate: (node: N) => Promise<T>,
+  ): Promise<T[]>;
   actionCallback?(action: Action, report?: ActionReport): Promise<unknown>;
   /** The enclosing atomic batch context, if any. */
   batchContext?: BatchContext;
@@ -377,6 +383,8 @@ export type HelperImportEntry = {
    *  the analyzer can gate batch use without dynamically importing the
    *  helper. */
   batchable?: boolean;
+  /** The definition's `switchesChain` flag (only recorded when true). */
+  switchesChain?: boolean;
 };
 
 /** Map of name -> helper import entry (loader + return type). */

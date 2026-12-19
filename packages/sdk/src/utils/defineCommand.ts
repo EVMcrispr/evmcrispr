@@ -32,6 +32,7 @@ import {
   unsupportedSmartBlockMessage,
 } from "./arity";
 import { createFail, normalizeDeclaredErrors } from "./declaredErrors";
+import { evaluateAll } from "./evaluateAll";
 import {
   experimentalDisabledMessage,
   isExperimentalEnabled,
@@ -329,8 +330,10 @@ export function defineCommand<
         // All other types (or unmatched union fallthrough): auto-interpret
         if (def.rest) {
           const restNodes = astArgs.slice(cursor);
-          parsedArgs[def.name] = await Promise.all(
-            restNodes.map((node) => fieldValue(node, def.runtime)),
+          parsedArgs[def.name] = await evaluateAll(
+            interpreters,
+            restNodes,
+            (node) => fieldValue(node, def.runtime),
           );
           cursor = astArgs.length;
         } else if (astArgs[cursor]) {

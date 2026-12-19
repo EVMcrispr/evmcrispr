@@ -131,6 +131,10 @@ export interface InterpretCtx {
     options?: any,
   ) => Promise<any>;
 
+  /** Whether evaluating a helper may point the script at another chain:
+   *  what is beside it is then evaluated one after another. */
+  mayChangeChain?: (h: HelperFunctionNode) => boolean;
+
   /** Resolve a command invocation. Required for execution; omit in prewarm
    *  (the walker handles the small set of commands it cares about). */
   resolveCommand?: (
@@ -304,12 +308,10 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
                 "arrays cannot mix record entries (name:value) with positional elements",
               );
             }
-            return await Promise.all(
-              elements.map(async (el) => {
-                const entry = el as NamedArgNode;
-                return [entry.name, await interpretNode(entry.value, options)];
-              }),
-            );
+            return await evaluateAll(elements, async (el) => {
+              const entry = el as NamedArgNode;
+              return [entry.name, await interpretNode(entry.value, options)];
+            });
           }
           return await interpretNodes(elements);
         }
@@ -326,7 +328,7 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
           }
           return await ctx.resolveBlockExpression(
             n as BlockExpressionNode,
-            { interpretNode, interpretNodes },
+            interpreters,
             options,
           );
         }
@@ -337,7 +339,7 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
           }
           return await ctx.resolveCallExpression(
             n as CallExpressionNode,
-            { interpretNode, interpretNodes },
+            interpreters,
             options,
           );
         }
@@ -352,7 +354,7 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
           );
           return await ctx.resolveCommand(
             n as CommandExpressionNode,
-            { interpretNode, interpretNodes },
+            interpreters,
             options,
           );
         }
@@ -361,7 +363,7 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
           return await interpretHelperFunction(
             n as HelperFunctionNode,
             ctx,
-            { interpretNode, interpretNodes },
+            interpreters,
             options,
           );
 
@@ -390,6 +392,34 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
     }
   };
 
+  /** Whether a helper anywhere in `node` may change the chain. */
+  const changesChain = (node: unknown): boolean => {
+    if (Array.isArray(node)) return node.some(changesChain);
+    if (typeof node !== "object" || node === null) return false;
+    const { type } = node as Node;
+    if (
+      type === NodeType.HelperFunctionExpression &&
+      ctx.mayChangeChain?.(node as HelperFunctionNode)
+    )
+      return true;
+    return Object.entries(node).some(
+      ([key, value]) => key !== "loc" && changesChain(value),
+    );
+  };
+
+  /** All at once, unless one of them may change the chain the others read:
+   *  the current chain is one for the whole script. */
+  const evaluateAll = async <N extends Node, T>(
+    nodes: readonly N[],
+    evaluate: (n: N) => Promise<T>,
+  ): Promise<T[]> => {
+    if (nodes.length < 2 || !ctx.mayChangeChain || !changesChain(nodes))
+      return Promise.all(nodes.map((n) => evaluate(n)));
+    const values: T[] = [];
+    for (const n of nodes) values.push(await evaluate(n));
+    return values;
+  };
+
   const interpretNodes: NodesInterpreter = async (
     nodes,
     sequentially = false,
@@ -404,10 +434,15 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
       }
       return results;
     }
-    return Promise.all(nodes.map((n) => interpretNode(n, options)));
+    return evaluateAll(nodes, (n) => interpretNode(n, options));
   };
 
-  return { interpretNode, interpretNodes };
+  const interpreters: NodesInterpreters = {
+    interpretNode,
+    interpretNodes,
+    evaluateAll,
+  };
+  return interpreters;
 }
 
 function onUnsupported(n: Node, ctx: InterpretCtx, label: string): undefined {

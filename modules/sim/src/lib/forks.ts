@@ -295,6 +295,12 @@ export class ForkManager {
     return handle;
   }
 
+  /** Whether the simulation has been to `chainId`: before that, its state
+   *  is the chain's own. */
+  visited(chainId: number): boolean {
+    return this.#handles.has(chainId);
+  }
+
   /** What the node would load for `chainId` when it comes back to it: to
    *  hand to `restore`. Only for a chain the node is not on. */
   saved(chainId: number): SavedChain {

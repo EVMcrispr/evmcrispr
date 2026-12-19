@@ -190,6 +190,49 @@ export async function isDeployed(
   return !!code && code !== "0x";
 }
 
+/** `sim`'s hook for what is read of another chain inside `sim:fork`
+ *  (`visitFork`), found structurally: the packages do not depend on each
+ *  other. Null outside a simulation. */
+type VisitFork = <T>(chainId: number, fn: () => Promise<T>) => Promise<T>;
+
+/**
+ * Run `fn` with the script's client on `chainId`, then put the previous one
+ * back, whatever happens. Inside `sim:fork` that is the fork of `chainId`,
+ * with what the simulation did there.
+ */
+export async function onChain<T>(
+  module: Eez,
+  chainId: number,
+  fn: () => Promise<T>,
+): Promise<T> {
+  if ((await module.getChainId()) === chainId) return fn();
+  const previous = await module.getClient();
+  try {
+    try {
+      module.switchChainId(chainId);
+    } catch {
+      throw new ErrorException(
+        `${chainLabel(chainId)} is not configured — no RPC is known for it in this environment`,
+      );
+    }
+    const visit = module.context.modules
+      .map((m) => (m as { visitFork?: VisitFork | null }).visitFork)
+      .find((hook) => typeof hook === "function");
+    const result = visit ? await visit(chainId, fn) : await fn();
+    // Something evaluated beside `fn` moved the script to another chain:
+    // what either of them read cannot be trusted.
+    if ((await module.getChainId()) !== chainId)
+      throw new ErrorException(
+        `the script left ${chainLabel(chainId)} while it was being read`,
+      );
+    return result;
+  } finally {
+    // The exact previous client, not a rebuilt one: inside a simulation
+    // that is the fork the script was running against.
+    module.context.setClient(previous);
+  }
+}
+
 /** Whether `address` is a cross-chain proxy registered on `chainId`. */
 export async function isProxyOn(
   module: Eez,
@@ -482,8 +525,7 @@ export interface RemoteBlock {
 /**
  * Interpret a block as if the script had switched to `chain`, and collect
  * the calls it produced. `@sender` inside resolves to the caller's proxy on
- * that chain. The previous client is restored afterwards, whatever happens:
- * inside a simulation that keeps the fork the script was running against.
+ * that chain.
  */
 export async function interpretRemoteBlock(
   module: Eez,
@@ -498,16 +540,8 @@ export async function interpretRemoteBlock(
   const remote = await eezConfigFor(module, targetChainId);
   const sender = await module.getSender();
 
-  const previous = await module.getClient();
-  try {
-    module.switchChainId(targetChainId);
-  } catch {
-    throw new ErrorException(
-      `${chainLabel(targetChainId)} is not configured — no RPC is known for it in this environment`,
-    );
-  }
-  const remoteFrom = new Map<Address, Address>();
-  try {
+  return onChain(module, targetChainId, async () => {
+    const remoteFrom = new Map<Address, Address>();
     const remoteSender = await computeProxy(
       module,
       remote,
@@ -538,7 +572,5 @@ export async function interpretRemoteBlock(
       calls,
       remoteFrom,
     };
-  } finally {
-    module.context.setClient(previous);
-  }
+  });
 }

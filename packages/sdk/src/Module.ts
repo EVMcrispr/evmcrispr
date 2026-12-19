@@ -41,6 +41,8 @@ export abstract class Module {
   readonly helperOnchain: Record<string, boolean>;
   /** Declared `batchable: false` flags (only false values recorded). */
   readonly helperBatchable: Record<string, boolean>;
+  /** Helpers declared `switchesChain` (only true values recorded). */
+  readonly helperSwitchesChain: Record<string, boolean>;
 
   constructor(
     name: string,
@@ -59,6 +61,7 @@ export abstract class Module {
     experimentalHelpers: string[] = [],
     helperOnchain: Record<string, boolean> = {},
     helperBatchable: Record<string, boolean> = {},
+    helperSwitchesChain: Record<string, boolean> = {},
   ) {
     this.name = name;
     this.commands = commands;
@@ -76,6 +79,7 @@ export abstract class Module {
     this.experimentalHelpers = experimentalHelpers;
     this.helperOnchain = helperOnchain;
     this.helperBatchable = helperBatchable;
+    this.helperSwitchesChain = helperSwitchesChain;
   }
 
   // --- Convenience accessors delegating to context ---

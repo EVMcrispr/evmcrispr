@@ -66,6 +66,7 @@ import {
 import { OutcomeRegistry } from "./outcomes";
 import { prefetchScript, scriptNeeds } from "./prefetch";
 import { createReport } from "./report";
+import { mayChangeChain } from "./resolution";
 import { SourceRegistry } from "./sources";
 
 type LogListener = (line: string) => void;
@@ -190,6 +191,12 @@ export class Interpreter {
         modules: () => this.#modules,
         entries: () => this.#entries,
       }),
+      mayChangeChain: (h) =>
+        mayChangeChain(h, {
+          bindings: this.bindingsManager,
+          std: () => this.#std,
+          modules: () => this.#modules,
+        }),
       resolveBlockExpression: makeResolveBlockExpression(this.bindingsManager, {
         enter: () => ({ chainId: this.#chainId, account: this.#account }),
         leave: (entered) => {
