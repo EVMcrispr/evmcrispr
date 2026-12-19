@@ -30,9 +30,20 @@ impl RevmFork {
         prevrandao: &str,
         excess_blob_gas: u64,
         blob_base_fee: &str,
+        slot_number: u64,
     ) -> String {
-        self.inner
-            .set_block_header(gas_limit, prevrandao, excess_blob_gas, blob_base_fee)
+        self.inner.set_block_header(
+            gas_limit,
+            prevrandao,
+            excess_blob_gas,
+            blob_base_fee,
+            slot_number,
+        )
+    }
+
+    #[wasm_bindgen(js_name = setRules)]
+    pub fn set_rules(&mut self, spec: &str, default_gas: u64) -> String {
+        self.inner.set_rules(spec, default_gas)
     }
 
     #[wasm_bindgen(js_name = insertAccount)]

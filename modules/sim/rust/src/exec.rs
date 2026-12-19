@@ -12,7 +12,8 @@ use revm::context_interface::block::BlobExcessGasAndPrice;
 use revm::context_interface::Transaction;
 use crate::db::{Miss, MissDb};
 
-/// Mirrors the ethereumjs backend's fixed block gas limit.
+/// The block gas limit before `set_block_header`, and a transaction's gas
+/// before `set_rules`.
 const BLOCK_GAS_LIMIT: u64 = 30_000_000;
 
 #[derive(Deserialize)]
@@ -51,12 +52,18 @@ pub struct Fork {
     /// The forked block's base fee: the block's `basefee` for every run, and
     /// what a transaction that gives fees pays at least.
     base_fee: u64,
-    /// The forked block's gas limit, PREVRANDAO and blob base fee: what
-    /// GASLIMIT, PREVRANDAO and BLOBBASEFEE answer (`set_block_header`).
+    /// The forked block's gas limit, PREVRANDAO, blob base fee and slot:
+    /// what GASLIMIT, PREVRANDAO, BLOBBASEFEE and SLOTNUM answer
+    /// (`set_block_header`).
     block_gas_limit: u64,
     prevrandao: B256,
     excess_blob_gas: u64,
     blob_base_fee: u128,
+    slot_number: u64,
+    /// The forked chain's rules at the forked block (`set_rules`), and the
+    /// gas a transaction that gives none runs with under them.
+    spec: SpecId,
+    default_gas: u64,
 }
 
 impl Fork {
@@ -78,6 +85,9 @@ impl Fork {
             prevrandao: B256::ZERO,
             excess_blob_gas: 0,
             blob_base_fee: 1,
+            slot_number: 0,
+            spec: SpecId::PRAGUE,
+            default_gas: BLOCK_GAS_LIMIT,
         }
     }
 
@@ -365,8 +375,8 @@ impl Fork {
             .as_deref()
             .map(parse_u256)
             .transpose()?
-            .map(|g| g.try_into().unwrap_or(BLOCK_GAS_LIMIT))
-            .unwrap_or(BLOCK_GAS_LIMIT);
+            .map(|g| g.try_into().unwrap_or(u64::MAX))
+            .unwrap_or(self.default_gas);
         // Nonce from the tx when set explicitly (--nonce), otherwise from the
         // cached account so the journal bumps it on commit; a cold caller
         // raises an account miss during execution anyway, and
@@ -405,9 +415,11 @@ impl Fork {
     }
 
     fn cfg_env(&self) -> CfgEnv {
-        let mut cfg = CfgEnv::default();
+        // The spec's own gas table, and from Amsterdam its state gas
+        // (EIP-8037) and transaction costs (EIP-2780): setting the field
+        // alone would keep Prague's.
+        let mut cfg = CfgEnv::new_with_spec(self.spec);
         cfg.chain_id = self.chain_id;
-        cfg.spec = SpecId::PRAGUE;
         cfg.tx_chain_id_check = false;
         cfg.disable_nonce_check = true;
         cfg.disable_balance_check = true;
@@ -432,12 +444,28 @@ impl Fork {
                 excess_blob_gas: self.excess_blob_gas,
                 blob_gasprice: self.blob_base_fee,
             }),
+            slot_num: self.slot_number,
             ..Default::default()
         }
     }
 
-    /// The forked block's gas limit, PREVRANDAO (its mixHash) and blob gas:
-    /// what a contract reads of its block. Transactions are not capped by
+    /// The rules the forked chain runs at the forked block ("prague",
+    /// "osaka" or "amsterdam"), and the gas a transaction that gives none
+    /// runs with: what the chain would let it have.
+    pub fn set_rules(&mut self, spec: &str, default_gas: u64) -> String {
+        let spec = match spec {
+            "prague" => SpecId::PRAGUE,
+            "osaka" => SpecId::OSAKA,
+            "amsterdam" => SpecId::AMSTERDAM,
+            other => return error_env(&format!("unknown rules: {other}")),
+        };
+        self.spec = spec;
+        self.default_gas = default_gas;
+        ok_env()
+    }
+
+    /// The forked block's gas limit, PREVRANDAO (its mixHash), blob gas
+    /// and slot: what a contract reads of its block. Transactions are not capped by
     /// the gas limit (the block gas limit check is off).
     pub fn set_block_header(
         &mut self,
@@ -445,6 +473,7 @@ impl Fork {
         prevrandao: &str,
         excess_blob_gas: u64,
         blob_base_fee: &str,
+        slot_number: u64,
     ) -> String {
         match (parse_b256(prevrandao), parse_u256(blob_base_fee)) {
             (Ok(randao), Ok(fee)) => {
@@ -452,6 +481,7 @@ impl Fork {
                 self.prevrandao = randao;
                 self.excess_blob_gas = excess_blob_gas;
                 self.blob_base_fee = fee.saturating_to::<u128>();
+                self.slot_number = slot_number;
                 json!({ "kind": "ok" }).to_string()
             }
             (r, f) => error_env(&first_err(&[r.err(), f.err()])),
