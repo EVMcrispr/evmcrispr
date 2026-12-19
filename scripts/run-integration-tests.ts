@@ -15,8 +15,9 @@ import {
  * Runs each workspace's integration tests against an anvil that nothing else
  * uses. With several jobs (the default), that many workspaces run at once,
  * each in a runner of its own with its own anvil and port, and each one's
- * output is printed whole when it ends. Within a workspace the files run one
- * after another: they share its anvil, and change its state.
+ * output is printed whole when it ends. Files that share an anvil run one
+ * after another, as they change its state; a workspace that takes much longer
+ * than the others is run in parts, some files on an anvil each.
  */
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
@@ -32,7 +33,13 @@ import {
   waitForAnvil,
 } from "./anvil-config";
 import { cacheChainReads } from "./rpc-cache";
-import { parseRunnerArgs, runPool } from "./test-pool";
+import {
+  parseRunnerArgs,
+  partsOf,
+  runPool,
+  splitFiles,
+  type Weighed,
+} from "./test-pool";
 
 // Every workspace with a test/integration directory — derived from the
 // filesystem so new modules are picked up without touching this script.
@@ -170,18 +177,20 @@ function readTimes(): Record<string, number> {
   }
 }
 
-/** The size of a suite's tests: what stands for its time until it has run. */
-function testBytes(dir: string): number {
-  let total = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    total += entry.isDirectory() ? testBytes(full) : statSync(full).size;
-  }
-  return total;
+/** A suite's test files, weighed by their size: what stands for the time
+ *  each takes. */
+function testFiles(pkg: string): Weighed[] {
+  const cwd = resolve(ROOT, pkg);
+  return [
+    ...new Bun.Glob("test/integration/**/*.test.{ts,tsx}").scanSync({ cwd }),
+  ]
+    .sort()
+    .map((name) => ({ name, weight: statSync(join(cwd, name)).size }));
 }
 
-/** Run one workspace's tests on this process's anvil; its exit code. */
-async function runSuite(pkg: string): Promise<number> {
+/** Run one workspace's tests, or some files of them, on this process's
+ *  anvil; its exit code. */
+async function runSuite(pkg: string, files: string[]): Promise<number> {
   // Claim a port before anything touches anvil, and export it so the child test
   // processes inherit it. Two runners in the same checkout otherwise share one
   // anvil, and whichever resets the fork first breaks the other's suite in ways
@@ -248,7 +257,9 @@ async function runSuite(pkg: string): Promise<number> {
         "test",
         "--timeout",
         "120000",
-        "./test/integration",
+        ...(files.length > 0
+          ? files.map((file) => `./${file}`)
+          : ["./test/integration"]),
       ],
       {
         cwd: resolve(ROOT, pkg),
@@ -264,7 +275,7 @@ async function runSuite(pkg: string): Promise<number> {
     cleanUp();
   }
 }
-if (args.only) process.exit(await runSuite(args.only));
+if (args.only) process.exit(await runSuite(args.only, args.files));
 
 const cache = useCache ? readCache() : {};
 const times = readTimes();
@@ -275,15 +286,41 @@ const todo = PACKAGES_WITH_INTEGRATION_TESTS.filter(
   (pkg) => !(useCache && cache[pkg] === keys.get(pkg)),
 );
 const skipped = PACKAGES_WITH_INTEGRATION_TESTS.length - todo.length;
-const size = new Map(
-  todo.map((pkg) => [pkg, testBytes(resolve(ROOT, pkg, "test/integration"))]),
+/** What one runner runs: a workspace, or some of its files. */
+interface Job {
+  pkg: string;
+  label: string;
+  /** None for the whole workspace. */
+  files: string[];
+  weight: number;
+}
+const suites = todo.map((pkg) => ({ pkg, files: testFiles(pkg) }));
+const bytes = (files: Weighed[]) =>
+  files.reduce((sum, { weight }) => sum + weight, 0);
+// Seconds for the suites that have been timed, and for the others what their
+// size gives at the pace of those; all by size when none has been.
+const timed = suites.filter(({ pkg }) => times[pkg] !== undefined);
+const pace =
+  timed.length > 0
+    ? timed.reduce((sum, { pkg }) => sum + times[pkg], 0) /
+      timed.reduce((sum, { files }) => sum + bytes(files), 0)
+    : 1;
+const weights = suites.map(
+  ({ pkg, files }) => times[pkg] ?? bytes(files) * pace,
 );
-// Those not timed yet first, the largest first: one may be the longest.
-todo.sort(
-  (a, b) =>
-    (times[b] ?? Number.POSITIVE_INFINITY) -
-      (times[a] ?? Number.POSITIVE_INFINITY) || size.get(b)! - size.get(a)!,
-);
+const parts = partsOf(weights, Math.min(JOBS, Math.max(1, todo.length)));
+const jobs = suites
+  .flatMap(({ pkg, files }, i): Job[] => {
+    const groups = splitFiles(files, parts[i]);
+    return groups.map((group, n) => ({
+      pkg,
+      label: groups.length > 1 ? `${pkg} ${n + 1}/${groups.length}` : pkg,
+      files: groups.length > 1 ? group.map(({ name }) => name) : [],
+      weight: (weights[i] * bytes(group)) / bytes(files),
+    }));
+  })
+  // The longest first: one left for the end would be waited for alone.
+  .sort((a, b) => b.weight - a.weight);
 
 const started = Date.now();
 const seconds = (ms: number) => `${(ms / 1000).toFixed(0)} s`;
@@ -300,17 +337,29 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
 await loadEnv();
 const chainReads = todo.length > 0 ? await cacheChainReads() : undefined;
 
-const failed: string[] = [];
-const alone = Math.min(JOBS, todo.length) <= 1;
-await runPool(todo, JOBS, async (pkg) => {
+const failed = new Set<string>();
+/** The parts of each suite still to end, and the time the ended ones took. */
+const left = new Map(suites.map(({ pkg }) => [pkg, { parts: 0, took: 0 }]));
+for (const { pkg } of jobs) left.get(pkg)!.parts++;
+const alone = Math.min(JOBS, jobs.length) <= 1;
+await runPool(jobs, JOBS, async ({ pkg, label, files }) => {
   const from = Date.now();
-  if (alone) console.log(`\n--- Running integration tests: ${pkg} ---`);
-  const child = Bun.spawn(["bun", import.meta.path, "--only", pkg], {
-    // Not inherited by default: it names the cache.
-    env: process.env,
-    stdout: alone ? "inherit" : "pipe",
-    stderr: alone ? "inherit" : "pipe",
-  });
+  if (alone) console.log(`\n--- Running integration tests: ${label} ---`);
+  const child = Bun.spawn(
+    [
+      "bun",
+      import.meta.path,
+      "--only",
+      pkg,
+      ...files.flatMap((file) => ["--file", file]),
+    ],
+    {
+      // Not inherited by default: it names the cache.
+      env: process.env,
+      stdout: alone ? "inherit" : "pipe",
+      stderr: alone ? "inherit" : "pipe",
+    },
+  );
   running.add(child);
   const output = alone
     ? []
@@ -324,14 +373,19 @@ await runPool(todo, JOBS, async (pkg) => {
   const took = Date.now() - from;
   if (!alone)
     console.log(
-      `\n--- Integration tests: ${pkg} (${code === 0 ? "passed" : "FAILED"}, ${seconds(took)}) ---\n${output.join("")}`,
+      `\n--- Integration tests: ${label} (${code === 0 ? "passed" : "FAILED"}, ${seconds(took)}) ---\n${output.join("")}`,
     );
-  if (code === 0) {
-    cache[pkg] = keys.get(pkg)!;
-    times[pkg] = took;
-  } else {
-    failed.push(pkg);
+  const suite = left.get(pkg)!;
+  suite.parts--;
+  suite.took += took;
+  if (code !== 0) {
+    failed.add(pkg);
     delete cache[pkg];
+  }
+  if (suite.parts > 0) return;
+  if (!failed.has(pkg)) {
+    cache[pkg] = keys.get(pkg)!;
+    times[pkg] = suite.took;
   }
   mkdirSync(CACHE_DIR, { recursive: true });
   writeFileSync(TIMES_FILE, JSON.stringify(times, null, 2));
@@ -343,7 +397,7 @@ if (skipped > 0)
     `\n${skipped} suite(s) skipped as unchanged — \`--no-cache\` runs everything.`,
   );
 console.log(
-  `\n${todo.length - failed.length} of ${todo.length} suites passed in ${seconds(Date.now() - started)}, ${Math.min(JOBS, todo.length)} at a time.${failed.length > 0 ? ` Failed: ${failed.join(", ")}` : ""}`,
+  `\n${todo.length - failed.size} of ${todo.length} suites passed in ${seconds(Date.now() - started)}, ${Math.min(JOBS, jobs.length)} at a time.${failed.size > 0 ? ` Failed: ${[...failed].join(", ")}` : ""}`,
 );
 if (chainReads) console.log(chainReads.stats());
-process.exit(failed.length > 0 ? 1 : 0);
+process.exit(failed.size > 0 ? 1 : 0);
