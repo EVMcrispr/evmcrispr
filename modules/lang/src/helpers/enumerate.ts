@@ -3,7 +3,7 @@ import {
   enumerateParam,
   wordCountParam,
   wordsArg,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
 export default defineHelper<Lang>({

@@ -1,12 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import {
-  COLLECTIONS_ADDRESS,
   COMPOSABLE_EXECUTOR_ADDRESS,
   COMPOSABLE_STORAGE_ADDRESS,
   CORE_ADDRESS,
+} from "@evmcrispr/sdk/onchain";
+import {
+  COLLECTIONS_ADDRESS,
   EXPRESSIONS_ADDRESS,
   OPERATIONS_ADDRESS,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import {
   getContractAddress,
   getCreate2Address,

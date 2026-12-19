@@ -5,19 +5,20 @@ import type {
   HelperArgDefEntry,
   HelperFunctionNode,
   ICommand,
-  ModuleBinding,
   Node,
-  NoNullableBinding,
-  Position,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
   BindingsSpace,
   NodeType,
   parseConfigVarName,
-  resolveArgDefIndex,
-  resolveCommand,
 } from "@evmcrispr/sdk";
+import type {
+  ModuleBinding,
+  NoNullableBinding,
+  Position,
+} from "@evmcrispr/sdk/host";
+import { resolveArgDefIndex, resolveCommand } from "@evmcrispr/sdk/host";
 import type { PublicClient } from "viem";
 import { isAddress } from "viem";
 import type { EvmlAST } from "../EvmlAST";

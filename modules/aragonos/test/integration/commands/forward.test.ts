@@ -1,7 +1,7 @@
 import "../../setup";
 
 import { ANY_ENTITY } from "@evmcrispr/module-aragonos/utils";
-import { CommandError } from "@evmcrispr/sdk";
+import { CommandError } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import { keccak256, toHex } from "viem";

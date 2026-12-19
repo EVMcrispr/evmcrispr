@@ -257,6 +257,15 @@ export default defineConfig({
         APP_DIR,
         "../../packages/modules/src/chains.ts",
       ),
+      // The longer names first: an alias also matches what starts with it.
+      "@evmcrispr/sdk/onchain/compiler": path.resolve(
+        APP_DIR,
+        "../../packages/sdk/src/onchain/compiler.ts",
+      ),
+      "@evmcrispr/sdk/host": path.resolve(
+        APP_DIR,
+        "../../packages/sdk/src/host.ts",
+      ),
       "@evmcrispr/sdk/onchain": path.resolve(
         APP_DIR,
         "../../packages/sdk/src/onchain/index.ts",

@@ -1,11 +1,6 @@
-import type {
-  Module,
-  ProgressAmount,
-  Report,
-  Severity,
-  Words,
-} from "@evmcrispr/sdk";
-import { readWords } from "@evmcrispr/sdk";
+import type { Module, Report, Words } from "@evmcrispr/sdk";
+import type { ProgressAmount, Severity } from "@evmcrispr/sdk/host";
+import { readWords } from "@evmcrispr/sdk/host";
 import type { EntryRegistry } from "./entries";
 
 /** Where one call says what it does. */

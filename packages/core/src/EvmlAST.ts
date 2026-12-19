@@ -4,7 +4,8 @@ import type {
   CommandExpressionNode,
   Node,
 } from "@evmcrispr/sdk";
-import { ASTType, NodeType } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import { ASTType } from "@evmcrispr/sdk/host";
 
 const isLineWithinBlock = ({ type, loc }: Node, line: number) =>
   !!(

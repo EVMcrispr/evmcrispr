@@ -1,7 +1,6 @@
 import type { Action, BlockExpressionNode } from "@evmcrispr/sdk";
 import { defineCommand, passOn } from "@evmcrispr/sdk";
 import {
-  defaultCompileCtx,
   encodeCond,
   isRuntimeValue,
   rawParam,
@@ -10,6 +9,7 @@ import {
   staticCallParam,
   toWord,
 } from "@evmcrispr/sdk/onchain";
+import { defaultCompileCtx } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
 export default defineCommand<Std>({

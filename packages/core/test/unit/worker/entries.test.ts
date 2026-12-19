@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 
 import { classifyError } from "../../../src/interpreter/classify";
 import { deserializeError, serializeError } from "../../../src/worker/protocol";

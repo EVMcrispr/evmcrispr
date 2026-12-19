@@ -3,15 +3,17 @@ import { expect } from "@evmcrispr/test-utils";
 
 import {
   clearAddressTransactionsCache,
+  fetchAddressTransactions,
+} from "../../src/utils/address-transactions";
+import {
   clearContractVerificationCache,
   ETHERSCAN_PROXY_URL,
   etherscanUrl,
-  fetchAddressTransactions,
   fetchContractCreation,
   fetchVerifiedContract,
   hasEtherscanAccess,
   setEtherscanProxy,
-} from "../../src";
+} from "../../src/utils/contract-verification";
 
 const WXDAI = "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d";
 const PROXY = "https://api.example/etherscan";

@@ -256,6 +256,17 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
   batch, a host that returned no receipt) settles as `unknown`, not
   `not-sent`.
 
+### `@evmcrispr/sdk`: four entries, and one way to define a module
+
+- `@evmcrispr/sdk` exports what a module is written with. What only a program that runs scripts uses (AST and parser types, arity, argument alignment, share envelopes, IPFS pinning, the RPC and explorer setters…) is in `@evmcrispr/sdk/host`.
+- `@evmcrispr/sdk/onchain` exports what gives a module's commands and helpers an on-chain face, and `@evmcrispr/sdk/onchain/compiler` the expression compiler itself.
+- The package declares `arcsecond` and `abitype`, which its code imports: installed alone, 0.11 could not be loaded. `@evmcrispr/editor` and `@evmcrispr/module-circom` also name every package they import.
+
+**Breaking:**
+
+- `defineModule` takes one object, `defineModule({ name, commands, helpers, types, constants, configs, chains, events })`, in place of a list of arguments; `static readonly events` becomes its `events`. A class that extends `Module` directly calls `super(data, context)`, where `data` is a `ModuleData` with a `name`.
+- A name that moved to another entry has no alias in the old one, and what only the SDK's own code used is no longer exported.
+
 ## 0.11.1
 
 A patch release: fixes for problems found right after 0.11.0 shipped, plus a few small editor and CLI improvements. No breaking changes.

@@ -1,4 +1,4 @@
-import { isCid } from "@evmcrispr/sdk";
+import { isCid } from "@evmcrispr/sdk/host";
 import { revisions, withTitle } from "@evmcrispr/space";
 import type { SpaceExport } from "../space/export";
 import { type EncryptedReason, fetchShared } from "../space/links";

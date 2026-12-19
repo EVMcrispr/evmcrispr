@@ -1,43 +1,47 @@
 import type {
   Action,
-  ActionHoldState,
-  ActionReport,
   BatchedAction,
-  Entry,
   Report,
   RpcAction,
-  SmartBatchAction,
   TerminalAction,
   TransactionAction,
   WalletAction,
 } from "@evmcrispr/sdk";
 import {
+  describeRevertData,
+  ExitSignal,
+  extractRevertData,
+  isCrossChainProxy,
+  isTransactionAction,
+  RevertError,
+  registeredChain,
+  resolveChain,
+  truncateAddress,
+  words,
+} from "@evmcrispr/sdk";
+import type {
+  ActionHoldState,
+  ActionReport,
+  Entry,
+  SmartBatchAction,
+} from "@evmcrispr/sdk/host";
+import {
   type BatchCall,
   chainGateway,
   defaultTransport,
   delegatedBatch,
-  describeRevertData,
-  ExitSignal,
-  extractRevertData,
   gatewayEstimateFailure,
-  isCrossChainProxy,
-  isTransactionAction,
   quoteThroughGateway,
-  RevertError,
-  registeredChain,
-  resolveChain,
   revertShowsCrossChain,
   tracesCrossChainProxy,
   transportUrl,
-  truncateAddress,
-  words,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { failedAssertion } from "@evmcrispr/sdk/onchain";
 import {
   checkSmartAccountReceipt,
-  failedAssertion,
   prepareSmartAccountSimulation,
   prepareSmartAccountTransaction,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type {
   Address,
   Hash,

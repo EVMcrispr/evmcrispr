@@ -1,11 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createEvml, Interpreter } from "@evmcrispr/core";
-import {
-  type AssertionAction,
-  CORE_ABI,
-  CORE_ADDRESS,
-  FETCHER_TYPE,
-} from "@evmcrispr/sdk/onchain";
+import { CORE_ABI, CORE_ADDRESS, FETCHER_TYPE } from "@evmcrispr/sdk/onchain";
+import type { AssertionAction } from "@evmcrispr/sdk/onchain/compiler";
 import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
   type Address,

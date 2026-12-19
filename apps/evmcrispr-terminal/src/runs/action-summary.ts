@@ -8,11 +8,8 @@
 //    data), it interprets it once (`normaliseAction`), and that one value
 //    is both described and sent. Where a request does not have the form
 //    its method defines, it is shown raw, as it will be sent.
-import type {
-  Action,
-  SmartBatchAction,
-  TransactionAction,
-} from "@evmcrispr/sdk";
+import type { Action, TransactionAction } from "@evmcrispr/sdk";
+import type { SmartBatchAction } from "@evmcrispr/sdk/host";
 import {
   type Chain,
   formatEther,

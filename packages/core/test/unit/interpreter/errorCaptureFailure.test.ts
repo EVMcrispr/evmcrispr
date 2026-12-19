@@ -2,7 +2,8 @@ import { describe, expect, it } from "bun:test";
 import "../../setup.js";
 
 import type { Action } from "@evmcrispr/sdk";
-import { BindingsSpace, CommandError } from "@evmcrispr/sdk";
+import { BindingsSpace } from "@evmcrispr/sdk";
+import { CommandError } from "@evmcrispr/sdk/host";
 import { custom } from "viem";
 import { evml, Interpreter } from "../../../src/index";
 

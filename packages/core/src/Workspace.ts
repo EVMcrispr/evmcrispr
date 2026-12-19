@@ -5,30 +5,30 @@ import type {
   CommandExpressionNode,
   CompletionItem,
   HelperFunctionNode,
-  HelperResolver,
   IModuleConstructor,
   ImportValue,
   ModuleContext,
-  ModuleData,
   Node,
   Param,
-  Position,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
   BindingsSpace,
-  createOffchainOverlay,
-  defaultTransport,
   ErrorException,
   ExperimentalDisabledError,
+  NodeType,
+  resolveChain,
+  resolveModuleSource,
+} from "@evmcrispr/sdk";
+import type { HelperResolver, ModuleData, Position } from "@evmcrispr/sdk/host";
+import {
+  createOffchainOverlay,
+  defaultTransport,
   experimentalDisabledMessage,
   IPFSResolver,
   isExperimentalEnabled,
-  NodeType,
-  resolveChain,
   resolveHelper as resolveHelperFn,
-  resolveModuleSource,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import type { Chain, PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
 import { mainnet } from "viem/chains";

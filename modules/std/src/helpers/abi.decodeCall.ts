@@ -13,22 +13,24 @@ import {
 } from "@evmcrispr/sdk";
 import type { InputParam } from "@evmcrispr/sdk/onchain";
 import {
-  calldataArgsParam,
-  categoryFromAbiType,
-  chainArgWithLens,
   constraint,
   encodeCond,
   encodePick,
   lensedDataOperand,
-  lensSelectData,
-  lensSlots,
-  payloadParam,
   rawParam,
-  requireBytesLike,
   staticCallParam,
   toWord,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
+import {
+  calldataArgsParam,
+  categoryFromAbiType,
+  chainArgWithLens,
+  lensSelectData,
+  lensSlots,
+  payloadParam,
+  requireBytesLike,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction } from "viem";
 import {
   decodeFunctionData,

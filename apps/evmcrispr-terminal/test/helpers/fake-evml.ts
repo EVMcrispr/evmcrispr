@@ -3,7 +3,8 @@ import type {
   WorkerEvml,
   WorkerEvmlClientConfig,
 } from "@evmcrispr/core/worker-client";
-import type { Action, ActionHoldState, Entry } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import type { ActionHoldState, Entry } from "@evmcrispr/sdk/host";
 import type { WalletClient } from "viem";
 
 /** What the wallet answers to one request: a result, or an error to throw.

@@ -1,14 +1,12 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { lensedDataOperand, rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import {
   buildCall,
   callParam,
   canonicalArgSpec,
   chainArgWithLens,
-  lensedDataOperand,
-  rawParam,
   requireBytesLike,
-  toWord,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem } from "viem";
 import type Lang from "..";
 import { indexedNav, indexParam } from "../utils/genericCollections";

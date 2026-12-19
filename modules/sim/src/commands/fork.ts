@@ -794,7 +794,7 @@ export default defineCommand<Sim>({
 
       if (isSmartBatchAction(action)) {
         const { prepareSmartAccountSimulation } = await import(
-          "@evmcrispr/sdk/onchain"
+          "@evmcrispr/sdk/onchain/compiler"
         );
         const transaction = await prepareSmartAccountSimulation(
           forkManager.active.publicClient,

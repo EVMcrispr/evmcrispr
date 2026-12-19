@@ -8,15 +8,14 @@ import {
 } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
-  BITWISE_FN,
   compileOperand,
   constBigInt,
-  isWordCat,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
+import { BITWISE_FN, isWordCat } from "@evmcrispr/sdk/onchain/compiler";
 import { toHex } from "viem";
 import type Std from "..";
 

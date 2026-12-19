@@ -1,4 +1,4 @@
-import { type Entry, progressAmount } from "@evmcrispr/sdk";
+import { type Entry, progressAmount } from "@evmcrispr/sdk/host";
 import { ArrowPathIcon } from "@heroicons/react/24/solid";
 import { cn } from "../ui/cn";
 import { PROSE } from "../ui/prose";

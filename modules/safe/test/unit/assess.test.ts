@@ -1,21 +1,23 @@
 import { describe, it } from "bun:test";
 import type { TransactionAction } from "@evmcrispr/sdk";
 import {
-  balanceParam,
   COMPOSABLE_EXECUTOR_ADDRESS,
   COMPOSABLE_STORAGE_ADDRESS,
   CORE_ADDRESS,
-  type ComposableExecution,
-  encodeComposable,
   encodeCond,
   type InputParam,
   OUTPUT_FETCHER_TYPE,
   PARAM_TYPE,
   rawParam,
   staticCallParam,
+} from "@evmcrispr/sdk/onchain";
+import {
+  balanceParam,
+  type ComposableExecution,
+  encodeComposable,
   targetParam,
   wordParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { expect } from "@evmcrispr/test-utils";
 import {
   encodeAbiParameters,

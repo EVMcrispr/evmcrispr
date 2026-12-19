@@ -1,14 +1,8 @@
 import { describe, expect, it } from "bun:test";
-
-import { Num } from "../../src";
-import type { CompileCtx, Operand } from "../../src/onchain";
-import {
-  arithCombine,
-  cmpCombine,
-  rawParam,
-  scaleOf,
-  toWord,
-} from "../../src/onchain";
+import { arithCombine, cmpCombine, scaleOf } from "../../src/onchain/compile";
+import { rawParam, toWord } from "../../src/onchain/erc8211";
+import type { CompileCtx, Operand } from "../../src/onchain/types";
+import { Num } from "../../src/utils/Num";
 
 const CORE = "0x00000000000000000000000000000000000a55e7" as const;
 const OPERATIONS = "0x000000000000000000000000000000000097e7a7" as const;

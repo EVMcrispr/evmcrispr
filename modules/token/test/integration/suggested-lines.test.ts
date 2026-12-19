@@ -1,6 +1,6 @@
 import "../setup";
 import { expect, test } from "bun:test";
-import { suggestionScript } from "@evmcrispr/sdk";
+import { suggestionScript } from "@evmcrispr/sdk/host";
 import {
   EXECUTOR,
   eventLog,

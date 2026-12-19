@@ -1,5 +1,6 @@
 import { describe, it } from "bun:test";
-import { type Module, readWords, silentReport } from "@evmcrispr/sdk";
+import type { Module } from "@evmcrispr/sdk";
+import { readWords, silentReport } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { zeroAddress } from "viem";
 import { enforceFindings, type SafeFinding } from "../../src/utils/assess";

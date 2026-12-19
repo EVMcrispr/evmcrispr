@@ -1,20 +1,22 @@
 import { type HelperFunctionNode, type Node, NodeType } from "@evmcrispr/sdk";
 import {
-  ACCUMULATOR_MARKER,
   type CompileCtx,
+  FETCHER_TYPE,
+  type InputParam,
+  type Operand,
+  rawParam,
+} from "@evmcrispr/sdk/onchain";
+import {
+  ACCUMULATOR_MARKER,
   categoryFromAbiType,
   compileOnchainHelper,
   ELEMENT_MARKER,
   extractLambdaTemplate,
-  FETCHER_TYPE,
-  type InputParam,
   type LambdaTemplate,
   lookupOnchainDef,
-  type Operand,
   PRECOMPILED_OPERAND,
-  rawParam,
   splitComparison,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiParameter, decodeAbiParameters, type Hex } from "viem";
 
 const WORD = /^(u?int\d*|address|bool|bytes32)$/;

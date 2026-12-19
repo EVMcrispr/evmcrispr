@@ -8,15 +8,17 @@ import {
   zeroAddress,
 } from "viem";
 
+import { BindingsManager } from "../../src/BindingsManager";
 import {
-  BindingsManager,
-  BindingsSpace,
   type EventCaptureNode,
-  NATIVE_LOG_ADDRESS,
   type Node,
   NodeType,
+} from "../../src/types/ast";
+import { BindingsSpace } from "../../src/types/bindings";
+import {
+  NATIVE_LOG_ADDRESS,
   resolveEventCaptures,
-} from "../../src";
+} from "../../src/utils/events";
 
 const { USER } = BindingsSpace;
 

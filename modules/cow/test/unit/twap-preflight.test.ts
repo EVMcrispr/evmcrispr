@@ -1,7 +1,7 @@
 import "../setup";
 import { afterEach, describe, expect, it } from "bun:test";
 import type { Module } from "@evmcrispr/sdk";
-import { createFail, findDeclaredError } from "@evmcrispr/sdk";
+import { createFail, findDeclaredError } from "@evmcrispr/sdk/host";
 import { expectDeclaredFailure } from "@evmcrispr/test-utils/evml";
 import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import { zeroHash } from "viem";

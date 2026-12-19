@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { type Address, maxUint256, zeroAddress } from "viem";
-import { Num, outsideText, readWords, type Words, words } from "../../src";
+import { outsideText } from "../../src/utils/format";
+import { Num } from "../../src/utils/Num";
+import { readWords, type Words, words } from "../../src/utils/words";
 
 const usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 

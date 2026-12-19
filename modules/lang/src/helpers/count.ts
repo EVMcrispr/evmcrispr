@@ -13,7 +13,7 @@ import {
   typedArrayArg,
   typedArrayFromOperand,
   wordCountParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { wordCallbackTemplate, wordReduction } from "../utils/wordCallback";
 

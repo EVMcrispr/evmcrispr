@@ -6,12 +6,12 @@ import {
   NodeType,
 } from "@evmcrispr/sdk";
 import {
-  branchCompatible,
   compileOperand,
   coreCall,
   encodeOrElse,
   materializeWord,
 } from "@evmcrispr/sdk/onchain";
+import { branchCompatible } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
 /** The first branch has to be something that can fail — a constant cannot,

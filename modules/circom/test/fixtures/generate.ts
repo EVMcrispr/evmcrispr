@@ -18,7 +18,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { silentReport } from "@evmcrispr/sdk";
+import { silentReport } from "@evmcrispr/sdk/host";
 
 const CIRCUIT_SOURCE = `pragma circom 2.0.0;
 

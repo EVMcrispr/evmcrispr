@@ -1,14 +1,12 @@
 import "../../setup";
 import { isTransactionAction } from "@evmcrispr/sdk";
+import { CORE_ABI, CORE_ADDRESS, FETCHER_TYPE } from "@evmcrispr/sdk/onchain";
 import {
   ASSERTIONS_ABI,
   CONSTRAINT_TYPE,
-  CORE_ABI,
-  CORE_ADDRESS,
-  FETCHER_TYPE,
   LEN_STEP,
   OPERATIONS_ADDRESS,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { expect } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import {

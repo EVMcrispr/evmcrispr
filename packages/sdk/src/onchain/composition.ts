@@ -131,9 +131,6 @@ export const CMP_SYMBOL: Record<string, CmpOpName> = {
   "<=": "Le",
 };
 
-/** EVML `@bytes!` operator symbols (bitwise word ops). */
-export const BITWISE_SYMBOLS = ["&", "|", "xor", "<<", ">>"] as const;
-
 /** Why a category cannot be an arithmetic operand, or null when it can.
  *  Bools are accepted implicitly: they pass as their raw 0/1 words. */
 export function arithRejects(cat: Category): string | null {

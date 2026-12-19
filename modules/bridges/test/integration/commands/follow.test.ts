@@ -1,8 +1,9 @@
 import { progressOf } from "@evmcrispr/test-utils/evml";
 import "../../setup";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { Action, Entry } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import { words } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import type { Log } from "viem";
 import { base, mainnet } from "viem/chains";
 import native from "../../../src/adapters/native";

@@ -6,11 +6,8 @@ import type {
   SignatureHelp,
 } from "@evmcrispr/core";
 import { type EvmlWorkspace, evml, Interpreter } from "@evmcrispr/core";
-import type {
-  CompletionItem,
-  HelperFunctionNode,
-  Position,
-} from "@evmcrispr/sdk";
+import type { CompletionItem, HelperFunctionNode } from "@evmcrispr/sdk";
+import type { Position } from "@evmcrispr/sdk/host";
 import type { PublicClient } from "viem";
 import { gnosis } from "viem/chains";
 import { getPublicClient, getTransports } from "../../client";

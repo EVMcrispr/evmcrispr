@@ -6,7 +6,7 @@ import {
   assertionAction,
   compileAssertion,
   defaultCompileCtx,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
 /** The comparison as the script writes it, on one line; undefined when a

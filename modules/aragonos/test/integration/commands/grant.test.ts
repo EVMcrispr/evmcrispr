@@ -1,7 +1,8 @@
 import "../../setup";
 
 import { oracle } from "@evmcrispr/module-aragonos/utils";
-import { type Action, CommandError } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import { CommandError } from "@evmcrispr/sdk/host";
 import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import { keccak256, toHex } from "viem";

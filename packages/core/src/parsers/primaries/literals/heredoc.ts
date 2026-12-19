@@ -1,9 +1,10 @@
+import { NodeType } from "@evmcrispr/sdk";
 import type {
   EnclosingNodeParser,
   NodeParserState,
   StringLiteralNode,
-} from "@evmcrispr/sdk";
-import { buildParserError, NodeType, regex } from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { buildParserError, regex } from "@evmcrispr/sdk/host";
 import { coroutine, getData, setData, str } from "arcsecond";
 import {
   createNodeLocation,

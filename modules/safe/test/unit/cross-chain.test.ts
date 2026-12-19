@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { registerChains } from "@evmcrispr/sdk";
+import { registerChains } from "@evmcrispr/sdk/host";
 import type { Address } from "viem";
 import { callsCrossChainProxy } from "../../src/utils/crossChain";
 import { buildSafeTx } from "../../src/utils/safeTx";

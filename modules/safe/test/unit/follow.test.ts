@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { ActionOutcome } from "@evmcrispr/sdk";
-import { createOffchainOverlay, readStages, readWords } from "@evmcrispr/sdk";
+import {
+  createOffchainOverlay,
+  readStages,
+  readWords,
+} from "@evmcrispr/sdk/host";
 import {
   encodeAbiParameters,
   type Hex,

@@ -32,21 +32,6 @@ export const EXPRESSIONS_ABI = parseAbi([
   "error NotSelf(address caller)",
 ]);
 
-/** The node kinds of an expression graph (`Expressions.Kind`). */
-export const NODE_KIND = {
-  Literal: 0,
-  Parameter: 1,
-  Resolve: 2,
-  Call: 3,
-  Select: 4,
-  Wrap: 5,
-  Array: 6,
-  Tuple: 7,
-  TryOrElse: 8,
-  IsValid: 9,
-  ProbeCall: 10,
-} as const;
-
 /** The `Expression` struct's ABI parameter, for encoding a graph as the
  *  bytes a `Collections.Callback.expression` carries. */
 export const EXPRESSION_TYPE = (

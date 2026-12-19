@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import {
-  type ActionOutcome,
-  type Module,
-  type Reading,
-  readWords,
-  type Stage,
-  type Words,
+import type {
+  ActionOutcome,
+  Module,
+  Reading,
+  Stage,
+  Words,
 } from "@evmcrispr/sdk";
+import { readWords } from "@evmcrispr/sdk/host";
 import type { PublicClient } from "viem";
 import { type CowOrderReading, orderReading } from "../../src/order/watch";
 

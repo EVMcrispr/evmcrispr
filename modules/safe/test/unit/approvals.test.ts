@@ -1,13 +1,15 @@
 import { describe, it } from "bun:test";
 import type { TransactionAction } from "@evmcrispr/sdk";
 import {
-  balanceParam,
   COMPOSABLE_EXECUTOR_ADDRESS,
-  encodeComposable,
   PARAM_TYPE,
+} from "@evmcrispr/sdk/onchain";
+import {
+  balanceParam,
+  encodeComposable,
   targetParam,
   wordParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { expect } from "@evmcrispr/test-utils";
 import { encodeFunctionData, parseAbi } from "viem";
 import { CANONICAL_DEPLOYMENT as D } from "../../src/addresses";

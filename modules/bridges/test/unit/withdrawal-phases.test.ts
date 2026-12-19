@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readWords } from "@evmcrispr/sdk";
+import { readWords } from "@evmcrispr/sdk/host";
 import type { AbiFunction, Hex, Log } from "viem";
 import {
   createPublicClient,

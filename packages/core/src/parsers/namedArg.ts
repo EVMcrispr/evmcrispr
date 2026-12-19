@@ -1,5 +1,6 @@
-import type { EnclosingNodeParser, NamedArgNode } from "@evmcrispr/sdk";
-import { NodeType, regex } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type { EnclosingNodeParser, NamedArgNode } from "@evmcrispr/sdk/host";
+import { regex } from "@evmcrispr/sdk/host";
 import { coroutine, recursiveParser } from "arcsecond";
 import { argumentExpressionParser } from "./expression";
 import { createNodeLocation, locate } from "./utils";

@@ -13,17 +13,19 @@ import {
   variableItem,
 } from "@evmcrispr/sdk";
 import {
-  defaultCompileCtx,
   forEachSmartArray,
-  interpretSmartValue,
   isRuntimeValue,
-  runSmartUntil,
   smartIterationLimit,
-  smartLoopControl,
   smartValueElement,
   snapshotSmartValue,
-  withSmartLoop,
 } from "@evmcrispr/sdk/onchain";
+import {
+  defaultCompileCtx,
+  interpretSmartValue,
+  runSmartUntil,
+  smartLoopControl,
+  withSmartLoop,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
 const { USER } = BindingsSpace;

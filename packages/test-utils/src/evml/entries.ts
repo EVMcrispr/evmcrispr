@@ -1,5 +1,6 @@
 import { evml, Interpreter } from "@evmcrispr/core";
-import type { Action, Entry } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import {
   type AbiFunction,
   type Address,

@@ -8,15 +8,17 @@ import {
 } from "@evmcrispr/sdk";
 import type { CompileCtx, InputParam, Operand } from "@evmcrispr/sdk/onchain";
 import {
-  compileCallValue,
-  compileOnchainHelper,
   concatParam,
   hashParamOf,
   isBangHelperNode,
-  sha256Param,
   wordPartParam,
-  wordPreimageHint,
 } from "@evmcrispr/sdk/onchain";
+import {
+  compileCallValue,
+  compileOnchainHelper,
+  sha256Param,
+  wordPreimageHint,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { Hex } from "viem";
 import { isHex, keccak256, sha256, toHex } from "viem";
 import type Std from "..";

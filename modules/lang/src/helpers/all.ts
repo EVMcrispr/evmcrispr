@@ -12,7 +12,7 @@ import {
   lookupOnchainDef,
   REDUCE,
   reduceWordsParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { arrayArg } from "../utils/genericCollections";
 import { wordReduction } from "../utils/wordCallback";

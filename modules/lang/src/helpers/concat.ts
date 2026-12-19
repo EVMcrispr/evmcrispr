@@ -1,5 +1,8 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { concatArrayOperand, typedArrayParts } from "@evmcrispr/sdk/onchain";
+import {
+  concatArrayOperand,
+  typedArrayParts,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
 export default defineHelper<Lang>({

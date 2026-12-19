@@ -1,6 +1,6 @@
 import "../../setup";
 import { beforeEach, describe, it } from "bun:test";
-import { readWords } from "@evmcrispr/sdk";
+import { readWords } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import type { Hex, Log } from "viem";
 import { encodeAbiParameters, encodeEventTopics, pad, parseAbi } from "viem";

@@ -1,4 +1,4 @@
-import { isCid } from "@evmcrispr/sdk";
+import { isCid } from "@evmcrispr/sdk/host";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useStore } from "zustand";

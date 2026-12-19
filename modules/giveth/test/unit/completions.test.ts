@@ -4,7 +4,8 @@ import {
   constants as stdConstants,
   helpers as stdHelpers,
 } from "@evmcrispr/module-std";
-import type { CompletionItem, CompletionItemKind } from "@evmcrispr/sdk";
+import type { CompletionItem } from "@evmcrispr/sdk";
+import type { CompletionItemKind } from "@evmcrispr/sdk/host";
 import { expect, helperLabels } from "@evmcrispr/test-utils";
 import { type EvmlWorkspace, evml } from "@evmcrispr/test-utils/evml";
 import { helpers as givethHelpers } from "../../src/_generated";

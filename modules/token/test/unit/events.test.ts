@@ -1,10 +1,7 @@
 import "../setup";
 import { describe, expect, it } from "bun:test";
-import {
-  suggestionScript,
-  type TokenInfo,
-  truncateAddress,
-} from "@evmcrispr/sdk";
+import { type TokenInfo, truncateAddress } from "@evmcrispr/sdk";
+import { suggestionScript } from "@evmcrispr/sdk/host";
 import { evml } from "@evmcrispr/test-utils/evml";
 import {
   EXECUTOR,

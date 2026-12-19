@@ -1,4 +1,4 @@
-import { everyCharUntil } from "@evmcrispr/sdk";
+import { everyCharUntil } from "@evmcrispr/sdk/host";
 import {
   char,
   choice,

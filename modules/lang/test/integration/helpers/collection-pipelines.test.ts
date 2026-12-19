@@ -1,11 +1,11 @@
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
+import { encodeResolve } from "@evmcrispr/sdk/onchain";
 import {
   arrayLengthParam,
   COLLECTIONS_ADDRESS,
-  encodeResolve,
   typedArrayFromOperand,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { getPublicClient } from "@evmcrispr/test-utils";
 import {
   compileExpression,

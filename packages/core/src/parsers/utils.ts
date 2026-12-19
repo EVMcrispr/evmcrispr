@@ -1,11 +1,11 @@
+import type { Node } from "@evmcrispr/sdk";
 import type {
   Location,
   LocationData,
-  Node,
   NodeParser,
   NodeParserState,
-} from "@evmcrispr/sdk";
-import { buildParserError, everyCharUntil, regex } from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { buildParserError, everyCharUntil, regex } from "@evmcrispr/sdk/host";
 import type { Ok } from "arcsecond";
 import {
   between,

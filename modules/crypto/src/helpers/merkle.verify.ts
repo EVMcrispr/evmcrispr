@@ -1,15 +1,17 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
 import {
   compileOperand,
-  constIntArg,
-  FOLD_EXIT,
-  foldParam,
   materializeWord,
   OP_SELECTORS,
   toWord,
   wordOpParam,
-  wordsArg,
 } from "@evmcrispr/sdk/onchain";
+import {
+  constIntArg,
+  FOLD_EXIT,
+  foldParam,
+  wordsArg,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { Hex } from "viem";
 import type Crypto from "..";
 import {

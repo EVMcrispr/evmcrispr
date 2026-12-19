@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 import {
   evaluateCheckedExpression,
   INT256_MIN,
-  modularPower,
-  Num,
   UINT256_MAX,
-} from "../../src";
+} from "../../src/utils/checkedArithmetic";
+import { modularPower } from "../../src/utils/modular";
+import { Num } from "../../src/utils/Num";
 
 describe("modular powers and inverses", () => {
   it("matches a brute-force inverse oracle for small rings", () => {

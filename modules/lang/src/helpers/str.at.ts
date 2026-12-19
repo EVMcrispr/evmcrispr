@@ -1,9 +1,9 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
 import {
   chainArgWithLens,
-  lensedDataOperand,
   requireBytesLike,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import {
   byteIndex,

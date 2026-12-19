@@ -1,5 +1,5 @@
 import { defineHelper, evaluateCheckedExpression } from "@evmcrispr/sdk";
-import { compileCheckedExpr } from "@evmcrispr/sdk/onchain";
+import { compileCheckedExpr } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
 export default defineHelper<Std>({

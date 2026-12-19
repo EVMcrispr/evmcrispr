@@ -1,4 +1,4 @@
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 
 /** Tells the user, once, that the script has finished and the run only
  *  follows status boxes, so a silent wait does not look like a hang. */

@@ -1,41 +1,120 @@
-export * from "./abi-guards";
 /**
- * `@evmcrispr/sdk/onchain` — the shared on-chain expression layer.
- *
- * ERC-8211 wire encoding, the assertions core + Operations calldata
- * builders, the composition table, the expression compiler and the
- * cross-module `!` helper dispatch. Any module can import this subpath to
- * give its helpers an on-chain (`compile`) face.
+ * `@evmcrispr/sdk/onchain` — what a module gives its commands and helpers an
+ * on-chain face with: reads, the targets and values they take, approvals and
+ * runtime amounts.
  */
-export * from "./addresses";
-export * from "./approvals";
-export * from "./arrays";
-export * from "./assert";
-export * from "./assertion";
-export * from "./collection-callback";
-export * from "./collections";
-export * from "./compile";
-export * from "./composition";
-export * from "./construct";
-export * from "./core";
-export * from "./decode";
-export * from "./defs";
-export * from "./dispatch";
-export * from "./erc8211";
-export * from "./expressions";
-export { GraphBuilder, graphParam, probeCallParam } from "./graph";
-export * from "./judge";
-export * from "./lambda";
-export * from "./operators";
-export * from "./reads";
-export * from "./recipes";
-export * from "./smart";
-export * from "./smart-amounts";
-export * from "./smart-control";
-export * from "./smart-encoding";
-export * from "./smart-execution";
-export * from "./smart-serialization";
-export * from "./smart-types";
-export * from "./types";
-
-export * from "./word-constraints";
+export { guardAbiInteger } from "./abi-guards";
+export { CORE_ADDRESS } from "./addresses";
+export { buildApprovalActions } from "./approvals";
+export { markCrossChain } from "./assertion";
+export {
+  canonicalBytesParam,
+  concatenateResolved,
+  unwrapBytesParam,
+} from "./collections";
+export {
+  arithCombine,
+  byteLenParamOf,
+  chainParam,
+  compileExpr,
+  compileOperand,
+  constBigInt,
+  coreCall,
+  hashParamOf,
+  lensedDataOperand,
+  materializeWord,
+  operandNode,
+  opReadParam,
+  opsCall,
+  requireChainArg,
+  wordOpParam,
+} from "./compile";
+export {
+  CORE_ABI,
+  encodeChain,
+  encodeCond,
+  encodeNav,
+  encodeOpRead,
+  encodeOrElse,
+  encodePick,
+  encodeRead,
+  encodeResolve,
+  failedAssertion,
+  PAYLOAD_STEP,
+} from "./core";
+export { isBangHelperNode } from "./dispatch";
+export {
+  COMPOSABLE_EXECUTOR_ABI,
+  constraint,
+  encodeAssertParam,
+  FETCHER_TYPE,
+  type InputParam,
+  OUTPUT_FETCHER_TYPE,
+  type OutputParam,
+  PARAM_TYPE,
+  rawParam,
+  staticCallParam,
+  toWord,
+} from "./erc8211";
+export { encodeOperator, OP_SELECTORS, opSelector } from "./operators";
+export {
+  callReadOperand,
+  isLiveArg,
+  type ReadArg,
+  type ReadTarget,
+  readTarget,
+  targetCallParam,
+} from "./reads";
+export {
+  arrayWordsParam,
+  type BytesPart,
+  concatParam,
+  directReadOperand,
+  wordPartParam,
+} from "./recipes";
+export {
+  COMPOSABLE_EXECUTOR_ADDRESS,
+  COMPOSABLE_STORAGE_ADDRESS,
+  compileSmartBatch,
+  getSmartCompileContext,
+  lowerSmartBatch,
+  runtimeValue,
+  smartValueParam,
+  withoutSmartCompileContext,
+} from "./smart";
+export {
+  assertSmartComparison,
+  boundedRuntimeAmount,
+  positiveRuntimeAmount,
+  type SmartAmount,
+  smartArithmetic,
+  smartArrayLength,
+  smartOperation,
+  smartRead,
+  smartReadLens,
+  smartReadOutput,
+  smartValueElement,
+  snapshotSmartAmount,
+  snapshotSmartValue,
+} from "./smart-amounts";
+export { forEachSmartArray, smartIterationLimit } from "./smart-control";
+export {
+  smartAbiParameters,
+  smartAddressBytes,
+  smartDataAction,
+  smartFunctionData,
+  smartRawAction,
+  smartSignatureCall,
+} from "./smart-encoding";
+export {
+  SMART_EXECUTOR_CODE_HASH,
+  verifySmartDeployment,
+} from "./smart-execution";
+export {
+  hasRuntimeValue,
+  isRuntimeValue,
+  type RuntimeValue,
+  type SmartBatchPlan,
+} from "./smart-types";
+export type { Category, CompileCtx, HelperCompile, Operand } from "./types";
+export { constrainWord } from "./word-constraints";

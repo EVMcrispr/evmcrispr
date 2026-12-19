@@ -1,5 +1,5 @@
 import type { EvmlScript } from "@evmcrispr/core";
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Console } from "./console/Console";

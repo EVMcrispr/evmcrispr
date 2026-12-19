@@ -1,13 +1,12 @@
 import { afterAll, describe, it } from "bun:test";
-import type { Entry } from "@evmcrispr/sdk";
 import {
-  CommandError,
-  DeclaredError,
   ErrorException,
   ExitSignal,
   HelperFunctionError,
   RevertError,
 } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
+import { CommandError, DeclaredError } from "@evmcrispr/sdk/host";
 import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import type { WalletClient } from "viem";
 import { createEvml } from "../../../src/evml/tag";

@@ -3,12 +3,14 @@ import { expect } from "@evmcrispr/test-utils";
 
 import {
   clearAddressTransactionsCache,
-  clearContractVerificationCache,
   fetchAddressTransactions,
+} from "../../src/utils/address-transactions";
+import { parseVerifiedSourceFiles } from "../../src/utils/contract-source";
+import {
+  clearContractVerificationCache,
   fetchVerifiedContract,
   fetchVerifiedContractFull,
-  parseVerifiedSourceFiles,
-} from "../../src";
+} from "../../src/utils/contract-verification";
 
 const WXDAI = "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d";
 

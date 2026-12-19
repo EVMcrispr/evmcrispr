@@ -6,6 +6,12 @@ import {
   naturalCompare,
 } from "@evmcrispr/sdk";
 import {
+  OP_SELECTORS,
+  opReadParam,
+  opSelector,
+  toWord,
+} from "@evmcrispr/sdk/onchain";
+import {
   arrayValuesParam,
   canonicalArgSpec,
   categoryFromAbiType,
@@ -13,13 +19,9 @@ import {
   compileCollectionCallback,
   formatParamType,
   mapWordsParam,
-  OP_SELECTORS,
-  opReadParam,
-  opSelector,
   packedArrayOperand,
-  toWord,
   typedArrayArg,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { Hex } from "viem";
 import type Lang from "..";
 import { wordsArg } from "../utils/onchain";

@@ -1,14 +1,13 @@
 import type {
   Action,
-  ActionReport,
   BlockExpressionNode,
   CommandContext,
-  Entry,
   ICommand,
   Module,
   Task,
 } from "@evmcrispr/sdk";
 import { defineCommand, defineModule } from "@evmcrispr/sdk";
+import type { ActionReport, Entry } from "@evmcrispr/sdk/host";
 import { boxListener } from "@evmcrispr/test-utils/evml";
 import { custom } from "viem";
 import { createEvml } from "../../../src/evml/tag";

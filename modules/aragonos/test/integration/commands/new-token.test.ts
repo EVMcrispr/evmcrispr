@@ -20,9 +20,9 @@ import { buildNonceForAddress } from "@evmcrispr/module-aragonos/utils/nonces";
 import {
   type Address,
   BindingsSpace,
-  CommandError,
   type TransactionAction,
 } from "@evmcrispr/sdk";
+import { CommandError } from "@evmcrispr/sdk/host";
 import {
   expect,
   getPublicClient,

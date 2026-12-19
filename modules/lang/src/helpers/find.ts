@@ -1,15 +1,14 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { CORE_ABI, toWord } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   COLLECTIONS_ABI,
   CONSTRAINT_TYPE,
-  CORE_ABI,
   compileCollectionCallback,
   formatParamType,
   GraphBuilder,
   graphParam,
-  toWord,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, toFunctionSelector } from "viem";
 import type Lang from "..";
 import { arrayArg, typedValueOperand } from "../utils/genericCollections";

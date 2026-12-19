@@ -1,5 +1,6 @@
-import type { CommandExpressionNode, NodeParserState } from "@evmcrispr/sdk";
+import type { CommandExpressionNode } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
+import type { NodeParserState } from "@evmcrispr/sdk/host";
 import type { Parser } from "arcsecond";
 import { coroutine, setData } from "arcsecond";
 import { EvmlAST } from "../EvmlAST";

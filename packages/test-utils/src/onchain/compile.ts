@@ -6,14 +6,13 @@ import {
   NodeType,
 } from "@evmcrispr/sdk";
 import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import { CORE_ADDRESS, compileOperand } from "@evmcrispr/sdk/onchain";
 import {
   COLLECTIONS_ADDRESS,
-  CORE_ADDRESS,
-  compileOperand,
   compileTopCall,
   EXPRESSIONS_ADDRESS,
   OPERATIONS_ADDRESS,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { Address, Transport } from "viem";
 import { gnosis } from "viem/chains";
 

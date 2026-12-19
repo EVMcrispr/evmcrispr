@@ -1,9 +1,6 @@
-import type {
-  CommandExpressionNode,
-  ErrorCaptureNode,
-  Node,
-} from "@evmcrispr/sdk";
+import type { CommandExpressionNode, Node } from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
+import type { ErrorCaptureNode } from "@evmcrispr/sdk/host";
 
 /**
  * Structural capture rules a command line must satisfy before it is

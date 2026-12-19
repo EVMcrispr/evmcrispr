@@ -1,14 +1,9 @@
 import { beforeAll, describe, it } from "bun:test";
 import "../../setup.js";
 
-import type { NumericLiteralNode } from "@evmcrispr/sdk";
-import {
-  BindingsSpace,
-  ExpressionError,
-  NodeType,
-  Num,
-  timeUnits,
-} from "@evmcrispr/sdk";
+import { BindingsSpace, NodeType, Num, timeUnits } from "@evmcrispr/sdk";
+import type { NumericLiteralNode } from "@evmcrispr/sdk/host";
+import { ExpressionError } from "@evmcrispr/sdk/host";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import {
   createInterpreter,

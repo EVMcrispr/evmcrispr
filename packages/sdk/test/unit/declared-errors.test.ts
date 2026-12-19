@@ -1,23 +1,22 @@
 import { describe, expect, it } from "bun:test";
 import { decodeErrorResult, getAddress } from "viem";
-
+import { DeclaredError, isChainFailure, RevertError } from "../../src/errors";
 import {
   createFail,
-  DeclaredError,
   declaredAbiType,
   declaredErrorAbi,
   defineErrors,
   encodeDeclaredError,
-  errorAbiFromSignature,
-  errorSelector,
-  extractRevertData,
   findDeclaredError,
-  isChainFailure,
-  Num,
   normalizeDeclaredErrorFields,
   normalizeDeclaredErrors,
-  RevertError,
-} from "../../src";
+} from "../../src/utils/declaredErrors";
+import { extractRevertData } from "../../src/utils/error-capture";
+import {
+  errorAbiFromSignature,
+  errorSelector,
+} from "../../src/utils/error-signatures";
+import { Num } from "../../src/utils/Num";
 
 const ADDRESS = "0x000000000000000000000000000000000000dEaD";
 const BYTES32 =

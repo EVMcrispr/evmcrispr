@@ -1,11 +1,8 @@
 import "../setup";
 
 import { afterEach, beforeAll, describe, it } from "bun:test";
-import {
-  BindingsManager,
-  BindingsSpace,
-  clearContractVerificationCache,
-} from "@evmcrispr/sdk";
+import { BindingsManager, BindingsSpace } from "@evmcrispr/sdk";
+import { clearContractVerificationCache } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import type { Address, PublicClient } from "viem";
 import { keccak256, parseEther, toHex } from "viem";

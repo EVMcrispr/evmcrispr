@@ -1,7 +1,7 @@
 import type {
   EnclosingNodeParser,
   PrimaryExpressionNode,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import { choice, recursiveParser } from "arcsecond";
 
 import {

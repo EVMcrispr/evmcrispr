@@ -1,20 +1,27 @@
 import type {
   BlockExpressionNode,
   CommandExpressionNode,
-  CompletionContext,
   CompletionItem,
   HelperArgDefEntry,
   HelperFunctionNode,
-  HelperResolver,
   ICommand,
   ImportValue,
-  ModuleBinding,
-  NoNullableBinding,
-  Position,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
   BindingsSpace,
+  NodeType,
+  parseImportList,
+  variableItem,
+} from "@evmcrispr/sdk";
+import type {
+  CompletionContext,
+  HelperResolver,
+  ModuleBinding,
+  NoNullableBinding,
+  Position,
+} from "@evmcrispr/sdk/host";
+import {
   calculateCurrentArgIndex,
   completionsForType as completionsForTypeImpl,
   findAbiArgForRest,
@@ -22,14 +29,11 @@ import {
   hasCommandsBlock,
   isBuiltinType,
   isExperimentalEnabled,
-  NodeType,
-  parseImportList,
   parseReadAbiParamTypes,
   parseSignatureParamTypes,
   resolveArgDefIndex,
   resolveHelperArgDef,
-  variableItem,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import type { PublicClient, Transport } from "viem";
 import { mainnet } from "viem/chains";
 import type { EvmlAST } from "./EvmlAST";

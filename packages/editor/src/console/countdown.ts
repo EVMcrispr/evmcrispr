@@ -1,4 +1,5 @@
-import type { Entry, Eta } from "@evmcrispr/sdk";
+import type { Eta } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { useEffect, useState } from "react";
 
 /** "30s", "4m 12s", "2h 05m", "3d 4h": the two most significant units. */

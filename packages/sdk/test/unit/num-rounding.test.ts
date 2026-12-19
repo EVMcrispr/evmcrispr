@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { Num } from "../../src";
+import { Num } from "../../src/utils/Num";
 
 /** 1000e18/mo as the interpreter builds it: an exact rational, not a
  *  pre-floored integer. 10^21 / 2592000 = 385802469135802.46… */

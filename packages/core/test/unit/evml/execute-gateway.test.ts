@@ -5,7 +5,7 @@ import {
   readWords,
   registerChains,
   silentReport,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";
 import {

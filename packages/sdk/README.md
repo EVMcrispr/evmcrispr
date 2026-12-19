@@ -49,6 +49,13 @@ Register it on the shared tag with `evml.use(MyModule)` and `load mymodule` work
 
 See the [writing-a-module guide](https://evmcrispr.com/contribute/writing-a-module/) for argument types, options, helpers, completions and testing.
 
+## Entries
+
+- `@evmcrispr/sdk`: what a module is written with.
+- `@evmcrispr/sdk/onchain`: what gives its commands and helpers an on-chain face.
+- `@evmcrispr/sdk/onchain/compiler`: the expression compiler, for modules that extend the language.
+- `@evmcrispr/sdk/host`: what programs that read and run scripts use. A module does not need it.
+
 ## Contributing
 
 We welcome community contributions!

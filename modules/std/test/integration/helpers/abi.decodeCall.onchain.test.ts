@@ -1,11 +1,10 @@
 import "../../setup";
+import { CORE_ADDRESS, PAYLOAD_STEP } from "@evmcrispr/sdk/onchain";
 import {
-  CORE_ADDRESS,
   EXPRESSIONS_ABI,
   EXPRESSIONS_ADDRESS,
   OPERATIONS_ADDRESS,
-  PAYLOAD_STEP,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { expect } from "@evmcrispr/test-utils";
 import {
   createAssertDecoders,

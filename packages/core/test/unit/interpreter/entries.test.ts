@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { getEventListeners } from "node:events";
-import type { Action, Entry, Progress, ProgressReporter } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import type { Entry, Progress, ProgressReporter } from "@evmcrispr/sdk/host";
 import { EntryRegistry } from "../../../src/interpreter/entries";
 import { EntryLines } from "../../../src/interpreter/entry-lines";
 import { OutcomeRegistry } from "../../../src/interpreter/outcomes";

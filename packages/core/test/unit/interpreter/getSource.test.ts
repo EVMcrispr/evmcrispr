@@ -2,12 +2,8 @@ import { describe, expect, it } from "bun:test";
 import "../../setup.js";
 
 import type { BlockExpressionNode, DefValue } from "@evmcrispr/sdk";
-import {
-  BindingsSpace,
-  defineCommand,
-  defineModule,
-  sliceNodeText,
-} from "@evmcrispr/sdk";
+import { BindingsSpace, defineCommand, defineModule } from "@evmcrispr/sdk";
+import { sliceNodeText } from "@evmcrispr/sdk/host";
 import { createEvml } from "../../../src/evml/tag";
 import { Interpreter } from "../../../src/interpreter/Interpreter";
 

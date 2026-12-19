@@ -1,6 +1,6 @@
 import "../../setup";
 
-import { CommandError } from "@evmcrispr/sdk";
+import { CommandError } from "@evmcrispr/sdk/host";
 import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import { keccak256, parseUnits, toHex } from "viem";

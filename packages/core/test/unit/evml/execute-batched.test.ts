@@ -1,6 +1,7 @@
 import { describe, it } from "bun:test";
 import type { BatchedAction } from "@evmcrispr/sdk";
-import { encodeBatchExecute, RevertError, silentReport } from "@evmcrispr/sdk";
+import { encodeBatchExecute, RevertError } from "@evmcrispr/sdk";
+import { silentReport } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import {
   AtomicityNotSupportedError,

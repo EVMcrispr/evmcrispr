@@ -1,18 +1,17 @@
+import type { CommandExpressionNode, HelperFunctionNode } from "@evmcrispr/sdk";
 import type {
-  CommandExpressionNode,
   DeclaredErrorEntry,
   DeclaredErrorOwnerKind,
   ErrorCaptureNode,
-  HelperFunctionNode,
   NormalizedDeclaredErrors,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import {
   CommandError,
   DeclaredError,
   declaredErrorEntries,
   MAX_CAUSE_DEPTH,
   selectCaptureErrorAbis,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 
 import { lineHelpers } from "../astWalk";
 

@@ -10,7 +10,13 @@ general smart contract interaction. Scripts run in a web terminal
 ## Architecture
 
 - `packages/core`: Parser, interpreter, AST, completions, hover docs
-- `packages/sdk`: Module SDK (`defineCommand`, `defineHelper`, `defineModule`)
+- `packages/sdk`: Module SDK (`defineCommand`, `defineHelper`, `defineModule`).
+  Four entries: `@evmcrispr/sdk` (what a module is written with), `/onchain`
+  (what gives it on-chain faces), `/onchain/compiler` (the compiler itself,
+  for lang, std, math, crypto and hosts) and `/host` (what only the programs
+  that run scripts use; a module never imports it). A name is exported by
+  listing it in its entry's file, once, and only when something outside the
+  SDK uses it; the SDK's own tests import from the source files
 - `packages/space`: Space model — document layout, timeline entries,
   merge/revision/review rules (pure, no DOM)
 - `modules/std`: Default module — always loaded
@@ -239,7 +245,7 @@ after a migration, an upgrade or a rotation cannot satisfy.
   declaration's own line, with its variables, runs on a fork against
   selector-keyed mocks, so it must read the view the declaration confirmed).
   The sentence states what the line checks and nothing more. A module's first
-  event also needs `static readonly events = events;` in its class.
+  event also needs `events` in its `defineModule({ ... })`.
 - **Add a module**: create `modules/<name>/` (copy an existing module as a
   template; the package.json `description` doubles as the docs overview),
   then `bun run sync-modules && bun install`. Everything else (CLI, MCP,

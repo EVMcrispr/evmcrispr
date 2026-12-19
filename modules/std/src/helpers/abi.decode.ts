@@ -4,6 +4,7 @@ import {
   ErrorException,
   HelperFunctionError,
 } from "@evmcrispr/sdk";
+import { staticCallParam } from "@evmcrispr/sdk/onchain";
 import {
   applyValueLens,
   categoryFromAbiType,
@@ -13,9 +14,8 @@ import {
   lensSlots,
   payloadParam,
   requireBytesLike,
-  staticCallParam,
   walkNavPath,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiParameter } from "viem";
 import { decodeAbiParameters, parseAbiParameters } from "viem";
 import type Std from "..";

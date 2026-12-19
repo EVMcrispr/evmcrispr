@@ -5,7 +5,7 @@ import {
   ProgressLine,
   ProgressSummary,
 } from "@evmcrispr/editor";
-import type { Entry, ProgressAmount } from "@evmcrispr/sdk";
+import type { Entry, ProgressAmount } from "@evmcrispr/sdk/host";
 import { Badge, Button, Card, Time } from "@repo/ui";
 import { useEffect, useState } from "react";
 import { Both, Example, Section } from "../kit";

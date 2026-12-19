@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { NodeType } from "../../src";
 import { compileOperand, constOperand } from "../../src/onchain/compile";
 import type { CompileCtx } from "../../src/onchain/types";
+import { NodeType } from "../../src/types/ast";
 
 /** A quoted literal that looks numeric is still a string: the decimal
  *  strings @num.format! produces compare against `"1.5"`, not 1.5. */

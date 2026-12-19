@@ -4,33 +4,32 @@ import Contracts from "@evmcrispr/module-contracts";
 import Sim from "@evmcrispr/module-sim";
 import Token from "@evmcrispr/module-token";
 import Vault from "@evmcrispr/module-vault";
-import {
-  encodeAction,
-  type SmartBatchAction,
-  silentReport,
-} from "@evmcrispr/sdk";
+import { encodeAction } from "@evmcrispr/sdk";
+import { type SmartBatchAction, silentReport } from "@evmcrispr/sdk/host";
 import {
   COMPOSABLE_EXECUTOR_ADDRESS,
   COMPOSABLE_STORAGE_ADDRESS,
   CORE_ADDRESS,
-  type Constraint,
-  checkSmartAccountReceipt,
   constraint,
   constrainWord,
-  createSmartBatchState,
-  defaultCompileCtx,
   encodeAssertParam,
-  encodeComposable,
   encodeResolve,
   type InputParam,
-  prepareSmartAccountSimulation,
-  prepareSmartAccountTransaction,
   rawParam,
   runtimeValue,
   type SmartBatchPlan,
   toWord,
-  withSmartCompileContext,
 } from "@evmcrispr/sdk/onchain";
+import {
+  type Constraint,
+  checkSmartAccountReceipt,
+  createSmartBatchState,
+  defaultCompileCtx,
+  encodeComposable,
+  prepareSmartAccountSimulation,
+  prepareSmartAccountTransaction,
+  withSmartCompileContext,
+} from "@evmcrispr/sdk/onchain/compiler";
 import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
   type Address,

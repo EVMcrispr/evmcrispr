@@ -24,7 +24,7 @@ import {
   defaultCompileCtx,
   interpretSmartValue,
   withSmartLoopBoundary,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 import {
   buildEvmlModule,

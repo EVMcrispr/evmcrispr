@@ -1,4 +1,4 @@
-import { encryptScript } from "@evmcrispr/sdk";
+import { encryptScript } from "@evmcrispr/sdk/host";
 import { evml, registerAllModules } from "@evmcrispr/test-utils/evml";
 import {
   createTestServer,

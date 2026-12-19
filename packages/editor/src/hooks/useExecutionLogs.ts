@@ -1,4 +1,4 @@
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { useCallback, useMemo, useState } from "react";
 import { consoleItems, emptyConsole, reduceConsole } from "../console/entries";
 

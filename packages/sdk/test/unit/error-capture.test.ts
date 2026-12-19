@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { encodeErrorResult, parseAbi } from "viem";
-
-import { describeRevertData, extractRevertData, RevertError } from "../../src";
+import { RevertError } from "../../src/errors";
+import {
+  describeRevertData,
+  extractRevertData,
+} from "../../src/utils/error-capture";
 
 const ERROR_STRING_ABI = parseAbi(["error Error(string)"]);
 const PANIC_ABI = parseAbi(["error Panic(uint256)"]);

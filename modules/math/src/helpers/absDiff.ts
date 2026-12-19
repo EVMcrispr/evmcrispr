@@ -1,5 +1,6 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
-import { arithCombine, variadicOperands } from "@evmcrispr/sdk/onchain";
+import { arithCombine } from "@evmcrispr/sdk/onchain";
+import { variadicOperands } from "@evmcrispr/sdk/onchain/compiler";
 import type MathModule from "..";
 
 export default defineHelper<MathModule>({

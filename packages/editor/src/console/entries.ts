@@ -1,11 +1,11 @@
+import type { Step } from "@evmcrispr/sdk";
 import {
   type Entry,
   type EntryState,
   endEntry,
   type ProgressAmount,
   type Severity,
-  type Step,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 
 /** What a console shows, in order: a text the script printed, or an entry.
  *  `unverified`: it is of a console that arrived from outside (see

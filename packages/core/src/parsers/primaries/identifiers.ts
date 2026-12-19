@@ -1,9 +1,10 @@
+import type { BarewordNode } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
 import type {
-  BarewordNode,
   EnclosingNodeParser,
   VariableIdentifierNode,
-} from "@evmcrispr/sdk";
-import { buildParserError, NodeType, regex } from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { buildParserError, regex } from "@evmcrispr/sdk/host";
 import type { Parser } from "arcsecond";
 import {
   char,

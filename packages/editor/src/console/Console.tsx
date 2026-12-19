@@ -1,4 +1,4 @@
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { useEffect, useMemo, useRef } from "react";
 import { PROSE } from "../ui/prose";
 import { EntryCard } from "./EntryCard";

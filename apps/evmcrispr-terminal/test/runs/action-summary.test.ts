@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Action, SmartBatchAction } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import type { SmartBatchAction } from "@evmcrispr/sdk/host";
 import { hashTypedData, stringToHex } from "viem";
 import { actionSummary, normaliseAction } from "../../src/runs/action-summary";
 

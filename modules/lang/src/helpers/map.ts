@@ -8,7 +8,7 @@ import {
   mapWordsParam,
   packedArrayOperand,
   typedArrayArg,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { wordCallbackTemplate } from "../utils/wordCallback";
 

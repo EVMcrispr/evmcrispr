@@ -1,12 +1,13 @@
 import "../setup";
 import { beforeAll, describe, it } from "bun:test";
-import type { Action, Address, Entry } from "@evmcrispr/sdk";
+import type { Action, Address } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
   isTransactionAction,
   isWalletAction,
   truncateAddress,
 } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import {
   expect,
   getPublicClient,

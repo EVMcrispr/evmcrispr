@@ -1,7 +1,7 @@
 import "../setup";
 
 import { describe, it } from "bun:test";
-import type { ModuleData } from "@evmcrispr/sdk";
+import type { ModuleData } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 
 import { getAutoImportEdits } from "../../src";

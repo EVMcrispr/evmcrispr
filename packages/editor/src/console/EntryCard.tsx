@@ -1,4 +1,5 @@
-import type { Entry, EntryState, Step } from "@evmcrispr/sdk";
+import type { Step } from "@evmcrispr/sdk";
+import type { Entry, EntryState } from "@evmcrispr/sdk/host";
 import {
   CheckCircleIcon,
   ClockIcon,

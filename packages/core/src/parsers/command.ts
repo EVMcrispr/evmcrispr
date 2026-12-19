@@ -1,19 +1,14 @@
+import type { CommandExpressionNode, Node } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
 import type {
   CommandArgExpressionNode,
-  CommandExpressionNode,
   CommandOptNode,
   ErrorCaptureNode,
   EventCaptureNode,
-  Node,
   NodeParser,
   TxCaptureNode,
-} from "@evmcrispr/sdk";
-import {
-  buildParserError,
-  everyCharUntil,
-  NodeType,
-  regex,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { buildParserError, everyCharUntil, regex } from "@evmcrispr/sdk/host";
 import {
   choice,
   coroutine,

@@ -16,7 +16,7 @@ import {
   SPACE_MIN_VERSION,
   toBase64url,
   unsupportedMinVersion,
-} from "../../src";
+} from "../../src/utils/shareEnvelope";
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 

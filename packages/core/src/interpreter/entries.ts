@@ -1,14 +1,14 @@
+import type { EntryHandle, WatchContext } from "@evmcrispr/sdk";
+import { ErrorException, outsideText } from "@evmcrispr/sdk";
 import type {
   Entry,
-  EntryHandle,
   EntryOptions,
   EntryUpdate,
   Progress,
   ProgressReporter,
   Severity,
-  WatchContext,
-} from "@evmcrispr/sdk";
-import { ErrorException, endEntry, outsideText } from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { endEntry } from "@evmcrispr/sdk/host";
 import type { OutcomeRegistry } from "./outcomes";
 
 interface RegistryInput {

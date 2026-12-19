@@ -1,16 +1,12 @@
-import type {
-  Action,
-  EntryHandle,
-  Step as EntryStep,
-  EntryUpdate,
-} from "@evmcrispr/sdk";
+import type { Action, EntryHandle, Step as EntryStep } from "@evmcrispr/sdk";
 import {
   isBatchedAction,
   isSmartBatchAction,
   isTerminalAction,
   isTransactionAction,
-  readInTime,
 } from "@evmcrispr/sdk";
+import type { EntryUpdate } from "@evmcrispr/sdk/host";
+import { readInTime } from "@evmcrispr/sdk/host";
 
 /** Words for an entry. A function is called only when one is about to show
  *  them, so it may read a token's symbol. */

@@ -1,11 +1,10 @@
 import { describe, expect, it } from "bun:test";
+import type { EntryHandle, EntryUpdate } from "../../src/types/entries";
 import {
-  type EntryHandle,
-  type EntryUpdate,
   type ReadStage,
   type ReadStages,
   readStages,
-} from "../../src";
+} from "../../src/utils/stages";
 
 const now = () => Math.floor(Date.now() / 1000);
 

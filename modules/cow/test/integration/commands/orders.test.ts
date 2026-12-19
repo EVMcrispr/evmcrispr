@@ -3,10 +3,10 @@ import { afterEach, beforeAll, beforeEach, describe, it } from "bun:test";
 import {
   type Action,
   type BatchedAction,
-  type Entry,
   isTransactionAction,
   isWalletAction,
 } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import {
   expect,
   getPublicClient,

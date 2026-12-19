@@ -1,10 +1,7 @@
-import type { HelperArgDefEntry, ICommand, Position } from "@evmcrispr/sdk";
-import {
-  type BindingsManager,
-  BindingsSpace,
-  resolveArgDefIndex,
-  resolveCommand,
-} from "@evmcrispr/sdk";
+import type { HelperArgDefEntry, ICommand } from "@evmcrispr/sdk";
+import { type BindingsManager, BindingsSpace } from "@evmcrispr/sdk";
+import type { Position } from "@evmcrispr/sdk/host";
+import { resolveArgDefIndex, resolveCommand } from "@evmcrispr/sdk/host";
 
 import { parseScript } from "./parsers/script";
 import { collectScriptImports } from "./scriptWalk";

@@ -2,7 +2,8 @@ import { parseScript } from "@evmcrispr/core";
 import { BindingsSpace } from "@evmcrispr/sdk";
 import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { encodeResolve, OPERATIONS_ADDRESS } from "@evmcrispr/sdk/onchain";
+import { encodeResolve } from "@evmcrispr/sdk/onchain";
+import { OPERATIONS_ADDRESS } from "@evmcrispr/sdk/onchain/compiler";
 import { getPublicClient } from "@evmcrispr/test-utils";
 import {
   compileExpression,

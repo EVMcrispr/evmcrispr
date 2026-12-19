@@ -6,7 +6,6 @@ import {
   padHex,
   toHex,
 } from "viem";
-import { Num } from "../../src";
 import { CORE_ADDRESS } from "../../src/onchain/addresses";
 import { CORE_ABI } from "../../src/onchain/core";
 import {
@@ -23,6 +22,7 @@ import {
   toWord,
 } from "../../src/onchain/erc8211";
 import type { Category, Operand } from "../../src/onchain/types";
+import { Num } from "../../src/utils/Num";
 
 /**
  * The resolved-value decoder an editor previews values with, and the one

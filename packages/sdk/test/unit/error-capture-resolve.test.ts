@@ -2,22 +2,22 @@ import { describe, expect, it } from "bun:test";
 import type { Abi } from "viem";
 import { encodeErrorResult, parseAbi } from "viem";
 
+import { BindingsManager } from "../../src/BindingsManager";
+import { ErrorException, RevertError } from "../../src/errors";
+import { type ErrorCaptureNode, NodeType } from "../../src/types/ast";
+import { BindingsSpace } from "../../src/types/bindings";
 import {
-  BindingsManager,
-  BindingsSpace,
-  captureListRequiresFailure,
   createFail,
   declaredErrorEntries,
   defineErrors,
-  type ErrorCaptureNode,
-  ErrorException,
-  failureTiming,
-  NodeType,
   normalizeDeclaredErrors,
-  RevertError,
+} from "../../src/utils/declaredErrors";
+import {
+  captureListRequiresFailure,
+  failureTiming,
   resolveErrorCaptures,
-  selectCaptureErrorAbis,
-} from "../../src";
+} from "../../src/utils/error-capture";
+import { selectCaptureErrorAbis } from "../../src/utils/error-signatures";
 
 const { USER } = BindingsSpace;
 

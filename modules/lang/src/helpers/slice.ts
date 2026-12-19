@@ -1,13 +1,12 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   canonicalArgSpec,
   collectionReadParam,
   formatParamType,
   packedArrayOperand,
-  rawParam,
-  toWord,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { arrayArg, indexParam, indexValue } from "../utils/genericCollections";
 

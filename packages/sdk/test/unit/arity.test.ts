@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
-
-import type { ArgDef, Node } from "../../src";
-import { computeCommandArity, NodeType } from "../../src";
+import type { Node } from "../../src/types/ast";
+import { NodeType } from "../../src/types/ast";
+import { computeCommandArity } from "../../src/utils/arity";
+import type { ArgDef } from "../../src/utils/schema";
 
 // Minimal arg nodes (only `type` matters to the arity computation).
 const lit = (): Node => ({ type: NodeType.StringLiteral, value: "x" });

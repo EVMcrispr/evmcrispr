@@ -6,25 +6,27 @@ import {
   NodeType,
 } from "@evmcrispr/sdk";
 import {
+  canonicalBytesParam,
+  compileOperand,
+  isBangHelperNode,
+  opSelector,
+  toWord,
+  unwrapBytesParam,
+} from "@evmcrispr/sdk/onchain";
+import {
   arrayValuesParam,
   canonicalArgSpec,
-  canonicalBytesParam,
   categoryFromAbiType,
   collectionReadParam,
   compileArgSpecs,
   compileCallValue,
   compileCollectionCallback,
-  compileOperand,
   constIntArg,
   FOLD_EXIT,
   foldParam,
   formatParamType,
-  isBangHelperNode,
   lookupOnchainDef,
-  opSelector,
-  toWord,
-  unwrapBytesParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction, AbiParameter, Hex } from "viem";
 import { parseAbiItem } from "viem";
 import type Lang from "..";

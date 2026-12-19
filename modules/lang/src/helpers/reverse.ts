@@ -1,13 +1,12 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   canonicalArgSpec,
   collectionReadParam,
   formatParamType,
-  OP_SELECTORS,
-  opReadParam,
   packedArrayOperand,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { arrayArg } from "../utils/genericCollections";
 

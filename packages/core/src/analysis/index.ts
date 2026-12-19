@@ -1,6 +1,5 @@
 import type {
   ArgDef,
-  ArgType,
   BindingsManager,
   BlockExpressionNode,
   CallExpressionNode,
@@ -9,9 +8,17 @@ import type {
   DestructureSlot,
   HelperFunctionNode,
   ICommand,
-  ModuleData,
   Node,
 } from "@evmcrispr/sdk";
+import {
+  NodeType,
+  parseConfigVarName,
+  parseImportList,
+  parseSignature,
+  partitionHelperArgs,
+  validateArgType,
+} from "@evmcrispr/sdk";
+import type { ArgType, ModuleData } from "@evmcrispr/sdk/host";
 import {
   buildArgsLengthErrorMsg,
   commandBlockArguments,
@@ -20,16 +27,10 @@ import {
   experimentalDisabledMessage,
   isExperimentalEnabled,
   isSpecialArgType,
-  NodeType,
   nodeMatchesSpecialType,
-  parseConfigVarName,
-  parseImportList,
-  parseSignature,
-  partitionHelperArgs,
   selectCaptureErrorAbis,
   unsupportedSmartBlockMessage,
-  validateArgType,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 
 import { isLoadCommand, lineHelpers } from "../astWalk";
 import type { ParseDiagnostic } from "../diagnostics";

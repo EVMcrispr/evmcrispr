@@ -1,10 +1,5 @@
 import { ErrorException } from "../errors";
-import type {
-  CallExpressionNode,
-  CommandExpressionNode,
-  HelperFunctionNode,
-  NodeInterpreter,
-} from "../types";
+import type { CommandExpressionNode, NodeInterpreter } from "../types";
 import { commaListItems } from "./formatters";
 import { Num } from "./Num";
 
@@ -13,11 +8,6 @@ export enum ComparisonType {
   Equal = "Equal",
   Greater = "Greater",
 }
-
-type CallableExpressionNode =
-  | CallExpressionNode
-  | CommandExpressionNode
-  | HelperFunctionNode;
 
 export interface Comparison {
   type: ComparisonType;
@@ -62,18 +52,6 @@ export const buildArgsLengthErrorMsg = (
   return `invalid number of arguments. Expected ${comparisonText} argument${
     minValue > 1 || maxValue ? "s" : ""
   }, but got ${length}.`;
-};
-
-export const checkArgsLength = (
-  n: CallableExpressionNode,
-  comparison: Comparison,
-): void => {
-  const argsLength = n.args.length;
-  const isError = checkComparisonError(argsLength, comparison);
-
-  if (isError) {
-    throw new ErrorException(buildArgsLengthErrorMsg(argsLength, comparison));
-  }
 };
 
 export const checkOpts = (

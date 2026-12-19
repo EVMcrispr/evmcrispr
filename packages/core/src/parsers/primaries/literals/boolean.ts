@@ -1,5 +1,9 @@
-import type { BooleanLiteralNode, EnclosingNodeParser } from "@evmcrispr/sdk";
-import { buildParserError, NodeType } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type {
+  BooleanLiteralNode,
+  EnclosingNodeParser,
+} from "@evmcrispr/sdk/host";
+import { buildParserError } from "@evmcrispr/sdk/host";
 import { choice, sequenceOf, str } from "arcsecond";
 import {
   createNodeLocation,

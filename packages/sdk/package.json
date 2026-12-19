@@ -21,10 +21,20 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./host": {
+      "bun": "./src/host.ts",
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js"
+    },
     "./onchain": {
       "bun": "./src/onchain/index.ts",
       "types": "./dist/onchain/index.d.ts",
       "import": "./dist/onchain/index.js"
+    },
+    "./onchain/compiler": {
+      "bun": "./src/onchain/compiler.ts",
+      "types": "./dist/onchain/compiler.d.ts",
+      "import": "./dist/onchain/compiler.js"
     }
   },
   "dependencies": {
@@ -51,7 +61,7 @@
     "lint": "biome check src",
     "type-check": "tsc -p tsconfig.json",
     "test:unit": "bun test --timeout 30000 ./test/unit",
-    "build": "evmcrispr-build --bundle ./src/index.ts ./src/onchain/index.ts --splitting",
+    "build": "evmcrispr-build --bundle ./src/index.ts ./src/host.ts ./src/onchain/index.ts ./src/onchain/compiler.ts --splitting",
     "codegen": "evmcrispr-build --codegen",
     "types": "evmcrispr-build --types"
   }

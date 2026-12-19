@@ -6,15 +6,14 @@ import {
   markSignedInteger,
   Num,
 } from "@evmcrispr/sdk";
+import { opSelector, toWord } from "@evmcrispr/sdk/onchain";
 import {
   FOLD_EXIT,
   foldParam,
-  opSelector,
   REDUCE,
   reduceWordsParam,
   sumWordsParam,
-  toWord,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { wordsArg } from "../utils/onchain";
 

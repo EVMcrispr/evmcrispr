@@ -3,23 +3,27 @@ import type {
   BlockExpressionNode,
   CommandExpressionNode,
   CompletionItem,
-  DeclaredErrorEntry,
-  ErrorCaptureNode,
   HelperFunctionNode,
-  NormalizedDeclaredErrors,
 } from "@evmcrispr/sdk";
 import {
   abiBindingKey,
   type BindingsManager,
   BindingsSpace,
-  declaredErrorAbi,
   errorAbiFromSignature,
   errorSelector,
-  errorSignature,
-  indexDeclaredErrors,
   NodeType,
   parseImportList,
 } from "@evmcrispr/sdk";
+import type {
+  DeclaredErrorEntry,
+  ErrorCaptureNode,
+  NormalizedDeclaredErrors,
+} from "@evmcrispr/sdk/host";
+import {
+  declaredErrorAbi,
+  errorSignature,
+  indexDeclaredErrors,
+} from "@evmcrispr/sdk/host";
 import { isAddress } from "viem";
 
 import {

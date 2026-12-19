@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { functionName, Num, readWords, words } from "../../src";
+import { Num } from "../../src/utils/Num";
+import { functionName, readWords, words } from "../../src/utils/words";
 
 const read = (text: Parameters<typeof readWords>[0], module = {}) =>
   readWords(text, module as any);

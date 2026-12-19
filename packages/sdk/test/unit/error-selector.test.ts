@@ -5,10 +5,12 @@ import {
   CORE_ABI,
   encodeIsValid,
   encodeRevertData,
-  rawParam,
-  toWord,
-} from "../../src/onchain";
-import { errorAbiFromSignature, errorSelector } from "../../src/utils";
+} from "../../src/onchain/core";
+import { rawParam, toWord } from "../../src/onchain/erc8211";
+import {
+  errorAbiFromSignature,
+  errorSelector,
+} from "../../src/utils/error-signatures";
 
 describe("errorAbiFromSignature / errorSelector", () => {
   it("computes the selector of an inline error signature", () => {

@@ -149,5 +149,3 @@ export interface SmartBatchAction {
   from: Address;
   plan: SmartBatchPlan;
 }
-
-export type SmartInput = InputParam;

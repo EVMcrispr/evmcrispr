@@ -1,9 +1,7 @@
-import type {
-  DestructurePatternNode,
-  DestructureSlot,
-  NodeParser,
-} from "@evmcrispr/sdk";
-import { NodeType, regex } from "@evmcrispr/sdk";
+import type { DestructurePatternNode, DestructureSlot } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type { NodeParser } from "@evmcrispr/sdk/host";
+import { regex } from "@evmcrispr/sdk/host";
 import { char, choice, coroutine, possibly, recursiveParser } from "arcsecond";
 import { createNodeLocation, locate, optionalWhitespace } from "./utils";
 

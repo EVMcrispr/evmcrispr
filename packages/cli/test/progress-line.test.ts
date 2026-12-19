@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { progressLine } from "../src/lib/progress-line";
 
 const busy = (over: Partial<Entry>): Entry => ({

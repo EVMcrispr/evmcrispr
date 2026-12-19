@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { type Action, registerChains } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import { registerChains } from "@evmcrispr/sdk/host";
 import { createInterpreter } from "@evmcrispr/test-utils/evml";
 import { decodeFunctionData, encodeErrorResult, parseAbi } from "viem";
 import { eezBaseAbi } from "../../src/abis";

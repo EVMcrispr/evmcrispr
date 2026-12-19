@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { timeText } from "../../src";
+import { timeText } from "../../src/utils/time";
 
 describe("timeText", () => {
   it("says a length of time in its two largest units", () => {

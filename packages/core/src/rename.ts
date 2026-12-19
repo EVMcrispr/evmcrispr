@@ -3,9 +3,9 @@ import type {
   CommandExpressionNode,
   HelperFunctionNode,
   Node,
-  Position,
 } from "@evmcrispr/sdk";
 import { NodeType, parseImportList } from "@evmcrispr/sdk";
+import type { Position } from "@evmcrispr/sdk/host";
 import { parseScript } from "./parsers/script";
 
 // ---------------------------------------------------------------------------

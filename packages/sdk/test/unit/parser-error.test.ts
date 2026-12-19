@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import type { NodeParserState } from "../../src";
-import { buildParserError } from "../../src";
+import type { NodeParserState } from "../../src/types/parsers";
+import { buildParserError } from "../../src/utils/parsers";
 
 const err = (
   error: string,

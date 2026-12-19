@@ -1,7 +1,8 @@
 import "../../setup";
 
 import type AragonOS from "@evmcrispr/module-aragonos";
-import { type Action, BindingsSpace, CommandError } from "@evmcrispr/sdk";
+import { type Action, BindingsSpace } from "@evmcrispr/sdk";
+import { CommandError } from "@evmcrispr/sdk/host";
 import { encodeFunctionData, isAddress, parseAbiItem } from "viem";
 
 const encodeActCall = (signature: string, params: any[] = []): string =>

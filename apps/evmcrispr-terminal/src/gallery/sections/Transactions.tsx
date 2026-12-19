@@ -4,7 +4,8 @@ import {
   EntryCard,
   EntryLine,
 } from "@evmcrispr/editor";
-import type { Entry, EntryState, Step } from "@evmcrispr/sdk";
+import type { Step } from "@evmcrispr/sdk";
+import type { Entry, EntryState } from "@evmcrispr/sdk/host";
 import { Badge, Button, Card, Time } from "@repo/ui";
 import { useState } from "react";
 import { Both, Example, Section } from "../kit";

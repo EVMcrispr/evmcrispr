@@ -1,12 +1,9 @@
 import "../../setup";
 
 import { describe, it } from "bun:test";
-import type {
-  CommandExpressionNode,
-  ErrorCaptureNode,
-  TxCaptureNode,
-} from "@evmcrispr/sdk";
+import type { CommandExpressionNode } from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
+import type { ErrorCaptureNode, TxCaptureNode } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import type { CaptureContext } from "../../../src/errors/captureStructure";
 import {

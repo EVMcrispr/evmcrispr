@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { ModuleData } from "@evmcrispr/sdk";
 import { BindingsManager, BindingsSpace } from "@evmcrispr/sdk";
+import type { ModuleData } from "@evmcrispr/sdk/host";
 
 import { ModuleSchemaProvider } from "../../../src/analysis/moduleSchemas";
 

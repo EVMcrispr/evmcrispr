@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import "../../setup.js";
 
-import type { Action, ActionReport } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import { defineCommand, defineModule, RevertError } from "@evmcrispr/sdk";
+import type { ActionReport } from "@evmcrispr/sdk/host";
 import { custom } from "viem";
 import { createEvml } from "../../../src/evml/tag";
 

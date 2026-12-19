@@ -1,12 +1,12 @@
 import type {
   BlockExpressionNode,
   CommandExpressionNode,
-  Commands,
-  HelperFunctions,
   IModuleConstructor,
   Node,
 } from "@evmcrispr/sdk";
-import { NodeType, resolveCommand, resolveHelper } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type { Commands, HelperFunctions } from "@evmcrispr/sdk/host";
+import { resolveCommand, resolveHelper } from "@evmcrispr/sdk/host";
 
 import { isLoadCommand, lineHelpers } from "../astWalk";
 

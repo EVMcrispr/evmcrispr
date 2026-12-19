@@ -1,14 +1,14 @@
 import { describe, it } from "bun:test";
+import type { BarewordNode } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
 import type {
-  BarewordNode,
   BooleanLiteralNode,
   BytesLiteralNode,
   Location,
   NumericLiteralNode,
   StringLiteralNode,
   VariableIdentifierNode,
-} from "@evmcrispr/sdk";
-import { NodeType } from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import type { Case } from "@evmcrispr/test-utils/evml";
 import {

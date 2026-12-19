@@ -5,16 +5,14 @@
  * splice is validated against the recipes' documented layout.
  */
 import { isTransactionAction } from "@evmcrispr/sdk";
+import { CORE_ABI, CORE_ADDRESS, FETCHER_TYPE } from "@evmcrispr/sdk/onchain";
 import {
   ASSERTIONS_ABI,
   COLLECTION_SELECTORS,
   COLLECTIONS_ADDRESS,
   CONSTRAINT_TYPE,
-  CORE_ABI,
-  CORE_ADDRESS,
-  FETCHER_TYPE,
   OPERATIONS_ADDRESS,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { expect } from "chai";
 import type { Address, Hex } from "viem";
 import {

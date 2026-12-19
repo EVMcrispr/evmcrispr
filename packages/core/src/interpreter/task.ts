@@ -1,27 +1,16 @@
 import type {
   Action,
   ActionOutcome,
-  AskOptions,
   CommandReport,
   EntryHandle,
-  EntryOptions,
-  EntryUpdate,
   NodesInterpreters,
-  PlannedStep,
-  ProgressAmount,
   Reading,
-  ReadStages,
   Report,
-  ReturnedTask,
   RpcAction,
-  SendOptions,
   Stage,
   Step,
-  StepOptions,
-  TaskOptions,
   TransactionAction,
   Words,
-  WorkOptions,
 } from "@evmcrispr/sdk";
 import {
   ControlFlowSignal,
@@ -33,14 +22,29 @@ import {
   isSmartBatchAction,
   isTransactionAction,
   outsideText,
+  words,
+} from "@evmcrispr/sdk";
+import type {
+  AskOptions,
+  EntryOptions,
+  EntryUpdate,
+  PlannedStep,
+  ProgressAmount,
+  ReadStages,
+  ReturnedTask,
+  SendOptions,
+  StepOptions,
+  TaskOptions,
+  WorkOptions,
+} from "@evmcrispr/sdk/host";
+import {
   type ReadStage,
   readStages,
   readWords,
   returned,
   sendInline,
   stageEnd,
-  words,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import {
   isShown,
   type NameRegistry,

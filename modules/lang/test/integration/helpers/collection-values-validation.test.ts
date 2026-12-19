@@ -2,16 +2,18 @@ import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { Num } from "@evmcrispr/sdk";
 import {
+  constraint,
+  encodeResolve,
+  type InputParam,
+  rawParam,
+} from "@evmcrispr/sdk/onchain";
+import {
   arrayLengthParam,
   arrayValuesParam,
   canonicalArgSpec,
   collectionReadParam,
-  constraint,
-  encodeResolve,
-  type InputParam,
   packedArrayOperand,
-  rawParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { getPublicClient } from "@evmcrispr/test-utils";
 import {
   compileExpression,

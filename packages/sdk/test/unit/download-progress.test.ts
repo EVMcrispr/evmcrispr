@@ -1,10 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import {
-  downloadProgress,
-  type ProgressAmount,
-  progressAmount,
-  readBytes,
-} from "../../src";
+import type { ProgressAmount } from "../../src/types/progress";
+import { downloadProgress, readBytes } from "../../src/utils/artifacts";
+import { progressAmount } from "../../src/utils/format";
 
 const body = (...chunks: number[][]) =>
   new ReadableStream<Uint8Array>({

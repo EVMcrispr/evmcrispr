@@ -3,10 +3,8 @@ import "../../setup.js";
 
 import type {
   Action,
-  ActionReport,
   BatchedAction,
   BlockExpressionNode,
-  Entry,
 } from "@evmcrispr/sdk";
 import {
   defineCommand,
@@ -16,6 +14,7 @@ import {
   RevertError,
   words,
 } from "@evmcrispr/sdk";
+import type { ActionReport, Entry } from "@evmcrispr/sdk/host";
 import { boxListener, progressOf } from "@evmcrispr/test-utils/evml";
 import { custom } from "viem";
 import { createEvml } from "../../../src/evml/tag";

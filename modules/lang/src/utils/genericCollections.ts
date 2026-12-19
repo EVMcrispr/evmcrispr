@@ -2,12 +2,7 @@ import type { Node } from "@evmcrispr/sdk";
 import { checkedInteger, checkedRange, ErrorException } from "@evmcrispr/sdk";
 import type { CompileCtx, InputParam, Operand } from "@evmcrispr/sdk/onchain";
 import {
-  buildCall,
   CORE_ABI,
-  callParam,
-  canonicalArgSpec,
-  categoryFromAbiType,
-  compileCheckedExpr,
   concatenateResolved,
   constBigInt,
   constraint,
@@ -18,6 +13,13 @@ import {
   staticCallParam,
   toWord,
 } from "@evmcrispr/sdk/onchain";
+import {
+  buildCall,
+  callParam,
+  canonicalArgSpec,
+  categoryFromAbiType,
+  compileCheckedExpr,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction, AbiParameter } from "viem";
 
 /** A checked signed index. Live expressions remain runtime reads. */
@@ -94,16 +96,16 @@ export function typedValueOperand(
 }
 
 import { Num } from "@evmcrispr/sdk";
+import { isBangHelperNode } from "@evmcrispr/sdk/onchain";
 import {
   typedArrayArg as arrayArg,
   formatParamType,
-  isBangHelperNode,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 
 export {
   constantAbiType as constantType,
   typedArrayArg as arrayArg,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 
 /** Signed integer input validation shared with live array indexing. */
 export function indexValue(value: unknown): bigint {
@@ -115,7 +117,7 @@ import {
   collectionReadParam,
   compileOnchainHelper,
   packedArrayOperand,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 /** Preserve each ABI lane when transposing generic tuple pairs. */
 export async function genericLane(
   ctx: CompileCtx,

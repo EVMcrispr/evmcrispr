@@ -4,6 +4,11 @@ import {
   decodeFunctionData,
   toFunctionSelector,
 } from "viem";
+import { compileCheckedExpr, operandNode } from "../../src/onchain/compile";
+import { CORE_ABI } from "../../src/onchain/core";
+import { rawParam, toWord } from "../../src/onchain/erc8211";
+import type { CompileCtx, Operand } from "../../src/onchain/types";
+import { type Node, NodeType } from "../../src/types";
 import {
   checkedBinary,
   checkedMulDiv,
@@ -11,20 +16,10 @@ import {
   INT256_MAX,
   INT256_MIN,
   markSignedInteger,
-  Num,
   roundExactInteger,
   UINT256_MAX,
-} from "../../src";
-import {
-  type CompileCtx,
-  compileCheckedExpr,
-  type Operand,
-  operandNode,
-  rawParam,
-  toWord,
-} from "../../src/onchain";
-import { CORE_ABI } from "../../src/onchain/core";
-import { type Node, NodeType } from "../../src/types";
+} from "../../src/utils/checkedArithmetic";
+import { Num } from "../../src/utils/Num";
 
 const n = (value: bigint) => Num(value);
 const integer = (value: bigint, signed = value < 0n) => ({ value, signed });

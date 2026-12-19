@@ -140,8 +140,6 @@ export type ExecutionOrigin =
   | { kind: "user" }
   | { kind: "module"; module: string };
 
-export const USER_ORIGIN: ExecutionOrigin = { kind: "user" };
-
 /** State of an enclosing atomic batch context (`batch`, `connect`,
  *  `forward`). Non-batchable commands are rejected while it is set.
  *  Chain-state reads (non-batchable helpers, inline `addr::fn()` calls)

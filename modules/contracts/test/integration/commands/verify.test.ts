@@ -1,6 +1,6 @@
 import "../../setup";
 import { afterEach, beforeAll, beforeEach, describe, it } from "bun:test";
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { expect, getPublicClient, getTransports } from "@evmcrispr/test-utils";
 import {
   boxListener,

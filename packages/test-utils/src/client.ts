@@ -1,4 +1,4 @@
-import { registeredChains } from "@evmcrispr/sdk";
+import { registeredChains } from "@evmcrispr/sdk/host";
 import type { Transport } from "viem";
 import { createPublicClient, createWalletClient, http } from "viem";
 import { mnemonicToAccount } from "viem/accounts";

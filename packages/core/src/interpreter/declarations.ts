@@ -3,7 +3,7 @@ import type {
   HelperFunctionNode,
   Module,
 } from "@evmcrispr/sdk";
-import { resolveCommand, resolveHelper } from "@evmcrispr/sdk";
+import { resolveCommand, resolveHelper } from "@evmcrispr/sdk/host";
 
 import type {
   DeclarationLookup,

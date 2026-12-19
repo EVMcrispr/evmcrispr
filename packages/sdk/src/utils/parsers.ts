@@ -42,16 +42,6 @@ export const buildParserError = (
   return `${type}(${position}): ${parserMsg}`;
 };
 
-export const getIncorrectReceivedValue = (errorMsg: string): string => {
-  const splitRes = errorMsg.split("got ");
-
-  if (splitRes.length === 2) {
-    return `, got ${splitRes[1].trim()}`;
-  }
-
-  return "";
-};
-
 /** The input of a parse as text, with where each of its bytes falls in it:
  *  arcsecond keeps its place in bytes, a regular expression in UTF-16. */
 interface InputText {

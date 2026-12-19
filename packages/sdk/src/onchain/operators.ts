@@ -270,6 +270,3 @@ export function encodeOperator(
     args,
   } as Parameters<typeof encodeFunctionData>[0]);
 }
-
-/** Integer quotient rounding modes, shared with Operations. */
-export const ROUNDING = { Trunc: 0, Floor: 1, Ceil: 2 } as const;

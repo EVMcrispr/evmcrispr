@@ -3,10 +3,10 @@ import { expect as bunExpect, describe, it } from "bun:test";
 import {
   type Action,
   BindingsSpace,
-  type Entry,
   isWalletAction,
   type Num,
 } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
 import {
   boxListener,

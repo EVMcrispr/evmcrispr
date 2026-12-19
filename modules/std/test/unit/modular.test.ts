@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { Num, UINT256_MAX } from "@evmcrispr/sdk";
+import { Num } from "@evmcrispr/sdk";
+import { UINT256_MAX } from "@evmcrispr/sdk/host";
 import { evaluateArithmeticExpr } from "../../src/helpers/_expr";
 
 const evaluate = (tokens: unknown[]) => evaluateArithmeticExpr(tokens);

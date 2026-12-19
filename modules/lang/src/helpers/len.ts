@@ -5,17 +5,17 @@ import {
   NodeType,
   Num,
 } from "@evmcrispr/sdk";
+import { isBangHelperNode } from "@evmcrispr/sdk/onchain";
 import {
   arrayLengthParam,
   compileCallValue,
   compileOnchainHelper,
-  isBangHelperNode,
   lenParam,
   typedArrayArg,
   typedArrayFromOperand,
   typedArrayFromValue,
   wordCountParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
 export default defineHelper<Lang>({

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { createFail, defineErrors } from "@evmcrispr/sdk";
+import { defineErrors } from "@evmcrispr/sdk";
+import { createFail } from "@evmcrispr/sdk/host";
 
 import {
   declaredErrorNames,

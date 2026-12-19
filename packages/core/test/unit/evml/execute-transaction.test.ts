@@ -1,6 +1,6 @@
 import { describe, it } from "bun:test";
 import type { TransactionAction } from "@evmcrispr/sdk";
-import { failureTiming, silentReport } from "@evmcrispr/sdk";
+import { failureTiming, silentReport } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { encodeErrorResult, parseAbi } from "viem";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";

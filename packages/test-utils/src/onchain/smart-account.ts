@@ -1,12 +1,12 @@
 /** Authenticated, normally deployed account fixtures. Never used by production execution. */
 
 import type { TransactionAction } from "@evmcrispr/sdk";
+import { COMPOSABLE_EXECUTOR_ADDRESS } from "@evmcrispr/sdk/onchain";
 import {
-  COMPOSABLE_EXECUTOR_ADDRESS,
   ERC7579_BATCH_MODE,
   ERC7579_SINGLE_MODE,
   ERC7579_SMART_ABI,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import {
   type Abi,
   type Address,

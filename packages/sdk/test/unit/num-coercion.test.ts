@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Num } from "../../src";
+import { Num } from "../../src/utils/Num";
 
 /**
  * `Num` accepts a JS number.

@@ -12,18 +12,19 @@ import {
   HttpResponse,
   http,
 } from "@evmcrispr/test-utils/msw/server";
-
+import {
+  clearContractSourceCache,
+  fetchContractSource,
+} from "../../src/utils/contract-source";
 import {
   CONTRACT_API_URL,
-  clearContractSourceCache,
   clearContractVerificationCache,
-  fetchContractSource,
   fetchVerifiedContract,
   SOURCIFY_URL,
   setContractApi,
   setEtherscanProxy,
   setSourcifyApi,
-} from "../../src";
+} from "../../src/utils/contract-verification";
 
 /* Fixtures of the shared msw handlers: verified on the Etherscan mock, the
  * mainnet Blockscout mock and the EVMcrispr API mock alike, and not on the

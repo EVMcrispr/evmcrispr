@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import type { HelperFunctionNode, Module, NodesInterpreters } from "../../src";
-import { NodeType } from "../../src";
+import type { Module } from "../../src/Module";
+import type { HelperFunctionNode } from "../../src/types/ast";
+import { NodeType } from "../../src/types/ast";
+import type { NodesInterpreters } from "../../src/types/modules";
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
 

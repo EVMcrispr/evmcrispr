@@ -1,5 +1,9 @@
-import type { AddressLiteralNode, EnclosingNodeParser } from "@evmcrispr/sdk";
-import { buildParserError, NodeType, regex } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type {
+  AddressLiteralNode,
+  EnclosingNodeParser,
+} from "@evmcrispr/sdk/host";
+import { buildParserError, regex } from "@evmcrispr/sdk/host";
 import { sequenceOf } from "arcsecond";
 import {
   createNodeLocation,

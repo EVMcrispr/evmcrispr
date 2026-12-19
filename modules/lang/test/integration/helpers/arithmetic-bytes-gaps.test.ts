@@ -1,10 +1,7 @@
 import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
-import {
-  cmpCombine,
-  constOperand,
-  encodeResolve,
-} from "@evmcrispr/sdk/onchain";
+import { encodeResolve } from "@evmcrispr/sdk/onchain";
+import { cmpCombine, constOperand } from "@evmcrispr/sdk/onchain/compiler";
 import { getPublicClient } from "@evmcrispr/test-utils";
 import {
   compileExpression,

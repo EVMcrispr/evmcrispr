@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { Num } from "../../src";
 import { BindingsManager } from "../../src/BindingsManager";
 import { BindingsSpace } from "../../src/types";
+import { Num } from "../../src/utils/Num";
 import { type ArgType, completionsForType } from "../../src/utils/schema";
 
 const ADDRESS = "0x0000000000000000000000000000000000000001";

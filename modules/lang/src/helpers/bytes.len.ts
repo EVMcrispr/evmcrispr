@@ -1,10 +1,9 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { byteLenParamOf, lensedDataOperand } from "@evmcrispr/sdk/onchain";
 import {
-  byteLenParamOf,
   chainArgWithLens,
-  lensedDataOperand,
   requireBytesLike,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
 export default defineHelper<Lang>({

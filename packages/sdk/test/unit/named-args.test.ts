@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
-
-import type { ArgDef, NamedArgNode, Node } from "../../src";
+import type { NamedArgNode, Node } from "../../src/types/ast";
+import { NodeType } from "../../src/types/ast";
+import { computeCommandArity } from "../../src/utils/arity";
 import {
-  computeCommandArity,
-  isRecordValue,
-  NodeType,
   partitionHelperArgs,
   resolveHelperArgDef,
   unwrapNamedArg,
-} from "../../src";
+} from "../../src/utils/namedArgs";
+import type { ArgDef } from "../../src/utils/schema";
+import { isRecordValue } from "../../src/utils/schema";
 
 const lit = (value = "x"): Node => ({ type: NodeType.StringLiteral, value });
 const namedArg = (name: string, value: Node = lit()): NamedArgNode => ({

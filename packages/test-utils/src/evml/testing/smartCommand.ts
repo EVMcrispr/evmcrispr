@@ -7,11 +7,10 @@ import {
   type Node,
   NodeType,
   Num,
-  resolveCommand,
 } from "@evmcrispr/sdk";
+import { resolveCommand } from "@evmcrispr/sdk/host";
 import {
   CORE_ADDRESS,
-  compileCallValue,
   compileOperand,
   compileSmartBatch,
   encodeResolve,
@@ -19,6 +18,7 @@ import {
   runtimeValue,
   staticCallParam,
 } from "@evmcrispr/sdk/onchain";
+import { compileCallValue } from "@evmcrispr/sdk/onchain/compiler";
 import { expect } from "chai";
 import type { AbiParameter, PublicClient } from "viem";
 import { encodeAbiParameters, isAddress } from "viem";

@@ -1,5 +1,5 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { unzipParam } from "@evmcrispr/sdk/onchain";
+import { unzipParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { genericLane } from "../utils/genericCollections";
 import { wordsArg } from "../utils/onchain";

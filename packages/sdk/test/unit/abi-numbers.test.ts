@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { parseAbiParameters } from "viem";
-import {
-  coerceAbiValue,
-  isSignedInteger,
-  Num,
-  preserveAbiReturnNumbers,
-} from "../../src";
+import { preserveAbiReturnNumbers } from "../../src/utils/abiNumbers";
+import { isSignedInteger } from "../../src/utils/checkedArithmetic";
+import { coerceAbiValue } from "../../src/utils/encoders";
+import { Num } from "../../src/utils/Num";
 
 describe("ABI numeric boundaries", () => {
   test("does not truncate fractions inside arrays or tuples", () => {

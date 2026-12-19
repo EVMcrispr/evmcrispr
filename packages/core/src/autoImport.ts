@@ -2,10 +2,10 @@ import type {
   ArrayExpressionNode,
   CommandExpressionNode,
   HelperFunctionNode,
-  ModuleData,
   Node,
 } from "@evmcrispr/sdk";
 import { NodeType, parseImportList } from "@evmcrispr/sdk";
+import type { ModuleData } from "@evmcrispr/sdk/host";
 import { parseScript } from "./parsers/script";
 import type { RenameEdit } from "./rename";
 

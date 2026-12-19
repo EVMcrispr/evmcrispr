@@ -1,5 +1,7 @@
-import type { ArrayExpressionNode, NodeParser } from "@evmcrispr/sdk";
-import { buildParserError, NodeType } from "@evmcrispr/sdk";
+import type { ArrayExpressionNode } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type { NodeParser } from "@evmcrispr/sdk/host";
+import { buildParserError } from "@evmcrispr/sdk/host";
 import {
   char,
   coroutine,

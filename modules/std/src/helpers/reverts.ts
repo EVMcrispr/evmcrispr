@@ -14,12 +14,16 @@ import {
   NodeType,
 } from "@evmcrispr/sdk";
 import {
-  applyValueLens,
-  categoryFromAbiType,
   chainParam,
-  compileChain,
   compileOperand,
   coreCall,
+  staticCallParam,
+  unwrapBytesParam,
+} from "@evmcrispr/sdk/onchain";
+import {
+  applyValueLens,
+  categoryFromAbiType,
+  compileChain,
   encodeIsValid,
   encodeRevertData,
   lensPath,
@@ -27,10 +31,8 @@ import {
   lensSlots,
   notCombine,
   probeCallParam,
-  staticCallParam,
-  unwrapBytesParam,
   walkNavPath,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { decodeErrorResult } from "viem";
 import type Std from "..";
 

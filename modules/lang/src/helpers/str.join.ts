@@ -2,20 +2,22 @@ import type { ArrayExpressionNode, Node } from "@evmcrispr/sdk";
 import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
 import type { BytesPart } from "@evmcrispr/sdk/onchain";
 import {
+  concatParam,
+  isBangHelperNode,
+  lensedDataOperand,
+  rawParam,
+  toWord,
+} from "@evmcrispr/sdk/onchain";
+import {
   buildCall,
   callParam,
   canonicalArgSpec,
   chainArgWithLens,
   compileOnchainHelper,
-  concatParam,
   encodeValuesParam,
-  isBangHelperNode,
-  lensedDataOperand,
-  rawParam,
   requireBytesLike,
-  toWord,
   typedArrayArg,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem, stringToHex } from "viem";
 import type Lang from "..";
 import { stringArg } from "../utils/onchain";

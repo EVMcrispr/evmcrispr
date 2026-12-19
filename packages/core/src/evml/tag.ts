@@ -1,10 +1,10 @@
 import type { IModuleConstructor } from "@evmcrispr/sdk";
+import { ErrorException } from "@evmcrispr/sdk";
 import {
-  ErrorException,
   EvmlRaw,
   type EvmlValue,
   serializeTemplate,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import { EvmlWorkspace } from "../Workspace";
 import { ModuleRegistry } from "./registry";
 import { EvmlScript } from "./script";

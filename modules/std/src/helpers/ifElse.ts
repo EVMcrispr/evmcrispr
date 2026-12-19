@@ -7,15 +7,17 @@ import {
 } from "@evmcrispr/sdk";
 import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
 import {
-  branchCompatible,
-  compileCheckedExpr,
   compileExpr,
   compileOperand,
   coreCall,
   encodeCond,
   materializeWord,
-  scaleOf,
 } from "@evmcrispr/sdk/onchain";
+import {
+  branchCompatible,
+  compileCheckedExpr,
+  scaleOf,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 import { evaluateBoolExpr, isTruthy, validateNoEmbeddedOps } from "./_expr";
 

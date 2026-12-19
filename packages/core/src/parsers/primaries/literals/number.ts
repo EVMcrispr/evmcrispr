@@ -1,5 +1,9 @@
-import type { EnclosingNodeParser, NumericLiteralNode } from "@evmcrispr/sdk";
-import { buildParserError, digits, NodeType } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type {
+  EnclosingNodeParser,
+  NumericLiteralNode,
+} from "@evmcrispr/sdk/host";
+import { buildParserError, digits } from "@evmcrispr/sdk/host";
 import { char, choice, coroutine, possibly, str } from "arcsecond";
 import {
   createNodeLocation,

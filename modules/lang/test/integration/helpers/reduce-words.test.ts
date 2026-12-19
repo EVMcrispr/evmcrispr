@@ -1,15 +1,17 @@
 import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
-  COLLECTIONS_ADDRESS,
   CORE_ABI,
   type InputParam,
   OP_SELECTORS,
-  OPERATIONS_ADDRESS,
   opSelector,
+} from "@evmcrispr/sdk/onchain";
+import {
+  COLLECTIONS_ADDRESS,
+  OPERATIONS_ADDRESS,
   REDUCE,
   REDUCE_CMP,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { getPublicClient } from "@evmcrispr/test-utils";
 import {
   compileExpression,

@@ -1,8 +1,5 @@
-import {
-  fetchContractSource,
-  renderContractSource,
-  resolveChainId,
-} from "@evmcrispr/sdk";
+import { resolveChainId } from "@evmcrispr/sdk";
+import { fetchContractSource, renderContractSource } from "@evmcrispr/sdk/host";
 import { type ToolSet, tool } from "ai";
 import type { Address } from "viem";
 import { z } from "zod";

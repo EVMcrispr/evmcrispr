@@ -1,8 +1,11 @@
 import { describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
 
-import type { ContractSource } from "../../src";
-import { parseVerifiedSourceFiles, renderContractSource } from "../../src";
+import type { ContractSource } from "../../src/utils/contract-source";
+import {
+  parseVerifiedSourceFiles,
+  renderContractSource,
+} from "../../src/utils/contract-source";
 
 describe("parseVerifiedSourceFiles", () => {
   it("unwraps double-brace Standard JSON Input", () => {

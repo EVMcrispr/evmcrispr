@@ -5,11 +5,13 @@ import {
   compileOperand,
   constBigInt,
   hashParamOf,
+} from "@evmcrispr/sdk/onchain";
+import {
   stringDigest,
   unzipParam,
   wordAtParam,
   wordIndexOfParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { wordsArg } from "../utils/onchain";
 

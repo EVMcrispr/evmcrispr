@@ -1,13 +1,15 @@
 import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
 import type { BytesPart } from "@evmcrispr/sdk/onchain";
 import {
-  chainArgWithLens,
-  compileOnchainHelper,
   concatParam,
   isBangHelperNode,
   lensedDataOperand,
-  requireBytesLike,
 } from "@evmcrispr/sdk/onchain";
+import {
+  chainArgWithLens,
+  compileOnchainHelper,
+  requireBytesLike,
+} from "@evmcrispr/sdk/onchain/compiler";
 import { isHex } from "viem";
 import type Lang from "..";
 

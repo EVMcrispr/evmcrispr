@@ -5,9 +5,9 @@ import {
   defineCommand,
   defineHelper,
   defineModule,
-  type Entry,
   words,
 } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { createEvml } from "../../../src/evml/tag";
 
 const TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";

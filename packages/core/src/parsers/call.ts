@@ -1,16 +1,11 @@
+import type { CallExpressionNode, DestructureSlot } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
 import type {
-  CallExpressionNode,
-  DestructureSlot,
   LocationData,
   NodeParser,
   NodeParserState,
-} from "@evmcrispr/sdk";
-import {
-  balancedParens,
-  buildParserError,
-  NodeType,
-  regex,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { balancedParens, buildParserError, regex } from "@evmcrispr/sdk/host";
 import type { Parser } from "arcsecond";
 import {
   char,

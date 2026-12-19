@@ -1,6 +1,7 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
-import { type Entry, isWalletAction } from "@evmcrispr/sdk";
+import { isWalletAction } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { expect, getTransports, resetAnvil } from "@evmcrispr/test-utils";
 import {
   boxListener,

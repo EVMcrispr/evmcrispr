@@ -1,10 +1,6 @@
-import type {
-  Action,
-  ActionHoldState,
-  ActionReport,
-  Entry,
-} from "@evmcrispr/sdk";
-import { endEntry } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import type { ActionHoldState, ActionReport, Entry } from "@evmcrispr/sdk/host";
+import { endEntry } from "@evmcrispr/sdk/host";
 import type { Transport, WalletClient } from "viem";
 import { http } from "viem";
 

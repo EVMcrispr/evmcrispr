@@ -1,5 +1,6 @@
 import { defineHelper, ErrorException, encodeCalldata } from "@evmcrispr/sdk";
-import { concatParam, payloadParam } from "@evmcrispr/sdk/onchain";
+import { concatParam } from "@evmcrispr/sdk/onchain";
+import { payloadParam } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction } from "viem";
 import { parseAbiItem, toFunctionSelector } from "viem";
 import type Std from "..";

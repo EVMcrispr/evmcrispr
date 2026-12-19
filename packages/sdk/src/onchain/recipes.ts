@@ -13,13 +13,7 @@ import { encodePick, encodeRead, gatherParam } from "./core";
 import type { InputParam } from "./erc8211";
 import { rawParam, staticCallParam, toWord } from "./erc8211";
 import { GraphBuilder, graphParam } from "./graph";
-import {
-  bytesTail,
-  envelopeLenParam,
-  mergeSegments,
-  type Piece,
-  wordPiece,
-} from "./layout";
+import { bytesTail, mergeSegments, type Piece, wordPiece } from "./layout";
 import { OP_SELECTORS } from "./operators";
 import type { Category, CompileCtx, Operand } from "./types";
 
@@ -37,7 +31,6 @@ export {
 } from "./layout";
 
 const wordSpan = (v: bigint): string => toWord(v).slice(2);
-const byteLen = (payload: Hex): number => (payload.length - 2) / 2;
 
 /** A `[len][w0][w1]…` uint256[] tail as a literal hex span (no 0x). */
 function wordsArrayTail(words: readonly bigint[]): string {
@@ -653,56 +646,6 @@ export function zipParam(
     "zipWords(bytes,bytes)",
     [a, b],
   );
-}
-
-/**
- * Split-and-select: segment boundaries are indexOf occurrence ordinals
- * and the segment is a slice between them — two indexOf reads per
- * segment, whatever the index. Segment k >= 0 spans
- * [indexOf(s, d, k-1) + dlen, indexOf(s, d, k)) (0 for k == 0; the
- * not-found sentinel byteLen(s) ends the trailing segment for free), and
- * segment -k spans [indexOf(s, d, -k) + dlen, indexOf(s, d, -k+1))
- * (byteLen(s) for k == 1).
- */
-export function splitParam(
-  ctx: CompileCtx,
-  s: InputParam,
-  delimiter: BytesPart,
-  index: bigint,
-): InputParam {
-  // A constant delimiter contributes its length as a literal; a live one
-  // has to read it from its own envelope, which is the only difference
-  // between the two paths.
-  const dlen: bigint | InputParam =
-    typeof delimiter === "string"
-      ? BigInt(byteLen(delimiter))
-      : envelopeLenParam(ctx, livePartParam(delimiter));
-  const add = (a: InputParam, b: bigint | InputParam): InputParam =>
-    wordOpParam(
-      ctx,
-      "add",
-      false,
-      a,
-      typeof b === "bigint" ? rawParam(toWord(b)) : b,
-    );
-  const sub = (a: InputParam, b: InputParam): InputParam =>
-    wordOpParam(ctx, "sub", false, a, b);
-
-  if (index === 0n) {
-    return sliceParam(ctx, s, 0n, indexOfParam(ctx, s, delimiter, 0n));
-  }
-  if (index === -1n) {
-    // Trailing segment: its end is byteLen(s) itself, no second indexOf.
-    const start = add(indexOfParam(ctx, s, delimiter, -1n), dlen);
-    return sliceParam(ctx, s, start, sub(byteLenParamOf(ctx, s), start));
-  }
-  // The segment sits between two adjacent delimiter occurrences: k-1 and
-  // k counting from the start, k and k+1 counting from the end.
-  const startOcc = index > 0n ? index - 1n : index;
-  const endOcc = index > 0n ? index : index + 1n;
-  const start = add(indexOfParam(ctx, s, delimiter, startOcc), dlen);
-  const end = indexOfParam(ctx, s, delimiter, endOcc);
-  return sliceParam(ctx, s, start, sub(end, start));
 }
 
 /** ceil32 of an exact payload byte length. */

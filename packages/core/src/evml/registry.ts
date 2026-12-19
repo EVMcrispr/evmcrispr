@@ -1,5 +1,5 @@
 import type { ModuleChainDef } from "@evmcrispr/sdk";
-import { isExperimentalEnabled, registerChains } from "@evmcrispr/sdk";
+import { isExperimentalEnabled, registerChains } from "@evmcrispr/sdk/host";
 import type { ModuleLoader } from "./types";
 
 /**

@@ -1,4 +1,4 @@
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 
 /** The entries of a run as lines, for hosts that only print: a line each
  *  time one says something new, and none for what is not permanent. */

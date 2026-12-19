@@ -1,7 +1,8 @@
 import "../setup";
 import { beforeAll, describe, it } from "bun:test";
 
-import type { CompletionItem, CompletionItemKind } from "@evmcrispr/sdk";
+import type { CompletionItem } from "@evmcrispr/sdk";
+import type { CompletionItemKind } from "@evmcrispr/sdk/host";
 import { expect, getTransports } from "@evmcrispr/test-utils";
 import { type EvmlWorkspace, evml } from "@evmcrispr/test-utils/evml";
 import type { Address } from "viem";

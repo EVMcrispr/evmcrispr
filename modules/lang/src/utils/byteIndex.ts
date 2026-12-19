@@ -4,8 +4,10 @@ import {
   ErrorException,
   type Node,
 } from "@evmcrispr/sdk";
-import type { ArgSpec, CompileCtx, InputParam } from "@evmcrispr/sdk/onchain";
-import { buildCall, callParam, rawParam, toWord } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, InputParam } from "@evmcrispr/sdk/onchain";
+import { rawParam, toWord } from "@evmcrispr/sdk/onchain";
+import type { ArgSpec } from "@evmcrispr/sdk/onchain/compiler";
+import { buildCall, callParam } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem } from "viem";
 import { indexParam } from "./genericCollections";
 

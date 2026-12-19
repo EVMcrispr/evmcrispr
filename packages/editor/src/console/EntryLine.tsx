@@ -1,4 +1,4 @@
-import type { Entry, Severity } from "@evmcrispr/sdk";
+import type { Entry, Severity } from "@evmcrispr/sdk/host";
 import {
   ExclamationTriangleIcon,
   XCircleIcon,

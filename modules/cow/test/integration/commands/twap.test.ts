@@ -10,8 +10,9 @@ import {
   safeFactoryAbi,
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
-import type { Action, Entry, TransactionAction } from "@evmcrispr/sdk";
+import type { Action, TransactionAction } from "@evmcrispr/sdk";
 import { BindingsSpace, isTransactionAction } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import {
   getPublicClient,
   getTransports,

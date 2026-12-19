@@ -7,9 +7,9 @@ import {
   OP_SELECTORS,
   opReadParam,
   rawParam,
-  scaleOf,
   toWord,
 } from "@evmcrispr/sdk/onchain";
+import { scaleOf } from "@evmcrispr/sdk/onchain/compiler";
 import type MathModule from "..";
 
 const WAD = 10n ** 18n;

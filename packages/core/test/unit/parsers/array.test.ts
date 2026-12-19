@@ -1,5 +1,6 @@
 import { describe, it } from "bun:test";
-import type { ArrayExpressionNode, NodeParserState } from "@evmcrispr/sdk";
+import type { ArrayExpressionNode } from "@evmcrispr/sdk";
+import type { NodeParserState } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { at, type Case, runCases } from "@evmcrispr/test-utils/evml";
 import type { Err } from "arcsecond";

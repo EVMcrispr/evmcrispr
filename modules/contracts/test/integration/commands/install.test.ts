@@ -1,11 +1,7 @@
 import "../../setup";
 import { afterAll, beforeEach, describe, expect, it } from "bun:test";
-import {
-  type Action,
-  type Entry,
-  isRpcAction,
-  isTransactionAction,
-} from "@evmcrispr/sdk";
+import { type Action, isRpcAction, isTransactionAction } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import {
   getTransports,
   type LocalNode,

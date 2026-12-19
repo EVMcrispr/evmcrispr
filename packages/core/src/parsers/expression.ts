@@ -1,11 +1,12 @@
+import type { BarewordNode } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
 import type {
   ArgumentExpressionNode,
-  BarewordNode,
   CommandArgExpressionNode,
   EnclosingNodeParser,
   NodeParser,
-} from "@evmcrispr/sdk";
-import { buildParserError, NodeType, regex } from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { buildParserError, regex } from "@evmcrispr/sdk/host";
 import {
   char,
   choice,

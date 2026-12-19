@@ -8,10 +8,10 @@ import {
   type Address,
   type AST,
   type BlockExpressionNode,
-  CommandError,
   type CommandExpressionNode,
   NodeType,
 } from "@evmcrispr/sdk";
+import { CommandError } from "@evmcrispr/sdk/host";
 import {
   createInterpreter,
   expectThrowAsync,

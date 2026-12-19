@@ -1,5 +1,5 @@
 import { asNum, Num } from "@evmcrispr/sdk";
-import type { ResolvedValue } from "@evmcrispr/sdk/onchain";
+import type { ResolvedValue } from "@evmcrispr/sdk/onchain/compiler";
 import type { Hex } from "viem";
 import { getAddress, isAddress, isHex } from "viem";
 
@@ -9,7 +9,7 @@ export {
   abiTypeOfCategory,
   decodeResolved,
   decodeWord,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 
 /**
  * A value reduced to a form both faces can be compared in: the SDK's

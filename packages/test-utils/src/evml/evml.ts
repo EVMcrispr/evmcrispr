@@ -10,24 +10,28 @@ import {
 import type {
   Action,
   CommandExpressionNode,
-  Comparison,
   ErrorException,
   HelperFunctionNode,
   Node,
-  NodeParser,
-  NodeParserState,
 } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
-  buildArgsLengthErrorMsg,
-  buildParserError,
-  CommandError,
-  ComparisonType,
   ExitSignal,
   HelperFunctionError,
   NodeType,
   Num,
 } from "@evmcrispr/sdk";
+import type {
+  Comparison,
+  NodeParser,
+  NodeParserState,
+} from "@evmcrispr/sdk/host";
+import {
+  buildArgsLengthErrorMsg,
+  buildParserError,
+  CommandError,
+  ComparisonType,
+} from "@evmcrispr/sdk/host";
 import type { Err, Parser } from "arcsecond";
 import { withData } from "arcsecond";
 import { expect } from "chai";

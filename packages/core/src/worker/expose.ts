@@ -1,5 +1,6 @@
-import type { Action, ActionReport } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
+import type { ActionReport } from "@evmcrispr/sdk/host";
 import type { Transport } from "viem";
 import { http } from "viem";
 

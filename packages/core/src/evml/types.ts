@@ -1,4 +1,5 @@
-import type { Entry, IModuleConstructor, ModuleChainDef } from "@evmcrispr/sdk";
+import type { IModuleConstructor, ModuleChainDef } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import type { Address, Transport } from "viem";
 
 /**

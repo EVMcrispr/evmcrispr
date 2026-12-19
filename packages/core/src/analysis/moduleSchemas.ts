@@ -4,12 +4,15 @@ import type {
   CustomArgTypes,
   HelperArgDefEntry,
   ICommand,
+} from "@evmcrispr/sdk";
+import { BindingsSpace } from "@evmcrispr/sdk";
+import type {
   ModuleBinding,
   ModuleData,
   NoNullableBinding,
   NormalizedDeclaredErrors,
-} from "@evmcrispr/sdk";
-import { BindingsSpace, resolveCommand, resolveHelper } from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { resolveCommand, resolveHelper } from "@evmcrispr/sdk/host";
 
 const { MODULE } = BindingsSpace;
 

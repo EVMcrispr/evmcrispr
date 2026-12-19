@@ -2,34 +2,38 @@ import type {
   BarewordNode,
   BlockExpressionNode,
   CommandExpressionNode,
-  CompletionContext,
   DestructurePatternNode,
   DestructureSlot,
-  ErrorCaptureNode,
-  EventCaptureNode,
-  HelperResolver,
   ICommand,
   ImportValue,
-  ModuleBinding,
   Node,
-  NoNullableBinding,
-  NumericLiteralNode,
-  StringLiteralNode,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
   BindingsSpace,
   chainIdForName,
-  defaultTransport,
-  isBuiltinType,
   isNum,
   NodeType,
   parseImportList,
   registeredChain,
   resolveChain,
+} from "@evmcrispr/sdk";
+import type {
+  CompletionContext,
+  ErrorCaptureNode,
+  EventCaptureNode,
+  HelperResolver,
+  ModuleBinding,
+  NoNullableBinding,
+  NumericLiteralNode,
+  StringLiteralNode,
+} from "@evmcrispr/sdk/host";
+import {
+  defaultTransport,
+  isBuiltinType,
   resolveCommand,
   sliceNodeText,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import type { Chain, PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
 import * as viemChains from "viem/chains";

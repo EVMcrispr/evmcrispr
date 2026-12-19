@@ -9,19 +9,18 @@ import {
 import {
   CORE_ABI,
   type CompileCtx,
-  type Constraint,
   constraint,
   constrainWord,
   encodeCond,
   encodeResolve,
   type HelperCompile,
   type InputParam,
-  inConstraint,
   operandNode,
   rawParam,
   staticCallParam,
   toWord,
 } from "@evmcrispr/sdk/onchain";
+import { type Constraint, inConstraint } from "@evmcrispr/sdk/onchain/compiler";
 import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
   ASSERTIONS_RUNTIME_BYTECODE,

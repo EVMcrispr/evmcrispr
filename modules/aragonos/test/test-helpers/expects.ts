@@ -1,5 +1,5 @@
 import type { ParsedApp } from "@evmcrispr/module-aragonos/types";
-import { isCid } from "@evmcrispr/sdk";
+import { isCid } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { isAddress } from "viem";
 

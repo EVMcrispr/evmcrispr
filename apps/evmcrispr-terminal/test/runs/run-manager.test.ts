@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type ConsoleState, consoleItems } from "@evmcrispr/editor";
-import type { Action, Entry } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { applyText, revisions } from "@evmcrispr/space";
 import { ORIGIN } from "../../src/space/undo";
 import { lockNames } from "../../src/storage/locks";

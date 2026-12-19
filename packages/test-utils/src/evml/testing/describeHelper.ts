@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, it } from "bun:test";
 import type { ErrorException, HelperArgDefEntry } from "@evmcrispr/sdk";
-import { ComparisonType, NodeType, Num } from "@evmcrispr/sdk";
+import { NodeType, Num } from "@evmcrispr/sdk";
+import { ComparisonType } from "@evmcrispr/sdk/host";
 import { expect } from "chai";
 import type { PublicClient } from "viem";
 import { getPublicClient } from "../../client";

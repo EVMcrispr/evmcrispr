@@ -4,11 +4,11 @@ import { MINIME_TOKEN_FACTORIES } from "@evmcrispr/module-aragonos/utils";
 import { buildNonceForAddress } from "@evmcrispr/module-aragonos/utils/nonces";
 import {
   BindingsSpace,
-  CommandError,
   encodeAction,
   encodeCalldata,
   Num,
 } from "@evmcrispr/sdk";
+import { CommandError } from "@evmcrispr/sdk/host";
 import {
   expect,
   getPublicClient,

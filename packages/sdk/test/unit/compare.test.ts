@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { Num } from "../../src";
 import { naturalCompare, valueEq, valueKey } from "../../src/utils/compare";
+import { Num } from "../../src/utils/Num";
 
 describe("values told apart whatever shape they come in", () => {
   it("compares lists by every element, and by how many there are", () => {

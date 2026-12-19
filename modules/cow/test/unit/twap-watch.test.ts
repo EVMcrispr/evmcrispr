@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import type { EntryHandle, EntryUpdate, WatchContext } from "@evmcrispr/sdk";
-import { readWords } from "@evmcrispr/sdk";
+import type { EntryHandle, WatchContext } from "@evmcrispr/sdk";
+import type { EntryUpdate } from "@evmcrispr/sdk/host";
+import { readWords } from "@evmcrispr/sdk/host";
 import {
   averagePrice,
   partStep,

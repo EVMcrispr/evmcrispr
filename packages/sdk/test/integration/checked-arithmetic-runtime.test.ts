@@ -18,24 +18,19 @@ import {
   toFunctionSelector,
 } from "viem";
 import { foundry } from "viem/chains";
+import { guardAbiInteger } from "../../src/onchain/abi-guards";
+import { compileCheckedExpr, operandNode } from "../../src/onchain/compile";
+import { CORE_ABI, encodeResolve } from "../../src/onchain/core";
+import { rawParam, toWord } from "../../src/onchain/erc8211";
+import type { CompileCtx } from "../../src/onchain/types";
+import { type Node, NodeType } from "../../src/types";
 import {
   evaluateCheckedExpression,
   INT256_MAX,
   INT256_MIN,
-  Num,
   UINT256_MAX,
-} from "../../src";
-import {
-  type CompileCtx,
-  compileCheckedExpr,
-  encodeResolve,
-  guardAbiInteger,
-  operandNode,
-  rawParam,
-  toWord,
-} from "../../src/onchain";
-import { CORE_ABI } from "../../src/onchain/core";
-import { type Node, NodeType } from "../../src/types";
+} from "../../src/utils/checkedArithmetic";
+import { Num } from "../../src/utils/Num";
 
 // An isolated, unforked EVM makes these differential tests independent of RPCs.
 let client: PublicClient;

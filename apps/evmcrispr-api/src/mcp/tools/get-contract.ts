@@ -3,7 +3,7 @@ import {
   fetchContractSource,
   readEtherscanApiKey,
   renderContractSource,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 

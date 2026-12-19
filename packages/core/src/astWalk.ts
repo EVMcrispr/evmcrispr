@@ -3,10 +3,10 @@ import type {
   CallExpressionNode,
   CommandExpressionNode,
   HelperFunctionNode,
-  NamedArgNode,
   Node,
 } from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
+import type { NamedArgNode } from "@evmcrispr/sdk/host";
 
 /**
  * Neutral AST walks over a command line's expressions. Shared by the

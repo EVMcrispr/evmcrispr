@@ -3,10 +3,10 @@ import { defineCommand, encodeAction, passOn } from "@evmcrispr/sdk";
 import {
   COMPOSABLE_EXECUTOR_ADDRESS,
   COMPOSABLE_STORAGE_ADDRESS,
-  createSmartBatchState,
   getSmartCompileContext,
   type SmartBatchPlan,
 } from "@evmcrispr/sdk/onchain";
+import { createSmartBatchState } from "@evmcrispr/sdk/onchain/compiler";
 import { createEvml, Interpreter, parseScript } from "../../../src";
 
 const account = "0x1111111111111111111111111111111111111111";

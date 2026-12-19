@@ -9,6 +9,7 @@ import {
   parseAbiItem,
   parseUnits,
 } from "viem";
+import { NATIVE_LOG_ADDRESS } from "../../src/utils/events";
 import {
   account,
   amountText,
@@ -25,7 +26,6 @@ import {
   floorAfter,
   line,
   MAX_SUGGESTION_LOGS,
-  NATIVE_LOG_ADDRESS,
   nativeBalances,
   nativeCurrency,
   nativeFloor,
@@ -39,13 +39,12 @@ import {
   stateCandidate,
   suggestionScript,
   suggestionSource,
-  symbolInList,
   type TokenInfo,
   token,
-  tokenInList,
   toSuggestion,
   variableNames,
-} from "../../src";
+} from "../../src/utils/suggestions";
+import { symbolInList, tokenInList } from "../../src/utils/tokenlist";
 
 const TOKEN = getAddress("0x00000000000000000000000000000000000a0001");
 const EXEC = getAddress("0x00000000000000000000000000000000000a0002");

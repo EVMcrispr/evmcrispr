@@ -5,19 +5,18 @@ import type {
   Param,
 } from "@evmcrispr/sdk";
 import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
+import { canonicalBytesParam, unwrapBytesParam } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   COLLECTIONS_ADDRESS,
   canonicalArgSpec,
-  canonicalBytesParam,
   collectionReadParam,
   concatArrayOperand,
   formatParamType,
   packedArrayOperand,
   typedArrayArg,
   typedArrayParts,
-  unwrapBytesParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import type Lang from "..";
 

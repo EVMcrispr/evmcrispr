@@ -1,9 +1,9 @@
+import type { ErrorException } from "@evmcrispr/sdk";
 import type {
   DeclaredError,
-  ErrorException,
   NormalizedDeclaredErrors,
-} from "@evmcrispr/sdk";
-import { findDeclaredError } from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { findDeclaredError } from "@evmcrispr/sdk/host";
 import { assertErrorMatches } from "../expects";
 
 /** Value a test may write for a declared field. A `number` stands in for a

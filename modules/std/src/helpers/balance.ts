@@ -1,7 +1,6 @@
 import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
-  balanceParam,
   callReadOperand,
   chainParam,
   coreCall,
@@ -11,6 +10,7 @@ import {
   readTarget,
   requireChainArg,
 } from "@evmcrispr/sdk/onchain";
+import { balanceParam } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction } from "viem";
 import { getAddress, isAddress, parseAbiItem, zeroAddress } from "viem";
 import type Std from "..";

@@ -9,7 +9,7 @@ import {
   experimentalModuleChains,
   moduleChains,
 } from "@evmcrispr/modules/chains";
-import { isExperimentalEnabled } from "@evmcrispr/sdk";
+import { isExperimentalEnabled } from "@evmcrispr/sdk/host";
 import type { Chain, Transport } from "viem";
 import { defineChain, http } from "viem";
 import {

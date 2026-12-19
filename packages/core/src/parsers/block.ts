@@ -1,10 +1,10 @@
 import type {
   BlockExpressionNode,
   CommandExpressionNode,
-  NodeParser,
-  NodeParserState,
 } from "@evmcrispr/sdk";
-import { buildParserError, NodeType } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type { NodeParser, NodeParserState } from "@evmcrispr/sdk/host";
+import { buildParserError } from "@evmcrispr/sdk/host";
 import {
   char,
   coroutine,

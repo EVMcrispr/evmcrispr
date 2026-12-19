@@ -9,11 +9,11 @@ import {
 } from "@evmcrispr/sdk";
 import {
   hasRuntimeValue,
-  hasSmartCondition,
   isRuntimeValue,
   smartValueElement,
   snapshotSmartValue,
 } from "@evmcrispr/sdk/onchain";
+import { hasSmartCondition } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
 const { USER } = BindingsSpace;

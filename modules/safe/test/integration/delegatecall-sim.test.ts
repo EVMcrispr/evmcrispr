@@ -1,6 +1,6 @@
 import "../setup";
 import { describe, expect, it } from "bun:test";
-import { suggestionScript } from "@evmcrispr/sdk";
+import { suggestionScript } from "@evmcrispr/sdk/host";
 import {
   getPublicClient,
   getTransports,

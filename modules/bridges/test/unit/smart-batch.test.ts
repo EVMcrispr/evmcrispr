@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createEvml, Interpreter } from "@evmcrispr/core";
-import type { SmartBatchAction } from "@evmcrispr/sdk";
+import type { SmartBatchAction } from "@evmcrispr/sdk/host";
 import {
   custom,
   encodeAbiParameters,

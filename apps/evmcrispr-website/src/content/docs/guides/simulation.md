@@ -191,7 +191,7 @@ sim:fork (
 A host can ask a simulation which checks would pin down what the run did:
 
 ```ts
-import { suggestionScript, suggestionSource } from "@evmcrispr/sdk";
+import { suggestionScript, suggestionSource } from "@evmcrispr/sdk/host";
 
 const result = await evml.script(script).simulate({ suggest: true });
 for (const suggestion of result.suggestions ?? []) {

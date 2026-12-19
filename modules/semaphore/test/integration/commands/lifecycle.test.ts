@@ -1,7 +1,8 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
 import { fetchArtifact } from "@evmcrispr/module-circom";
-import { type Action, type Entry, isWalletAction } from "@evmcrispr/sdk";
+import { type Action, isWalletAction } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
 import {
   boxListener,

@@ -7,11 +7,8 @@ import {
   NodeType,
 } from "@evmcrispr/sdk";
 import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
-import {
-  compileOperand,
-  compileTopCall,
-  encodeResolve,
-} from "@evmcrispr/sdk/onchain";
+import { compileOperand, encodeResolve } from "@evmcrispr/sdk/onchain";
+import { compileTopCall } from "@evmcrispr/sdk/onchain/compiler";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import { createInterpreter } from "@evmcrispr/test-utils/evml";
 import { installAssertionsCore, readHops } from "@evmcrispr/test-utils/onchain";

@@ -5,23 +5,25 @@ import {
   valueEq,
 } from "@evmcrispr/sdk";
 import {
-  abiEqualityCallback,
-  arrayValuesParam,
-  canonicalArgSpec,
   canonicalBytesParam,
-  collectionReadParam,
-  compileArgSpecs,
   compileOperand,
   constBigInt,
-  FOLD_EXIT,
-  foldParam,
-  formatParamType,
-  includesWordParam,
   opSelector,
   rawParam,
   toWord,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
+import {
+  abiEqualityCallback,
+  arrayValuesParam,
+  canonicalArgSpec,
+  collectionReadParam,
+  compileArgSpecs,
+  FOLD_EXIT,
+  foldParam,
+  formatParamType,
+  includesWordParam,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { Hex } from "viem";
 import type Lang from "..";
 import { arrayArg } from "../utils/genericCollections";

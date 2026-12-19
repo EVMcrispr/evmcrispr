@@ -10,8 +10,6 @@ import type {
 import {
   abiBindingKey,
   BindingsSpace,
-  CommandError,
-  DeclaredError,
   defineCommand,
   defineErrors,
   defineHelper,
@@ -19,6 +17,7 @@ import {
   HelperFunctionError,
   RevertError,
 } from "@evmcrispr/sdk";
+import { CommandError, DeclaredError } from "@evmcrispr/sdk/host";
 import { custom, encodeErrorResult, parseAbi } from "viem";
 import { collectLineDeclaredErrors } from "../../../src/errors/declarations";
 import { createEvml } from "../../../src/evml/tag";

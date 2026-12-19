@@ -1,13 +1,12 @@
 import {
   collectSuggestions,
-  describeSentence,
   type EventImportMap,
   type RawLog,
   type SuggestEnv,
   type Suggestion,
-  suggestionScript,
   type TokenInfo,
 } from "@evmcrispr/sdk";
+import { describeSentence, suggestionScript } from "@evmcrispr/sdk/host";
 import {
   type AbiEvent,
   type AbiFunction,

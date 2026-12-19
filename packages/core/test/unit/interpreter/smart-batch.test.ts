@@ -1,17 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import {
-  BindingsSpace,
-  defineCommand,
-  ErrorException,
-  type SmartBatchAction,
-} from "@evmcrispr/sdk";
+import { BindingsSpace, defineCommand, ErrorException } from "@evmcrispr/sdk";
+import type { SmartBatchAction } from "@evmcrispr/sdk/host";
 import {
   COMPOSABLE_EXECUTOR_ABI,
-  deserializeSmartBatchPlan,
   lowerSmartBatch,
+} from "@evmcrispr/sdk/onchain";
+import {
+  deserializeSmartBatchPlan,
   serializeSmartBatchPlan,
   smartLoopControl,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { custom, decodeFunctionData } from "viem";
 import { createEvml, Interpreter, parseScript } from "../../../src/index.ts";
 

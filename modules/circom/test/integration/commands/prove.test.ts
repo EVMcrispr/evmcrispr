@@ -1,6 +1,7 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
-import { BindingsSpace, type Entry } from "@evmcrispr/sdk";
+import { BindingsSpace } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { expect, getTransports } from "@evmcrispr/test-utils";
 import {
   boxListener,

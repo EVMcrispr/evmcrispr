@@ -1,11 +1,13 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
 import {
-  chainArgWithLens,
   lensedDataOperand,
   OP_SELECTORS,
   opReadParam,
-  requireBytesLike,
 } from "@evmcrispr/sdk/onchain";
+import {
+  chainArgWithLens,
+  requireBytesLike,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
 export default defineHelper<Lang>({

@@ -9,7 +9,7 @@ export {
   wordArrayPath,
   wordsArg,
   wordsPayload,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 
 import type { Node } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";

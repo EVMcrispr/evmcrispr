@@ -1,9 +1,9 @@
+import { CORE_ADDRESS } from "@evmcrispr/sdk/onchain";
 import {
   COLLECTIONS_ADDRESS,
-  CORE_ADDRESS,
   EXPRESSIONS_ADDRESS,
   OPERATIONS_ADDRESS,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import type { Address, Hex, PublicClient } from "viem";
 
 import {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EntryCard } from "../../src/console/EntryCard";
 import { shortenHexes, splitHex } from "../../src/ui/hex";

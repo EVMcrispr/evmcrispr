@@ -1,9 +1,9 @@
 import type {
   BlockExpressionNode,
   CommandExpressionNode,
-  Location,
 } from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
+import type { Location } from "@evmcrispr/sdk/host";
 
 import type { EvmlAST } from "./EvmlAST";
 import { parseScript } from "./parsers/script";

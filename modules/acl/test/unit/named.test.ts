@@ -1,6 +1,7 @@
 import "../setup";
 import { expect, it } from "bun:test";
-import { type CommandReport, readWords, type Words } from "@evmcrispr/sdk";
+import type { CommandReport, Words } from "@evmcrispr/sdk";
+import { readWords } from "@evmcrispr/sdk/host";
 import { named } from "../../src/named";
 
 it("leaves an address only the chain knows out of the title, with the word before it", () => {

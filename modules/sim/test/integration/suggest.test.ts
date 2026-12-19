@@ -1,10 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import {
-  type Suggestion,
-  suggestionScript,
-  suggestionSource,
-  truncateAddress,
-} from "@evmcrispr/sdk";
+import { type Suggestion, truncateAddress } from "@evmcrispr/sdk";
+import { suggestionScript, suggestionSource } from "@evmcrispr/sdk/host";
 import {
   getPublicClient,
   getTransports,

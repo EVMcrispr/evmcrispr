@@ -9,10 +9,10 @@ import {
 } from "@evmcrispr/module-safe/transactions";
 import {
   BindingsSpace,
-  type Entry,
   isTransactionAction,
   type TransactionAction,
 } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import {
   getPublicClient,
   getTransports,

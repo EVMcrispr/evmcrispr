@@ -1,9 +1,7 @@
-import type {
-  ArgumentExpressionNode,
-  HelperFunctionNode,
-  NodeParser,
-} from "@evmcrispr/sdk";
-import { buildParserError, NodeType, regex } from "@evmcrispr/sdk";
+import type { HelperFunctionNode } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
+import type { ArgumentExpressionNode, NodeParser } from "@evmcrispr/sdk/host";
+import { buildParserError, regex } from "@evmcrispr/sdk/host";
 import {
   char,
   coroutine,

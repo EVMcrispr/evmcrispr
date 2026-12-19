@@ -1,4 +1,4 @@
-import type { Entry } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk/host";
 import { getTransports } from "@evmcrispr/test-utils";
 import { boxListener, evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import type { Hex } from "viem";

@@ -1,18 +1,12 @@
+import type { DestructureSlot, HelperFunctionNode, Node } from "@evmcrispr/sdk";
+import { NodeType } from "@evmcrispr/sdk";
 import type {
-  DestructureSlot,
   ErrorCaptureNode,
   EventCaptureNode,
-  HelperFunctionNode,
-  Node,
   NodeParser,
   TxCaptureNode,
-} from "@evmcrispr/sdk";
-import {
-  balancedParens,
-  buildParserError,
-  NodeType,
-  regex,
-} from "@evmcrispr/sdk";
+} from "@evmcrispr/sdk/host";
+import { balancedParens, buildParserError, regex } from "@evmcrispr/sdk/host";
 import {
   char,
   choice,

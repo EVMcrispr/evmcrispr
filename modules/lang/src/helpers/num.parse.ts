@@ -4,13 +4,12 @@ import {
   markSignedInteger,
   Num,
 } from "@evmcrispr/sdk";
+import { compileOperand, materializeWord } from "@evmcrispr/sdk/onchain";
 import {
   type ArgSpec,
   buildCall,
-  compileOperand,
-  materializeWord,
   opCallParam,
-} from "@evmcrispr/sdk/onchain";
+} from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem, stringToHex } from "viem";
 import type Lang from "..";
 import { decimalRounding, decimalSignedness, parseDecimal } from "./_decimal";

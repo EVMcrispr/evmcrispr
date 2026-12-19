@@ -2,7 +2,10 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { EXPERIMENTAL_MODULE_NAMES, MODULE_NAMES } from "@evmcrispr/modules";
-import { isExperimentalEnabled, transformExperimentalMd } from "@evmcrispr/sdk";
+import {
+  isExperimentalEnabled,
+  transformExperimentalMd,
+} from "@evmcrispr/sdk/host";
 
 // Bundled docs (exists after `prebuild` or in published npm package)
 const BUNDLED_DOCS = resolve(import.meta.dirname, "../../docs");

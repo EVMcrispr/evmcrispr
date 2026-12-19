@@ -7,11 +7,8 @@ import {
   safeFactoryAbi,
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
-import {
-  BindingsSpace,
-  findDeclaredError,
-  isTransactionAction,
-} from "@evmcrispr/sdk";
+import { BindingsSpace, isTransactionAction } from "@evmcrispr/sdk";
+import { findDeclaredError } from "@evmcrispr/sdk/host";
 import {
   getPublicClient,
   getTransports,

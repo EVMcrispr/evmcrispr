@@ -1,4 +1,4 @@
-import { type Entry, progressAmount } from "@evmcrispr/sdk";
+import { type Entry, progressAmount } from "@evmcrispr/sdk/host";
 
 /** The part of a terminal stream the line needs. */
 export interface LineStream {

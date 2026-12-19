@@ -7,18 +7,20 @@ import {
 } from "@evmcrispr/sdk";
 import type { BytesPart, CompileCtx } from "@evmcrispr/sdk/onchain";
 import {
-  buildCall,
-  canonicalArgSpec,
   canonicalBytesParam,
-  compileArgSpecs,
   compileOperand,
-  encodeValuesParam,
-  formatReturnTuple,
   guardAbiInteger,
   isBangHelperNode,
-  opCallParam,
   wordPartParam,
 } from "@evmcrispr/sdk/onchain";
+import {
+  buildCall,
+  canonicalArgSpec,
+  compileArgSpecs,
+  encodeValuesParam,
+  formatReturnTuple,
+  opCallParam,
+} from "@evmcrispr/sdk/onchain/compiler";
 import {
   type AbiFunction,
   type AbiParameter,

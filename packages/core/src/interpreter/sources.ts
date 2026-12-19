@@ -1,5 +1,5 @@
 import type { AST, Node } from "@evmcrispr/sdk";
-import { sliceNodeText } from "@evmcrispr/sdk";
+import { sliceNodeText } from "@evmcrispr/sdk/host";
 
 /**
  * Which source each node of a run was parsed from: the script's, or that

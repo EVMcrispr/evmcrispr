@@ -4,13 +4,15 @@ import {
   compileOperand,
   encodeOrElse,
   encodePick,
-  OPERATIONS_ABI,
-  oneLiveBytesCallParam,
   rawParam,
   staticCallParam,
   toWord,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
+import {
+  OPERATIONS_ABI,
+  oneLiveBytesCallParam,
+} from "@evmcrispr/sdk/onchain/compiler";
 import {
   encodeFunctionData,
   getAddress,
