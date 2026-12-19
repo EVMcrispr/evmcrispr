@@ -27,6 +27,7 @@ import {
   type CompileCtx,
   compileCheckedExpr,
   encodeResolve,
+  guardAbiInteger,
   operandNode,
   rawParam,
   toWord,
@@ -148,6 +149,57 @@ describe("checked arithmetic real-EVM parity", () => {
       resolve([live(INT256_MIN), op("//"), live(-1n)]),
     ).rejects.toThrow();
     await expect(resolve([live(1n), op("//"), live(0n)])).rejects.toThrow();
+  });
+});
+
+describe("a live integer passed as a narrower argument", () => {
+  const passes = (value: bigint, type: string, signed = value < 0n) =>
+    client
+      .call({
+        to: ctx.core,
+        data: encodeResolve(
+          guardAbiInteger(
+            ctx,
+            rawParam(toWord(value)),
+            signed ? "Int" : "Uint",
+            type,
+          ),
+        ),
+      })
+      .then(
+        ({ data }) => BigInt(data as Hex) === BigInt.asUintN(256, value),
+        () => false,
+      );
+
+  it("goes through at each end of the type's range and not one past it", async () => {
+    for (const [type, min, max] of [
+      ["uint8", 0n, 255n],
+      ["uint128", 0n, 2n ** 128n - 1n],
+      ["int8", -128n, 127n],
+      ["int128", -(2n ** 127n), 2n ** 127n - 1n],
+    ] as const) {
+      expect(await passes(min, type, true), `${type} ${min}`).toBe(true);
+      expect(await passes(max, type, true), `${type} ${max}`).toBe(true);
+      expect(await passes(min - 1n, type, true), `${type} ${min - 1n}`).toBe(
+        false,
+      );
+      expect(await passes(max + 1n, type, true), `${type} ${max + 1n}`).toBe(
+        false,
+      );
+    }
+  });
+
+  it("keeps the two 256-bit types apart by sign", async () => {
+    expect(await passes(-1n, "int256")).toBe(true);
+    expect(await passes(-1n, "uint256")).toBe(false);
+    expect(await passes(UINT256_MAX, "uint256")).toBe(true);
+    expect(await passes(UINT256_MAX, "int256")).toBe(false);
+    expect(await passes(INT256_MAX, "int256")).toBe(true);
+    // Unsigned words past a narrow signed type's range, too.
+    expect(await passes(128n, "int8")).toBe(false);
+    expect(await passes(127n, "int8")).toBe(true);
+    expect(await passes(256n, "uint8")).toBe(false);
+    expect(await passes(255n, "uint8")).toBe(true);
   });
 });
 

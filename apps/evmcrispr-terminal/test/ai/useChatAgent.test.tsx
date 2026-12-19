@@ -8,9 +8,11 @@ import {
   useChatAgent,
 } from "@evmcrispr/ai";
 import { act, renderHook } from "@testing-library/react";
+import { jsonSchema, tool } from "ai";
 import { createIdbChatStore } from "../../src/assistant/chat-store";
 import { createChanges } from "../../src/storage/changes";
 import { memoryRecords } from "../../src/storage/records";
+import { sse } from "../helpers/nexus";
 import { channelHub, settle } from "../helpers/tabs";
 
 const API_KEY_STORAGE_KEY = "evmcrispr:nexusApiKey";
@@ -160,6 +162,58 @@ describe("useChatAgent auth recovery", () => {
     const turnId = seen[0].split(" ")[1];
     expect(seen[0]).toBe(`start ${turnId} ${chatId}`);
     expect(seen[1]).toBe(`end ${turnId} false`);
+  });
+
+  test("a stopped turn leaves no tool running, and is no error", async () => {
+    const asked = ["done", "wait"];
+    respond = () =>
+      new Response(sse({ tool: asked.shift()!, input: {} }), {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    let running!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      running = resolve;
+    });
+    const ends: boolean[] = [];
+    const { result } = renderAgent({
+      onTurnEnd: ({ stopped }) => ends.push(stopped),
+      maxSteps: 2,
+      tools: {
+        done: tool({
+          inputSchema: jsonSchema({ type: "object", properties: {} }),
+          execute: async () => "ok",
+        }),
+        wait: tool({
+          inputSchema: jsonSchema({ type: "object", properties: {} }),
+          execute: (_input, { abortSignal }) => {
+            running();
+            return new Promise((_, reject) =>
+              abortSignal?.addEventListener("abort", () =>
+                reject(new Error("aborted")),
+              ),
+            );
+          },
+        }),
+      },
+    });
+    let sending!: Promise<unknown>;
+    await act(async () => {
+      sending = result.current.send("hello");
+      await reached;
+    });
+    const calls = () => result.current.items.filter((i) => i.role === "tool");
+    const [finished, waiting] = calls();
+    expect(finished).toMatchObject({ text: "done" });
+    expect(waiting).toMatchObject({ text: "wait", phase: "call" });
+    await act(async () => {
+      result.current.stop();
+      await sending;
+    });
+    expect(calls()[1]).toMatchObject({ phase: "error", error: "Stopped" });
+    // The one that had finished stays as it was.
+    expect(calls()[0]).toEqual(finished);
+    expect(ends).toEqual([true]);
+    expect(result.current.error).toBeNull();
   });
 });
 

@@ -137,6 +137,30 @@ describe("checkConfigAccess", () => {
   });
 });
 
+describe("what an undeclared config variable's error says", () => {
+  const refusal = (bindings: BindingsManager) => {
+    try {
+      checkConfigAccess(bindings, "std", "nope", undefined, "read");
+    } catch (err) {
+      return (err as Error).message;
+    }
+  };
+
+  it("names those the module declares, or says it has none", () => {
+    expect(refusal(managerWithStd())).toContain(
+      "declared config variables: $std:tokenlist, $std:ipfsJwt",
+    );
+    const bare = new BindingsManager([
+      {
+        type: BindingsSpace.MODULE,
+        identifier: "std",
+        value: { commands: {}, helpers: {} },
+      },
+    ]);
+    expect(refusal(bare)).toContain("declares no config variables");
+  });
+});
+
 describe("getConfigDef", () => {
   it("finds declared defs and misses undeclared ones", () => {
     const bm = managerWithStd();
