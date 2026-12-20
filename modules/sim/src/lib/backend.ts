@@ -248,6 +248,7 @@ const PRE_OSAKA_DEFAULT_GAS = 30_000_000n;
 
 /** What a fork's block environment takes from the forked block. */
 export interface ForkBlock {
+  blockHash?: `0x${string}`;
   timestamp: bigint;
   /** 0 before London: what a transaction that gives fees pays at least. */
   baseFee: bigint;
@@ -414,6 +415,10 @@ export async function fetchForkBlock(
       const blobFee = history?.baseFeePerBlobGas?.[0];
       const gasLimit = BigInt(block.gasLimit ?? 30_000_000);
       return {
+        blockHash:
+          typeof block.hash === "string" && /^0x[0-9a-f]{64}$/i.test(block.hash)
+            ? block.hash.toLowerCase()
+            : undefined,
         timestamp: BigInt(block.timestamp),
         baseFee: block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n,
         gasLimit,

@@ -100,7 +100,7 @@ transaction success, other modules’ safety or Frames support.
 
 ## Frame accounts
 
-The separate `erc8286` field contains the same read-only report as
+The separate `erc8286` field contains the capability probes from
 `@frames:inspect(address validator?)` at this block. It includes the execution
 route, four SENDER modes, approval mode 3, module type 11, and validator
 installation probes with an empty context. A false `enumerationComplete`
@@ -108,3 +108,40 @@ means that validator discovery was incomplete. A requested validator is
 checked directly even then. The top-level `verified` flag only covers
 ERC-4337. Frame execution needs independent deployment pins and a successful
 rehearsal of the transaction.
+
+## Migration inventory
+
+`migration` uses the same block as `erc8286.blockNumber`. The current Kernel,
+Nexus and Safe7579 profiles have `classification` set to `erc4337-only`,
+even when the account claims all four frame modes. This limits the available
+route. Check `verified` separately before relying on any ERC-4337 authority.
+Unrecognized families have classification `unknown`.
+
+- `migration.account` identifies the observed family, address, implementation
+  or singleton, and the selected authority, validator, signers and numeric
+  `signerThreshold`. Native Safe `owners` and decimal `threshold` remain
+  separate from a selected K1 signer. An apparent native Safe can appear as
+  family `Safe` in the inventory even if its ERC-7579 family is null.
+- `rootValidator` and `hooks.root` record the Kernel root and its hook if
+  read. The supported Kernel root uses the address ending in 01 as its
+  sentinel. Nexus verification covers its built-in K1 path. `hooks.execution`
+  and `hooks.validation` record the active execution and Safe7579 ERC-4337
+  prevalidation hooks when checked. Review `guards`, `fallbackHandler` and
+  `modules` separately. The composable executor and adapter probes leave
+  other modules, permissions, fallback signatures, upgrades and recovery
+  unknown. Null observations never exclude a path.
+- `classical` is `present` for a verified K1 or ECDSA validator and
+  `possible` for verified Safe owners whose individual signing schemes were
+  not checked. An unverified authority stays `unknown`.
+- `migration.protocol` classifies raw code independently. An exact EIP-7702
+  delegation leaves `originalKey` enabled. An EIP-7851 candidate leaves it
+  unknown. The observed target hash cannot establish trust or prove EIP-7851
+  or EIP-8151 enforcement. `balanceWei` is a decimal string or null when
+  unavailable. Token balances need separate reads.
+
+Review `migration.blockers` before planning any change. An authorized upgrade
+needs a documented storage layout and paired tests of allowed and denied
+calls. No such plan is registered. For a new address, review assets, roles
+and approvals individually. Inspection leaves application success, relay
+eligibility, ERC-1271 and permit behavior unknown. A rejected frame operation
+never triggers an automatic ERC-4337 retry.

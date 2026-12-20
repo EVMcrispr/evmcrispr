@@ -579,6 +579,8 @@ export async function createEthereumJSBackend(
       blockNumber: currentBlockNumber,
       timestamp: getCurrentTimestamp(),
       baseFee,
+      blockHash:
+        currentBlockNumber === blockTag ? forkBlock.blockHash : undefined,
       transactionHash: syntheticTxHash(action, txCounter++),
       report,
       call(request) {

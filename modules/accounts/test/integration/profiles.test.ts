@@ -142,6 +142,21 @@ it("checks both Safe authorities independently and rejects substitute modules", 
     signers: [validatorSigner.address],
     adapter: getAddress(adapter),
   });
+  const { migration } = await inspectAccount(
+    client,
+    chainId,
+    address,
+    validator,
+  );
+  expect(migration?.account).toMatchObject({
+    family: "Safe7579",
+    verified: true,
+    signers: [validatorSigner.address],
+    validator: getAddress(validator),
+    hooks: { execution: zeroAddress, validation: zeroAddress },
+    modules: { adapterEnabled: true },
+  });
+  expect(migration.account.owners).not.toEqual(migration.account.signers);
   for (const missing of [zeroAddress, fixtureOwner.address])
     await expect(
       verifyAccount(client, chainId, address, missing),
@@ -221,6 +236,12 @@ it("refuses a Kernel permission root and observes Kernel's own UserOperation den
   await expect(verifyAccount(client, chainId, kernel.address)).rejects.toThrow(
     /root validation type/,
   );
+  const { migration } = await inspectAccount(client, chainId, kernel.address);
+  expect(migration?.account).toMatchObject({
+    verified: false,
+    rootValidator: permission,
+    permissions: "unknown",
+  });
   const op = fixtureOperation(
     kernel.address,
     [{ to: recipient, value: 17n }],
@@ -319,6 +340,15 @@ for (const type of [4n, 9n]) {
     await expect(
       verifyAccount(client, chainId, account.address),
     ).rejects.toThrow(type === 4n ? /execution hook/ : /validation hook/);
+    const { migration } = await inspectAccount(
+      client,
+      chainId,
+      account.address,
+    );
+    expect(migration?.account.verified).toBe(false);
+    expect(
+      migration.account.hooks[type === 4n ? "execution" : "validation"],
+    ).toBe(getAddress(restriction));
     const receipt = await account.handleOps(signed);
     if (type === 4n) {
       expect(receipt.status).toBe("success");

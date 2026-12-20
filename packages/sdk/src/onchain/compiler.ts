@@ -5,7 +5,11 @@
  * crypto) and for hosts, and changes with them.
  */
 
-export { pinAccountReads } from "./account-reads";
+export {
+  inspectProtocolMigration,
+  pinAccountReads,
+  readAccountCode,
+} from "./account-reads";
 export {
   COLLECTIONS_ADDRESS,
   EXPRESSIONS_ADDRESS,

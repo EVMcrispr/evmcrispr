@@ -1,7 +1,18 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
-import type { ModuleActionDescription } from "@evmcrispr/sdk";
+import type { ModuleAction, ModuleActionDescription } from "@evmcrispr/sdk";
+import {
+  COMPOSABLE_EXECUTOR_ADDRESS,
+  PARAM_TYPE,
+  rawParam,
+  staticCallParam,
+} from "@evmcrispr/sdk/onchain";
+import {
+  encodeComposable,
+  encodeErc7579Execution,
+  targetParam,
+} from "@evmcrispr/sdk/onchain/compiler";
 import { type LocalNode, startNode } from "@evmcrispr/test-utils";
-import { createEvml } from "@evmcrispr/test-utils/evml";
+import { createEvml, Interpreter } from "@evmcrispr/test-utils/evml";
 import {
   leanSphincsProvider,
   type ProofFrameReview,
@@ -13,17 +24,24 @@ import {
   createPublicClient,
   createTestClient,
   createWalletClient,
+  custom,
+  encodeAbiParameters,
   encodeFunctionData,
+  encodePacked,
   getContractAddress,
   type Hex,
   http,
   padHex,
+  type Transport,
+  toFunctionSelector,
   zeroAddress,
   zeroHash,
 } from "viem";
 import { compileFrameContract } from "../../scripts/compile";
 import {
   type FrameAccountHost,
+  type ProofActionData,
+  proofReview,
   referenceFrameAccount,
   referenceLeanSphincsAccount,
   withFrameAccounts,
@@ -81,13 +99,13 @@ async function setup(url: string) {
     wait: unexpected,
   };
   const reviews: ModuleActionDescription[] = [];
-  async function run(source = deploy) {
+  async function run(source = deploy, scriptTransport: Transport = transport) {
     const output: string[] = [];
     await createEvml()
       .use(withFrameAccounts(host))
       .with({
         chainId,
-        transports: { [chainId]: transport },
+        transports: { [chainId]: scriptTransport },
         onOutput: (s) => output.push(s),
       })
       .script(`load frames\n${source}`)
@@ -138,7 +156,21 @@ async function setup(url: string) {
   }
   const count = () =>
     rpc.getTransactionCount({ address: wallet.account.address });
-  return { host, run, rpc, test, send, change, count, reviews };
+  async function interpret(source: string) {
+    const runner = new Interpreter(
+      createEvml().use(withFrameAccounts(host)).registry,
+      {
+        account: wallet.account.address,
+        chainId,
+        transports: { [chainId]: transport },
+      },
+    );
+    const actions = await runner.interpret(`load frames
+${source}`);
+    expect(actions).toHaveLength(1);
+    return actions[0] as ModuleAction<ProofActionData>;
+  }
+  return { host, run, rpc, test, send, change, count, reviews, interpret };
 }
 let node: LocalNode, fixture: Awaited<ReturnType<typeof setup>>;
 beforeEach(async () => {
@@ -173,6 +205,15 @@ print @frames:inspect($a)`;
       accountCodeHash: which.profile.accountCodeHash,
       executionRoute: which.profile.route,
       validators: [{ address: validator, installed: true }],
+      migration: {
+        account: {
+          reference: true,
+          validators: [{ address: validator, scheme: "secp256k1", signer }],
+          executorCount: "0",
+          classical: "present",
+          recovery: "unknown",
+        },
+      },
     });
     expect(await rpc.getTransactionCount({ address: which.account })).toBe(2);
     await run(source);
@@ -339,6 +380,13 @@ it("allows other installed modules when sending but refuses to bind changed auth
   host.rehearse = async () => false;
   for (const kind of [2n, 11n]) {
     await change(true, kind, extra!);
+    const [inspection] = await run(`print @frames:inspect(${account})`);
+    const migration = JSON.parse(inspection!).migration;
+    expect(migration?.account.executorCount).toBe(kind === 2n ? "1" : "0");
+    if (kind === 11n) expect(migration.account.validators[1].scheme).toBeNull();
+    expect(migration.blockers.join(" ")).toMatch(
+      kind === 2n ? /executor/i : /validator/i,
+    );
     await expect(run()).rejects.toThrow(/configuration/);
     await expect(run(proof)).rejects.toThrow(/rehears/i);
     await change(false, kind, extra!);
@@ -401,6 +449,13 @@ print @frames:inspect($pq)`);
     expect(bound).toBe(pq.account);
     expect(JSON.parse(inspection!)).toMatchObject({
       executionRoute: route,
+      migration: {
+        account: {
+          reference: true,
+          classical: "none-observed",
+          executorCount: "0",
+        },
+      },
       validators: [
         {
           address: pq.validator,
@@ -438,6 +493,47 @@ print @frames:inspect($pq)`);
     30000,
   );
 }
+
+it("distinguishes an absent requested validator from a conflicting enumeration", async () => {
+  const { run, rpc } = fixture;
+  const { pq, create } = configurePQ(0);
+  await run(create);
+  const inspect = `print @frames:inspect(${pq.account} ${validator})`;
+  const [absent] = await run(inspect);
+  const probes = {
+    enumerationComplete: true,
+    requestedValidator: validator,
+    validators: [
+      { address: pq.validator, installed: true },
+      { address: validator, installed: false },
+    ],
+  };
+  const clean = JSON.parse(absent!);
+  expect(clean).toMatchObject(probes);
+  expect(clean.migration.account.classical).toBe("none-observed");
+
+  // Keep the installation probes unchanged but list the absent validator.
+  const [conflict] = await run(
+    inspect,
+    custom({
+      async request(args) {
+        if (
+          args.method === "eth_call" &&
+          args.params[0].data === toFunctionSelector("getFrameValidators()")
+        )
+          return encodeAbiParameters(
+            [{ type: "address[]" }],
+            [[pq.validator, validator]],
+          );
+        return rpc.request(args);
+      },
+    }),
+  );
+  const disputed = JSON.parse(conflict!);
+  expect(disputed).toMatchObject(probes);
+  expect(disputed.migration.account.classical).toBe("unknown");
+  expect(disputed.migration.blockers.join(" ")).toMatch(/validators/);
+});
 
 it("checks PQ deployment pins and host identity before any wallet request or review", async () => {
   const { run, host, count, reviews } = fixture;
@@ -562,3 +658,350 @@ it("stops a PQ request on cancellation, stale nonce or key rotation before submi
     expect(events.splice(0)).toEqual(["rehearse", "sign", "verify"]);
   }
 }, 30000);
+
+it("checks the account helper before trusting the reference signer", async () => {
+  await deployDirectly();
+  const { test, run } = fixture;
+  await test.setCode({
+    address: getContractAddress({ from: account, nonce: 1n }),
+    bytecode: "0x6000",
+  });
+  await expect(run(`print @frames:inspect(${account})`)).rejects.toThrow(
+    /code/,
+  );
+});
+
+async function lifecycle(route: 0 | 1 = 0) {
+  const { host, run, change } = fixture;
+  const old = referenceFrameAccount({ chainId, signer, route });
+  await deployDirectly(route);
+  const { pq, create, events, identity } = configurePQ(route);
+  await run(create);
+  host.deployment.verifiers = Object.values(
+    proofFrameCandidate.provisionalVerifiers,
+  );
+  const profile = {
+    ...old.profile,
+    validators: [...old.profile.validators, ...pq.profile.validators],
+  };
+  host.profiles = [profile];
+  const tx = (
+    body: string,
+    by: Address = validator,
+  ) => `frames:tx --account ${old.account} --validator ${by} --gas 78000 --state-gas 650000 --max-fee 1000000000000000 --max-priority-fee-per-gas 1 (
+  ${body}
+)`;
+  const add = `frames:install-validator ${pq.validator} ${publicKey}`;
+  const drop = `frames:uninstall-validator ${validator}`;
+  const seed = () => change(true, 11n, pq.validator, publicKey, old.account);
+  return { pq, old, tx, add, drop, seed, events, identity, profile };
+}
+
+for (const route of [0, 1] as const) {
+  it(`route ${route} reviews one self-directed validator call with independent execution and state limits`, async () => {
+    const { interpret } = fixture;
+    const { pq, old, tx, seed } = await lifecycle(route);
+    const { account } = old;
+    for (const install of [true, false]) {
+      if (!install) await seed();
+      const target = install ? pq.validator : validator;
+      const cmd = install
+        ? "frames:install-validator $pqValidator $pqConfig"
+        : "frames:uninstall-validator $old";
+      const action = await interpret(`set $pqValidator ${pq.validator}
+set $pqConfig ${publicKey}
+set $old ${validator}
+${tx(`${cmd} --gas 200000`, install ? validator : pq.validator)}`);
+      const data = encodeFunctionData({
+        abi: frameAccount8286Abi,
+        functionName: install ? "installModule" : "uninstallModule",
+        args: [11n, target, install ? publicKey : "0x"],
+      });
+      expect(action.data.body).toMatchObject([
+        {
+          mode: "sender",
+          target: account,
+          data,
+          value: 0n,
+          gas: 200000n,
+          stateGas: 650000n,
+        },
+      ]);
+      const frames = proofReview(action.data).request.frames;
+      expect(frames).toHaveLength(3);
+      expect(frames[1]!.limits.execution).toBe(78000n);
+      expect(frames[2]).toMatchObject({
+        mode: 2,
+        target: account,
+        data: route
+          ? encodeFunctionData({
+              abi: frameAccount8286Abi,
+              functionName: "execute",
+              args: [
+                zeroHash,
+                encodePacked(
+                  ["address", "uint256", "bytes"],
+                  [account, 0n, data],
+                ),
+              ],
+            })
+          : data,
+      });
+      const label = action.description.steps[2]!.label;
+      expect(label).toMatch(
+        install ? /install.*leanSPHINCS/i : /uninstall.*secp256k1/i,
+      );
+      expect(label).toContain(target);
+      expect(label).toContain(install ? publicKey : signer);
+      expect(action.description.notes.join(" ")).toMatch(/ECDSA/);
+    }
+  }, 30000);
+}
+
+it("only accepts standalone validator commands from a configured proof transaction", async () => {
+  const { interpret } = fixture;
+  const { add, drop, tx } = await lifecycle();
+  for (const source of [
+    add,
+    drop,
+    `frames:tx --account ${signer} --gas 90000 --mempool canonical (\n${add}\n)`,
+    tx(`frames:default (\n${add}\n)`),
+    tx(`batch (\n${add}\n)`),
+    tx(`${add}\n${add}`),
+    tx(`${add}\n${drop}`),
+    tx(`${add}\nexec ${signer} "application()"`),
+  ])
+    await expect(interpret(source)).rejects.toThrow(
+      /standalone|configured|only.*frames:tx/i,
+    );
+});
+
+it("requires a fresh destination, exact reviewed configuration and matching host key and helper", async () => {
+  const { interpret, host, test } = fixture;
+  const { add, tx, pq, profile, identity } = await lifecycle();
+  for (const bad of ["0x01", otherKey, padHex("0x00", { size: 36 })])
+    await expect(interpret(tx(add.replace(publicKey, bad)))).rejects.toThrow(
+      /config|key/i,
+    );
+  await expect(
+    interpret(tx(add.replace(pq.validator, signer))),
+  ).rejects.toThrow(/pin|validator/i);
+  for (const validators of [
+    ref.profile.validators,
+    [...profile.validators, ...pq.profile.validators],
+  ]) {
+    host.profiles = [{ ...profile, validators }];
+    await expect(interpret(tx(add))).rejects.toThrow(/pin|profile/i);
+  }
+  host.profiles = [profile];
+  identity.publicKey = otherKey;
+  await expect(interpret(tx(add))).rejects.toThrow(/signer|key/i);
+  identity.publicKey = publicKey;
+  for (const address of [
+    pq.validator,
+    getContractAddress({ from: pq.validator, nonce: 1n }),
+  ]) {
+    const id = await test.snapshot();
+    await test.setCode({ address, bytecode: "0x6000" });
+    await expect(interpret(tx(add))).rejects.toThrow(/code/i);
+    await test.revert({ id });
+  }
+});
+
+it("rejects raw installation calldata for a different public key", async () => {
+  const { interpret } = fixture;
+  const { tx, pq } = await lifecycle();
+  const data = encodeFunctionData({
+    abi: frameAccount8286Abi,
+    functionName: "installModule",
+    args: [11n, pq.validator, otherKey],
+  });
+  await expect(interpret(tx(`send ${account} --data ${data}`))).rejects.toThrow(
+    /configuration differs from the pinned signer/i,
+  );
+});
+
+it("requires an explicit, installed surviving authority, including for direct and wrapped raw calls", async () => {
+  const { interpret, host } = fixture;
+  const { add, drop, tx, seed, pq, profile } = await lifecycle();
+  const raw = `exec ${account} "uninstallModule(uint256,address,bytes)" 11 ${validator} @bytes("" utf8)`;
+  const data = encodeFunctionData({
+    abi: frameAccount8286Abi,
+    functionName: "uninstallModule",
+    args: [11n, validator, "0x"],
+  });
+  for (const call of [raw, drop])
+    await expect(interpret(tx(call))).rejects.toThrow(/surviv|authoriz|last/i);
+  await expect(interpret(tx(drop, pq.validator))).rejects.toThrow(/installed/i);
+  await seed();
+  await expect(interpret(tx(add))).rejects.toThrow(/installed/i);
+  host.profiles = [{ ...profile, defaultValidator: pq.validator }];
+  await expect(
+    interpret(tx(drop).replace(` --validator ${validator}`, "")),
+  ).rejects.toThrow(/explicit|--validator/i);
+  const accepted = await interpret(tx(raw, pq.validator));
+  expect(accepted.description.steps[2]!.label).toMatch(/uninstall/i);
+  for (const body of [
+    `${raw}\n${raw}`,
+    `batch (\n${raw}\nexec ${signer} "other()"\n)`,
+    `batch !(\n${raw}\n)`,
+    ...[account, zeroAddress].map(
+      (to) =>
+        `exec ${account} "execute(bytes32,bytes)" ${zeroHash} ${encodePacked(["address", "uint256", "bytes"], [to, 0n, data])}`,
+    ),
+  ])
+    await expect(interpret(tx(body, pq.validator))).rejects.toThrow(
+      /standalone|nested|wrap/i,
+    );
+});
+
+it("stops a removal on rejected authorization, cancellation or target drift before signing or submission", async () => {
+  const { run, host, test, change } = fixture;
+  const { seed, drop, tx, pq, events } = await lifecycle();
+  await seed();
+  const script = tx(drop, pq.validator);
+  const rehearse = host.rehearse;
+  host.rehearse = async () => false;
+  await expect(run(script)).rejects.toThrow(/rehears/i);
+  expect(events).toEqual([]);
+  host.rehearse = rehearse;
+  for (const stage of ["cancel", "sign", "send"]) {
+    const id = await test.snapshot();
+    const control = new AbortController();
+    host.signal = control.signal;
+    host.revalidate = async (review, step) => {
+      if (stage === "cancel") control.abort();
+      if (step !== stage) return;
+      await change(false, 11n, validator);
+      await change(true, 11n, validator, padHex("0x22"));
+      await test.setNonce({
+        address: account,
+        nonce: Number(review.request.nonce),
+      });
+    };
+    await expect(run(script)).rejects.toThrow(
+      stage === "cancel" ? /cancel|abort/i : /revalidation/,
+    );
+    expect(events.splice(0)).toEqual(
+      stage === "send" ? ["rehearse", "sign", "verify"] : ["rehearse"],
+    );
+    await test.revert({ id });
+  }
+}, 30000);
+
+it("keeps safe low-level calls and rejects hidden validator changes through batch and composable execution", async () => {
+  const { interpret } = fixture;
+  const { tx } = await lifecycle(1);
+  const { account } = referenceFrameAccount({ chainId, signer, route: 1 });
+  const data = encodeFunctionData({
+    abi: frameAccount8286Abi,
+    functionName: "uninstallModule",
+    args: [11n, validator, "0x"],
+  });
+  for (const to of [signer, account, zeroAddress] as const) {
+    const batch = encodeErc7579Execution([
+      { to: signer, data: "0x" },
+      { to, data },
+    ]);
+    const smart = encodeComposable(
+      [
+        {
+          functionSig: data.slice(0, 10) as Hex,
+          inputParams: [targetParam(to), rawParam(`0x${data.slice(10)}`)],
+          outputParams: [],
+        },
+      ],
+      "executor",
+    );
+    for (const [target, bytes] of [
+      [account, batch],
+      [COMPOSABLE_EXECUTOR_ADDRESS, smart],
+    ] as const) {
+      const result = interpret(tx(`send ${target} --data ${bytes}`));
+      if (to === signer) expect((await result).data.body[0]!.data).toBe(bytes);
+      else await expect(result).rejects.toThrow(/nested|standalone|wrap/i);
+    }
+  }
+});
+
+it("rejects a validator change whose target resolves to the account at runtime", async () => {
+  const { interpret, rpc } = fixture;
+  const { tx, old } = await lifecycle(1);
+  const lookup = {
+    abi: frameAccountFactory8286Abi,
+    functionName: "getAddress",
+    args: [1, validator, initData, 0n],
+  } as const;
+  expect(await rpc.readContract({ address: factory, ...lookup })).toBe(
+    old.account,
+  );
+  const data = encodeComposable(
+    [
+      {
+        functionSig: toFunctionSelector(
+          "uninstallModule(uint256,address,bytes)",
+        ),
+        inputParams: [
+          {
+            ...staticCallParam(factory, encodeFunctionData(lookup)),
+            paramType: PARAM_TYPE.Target,
+          },
+          rawParam(
+            encodeAbiParameters(
+              [{ type: "uint256" }, { type: "address" }, { type: "bytes" }],
+              [11n, validator, "0x"],
+            ),
+          ),
+        ],
+        outputParams: [],
+      },
+    ],
+    "executor",
+  );
+  await expect(
+    interpret(tx(`send ${COMPOSABLE_EXECUTOR_ADDRESS} --data ${data}`)),
+  ).rejects.toThrow(/nested smart account changes require standalone review/i);
+});
+
+it("preserves safe self reads and external calls in raw single and batch execution", async () => {
+  const { interpret } = fixture;
+  const { tx } = await lifecycle();
+  const read = encodeFunctionData({
+    abi: frameAccount8286Abi,
+    functionName: "getFrameValidators",
+  });
+  for (const calls of [
+    [{ to: account, data: read }],
+    [
+      { to: zeroAddress, data: read },
+      { to: signer, data: "0x" },
+    ],
+  ] as const) {
+    const data = encodeErc7579Execution(calls);
+    const action = await interpret(tx(`send ${account} --data ${data}`));
+    expect(action.data.body[0]!.data).toEqual(data);
+  }
+});
+
+it("reviews the inverse installation from a pinned leanSPHINCS signer with strict ABI address configuration", async () => {
+  const { interpret, change } = fixture;
+  const { tx, pq, seed, drop } = await lifecycle();
+  await seed();
+  await change(false, 11n, validator);
+  await expect(interpret(tx(drop, pq.validator))).rejects.toThrow(
+    /not installed/i,
+  );
+  const restore = (config: Hex) =>
+    interpret(
+      tx(`frames:install-validator ${validator} ${config}`, pq.validator),
+    );
+  for (const config of [
+    zeroHash,
+    padHex("0x22"),
+    `0xff${initData.slice(4)}`,
+  ] as const)
+    await expect(restore(config)).rejects.toThrow(/configuration/i);
+  const restored = await restore(initData);
+  expect(restored.description.steps[2]!.label).toContain(signer);
+  expect(restored.description.notes.join(" ")).toMatch(/add.*ECDSA/i);
+});

@@ -122,3 +122,59 @@ nested calls to protocol verifiers and stops on `SELFDESTRUCT` or
 `APPROVE` anywhere in the body. Neither command broadcasts a proof
 transaction, enables a public deployment or tests relay admission.
 Relay eligibility stays unknown.
+
+## Signed migration rehearsal
+
+Run from `modules/frames` in the installed Bun workspace. Put Anvil on PATH
+and use the public signer from [the PQ setup](#opt-in-leansphincs-replay).
+Only Python 3.12 with `py-lean-pq==0.23.0b3` is needed for the signer.
+For a fresh environment with uv, run
+
+```sh
+work="$(mktemp -d)"
+uv venv --python 3.12 "$work/env"
+export EELS_PYTHON="$work/env/bin/python"
+uv pip install --python "$EELS_PYTHON" py-lean-pq==0.23.0b3
+bun --no-env-file run example:migration > "$work/migration.json"
+```
+
+[The example](../examples/migration.ts) uses EthereumJS and revm. Anvil on
+loopback chain 31337 provides ordinary deployments and fixture state only.
+It installs the pinned executor via a local impersonated self-call. The two
+account deployments per route provide both validator runtimes. Only the
+original secp256k1 account undergoes rehearsal. The disposable secp256k1
+key and public leanSPHINCS identities are unsafe for funds.
+
+The fixture interprets one EVML smart batch per route. It retains the salt,
+pins the reviewed block number, hash, timestamp and base fee, then finalizes
+the reviews outside the commands. For each route, revm runs `frames:migrate`
+and EthereumJS runs `frames:rotate-key` with the same signed bytes. Each
+uses three independent forks. The commands cannot sign or submit. The
+example checks that the base header, balance, nonce and inspection agree
+before and after each run.
+
+The JSON array has four entries. Addresses and transaction IDs can vary
+between runs. No raw signed transaction, signature or private key is printed.
+
+- `report.steps` records 15 ordered results per entry. Compare proof,
+  authorization, execution, rollback, fee and nonce separately. `traces`
+  follows the same order and lists SLOAD and SSTORE addresses during VERIFY
+  plus gas used by that call, excluding the outer access charge. Each read
+  belongs to the account. No storage writes were observed in VERIFY.
+- `checks` covers the old signed batch on a clean fork, stale replay, separate
+  one-unit state and execution budgets, an unwrapped external SENDER after
+  migration and four rejected inputs. A wrong fixture signer at proof or
+  recovery, changed probe code and a changed header must stop before the
+  final branch.
+- `before` and `after` run identical signed probes on the original snapshot
+  and the final branch, reverting their own writes. The Safe 1.5.0
+  singleton and two one-owner proxies come from the checked-in Safe7579
+  fixtures. The test checks ownership and native `checkSignatures`, including
+  the STATICCALL to the contract owner. The ERC-2612 probe
+  compiles an OpenZeppelin ERC20Permit token locally and checks allowance.
+  Neither probe establishes general application compatibility.
+
+The comparison requires matching reports and observations across engines.
+These local draft-opcode simulations leave public relay eligibility, finality
+and protocol key disablement unverified. They do not execute migrations
+in EELS, Nethermind or on a public network.

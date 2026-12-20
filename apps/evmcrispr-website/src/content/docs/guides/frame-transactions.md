@@ -768,6 +768,80 @@ nested calls to protocol verifiers and on `SELFDESTRUCT` or `APPROVE`
 in the transaction body, even in a nested call. The existing public
 devnet profiles keep their legacy simulation rules.
 
+### Rehearse a validator change at the same address
+
+Use the signed migration example on disposable chain **31337**. In the
+installed workspace, put Anvil on PATH and set `EELS_PYTHON` to a Python
+3.12 interpreter with `py-lean-pq==0.23.0b3`. The setup and JSON format
+are in `modules/frames/test/eels/README.md`.
+Run from `modules/frames` with no wallet or external RPC.
+
+```sh
+bun --no-env-file run example:migration > migration.json
+```
+
+The example binds `$account` to the original direct ERC-8286 reference
+account. It pins both validators, with only secp256k1 installed initially.
+The host interprets the smart batch once and passes its data to
+`prepareFrameMigration`. It keeps the returned block number, hash,
+timestamp and base fee with the reviews. A throwaway secp256k1 key and
+the public leanSPHINCS test signer finalize the transactions outside EVML.
+Never fund these identities or share signed bytes.
+
+Replace the placeholder account with the address configured in the fixture host.
+
+```evml
+load frames
+set $account 0x1111111111111111111111111111111111111111
+print @frames:inspect($account)
+frames:migrate $account
+```
+
+`frames:rotate-key $account` runs the same rehearsal. Both commands need
+the dedicated host and emit a report with zero actions. Neither signs,
+sends, changes the host default nor retries through ERC-4337. The example
+compares revm and EthereumJS on both dispatch routes and checks the
+original Anvil state after each run.
+
+1. **Check rollback.** A failed atomic installation leaves the old signer
+   usable and the new validator unauthorized. The reverted body still costs
+   a fee and consumes a nonce.
+2. **Prove recovery.** On a separate fork, the old key installs leanSPHINCS.
+   The new key proves access, then removes the old validator. A failed
+   restoration leaves it removed. Restoration and successful old-key use
+   require a surviving authority. Losing the new key defeats this recovery.
+3. **Check removal.** On a fresh fork, repeat installation, proof and
+   removal. A valid old signature at the current nonce now fails with
+   `InvalidSelection` before execution. The new key uses that nonce to run
+   the same executor batch tested with the old key before migration.
+   It captures `seven()` and passes the result to `put(uint256)`.
+
+For individual changes, `frames:install-validator` and
+`frames:uninstall-validator` require a standalone self-call in a configured
+proof transaction. Choose the surviving validator explicitly for removal.
+The installed executor **can still act as the account**. An unrelated
+caller cannot uninstall modules. Route 0 allows a direct external SENDER.
+Route 1 requires the account's `execute` wrapper for that call.
+
+Read the application checks separately from frame authorization. Before
+and after removal, a native Safe with the external signer as owner accepts
+its signature, and an ERC-2612 permit grants that signer's allowance.
+Using the frame account as Safe owner instead reaches an unsupported
+ERC-1271 path. The direct ERC-1271 probe also reverts. The permit for the
+account fails with `ERC2612InvalidSigner`. These results apply to the
+tested proxies and token only. Broader compatibility and relay eligibility
+remain unknown. Removing a validator cannot disable an EIP-7702 key.
+EIP-7851 and EIP-8151 enforcement remain unverified.
+
+For other accounts, start with `@accounts:inspect($account)`. The current
+Kernel, Nexus and Safe7579 profiles support only their verified ERC-4337
+routes. Kernel's root validator and hooks, Nexus's built-in K1 authority,
+and Safe7579's owners, threshold, adapter, guards and fallback handler
+each need separate review. None has a registered same-address frame
+upgrade with verified storage layout and recovery. Keep the existing
+route unless an independently reviewed migration is available. For a new
+address, inventory assets, permissions and approvals separately.
+
 ### Send from a configured account
 
 The following example assumes a host that has pinned the illustrated account

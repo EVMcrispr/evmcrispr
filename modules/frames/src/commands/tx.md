@@ -69,6 +69,22 @@ Rehearse the exact calls. Public admission is never guaranteed. See the
 [host guide](/guides/frame-transactions/#erc-8286-accounts-in-a-custom-host)
 for reference deployment and the tested client revisions.
 
+### Reference validator changes
+
+Give [install-validator](install-validator.md) or
+[uninstall-validator](uninstall-validator.md) its own transaction as the
+only command in the block. The validator command's `--gas` sets body
+execution gas separately from VERIFY. Set `--state-gas` on `frames:tx`.
+The installation example uses 650,000 state gas and 200,000 body execution
+gas with 78,000 for VERIFY.
+
+The host checks type 11 module self-calls at review, before signing and
+before submission. This includes direct raw equivalents. Nested account
+changes and mixed changes are refused. These checks cover the reference
+tooling. Other installed executors can issue calls as the account and
+must be audited separately. Authorization alone cannot establish
+execution success, relay eligibility or protocol key status.
+
 ### Simulating an ERC-8286 account
 
 Use `sim:fork --using ethereumjs` or `sim:fork --using revm` with a

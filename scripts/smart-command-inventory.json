@@ -622,6 +622,12 @@
   "frames/default": {
     "kind": "incompatible"
   },
+  "frames/install-validator": {
+    "kind": "incompatible"
+  },
+  "frames/migrate": {
+    "kind": "incompatible"
+  },
   "frames/new-account": {
     "kind": "incompatible"
   },
@@ -631,7 +637,13 @@
   "frames/post-verify": {
     "kind": "incompatible"
   },
+  "frames/rotate-key": {
+    "kind": "incompatible"
+  },
   "frames/tx": {
+    "kind": "incompatible"
+  },
+  "frames/uninstall-validator": {
     "kind": "incompatible"
   },
   "frames/verify": {

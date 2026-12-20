@@ -159,12 +159,13 @@ function checkReceipt({
 // reached by this fixture, including VERIFY for a valid but unrelated key.
 const invalidProof = "Invalid leanSPHINCS proof";
 const denied = "Reference validation failed to confirm HASCLAIM and APPROVE";
+const missingValidator = `${denied} (InvalidSelection)`;
 const stale = "Stale proof review nonce on fork";
 const localRejections: Record<string, string> = {
   "changed call data 0": invalidProof,
   "changed call data 1": invalidProof,
-  "legacy only 0": denied,
-  "legacy only 1": denied,
+  "legacy only 0": missingValidator,
+  "legacy only 1": missingValidator,
   "replayed nonce 0": stale,
   "replayed nonce 1": stale,
   "wrong public key": denied,
@@ -172,8 +173,8 @@ const localRejections: Record<string, string> = {
     "Unexpected reference or helper code on fork",
   "PQ proof sent to secp verifier": "Unsupported self-paid proof frame review",
   "unexpected validator data": "Unsupported reference validator data",
-  "removed secp 0": denied,
-  "removed secp 1": denied,
+  "removed secp 0": missingValidator,
+  "removed secp 1": missingValidator,
 };
 
 export async function compare(plan: Fixtures) {
@@ -241,10 +242,13 @@ export async function compare(plan: Fixtures) {
             const expected = localRejections[test.label];
             assert(expected, `Missing local rejection for ${test.label}`);
             assert.equal(error.message, expected, test.label);
-            const authorization =
-              expected === invalidProof || expected === denied
-                ? "failed"
-                : "unknown";
+            const authorization = [
+              invalidProof,
+              denied,
+              missingValidator,
+            ].includes(expected)
+              ? "failed"
+              : "unknown";
             console.log(
               `  execution skipped · authorization ${authorization} · relay eligibility unknown · rejected`,
               error.message,

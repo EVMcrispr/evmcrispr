@@ -680,6 +680,10 @@ export async function createRevmBackend(
       blockNumber: fork.blockNumber(),
       timestamp: now,
       baseFee,
+      blockHash:
+        fork.blockNumber() === baseBlockNumber
+          ? forkBlock.blockHash
+          : undefined,
       transactionHash: syntheticTxHash(action, txCounter++),
       report,
       async call({

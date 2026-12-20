@@ -27,6 +27,7 @@ import type {
   ProofActionData,
   ProofIntent,
 } from "./frame-action";
+import { checkLifecycle } from "./lifecycle";
 import {
   checkProofDeployment,
   checkReferencePins,
@@ -146,7 +147,20 @@ export async function checkProofAccount(
     signal,
   });
   await checkProofDeployment(host, rpc, chainId, selection, signal);
-  await checkReferenceSelection(rpc, selection, data.body, signal);
+  const client = await checkReferenceSelection(
+    rpc,
+    selection,
+    data.body,
+    signal,
+  );
+  const lifecycle = await checkLifecycle(
+    host,
+    profiles[0]!,
+    selection,
+    client,
+    data,
+    signal,
+  );
   for (const { start, plan } of data.plans) {
     if (
       plan.crossChain ||
@@ -218,6 +232,8 @@ export async function checkProofAccount(
   const { genesisHash, fork, fixtureRelease } = deployment;
   return {
     ...data,
+    lifecycle,
+    body: lifecycle ? [{ ...data.body[0]!, target: account }] : data.body,
     selection,
     nonce: BigInt(nonce),
     network: `${fixtureRelease}, genesis ${genesisHash}, fork ${fork.name} at ${fork.timestamp}`,

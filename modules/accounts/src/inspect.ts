@@ -15,7 +15,9 @@ import {
   ERC7579_SMART_ABI,
   erc7579Profile,
   inspectErc8286,
+  inspectProtocolMigration,
   pinAccountReads,
+  readAccountCode,
 } from "@evmcrispr/sdk/onchain/compiler";
 import {
   type Address,
@@ -241,7 +243,8 @@ async function observe(
   const id = deployed ? ((await accountId(client, address)) ?? null) : null;
   const profile = id ? erc7579Profile(id) : undefined;
   const warnings: string[] = [];
-  if (!deployed) warnings.push("Account has no deployed code");
+  if (!code) warnings.push("Missing or malformed account code response");
+  else if (!deployed) warnings.push("Account has no deployed code");
   else if (!id) warnings.push("Missing or unreadable accountId");
   else if (!profile) warnings.push("Unknown account profile");
 
@@ -338,9 +341,21 @@ const stateAbi = parseAbi([
   "function ecdsaValidatorStorage(address) view returns (address)",
 ]);
 
+// Keep the probes already made on the way to attestation, even if a hook
+// or a permission root prevents the selected profile from being verified.
+interface ObservedControls {
+  rootValidator: Hex | null;
+  hooks: {
+    execution: Address | null;
+    validation: Address | null;
+    root: Address | null;
+  };
+}
+
 async function attest(
   client: PublicClient,
   report: Observations,
+  controls: ObservedControls,
   code: Hex | undefined,
   requested?: Address,
 ): Promise<VerifiedAccount> {
@@ -375,14 +390,14 @@ async function attest(
       functionName: "isModuleInstalled",
       args: [1n, validator, "0x"],
     });
-  if (
-    family !== "Kernel" &&
-    (await client.readContract({
+  if (family !== "Kernel") {
+    controls.hooks.execution = await client.readContract({
       ...target,
       functionName: "getActiveHook",
-    })) !== zeroAddress
-  )
-    throw new Unsupported("Unsupported execution hook");
+    });
+    if (controls.hooks.execution !== zeroAddress)
+      throw new Unsupported("Unsupported execution hook");
+  }
   let validator: Address;
   let validatorHash: Hex;
   let authority: VerifiedAccount["authority"];
@@ -397,13 +412,12 @@ async function attest(
     await checkSafe(client, implementation, safe.fallbackHandler, proxyHash);
     if (safe.guard !== zeroAddress || safe.moduleGuard !== zeroAddress)
       throw new Unsupported("Unsupported or unreadable Safe guard");
-    if (
-      (await client.readContract({
-        ...target,
-        functionName: "getPrevalidationHook",
-        args: [9n],
-      })) !== zeroAddress
-    )
+    controls.hooks.validation = await client.readContract({
+      ...target,
+      functionName: "getPrevalidationHook",
+      args: [9n],
+    });
+    if (controls.hooks.validation !== zeroAddress)
       throw new Unsupported("Unsupported Safe7579 validation hook");
     const threshold = Number(safe.threshold);
     if (
@@ -446,6 +460,7 @@ async function attest(
         ...target,
         functionName: "rootValidator",
       });
+      controls.rootValidator = root;
       if (!root.startsWith("0x01"))
         throw new Unsupported("Unsupported Kernel root validation type");
       validator = getAddress(sliceHex(root, 1));
@@ -458,6 +473,7 @@ async function attest(
         client.readContract({ ...target, functionName: "validNonceFrom" }),
         installed(validator),
       ]);
+      controls.hooks.root = hook;
       if (!enabled || nonce < minimum || hook !== sentinel)
         throw new Unsupported(
           "Inactive Kernel root validator or unsupported hook",
@@ -516,20 +532,26 @@ async function readProfile(
 ) {
   const snapshot = await pinAccountReads(rpc, chainId, signal);
   const { client } = snapshot;
-  const code = await client.getCode({ address });
+  const code = await readAccountCode(snapshot, address);
   const report = await observe(client, chainId, address, code);
+  const controls: ObservedControls = {
+    rootValidator: null,
+    hooks: { execution: null, validation: null, root: null },
+  };
   try {
     return {
       report,
+      controls,
       snapshot,
       code,
-      profile: await attest(client, report, code, requested),
+      profile: await attest(client, report, controls, code, requested),
       error: null,
     };
   } catch (error) {
     rethrowUnanswered(error);
     return {
       report,
+      controls,
       snapshot,
       code,
       profile: null,
@@ -549,20 +571,75 @@ export async function inspectAccount(
   requestedValidator?: Address,
   signal?: AbortSignal,
 ) {
-  const { report, profile, error, snapshot, code } = await readProfile(
-    rpc,
-    chainId,
-    address,
-    requestedValidator,
-    signal,
-  );
+  const { report, controls, profile, error, snapshot, code } =
+    await readProfile(rpc, chainId, address, requestedValidator, signal);
   signal?.throwIfAborted();
+  const erc8286 = await inspectErc8286(snapshot, address, requestedValidator, {
+    code,
+    accountId: report.accountId,
+  });
+  const migration = await inspectProtocolMigration(snapshot, address, code);
+  const safe = report.safe;
+  const family = report.family ?? (safe ? "Safe" : null);
+  const account = {
+    address,
+    family,
+    verified: !!profile,
+    implementation: safe?.singleton ?? report.implementation,
+    ...controls,
+    authority: profile?.authority ?? null,
+    validator: profile?.validator ?? null,
+    signers: profile?.signers ?? null,
+    signerThreshold: profile?.threshold ?? null,
+    owners: safe ? safe.owners : (profile?.signers ?? null),
+    threshold: safe ? safe.threshold : (profile?.threshold.toString() ?? null),
+    guards: {
+      guard: safe?.guard ?? null,
+      moduleGuard: safe?.moduleGuard ?? null,
+    },
+    fallbackHandler: safe?.fallbackHandler ?? null,
+    fallbackSignatures: "unknown",
+    modules: {
+      executor: report.executor,
+      adapterEnabled: safe?.adapterEnabled ?? null,
+      adapterInitialized: safe?.adapterInitialized ?? null,
+      otherModules: "unknown",
+    },
+    permissions: "unknown",
+    upgrades: "unknown",
+    recovery: "unknown",
+    classical: !profile
+      ? "unknown"
+      : profile.authority === "safe-owners"
+        ? "possible"
+        : "present",
+  };
+  if (error) migration.blockers.push(error);
+  if (safe)
+    migration.blockers.push(
+      "Review native Safe owners, guards, enabled modules and fallback signatures separately from the adapter.",
+    );
+  if (family === "Kernel")
+    migration.blockers.push(
+      "Check Kernel root validation, permissions, hooks and nonce revocation.",
+    );
+  if (family === "Nexus")
+    migration.blockers.push(
+      "Review the built-in Nexus K1 validator, execution hook and other installed modules.",
+    );
+  migration.blockers.push(
+    "No authorized storage-compatible Frames upgrade and paired permission tests exist for this deployment.",
+    "Audit remaining classical signers, upgrade controllers and recovery paths.",
+    "For a new address, plan separate migration of assets, roles and approvals.",
+  );
   return {
     ...report,
-    erc8286: await inspectErc8286(snapshot, address, requestedValidator, {
-      code,
-      accountId: report.accountId,
-    }),
+    erc8286,
+    migration: {
+      ...migration,
+      account,
+      classification: report.family ? "erc4337-only" : "unknown",
+    },
     verified: !!profile,
     verificationError: error,
     requestedValidator: requestedValidator ?? null,

@@ -1,4 +1,8 @@
-import type { FeeFields, ModuleAction } from "@evmcrispr/sdk";
+import type {
+  FeeFields,
+  ModuleAction,
+  ModuleActionSimCtx,
+} from "@evmcrispr/sdk";
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import type {
   Erc8286Profile,
@@ -6,6 +10,7 @@ import type {
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { ProofFrameHost, ProofFrameRequest } from "@evmcrispr/viem-frames";
 import type { Address, Hex, PublicClient } from "viem";
+import type { MigrationBranch } from "./migration-plan";
 
 /**
  * One frame of an EIP-8141 frame transaction, as `frames:tx` lays it out.
@@ -65,6 +70,12 @@ export interface ProofIntent {
 
 export interface ProofActionData extends ProofIntent {
   selection: Erc8286Selection;
+  lifecycle?: {
+    kind: "install" | "uninstall";
+    validator: Address;
+    scheme: "leanSPHINCS" | "secp256k1";
+    signer: Hex;
+  };
   nonce: bigint;
   network: string;
 }
@@ -78,9 +89,30 @@ export interface FrameAccountReads {
   leanSphincsPublicKey?: () => Hex;
 }
 
+/** Retain the header observed before external review and signing. */
+export interface MigrationSnapshot {
+  blockNumber: bigint;
+  blockHash: Hex;
+  timestamp: bigint;
+  baseFee: bigint;
+}
+
+/** Dedicated host-only input. Each fork starts independently at blockNumber.
+ * Its factory must create fresh contexts sharing only that fork's state. */
+export interface FrameMigration extends MigrationSnapshot {
+  batch: ProofActionData;
+  rawTransactions: readonly Hex[];
+  openFork(
+    branch: MigrationBranch,
+    blockNumber: bigint,
+    signal?: AbortSignal,
+  ): Promise<() => ModuleActionSimCtx>;
+}
+
 export interface FrameAccountHost
   extends FrameAccountReads,
     Omit<ProofFrameHost, "request" | "deployment"> {
   /** Omit to preview with impersonation. No signing callback runs in a fork. */
   simulation?: { rawTransaction: Hex };
+  migration?: FrameMigration;
 }

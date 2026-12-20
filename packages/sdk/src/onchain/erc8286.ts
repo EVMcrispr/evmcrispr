@@ -156,7 +156,7 @@ async function observe(
   address: Address,
   requested?: Address,
   pins?: Erc8286Profile,
-  known?: { code: Hex | undefined; accountId: string | null },
+  known?: { code: Hex | undefined; accountId?: string | null },
 ) {
   const { client, chainId, blockNumber } = snapshot;
   const hash = known
@@ -186,7 +186,7 @@ async function observe(
     batch,
     batchAtomic,
   ] = await Promise.all([
-    known
+    known?.accountId !== undefined
       ? known.accountId
       : read(() =>
           client.readContract({ ...target, functionName: "accountId" }),
@@ -218,7 +218,7 @@ async function observe(
   if (requested && !addresses.some((a) => isAddressEqual(a, requested)))
     addresses.push(requested);
   const validators = await Promise.all(
-    addresses.map(async (validator) => {
+    addresses.map(async (validator, index) => {
       const context =
         pins?.validators.find((v) => isAddressEqual(v.address, validator))
           ?.context ?? "0x";
@@ -229,7 +229,9 @@ async function observe(
           args: [11n, validator, context],
         }),
       );
-      return { address: validator, context, installed };
+      // An extra requested validator is appended after the enumerated list.
+      const enumerated = index < (listed?.length ?? 0);
+      return { address: validator, context, installed, enumerated };
     }),
   );
   return {
@@ -255,7 +257,7 @@ export function inspectErc8286(
   snapshot: Snapshot,
   address: Address,
   validator?: Address,
-  known?: { code: Hex | undefined; accountId: string | null },
+  known?: { code: Hex | undefined; accountId?: string | null },
 ) {
   return observe(snapshot, address, validator, undefined, known);
 }

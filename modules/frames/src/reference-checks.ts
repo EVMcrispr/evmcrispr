@@ -167,7 +167,7 @@ export async function checkReferenceSelection(
   s: Erc8286Selection,
   body: readonly FrameSpec[],
   signal?: AbortSignal,
-) {
+): Promise<PublicClient | undefined> {
   const reference = s.accountCodeHash === referenceAccountHash(s.account);
   const knownValidator = referenceScheme(s.validator);
   if (!reference && !knownValidator) return;
@@ -197,4 +197,5 @@ export async function checkReferenceSelection(
       ? s.signer
       : encodeAbiParameters([{ type: "address" }], [s.signer]),
   );
+  return client;
 }

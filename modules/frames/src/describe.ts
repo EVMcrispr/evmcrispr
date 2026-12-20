@@ -126,7 +126,12 @@ function smartFrames({ start, plan }: ProofActionData["plans"][number]) {
   });
 }
 
-export function proofLabels({ body, plans, selection }: ProofActionData) {
+export function proofLabels({
+  body,
+  plans,
+  selection,
+  lifecycle,
+}: ProofActionData) {
   const sources = new Map<number, string[]>();
   for (const { step, index } of plans.flatMap(smartFrames)) {
     const lines = sources.get(index) ?? [];
@@ -146,8 +151,11 @@ export function proofLabels({ body, plans, selection }: ProofActionData) {
         : "";
     const steps = sources.get(i);
     const smart = steps ? ` · smart batch (${steps.join(", ")})` : "";
+    const change = lifecycle
+      ? ` · ${lifecycle.kind} ${lifecycle.scheme} validator ${lifecycle.validator} · ${lifecycle.kind === "install" ? "new" : "removed"} signer ${lifecycle.signer}`
+      : "";
     labels.push(
-      `Frame ${i + 3} · ${f.mode.toUpperCase()}${smart}${batch} · line ${f.line}`,
+      `Frame ${i + 3} · ${f.mode.toUpperCase()}${smart}${batch}${change} · line ${f.line}`,
     );
   }
   return labels;
@@ -238,6 +246,16 @@ export function describeProofAction({
       ...(s.route === 1
         ? [
             "Each SENDER call shown is the inner call of a separate ERC-7579 execute on the account.",
+          ]
+        : []),
+      ...(data.lifecycle
+        ? [
+            data.lifecycle.scheme !== "secp256k1"
+              ? "The secp256k1 validator retains ECDSA authority."
+              : data.lifecycle.kind === "install"
+                ? "This installation adds ECDSA authority if it succeeds."
+                : "Removing this validator does not rule out other ECDSA authority.",
+            "Check other validators, executors, recovery, upgrades and ERC-1271 separately. Protocol key status remains unverified.",
           ]
         : []),
       ...smartSteps(data),

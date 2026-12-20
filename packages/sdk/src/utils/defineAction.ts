@@ -110,6 +110,8 @@ export interface SimStateChanges {
 /** What a simulation backend gives a module action's `simulate`. */
 export interface ModuleActionSimCtx {
   chainId: number;
+  /** Upstream block hash at the original fork height, when available. */
+  blockHash?: Hex;
   blockNumber: bigint;
   timestamp: bigint;
   /** The base fee of the forked block: what a transaction that gives fees

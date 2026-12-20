@@ -120,6 +120,7 @@ export {
 } from "./smart-encoding";
 export {
   SMART_EXECUTOR_CODE_HASH,
+  SMART_STORAGE_CODE_HASH,
   verifySmartDeployment,
 } from "./smart-execution";
 export {

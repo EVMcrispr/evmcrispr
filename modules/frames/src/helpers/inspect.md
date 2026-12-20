@@ -69,3 +69,36 @@ unavailable or inapplicable. A `false` result is a negative answer.
 These are contract claims. A reported ID or support for type 11 alone cannot
 establish compatibility. Using a validator requires trusted deployment pins
 from the host and a successful rehearsal of the specific transaction.
+
+## Migration inventory
+
+Read `migration.protocol` independently of `migration.account`. The RPC
+reports raw code at the same block as the capability probes.
+
+| `protocol.kind` | Observation | `protocol.originalKey` |
+|---|---|---|
+| `eoa` | Empty code, which also occurs at an unused address | `unknown` |
+| `eip7702` | Exactly `0xef0100` followed by 20 bytes | `enabled` |
+| `eip7851-candidate` | Exactly `0xef0101` followed by 20 bytes | `unknown` |
+| `contract` | Ordinary runtime code | `not-applicable` |
+| `unknown` | Ambiguous or malformed code | `unknown` |
+
+For a delegation, compare `target` and `targetCodeHash` with independent
+deployment pins. A missing or unreadable target has a null hash. An ordinary
+RPC leaves EIP-7851 and EIP-8151 enforcement unverified. Installing a new
+validator cannot prove the original ECDSA key was disabled.
+
+`migration.account.reference` requires the direct account runtime and its
+helper to match the reference build. Each installed reference validator
+also needs matching validator and helper runtimes before its scheme and
+signer appear. Unknown validator schemes or signers are null.
+`executorCount` is a decimal string for the reference account when available.
+Executors can call as the account. `classical` is `present` for an observed
+secp256k1 signer and `unknown` for unresolved authority. `none-observed`
+only covers the inspected validator set and zero executors. Recovery,
+fallback signatures and upgrade authority still need independent review.
+
+`migration.balanceWei` is a decimal string or null when unavailable. Review
+`blockers` before changing any key. Inspection leaves `application`, `relay`,
+`erc1271` and `permit` unknown. Rehearse those operations and recovery on
+a fork. There is no automatic retry through ERC-4337.

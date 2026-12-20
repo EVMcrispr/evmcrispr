@@ -47,6 +47,7 @@
     "build": "evmcrispr-build --bundle",
     "test:compare": "bun test/eels/run.ts --pq --compare",
     "example:proof": "bun test/examples/lean-sphincs.ts --simulate",
+    "example:migration": "bun --no-env-file test/examples/migration.ts",
     "test:eels": "bun test/eels/run.ts",
     "test:nethermind": "bun test/eels/run.ts --nethermind",
     "test:unit": "bun test --timeout 30000 ./test/unit",

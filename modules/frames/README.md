@@ -25,10 +25,14 @@ Networks this module ships. They are available to `switch` as soon as the module
 | Command | Description |
 |---------|-------------|
 | [frames:default](src/commands/default.md) | Make every call of the block a DEFAULT frame of a frame transaction: called by the entry point, not by the sender. Only works inside `frames:tx`. |
+| [frames:install-validator](src/commands/install-validator.md) | Install a pinned reference validator in a standalone ERC-8286 account transaction. |
+| [frames:migrate](src/commands/migrate.md) | Rehearse signed reference account migration and recovery on disposable forks. |
 | [frames:new-account](src/commands/new-account.md) | Create or reuse an owner frame account or a host-configured ERC-8286 reference account and bind its address to <variable>. |
 | [frames:new-sponsor](src/commands/new-sponsor.md) | Deploy a frame sponsor that pays for the transactions of an account and bind its address to <variable>. |
 | [frames:post-verify](src/commands/post-verify.md) | Check, after every other frame of a frame transaction, what it did: each assert or exec of the block is a POST_TX frame, and if one fails the transaction's body is reverted. The last statement of `frames:tx`; only on networks that run POST_TX frames (the Hegota devnet). |
+| [frames:rotate-key](src/commands/rotate-key.md) | Rehearse signed reference validator rotation and recovery on disposable forks. |
 | [frames:tx](src/commands/tx.md) | Send one EIP-8141 frame transaction with atomic `batch` groups on a frame devnet or through a host-configured ERC-8286 account. |
+| [frames:uninstall-validator](src/commands/uninstall-validator.md) | Remove a pinned reference validator in a standalone ERC-8286 account transaction authorized by another validator. |
 | [frames:verify](src/commands/verify.md) | Write one VERIFY frame of a frame transaction: a static call to the target that approves the transaction. Only works inside `frames:tx`. |
 
 ## Helpers

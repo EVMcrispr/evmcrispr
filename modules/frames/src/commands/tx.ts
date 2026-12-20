@@ -264,6 +264,8 @@ export default defineCommand<Frames>({
       })) as Action[] | undefined) ?? [];
 
     module.depth++;
+    if (proof && account && statements.length === 1)
+      module.validatorContext = { node: statements[0]!, account };
     let actions: Action[];
     try {
       // The enclosing batch context, if any, is passed on as `eez:on` does:
@@ -275,6 +277,7 @@ export default defineCommand<Frames>({
       throw error;
     } finally {
       module.depth--;
+      module.validatorContext = undefined;
     }
     if (actions.length === 0) return;
 

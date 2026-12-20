@@ -1,6 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
 import { COMPOSABLE_EXECUTOR_ADDRESS } from "@evmcrispr/sdk/onchain";
 import {
+  createPublicClient,
   custom,
   encodeAbiParameters,
   encodeErrorResult,
@@ -11,6 +12,7 @@ import {
   toFunctionSelector,
   zeroAddress,
 } from "viem";
+import { inspectAccount } from "../../src/inspect";
 import { inspect } from "../inspect";
 
 const safe = "0x1111111111111111111111111111111111111111";
@@ -26,6 +28,7 @@ const flag = (value: boolean) =>
 function read({
   chain = "0x1",
   safeViews = true,
+  claimsFrames = false,
   fallback = handler,
   enabled = true,
   adapterId = id,
@@ -86,6 +89,13 @@ function read({
               [to === handler && directId ? directId : adapterId],
             );
           }
+          if (
+            claimsFrames &&
+            data.startsWith(
+              toFunctionSelector("supportsExecutionMode(bytes32)"),
+            )
+          )
+            return flag(true);
           if (to !== safe || !safeViews) return "0x";
           if (
             ["getValidatorsPaginated", "getExecutorsPaginated"].some((name) =>
@@ -299,4 +309,79 @@ it("reports ERC-8286 observations separately from ERC-4337 authority", async () 
     enumerationComplete: false,
     validators: [],
   });
+});
+
+for (const [adapterId, family] of [
+  [id, "Safe7579"],
+  ["kernel.advanced.v0.3.1", "Kernel"],
+  ["biconomy.nexus.1.2.0", "Nexus"],
+]) {
+  it(`never promotes ${family} by its own frame claims`, async () => {
+    const report = await read({ adapterId, claimsFrames: true });
+    expect(report.erc8286.modes.single).toBe(true);
+    expect(report.migration).toMatchObject({
+      classification: "erc4337-only",
+      account: {
+        family,
+        verified: false,
+        address: safe,
+        recovery: "unknown",
+        permissions: "unknown",
+        upgrades: "unknown",
+      },
+      balanceWei: null,
+      automaticRetry: false,
+      relay: "unknown",
+    });
+    expect(report.migration.blockers.join(" ")).toMatch(/storage/i);
+    if (family === "Safe7579") {
+      expect(report.migration.account).toMatchObject({
+        owners: report.safe.owners,
+        threshold: "1",
+        guards: { guard: owner, moduleGuard: safe },
+        fallbackHandler: handler,
+        modules: { adapterEnabled: true },
+      });
+    }
+  });
+}
+
+it("distinguishes no code from a verified deployment", async () => {
+  const report = await read({ missingCode: safe });
+  expect(report.migration).toMatchObject({
+    classification: "unknown",
+    protocol: { kind: "eoa", originalKey: "unknown" },
+  });
+});
+
+it("keeps optional failures private and propagates cancellation during balance reads", async () => {
+  const controller = new AbortController();
+  let cancel = false;
+  const client = createPublicClient({
+    transport: custom(
+      {
+        async request({ method, params }) {
+          if (method === "eth_chainId") return "0x1";
+          if (method === "eth_blockNumber") return "0x42";
+          if (method === "eth_getCode" && params[0] === safe)
+            return `0xef0100${handler.slice(2)}`;
+          if (method === "eth_call") return "0x";
+          if (method === "eth_getStorageAt") return padHex("0x00");
+          if (cancel && method === "eth_getBalance")
+            controller.abort(new Error("stop inspection"));
+          throw Error("private provider details");
+        },
+      },
+      { retryCount: 0 },
+    ),
+  });
+  const report = await inspectAccount(client, 1, safe);
+  expect(report.migration.protocol.originalKey).toBe("enabled");
+  expect(report.migration.protocol.targetCodeHash).toBeNull();
+  expect(report.migration.balanceWei).toBeNull();
+  expect(JSON.stringify(report)).not.toContain("private provider details");
+  cancel = true;
+  await expect(
+    inspectAccount(client, 1, safe, undefined, controller.signal),
+  ).rejects.toThrow("stop inspection");
 });

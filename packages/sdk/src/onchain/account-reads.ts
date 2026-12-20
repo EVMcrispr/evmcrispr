@@ -1,8 +1,12 @@
 import {
+  type Address,
   createPublicClient,
   custom,
   type EIP1193Parameters,
+  getAddress,
   type Hex,
+  isAddressEqual,
+  keccak256,
   type PublicClient,
   type PublicRpcSchema,
 } from "viem";
@@ -53,6 +57,11 @@ export async function pinAccountReads(
       {
         async request(args: EIP1193Parameters<PublicRpcSchema>) {
           switch (args.method) {
+            case "eth_getBalance":
+              return request({
+                method: args.method,
+                params: [args.params[0], block],
+              });
             case "eth_getCode":
               return request({
                 method: args.method,
@@ -83,4 +92,107 @@ export async function pinAccountReads(
     ccipRead: false,
   });
   return { client, chainId, blockNumber: BigInt(block).toString(), signal };
+}
+
+type Snapshot = Awaited<ReturnType<typeof pinAccountReads>>;
+
+/** Preserve an explicit empty byte string. A missing or malformed response
+ * cannot establish that the address is empty. */
+export async function readAccountCode(snapshot: Snapshot, address: Address) {
+  const code = await snapshot.client.request({
+    method: "eth_getCode",
+    params: [address, "latest"],
+  });
+  snapshot.signal?.throwIfAborted();
+  return typeof code === "string" && /^0x([\da-fA-F]{2})*$/.test(code)
+    ? code
+    : undefined;
+}
+
+function delegation(code: Hex | undefined) {
+  if (code === "0x") return "eoa";
+  if (!code) return "unknown";
+  if (/^0xef0100[\da-f]{40}$/i.test(code)) return "eip7702";
+  if (/^0xef0101[\da-f]{40}$/i.test(code)) return "eip7851-candidate";
+  return /^0xef/i.test(code) ? "unknown" : "contract";
+}
+
+// Optional diagnostics may be unavailable on a restricted transport. Never
+// include the provider's error or turn cancellation into a partial result.
+async function optional<T>(snapshot: Snapshot, read: Promise<T>) {
+  try {
+    return await read;
+  } catch {
+    snapshot.signal?.throwIfAborted();
+    return null;
+  }
+}
+
+/** Protocol observations only. No ordinary RPC code read establishes EIP-7851
+ * or EIP-8151 enforcement, destination trust or a successful application call. */
+export async function inspectProtocolMigration(
+  snapshot: Snapshot,
+  address: Address,
+  code: Hex | undefined,
+) {
+  const kind = delegation(code);
+  const target =
+    code && (kind === "eip7702" || kind === "eip7851-candidate")
+      ? getAddress(`0x${code.slice(8)}`)
+      : null;
+  const [destination, balance] = await Promise.all([
+    !target
+      ? null
+      : isAddressEqual(address, target)
+        ? code
+        : optional(snapshot, readAccountCode(snapshot, target)),
+    optional(
+      snapshot,
+      snapshot.client.request({
+        method: "eth_getBalance",
+        params: [address, "latest"],
+      }),
+    ),
+  ]);
+  snapshot.signal?.throwIfAborted();
+  const targetCodeHash =
+    destination && destination !== "0x" ? keccak256(destination) : null;
+  const blockers: string[] = [];
+  if (target)
+    blockers.push(
+      targetCodeHash
+        ? "Verify the delegation target against independent deployment pins."
+        : "Delegation target code is missing or unreadable.",
+    );
+  if (kind === "eip7702")
+    blockers.push("The original ECDSA key remains enabled.");
+  if (kind === "eip7851-candidate")
+    blockers.push(
+      "Verify protocol enforcement before relying on key disablement.",
+    );
+  return {
+    protocol: {
+      kind,
+      target,
+      targetCodeHash,
+      originalKey:
+        kind === "eip7702"
+          ? "enabled"
+          : kind === "contract"
+            ? "not-applicable"
+            : "unknown",
+      eip7851: "unverified",
+      eip8151: "unverified",
+    },
+    balanceWei:
+      typeof balance === "string" && /^0x[\da-f]+$/i.test(balance)
+        ? BigInt(balance).toString()
+        : null,
+    application: "unknown",
+    relay: "unknown",
+    erc1271: "unknown",
+    permit: "unknown",
+    automaticRetry: false,
+    blockers,
+  } as const;
 }

@@ -15,6 +15,7 @@ import {
   padHex,
   size,
   sliceHex,
+  toFunctionSelector,
 } from "viem";
 import { referenceAccountHash, runtimeHash } from "../addresses";
 import {
@@ -27,6 +28,9 @@ import {
   secp256k1FrameValidatorHelperRuntime,
   secp256k1FrameValidatorImmutableReferences,
 } from "../contracts/artifacts";
+
+/** Exact revert of a pinned account for a missing canonical validator. */
+export class InvalidSelection extends Error {}
 
 const HASCLAIM = 0xb4;
 export const APPROVE = 0xaa;
@@ -219,6 +223,13 @@ export function proofOpcodes(
         throw Error(`Unsupported proof frame instruction ${unsupported}`);
     },
     check(result: SimCallResult) {
+      if (
+        !result.success &&
+        result.returnData === toFunctionSelector("InvalidSelection()")
+      )
+        throw new InvalidSelection(
+          "Reference validation failed to confirm HASCLAIM and APPROVE (InvalidSelection)",
+        );
       const [claim, approval, ...extra] = result.steps ?? [];
       if (
         !result.success ||

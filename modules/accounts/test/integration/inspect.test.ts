@@ -27,6 +27,18 @@ for (const [kind, id] of [
     );
     const report = await inspect(account.address, transport);
     expect(report).toMatchObject({
+      migration: {
+        classification: "erc4337-only",
+        account: {
+          verified: true,
+          validator: getAddress(account.validator),
+          owners: [fixtureOwner.address],
+          threshold: "1",
+          classical: "present",
+        },
+        protocol: { kind: "contract" },
+        balanceWei: expect.stringMatching(/^\d+$/),
+      },
       verified: true,
       verificationError: null,
       authority: kind === "kernel" ? "kernel-ecdsa" : "nexus-k1",
