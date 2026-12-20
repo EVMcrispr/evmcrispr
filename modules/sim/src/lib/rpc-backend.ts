@@ -5,6 +5,7 @@ import {
   ErrorException,
   isRpcAction,
   isTransactionAction,
+  NATIVE_LOG_ADDRESS,
   RevertError,
   unpaidFeeError,
 } from "@evmcrispr/sdk";
@@ -84,9 +85,7 @@ const SIMULATE_ATTEMPTS = 3;
 const TRANSFERS: Address = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 /** Where a chain with EIP-7708 live (Sepolia since Amsterdam) logs native
  *  transfers itself: a node reports those instead of `TRANSFERS`. */
-const EIP7708_TRANSFERS: Address = getAddress(
-  "0xfffffffffffffffffffffffffffffffffffffffe",
-);
+const EIP7708_TRANSFERS: Address = getAddress(NATIVE_LOG_ADDRESS);
 const TRANSFER_TOPIC = toEventSelector(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 );

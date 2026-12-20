@@ -143,6 +143,52 @@ describe("Parsers - event capture", () => {
       });
     });
 
+    it("should parse a token symbol filter as @token(SYMBOL)", () => {
+      const result = runParser(
+        eventCaptureParser,
+        "-> ETH:Transfer#1 [_ _ $amount]",
+      );
+      expect(result).to.deep.include({
+        type: "EventCapture",
+        eventName: "Transfer",
+        occurrence: 1,
+        captures: [null, null, "amount"],
+      });
+      expect(result.contractFilter).to.deep.include({
+        type: "HelperFunctionExpression",
+        name: "token",
+      });
+      expect(result.contractFilter.args[0]).to.deep.include({
+        type: "Bareword",
+        value: "ETH",
+      });
+    });
+
+    it("should parse a helper filter", () => {
+      const result = runParser(
+        eventCaptureParser,
+        "-> @token(XDAI):Transfer [$from]",
+      );
+      expect(result).to.deep.include({
+        eventName: "Transfer",
+        captures: ["from"],
+      });
+      expect(result.contractFilter).to.deep.include({
+        type: "HelperFunctionExpression",
+        name: "token",
+      });
+      expect(result.contractFilter.args[0]).to.deep.include({
+        type: "Bareword",
+        value: "XDAI",
+      });
+    });
+
+    it("should parse an event without a filter as before", () => {
+      const result = runParser(eventCaptureParser, "-> Transfer#2 [$from]");
+      expect(result.contractFilter).to.be.undefined;
+      expect(result).to.deep.include({ eventName: "Transfer", occurrence: 2 });
+    });
+
     it("should parse contract filter with inline params", () => {
       const result = runParser(
         eventCaptureParser,

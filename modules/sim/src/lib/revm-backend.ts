@@ -10,11 +10,14 @@ import {
 } from "@evmcrispr/sdk";
 import { custom, getAddress, keccak256, numberToHex } from "viem";
 import {
+  checkTxGas,
   createBatchFetcher,
+  type ForkBlock,
   fetchForkBlock,
   rawTransactionAction,
   resolveLatestBlockNumber,
   rpcFetch,
+  rulesOverTime,
   type SimBackend,
   type SimBackendOpts,
   type SyntheticReceipt,
@@ -102,10 +105,20 @@ export async function createRevmBackend(
         forkBlock.prevRandao,
         forkBlock.excessBlobGas,
         numberToHex(forkBlock.blobBaseFee),
+        forkBlock.slotNumber,
       ),
     ) as Envelope;
     if (set.kind === "error") throw new ErrorException(set.message);
   }
+  let { rules } = forkBlock;
+  const setRules = (to: Pick<ForkBlock, "rules" | "defaultGas">) => {
+    const set = JSON.parse(fork.setRules(to.rules, to.defaultGas)) as Envelope;
+    if (set.kind === "error") throw new ErrorException(set.message);
+    rules = to.rules;
+  };
+  setRules(forkBlock);
+  const rulesAt = rulesOverTime(upstreamRpcUrl, forkBlock, signal);
+  let now = baseTimestamp;
   // Fork state is read at the pinned block, mirroring RPCStateManager's blockTag.
   const blockTag = numberToHex(baseBlockNumber);
   /** Accounts already seeded (or mutated in-sim) — never re-fetch upstream,
@@ -381,7 +394,10 @@ export async function createRevmBackend(
     params: unknown[],
   ): Promise<void> {
     if (method === "evm_increaseTime") {
-      fork.increaseTime(BigInt(params[0] as string));
+      const seconds = BigInt(params[0] as string);
+      fork.increaseTime(seconds);
+      now += seconds;
+      setRules(await rulesAt(now));
       return;
     }
     if (method.endsWith("_mine") || method === "evm_increaseBlocks") {
@@ -423,6 +439,8 @@ export async function createRevmBackend(
     action: Action,
   ): Promise<SyntheticReceipt | undefined> {
     if (!isTransactionAction(action)) return undefined;
+    // Checked here, so both backends refuse it the same way.
+    checkTxGas(rules, action.gas);
 
     const from = action.from ?? `0x${"0".repeat(40)}`;
     await prefetchAccounts([from as `0x${string}`, action.to]);

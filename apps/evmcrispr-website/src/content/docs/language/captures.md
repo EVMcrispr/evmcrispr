@@ -355,11 +355,55 @@ reverts inside the helper — is a script error, and neither `-?/> $e` nor
 The `exec` command can capture events emitted by the transaction with `->`:
 
 ```evml
-exec 0x44fA8E6f47987339850636F88629646662444217 "createPool(address,uint24)" @token(DAI) 3000 -> Transfer [_ $pool]
+set $weth 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2
+exec $weth "deposit()" --value 1e18 -> Deposit [_ $amount]
 ```
 
-The destructure list binds event arguments positionally; use `_` to skip
-one.
+The destructure list binds event arguments positionally, in the order the
+event declares them; use `_` to skip one. `#N` picks the Nth matching event,
+counted from 0 (`-> Transfer#1 [...]` is the second).
+
+Each log is read with the published ABI of the contract that emitted it, so
+the event may come from a contract the transaction only reaches through
+another. An event of a contract whose ABI is not published needs its
+signature written out: `-> Deposit(address indexed,uint256) [_ $amount]`.
+`#N` also refuses to count past a log it cannot read.
+
+### Naming the emitter
+
+Prefix the event with its emitter and a colon to match only that
+contract's events: a variable, an address, a helper call, or a token
+symbol from the token list.
+
+```evml
+set $dai @token(DAI)
+exec $dai "transfer(address,uint256)" @me 1e18 -> $dai:Transfer [_ _ $amount]
+exec $dai "transfer(address,uint256)" @me 1e18 -> DAI:Transfer [_ _ $amount]
+```
+
+### The native currency's transfers
+
+From Glamsterdam (EIP-7708), a chain logs every transfer of its native
+currency to another account as an ERC-20 `Transfer`, emitted from
+`0xffff…fffe`: the transaction's own value first, then each one a contract
+makes. The native symbol names that emitter, as it names the currency in
+`@token(ETH)` and `@balance!(ETH @me)`:
+
+```evml
+set $weth 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2
+exec $weth "withdraw(uint256)" 1e18 -> ETH:Transfer [_ $to $amount]
+```
+
+The event's signature is known, so it needs no ABI. On Gnosis the symbol
+is `XDAI`. A chain that does not log native transfers yet (Ethereum before
+Glamsterdam, most L2s) fails the capture with a message that says so. A
+transfer of no value, to the sender itself, or of gas fees is not logged.
+
+Without an emitter, `-> Transfer` matches both kinds. When a transaction
+emits only one kind, it is captured; when it emits both a native transfer
+and a contract's `Transfer`, the capture fails and asks for the emitter,
+since which comes first differs between a chain that logs native
+transfers and one that does not.
 
 ## Transaction Hash Captures
 

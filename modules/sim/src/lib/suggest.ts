@@ -1,5 +1,4 @@
 import {
-  type AddressRef,
   budgetedRead,
   collectSuggestions,
   type EventImportMap,
@@ -7,18 +6,16 @@ import {
   type IModuleConstructor,
   MAX_SUGGESTION_LOGS,
   MAX_SUGGESTION_READS,
-  nativeBalances,
-  nativeFloor,
+  type NativeRun,
   type RawLog,
   readConfigValue,
   type SuggestEnv,
   type Suggestion,
   safeSymbol,
+  suggestionLogs,
   symbolInList,
   type TokenInfo,
   type TokenListEntry,
-  toSuggestion,
-  variableNames,
 } from "@evmcrispr/sdk";
 import {
   type AbiFunction,
@@ -206,100 +203,66 @@ export async function suggestFromRun(
       }
     },
   };
-  // One run, one set of names: the native floor below shares them.
-  const names = variableNames(env.executor);
-
-  // What the native checks below read is asked now, beside what the
-  // declarations read: none of it depends on them.
-  const nativeReads = Promise.allSettled([
-    input.nativeBefore !== undefined
-      ? client.getBalance({ address: env.executor })
-      : undefined,
-    input.nativeBefore !== undefined
-      ? client.getGasPrice().catch(() => undefined)
-      : undefined,
-    Promise.all(
-      [...(input.nativeChanges ?? [])]
-        .slice(0, MAX_NATIVE_ACCOUNTS)
-        .map(([address, known]) =>
-          known.after !== undefined
-            ? known.after
-            : client.getBalance({ address }).catch(() => undefined),
-        ),
-    ),
-  ]);
+  // Where the chain's own currency went: the executor's balance, and those
+  // of the accounts the run's state changes name, since many chains log no
+  // transfer of it (EIP-7708).
+  const native = async (): Promise<NativeRun> => {
+    const { nativeBefore: before } = input;
+    const [after, gasPrice, others] = await Promise.all([
+      before !== undefined
+        ? client.getBalance({ address: env.executor })
+        : undefined,
+      before !== undefined
+        ? client.getGasPrice().catch(() => undefined)
+        : undefined,
+      Promise.all(
+        [...(input.nativeChanges ?? [])]
+          .slice(0, MAX_NATIVE_ACCOUNTS)
+          .map(async ([address, known]) => ({
+            address,
+            before: known.before,
+            after:
+              known.after ??
+              (await client.getBalance({ address }).catch(() => undefined)),
+          })),
+      ),
+    ]);
+    return {
+      ...(before !== undefined && after !== undefined
+        ? {
+            executor: {
+              before,
+              after,
+              // The fee the real transaction is assumed to cost at most: the
+              // gas this run used at the current price, with room for a
+              // padded limit and a price that moved.
+              ...(gasPrice !== undefined
+                ? {
+                    gas: {
+                      paid: input.gas.paid,
+                      allowance:
+                        input.gas.used * gasPrice * GAS_ALLOWANCE_FACTOR,
+                    },
+                  }
+                : {}),
+            },
+          }
+        : {}),
+      others: others.flatMap(({ after, ...account }) =>
+        after === undefined ? [] : [{ ...account, after }],
+      ),
+    };
+  };
   const suggestions = await collectSuggestions({
     modules: await moduleEvents(module),
     logs: input.logs,
     env,
-    names,
+    native,
   });
-  const [afterRead, priceRead, othersRead] = await nativeReads;
-  const settled = <T>(r: PromiseSettledResult<T>): T => {
-    if (r.status === "rejected") throw r.reason;
-    return r.value;
-  };
-  if (input.nativeBefore !== undefined) {
-    const nativeAfter = settled(afterRead) as bigint;
-    // The fee the real transaction is assumed to cost at most: the gas
-    // this run used at the current price, with room for a padded limit and
-    // a price that moved.
-    const gasPrice = settled(priceRead);
-    const native = nativeFloor(
-      env,
-      input.nativeBefore,
-      nativeAfter,
-      gasPrice === undefined
-        ? undefined
-        : {
-            paid: input.gas.paid,
-            allowance: input.gas.used * gasPrice * GAS_ALLOWANCE_FACTOR,
-          },
-    );
-    if (native) {
-      suggestions.push(
-        toSuggestion(native, names, {
-          module: "std",
-          event: "native",
-          emitter: env.executor,
-        }),
-      );
-    }
-  }
-  // The other accounts' balances of the chain's own currency. A token's
-  // checks come from its Transfer events; these come from the run's state
-  // changes, since a plain transfer emits nothing.
-  if (input.nativeChanges && input.nativeChanges.size > 0) {
-    const balances: { address: Address; before: bigint; after: bigint }[] = [];
-    const afters = settled(othersRead);
-    for (const [i, [address, known]] of [...input.nativeChanges]
-      .slice(0, MAX_NATIVE_ACCOUNTS)
-      .entries()) {
-      const after = afters[i];
-      if (after !== undefined)
-        balances.push({ address, before: known.before, after });
-    }
-    for (const candidate of await nativeBalances(env, balances)) {
-      try {
-        const ref = candidate.line.find(
-          (p): p is AddressRef => typeof p === "object" && p.ref === "address",
-        );
-        suggestions.push(
-          toSuggestion(candidate, names, {
-            module: "std",
-            event: "nativeBalance",
-            emitter: ref?.address ?? env.executor,
-          }),
-        );
-      } catch {
-        // A candidate that cannot be written loses only itself.
-      }
-    }
-  }
   return {
     suggestions,
     truncated:
-      input.logs.length > MAX_SUGGESTION_LOGS ||
+      suggestionLogs(input.logs).length > MAX_SUGGESTION_LOGS ||
       budget.exhausted() ||
       (input.nativeChanges?.size ?? 0) > MAX_NATIVE_ACCOUNTS,
   };

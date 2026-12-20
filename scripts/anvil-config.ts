@@ -212,6 +212,34 @@ export async function isAnvilHealthy(): Promise<boolean> {
 }
 
 /**
+ * Make anvil mine as the block it forked says. A reset moves the fork, and
+ * the latest block then shows the fork's base fee and gas limit, but the node
+ * goes on asking for the ones it had: a transaction priced from the latest
+ * block is refused ("max fee per gas less than block base fee") whenever an
+ * earlier test left the fee high.
+ */
+export async function followForkedBlock(): Promise<void> {
+  const rpc = async (method: string, params: unknown[]): Promise<any> => {
+    const res = await fetch(anvilUrl(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const { result, error } = (await res.json()) as {
+      result?: unknown;
+      error?: { message: string };
+    };
+    if (error) throw new Error(`${method}: ${error.message}`);
+    return result;
+  };
+  const block = await rpc("eth_getBlockByNumber", ["latest", false]);
+  if (block.baseFeePerGas)
+    await rpc("anvil_setNextBlockBaseFeePerGas", [block.baseFeePerGas]);
+  await rpc("evm_setBlockGasLimit", [block.gasLimit]);
+}
+
+/**
  * Reset a running anvil back to a pristine fork: discards every mutation
  * (mints, balances, sim:fork's reset-to-latest) so each caller starts
  * from identical state. Cheap because foundry's disk RPC cache is keyed
@@ -240,7 +268,9 @@ export async function resetAnvil(endpoint: string): Promise<boolean> {
     });
     if (!res.ok) return false;
     const body = (await res.json()) as { error?: unknown };
-    return body.error === undefined;
+    if (body.error !== undefined) return false;
+    await followForkedBlock();
+    return true;
   } catch {
     return false;
   }

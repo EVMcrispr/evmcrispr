@@ -7,6 +7,7 @@ import {
   parseAbiItem,
   toEventSelector,
 } from "viem";
+import { NATIVE_LOG_ADDRESS } from "./events";
 import { truncateAddress } from "./format";
 import { PLAIN_WORD } from "./tokenlist";
 
@@ -649,14 +650,17 @@ const lineKey = (template: LineTemplate): string =>
     )
     .join("");
 
+/** What a suggestion is said to come from. */
+type SuggestionOrigin = Pick<Suggestion, "module" | "event" | "emitter"> &
+  Partial<Pick<Suggestion, "eventName" | "emitterName">>;
+
 /** A candidate as a host receives it: the line written with the run's
  *  variable names and amounts in the token's own units; the description
  *  made from the sentence. */
 export function toSuggestion(
   candidate: Candidate,
   names: VariableNames,
-  source: Pick<Suggestion, "module" | "event" | "emitter"> &
-    Partial<Pick<Suggestion, "eventName" | "emitterName">>,
+  source: SuggestionOrigin,
 ): Suggestion {
   const vars: Suggestion["vars"] = [];
   const variable = (ref: AddressRef | TokenRef) => {
@@ -958,9 +962,10 @@ export async function balanceChecks(
 
 /** The checks of the chain's own currency for the accounts other than the
  *  executor whose balance the run changed, from their balance before and
- *  after (`balances`). Plain transfers of it leave no event, so a host
- *  reads the balances of the accounts a run names. The executor and the
- *  account that pays gas are left to `nativeFloor`. */
+ *  after (`balances`). A chain logs transfers of it only from
+ *  Glamsterdam (EIP-7708), so a host reads the balances of the accounts a
+ *  run names, which holds on every chain. The executor and the account
+ *  that pays gas are left to `nativeFloor`. */
 export async function nativeBalances(
   env: SuggestEnv,
   balances: { address: Address; before: bigint; after: bigint }[],
@@ -1038,23 +1043,69 @@ export function budgetedRead(
 /** How many view reads one run's suggestions may cost. */
 export const MAX_SUGGESTION_READS = 2000;
 
+/** The logs suggestions come from: what contracts emitted. The chain's own
+ *  logs of its currency (EIP-7708) are shaped as a token's `Transfer`, but
+ *  no contract answers at the address they come from, and what the run did
+ *  to native balances is read from the balances (`nativeBalances`). */
+export function suggestionLogs(logs: readonly RawLog[]): RawLog[] {
+  return logs.filter((l) => l.address.toLowerCase() !== NATIVE_LOG_ADDRESS);
+}
+
+/** What a run did to balances of the chain's own currency. */
+export interface NativeRun {
+  /** The executor's balance, and what the run spent on gas
+   *  (`nativeFloor`). */
+  executor?: { before: bigint; after: bigint; gas?: RunGas };
+  /** The other accounts' (`nativeBalances`). */
+  others?: { address: Address; before: bigint; after: bigint }[];
+}
+
+/** The checks of a run's native balances, each with what it is said to
+ *  come from: no event, so `std` and the account it is about. */
+async function nativeChecks(
+  env: SuggestEnv,
+  { executor, others = [] }: NativeRun,
+): Promise<{ candidate: Candidate; source: SuggestionOrigin }[]> {
+  const floor =
+    executor && nativeFloor(env, executor.before, executor.after, executor.gas);
+  const origin = (event: string, emitter: Address) => ({
+    module: "std",
+    event,
+    emitter,
+  });
+  return [
+    ...(floor
+      ? [{ candidate: floor, source: origin("native", env.executor) }]
+      : []),
+    ...(await nativeBalances(env, others)).map((candidate) => ({
+      candidate,
+      source: origin(
+        "nativeBalance",
+        candidate.line.find(
+          (p): p is AddressRef => typeof p === "object" && p.ref === "address",
+        )?.address ?? env.executor,
+      ),
+    })),
+  ];
+}
+
 export async function collectSuggestions(input: {
   modules: { name: string; events: EventImportMap }[];
   logs: readonly RawLog[];
   env: SuggestEnv;
-  /** The run's variable names, when the caller adds suggestions of its
-   *  own to these (`toSuggestion`) and they must share them. */
-  names?: VariableNames;
+  /** Reads the run's native balances. Asked beside what the declarations
+   *  read; unlike theirs, its failure is the caller's to handle. */
+  native?: () => Promise<NativeRun>;
 }): Promise<Suggestion[]> {
   // Every candidate is gathered before any is written: a variable's name
   // depends on all the roles its address plays in the run.
   const found: {
     candidate: Candidate;
-    source: Parameters<typeof toSuggestion>[2];
+    source: SuggestionOrigin;
   }[] = [];
   const seen = new Set<string>();
-  const varNames = input.names ?? variableNames(input.env.executor);
-  const runLogs = input.logs.slice(0, MAX_SUGGESTION_LOGS);
+  const varNames = variableNames(input.env.executor);
+  const runLogs = suggestionLogs(input.logs).slice(0, MAX_SUGGESTION_LOGS);
   // What a contract says of itself is asked once per address, however many
   // declarations mention it, and is never the reason a suggestion is lost.
   const once = <T>(ask: (address: Address) => Promise<T>, none: T) => {
@@ -1138,36 +1189,39 @@ export async function collectSuggestions(input: {
   // answers concurrent ones in one. A declaration that fails loses only
   // itself. What they found is then taken in registry order, the order
   // that names the variables.
-  const [suggested] = await Promise.all([
+  const [suggested, native] = await Promise.all([
     Promise.all(
       tasks.map(({ def, emitter, logs }) =>
         def.suggest(env, { emitter, logs }).catch(() => [] as Candidate[]),
       ),
     ),
+    input.native?.(),
     Promise.all(tasks.map(({ emitter }) => nameOf(emitter))),
   ]);
+  const add = (candidate: Candidate, source: SuggestionOrigin) => {
+    // A candidate that cannot be written loses only itself.
+    try {
+      const key = lineKey(candidate.line);
+      if (seen.has(key)) return;
+      seen.add(key);
+      lineRefs(candidate.line).forEach(varNames.seen);
+      found.push({ candidate, source });
+    } catch {}
+  };
   for (const [i, { module, event, eventName, emitter }] of tasks.entries()) {
-    for (const candidate of suggested[i]) {
-      // A candidate that cannot be written loses only itself.
-      try {
-        const key = lineKey(candidate.line);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        lineRefs(candidate.line).forEach(varNames.seen);
-        const emitterName = await nameOf(emitter);
-        found.push({
-          candidate,
-          source: {
-            module,
-            event,
-            emitter,
-            eventName,
-            ...(emitterName ? { emitterName } : {}),
-          },
-        });
-      } catch {}
-    }
+    const emitterName = await nameOf(emitter);
+    for (const candidate of suggested[i])
+      add(candidate, {
+        module,
+        event,
+        emitter,
+        eventName,
+        ...(emitterName ? { emitterName } : {}),
+      });
   }
+  if (native)
+    for (const { candidate, source } of await nativeChecks(env, native))
+      add(candidate, source);
   // What nothing names is asked whether it has code, once each, after
   // every declaration has read what it needed: a name is the last thing a
   // run's reads are spent on.
