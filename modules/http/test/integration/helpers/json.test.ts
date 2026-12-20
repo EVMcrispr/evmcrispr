@@ -182,6 +182,27 @@ describeHelper(
         input: `@json.format("{active}" [true])`,
         expected: '{"active":true}',
       },
+      {
+        name: "should write a plain number where the template asks for one",
+        input: `@json.format("{name, age: number, amount}" ["Alice" 30 1000e18])`,
+        expected: '{"name":"Alice","age":30,"amount":"1000000000000000000000"}',
+      },
+      {
+        name: "should write plain numbers inside nested objects and arrays",
+        input: `@json.format("{a: {ids:number , b}, c: number}" [[[1 [2 3]] 4] -5])`,
+        expected: '{"a":{"ids":[1,[2,3]],"b":"4"},"c":-5}',
+      },
+      {
+        name: "should keep every digit and decimal of a plain number",
+        input: `@json.format("{a: number, b: number, c: number}" [1234567890123456789012 -1.5 @num(1 / 2 ^ 20)])`,
+        expected:
+          '{"a":1234567890123456789012,"b":-1.5,"c":0.00000095367431640625}',
+      },
+      {
+        name: "should escape keys and text",
+        input: `@json.format("{a}" ['say "hi"'])`,
+        expected: '{"a":"say \\"hi\\""}',
+      },
     ],
     errorCases: [
       {
@@ -198,6 +219,26 @@ describeHelper(
         name: "should fail when nested value is not an array",
         input: `@json.format("{job: {title}}" ["not_array"])`,
         error: "must be an array",
+      },
+      {
+        name: "should refuse text as a plain number",
+        input: `@json.format("{age: number}" ["30"])`,
+        error: "convert it with `@num(...)`",
+      },
+      {
+        name: "should refuse a boolean as a plain number",
+        input: `@json.format("{age: number}" [true])`,
+        error: "must be a number, got true",
+      },
+      {
+        name: "should refuse a plain number whose decimals never end",
+        input: `@json.format("{part: number}" [@num(1 / 3)])`,
+        error: "decimals that never end",
+      },
+      {
+        name: "should refuse any other type in the template",
+        input: `@json.format("{age: text}" [1])`,
+        error: 'expected `number` or \'{\' after "age:", got "text"',
       },
     ],
     sampleArgs: [`"{name}"`, `["a"]`],

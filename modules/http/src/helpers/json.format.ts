@@ -1,10 +1,13 @@
 import type { Param } from "@evmcrispr/sdk";
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { asNum, defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { formatUnits } from "viem";
 import type Http from "..";
 
 interface TemplateEntry {
   key: string;
   children?: TemplateEntry[];
+  /** `key: number`: its numbers go without quotes. */
+  plain?: boolean;
 }
 
 function parseTemplate(src: string): TemplateEntry[] {
@@ -41,8 +44,16 @@ function parseEntries(src: string): TemplateEntry[] {
     if (i < src.length && src[i] === ":") {
       i++;
       while (i < src.length && src[i] === " ") i++;
-      if (i >= src.length || src[i] !== "{") {
-        throw new ErrorException(`@json.format: expected '{' after "${key}:"`);
+      if (src[i] !== "{") {
+        const [type] = /^[^\s,]*/.exec(src.slice(i))!;
+        if (type !== "number") {
+          throw new ErrorException(
+            `@json.format: expected \`number\` or '{' after "${key}:"${type && `, got "${type}"`}`,
+          );
+        }
+        entries.push({ key, plain: true });
+        i += type.length;
+        continue;
       }
       const close = findMatchingBrace(src, i);
       const children = parseEntries(src.slice(i + 1, close));
@@ -71,26 +82,51 @@ function findMatchingBrace(src: string, openIdx: number): number {
 
 /** A number goes between quotes: an amount in base units does not fit the
  *  number of most JSON readers, which would round it. */
-function paramToJson(value: Param): unknown {
+function toJson(value: Param): string {
   if (value instanceof Num)
-    return value.isInteger() ? value.toBigInt().toString() : value.toString();
+    return `"${value.isInteger() ? value.toBigInt() : value}"`;
   if (typeof value === "bigint" || typeof value === "number")
-    return String(value);
-  if (Array.isArray(value)) return value.map(paramToJson);
-  return value;
+    return `"${value}"`;
+  if (Array.isArray(value)) return `[${value.map(toJson).join(",")}]`;
+  return JSON.stringify(value) ?? "null";
 }
 
-function buildObject(
-  entries: TemplateEntry[],
-  values: Param[],
-): Record<string, unknown> {
+/** The value of a `key: number`, with every digit: what reads it decides
+ *  whether it can hold them. */
+function toPlainJson(key: string, value: Param): string {
+  if (Array.isArray(value))
+    return `[${value.map((item) => toPlainJson(key, item)).join(",")}]`;
+  const num = asNum(value);
+  if (!num) {
+    throw new ErrorException(
+      `@json.format: "${key}" must be a number, got ${typeof value === "string" ? `the text "${value}": convert it with \`@num(...)\`` : value}`,
+    );
+  }
+  // A fraction ends when its denominator is made of twos and fives only, and
+  // it has as many decimals as the more frequent of the two.
+  let rest = num.den;
+  const count = (factor: bigint): number => {
+    let times = 0;
+    for (; rest % factor === 0n; rest /= factor) times++;
+    return times;
+  };
+  const decimals = Math.max(count(2n), count(5n));
+  if (rest !== 1n) {
+    throw new ErrorException(
+      `@json.format: "${key}" has decimals that never end (${num}…): round it, as in \`@floor(...)\``,
+    );
+  }
+  return formatUnits((num.num * 10n ** BigInt(decimals)) / num.den, decimals);
+}
+
+function buildObject(entries: TemplateEntry[], values: Param[]): string {
   if (values.length < entries.length) {
     throw new ErrorException(
       `@json.format: expected ${entries.length} values but got ${values.length}`,
     );
   }
 
-  const obj: Record<string, unknown> = {};
+  const fields = new Map<string, string>();
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     const val = values[i];
@@ -101,12 +137,15 @@ function buildObject(
           `@json.format: value for nested key "${entry.key}" must be an array`,
         );
       }
-      obj[entry.key] = buildObject(entry.children, val);
+      fields.set(entry.key, buildObject(entry.children, val));
     } else {
-      obj[entry.key] = paramToJson(val);
+      fields.set(
+        entry.key,
+        entry.plain ? toPlainJson(entry.key, val) : toJson(val),
+      );
     }
   }
-  return obj;
+  return `{${[...fields].map(([key, value]) => `${JSON.stringify(key)}:${value}`).join(",")}}`;
 }
 
 export default defineHelper<Http>({
@@ -118,7 +157,8 @@ export default defineHelper<Http>({
     {
       name: "template",
       type: "string",
-      description: "Brace-wrapped template listing JSON object keys",
+      description:
+        "Brace-wrapped template listing JSON object keys; `key: number` writes a number without quotes",
     },
     {
       name: "values",
@@ -128,7 +168,6 @@ export default defineHelper<Http>({
   ],
   async run(_, { template, values }) {
     const entries = parseTemplate(String(template));
-    const obj = buildObject(entries, values);
-    return JSON.stringify(obj);
+    return buildObject(entries, values);
   },
 });

@@ -175,7 +175,7 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 ### Helpers return numbers and booleans, not their text
 
 - Every helper that gives a number or a boolean now returns the value itself. `@balance`, `@date`, `@nonce`, `@gas.price`, `@gas.estimate`, `@token:amount`, `@token:decimals`, `@token:allowance`, `@token:totalSupply`, `@bridges:fee`, `@lending:debt`, `@lending:maxBorrow`, the `@vault:*` amounts and the `@tx.*` numbers returned text, which `@calc` refused; so did `@bool` and the `verify`, `includes`, `all` and `any` kind of helpers. `@evmcrispr/sdk` refuses a helper that returns the text of what it declares.
-- `@http:json.format` writes every number between quotes, with all its digits: `30` gives `"30"`. Only the amounts that came as text were quoted, and any other number above 2^53 was rounded.
+- `@http:json.format` writes every number between quotes, with all its digits: `30` gives `"30"`. Only the amounts that came as text were quoted, and any other number above 2^53 was rounded. A service that asks for a plain number gets one with `key: number` in the template: `"{name, age: number}"`.
 - The on-chain (`!`) face of a helper takes its arguments by name, in any order, and refuses the ones it does not have. It took them by position and ignored the names.
 - `@evmcrispr/sdk/onchain`: `defineReadHelper`, for a helper that returns what one function of a contract answers.
 

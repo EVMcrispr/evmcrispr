@@ -16,7 +16,7 @@ Construct a JSON string from a template and an array of values.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `template` | `string` | Brace-wrapped template listing JSON object keys |
+| `template` | `string` | Brace-wrapped template listing JSON object keys; `key: number` writes a number without quotes |
 | `values` | `array` | Values to substitute into template |
 
 <!-- HAND-WRITTEN -->
@@ -26,6 +26,19 @@ Construct a JSON string from a template and an array of values.
 Numbers are written between quotes, with every digit (`"age":"30"`): an
 amount in base units would be rounded by most JSON readers. Booleans are
 written as JSON booleans.
+
+A service that asks for a plain number gets one with `key: number`, also
+inside a nested object:
+
+```evml
+load http [@json.format]
+set $body @json.format("{name, age: number, amount}" ["Alice" 30 1000e18])
+print $body   # {"name":"Alice","age":30,"amount":"1000000000000000000000"}
+```
+
+It applies to every element of an array, and keeps every digit and decimal.
+What reads the JSON may still round a number above 2^53. Text is refused, and
+so is a number whose decimals never end, such as `@num(1 / 3)`.
 
 ## See Also
 
