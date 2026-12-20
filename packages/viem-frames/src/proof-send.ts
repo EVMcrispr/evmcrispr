@@ -12,6 +12,7 @@ import {
   type ProofFrameReceipt,
 } from "./proof-receipt";
 import {
+  finalizeProofFrameTransaction,
   type ProofFrameReview,
   requestProofFrameTransaction,
   requireSelfPaidReview,
@@ -165,12 +166,40 @@ export function leanSphincsProvider(signer: LeanSphincsSigner) {
   };
 }
 
+/** Offline proof check only. The account must still authorize this claim. */
+export async function verifyProofFrameSignature(
+  review: ProofFrameReview,
+  rawTransaction: Hex,
+  {
+    verifyLeanSphincs,
+    signal,
+  }: Pick<ProofFrameHost, "verifyLeanSphincs" | "signal"> = {},
+) {
+  if (signal?.aborted) throw cancelled();
+  const { key, scheme } = requireSelfPaidReview(review);
+  if (typeof rawTransaction !== "string")
+    throw new Error("Missing raw transaction");
+  finalizeProofFrameTransaction(review, rawTransaction);
+  const frame = decodeProofFrameTransaction(rawTransaction).frames[0];
+  if (frame.mode !== 3) throw new Error("Missing proof");
+  if (scheme === "leanSPHINCS") {
+    if (
+      !verifyLeanSphincs ||
+      (await invoke(signal, "verification", () =>
+        verifyLeanSphincs(key, leanMessage(review), frame.proof, signal),
+      )) !== true
+    )
+      throw new Error("Invalid leanSPHINCS proof");
+  } else await verifySecp256k1(frame.proof, review.sigHash, key);
+  if (signal?.aborted) throw cancelled();
+}
+
 /** Send only over a separately verified host transport, with no RPC defaults. */
 export async function sendProofFrameTransaction(
   review: ProofFrameReview,
   host: ProofFrameHost,
 ): Promise<ProofFrameResult> {
-  const { key, scheme } = requireSelfPaidReview(review);
+  const { scheme } = requireSelfPaidReview(review);
   const {
     deployment,
     request,
@@ -216,17 +245,10 @@ export async function sendProofFrameTransaction(
       ),
   );
   const { txHash } = review;
-  const frame = decodeProofFrameTransaction(rawTransaction).frames[0];
-  if (frame.mode !== 3) throw new Error("Missing proof");
-  if (scheme === "leanSPHINCS") {
-    if (
-      !verifyLeanSphincs ||
-      (await invoke(signal, "verification", () =>
-        verifyLeanSphincs(key, leanMessage(review), frame.proof, signal),
-      )) !== true
-    )
-      throw new Error("Invalid leanSPHINCS proof");
-  } else await verifySecp256k1(frame.proof, review.sigHash, key);
+  await verifyProofFrameSignature(review, rawTransaction, {
+    verifyLeanSphincs,
+    signal,
+  });
   for (let retries = 0; ; retries++) {
     if (preflight && (scheme === "leanSPHINCS" || retries > 0))
       await checkDeployment(pin, read);

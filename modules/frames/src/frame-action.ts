@@ -80,4 +80,7 @@ export interface FrameAccountReads {
 
 export interface FrameAccountHost
   extends FrameAccountReads,
-    Omit<ProofFrameHost, "request" | "deployment"> {}
+    Omit<ProofFrameHost, "request" | "deployment"> {
+  /** Omit to preview with impersonation. No signing callback runs in a fork. */
+  simulation?: { rawTransaction: Hex };
+}

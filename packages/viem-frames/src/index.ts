@@ -49,6 +49,7 @@ export {
   hashProofFrameTransaction,
   type ProofFrameRequest,
   type ProofFrameTransaction,
+  proofFrameBudget,
   proofFrameSigningInput,
 } from "./proof-frames";
 export {
@@ -69,6 +70,7 @@ export {
   finalizeProofFrameTransaction,
   type ProofFrameReview,
   requestProofFrameTransaction,
+  requireSelfPaidReview,
   reviewProofFrameTransaction,
 } from "./proof-review";
 export {
@@ -77,6 +79,7 @@ export {
   type ProofFrameHost,
   type ProofFrameResult,
   sendProofFrameTransaction,
+  verifyProofFrameSignature,
 } from "./proof-send";
 export {
   describeFrameTransaction,

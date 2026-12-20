@@ -10,9 +10,22 @@ import type { Fixtures } from "./run";
 
 type Result = {
   rejected: { index: number; error: string }[];
-  receipts: { transactionHash: string; gasUsed: string; status: string }[];
+  receipts: {
+    transactionHash: string;
+    gasUsed: string;
+    status: string;
+    logs: { address: string; topics: string[]; data: string }[];
+  }[];
 };
-type Accounts = Record<string, { nonce: string; balance: string }>;
+export type Accounts = Record<
+  string,
+  {
+    nonce?: string;
+    balance: string;
+    code?: `0x${string}`;
+    storage?: Record<string, `0x${string}`>;
+  }
+>;
 
 function check(
   { setup, tests, helper, receiver, pq }: Fixtures,
@@ -75,7 +88,7 @@ function check(
   }
   for (const [address, account] of senders) {
     assert.equal(BigInt(final[address].balance), account.balance);
-    assert.equal(BigInt(final[address].nonce), account.nonce);
+    assert.equal(BigInt(final[address].nonce!), account.nonce);
   }
   assert.equal(BigInt(final[receiver].balance), received);
   assert.equal(BigInt(final[helper.toLowerCase()].balance), 10n ** 22n);
@@ -117,6 +130,12 @@ async function predeploys(root: string) {
 }
 
 export async function replay(plan: Fixtures) {
+  const { result, final } = await transition(plan);
+  check(plan, result, final);
+  return { result, final };
+}
+
+export async function transition(plan: Fixtures) {
   assert(
     process.env.NETHERMIND_ROOT,
     "Set NETHERMIND_ROOT to the built source tree",
@@ -181,11 +200,9 @@ export async function replay(plan: Fixtures) {
       ],
       { cwd, stdio: "inherit" },
     );
-    check(
-      plan,
-      await Bun.file(join(cwd, "result.json")).json(),
-      await Bun.file(join(cwd, "final.json")).json(),
-    );
+    const result: Result = await Bun.file(join(cwd, "result.json")).json();
+    const final: Accounts = await Bun.file(join(cwd, "final.json")).json();
+    return { result, final };
   } finally {
     rmSync(cwd, { recursive: true });
   }

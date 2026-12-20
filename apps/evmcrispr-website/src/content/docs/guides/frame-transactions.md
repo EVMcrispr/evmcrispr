@@ -596,20 +596,22 @@ carefully because it can act as the account and change modules.
 
 The [runnable example](https://github.com/EVMcrispr/evmcrispr/blob/next/modules/frames/test/examples/lean-sphincs.ts)
 starts a disposable Anvil, deploys an account on each route, checks the
-predictions against the bound addresses and prints two atomic transfers
-for review. It stops before signing. Install Anvil and set `EELS_PYTHON`
+predictions against the bound addresses and prints two linked transfers
+for review. Install Anvil and set `EELS_PYTHON`
 as in the [local fixture setup](https://github.com/EVMcrispr/evmcrispr/blob/next/modules/frames/test/eels/README.md#opt-in-leansphincs-replay).
 Run these commands from `modules/frames` in the installed workspace.
 
 ```sh
 bun test/examples/lean-sphincs.ts
-bun run test:eels --pq
-bun run test:nethermind --pq
+bun run example:proof
 ```
 
-The last two commands exercise signed transactions locally and require
-the corresponding client setup. The test identities are public. Never
-fund them on a public network. Keep all private input in the signer.
+The first command stops at review. The second explicitly signs test
+transactions and runs them in `sim:fork`. Both use a disposable loopback
+node on chain 31337. The first unlocked Anvil wallet pays for ordinary
+deployments. The second is the recipient. The frame account pays the
+simulated fees. The test identities are public. Never fund them on a
+public network.
 
 For a new account use `referenceLeanSphincsAccount({ chainId, publicKey, route, salt })`
 and register its `profile`. The validator is also exported as
@@ -693,6 +695,79 @@ use the 32-byte signing hash followed by four zero bytes. This draft uses
 with a 5,646-byte signature and verifier `0x…81a3`. Other parameter sets
 require separate compatibility checks.
 
+### Simulate a self-paid reference account
+
+Run `bun run example:proof` to try both dispatch routes with ethereumjs and
+revm. The example gives each account one test ETH and sets the base fee to
+1 wei. On a fresh fork, two linked transfers of 7 and 12 wei increase the
+recipient balance by 19 wei. In a separate run the second call invokes an
+unknown method on the account. The first transfer rolls back, leaving the
+recipient balance unchanged. Both signed runs consume a nonce and pay fees
+on the fork. Anvil receives no proof transactions.
+
+The EVML below uses the route 0 account and recipient from the example.
+Change `--using` to `ethereumjs` to run the other backend. To try the
+rollback, replace the second transfer with
+`exec $account "unknownMethod()" --gas 95000`. Review the changed
+`frames:tx` block again before preparing its signature.
+
+```evml
+load frames
+load sim
+set $account 0x23797f5AC23Ae90D4a607F2FfF10c41a19CB00DE
+set $validator 0x7309Af13D3E9A0CfaaF7D8757F856F8669332b43
+set $target 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+sim:fork --using revm --on 31337 (
+  frames:tx --account $account --validator $validator --gas 78700 --state-gas 200000 --max-fee 1000000000000000 --max-priority-fee-per-gas 1 (
+    batch (
+      send $target --value 7 --gas 95000
+      send $target --value 12 --gas 95000
+    )
+  )
+)
+```
+
+For an **unsigned preview**, register `withFrameAccounts(host)` without
+`simulation`. The simulator impersonates validation and budgets the full
+PROOF and VERIFY limits. Execution shows what the body did. Authorization
+and relay eligibility remain unknown. Gas and fees are estimates.
+
+For a **signed run**, prepare the exact bytes outside the fork. The
+[runnable host](https://github.com/EVMcrispr/evmcrispr/blob/next/modules/frames/test/examples/lean-sphincs.ts)
+interprets the block once to obtain a reviewed ERC-8286 action. It pins the
+local genesis, reference profile and verifier. It supplies the adapter's
+identity and verification callbacks and disables signing and sending in
+the simulation host. Only the disposable fixture signer prepares proofs.
+
+```ts
+import { proofReview, withFrameAccounts } from "@evmcrispr/module-frames"
+import { finalizeProofFrameTransaction, leanSphincsProvider } from "@evmcrispr/viem-frames"
+
+const adapter = leanSphincsProvider(signer)
+const review = proofReview(action.data)
+const proofs = await adapter.provider(review)
+const { rawTransaction } = finalizeProofFrameTransaction(review, proofs)
+const frames = withFrameAccounts({
+  ...host,
+  leanSphincsPublicKey: adapter.leanSphincsPublicKey,
+  verifyLeanSphincs: adapter.verifyLeanSphincs,
+  simulation: { rawTransaction },
+})
+```
+
+Register `frames` and the sim module in a fresh EVML registry for the
+fork. The simulator binds the bytes to the review, checks the signature,
+nonce and reference code, and runs VERIFY. A matching `HASCLAIM` followed
+by `APPROVE(3)` authorizes execution and payment. Invalid authorization
+stops before the body runs. A valid authorization can still produce
+reverted execution. **Relay eligibility remains unknown** in both modes.
+
+This local path supports self-paid reference accounts. General state gas
+refills across frames are outside the model. The simulator stops on
+nested calls to protocol verifiers and on `SELFDESTRUCT` or `APPROVE`
+in the transaction body, even in a nested call. The existing public
+devnet profiles keep their legacy simulation rules.
+
 ### Send from a configured account
 
 The following example assumes a host that has pinned the illustrated account
@@ -722,8 +797,9 @@ Call values are additional. Supply the priority cap in wei per gas and
 `--gas` for VERIFY and calls without their own limit. The prefix contains
 one PROOF for the selected scheme and one self-paid VERIFY that
 approves execution and payment. Leave out explicit verification, sponsorship,
-`--mempool`, `--max-fee-per-gas` and `post-verify`. The legacy fork simulator
-cannot run this revision.
+`--mempool`, `--max-fee-per-gas` and `post-verify`. For a local rehearsal,
+[simulate the reference account](#simulate-a-self-paid-reference-account)
+with ethereumjs or revm.
 
 The draft public mempool allows a validation prefix of 100,000 execution
 gas. A secp256k1 PROOF uses 3,100, leaving at most 96,900 for VERIFY.
@@ -845,17 +921,22 @@ The account and adapted harness use the same 32-byte zero message to
 select the canonical transaction digest. The two clients share the same
 lean-pq release. Their intrinsic gas and calldata floor schedules differ,
 so compare fee settlement against each client's own gas usage.
-No public deployment is enabled
-by these tests. Pin a compatible fixture independently before using a
-signing provider.
+
+After setting up both pinned clients, run `bun run test:compare` from
+`modules/frames`. Both simulators replay the same 24 signed cases starting
+from the Nethermind setup state. They must match native aggregate gas,
+fees, balances, nonces and logs, and adapted EELS frame status and gas.
+For the 5,646-byte proofs that hit the calldata floor, EELS charges
+93,336 extra gas. The comparison checks this difference separately.
+These local tests enable no public deployment. Pin a compatible fixture
+independently before using a signing provider.
 
 ## Combining with
 
 - [Simulation](/guides/simulation): `sim:fork --using ethereumjs` (or `revm`)
-  on a fork of a frame network runs a `frames:tx` frame by frame, the
-  sender's verify impersonated, and tells you the `--gas` of each call
-  written without one. Elsewhere it refuses the transaction rather than
-  pretend it ran.
+  runs `frames:tx` frame by frame. Legacy frame networks impersonate the
+  sender's verification. A configured reference account can also run
+  [with a signed proof](#simulate-a-self-paid-reference-account).
 - [Smart Batches](/guides/smart-batches): a smart batch is EVMcrispr's
   equivalent on contract-based accounts, and `frames:tx` cannot be nested in one.
 - [Operating a Safe](/guides/safe): a Safe collects many owners' approvals for

@@ -860,3 +860,31 @@ describe("external leanSPHINCS signer", () => {
       expect(await verifyLeanSphincs(key, msg, sig)).toBe(false);
   });
 });
+
+test("offline proof verification binds bytes even when two proofs have the same transaction hash", async () => {
+  const { host, events, controller } = pqFixture();
+  const raw = frames.finalizeProofFrameTransaction(pqReview, [
+    signature,
+  ]).rawTransaction;
+  const verify = (bytes: Hex) =>
+    frames.verifyProofFrameSignature(pqReview, bytes, host);
+  await verify(raw);
+  const tampered = frames.finalizeProofFrameTransaction(pqReview, [
+    `0xff${signature.slice(4)}`,
+  ]);
+  expect(tampered.txHash).toBe(pqReview.txHash);
+  await expect(verify(tampered.rawTransaction)).rejects.toThrow(/proof/i);
+  await expect(
+    frames.verifyProofFrameSignature(pqReview, raw, {}),
+  ).rejects.toThrow(/proof/i);
+  await expect(
+    verify(
+      frames.finalizeProofFrameTransaction(review, [
+        padHex("0x00", { size: 65 }),
+      ]).rawTransaction,
+    ),
+  ).rejects.toThrow(/review/);
+  controller.abort();
+  await expect(verify(raw)).rejects.toThrow(/cancel/i);
+  expect(events).toEqual(["verify", "verify"]);
+});

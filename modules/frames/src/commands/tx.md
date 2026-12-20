@@ -69,6 +69,27 @@ Rehearse the exact calls. Public admission is never guaranteed. See the
 [host guide](/guides/frame-transactions/#erc-8286-accounts-in-a-custom-host)
 for reference deployment and the tested client revisions.
 
+### Simulating an ERC-8286 account
+
+Use `sim:fork --using ethereumjs` or `sim:fork --using revm` with a
+self-paying reference account and its installed reference validator.
+By default the fork impersonates validation and estimates the fee using
+the full PROOF and VERIFY limits. Authorization and relay eligibility
+remain unknown.
+
+For a signed run, the host supplies `simulation: { rawTransaction }` to
+`withFrameAccounts`. The bytes must match the reviewed calls, fork chain
+and nonce. A leanSPHINCS proof also requires the host's trusted local
+`verifyLeanSphincs` callback. The fork checks the proof and runs the
+account's `verify(bytes)`, including `HASCLAIM` and `APPROVE`. It never
+requests a signature or broadcasts a transaction. Relay eligibility stays
+unknown even when authorization succeeds.
+
+A failed atomic group discards its writes and logs. The sender still pays
+for execution and uses one nonce. The simulator covers the reference
+routes and their frame opcodes. Blob transactions and cross-frame state
+gas refills are outside its scope.
+
 ## Built-in devnets
 
 A frame is one call. The block lists the transaction's frames in order, and `frames:tx` returns one action for the whole transaction; nothing inside the block is sent on its own.

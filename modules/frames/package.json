@@ -45,6 +45,8 @@
     "lint": "biome check src",
     "type-check": "tsc -p tsconfig.json",
     "build": "evmcrispr-build --bundle",
+    "test:compare": "bun test/eels/run.ts --pq --compare",
+    "example:proof": "bun test/examples/lean-sphincs.ts --simulate",
     "test:eels": "bun test/eels/run.ts",
     "test:nethermind": "bun test/eels/run.ts --nethermind",
     "test:unit": "bun test --timeout 30000 ./test/unit",

@@ -20,6 +20,25 @@ use revm::interpreter::{
 };
 use revm::primitives::{b256, Address, Bytes, Log, LogData, B256, U256};
 use revm::Inspector;
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemorySlice {
+    offset_operand: usize,
+    length_operand: usize,
+    min_length: u32,
+    max_length: u32,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameOp {
+    pub opcode: u8,
+    pops: usize,
+    pub base_gas: Option<u16>,
+    memory: Option<MemorySlice>,
+}
 
 /// What an added opcode is given.
 pub struct OpIn<'a> {
@@ -27,6 +46,7 @@ pub struct OpIn<'a> {
     pub address: Address,
     pub is_static: bool,
     pub operands: &'a [U256],
+    pub memory: Option<Vec<u8>>,
 }
 
 /// What it answers.
@@ -40,7 +60,7 @@ pub enum OpOut {
 pub type Hook<'a> = dyn FnMut(OpIn) -> OpOut + 'a;
 
 struct Installed {
-    pops: HashMap<u8, usize>,
+    ops: HashMap<u8, FrameOp>,
     hook: *mut Hook<'static>,
     failure: Option<String>,
 }
@@ -49,13 +69,13 @@ thread_local! {
     static INSTALLED: RefCell<Option<Installed>> = const { RefCell::new(None) };
 }
 
-/// Runs `run` with `hook` answering the bytes of `pops` (byte → operands).
-pub fn with_hook<R>(pops: HashMap<u8, usize>, hook: &mut Hook<'_>, run: impl FnOnce() -> R) -> (R, Option<String>) {
+/// Runs `run` with `hook` answering the installed opcodes.
+pub fn with_hook<R>(ops: HashMap<u8, FrameOp>, hook: &mut Hook<'_>, run: impl FnOnce() -> R) -> (R, Option<String>) {
     // The hook outlives the call it is installed for: it is removed below,
     // before `hook`'s borrow ends.
     let ptr: *mut Hook<'static> = unsafe { std::mem::transmute(hook as *mut Hook<'_>) };
     INSTALLED.with(|i| {
-        *i.borrow_mut() = Some(Installed { pops, hook: ptr, failure: None })
+        *i.borrow_mut() = Some(Installed { ops, hook: ptr, failure: None })
     });
     // Removed however `run` ends, a panic included: no hook outlives its call.
     struct Uninstall;
@@ -75,24 +95,60 @@ pub fn with_hook<R>(pops: HashMap<u8, usize>, hook: &mut Hook<'_>, run: impl FnO
 pub fn frame_op<const OP: u8, H: Host + ?Sized>(
     ctx: InstructionContext<'_, H, EthInterpreter>,
 ) -> Result<(), InstructionResult> {
+    run_frame_op(OP, ctx)
+}
+
+// Keep the bridge in one copy in wasm, shared by all 256 handlers.
+#[inline(never)]
+fn run_frame_op<H: Host + ?Sized>(
+    byte: u8,
+    ctx: InstructionContext<'_, H, EthInterpreter>,
+) -> Result<(), InstructionResult> {
     let installed = INSTALLED.with(|i| {
         i.borrow()
             .as_ref()
-            .and_then(|i| i.pops.get(&OP).map(|pops| (*pops, i.hook)))
+            .and_then(|i| i.ops.get(&byte).map(|op| (*op, i.hook)))
     });
-    let Some((pops, hook)) = installed else {
+    let Some((op, hook)) = installed else {
         return Err(InstructionResult::OpcodeNotFound);
     };
     let interpreter = ctx.interpreter;
+    let pops = op.pops;
+    if pops > interpreter.stack.len() {
+        return Err(InstructionResult::StackUnderflow);
+    }
     let mut operands = Vec::with_capacity(pops);
     for _ in 0..pops {
         operands.push(interpreter.stack.pop()?);
     }
+    let mut memory = None;
+    if let Some(slice) = op.memory {
+        let length = *operands.get(slice.length_operand).ok_or(InstructionResult::StackUnderflow)?;
+        // Compare the entire word before narrowing it or touching the offset.
+        if length >= U256::from(slice.min_length) && length <= U256::from(slice.max_length) {
+            let offset = *operands.get(slice.offset_operand).ok_or(InstructionResult::StackUnderflow)?;
+            memory = Some(if length.is_zero() {
+                Vec::new()
+            } else {
+                // Even a full EIP-7825 gas budget cannot expand to 4 MiB.
+                // Bound synthetic budgets too, before narrowing or allocating.
+                if offset.saturating_add(length) > U256::from(1u64 << 22) {
+                    return Err(InstructionResult::OutOfGas);
+                }
+                let len = length.to::<usize>();
+                let start = copy_cost_and_memory_resize(interpreter, ctx.host.gas_params(), offset, len)
+                    .map_err(|_| InstructionResult::OutOfGas)?
+                    .ok_or(InstructionResult::OutOfGas)?;
+                interpreter.memory.slice_len(start, len).to_vec()
+            });
+        }
+    }
     let input = OpIn {
-        op: OP,
+        op: byte,
         address: interpreter.input.target_address(),
         is_static: interpreter.runtime_flag.is_static(),
         operands: &operands,
+        memory,
     };
     // SAFETY: installed by `with_hook` for the duration of this call, and
     // only this thread runs it.
@@ -418,23 +474,24 @@ pub struct FrameInspector {
     /// Per open call or create: the SELFDESTRUCT it ended with that moved
     /// value to another account (logged once the frame returns).
     destructed: Vec<Option<(Address, Address, U256)>>,
-    /// EIP-8141: what is left of the frame's own state-gas pool
-    /// (`limits.state`), on a network whose frames run EIP-8037. Every state
-    /// charge draws on it, and one it cannot cover halts the call as out of
-    /// gas; it only shrinks (ethrex): a refill or a reverted call's charges
-    /// go back to a reservoir frames do not draw from. revm's own reservoir
-    /// is made too large to run out, and its drops are the charges.
+    /// Legacy Hegota decrements a separate pool for every charge. Proof
+    /// frames measure net spend against the engine's journaled reservoir.
     state_pool: Option<u64>,
+    proof: bool,
+    /// Slots charged in this proof frame, journaled across nested calls.
+    charged_slots: Vec<(Address, U256)>,
+    slot_checkpoints: Vec<usize>,
+    sstore: Option<(Address, U256)>,
     /// The state gas the top call used (0 when it failed: rolled back).
     pub state_spent: u64,
-    /// The top call's refund counter, before any cap (0 when it failed).
-    pub refund: u64,
+    /// The top call's uncapped refund delta (0 when it failed).
+    pub refund: i64,
     /// Per open call or create: whether it runs init code.
     creating: Vec<bool>,
     /// revm's reservoir before the current step.
     reservoir_before: u64,
-    /// The frame's target, to make cold again at its first step: ethrex
-    /// does not warm a frame's target (revm warms a call's destination).
+    /// Address revm warmed for its synthetic transaction that a frame
+    /// leaves cold (ethrex target or proof-frame entry point).
     cool: Option<Address>,
     /// Cost per state byte (EIP-8037), for a create's code deposit.
     cpsb: u64,
@@ -483,6 +540,10 @@ impl FrameInspector {
             logged: Vec::new(),
             destructed: Vec::new(),
             state_pool: None,
+            proof: false,
+            charged_slots: Vec::new(),
+            slot_checkpoints: Vec::new(),
+            sstore: None,
             state_spent: 0,
             refund: 0,
             creating: Vec::new(),
@@ -507,16 +568,22 @@ impl FrameInspector {
         self
     }
 
-    /// Leaves the frame's `target` cold, as ethrex does, unless an earlier
-    /// frame warmed it.
-    pub fn with_cold_target(mut self, target: Address) -> Self {
-        self.cool = Some(target);
+    /// Undo revm's automatic warming before the first instruction.
+    pub fn with_cold_address(mut self, address: Address) -> Self {
+        self.cool = Some(address);
         self
+    }
+
+    fn restore_cold(&mut self, state: &mut revm::state::EvmState) {
+        if let Some(account) = self.cool.take().and_then(|a| state.get_mut(&a)) {
+            account.mark_cold();
+        }
     }
 
     /// Draws the frame's state charges from `pool` alone (EIP-8141), at
     /// `cpsb` gas per state byte.
-    pub fn with_state_pool(mut self, pool: u64, cpsb: u64) -> Self {
+    pub fn with_state_pool(mut self, pool: u64, cpsb: u64, proof: bool) -> Self {
+        self.proof = proof;
         self.state_pool = Some(pool);
         self.cpsb = cpsb;
         self
@@ -541,6 +608,11 @@ impl FrameInspector {
     /// A frame returned: a failed one takes its transfer log back (revm
     /// reverted the transfer), a SELFDESTRUCT that moved value logs it.
     fn frame_end<CTX: ContextTr>(&mut self, context: &mut CTX, ok: bool) {
+        if let Some(len) = self.slot_checkpoints.pop() {
+            if !ok {
+                self.charged_slots.truncate(len);
+            }
+        }
         let logged = self.logged.pop().flatten();
         let destructed = self.destructed.pop().flatten();
         if !ok {
@@ -574,15 +646,23 @@ where
                 self.steps.push((index, op, interp.input.target_address(), top));
             }
         }
-        if let Some(target) = self.cool.take() {
-            if let Some(account) = context.journal_mut().evm_state_mut().get_mut(&target) {
-                account.mark_cold();
-            }
+        if self.cool.is_some() {
+            self.restore_cold(context.journal_mut().evm_state_mut());
         }
         let Some(pool) = self.state_pool else {
             return;
         };
         self.reservoir_before = interp.gas.reservoir();
+        let pool = if self.proof {
+            self.sstore = if interp.bytecode.opcode() == 0x55 {
+                interp.stack.data().last().map(|&key| (interp.input.target_address(), key))
+            } else {
+                None
+            };
+            pool.saturating_sub(UNBOUNDED_RESERVOIR.saturating_sub(self.reservoir_before))
+        } else {
+            pool
+        };
         // RETURN from init code deposits the code, outside any step: its
         // state gas is charged to the pool here, and a pool that cannot pay
         // it halts the create (as a failed charge does).
@@ -592,7 +672,11 @@ where
                 let size = data[data.len() - 2];
                 let cost = size.saturating_mul(U256::from(self.cpsb));
                 match u64::try_from(cost) {
-                    Ok(cost) if cost <= pool => self.state_pool = Some(pool - cost),
+                    Ok(cost) if cost <= pool => {
+                        if !self.proof {
+                            self.state_pool = Some(pool - cost);
+                        }
+                    }
                     _ => interp.halt_oog(),
                 }
             }
@@ -604,7 +688,21 @@ where
             return;
         };
         let after = interp.gas.reservoir();
-        if after < self.reservoir_before {
+        if self.proof {
+            if UNBOUNDED_RESERVOIR.saturating_sub(after) > pool {
+                interp.halt_oog();
+            } else if let Some(slot) = self.sstore {
+                if after < self.reservoir_before {
+                    self.charged_slots.push(slot);
+                } else if after > self.reservoir_before && !self.charged_slots.contains(&slot) {
+                    // A previous frame paid for this slot. Its refill cannot
+                    // fund this frame's writes or reduce this frame's bill.
+                    let credit = (after - self.reservoir_before) as i64;
+                    interp.gas.set_reservoir(self.reservoir_before);
+                    interp.gas.set_state_gas_spent(interp.gas.state_gas_spent() + credit);
+                }
+            }
+        } else if after < self.reservoir_before {
             let charged = self.reservoir_before - after;
             if charged > pool {
                 interp.halt_oog();
@@ -630,19 +728,27 @@ where
             }
             None => None,
         };
+        if self.proof {
+            self.slot_checkpoints.push(self.charged_slots.len());
+        }
         self.logged.push(logged);
         self.destructed.push(None);
         None
     }
 
-    fn call_end(&mut self, context: &mut CTX, _inputs: &CallInputs, outcome: &mut CallOutcome) {
+    fn call_end(&mut self, context: &mut CTX, inputs: &CallInputs, outcome: &mut CallOutcome) {
         self.depth -= 1;
         self.creating.pop();
         if self.depth == 0 {
+            // Empty code and precompiles can return without a first step.
+            if self.cool == Some(inputs.caller) && inputs.caller != inputs.target_address {
+                self.restore_cold(context.journal_mut().evm_state_mut());
+            }
             self.spent = Some(outcome.result.gas.total_gas_spent());
             if outcome.result.result.is_ok() {
                 self.state_spent = outcome.result.gas.state_gas_spent().max(0) as u64;
-                self.refund = outcome.result.gas.refunded().max(0) as u64;
+                let delta = outcome.result.gas.refunded();
+                self.refund = if self.proof { delta } else { delta.max(0) };
             }
         }
         self.frame_end(context, outcome.result.result.is_ok());
@@ -663,6 +769,9 @@ where
         } else {
             self.log_transfer(context, caller, created, inputs.value())
         };
+        if self.proof {
+            self.slot_checkpoints.push(self.charged_slots.len());
+        }
         self.logged.push(logged);
         self.destructed.push(None);
         self.creating.push(true);

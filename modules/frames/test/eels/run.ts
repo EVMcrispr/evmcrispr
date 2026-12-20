@@ -30,7 +30,7 @@ import { compileFrameContract } from "../../scripts/compile";
 import * as artifacts from "../../src/contracts/artifacts";
 
 const owner = privateKeyToAccount(padHex("0x01"));
-const receiver = "0x9999999999999999999999999999999999999999";
+const receiver: Address = "0x9999999999999999999999999999999999999999";
 const setup: Hex[] = [];
 const abi = artifacts.frameAccount8286Abi;
 async function deploy(data: Hex, to?: Address, value = 0n) {
@@ -426,6 +426,9 @@ const fixtures = {
 export type Fixtures = typeof fixtures;
 if (process.argv.includes("--fixtures")) {
   console.log(JSON.stringify(fixtures));
+} else if (process.argv.includes("--compare")) {
+  const { compare } = await import("./compare");
+  await compare(fixtures);
 } else if (process.argv.includes("--nethermind")) {
   const { replay } = await import("./nethermind");
   await replay(fixtures);

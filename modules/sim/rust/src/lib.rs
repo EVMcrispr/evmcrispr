@@ -12,7 +12,7 @@ use frame::{OpIn, OpOut};
 #[wasm_bindgen]
 extern "C" {
     /// The JS object answering a simulation's added opcodes:
-    /// `opcode(op, address, isStatic, operandsJson) -> answerJson`.
+    /// `opcode(op, address, isStatic, operandsJson, memory) -> answerJson`.
     pub type FrameHost;
 
     #[wasm_bindgen(method, catch)]
@@ -22,6 +22,7 @@ extern "C" {
         address: &str,
         is_static: bool,
         operands: &str,
+        memory: Option<String>,
     ) -> Result<String, JsValue>;
 }
 
@@ -217,7 +218,8 @@ impl RevmFork {
         let mut hook = |input: OpIn| -> OpOut {
             let operands: Vec<String> = input.operands.iter().map(|o| format!("{o:#x}")).collect();
             let operands = serde_json::to_string(&operands).unwrap_or_default();
-            match host.opcode(input.op, &format!("{:?}", input.address), input.is_static, &operands) {
+            let memory = input.memory.map(revm::primitives::hex::encode_prefixed);
+            match host.opcode(input.op, &format!("{:?}", input.address), input.is_static, &operands, memory) {
                 Ok(answer) => parse_answer(&answer),
                 Err(e) => OpOut::Fail(format!("the host threw: {e:?}")),
             }

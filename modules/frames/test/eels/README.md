@@ -51,3 +51,74 @@ All three commands build the same deterministic plan. The Python child in `signe
 On each route a fresh PQ account and a secp256k1 account that installs the validator in a signed frame pay for two linked transfers. PQ authorization then removes the original validator. Both clients must refuse legacy-only authorization and a stale nonce. The cases also check changed calldata, atomic rollback, a different valid PQ key, nonempty validator data, a secp256k1 claim presented to the PQ validator and a PQ proof sent to the secp256k1 verifier.
 
 Both runs print accepted transaction IDs, payer, gas and status. Replays repeat an ID, so use the transaction index for rejections. EELS traces check the 70-byte `HASCLAIM` query at `0x81a3`, both key storage words and the 21,300 PROOF plus 78,700 VERIFY execution limit. Only the three EELS adjustments above apply. The pinned clients have different intrinsic gas and calldata floor schedules, so each payer balance is checked against that client's own gas usage.
+
+## Compare both local simulators
+
+Complete both client setups above in the same shell. Put Anvil on PATH.
+These runs used Bun 1.5.0 and Anvil 1.10.2-nightly
+(`3e21718f4ac6c92c4e1867ddbe84ae9610e8317b`). The workspace includes
+the revm WASM build. Run from `modules/frames`.
+
+```sh
+bun run test:compare
+```
+
+This generates the 24-case PQ plan once. It passes identical signed bytes to
+adapted EELS, native Nethermind and the ethereumjs and revm backends.
+A setup-only Nethermind transition provides the account code, storage,
+balances and nonces for an ephemeral loopback Anvil on chain 31337.
+Each backend forks that state once, opening a fresh action context for each
+transaction in order. The base fee and tip are each 1 wei per gas. Anvil
+receives only state setup and read requests. No wallet or remote RPC is needed.
+
+For each backend the command expects 12 included transactions and 12
+rejections. It checks sender and recipient balance changes, nonce, payer,
+fees, and final balances against the native run. It compares transaction
+hash, aggregate gas, status and ordered log addresses, topics and data with
+Nethermind. The transition tool flattens frame results and exposes no
+separate payer field. Adapted EELS supplies the payer and individual frame
+status, execution gas, state gas and log count. The simulator must also
+verify the proof and observe `HASCLAIM` before `APPROVE(3)`.
+
+| Signed case | Received (wei) | Native and simulator gas | Fee (wei) | EELS gas |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh account, route 0 | 19 | 486,200 | 972,400 | 579,536 |
+| Atomic rollback, route 0 | 0 | 301,576 | 603,152 | 394,912 |
+| Fresh account, route 1 | 19 | 321,288 | 642,576 | 414,624 |
+| Atomic rollback, route 1 | 0 | 310,920 | 621,840 | 404,256 |
+
+Only the first transfer on route 0 creates the recipient and costs 183,600
+state gas. The same recipient already has funds by route 1. The command
+requires exact gas agreement with Nethermind and checks the EELS difference
+separately. EELS charges 93,336 more gas for these floor-bound 5,646-byte
+proofs and 3,000 more for each secp256k1 installation. A rollback consumes
+fees and a nonce, with no transfer or logs. A rejected transaction consumes
+neither. An invalid signature or a failed account approval gives
+`authorization failed`. A stale nonce or unsupported configuration stops
+the simulator before it can establish authorization, which stays unknown.
+The comparison checks the exact local rejection reason for each case.
+
+## Run the signed EVML example
+
+With Anvil and the signer environment from the PQ setup, run the following
+command from `modules/frames`. The client builds are unnecessary here.
+
+```sh
+bun run example:proof
+```
+
+The example starts its own Anvil on chain 31337 and uses the first unlocked
+test wallet for ordinary deployments and the second as recipient. It funds
+each reference account with one test ETH and uses a base fee of 1 wei.
+It prints the review, explicitly signs with the public test identity and
+runs the same EVML with and without staged bytes on both engines and routes.
+Only the signed run verifies authorization. Without bytes the sender is
+impersonated and the gas and fee are estimates. To stop at review, run
+`bun test/examples/lean-sphincs.ts`.
+
+Both commands cover direct self-paid reference accounts only. General
+state gas refills across frames are outside the model. The simulator refuses
+nested calls to protocol verifiers and stops on `SELFDESTRUCT` or
+`APPROVE` anywhere in the body. Neither command broadcasts a proof
+transaction, enables a public deployment or tests relay admission.
+Relay eligibility stays unknown.

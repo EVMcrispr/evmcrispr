@@ -37,8 +37,8 @@ export interface SimCallResult {
   /** State gas (EIP-8037), under a schedule that has it; 0 when the call
    *  failed (its state changes rolled back). */
   stateGasUsed?: bigint;
-  /** The call's gas refund counter (EIP-3529), uncapped, under a schedule
-   *  whose transaction caps it across calls ("hegota"). */
+  /** Uncapped EIP-3529 refund for the call. Under "proof" this is a
+   *  signed change to the transaction's running refund counter. */
   gasRefund?: bigint;
   logs: { address: Hex; topics: Hex[]; data: Hex }[];
   /** The revert or halt, when not a success. */
@@ -76,10 +76,23 @@ export interface SimOpcode {
   name: string;
   /** Stack operands it pops, top first. */
   pops: number;
+  /** Fixed execution gas (0–65535). Defaults to 3. */
+  baseGas?: number;
+  /** Read a slice using zero-based operand indices. Only lengths within
+   *  these inclusive bounds expand memory and pay 3 gas per 32-byte word.
+   *  Nonempty reads past 4 MiB halt even with synthetic gas budgets. */
+  memory?: {
+    offsetOperand: number;
+    lengthOperand: number;
+    minLength: number;
+    maxLength: number;
+  };
   run(input: {
     /** The executing account (under a delegatecall, the caller's). */
     address: Address;
     operands: bigint[];
+    /** Zero-padded slice, absent when unrequested or outside the bounds. */
+    memory?: Hex;
     isStatic: boolean;
   }): SimOpcodeResult;
 }
@@ -109,6 +122,9 @@ export interface ModuleActionSimCtx {
     data: Hex;
     value: bigint;
     gas: bigint;
+    /** Unsigned 128-bit value seen by GASPRICE, default zero. A frame
+     *  itself pays no fee here. */
+    gasPrice?: bigint;
     isStatic: boolean;
     /** Emit EIP-7708's log for every value transfer to another account
      *  (the call's own value, CALL, CREATE, SELFDESTRUCT), where the value
@@ -118,9 +134,12 @@ export interface ModuleActionSimCtx {
     /** "hegota": the Hegota devnet's gas schedule (Amsterdam with EIP-8038's
      *  access costs; EIP-8037's state gas drawn from `stateGas` alone, a
      *  charge it cannot cover halting the call as out of gas). Without it,
-     *  the forked chain's own rules. */
-    schedule?: "hegota";
-    /** The call's state-gas pool under the "hegota" schedule. */
+     *  the forked chain's own rules. "proof" uses the proof-frame devnet's
+     *  EIP-8038 prices and state-gas pool. */
+    schedule?: "hegota" | "proof";
+    /** Transaction refund counter at proof-frame entry, default zero. */
+    priorGasRefund?: bigint;
+    /** The call's state-gas pool under either frame schedule. */
     stateGas?: bigint;
     /** Opcodes to report in `steps`, wherever they run in the call: what a
      *  module checks a mempool's rules against. */

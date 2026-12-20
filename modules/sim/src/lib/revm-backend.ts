@@ -22,6 +22,7 @@ import {
   pad,
 } from "viem";
 import {
+  checkFrameGasPrice,
   checkTxGas,
   createBatchFetcher,
   type ForkBlock,
@@ -626,14 +627,26 @@ export async function createRevmBackend(
     let table: Map<number, SimOpcode> | undefined;
     // What this action's calls warmed, address → slots: its calls are one
     // transaction's frames.
-    const warmed = new Map<string, Set<string>>();
+    let warmed = new Map<string, Set<string>>();
+    // Unlike ethereumjs, revm has a fresh journal per call. Restore even
+    // explicit warming before dispatch, unless only legacy calls ran.
+    const warmCheckpoints: {
+      before: typeof warmed;
+      dispatch?: "proof" | "legacy";
+    }[] = [];
     const warmAddress = (a: string) => {
       const key = a.toLowerCase();
       if (!warmed.has(key)) warmed.set(key, new Set());
       return warmed.get(key)!;
     };
     const host = {
-      opcode(op: number, address: string, isStatic: boolean, operands: string) {
+      opcode(
+        op: number,
+        address: string,
+        isStatic: boolean,
+        operands: string,
+        memory?: Hex,
+      ) {
         const added = table?.get(op);
         if (!added) return answerJson({ fail: "not an added opcode" });
         try {
@@ -641,6 +654,7 @@ export async function createRevmBackend(
             added.run({
               address: getAddress(address),
               operands: (JSON.parse(operands) as string[]).map(BigInt),
+              memory,
               isStatic,
             }),
           );
@@ -674,12 +688,14 @@ export async function createRevmBackend(
         data,
         value,
         gas,
+        gasPrice,
         isStatic,
         transferLogs,
         schedule,
         stateGas,
         observe,
       }) {
+        checkFrameGasPrice(gasPrice);
         await prefetchAccounts([caller, to]);
         const json = JSON.stringify({
           from: caller,
@@ -687,6 +703,7 @@ export async function createRevmBackend(
           data,
           value: numberToHex(value),
           gas: numberToHex(gas),
+          gasPrice: numberToHex(gasPrice ?? 0n),
           isStatic,
           transferLogs: transferLogs ?? false,
           ...(schedule && {
@@ -696,6 +713,8 @@ export async function createRevmBackend(
           opcodes: [...(table?.values() ?? [])].map((o) => ({
             opcode: o.opcode,
             pops: o.pops,
+            baseGas: o.baseGas,
+            memory: o.memory,
           })),
           accessList: [...warmed].map(([address, slots]) => ({
             address,
@@ -704,13 +723,19 @@ export async function createRevmBackend(
           ...(observe?.length && { observe }),
         });
         const env = await execWithReplay(() => fork.frameCall(json, host));
-        warmAddress(caller);
-        warmAddress(to);
-        for (const { address, storageKeys } of (
-          env as { accessed?: { address: string; storageKeys: string[] }[] }
-        ).accessed ?? []) {
-          const slots = warmAddress(address);
-          for (const key of storageKeys) slots.add(key);
+        for (const checkpoint of warmCheckpoints) {
+          if (schedule === "proof") checkpoint.dispatch = "proof";
+          else checkpoint.dispatch ??= "legacy";
+        }
+        if (schedule !== "proof") warmAddress(caller);
+        if (schedule !== "proof" || env.kind === "success") {
+          warmAddress(to);
+          for (const { address, storageKeys } of (
+            env as { accessed?: { address: string; storageKeys: string[] }[] }
+          ).accessed ?? []) {
+            const slots = warmAddress(address);
+            for (const key of storageKeys) slots.add(key);
+          }
         }
         const reported = (
           env as {
@@ -753,6 +778,7 @@ export async function createRevmBackend(
             returnData: env.kind === "revert" ? env.revertData : "0x",
             gasUsed: BigInt(env.gasUsed ?? 0),
             logs: [],
+            ...(schedule === "proof" && { stateGasUsed: 0n, gasRefund: 0n }),
             error:
               env.failure ??
               (env.kind === "halt"
@@ -771,6 +797,7 @@ export async function createRevmBackend(
           fork.startTrace();
         }
         depth++;
+        warmCheckpoints.push({ before: structuredClone(warmed) });
         fork.checkpoint();
       },
       async stateChanges() {
@@ -805,10 +832,14 @@ export async function createRevmBackend(
       },
       async commit() {
         ok(fork.commitCheckpoint());
+        warmCheckpoints.pop();
         closed();
       },
       async revert() {
         ok(fork.revertCheckpoint());
+        const checkpoint = warmCheckpoints.pop();
+        if (checkpoint && checkpoint.dispatch !== "legacy")
+          warmed = checkpoint.before;
         closed();
       },
       async getNonce(address) {

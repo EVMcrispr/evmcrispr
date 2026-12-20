@@ -19,7 +19,7 @@ use revm::context_interface::cfg::gas_params::{GasId, GasParams};
 use revm::InspectEvm;
 
 use crate::db::{Miss, MissDb};
-use crate::frame::{frame_ops, with_hook, FrameInspector, Hook};
+use crate::frame::{frame_ops, with_hook, FrameInspector, FrameOp, Hook};
 
 /// The block gas limit before `set_block_header`, and a transaction's gas
 /// before `set_rules`.
@@ -28,9 +28,9 @@ const BLOCK_GAS_LIMIT: u64 = 30_000_000;
 /// EIP-8037's cost per state byte on the Hegota devnet (ethrex's constant).
 const HEGOTA_COST_PER_STATE_BYTE: u64 = 1530;
 
-/// The Hegota devnet's gas schedule (ethrex `hegota-devnet`): Amsterdam, with
-/// EIP-8038's access and write costs, as revm's gas table takes them.
-fn hegota_schedule(cfg: &mut CfgEnv) {
+/// Both frame schedules use Amsterdam, with different EIP-8038 prices.
+/// Start from ethrex's Hegota prices and override them for proof frames.
+fn frame_schedule(cfg: &mut CfgEnv, proof: bool) {
     cfg.spec = SpecId::AMSTERDAM;
     // The spec setters would turn these on; the field alone does not.
     cfg.enable_amsterdam_eip8037 = true;
@@ -49,6 +49,17 @@ fn hegota_schedule(cfg: &mut CfgEnv) {
         // Value to an empty account (ACCOUNT_WRITE), besides its state gas.
         (GasId::new_account_cost_for_selfdestruct(), 8_000),
     ]);
+    if proof {
+        // Proof-frame devnet. The warm read (100) is charged separately.
+        params.override_gas([
+            (GasId::cold_storage_cost(), 2000),
+            (GasId::cold_storage_additional_cost(), 2000),
+            (GasId::transfer_value_cost(), 11_300),
+            (GasId::create(), 12_000),
+            (GasId::new_account_cost_for_selfdestruct(), 9_000),
+            (GasId::sstore_clearing_slot_refund(), 11_616),
+        ]);
+    }
     cfg.gas_params = params;
     // The transfer logs come from the frame inspector, as measured there.
     cfg.amsterdam_eip7708_disabled = true;
@@ -78,13 +89,6 @@ struct TxJson {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FrameOpJson {
-    opcode: u8,
-    pops: usize,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct FrameCallJson {
     from: String,
     to: String,
@@ -93,19 +97,19 @@ struct FrameCallJson {
     #[serde(default)]
     value: Option<String>,
     gas: String,
+    gas_price: Option<String>,
     is_static: bool,
     /// EIP-7708 transfer logs for this call.
     #[serde(default)]
     transfer_logs: bool,
-    /// "hegota": the Hegota devnet's gas schedule (Amsterdam, EIP-8038's
-    /// access costs, EIP-8037's state gas drawn from `state_gas` alone).
+    /// "hegota" or "proof": Amsterdam with pinned EIP-8038 prices.
     #[serde(default)]
     schedule: Option<String>,
-    /// The call's state-gas pool under the "hegota" schedule.
+    /// The call's EIP-8037 state-gas pool under either schedule.
     #[serde(default)]
     state_gas: Option<String>,
     #[serde(default)]
-    opcodes: Vec<FrameOpJson>,
+    opcodes: Vec<FrameOp>,
     /// What the action's earlier calls warmed: one transaction's frames
     /// share their warm addresses and slots (EIP-2929).
     #[serde(default)]
@@ -560,8 +564,16 @@ impl Fork {
             Err(e) => return error_env(&e),
         };
         let nonce = self.db.cache.accounts.get(&caller).map(|a| a.info.nonce).unwrap_or(0);
+        let gas_price = match call.gas_price.as_deref().map(parse_u256).transpose() {
+            Ok(price) => match u128::try_from(price.unwrap_or_default()) {
+                Ok(price) => price,
+                Err(_) => return error_env("frame gas price out of range"),
+            },
+            Err(e) => return error_env(&e),
+        };
         // Whether an earlier frame warmed this frame's target.
         let target_warm = warm.iter().any(|item| item.address == to);
+        let caller_warm = warm.iter().any(|item| item.address == caller);
         // The transaction's own limit covers any intrinsic cost; the call
         // itself gets the frame's gas (FrameInspector).
         let tx_env = TxEnv {
@@ -569,7 +581,7 @@ impl Fork {
             access_list: AccessList(warm),
             caller,
             gas_limit: BLOCK_GAS_LIMIT.saturating_add(gas),
-            gas_price: 0,
+            gas_price,
             kind: TxKind::Call(to),
             value,
             data,
@@ -577,7 +589,7 @@ impl Fork {
             chain_id: Some(self.chain_id),
             ..Default::default()
         };
-        let pops: HashMap<u8, usize> = call.opcodes.iter().map(|o| (o.opcode, o.pops)).collect();
+        let opcodes: HashMap<_, _> = call.opcodes.into_iter().map(|o| (o.opcode, o)).collect();
 
         // A frame sends value its caller has, or fails: no balance is made
         // up (gas is free, so only the value is checked).
@@ -585,18 +597,60 @@ impl Fork {
         cfg.disable_balance_check = false;
         // The frame's own limit bounds it, not EIP-7825's (Osaka).
         cfg.tx_gas_limit_cap = Some(u64::MAX);
-        let hegota = call.schedule.as_deref() == Some("hegota");
+        let proof = call.schedule.as_deref() == Some("proof");
+        let scheduled = proof || call.schedule.as_deref() == Some("hegota");
         let state_gas = match call.state_gas.as_deref().map(parse_u256).transpose() {
             Ok(g) => g.unwrap_or_default().saturating_to::<u64>(),
             Err(e) => return error_env(&e),
         };
         let mut inspector = FrameInspector::new(gas, call.is_static, call.transfer_logs)
             .with_observed(&call.observe);
-        if hegota {
-            hegota_schedule(&mut cfg);
-            inspector = inspector.with_state_pool(state_gas, HEGOTA_COST_PER_STATE_BYTE);
-            if !target_warm {
-                inspector = inspector.with_cold_target(to);
+        // revm charges the transaction's top-level transfer outside the
+        // inspector. Reserve it from this frame before executing any code.
+        let mut transfer_cost = 0;
+        if proof && !value.is_zero() {
+            let before_dispatch = |mut result: Value| {
+                result["accessed"] = json!([]);
+                if !call.observe.is_empty() {
+                    result["steps"] = json!([]);
+                }
+                result.to_string()
+            };
+            // The entry charge was already paid. An unaffordable transfer
+            // reverts before the new-account state charge or dispatch.
+            let balance = match self.db.basic(caller) {
+                Ok(info) => info.map(|a| a.balance).unwrap_or_default(),
+                Err(m) => return miss_env(&m),
+            };
+            if balance < value {
+                return before_dispatch(json!({
+                    "kind": "revert",
+                    "revertData": "0x",
+                    "gasUsed": 0,
+                }));
+            }
+            let recipient = match self.db.basic(to) {
+                Ok(info) => info.unwrap_or_default(),
+                Err(m) => return miss_env(&m),
+            };
+            if recipient.is_empty() {
+                transfer_cost = 120 * HEGOTA_COST_PER_STATE_BYTE;
+                if transfer_cost > state_gas {
+                    return before_dispatch(json!({
+                        "kind": "halt",
+                        "reason": "OutOfGas",
+                        "gasUsed": gas,
+                    }));
+                }
+            }
+        }
+        if scheduled {
+            frame_schedule(&mut cfg, proof);
+            inspector = inspector.with_state_pool(state_gas - transfer_cost, HEGOTA_COST_PER_STATE_BYTE, proof);
+            if proof && !caller_warm && caller != to {
+                inspector = inspector.with_cold_address(caller);
+            } else if !proof && !target_warm {
+                inspector = inspector.with_cold_address(to);
             }
         }
         let db = std::mem::replace(&mut self.db, CacheDB::new(MissDb::default()));
@@ -606,11 +660,11 @@ impl Fork {
             .with_block(self.block_env())
             .build_mainnet_with_inspector(inspector);
         let ops = frame_ops();
-        for byte in pops.keys() {
+        for (&byte, op) in &opcodes {
             evm.instruction
-                .insert_instruction(*byte, Instruction::new(ops[*byte as usize]), 3);
+                .insert_instruction(byte, Instruction::new(ops[byte as usize]), op.base_gas.unwrap_or(3));
         }
-        if hegota {
+        if scheduled {
             // EIP-8038: EXTCODESIZE and EXTCODECOPY read the code as well as
             // the account, one more warm access (100) than their access cost.
             // Their static gas: the warm read (100) and EIP-8038's code
@@ -648,9 +702,9 @@ impl Fork {
                 }
             }
         }
-        let (res, failure) = with_hook(pops, hook, || evm.inspect_tx(tx_env));
+        let (res, failure) = with_hook(opcodes, hook, || evm.inspect_tx(tx_env));
         let spent = evm.inspector.spent.unwrap_or(0);
-        let state_spent = evm.inspector.state_spent;
+        let mut state_spent = evm.inspector.state_spent;
         let refund = evm.inspector.refund;
         let steps: Vec<Value> = std::mem::take(&mut evm.inspector.steps)
             .into_iter()
@@ -670,6 +724,7 @@ impl Fork {
             Ok(mut out) => {
                 let accessed = accessed_json(&out.state);
                 if let ExecutionResult::Success { .. } = out.result {
+                    state_spent += transfer_cost;
                     // A frame uses no nonce of its caller's: revm bumped it
                     // once for the transaction; a CREATE's bumps stay.
                     if let Some(account) = out.state.get_mut(&caller) {

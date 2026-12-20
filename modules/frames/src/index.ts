@@ -1,7 +1,11 @@
-import { defineModule } from "@evmcrispr/sdk";
+import { defineModule, type ModuleAction } from "@evmcrispr/sdk";
 import { chains, commands, configs, helpers } from "./_generated";
-import { actions } from "./actions";
-import type { FrameAccountHost, FrameAccountReads } from "./frame-action";
+import { actions, stageProofSimulation } from "./actions";
+import type {
+  FrameAccountHost,
+  FrameAccountReads,
+  ProofActionData,
+} from "./frame-action";
 import { configured } from "./proof-account";
 import { sendProofAction } from "./send";
 
@@ -17,6 +21,7 @@ export default class Frames extends defineModule({
   /** How many `frames:tx` blocks are being interpreted right now. */
   depth = 0;
   readonly frameAccounts?: FrameAccountReads;
+  stageSimulation?(action: ModuleAction<ProofActionData>): void;
 }
 
 export {
@@ -44,11 +49,20 @@ export type {
   FrameSpec,
   ProofActionData,
 } from "./frame-action";
+export { proofReview } from "./proof-account";
+export {
+  type ProofSimulationOptions,
+  simulateProofFrameTransaction,
+} from "./simulate/proof";
 
 /** Register per-host frame accounts without changing another EVML registry. */
 export function withFrameAccounts(input: FrameAccountHost): typeof Frames {
   const host = {
     ...input,
+    simulation:
+      input.simulation === undefined
+        ? undefined
+        : { rawTransaction: input.simulation?.rawTransaction },
     profiles: structuredClone(input.profiles),
     deployment: structuredClone(input.deployment),
     leanSphincsPublicKey:
@@ -58,6 +72,17 @@ export function withFrameAccounts(input: FrameAccountHost): typeof Frames {
         : undefined,
   };
   return class extends Frames {
+    override stageSimulation(action: ModuleAction<ProofActionData>) {
+      const signal =
+        host.signal && this.context.signal
+          ? AbortSignal.any([host.signal, this.context.signal])
+          : (host.signal ?? this.context.signal);
+      stageProofSimulation(action, {
+        ...host.simulation,
+        verifyLeanSphincs: host.verifyLeanSphincs,
+        signal,
+      });
+    }
     override readonly frameAccounts = {
       profiles: host.profiles,
       leanSphincsPublicKey: host.leanSphincsPublicKey,

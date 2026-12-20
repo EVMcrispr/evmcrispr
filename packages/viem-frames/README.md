@@ -155,6 +155,37 @@ each `proof` with `proofLength`, a number of bytes.
 These functions check structural constraints and static gas caps. They do
 not verify proofs, check chain state, sign or broadcast transactions.
 
+### Estimate and settle proof frame fees
+
+Call `proofFrameBudget(request, baseFee, blobBaseFee?)` with a
+`ProofFrameRequest` and bigint block base fees in wei per unit of gas.
+A request with blobs requires the blob base fee. A total fee budget below
+`requiredMaxFee` fails before execution. The frozen result includes
+
+- `intrinsic` with `dataCost` and `valueCost`, and the execution `floor`.
+  `proofBytes` counts only proof suffixes. Their contributions `proofCost`
+  and `proofFloor` are already included in `dataCost` and `floor`.
+- `executionLimit` and `stateLimit` summed across all frames. The
+  `validationExecution` and `validationState` sums stop at the first
+  frame allowed to approve payment, or include all frames if none can.
+  This earliest possible payment point establishes neither actual
+  approval nor eligibility for public relay.
+- `standardGasLimit` including intrinsic gas, `maxGas` allowing for the
+  floor plus state, `blobGas`, `blobFee`, `maxPriorityFee`, and the payer's
+  reservation `maxCost` in wei. `gasPrice` is the EVM's GASPRICE value.
+  Unused gas can free budget for a larger tip per gas at settlement.
+
+Call `budget.settle(usage, refundCounter = 0n)` with one
+`{ execution, state }` bigint pair per frame in order. Supply execution
+before refunds (the full execution limit for every proof), final state
+after refills and rollbacks, and only the surviving storage refund counter.
+Use zeroes for skipped frames. The result gives `unusedGas`,
+`gasUsedBeforeRefund`, the capped `appliedRefund`, `executionGas` after
+the floor, `stateGas`, and total `gasUsed`. The final `fee` equals
+`baseFeePaid` (including blobs) plus `priorityFeePaid`. The payer receives
+`payerRefund` from the reservation. These calculations check gas limits
+only. Use the receipt decoder below to check outcomes and logs.
+
 ### Review and finalize offline
 
 Run this ES module with Bun or Node with `structuredClone`. The chain ID and

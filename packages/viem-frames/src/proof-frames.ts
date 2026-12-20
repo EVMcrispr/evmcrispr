@@ -275,9 +275,15 @@ function validate(tx: Wire, allowElided: boolean) {
 
   const claims: ProofInfo[] = [];
   let expiry = false;
-  let total = 0n;
-  let execution = 0n;
-  let intrinsic = 9000 + 475 * tx.frames.length;
+  let executionLimit = 0n;
+  let stateLimit = 0n;
+  let validationExecution = 0n;
+  let validationState = 0n;
+  let paymentAllowed = false;
+  let valueCost = 0n;
+  let dataCost = 0;
+  let proofBytes = 0;
+  let proofFloor = 0;
   let floor = 9000;
   for (const [i, f] of tx.frames.entries()) {
     const { mode, flags, target, valueWei, limits } = f;
@@ -289,9 +295,9 @@ function validate(tx: Wire, allowElided: boolean) {
     check(mode === 2 || valueWei === 0n, "only SENDER can transfer value");
     unsigned(limits.execution, U64);
     unsigned(limits.state, U64);
-    execution += limits.execution;
-    total += limits.execution + limits.state;
-    check(total < U64, "total gas");
+    executionLimit += limits.execution;
+    stateLimit += limits.state;
+    check(executionLimit + stateLimit < U64, "total gas");
     bytes(f.data);
     if (mode === 3) {
       check(i === claims.length, "proofs must lead");
@@ -315,26 +321,54 @@ function validate(tx: Wire, allowElided: boolean) {
         expiry = true;
       }
     }
+    // Earliest possible payment prefix. A flag permits APPROVE, but
+    // establishing actual approval requires running the account.
+    if (!paymentAllowed) {
+      validationExecution = executionLimit;
+      validationState = stateLimit;
+      paymentAllowed = (flags & 1) !== 0;
+    }
     const proof = claims[i];
     const n = proof?.proofLength ?? 0;
     const length = proof
       ? proofFrameSize(f, proof)
       : size(toRlp(frameFields(f)));
-    floor += 64 * length;
-    if (proof && target && PROTOCOL_VERIFIERS.has(target.toLowerCase()))
-      floor -= 16 * n;
+    const protocol =
+      proof && target && PROTOCOL_VERIFIERS.has(target.toLowerCase());
+    const proofFloorCost = (protocol ? 48 : 64) * n;
+    proofBytes += n;
+    proofFloor += proofFloorCost;
+    floor += 64 * (length - n) + proofFloorCost;
     check(floor <= Number(GAS_CAP), "calldata floor");
-    if (valueWei > 0n && !self) intrinsic += 6000;
+    if (valueWei > 0n && !self) valueCost += 6000n;
     for (const byte of hexToBytes(proof?.claim ?? f.data))
-      intrinsic += byte === 0 ? 4 : 16;
-    intrinsic += 16 * n;
+      dataCost += byte === 0 ? 4 : 16;
   }
-  check(BigInt(intrinsic) + execution <= GAS_CAP, "execution gas cap");
-  return claims;
+  const proofCost = 16 * proofBytes;
+  dataCost += proofCost;
+  const intrinsic =
+    BigInt(9000 + 475 * tx.frames.length + dataCost) + valueCost;
+  check(intrinsic + executionLimit <= GAS_CAP, "execution gas cap");
+  return {
+    claims,
+    gas: {
+      intrinsic,
+      floor: BigInt(floor),
+      executionLimit,
+      stateLimit,
+      validationExecution,
+      validationState,
+      valueCost,
+      dataCost: BigInt(dataCost),
+      proofBytes: BigInt(proofBytes),
+      proofCost: BigInt(proofCost),
+      proofFloor: BigInt(proofFloor),
+    },
+  };
 }
 
 function signingInput(tx: Wire, allowElided: boolean) {
-  const claims = validate(tx, allowElided);
+  const { claims } = validate(tx, allowElided);
   const signingPreimage = encode({
     ...tx,
     frames: tx.frames.map((f, i) =>
@@ -369,7 +403,7 @@ export function encodeProofFrameTransaction(
 
 export function decodeProofFrameTransaction(raw: Hex): ProofFrameTransaction {
   const tx = decode(raw);
-  const claims = validate(tx, false);
+  const { claims } = validate(tx, false);
   return {
     ...tx,
     frames: tx.frames.map((f, i) => {
@@ -397,4 +431,100 @@ export function proofFrameSigningInput(request: ProofFrameRequest) {
 /** Hash projection only. Partially or fully stripped bytes cannot be decoded as transactions. */
 export function hashProofFrameInput(raw: Hex) {
   return signingInput(decode(raw), true);
+}
+
+function min(a: bigint, b: bigint) {
+  return a < b ? a : b;
+}
+
+function max(a: bigint, b: bigint) {
+  return a > b ? a : b;
+}
+
+/** Reserve at the including block's base fees, both in wei per unit of gas. */
+export function proofFrameBudget(
+  request: ProofFrameRequest,
+  baseFee: bigint,
+  blobBaseFee?: bigint,
+) {
+  const tx = wire(request, true);
+  const { gas } = validate(tx, true);
+  unsigned(baseFee);
+  if (blobBaseFee !== undefined) unsigned(blobBaseFee);
+  const blobGas = BigInt(tx.blobVersionedHashes.length) * 131072n;
+  check(blobGas === 0n || blobBaseFee !== undefined, "missing blob base fee");
+  const blobFee = blobGas * (blobBaseFee ?? 0n);
+  const standardGasLimit = gas.intrinsic + gas.executionLimit + gas.stateLimit;
+  const maxGas = max(standardGasLimit, gas.floor + gas.stateLimit);
+  const { maxFeeWei, maxPriorityFeePerGasWei } = tx.fees;
+  const requiredMaxFee = maxGas * baseFee + blobFee;
+  check(maxFeeWei >= requiredMaxFee, "fee budget below required maximum");
+  const maxPriorityFee = min(
+    maxPriorityFeePerGasWei * maxGas,
+    maxFeeWei - requiredMaxFee,
+  );
+  const maxCost = requiredMaxFee + maxPriorityFee;
+  const gasPrice = baseFee + maxPriorityFee / maxGas;
+
+  // Each receipt supplies pre-refund execution and final, durable state.
+  function settle(usage: readonly Fields["limits"][], refundCounter = 0n) {
+    unsigned(refundCounter);
+    list(usage, tx.frames.length);
+    let frameExecution = 0n;
+    let stateGas = 0n;
+    for (const [i, { limits, mode }] of tx.frames.entries()) {
+      const { execution, state } = usage[i];
+      unsigned(execution, U64);
+      unsigned(state, U64);
+      check(
+        execution <= limits.execution && state <= limits.state,
+        `gas exceeds frame ${i} limits`,
+      );
+      check(
+        mode !== 3 || execution === limits.execution,
+        "proof execution gas",
+      );
+      frameExecution += execution;
+      stateGas += state;
+    }
+    const gasUsedBeforeRefund = gas.intrinsic + frameExecution + stateGas;
+    const unusedGas = standardGasLimit - gasUsedBeforeRefund;
+    const appliedRefund = min(refundCounter, gasUsedBeforeRefund / 5n);
+    const executionGas = max(
+      gasUsedBeforeRefund - appliedRefund - stateGas,
+      gas.floor,
+    );
+    const gasUsed = executionGas + stateGas;
+    const baseFeePaid = gasUsed * baseFee + blobFee;
+    const priorityFeePaid = min(
+      maxPriorityFeePerGasWei * gasUsed,
+      maxCost - baseFeePaid,
+    );
+    const fee = baseFeePaid + priorityFeePaid;
+    return Object.freeze({
+      unusedGas,
+      gasUsedBeforeRefund,
+      appliedRefund,
+      executionGas,
+      stateGas,
+      gasUsed,
+      baseFeePaid,
+      priorityFeePaid,
+      fee,
+      payerRefund: maxCost - fee,
+    });
+  }
+
+  return Object.freeze({
+    ...gas,
+    standardGasLimit,
+    maxGas,
+    blobGas,
+    blobFee,
+    requiredMaxFee,
+    maxPriorityFee,
+    maxCost,
+    gasPrice,
+    settle,
+  });
 }

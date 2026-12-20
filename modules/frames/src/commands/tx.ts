@@ -207,8 +207,6 @@ export default defineCommand<Frames>({
         throw Error(
           "ERC-8286 does not support sponsorship, --max-fee-per-gas or mempool routing",
         );
-      if (interpreters.simulation)
-        throw Error("The legacy frame simulator does not support ERC-8286");
     }
     // Only the legacy routes use a mempool. Default to alt only on the
     // network itself (a local node on the same ID has no sidecar).
@@ -320,9 +318,11 @@ export default defineCommand<Frames>({
         { from: sender, chainId, data: intent },
         module.context.signal,
       );
+      const action = proofAction.create({ from: sender, chainId, data });
+      if (interpreters.simulation) module.stageSimulation?.(action);
       return report
         .task(words`Send ERC-8286 frames from ${sender}`)
-        .send("send it", proofAction.create({ from: sender, chainId, data }), {
+        .send("send it", action, {
           noun: "frame transaction",
         });
     }

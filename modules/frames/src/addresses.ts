@@ -142,7 +142,7 @@ const referenceAccountId = "evmcrispr.frame-account-8286.1.0.0";
 
 /** Both direct deployments create their opcode helper as their first child.
  * Solidity embeds that address at every immutable reference in the runtime. */
-function runtimeHash(
+export function runtimeHash(
   address: Address,
   template: Hex,
   offsets: readonly { start: number; length: number }[],

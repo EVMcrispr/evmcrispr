@@ -1,5 +1,5 @@
 import { createCustomCommon, Mainnet } from "@ethereumjs/common";
-import type { InterpreterStep } from "@ethereumjs/evm";
+import type { EVM, InterpreterStep, Message } from "@ethereumjs/evm";
 import { RPCBlockChain, RPCStateManager } from "@ethereumjs/statemanager";
 import type { Account, Address as EthjsAddress } from "@ethereumjs/util";
 import {
@@ -29,6 +29,7 @@ import {
 import { custom, getAddress, type Hex, keccak256 } from "viem";
 import {
   type BalanceChange,
+  checkFrameGasPrice,
   checkTxGas,
   type ForkRules,
   fetchForkBlock,
@@ -48,7 +49,10 @@ import {
   HARDFORKS,
   type OpcodeSlot,
 } from "./ethereumjs-opcodes";
-import { withHegotaSchedule } from "./hegota-schedule";
+import {
+  HEGOTA_COST_PER_STATE_BYTE,
+  withFrameSchedule,
+} from "./hegota-schedule";
 
 /**
  * RPCStateManager fetches accounts via eth_getProof, which load-balanced
@@ -546,31 +550,29 @@ export async function createEthereumJSBackend(
     action: Action,
     { report }: Pick<ModuleActionSimCtx, "report">,
   ): ModuleActionSimCtx {
-    // The action starts with nothing warm, as a transaction does; its calls
-    // then share what they warm (runCall keeps the journal's access sets).
-    // The EVM's Journal (its interface type leaves the warm sets out).
-    let tracing = false;
-    // The action's open checkpoints: when the last closes, it has ended and
-    // its trace is no longer read (nothing more is recorded for it).
+    // Restore any enclosing trace when this context's last checkpoint
+    // closes. Its transaction still owns the journal and original slots.
+    let enclosingTrace: typeof stateManager.trace;
     let depth = 0;
     const closed = () => {
-      depth--;
-      if (depth === 0 && tracing) {
-        tracing = false;
-        stateManager.trace = undefined;
+      if (--depth === 0) stateManager.trace = enclosingTrace;
+    };
+    // Creating a context can overlap another run. Start the action only
+    // inside oneAtATime, keeping any explicit pre-warming local until then.
+    const pendingWarm = new Map<string, Uint8Array>();
+    let journal: EVM["journal"] | undefined;
+    function begin() {
+      if (journal) return journal;
+      journal = vm.evm.journal as EVM["journal"];
+      // runCall keeps both caches across calls. Reset them once at the
+      // transaction boundary, never inside another open checkpoint.
+      if (!stateManager.trace) {
+        journal.cleanJournal();
+        stateManager.originalStorageCache.clear();
       }
-    };
-    const journal = vm.evm.journal as unknown as {
-      journalHeight: number;
-      isWarmedAddress(address: Uint8Array): boolean;
-      addWarmedAddress(address: Uint8Array): void;
-    };
-    if (journal.journalHeight === 0) {
-      vm.evm.journal.cleanJournal();
-      // A slot's original value is its value when the action starts: what
-      // an earlier action read must not stand for it (runCall, unlike
-      // runTx, never clears these).
-      stateManager.originalStorageCache.clear();
+      for (const bytes of pendingWarm.values()) journal.addWarmedAddress(bytes);
+      pendingWarm.clear();
+      return journal;
     }
     return {
       chainId,
@@ -590,13 +592,49 @@ export async function createEthereumJSBackend(
           data,
           value,
           gas,
+          gasPrice,
           isStatic,
           transferLogs,
           schedule,
+          priorGasRefund,
           stateGas,
           observe,
         }: Parameters<ModuleActionSimCtx["call"]>[0]) {
+          const journal = begin();
+          checkFrameGasPrice(gasPrice);
           opcodeSlot.failure = undefined;
+          // EthereumJS charges top-level transfers directly against its
+          // reservoir, bypassing the interpreter's frame-pool check.
+          if (schedule === "proof" && value > 0n) {
+            const failed = (gasUsed: bigint, error: string) => ({
+              success: false,
+              gasUsed,
+              stateGasUsed: 0n,
+              gasRefund: 0n,
+              logs: [],
+              returnData: "0x" as const,
+              error,
+              ...(observe?.length && { steps: [] }),
+            });
+            // The caller has paid the frame entry charge. Insufficient
+            // balance reverts before any new-account gas can be charged.
+            const sender = await stateManager.getAccount(address(caller));
+            if ((sender?.balance ?? 0n) < value) return failed(0n, "reverted");
+            const target = address(to);
+            const recipient = await stateManager.getAccount(target);
+            if (!recipient || recipient.isEmpty()) {
+              const code = await stateManager.getCode(target);
+              if (code.length) {
+                // RPCStateManager.putCode (including setCode) caches code
+                // separately. Ensure the EVM sees this account as alive.
+                await stateManager.modifyAccountFields(target, {
+                  codeHash: hexToBytes(keccak256(code)),
+                });
+              } else if ((stateGas ?? 0n) < 120n * HEGOTA_COST_PER_STATE_BYTE) {
+                return failed(gas, "out of gas");
+              }
+            }
+          }
           // The steps asked for, of the last run (a schedule may run the
           // call again).
           const watched = observe?.length ? new Set(observe) : undefined;
@@ -632,16 +670,25 @@ export async function createEthereumJSBackend(
               data: hexToBytes(data),
               value,
               gasLimit: gas,
+              gasPrice,
               isStatic,
               skipNonceIncrement: true,
               block: makeBlockContext(),
             });
           };
+          // runCall builds its own Message with a zero refund. Seed only
+          // the outer call, as nested calls inherit the live counter.
+          const prior = schedule === "proof" ? (priorGasRefund ?? 0n) : 0n;
+          const seedRefund = (message: Message) => {
+            if (message.depth === 0) message.gasRefund = prior;
+          };
+          if (prior) vm.evm.events!.on("beforeMessage", seedRefund);
           if (watched) vm.evm.events!.on("step", onStep);
           try {
-            if (schedule === "hegota") {
-              const run = await withHegotaSchedule(
+            if (schedule) {
+              const run = await withFrameSchedule(
                 vm.evm,
+                schedule,
                 stateGas ?? 0n,
                 runCall,
                 (r) => !r.execResult.exceptionError,
@@ -652,16 +699,24 @@ export async function createEthereumJSBackend(
             } else result = await runCall();
           } finally {
             if (addLogs) common.setEIPs(eips);
+            if (prior) vm.evm.events!.off("beforeMessage", seedRefund);
             if (watched) vm.evm.events!.off("step", onStep);
           }
-          // ethrex leaves a frame's target cold (its own code may warm it).
-          if (schedule !== "hegota") journal.addWarmedAddress(hexToBytes(to));
-          journal.addWarmedAddress(hexToBytes(caller));
           const error = result.execResult.exceptionError;
+          // ethrex leaves the target cold. Under the proof schedule the
+          // entry point stays cold unless the contract accessed it.
+          if (schedule === "proof") {
+            if (!error) journal.addWarmedAddress(hexToBytes(to));
+          } else {
+            if (schedule !== "hegota") journal.addWarmedAddress(hexToBytes(to));
+            journal.addWarmedAddress(hexToBytes(caller));
+          }
           return {
             ...(stateGasUsed !== undefined && {
               stateGasUsed,
-              gasRefund: error ? 0n : (result.execResult.gasRefund ?? 0n),
+              gasRefund: error
+                ? 0n
+                : (result.execResult.gasRefund ?? prior) - prior,
             }),
             success: !error,
             returnData: bytesToHex(result.execResult.returnValue) as Hex,
@@ -680,14 +735,15 @@ export async function createEthereumJSBackend(
       },
       checkpoint: () =>
         oneAtATime(stateManager, () => {
+          const journal = begin();
           // The first checkpoint is the transaction's start: what changes
           // from here is what stateChanges() reports.
-          if (!tracing) {
-            tracing = true;
+          if (depth === 0) {
+            enclosingTrace = stateManager.trace;
             stateManager.trace = { accounts: new Map(), slots: new Map() };
           }
           depth++;
-          return vm.evm.journal.checkpoint();
+          return journal.checkpoint();
         }),
       async stateChanges() {
         const trace = stateManager.trace ?? {
@@ -756,8 +812,14 @@ export async function createEthereumJSBackend(
       async getCode(a) {
         return bytesToHex(await stateManager.getCode(address(a))) as Hex;
       },
-      isWarm: (a) => journal.isWarmedAddress(hexToBytes(a)),
-      warm: (a) => journal.addWarmedAddress(hexToBytes(a)),
+      isWarm: (a) =>
+        journal
+          ? journal.isWarmedAddress(hexToBytes(a))
+          : pendingWarm.has(a.toLowerCase()),
+      warm(a) {
+        if (journal) journal.addWarmedAddress(hexToBytes(a));
+        else pendingWarm.set(a.toLowerCase(), hexToBytes(a));
+      },
       async withOpcodes(opcodes, run) {
         const free = freeOpcodes(common);
         for (const op of opcodes)

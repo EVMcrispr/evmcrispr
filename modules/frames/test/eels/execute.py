@@ -213,6 +213,7 @@ def run(env, output, case, upstream=False):
             size, start = map(int, evm.stack[-2:])
             errors.append(bytes(evm.memory[start:start + size])[:4])
 
+    evidence = None
     set_evm_trace(observe)
     try:
         receipt = process(env, output, tx)
@@ -236,6 +237,14 @@ def run(env, output, case, upstream=False):
             print(f"  {case['hash']} payer 0x{payer.hex()} gas {gas} status {status}")
         received = int(accounts.get(receiver, EMPTY_ACCOUNT).balance)
         assert received - int(before.get(receiver, EMPTY_ACCOUNT).balance) == sent
+        evidence = {
+            "payer": "0x" + payer.hex(), "gas": gas,
+            "frames": [
+                {"status": int.from_bytes(status), "execution": int.from_bytes(usage[0]),
+                 "state": int.from_bytes(usage[1]), "logs": len(logs)}
+                for status, usage, logs in frames
+            ],
+        }
     assert approvals == case["approvals"], approvals
     expected = [keccak256((name + "()").encode())[:4] if name else b"" for name in case.get("errors", [])]
     assert errors == expected, errors
@@ -244,10 +253,15 @@ def run(env, output, case, upstream=False):
         assert claims == [claim]
     if "claims" in case:
         assert len(claims) == case["claims"]
+    return evidence
 
 
 if not __debug__:
     raise RuntimeError("Python assertions must be enabled")
+# Reserve stdout for machine-readable receipts only during cross-client checks.
+compare = "--compare" in sys.argv
+if compare:
+    sys.stdout = sys.stderr
 plan = json.load(sys.stdin)
 env, output = block(plan), BlockOutput()
 for data in plan["setup"]:
@@ -256,6 +270,7 @@ for data in plan["setup"]:
 run(env, output, plan["upstream"], upstream=True)
 use_pinned_draft()
 check_vectors()
-for case in plan["tests"]:
-    run(env, output, case)
+receipts = [run(env, output, case) for case in plan["tests"]]
+if compare:
+    json.dump(receipts, sys.__stdout__)
 print(len(plan["tests"]), "draft cases passed")

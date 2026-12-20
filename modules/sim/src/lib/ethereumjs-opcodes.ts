@@ -10,7 +10,7 @@ import {
   paramsEVM,
 } from "@ethereumjs/evm";
 import type { SimOpcode, SimOpcodeResult } from "@evmcrispr/sdk";
-import { hexToBytes } from "viem";
+import { bytesToHex, type Hex, hexToBytes } from "viem";
 import type { ForkRules } from "./backend";
 
 /** The hardfork ethereumjs runs each of a fork's rules as. */
@@ -72,11 +72,12 @@ export function customOpcodes(
   // The answer computed while charging gas, applied by the logic after it.
   const answers = new WeakMap<object, SimOpcodeResult>();
   // A module's answer that throws is the opcode failing, not the run.
-  const ask = (runState: any, op: SimOpcode): SimOpcodeResult => {
+  const ask = (runState: any, op: SimOpcode, memory?: Hex): SimOpcodeResult => {
     try {
       return op.run({
         address: runState.interpreter.getAddress().toString(),
         operands: runState.stack.peek(op.pops),
+        memory,
         isStatic: runState.interpreter.isStatic(),
       });
     } catch (error) {
@@ -90,7 +91,33 @@ export function customOpcodes(
     gasFunction(runState: any, gas: bigint) {
       const op = slot.table?.get(byte);
       if (!op) return gas;
-      const answer = ask(runState, op);
+      gas = BigInt(op.baseGas ?? 3);
+      let memory: Hex | undefined;
+      if (op.memory) {
+        if (gas > runState.gasLeft) return gas;
+        const { offsetOperand, lengthOperand, minLength, maxLength } =
+          op.memory;
+        const operands = runState.stack.peek(op.pops);
+        const length: bigint = operands[lengthOperand];
+        if (length >= minLength && length <= maxLength) {
+          const offset: bigint = operands[offsetOperand];
+          // Even a full EIP-7825 gas budget cannot expand to 4 MiB.
+          // Bound synthetic budgets too, before narrowing or allocating.
+          if (length > 0n && offset + length > 1n << 22n)
+            throw new EVMError(EVMError.errorMessages.OUT_OF_GAS);
+          gas +=
+            memoryCost(runState, offset, length, common) +
+            3n * ((length + 31n) / 32n);
+          if (gas > runState.gasLeft) return gas;
+          memory =
+            length === 0n
+              ? "0x"
+              : bytesToHex(
+                  runState.memory.read(Number(offset), Number(length)),
+                );
+        }
+      }
+      const answer = ask(runState, op, memory);
       answers.set(runState, answer);
       if ("write" in answer) {
         const size = BigInt(hexToBytes(answer.write.data).length);

@@ -306,6 +306,15 @@ export function defaultGasFor(rules: ForkRules, blockGasLimit: bigint): bigint {
   return PRE_OSAKA_DEFAULT_GAS;
 }
 
+/** revm's transaction environment represents GASPRICE as a u128.
+ *  Check before dispatch so both frame backends accept the same inputs. */
+export function checkFrameGasPrice(price = 0n): void {
+  if (price < 0n || price >= 1n << 128n)
+    throw new ErrorException(
+      "Frame gas price must be an unsigned 128-bit integer",
+    );
+}
+
 /** Refuses a transaction that asks for more gas than the rules let one have,
  *  as a node does before running it (EIP-7825). Calls are not held to it. */
 export function checkTxGas(rules: ForkRules, gas: bigint | undefined): void {
