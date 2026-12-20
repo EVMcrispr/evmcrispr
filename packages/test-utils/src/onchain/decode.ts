@@ -1,4 +1,4 @@
-import { asNum, Num } from "@evmcrispr/sdk";
+import { Num } from "@evmcrispr/sdk";
 import type { ResolvedValue } from "@evmcrispr/sdk/onchain/compiler";
 import type { Hex } from "viem";
 import { getAddress, isAddress, isHex } from "viem";
@@ -49,7 +49,6 @@ export function normalizeRun(value: unknown): Norm {
  * that no test could ever see again.
  */
 export function sameValue(a: Norm, b: Norm): boolean {
-  [a, b] = bridgeScalar(a, b);
   if (a.t !== b.t) return false;
   if (a.t === "num") {
     // Num.eq compares exact rationals. toString() truncates at 18 decimals
@@ -64,37 +63,6 @@ export function sameValue(a: Norm, b: Norm): boolean {
     );
   }
   return a.v === (b as { v: unknown }).v;
-}
-
-/**
- * The one class of coercion the harness allows: EVML is stringly typed at the
- * value boundary, so `"true"` IS a boolean and `"18"` IS a number. Off-chain
- * helpers return both shapes freely — `@includes` returns `"true"`,
- * `@token:decimals` returns `"18"` — and the language agrees with itself about
- * it: `isNum` accepts a decimal string, and the compiler folds `"true"` to a
- * Bool constant. Refusing the bridge would flag every bool and every
- * string-returning numeric helper as divergent over a difference the language
- * does not recognise.
- *
- * Narrow on purpose: a bridge only fires when the OTHER side is genuinely of
- * that kind, so a String-category result that happens to read "true" or "18"
- * still compares as a string.
- */
-function bridgeScalar(a: Norm, b: Norm): [Norm, Norm] {
-  const toBool = (n: Norm): Norm =>
-    n.t === "str" && (n.v === "true" || n.v === "false")
-      ? { t: "bool", v: n.v === "true" }
-      : n;
-  const toNum = (n: Norm): Norm => {
-    if (n.t !== "str") return n;
-    const v = asNum(n.v);
-    return v ? { t: "num", v } : n;
-  };
-  if (a.t === "bool" && b.t === "str") return [a, toBool(b)];
-  if (b.t === "bool" && a.t === "str") return [toBool(a), b];
-  if (a.t === "num" && b.t === "str") return [a, toNum(b)];
-  if (b.t === "num" && a.t === "str") return [toNum(a), b];
-  return [a, b];
 }
 
 /** Render a Norm for a failure message. */

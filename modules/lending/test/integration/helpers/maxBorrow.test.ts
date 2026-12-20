@@ -8,7 +8,7 @@ describeHelper("@lending:maxBorrow", {
     {
       name: "returns 0 for an account without collateral",
       input: `@lending:maxBorrow(${SOME_ADDRESS} ${WXDAI})`,
-      expected: "0",
+      expected: 0n,
     },
   ],
   errorCases: [

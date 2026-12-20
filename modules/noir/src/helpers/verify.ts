@@ -32,6 +32,6 @@ export default defineHelper<Noir>({
       parsed,
       hexToBytes(vkey as `0x${string}`),
     );
-    return valid ? "true" : "false";
+    return valid;
   },
 });

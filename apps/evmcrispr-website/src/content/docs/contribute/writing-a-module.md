@@ -145,6 +145,16 @@ bun ../../packages/sdk/scripts/codegen.ts
 
 This creates `src/_generated.ts` with lazy imports and metadata.
 
+## What a Helper Returns
+
+A helper that declares `returnType: "number"` returns a `Num`
+(`Num.fromBigInt(balance)`), and one that declares `"bool"` a boolean. Text
+such as `"18"` or `"true"` is refused, because `@calc` takes no text.
+
+A helper that calls a predicate reads its answer with `asCondition`, and one
+that compares two values uses `valueEq`: both refuse what the language
+refuses.
+
 ## Accessing Module State
 
 Commands and helpers receive the module instance as their first argument.
@@ -178,12 +188,14 @@ same way:
 | `etaFrom(what, until)` | `@evmcrispr/sdk` | The time from which something is so: "Executable in", "now", "from" |
 | `parseAmount(value, module)` | `@evmcrispr/sdk/onchain` | An amount in base units, more than zero |
 | `parseAmountOrMax(value, module)` | `@evmcrispr/sdk/onchain` | The same, or the word `max` |
+| `defineReadHelper({ …, read })` | `@evmcrispr/sdk/onchain` | A helper that returns what one function of a contract answers, with both its faces |
 | `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first; none with `--no-approve` |
 | `tokenSymbolCompletions(ctx, { cacheKey, url })` | `@evmcrispr/sdk` | The symbols of a token list, for an argument that takes one |
 | `pctToBps`, `applySlippageDown`, `applySlippageUp`, `defaultDeadline` | `@evmcrispr/sdk` | What `--slippage` and a missing `--deadline` mean for a trade |
 | `isContract(client, address)` | `@evmcrispr/sdk` | Whether an address is a contract; an account that delegates (EIP-7702) is not |
 | `sameAddress(a, b)` | `@evmcrispr/sdk` | Compares two addresses, however each is written |
-| `defineReadHelper({ …, read })` | `@evmcrispr/sdk/onchain` | A helper that returns what one function of a contract answers, with both its faces |
+
+A `bool` option arrives as a boolean, or `undefined` when it is not given.
 
 ## What a command shows
 

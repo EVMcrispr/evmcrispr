@@ -207,7 +207,7 @@ export function describeRevertData(
 }
 
 /**
- * Set all boolVar captures to "false" (used when a transaction succeeds
+ * Set all boolVar captures to false (used when a transaction succeeds
  * and optional error captures need their boolean flags cleared).
  */
 export function setBoolVarsFalse(
@@ -218,7 +218,7 @@ export function setBoolVarsFalse(
     if (c.boolVar) {
       bindingsManager.setBinding(
         `$${c.boolVar}`,
-        "false",
+        false,
         USER,
         true,
         undefined,
@@ -372,7 +372,7 @@ function applyClause(
   if (capture.boolVar) {
     bindingsManager.setBinding(
       `$${capture.boolVar}`,
-      matched ? "true" : "false",
+      matched,
       USER,
       true,
       undefined,
@@ -406,12 +406,12 @@ function applyClause(
  * `DeclaredError` out of them even in a mixed list.
  *
  * Any-match: several clauses on one line are an alternation. Every flagged
- * clause reads `"true"` or `"false"` for its own match, and only a matching
+ * clause reads `true` or `false` for its own match, and only a matching
  * clause's destructure applies. If no clause matches, the original error
  * object is rethrown by identity, with no binding written.
  *
  * Capture modes (mutually exclusive):
- *  - boolVar: set `$var` to `"true"` / `"false"`
+ *  - boolVar: set `$var` to `true` / `false`
  *  - captures (non-empty): destructure decoded args into variables
  *  - neither: assertion-only (accept the failure, bind nothing)
  */

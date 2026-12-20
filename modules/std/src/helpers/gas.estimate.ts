@@ -2,6 +2,7 @@ import {
   defineHelper,
   encodeAction,
   HelperFunctionError,
+  Num,
 } from "@evmcrispr/sdk";
 import type Std from "..";
 
@@ -37,7 +38,7 @@ export default defineHelper<Std>({
         to: action.to,
         data: action.data,
       });
-      return gas.toString();
+      return Num.fromBigInt(gas);
     } catch (err) {
       throw new HelperFunctionError(
         node,

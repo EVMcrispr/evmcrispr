@@ -81,7 +81,7 @@ function navigatePath(obj: unknown, path: string): unknown {
 
 export function toParam(value: unknown): Param {
   if (typeof value === "string") return value;
-  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "boolean") return value;
   if (value == null) return "null";
   if (typeof value === "number") {
     if (Number.isInteger(value)) {

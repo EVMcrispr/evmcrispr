@@ -57,7 +57,7 @@ export default defineHelper<Crypto>({
             siblings,
             Number(Num(index).toBigInt()),
           );
-    return valid ? "true" : "false";
+    return valid;
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 3) {

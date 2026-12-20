@@ -10,17 +10,17 @@ describeHelper(
       {
         name: "verifies a lean proof produced by @circom:tree.proof",
         input: "@circom:tree.verify($root 5678 $index $siblings)",
-        expected: "true",
+        expected: true,
       },
       {
         name: "rejects a wrong leaf",
         input: "@circom:tree.verify($root 1111 $index $siblings)",
-        expected: "false",
+        expected: false,
       },
       {
         name: "verifies a fixed-depth proof",
         input: "@circom:tree.verify($froot 1234 $findex $fsiblings depth:8)",
-        expected: "true",
+        expected: true,
       },
     ],
     preamble: [

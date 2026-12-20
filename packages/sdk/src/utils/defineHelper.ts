@@ -14,7 +14,7 @@ import type {
   Report,
 } from "../types";
 import { BindingsSpace, NodeType } from "../types";
-import { buildArgsLengthErrorMsg, coerceBoolean } from "./args";
+import { buildArgsLengthErrorMsg } from "./args";
 import { computeCommandArity } from "./arity";
 import { createFail, normalizeDeclaredErrors } from "./declaredErrors";
 import type { Param } from "./encoders";
@@ -370,20 +370,24 @@ export function defineHelper<
       }
     }
 
-    // 5. Coerce bool args from string to native boolean
-    for (const def of argDefs) {
-      if (def.type === "bool" && typeof parsedArgs[def.name] === "string") {
-        parsedArgs[def.name] = coerceBoolean(parsedArgs[def.name]);
-      }
-    }
-
-    // 6. Call the run face and validate return type
+    // 5. Call the run face and validate return type
     const result = await run(module as M, parsedArgs, {
       node: h,
       interpreters,
       report: interpreters.report ?? silentReport,
       fail,
     });
+
+    // Text that reads as a number is refused by `@calc`, and text that reads
+    // as a boolean equals no boolean: a helper returns the value itself.
+    if (
+      typeof result === "string" &&
+      (config.returnType === "number" || config.returnType === "bool")
+    ) {
+      throw new ErrorException(
+        `@${config.name} must return a ${config.returnType}, not its text "${result}"`,
+      );
+    }
 
     if (config.returnType && config.returnType !== "any") {
       validateArgType(

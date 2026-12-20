@@ -10,22 +10,22 @@ describeHelper(
       {
         name: "should return true when string contains substring",
         input: `@str.includes("hello world" "world")`,
-        expected: "true",
+        expected: true,
       },
       {
         name: "should return false when string does not contain substring",
         input: `@str.includes("hello" "xyz")`,
-        expected: "false",
+        expected: false,
       },
       {
         name: "should return true for exact match",
         input: `@str.includes("abc" "abc")`,
-        expected: "true",
+        expected: true,
       },
       {
         name: "should return true for empty substring",
         input: `@str.includes("hello" "")`,
-        expected: "true",
+        expected: true,
       },
     ],
     docCases: [

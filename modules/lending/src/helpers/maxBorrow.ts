@@ -1,4 +1,4 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, Num } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import { compileOperand } from "@evmcrispr/sdk/onchain";
 import { getAddress } from "viem";
@@ -36,7 +36,7 @@ export default defineHelper<Lending>({
     const resolved = await resolveAdapter(module, adapter);
     const chainId = await module.getChainId();
     const read = requireRead(resolved, "maxBorrow");
-    return (await read(module, chainId, account, token)).toString();
+    return Num.fromBigInt(await read(module, chainId, account, token));
   },
   compile: async (ctx, node): Promise<Operand> => {
     const module = ctx.module as Lending;

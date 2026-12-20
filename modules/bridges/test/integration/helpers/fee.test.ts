@@ -41,17 +41,17 @@ if @bool(@bridges:fee(1000e18 0x6B175474E89094C44Da98b954EedeAC495271d0F optimis
     {
       name: "is zero for a standard CCTP transfer",
       input: `@bridges:fee(100e6 ${USDC_MAINNET} base)`,
-      expected: "0",
+      expected: 0n,
     },
     {
       name: "returns the Across relayer fee for a non-USDC token",
       input: `@bridges:fee(${AMOUNT} ${DAI_MAINNET} optimism)`,
-      expected: (AMOUNT / ACROSS_MOCK_FEE_DIVISOR).toString(),
+      expected: AMOUNT / ACROSS_MOCK_FEE_DIVISOR,
     },
     {
       name: "is zero for a canonical ETH deposit",
       input: `@bridges:fee(1e18 ${ZERO_ADDRESS} optimism)`,
-      expected: "0",
+      expected: 0n,
     },
   ],
   errorCases: [

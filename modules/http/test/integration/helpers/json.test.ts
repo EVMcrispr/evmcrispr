@@ -80,7 +80,7 @@ describeHelper(
       {
         name: "should handle boolean values",
         input: `@json('{"ok":true}' "ok")`,
-        expected: "true",
+        expected: true,
       },
       {
         name: "should handle null values",
@@ -158,7 +158,13 @@ describeHelper(
       {
         name: "should format a flat object",
         input: `@json.format("{name, age}" ["Alice" 30])`,
-        expected: '{"name":"Alice","age":30}',
+        expected: '{"name":"Alice","age":"30"}',
+      },
+      {
+        name: "should write every digit of an amount",
+        input: `@json.format("{amount, parts}" [1234567890123456789012 [1 [1234567890123456789]]])`,
+        expected:
+          '{"amount":"1234567890123456789012","parts":["1",["1234567890123456789"]]}',
       },
       {
         name: "should format a nested object",

@@ -101,10 +101,10 @@ set $yes @isPositive(5)
 set $no @isPositive(0)`,
       validate: (_, interpreter) => {
         expect(interpreter.getBinding("$yes", BindingsSpace.USER)).to.equal(
-          "true",
+          true,
         );
         expect(interpreter.getBinding("$no", BindingsSpace.USER)).to.equal(
-          "false",
+          false,
         );
       },
     },
@@ -345,7 +345,7 @@ def @negate "$x: number @op -> bool" @op($x < 0)
 set $result @negate(5 @bool)`,
       validate: (_, interpreter) => {
         expect(interpreter.getBinding("$result", BindingsSpace.USER)).to.equal(
-          "false",
+          false,
         );
       },
     },

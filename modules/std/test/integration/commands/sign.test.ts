@@ -99,7 +99,7 @@ set $ok @sigValid(@me "hello world" $sig)`;
 
     await evm.interpret(script, actionCallback);
 
-    expect(evm.getBinding("$ok", BindingsSpace.USER)).to.equal("true");
+    expect(evm.getBinding("$ok", BindingsSpace.USER)).to.equal(true);
   });
 
   it("should sign typed data and store the signature", async () => {
@@ -172,7 +172,7 @@ set $ok @sigValid(@me '${typedData}' $sig)`;
 
     await evm.interpret(script, actionCallback);
 
-    expect(evm.getBinding("$ok", BindingsSpace.USER)).to.equal("true");
+    expect(evm.getBinding("$ok", BindingsSpace.USER)).to.equal(true);
   });
 });
 

@@ -222,7 +222,7 @@ describe("TWAP > creation preflight", () => {
         "$skipped",
         BindingsSpace.USER,
       ),
-    ).toBe("true");
+    ).toBe(true);
   }, 120000);
 
   it("lets a failing quote service through a named capture", async () => {

@@ -142,7 +142,7 @@ describeHelper(
       {
         name: "verifies a keccak proof against the matching vkey",
         input: "@noir:verify($proof @noir:vkey($src))",
-        expected: "true",
+        expected: true,
       },
     ],
     preamble: `${ASSERT_HEREDOC}\nset $proof '${CANNED_PROOF_JSON}'`,

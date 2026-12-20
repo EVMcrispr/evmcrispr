@@ -19,12 +19,7 @@ import type {
 } from "../types";
 import { NodeType, returned } from "../types";
 import { isSpecialArgType as isSpecialType } from "./argAlignment";
-import {
-  buildArgsLengthErrorMsg,
-  checkOpts,
-  coerceBoolean,
-  getOptValue,
-} from "./args";
+import { buildArgsLengthErrorMsg, checkOpts, getOptValue } from "./args";
 import {
   commandBlockArguments,
   computeCommandArity,
@@ -388,13 +383,6 @@ export function defineCommand<
               validateArgType(formatted, value[ri], def.type, module.types);
             }
           }
-        }
-      }
-
-      // 6. Coerce bool args from string to native boolean
-      for (const def of argDefs) {
-        if (def.type === "bool" && typeof parsedArgs[def.name] === "string") {
-          parsedArgs[def.name] = coerceBoolean(parsedArgs[def.name]);
         }
       }
 

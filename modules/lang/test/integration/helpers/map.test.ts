@@ -17,9 +17,9 @@ describeHelper(
       },
       {
         name: "should apply @bool to each element",
-        input: `@map([1 0 1] @bool)`,
+        input: `@map([true false true] @bool)`,
         validate(result) {
-          expect(result).to.deep.equal(["true", "false", "true"]);
+          expect(result).to.deep.equal([true, false, true]);
         },
       },
       {

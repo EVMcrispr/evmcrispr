@@ -63,7 +63,7 @@ ERC-6492 counterfactual signatures verify on neither face.
 
 If `data` parses as JSON with the EIP-712 shape (`types`, `primaryType`, `message`),
 the signature is verified with `verifyTypedData`. Otherwise `data` is treated as a
-plain personal-message and verified with `verifyMessage`. Returns `"false"` for
+plain personal-message and verified with `verifyMessage`. Returns `false` for
 malformed signatures rather than throwing, so it can safely drive `if` / `switch`.
 
 ## More examples

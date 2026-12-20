@@ -1,4 +1,4 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, Num } from "@evmcrispr/sdk";
 import type Receipts from "..";
 import { requireReceipt, resolveTxContext } from "../utils/txContext";
 
@@ -19,6 +19,6 @@ export default defineHelper<Receipts>({
   ],
   async run(module, { hash, chain }) {
     const ctx = await resolveTxContext(module, hash, chain);
-    return requireReceipt(ctx).blockNumber.toString();
+    return Num.fromBigInt(requireReceipt(ctx).blockNumber);
   },
 });

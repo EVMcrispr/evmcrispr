@@ -431,9 +431,15 @@ describeParity("@std", {
       compile: `@ifElse!(${MOCK_VALUE} > 100 ? 7 : 9)`,
     },
     {
-      name: "ifElse judges a bare word by truthiness",
-      run: `@ifElse(${MOCK_VALUE} ? 7 : 9)`,
+      name: "ifElse takes the boolean of another helper",
+      run: `@ifElse(@bool(${MOCK_VALUE} > 0) ? 7 : 9)`,
+      compile: `@ifElse!(@bool!(${MOCK_VALUE} > 0) ? 7 : 9)`,
+    },
+    {
+      name: "ifElse takes no number for a condition",
+      run: "@ifElse(true ? 7 : 9)",
       compile: `@ifElse!(${MOCK_VALUE} ? 7 : 9)`,
+      refuses: /must be a boolean/,
     },
     {
       // The losing branch reverts — and is never resolved, on either face.
@@ -709,7 +715,7 @@ describeParity("@std", {
       diverges: {
         reason: "ERC-1271 verification has no off-chain counterpart",
         expect: (run, chain) => {
-          expect(run.v).to.equal("false");
+          expect(run.v).to.equal(false);
           expect(chain.v).to.equal(true);
         },
       },
@@ -729,7 +735,7 @@ describeParity("@std", {
       diverges: {
         reason: "ERC-1271 verification has no off-chain counterpart",
         expect: (run, chain) => {
-          expect(run.v).to.equal("false");
+          expect(run.v).to.equal(false);
           expect(chain.v).to.equal(true);
         },
       },

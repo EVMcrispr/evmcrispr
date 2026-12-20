@@ -2,7 +2,7 @@
 title: "@lang:filter"
 ---
 
-Keep elements of an array for which a helper returns truthy.
+Keep elements of an array for which a helper returns true.
 
 **On-chain (`@lang:filter!`)**: Uses a named boolean predicate. Callbacks may compose helpers and ABI calls over typed word or multiword values.
 

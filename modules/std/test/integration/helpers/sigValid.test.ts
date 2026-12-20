@@ -41,28 +41,28 @@ describeHelper(
         name: "should return true for a valid personal-message signature",
         input: `@sigValid(${SIGNER_ADDRESS} "${MESSAGE}" ${MESSAGE_SIGNATURE})`,
         validate: (result) => {
-          expect(result).to.equal("true");
+          expect(result).to.equal(true);
         },
       },
       {
         name: "should return true for a valid EIP-712 typed-data signature",
         input: `@sigValid(${SIGNER_ADDRESS} '${TYPED_DATA_JSON}' ${TYPED_SIGNATURE})`,
         validate: (result) => {
-          expect(result).to.equal("true");
+          expect(result).to.equal(true);
         },
       },
       {
         name: "should return false when the expected signer is wrong",
         input: `@sigValid(${OTHER_ADDRESS} "${MESSAGE}" ${MESSAGE_SIGNATURE})`,
         validate: (result) => {
-          expect(result).to.equal("false");
+          expect(result).to.equal(false);
         },
       },
       {
         name: "should return false when the message is tampered",
         input: `@sigValid(${SIGNER_ADDRESS} "tampered" ${MESSAGE_SIGNATURE})`,
         validate: (result) => {
-          expect(result).to.equal("false");
+          expect(result).to.equal(false);
         },
       },
       {
@@ -72,14 +72,14 @@ describeHelper(
           '"value":43',
         )}' ${TYPED_SIGNATURE})`,
         validate: (result) => {
-          expect(result).to.equal("false");
+          expect(result).to.equal(false);
         },
       },
       {
         name: "should return false (not throw) on a malformed signature",
         input: `@sigValid(${SIGNER_ADDRESS} "${MESSAGE}" 0xdead)`,
         validate: (result) => {
-          expect(result).to.equal("false");
+          expect(result).to.equal(false);
         },
       },
     ],

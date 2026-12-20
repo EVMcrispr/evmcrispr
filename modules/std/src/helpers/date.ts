@@ -1,4 +1,4 @@
-import { defineHelper, ErrorInvalid } from "@evmcrispr/sdk";
+import { defineHelper, ErrorInvalid, Num } from "@evmcrispr/sdk";
 import type Std from "..";
 
 const iso8601Regex =
@@ -33,7 +33,7 @@ export default defineHelper<Std>({
     // unit); `+1d` style offsets still arrive as strings.
     if (offset !== undefined && typeof offset !== "string") {
       const _date = date === "now" ? Date.now() : new Date(date.toString());
-      return (Math.floor(_date.valueOf() / 1000) + Number(offset)).toString();
+      return Num(Math.floor(_date.valueOf() / 1000) + Number(offset));
     }
     if (offset && !offsetRegex.test(offset)) {
       throw new ErrorInvalid("Invalid offset provided.");
@@ -58,6 +58,6 @@ export default defineHelper<Std>({
       Number(minutes) * 60 +
       Number(seconds);
 
-    return (Math.floor(_date.valueOf() / 1000) + offsetNum).toString();
+    return Num(Math.floor(_date.valueOf() / 1000) + offsetNum);
   },
 });

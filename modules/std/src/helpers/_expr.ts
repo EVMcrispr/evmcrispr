@@ -1,5 +1,7 @@
 import {
   type ArithmeticTree,
+  asCondition,
+  compareSymbol,
   ErrorException,
   isHexString,
   isNum,
@@ -83,20 +85,13 @@ function detectMissingSpaces(token: string, validOps: Set<string>): void {
 // ---------------------------------------------------------------------------
 
 export function toNum(v: unknown): Num {
-  if (v === true || v === "true") return Num(1n);
-  if (v === false || v === "false") return Num(0n);
+  if (typeof v === "boolean")
+    throw new ErrorException("a boolean is not a number");
   if (v instanceof Num) return v;
   if (typeof v === "string" && isHexString(v)) return Num(BigInt(v));
   if (isNum(v)) return Num(v);
   if (typeof v === "string") return Num(v);
   throw new ErrorException("Cannot convert value to number");
-}
-
-export function isTruthy(value: unknown): boolean {
-  if (value === "false" || value === "") return false;
-  if (value instanceof Num) return !value.eq(Num(0n));
-  if (isNum(value)) return !Num(value).eq(Num(0n));
-  return Boolean(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -143,39 +138,17 @@ function applyArith(op: string, rawL: unknown, rawR: unknown): Num {
 }
 
 function applyBool(op: string, left: unknown, right: unknown): boolean {
-  switch (op) {
-    case "and":
-      return isTruthy(left) && isTruthy(right);
-    case "or":
-      return isTruthy(left) || isTruthy(right);
-    case "==":
-      if (isNum(left) && isNum(right)) return Num(left).eq(Num(right));
-      return left === right;
-    case "!=":
-      if (isNum(left) && isNum(right)) return !Num(left).eq(Num(right));
-      return left !== right;
-    case ">":
-    case ">=":
-    case "<":
-    case "<=": {
-      if (!isNum(left) || !isNum(right))
-        throw new ErrorException(`Operator '${op}' requires numeric operands`);
-      const a = Num(left);
-      const b = Num(right);
-      if (op === ">") return a.gt(b);
-      if (op === ">=") return a.gte(b);
-      if (op === "<") return a.lt(b);
-      return a.lte(b);
-    }
-    default:
-      throw new ErrorException(`Unknown boolean operator '${op}'`);
-  }
+  if (op !== "and" && op !== "or") return compareSymbol(op, left, right);
+  const [l, r] = [left, right].map((value) =>
+    asCondition(value, `each side of '${op}'`),
+  );
+  return op === "and" ? l && r : l || r;
 }
 
 const UNARY_MINUS = "unary-";
 
 function applyPrefix(op: string, operand: unknown): unknown {
-  if (op === "not") return !isTruthy(operand);
+  if (op === "not") return !asCondition(operand, "what follows `not`");
   if (op === UNARY_MINUS) return toNum(operand).mul(Num(-1n));
   throw new ErrorException(`Unknown prefix operator '${op}'`);
 }
@@ -380,5 +353,5 @@ export function evaluateBoolExpr(tokens: unknown[]): boolean {
   }
 
   const result = evaluate(tokens, BOOL_OPS, ALL_BOOL, "@bool");
-  return isTruthy(result);
+  return asCondition(result, "@bool: the result");
 }

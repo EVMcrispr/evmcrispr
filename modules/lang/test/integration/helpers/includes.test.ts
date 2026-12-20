@@ -10,22 +10,22 @@ describeHelper(
       {
         name: "should return true when array contains element",
         input: `@includes([1 2 3] 2)`,
-        expected: "true",
+        expected: true,
       },
       {
         name: "should return false when array does not contain element",
         input: `@includes([1 2 3] 9)`,
-        expected: "false",
+        expected: false,
       },
       {
         name: "should return true for string element in array",
         input: `@includes(["a" "b"] "b")`,
-        expected: "true",
+        expected: true,
       },
       {
         name: "should return false for missing string in array",
         input: `@includes(["a" "b"] "c")`,
-        expected: "false",
+        expected: false,
       },
     ],
     docCases: [

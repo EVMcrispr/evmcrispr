@@ -28,7 +28,7 @@ export default defineHelper<Lang>({
     },
   ],
   async run(_, { value, item }) {
-    return String(value).includes(String(item)) ? "true" : "false";
+    return String(value).includes(String(item));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {

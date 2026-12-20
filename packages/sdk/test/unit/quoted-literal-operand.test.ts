@@ -21,17 +21,17 @@ describe("quoted numeric literals", () => {
     expect(o).toEqual({ kind: "const", cat: "String", value: "1.5" });
   });
 
-  it("still coerces a bare numeric string", () => {
-    expect(constOperand("1.5").cat).toBe("Uint");
-    expect(constOperand("-2").cat).toBe("Int");
+  it("takes text for text, and a number or a boolean for what it is", () => {
+    expect(constOperand("1.5").cat).toBe("String");
+    expect(constOperand("true").cat).toBe("String");
+    expect(constOperand(-2).cat).toBe("Int");
+    expect(constOperand(true).cat).toBe("Bool");
   });
 
   it("still classifies quoted addresses and hex", () => {
-    expect(
-      constOperand("0x6B175474E89094C44Da98b954EedeAC495271d0F", {
-        quoted: true,
-      }).cat,
-    ).toBe("Address");
-    expect(constOperand("0xabcd", { quoted: true }).cat).toBe("Bytes");
+    expect(constOperand("0x6B175474E89094C44Da98b954EedeAC495271d0F").cat).toBe(
+      "Address",
+    );
+    expect(constOperand("0xabcd").cat).toBe("Bytes");
   });
 });

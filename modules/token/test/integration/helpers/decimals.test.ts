@@ -8,14 +8,19 @@ describeHelper(
     module: "token",
     cases: [
       {
+        name: "can be calculated with",
+        input: "@calc(@token:decimals(WXDAI) + 1)",
+        expected: 19n,
+      },
+      {
         name: "should return the decimals of an ERC-20 token",
         input: "@token:decimals(DAI)",
-        expected: "18",
+        expected: 18n,
       },
       {
         name: "should return the native token decimals",
         input: "@token:decimals(XDAI)",
-        expected: "18",
+        expected: 18n,
       },
     ],
     docCases: [

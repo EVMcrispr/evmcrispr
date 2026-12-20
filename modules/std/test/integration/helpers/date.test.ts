@@ -3,8 +3,8 @@ import { expect } from "@evmcrispr/test-utils";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
 import { helpers } from "../../../src/_generated";
 
-const ts = (date?: string): string =>
-  Math.floor((date ? new Date(date) : new Date()).valueOf() / 1000).toString();
+const ts = (date?: string): bigint =>
+  BigInt(Math.floor((date ? new Date(date) : new Date()).valueOf() / 1000));
 
 describeHelper(
   "@date",

@@ -29,7 +29,7 @@ export default defineHelper<Circom>({
     const sig = parseFieldArray(signature, "signature");
     const pub = parseFieldArray(pubkey, "pubkey");
     if (sig.length !== 3 || pub.length !== 2) {
-      return "false";
+      return false;
     }
     const valid = await verifySignature(
       parseFieldInput(message, "message"),
@@ -37,6 +37,6 @@ export default defineHelper<Circom>({
       sig[2],
       [pub[0], pub[1]],
     );
-    return valid ? "true" : "false";
+    return valid;
   },
 });

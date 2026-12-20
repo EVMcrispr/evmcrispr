@@ -187,7 +187,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "mint(uint256)" -?/> $e`,
         actionCallback,
       );
-      expect(evm.getBinding("$e", USER)).to.equal("true");
+      expect(evm.getBinding("$e", USER)).to.equal(true);
       expect(actions).to.deep.equal([]);
     });
 
@@ -264,7 +264,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "mint(uint256)" 42 -?/> $e`,
         actionCallback,
       );
-      expect(evm.getBinding("$e", USER)).to.equal("false");
+      expect(evm.getBinding("$e", USER)).to.equal(false);
     });
 
     // A view call that reverts while the arguments are evaluated is a
@@ -275,7 +275,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "mint(uint256)" ${contractAddress}::{deny()(uint256)} -?/> $e`,
         actionCallback,
       );
-      expect(evm.getBinding("$e", USER)).to.equal("true");
+      expect(evm.getBinding("$e", USER)).to.equal(true);
 
       const revert = newEvm();
       try {
@@ -318,7 +318,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "deny()" -?!> Unauthorized() $e`,
         actionCallback,
       );
-      expect(evm.getBinding("$e", USER)).to.equal("true");
+      expect(evm.getBinding("$e", USER)).to.equal(true);
     });
 
     it("B4: should set boolVar to false when tx succeeds", async () => {
@@ -327,7 +327,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "mint(uint256)" 42 -?!> Unauthorized() $e`,
         actionCallback,
       );
-      expect(evm.getBinding("$e", USER)).to.equal("false");
+      expect(evm.getBinding("$e", USER)).to.equal(false);
     });
 
     // Breaking change: an unmatched clause is no longer an accepted
@@ -354,7 +354,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "transfer(address,uint256)" @me 100 -?!> Unauthorized() $denied -?!> Error(string) [$reason]`,
         actionCallback,
       );
-      expect(evm.getBinding("$denied", USER)).to.equal("false");
+      expect(evm.getBinding("$denied", USER)).to.equal(false);
       expect(evm.getBinding("$reason", USER)).to.equal("not enough tokens");
     });
   });
@@ -368,7 +368,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "transfer(address,uint256)" @me 100 -!> Error(string) $e`,
         actionCallback,
       );
-      expect(evm.getBinding("$e", USER)).to.equal("true");
+      expect(evm.getBinding("$e", USER)).to.equal(true);
     });
 
     it("C2: should throw when tx succeeds (required)", async () => {
@@ -429,7 +429,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "deny()" -!> $e`,
         actionCallback,
       );
-      expect(evm.getBinding("$e", USER)).to.equal("true");
+      expect(evm.getBinding("$e", USER)).to.equal(true);
     });
 
     it("D4: should set optional generic boolVar to false on success", async () => {
@@ -438,7 +438,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "mint(uint256)" 42 -?!> $e`,
         actionCallback,
       );
-      expect(evm.getBinding("$e", USER)).to.equal("false");
+      expect(evm.getBinding("$e", USER)).to.equal(false);
     });
   });
 

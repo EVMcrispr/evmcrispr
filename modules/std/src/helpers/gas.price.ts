@@ -1,4 +1,4 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, Num } from "@evmcrispr/sdk";
 import type Std from "..";
 
 export default defineHelper<Std>({
@@ -10,6 +10,6 @@ export default defineHelper<Std>({
   async run(module) {
     const client = await module.getClient();
     const price = await client.getGasPrice();
-    return price.toString();
+    return Num.fromBigInt(price);
   },
 });

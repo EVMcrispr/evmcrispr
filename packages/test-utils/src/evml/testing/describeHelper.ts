@@ -33,7 +33,7 @@ export interface DocExample {
 export interface HelperTestCase {
   name?: string;
   input: string;
-  expected?: string | number | bigint;
+  expected?: string | number | bigint | boolean;
   /** Custom validation function, called with the interpreted result. */
   validate?: (result: any) => void | Promise<void>;
 }

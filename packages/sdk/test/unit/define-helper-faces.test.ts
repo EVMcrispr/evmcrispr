@@ -40,6 +40,18 @@ describe("defineHelper run/compile faces", () => {
     expect((runOnly as any).onchain).toBeUndefined();
   });
 
+  it("refuses the text of a number or a boolean as the value", async () => {
+    const call = (returnType: "number" | "bool" | "string", value: string) =>
+      defineHelper({ name: "h", args: [], returnType, run: async () => value })(
+        {} as any,
+        helperNode("h"),
+        interpreters,
+      );
+    await expect(call("number", "18")).rejects.toThrow("must return a number");
+    await expect(call("bool", "true")).rejects.toThrow("must return a bool");
+    expect(await call("string", "18")).toBe("18");
+  });
+
   it("poison-pills `!`-named nodes with the on-chain error", async () => {
     const fn = defineHelper({
       name: "twofaced!",

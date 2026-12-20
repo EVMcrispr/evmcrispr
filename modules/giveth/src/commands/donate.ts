@@ -1,7 +1,6 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
 import {
   chainLabel,
-  coerceBoolean,
   defineCommand,
   described,
   ErrorException,
@@ -114,8 +113,7 @@ export default defineCommand<Giveth>({
     const amounts = parseAmounts(amount, slugs.length);
     const total = amounts.reduce((a, b) => a + b, 0n);
     const tip = opts.tip === undefined ? 0n : tipAmount(total, opts.tip);
-    const anonymous =
-      opts.anonymous !== undefined && coerceBoolean(opts.anonymous);
+    const anonymous = opts.anonymous === true;
 
     const chainId = await module.getChainId();
     const handler = DONATION_HANDLER[chainId];

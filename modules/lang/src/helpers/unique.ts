@@ -1,5 +1,10 @@
 import type { Param } from "@evmcrispr/sdk";
-import { defineHelper, ErrorException, valueKey } from "@evmcrispr/sdk";
+import {
+  asCondition,
+  defineHelper,
+  ErrorException,
+  valueKey,
+} from "@evmcrispr/sdk";
 import {
   abiEqualityCallback,
   arrayValuesParam,
@@ -35,8 +40,12 @@ export default defineHelper<Lang>({
       for (const item of arr) {
         let seen = false;
         for (const prior of result) {
-          const matches = await equal(prior, item);
-          if (matches === true || matches === "true") {
+          if (
+            asCondition(
+              await equal(prior, item),
+              "@unique: what the comparison returns",
+            )
+          ) {
             seen = true;
             break;
           }

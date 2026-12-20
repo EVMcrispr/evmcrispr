@@ -97,7 +97,6 @@ export {
 export { fetchAddressTransactions } from "./utils/address-transactions";
 export { AddressMap, AddressSet, sameAddress } from "./utils/addresses";
 export {
-  coerceBoolean,
   getOptValue,
   isBoolean,
   isHexString,
@@ -143,7 +142,14 @@ export {
   roundExactInteger,
 } from "./utils/checkedArithmetic";
 export { assertTxHash, clientFor } from "./utils/clients";
-export { asNum, naturalCompare, valueEq, valueKey } from "./utils/compare";
+export {
+  asCondition,
+  asNum,
+  compareSymbol,
+  naturalCompare,
+  valueEq,
+  valueKey,
+} from "./utils/compare";
 export {
   checkConfigAccess,
   parseConfigVarName,

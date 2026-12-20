@@ -74,6 +74,6 @@ export default defineHelper<Bridges>({
       },
       report,
     );
-    return quote.tokenFee.toString();
+    return Num.fromBigInt(quote.tokenFee);
   },
 });

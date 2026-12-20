@@ -2,7 +2,6 @@ import type { Address } from "viem";
 import { parseAbiItem, zeroAddress } from "viem";
 import type { Module } from "../Module";
 import type { Action } from "../types";
-import { coerceBoolean } from "../utils/args";
 import { described } from "../utils/described";
 import { encodeAction } from "../utils/encoders";
 import { Num } from "../utils/Num";
@@ -86,7 +85,7 @@ interface ApprovalOpts {
 /** Whether the command was told, with `--no-approve`, to leave out the
  *  approvals it would add by itself. */
 export const skipsApproval = (opts: ApprovalOpts): boolean =>
-  opts["no-approve"] !== undefined && coerceBoolean(opts["no-approve"]);
+  opts["no-approve"] === true;
 
 export interface Approval {
   token: Address;

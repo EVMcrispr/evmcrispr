@@ -69,14 +69,13 @@ function findMatchingBrace(src: string, openIdx: number): number {
   return i - 1;
 }
 
+/** A number goes between quotes: an amount in base units does not fit the
+ *  number of most JSON readers, which would round it. */
 function paramToJson(value: Param): unknown {
-  if (value instanceof Num) {
-    return value.isInteger()
-      ? value.toNumber()
-      : Number(value.num) / Number(value.den);
-  }
-  if (value === "true") return true;
-  if (value === "false") return false;
+  if (value instanceof Num)
+    return value.isInteger() ? value.toBigInt().toString() : value.toString();
+  if (typeof value === "bigint" || typeof value === "number")
+    return String(value);
   if (Array.isArray(value)) return value.map(paramToJson);
   return value;
 }

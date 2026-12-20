@@ -1,12 +1,16 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
 import { compileExpr } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
-import { evaluateBoolExpr, isTruthy, validateNoEmbeddedOps } from "./_expr";
+import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
+
+/** The boolean a text says, when it is asked for with `@bool("true")`. */
+const fromText = (value: unknown): boolean | undefined =>
+  value === "true" ? true : value === "false" ? false : undefined;
 
 export default defineHelper<Std>({
   name: "bool",
   description:
-    "Evaluate a boolean expression or convert a value to a boolean string.",
+    "Evaluate a boolean expression, or convert the text `true` or `false` to a boolean.",
   compileDescription:
     "Composes live comparisons with on-chain logic: `and`, `or`, `xor` and `not`.",
   returnType: "bool",
@@ -28,12 +32,19 @@ export default defineHelper<Std>({
     }
     if (tokens.length === 1) {
       validateNoEmbeddedOps(tokens[0], "boolean");
-      return isTruthy(tokens[0]) ? "true" : "false";
+      return fromText(tokens[0]) ?? evaluateBoolExpr(tokens);
     }
-    return evaluateBoolExpr(tokens) ? "true" : "false";
+    return evaluateBoolExpr(tokens);
   },
   // On-chain face: syntax entry point into the expression engine, which
   // stays central — the shunting-yard over raw nodes is shared with
   // @calc! and the assert command.
-  compile: (ctx, node) => compileExpr(ctx, node.args, "bool"),
+  compile: async (ctx, node) => {
+    const [only, ...rest] = node.args;
+    if (only?.type === NodeType.StringLiteral && rest.length === 0) {
+      const value = fromText(await ctx.interpreters.interpretNode(only));
+      if (value !== undefined) return { kind: "const", cat: "Bool", value };
+    }
+    return compileExpr(ctx, node.args, "bool");
+  },
 });

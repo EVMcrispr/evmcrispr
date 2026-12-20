@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { asCondition, defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
 import {
   arrayLengthParam,
   arrayValuesParam,
@@ -36,8 +36,11 @@ export default defineHelper<Lang>({
   async run(_, { arr, fn }) {
     let count = 0n;
     for (const item of arr) {
-      const result = await fn(item);
-      if (result === true || result === "true") count++;
+      const passes = asCondition(
+        await fn(item),
+        "@count: what the predicate returns",
+      );
+      if (passes) count++;
     }
     return Num(count);
   },

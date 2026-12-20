@@ -1,14 +1,13 @@
 import type { Action, BlockExpressionNode, Node } from "@evmcrispr/sdk";
 import {
+  asCondition,
   BindingsSpace,
   BreakSignal,
   ContinueSignal,
   ControlFlowSignal,
-  coerceBoolean,
   defineCommand,
   ErrorException,
   fieldItem,
-  isBoolean,
   passOn,
   variableItem,
 } from "@evmcrispr/sdk";
@@ -190,7 +189,7 @@ export default defineCommand<Std>({
                   first = false;
                   return isRuntimeValue(result)
                     ? result
-                    : coerceBoolean(result);
+                    : asCondition(result, "<condition>");
                 },
                 async () => (await runBlock()) !== "break",
                 Math.max(
@@ -201,12 +200,7 @@ export default defineCommand<Std>({
               );
               break;
             }
-            if (!isBoolean(condition)) {
-              throw new ErrorException(
-                `<condition> must be a boolean, got ${condition}`,
-              );
-            }
-            if (coerceBoolean(condition)) break;
+            if (asCondition(condition, "<condition>")) break;
             if ((await runBlock()) === "break") break;
           }
         } finally {

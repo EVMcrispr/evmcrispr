@@ -78,7 +78,7 @@ exec $c "withdraw(uint256)" 200 -!> InsufficientBalance(uint256,uint256) [$balan
 # Catch a require/revert reason
 exec $c "transfer(address,uint256)" @me 100e18 -!> Error(string) [$reason]
 
-# Boolean variable: $e is "true" if the error matched
+# Boolean variable: $e is true if the error matched
 exec $c "deny()" -!> Unauthorized() $e
 
 # Generic catch-all (no error name)
@@ -87,12 +87,12 @@ exec $c "doSomething()" -!> $e
 
 # Optional: skip silently if tx succeeds
 exec $c "maybeRevert()" -?!> Error(string) [$reason]
-exec $c "maybeRevert()" -?!> Unauthorized() $e  # $e = "false" if tx succeeds or wrong error
+exec $c "maybeRevert()" -?!> Unauthorized() $e  # $e = false if tx succeeds or wrong error
 ```
 
 - `-!>` expects the transaction to revert; throws if it succeeds
 - `-?!>` captures the error if the tx reverts; silently continues if it succeeds
-- With a boolean variable (`$e`), `-?!>` sets `$e = "false"` on success or mismatched error; `-!>` always sets `$e = "true"` (throws otherwise)
+- With a boolean variable (`$e`), `-?!>` sets `$e = false` on success or mismatched error; `-!>` always sets `$e = true` (throws otherwise)
 - Supported error types: custom named errors from the target's ABI, `Error(string)` (require/revert), `Panic(uint256)` (assert), and empty reverts
 - Use `-/>` / `-?/>` for a failure raised before the send; see [Captures](/language/captures/)
 

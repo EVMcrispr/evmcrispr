@@ -172,6 +172,26 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - Fixed: a contract whose source was loaded from a URL (`ipfs://…`, `https://…`) could not be verified on Etherscan, which did not find a contract in a file named by its URL.
 - Fixed: after a plain deployment rehearsed in `sim:fork`, the real one bound the address of the next nonce, so `contracts:verify` looked for a contract that was not there.
 
+### Helpers return numbers and booleans, not their text
+
+- Every helper that gives a number or a boolean now returns the value itself. `@balance`, `@date`, `@nonce`, `@gas.price`, `@gas.estimate`, `@token:amount`, `@token:decimals`, `@token:allowance`, `@token:totalSupply`, `@bridges:fee`, `@lending:debt`, `@lending:maxBorrow`, the `@vault:*` amounts and the `@tx.*` numbers returned text, which `@calc` refused; so did `@bool` and the `verify`, `includes`, `all` and `any` kind of helpers. `@evmcrispr/sdk` refuses a helper that returns the text of what it declares.
+- `@http:json.format` writes every number between quotes, with all its digits: `30` gives `"30"`. Only the amounts that came as text were quoted, and any other number above 2^53 was rounded.
+- The on-chain (`!`) face of a helper takes its arguments by name, in any order, and refuses the ones it does not have. It took them by position and ignored the names.
+- `@evmcrispr/sdk/onchain`: `defineReadHelper`, for a helper that returns what one function of a contract answers.
+
+### Expressions are typed like Solidity
+
+`@bool`, `@ifElse` and conditions follow the rules their on-chain (`!`) faces already had, so an expression means the same with and without `!`.
+
+**Breaking changes:**
+
+- The two sides of a comparison are of one kind. Text beside a number, a boolean beside a number or its text, and an address beside a number are errors; they were silently `false`, or converted.
+- A condition is a boolean: write `$x > 0`, not `$x`. It holds for `and`, `or`, `not`, `@bool`, `@ifElse` (also `@ifElse!`), `if`, `loop until` and what the function given to `@all`, `@any`, `@filter`, `@find`, `@count` and `@unique` returns.
+- Text becomes a number or a boolean only when asked, with `@num("2")` and `@bool("true")`. Options and arguments that take a boolean refuse `"true"`, and `@sort` orders numbers written as text as text.
+- A boolean is not a number: `@num(true)` is an error, and so is arithmetic on a boolean read on-chain.
+- Addresses and bytes are compared by value: `0xAB` and `0xab` are equal, where capitals made two addresses different. Bytes of different length are different.
+- The variable of an error capture (`-?!> $e`, `-?/> $e`) holds a boolean, so `if $e` works and `$e == "true"` is an error. `@http:json` gives a boolean for a JSON boolean, `@keys` keeps numbers as numbers, and `@block` returns numbers.
+
 ### Declared errors: refusals a module documents
 
 - A module declares the ways a command or helper can refuse to run, next to its arguments and options: an `errors:` block names each refusal, describes it and gives it typed fields, and the run context's `fail(name, fields, message)` raises one with the human message written at the raise site. Declared errors are ABI-encoded like a contract's custom errors, so scripts accept them by name and destructure their fields exactly like a revert — with the new refusal arrows, never by matching message text.
@@ -186,8 +206,8 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - `-!>` / `-?!>` capture **only** a revert of the transaction the line sent. A line carrying just revert captures that fails before sending propagates that failure untouched, and its revert flags stay unset; build-time refusals are captured with `-/>` / `-?/>` instead. A bare name that the line declares is rejected after a revert arrow (`"SameToken" is a refusal declared by this line; capture it with -/> or -?/>`); when a contract really does revert with an error of that name, spell the signature inline.
 - Revert captures are refused inside a collecting block (`batch`, `safe:execute`, proposals) — no inner line can observe the outer transaction's revert, so capture it on the block command. Inside a smart batch (`batch !(...)`) they are refused with a pointer to the on-chain form: `assert @reverts!(<target>::!{<signature>} -!> Name())` for `-!>`, and `if @reverts!(<target>::!{<signature>} -!> Name()) ( … )` for `-?!>`. Refusal captures are allowed in both.
 - Requiring both timings on one line (`-/>` together with `-!>`) is rejected before the script runs: a line cannot refuse before sending and revert after. Requiring one while permitting the other is fine, and a mixed list evaluates each family at its own time.
-- Several error captures on one line are an alternation, not a conjunction: the line is accepted when **at least one** clause matches, each flagged clause reads `"true"` / `"false"` for its own match, and only the matching clause's destructure is applied. A list of required clauses is a required alternation rather than several requirements, and a mixed list requires the failure while accepting any matching clause.
-- When no clause matches, the original failure propagates unchanged instead of becoming `expected error "X" but got "Y"`: a revert stays a revert and a refusal stays itself, with the failing line's location. An optional named capture no longer turns a mismatched failure into a `"false"` flag and carries on — only success does that.
+- Several error captures on one line are an alternation, not a conjunction: the line is accepted when **at least one** clause matches, each flagged clause reads `true` / `false` for its own match, and only the matching clause's destructure is applied. A list of required clauses is a required alternation rather than several requirements, and a mixed list requires the failure while accepting any matching clause.
+- When no clause matches, the original failure propagates unchanged instead of becoming `expected error "X" but got "Y"`: a revert stays a revert and a refusal stays itself, with the failing line's location. An optional named capture no longer turns a mismatched failure into a `false` flag and carries on — only success does that.
 - Error captures of either family on block commands (`if`, `loop`, `def`) are refused before the block runs, instead of after it had already executed its transactions.
 - Revert captures observe only the actions a command returns. A few commands send a transaction from inside their body (`giveth:donate`, `token:permit`, `safe:propose`, `std:sign`), so a revert there surfaces while the line is still running and is a refusal of the line: catch it with `-?/> $e` or an inline signature, not with a revert capture.
 

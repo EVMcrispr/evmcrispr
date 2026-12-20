@@ -102,16 +102,16 @@ export default defineHelper<Std>({
           primaryType: typed.primaryType,
           message: typed.message,
         } as Parameters<typeof verifyTypedData>[0]);
-        return ok ? "true" : "false";
+        return ok;
       }
       const ok = await verifyMessage({
         address: addr,
         message: data,
         signature: sig,
       });
-      return ok ? "true" : "false";
+      return ok;
     } catch {
-      return "false";
+      return false;
     }
   },
   // The digest (EIP-191 or EIP-712, JSON-sniffed like the plain face) is

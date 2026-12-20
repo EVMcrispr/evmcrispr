@@ -11,17 +11,17 @@ describeHelper(
       {
         name: "should return true when at least one element matches",
         input: `@any([false true false] @isTrue)`,
-        expected: "true",
+        expected: true,
       },
       {
         name: "should return false when no element matches",
         input: `@any([false false] @isTrue)`,
-        expected: "false",
+        expected: false,
       },
       {
         name: "should return false for empty array",
         input: `@any([] @isTrue)`,
-        expected: "false",
+        expected: false,
       },
     ],
     docCases: [

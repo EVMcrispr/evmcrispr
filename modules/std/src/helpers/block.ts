@@ -1,4 +1,4 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, Num } from "@evmcrispr/sdk";
 import type Std from "..";
 
 export default defineHelper<Std>({
@@ -21,6 +21,6 @@ export default defineHelper<Std>({
         ? { blockNumber: BigInt(String(blockNumber)) }
         : undefined,
     );
-    return [block.number.toString(), block.timestamp.toString()];
+    return [Num.fromBigInt(block.number!), Num.fromBigInt(block.timestamp)];
   },
 });

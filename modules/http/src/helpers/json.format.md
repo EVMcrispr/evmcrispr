@@ -21,6 +21,12 @@ Construct a JSON string from a template and an array of values.
 
 <!-- HAND-WRITTEN -->
 
+## Notes
+
+Numbers are written between quotes, with every digit (`"age":"30"`): an
+amount in base units would be rounded by most JSON readers. Booleans are
+written as JSON booleans.
+
 ## See Also
 
 - [@http:json](json.md) — parse JSON strings

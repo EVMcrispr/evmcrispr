@@ -1,12 +1,10 @@
 import {
   chainLabel,
-  coerceBoolean,
   defineCommand,
   ErrorException,
   encodeAction,
   words,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Superfluid from "..";
 import { GDA_AGREEMENT, GDA_FORWARDER } from "../addresses";
@@ -64,16 +62,8 @@ export default defineCommand<Superfluid>({
     const superToken = await resolveSuperToken(module, token);
     const account = await module.getSender();
     const admin = opts.admin ?? account;
-    const transferableUnits =
-      opts["transferable-units"] !== undefined &&
-      (isRuntimeValue(opts["transferable-units"])
-        ? opts["transferable-units"]
-        : coerceBoolean(opts["transferable-units"]));
-    const openDistribution =
-      opts["open-distribution"] !== undefined &&
-      (isRuntimeValue(opts["open-distribution"])
-        ? opts["open-distribution"]
-        : coerceBoolean(opts["open-distribution"]));
+    const transferableUnits = opts["transferable-units"] ?? false;
+    const openDistribution = opts["open-distribution"] ?? false;
 
     // SuperfluidPool proxies are deployed with plain CREATE from the GDA
     // agreement contract, so its account nonce predicts the pool address.

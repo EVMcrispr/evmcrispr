@@ -111,7 +111,7 @@ set $x @gonnaFail -/> Failure [_ $x]
 
 Leave the name out and the clause takes **any** capturable failure raised
 before sending: a declared error of the command or of a helper on the line, or
-an ordinary failure the command raises itself. `-?/> $e` turns `"true"`, and
+an ordinary failure the command raises itself. `-?/> $e` turns `true`, and
 `-?/> [$reason]` receives the message written where the failure was raised.
 
 ```evml novalidate
@@ -138,7 +138,7 @@ exec $c "withdraw(uint256)" $c::{limitOf(address)(uint256) @me} -?/> $unavailabl
 ### Refusals on commands that send nothing
 
 Refusal captures work on commands that send no transaction at all, such as
-`set`: an optional flag reads `"false"` when the line succeeds, and a required
+`set`: an optional flag reads `false` when the line succeeds, and a required
 `-/>` fails the script because the line succeeded.
 
 ### Refusals inside blocks
@@ -188,7 +188,7 @@ exec $c "withdraw(uint256)" 200 -!> InsufficientBalance(uint256,uint256) [$balan
 # Catch a require/revert reason
 exec $c "transfer(address,uint256)" @me 100e18 -!> Error(string) [$reason]
 
-# Boolean variable — $e is "true" if the error matched
+# Boolean variable — $e is true if the error matched
 exec $c "deny()" -!> Unauthorized() $e
 
 # Generic catch-all (no error name)
@@ -197,8 +197,8 @@ exec $c "doSomething()" -!> $e
 ```
 
 Use `-?!>` if the revert is optional (the transaction may or may not fail).
-With a boolean variable, `$e` is `"true"` when that clause matched and
-`"false"` when the transaction succeeded:
+With a boolean variable, `$e` is `true` when that clause matched and
+`false` when the transaction succeeded:
 
 ```evml
 set $c 0x44fA8E6f47987339850636F88629646662444217
@@ -232,7 +232,7 @@ A revert capture can only be judged by running the transaction, so it needs an
 interactive run or a `sim:fork` block; validating or previewing a script
 executes nothing. A line that turns out to send no transaction at all fails a
 required `-!>` with "expected a revert, but the line sent no transaction", and
-clears an optional `-?!>` flag to `"false"`. On a command that never sends —
+clears an optional `-?!>` flag to `false`. On a command that never sends —
 `set`, `print`, `load`, `switch` — the editor flags the revert capture before
 you run it.
 
@@ -283,7 +283,7 @@ arrows on a command line.
 ### Several clauses on one line
 
 Repeat a clause to accept any of several errors. The line is accepted when
-**at least one** clause matches; each flag reads `"true"` or `"false"` for its
+**at least one** clause matches; each flag reads `true` or `false` for its
 own clause, and only the matching clause's destructure is applied:
 
 ```evml
@@ -295,11 +295,11 @@ exec $c "deny()" -?!> Unauthorized() $denied -?!> Error(string) [$reason]
 A required clause makes failure required for its own family: any `-/>` on the
 line requires the line to refuse, any `-!>` requires its transaction to
 revert. When every clause is optional and the line succeeds, all their flags
-read `"false"`.
+read `false`.
 
 Both families may appear on one line, and each is evaluated at its own time.
 If the line refuses, its refusal clauses are consulted and the revert flags
-read `"false"`; if it composes and sends, the refusal flags read `"false"` and
+read `false`; if it composes and sends, the refusal flags read `false` and
 the revert clauses are consulted against the transaction's outcome:
 
 ```evml

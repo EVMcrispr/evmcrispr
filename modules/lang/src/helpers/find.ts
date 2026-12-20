@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { asCondition, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import { CORE_ABI, toWord } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
@@ -34,8 +34,11 @@ export default defineHelper<Lang>({
   ],
   async run(_, { arr, fn }) {
     for (const item of arr) {
-      const result = await fn(item);
-      if (result === true || result === "true") {
+      const passes = asCondition(
+        await fn(item),
+        "@find: what the predicate returns",
+      );
+      if (passes) {
         return item;
       }
     }

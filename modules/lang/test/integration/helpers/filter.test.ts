@@ -8,10 +8,11 @@ describeHelper(
   "@filter",
   {
     module: "lang [@filter]",
+    preamble: `def @isPositive "$n: number -> bool" @bool($n > 0)`,
     cases: [
       {
         name: "should keep elements where helper returns true",
-        input: `@filter([1 0 2 0 3] @bool)`,
+        input: `@filter([1 0 2 0 3] @isPositive)`,
         validate(result) {
           expect(result).to.be.an("array").with.lengthOf(3);
           expect(result[0]).to.be.instanceOf(Num);
@@ -19,7 +20,7 @@ describeHelper(
       },
       {
         name: "should return empty array when nothing matches",
-        input: `@filter([0 0] @bool)`,
+        input: `@filter([0 0] @isPositive)`,
         validate(result) {
           expect(result).to.be.an("array").with.lengthOf(0);
         },

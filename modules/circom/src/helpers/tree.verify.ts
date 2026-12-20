@@ -56,6 +56,6 @@ export default defineHelper<Circom>({
       treeMode.kind === "lean"
         ? leanVerify(rootValue, leafValue, pathIndex, siblings, h)
         : fixedVerify(rootValue, leafValue, pathIndex, siblings, h);
-    return valid ? "true" : "false";
+    return valid;
   },
 });

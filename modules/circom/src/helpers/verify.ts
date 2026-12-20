@@ -39,6 +39,6 @@ export default defineHelper<Circom>({
       raw.publicSignals,
       raw.proof,
     );
-    return valid ? "true" : "false";
+    return valid;
   },
 });

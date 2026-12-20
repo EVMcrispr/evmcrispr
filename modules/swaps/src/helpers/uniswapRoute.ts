@@ -39,7 +39,7 @@ export default defineHelper<Swaps>({
       tokenIn,
       tokenOut,
       amount: value,
-      kind: exactOut === true || exactOut === "true" ? "exactOut" : "exactIn",
+      kind: exactOut === true ? "exactOut" : "exactIn",
     });
   },
 });

@@ -1,5 +1,6 @@
 import type { Node, Param } from "@evmcrispr/sdk";
 import {
+  asCondition,
   defineHelper,
   ErrorException,
   evaluateCheckedExpression,
@@ -19,7 +20,7 @@ import {
   scaleOf,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
-import { evaluateBoolExpr, isTruthy, validateNoEmbeddedOps } from "./_expr";
+import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
 
 const SHAPE_HINT =
   "e.g. @ifElse($vault::{paused()(bool)} ? $safe : $vault) — the `?` and `:` need spaces around them";
@@ -137,17 +138,12 @@ function parseTernary(nodes: Node[]): Ternary & { kind: "ternary" } {
 const exprMode = (nodes: Node[]): "bool" | "num" =>
   nodes.some((n) => BOOL_OPS.has(bareword(n) ?? "")) ? "bool" : "num";
 
-/** Word-shaped categories the on-chain condition accepts as a single
- *  operand: the core judges the FIRST RESOLVED WORD, nonzero = then (EVM
- *  truthiness), so any word composes directly. */
-const WORD_CONDITION = new Set(["Bool", "Uint", "Int", "Address", "Bytes32"]);
-
 export default defineHelper<Std>({
   name: "ifElse",
   description:
     "A ternary over live reads: `cond ? then : else`, evaluating only the winning branch. Parenthesized ternaries nest as branches.",
   compileDescription:
-    "Compiles to the core's lazy `cond`: the condition's first resolved word judges (nonzero = then) and the losing branch is never resolved.",
+    "Compiles to the core's lazy `cond`: the losing branch is never resolved.",
   returnType: "any",
   args: [
     {
@@ -169,7 +165,7 @@ export default defineHelper<Std>({
       if (condition.length === 1) {
         const value = await interpretNode(condition[0]);
         validateNoEmbeddedOps(value, "boolean");
-        return isTruthy(value);
+        return asCondition(value, "the condition");
       }
       return evaluateBoolExpr(await interpretNodes(condition));
     };
@@ -182,8 +178,6 @@ export default defineHelper<Std>({
         const values = await interpretNodes(part.nodes);
         return exprMode(part.nodes) === "bool"
           ? evaluateBoolExpr(values)
-            ? "true"
-            : "false"
           : evaluateCheckedExpression(values);
       }
       // Only the winning branch is evaluated — the loser may be a read
@@ -210,16 +204,16 @@ async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
     part.condition.length === 1
       ? await compileOperand(ctx, part.condition[0])
       : await compileExpr(ctx, part.condition, "bool");
-  if (!WORD_CONDITION.has(cond.cat)) {
+  if (cond.cat !== "Bool") {
     throw new ErrorException(
-      `@ifElse! needs a word-shaped condition, got a ${cond.cat} value — the core judges the first resolved word (nonzero = then)`,
+      `the condition of @ifElse! must be a boolean, got a ${cond.cat} value: compare it, as in \`$x > 0\``,
     );
   }
 
   // A build-time condition decides at build time: fold to the winning
   // branch and the loser is not even compiled into the operand.
   if (cond.kind === "const") {
-    return compilePart(ctx, isTruthy(cond.value) ? part.then_ : part.else_);
+    return compilePart(ctx, cond.value === true ? part.then_ : part.else_);
   }
 
   const branch = async (p: Ternary, side: string): Promise<Operand> => {

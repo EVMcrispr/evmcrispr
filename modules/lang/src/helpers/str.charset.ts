@@ -68,9 +68,9 @@ export default defineHelper<Lang>({
     // UTF-8 byte of the value must have its bit set in the mask.
     const bytes = new TextEncoder().encode(String(args.value));
     for (const b of bytes) {
-      if ((mask & (1n << BigInt(b))) === 0n) return "false";
+      if ((mask & (1n << BigInt(b))) === 0n) return false;
     }
-    return "true";
+    return true;
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {

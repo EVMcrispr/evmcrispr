@@ -56,7 +56,7 @@ describe("Interpreter - error captures on command failures", () => {
 
   it("-?/> $var is true when the command fails before sending", async () => {
     const { seen, returned, binding } = await run(`${FAILING} -?/> $failed`);
-    expect(binding("$failed")).toBe("true");
+    expect(binding("$failed")).toBe(true);
     expect(seen.length).toBe(0);
     expect(returned.length).toBe(0);
   });
@@ -68,7 +68,7 @@ describe("Interpreter - error captures on command failures", () => {
 
   it("-/> $var accepts a command failure as the expected error", async () => {
     const { binding } = await run(`${FAILING} -/> $failed`);
-    expect(binding("$failed")).toBe("true");
+    expect(binding("$failed")).toBe(true);
   });
 
   // A named clause that does not match no longer swallows the failure:
@@ -104,7 +104,7 @@ describe("Interpreter - error captures on command failures", () => {
     const { seen, binding } = await run(
       `${FAILING} -?/> $failed\nset $after 1\n${WORKING}`,
     );
-    expect(binding("$failed")).toBe("true");
+    expect(binding("$failed")).toBe(true);
     expect(binding("$after")?.toString()).toBe("1");
     expect(seen.length).toBe(1);
   });
@@ -135,7 +135,7 @@ describe("Interpreter - error captures on command failures", () => {
 
   it("an optional refusal flag clears when the line composes and sends", async () => {
     const { seen, binding } = await run(`${WORKING} -?/> $failed`);
-    expect(binding("$failed")).toBe("false");
+    expect(binding("$failed")).toBe(false);
     expect(seen.length).toBe(1);
   });
 
@@ -158,7 +158,7 @@ describe("Interpreter - error captures on command failures", () => {
 
   it("an optional capture without a send context passes the actions through", async () => {
     const { returned, binding } = await run(`${WORKING} -?!> $failed`, false);
-    expect(binding("$failed")).toBe("false");
+    expect(binding("$failed")).toBe(false);
     expect(returned.length).toBe(1);
   });
 

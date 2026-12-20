@@ -150,7 +150,13 @@ general smart contract interaction. Scripts run in a web terminal
 - Before writing a chain argument, an amount, an approval, a block that is
   sent as one transaction or a web request, look at "Shared Pieces" in
   `writing-a-module.md`: the SDK has one of each.
-- Helpers return values.
+- Helpers return values: a number as a `Num` and a boolean as a boolean,
+  never as text (the SDK refuses it).
+- Expressions are typed like Solidity, the same with and without `!`: what
+  compares with what is decided in `packages/sdk/src/onchain/composition.ts`,
+  a condition is a boolean (`asCondition`), and text is converted only by
+  `@num` and `@bool`. Compare values with the SDK's `valueEq`, never with
+  `===` or with `"true"`.
 - The DSL is modular: `std` is loaded by default, others via `load <module>`
 
 ## On-chain helpers (`!` faces)
@@ -174,10 +180,10 @@ after a migration, an upgrade or a rotation cannot satisfy.
   that already has complete calldata, and `isLiveArg(node)` tells the two
   cases apart when they need different code. A fixed target with fixed
   arguments still compiles to the same direct staticcall as before.
-- **What may stay fixed:** an argument that decides WHAT is compiled, not a
 - **One function of one contract:** declare it with `defineReadHelper`
   (`@evmcrispr/sdk/onchain`), whose `read` gives both faces, live arguments
   included. See `modules/vault/src/helpers/claimableDeposit.ts`.
+- **What may stay fixed:** an argument that decides WHAT is compiled, not a
   value that is read. The ABI or system a name selects (`@acl:hasRole!`'s
   role), a signature or type list, a rounding mode or algorithm, a page
   size, a symbol looked up in an off-chain list, a name hashed off-chain

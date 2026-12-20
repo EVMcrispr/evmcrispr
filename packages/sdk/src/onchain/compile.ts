@@ -38,6 +38,7 @@ import {
   parseCheckedExpression,
   roundedExpressionParts,
 } from "../utils/checkedArithmetic";
+import { asNum } from "../utils/compare";
 import { encodeCalldata } from "../utils/encoders";
 import { evaluateAll } from "../utils/evaluateAll";
 import { rpow } from "../utils/fixed";
@@ -226,20 +227,11 @@ export function byteLenParamOf(ctx: CompileCtx, value: InputParam): InputParam {
 //  Const operands
 // ---------------------------------------------------------------------------
 
-export function constOperand(
-  value: unknown,
-  { quoted = false }: { quoted?: boolean } = {},
-): Operand {
+export function constOperand(value: unknown): Operand {
   if (typeof value === "boolean") return { kind: "const", cat: "Bool", value };
-  if (value === "true" || value === "false")
-    return { kind: "const", cat: "Bool", value: value === "true" };
-  // A quoted literal that merely looks numeric ("1.5", the decimal string
-  // @num.format! produces) stays a string; only bare values coerce.
-  if (
-    value instanceof Num ||
-    (isNum(value) && !(quoted && typeof value === "string"))
-  ) {
-    const num = value instanceof Num ? value : Num(value as any);
+  // Text that reads as a number or a boolean ("1.5", "true") is text.
+  const num = asNum(value);
+  if (num) {
     const cat: Category =
       num.lt(Num(0n)) || isSignedInteger(num) ? "Int" : "Uint";
     return { kind: "const", cat, value: num };
@@ -1231,7 +1223,7 @@ export async function compileOperand(
     return compileOnchainHelper(ctx, node);
   }
   const value = await ctx.interpreters.interpretNode(node);
-  return constOperand(value, { quoted: node.type === NodeType.StringLiteral });
+  return constOperand(value);
 }
 
 /** Compile the argument of a chain-call slot (@balance!, @codeHash!, …) — must
@@ -1412,13 +1404,13 @@ function foldArith(op: ArithOpName, l: bigint, r: bigint): bigint {
  *  are coerced leniently (an address or bytes32 literal folds to its word
  *  via `constBigInt`), so only their signedness matters. */
 function constLenientCat(o: Operand): Category {
-  if (o.kind === "const") return o.cat === "Int" ? "Int" : "Uint";
+  if (o.kind === "const" && o.cat !== "Bool")
+    return o.cat === "Int" ? "Int" : "Uint";
   return o.cat;
 }
 
 /** Combine two numeric operands with an Operations arithmetic function,
- *  folding when both are build-time constants. Bool operands pass as their
- *  raw 0/1 words — no conversion call. Acceptance and result categories
+ *  folding when both are build-time constants. Acceptance and result categories
  *  come from the composition table. */
 export function arithCombine(
   ctx: CompileCtx,
@@ -1701,10 +1693,17 @@ export function cmpCombine(
       param: wordOpParam(ctx, CMP_FN[op], false, digest(l), digest(r)),
     };
   }
+  const bothBytes = l.cat === "Bytes" && r.cat === "Bytes";
   const cmpCat = (o: Operand): Category =>
-    o.kind === "const" && o.cat === "Bytes" ? "Uint" : o.cat;
+    o.cat === "Bytes" && !bothBytes ? "Uint" : o.cat;
   const check = checkCmp(op, cmpCat(l), cmpCat(r));
   if (!check.ok) throw new ErrorException(check.reason);
+
+  if (bothBytes && l.kind === "const" && r.kind === "const") {
+    const same =
+      String(l.value).toLowerCase() === String(r.value).toLowerCase();
+    return { kind: "const", cat: "Bool", value: same === (op === "Eq") };
+  }
 
   // Bool vs const bool: fold into the operand itself or its negation.
   if (l.cat === "Bool" || r.cat === "Bool") {

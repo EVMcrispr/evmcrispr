@@ -2,7 +2,7 @@
 title: "@bool"
 ---
 
-Evaluate a boolean expression or convert a value to a boolean string.
+Evaluate a boolean expression, or convert the text `true` or `false` to a boolean.
 
 **On-chain (`@bool!`)**: Composes live comparisons with on-chain logic: `and`, `or`, `xor` and `not`.
 
@@ -39,6 +39,18 @@ set $h @bool($x > 0 and $x < 100)
 ```
 
 <!-- HAND-WRITTEN -->
+
+## Types
+
+The rules are the same as on-chain, and close to those of Solidity:
+
+- Both sides of a comparison are of one kind. `"2" == 2`, `true == 1` and an
+  address beside a number are errors.
+- A condition is a boolean: write `$x > 0`, not `$x`, also beside `and`, `or`
+  and `not`.
+- Text is converted only when asked: `@num("2") == 2`, and `@bool("true")`.
+- Addresses and bytes are compared by value, whatever their capitals. Text and
+  booleans have `==` and `!=` only.
 
 ## See Also
 

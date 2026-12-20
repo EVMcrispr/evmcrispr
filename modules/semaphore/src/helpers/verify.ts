@@ -54,7 +54,7 @@ export default defineHelper<Semaphore>({
         },
       ],
     })) as boolean;
-    return valid ? "true" : "false";
+    return valid;
   },
   // The proof tuple is all value types, so the whole call is one flat
   // literal staticcall; only the verdict is read at judgement.

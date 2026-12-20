@@ -1,4 +1,9 @@
-import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
+import {
+  asCondition,
+  defineHelper,
+  ErrorException,
+  NodeType,
+} from "@evmcrispr/sdk";
 import {
   arrayValuesParam,
   canonicalArgSpec,
@@ -37,12 +42,15 @@ export default defineHelper<Lang>({
   ],
   async run(_, { arr, fn }) {
     for (const item of arr) {
-      const result = await fn(item);
-      if (result !== true && result !== "true") {
-        return "false";
+      const passes = asCondition(
+        await fn(item),
+        "@all: what the predicate returns",
+      );
+      if (!passes) {
+        return false;
       }
     }
-    return "true";
+    return true;
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {

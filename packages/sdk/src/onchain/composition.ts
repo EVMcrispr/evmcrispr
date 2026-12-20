@@ -131,10 +131,9 @@ export const CMP_SYMBOL: Record<string, CmpOpName> = {
   "<=": "Le",
 };
 
-/** Why a category cannot be an arithmetic operand, or null when it can.
- *  Bools are accepted implicitly: they pass as their raw 0/1 words. */
+/** Why a category cannot be an arithmetic operand, or null when it can. */
 export function arithRejects(cat: Category): string | null {
-  if (isNumericCat(cat) || cat === "Bool") return null;
+  if (isNumericCat(cat)) return null;
   return `arithmetic needs numeric operands, got a ${cat} value`;
 }
 
@@ -150,8 +149,9 @@ export function checkArith(op: ArithOpName, l: Category, r: Category): Check {
 }
 
 /** Comparison check. Booleans and strings compare with == / != against
- *  their own kind only; address/bytes32 words are eq-only too. Dynamic
- *  bytes support equality through full-payload hashing. */
+ *  their own kind only; address/bytes32 words are eq-only too, and an
+ *  address is no number. Dynamic bytes support equality through
+ *  full-payload hashing. */
 export function checkCmp(op: CmpOpName, l: Category, r: Category): Check {
   const eqOnly = op === "Eq" || op === "Ne";
   if (l === "Bool" || r === "Bool") {
@@ -177,6 +177,12 @@ export function checkCmp(op: CmpOpName, l: Category, r: Category): Check {
     if (!["Bytes", "Bytes32"].includes(l) || !["Bytes", "Bytes32"].includes(r))
       return no("cannot compare bytes with a non-bytes value");
     return ok("Bool");
+  }
+  if (
+    (l === "Address" && isNumericCat(r)) ||
+    (r === "Address" && isNumericCat(l))
+  ) {
+    return no("cannot compare an address with a number");
   }
   if (
     (l === "Address" ||

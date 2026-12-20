@@ -1,7 +1,6 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
   activeSimMode,
-  coerceBoolean,
   compactAmount,
   defineCommand,
   ErrorException,
@@ -149,16 +148,14 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       throw new ErrorException(
         "Exactly one of --min or --price-protection is required",
       );
-    const offline = opts.offline !== undefined && coerceBoolean(opts.offline);
+    const offline = opts.offline === true;
     if (offline && opts.min === undefined)
       throw new ErrorException("--offline requires --min");
     if (activeSimMode(module) && !offline)
       throw new ErrorException(
         "TWAP creation inside sim:fork requires explicit --offline with --min",
       );
-    const allowSmallParts =
-      opts["allow-small-parts"] !== undefined &&
-      coerceBoolean(opts["allow-small-parts"]);
+    const allowSmallParts = opts["allow-small-parts"] === true;
     const protection =
       opts["price-protection"] === undefined
         ? undefined

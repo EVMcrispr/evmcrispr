@@ -46,12 +46,12 @@ describeHelper(
       {
         name: "signs a message verifiably",
         input: "@circom:eddsa.verify(42 $sig $pub)",
-        expected: "true",
+        expected: true,
       },
       {
         name: "signature does not verify a different message",
         input: "@circom:eddsa.verify(43 $sig $pub)",
-        expected: "false",
+        expected: false,
       },
     ],
     preamble: [
@@ -84,7 +84,7 @@ describeHelper(
       {
         name: "rejects malformed signature shapes",
         input: "@circom:eddsa.verify(42 [1 2] $pub)",
-        expected: "false",
+        expected: false,
       },
     ],
     preamble: 'set $pub @circom:eddsa.pub("my secret")',

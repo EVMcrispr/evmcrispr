@@ -21,7 +21,7 @@ describeHelper(
         name: "differs across calls",
         input: "@bool($a != $b)",
         validate: (result) => {
-          expect(result).to.equal("true");
+          expect(result).to.equal(true);
         },
       },
     ],

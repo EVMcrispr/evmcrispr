@@ -54,7 +54,7 @@ batch (
   exec $token "transfer(address,uint256)" @me 100e18
 ) -!> Unauthorized()
 
-# Optional form with a boolean variable ($reverted = "true"/"false")
+# Optional form with a boolean variable ($reverted = true/false)
 batch (
   exec $token "transfer(address,uint256)" @me 100e18
 ) -?!> Unauthorized() $reverted

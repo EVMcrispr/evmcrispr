@@ -47,7 +47,7 @@ export default defineHelper<Lang>({
     },
   ],
   async run(_, { value, item }) {
-    return value.some((el: unknown) => valueEq(el, item)) ? "true" : "false";
+    return value.some((el: unknown) => valueEq(el, item));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {

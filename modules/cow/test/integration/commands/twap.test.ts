@@ -513,9 +513,9 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     const flag = (name: string) =>
       dry.interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER);
     expect([flag("$same"), flag("$small"), flag("$empty")]).toEqual([
-      "true",
-      "false",
-      "false",
+      true,
+      false,
+      false,
     ]);
 
     await run(source);
@@ -748,7 +748,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
         "$skipped",
         BindingsSpace.USER,
       ),
-    ).toBe("true");
+    ).toBe(true);
     // A valid order inside a collecting block (no send context) is handed
     // through untouched and the flag reads false.
     const prepared = await run(
@@ -761,7 +761,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
         "$skipped",
         BindingsSpace.USER,
       ),
-    ).toBe("false");
+    ).toBe(false);
     expect(plannedTwap(prepared.actions).params).toBeDefined();
   });
 

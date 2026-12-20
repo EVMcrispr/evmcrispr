@@ -976,7 +976,7 @@ export function makeExecutionResolveCommand(
     options?.provenance?.collected.push(...produced);
     try {
       // The line composed: a required refusal is an assertion failure
-      // before anything is sent, an optional one reads `"false"`.
+      // before anything is sent, an optional one reads `false`.
       if (refusal.length > 0) {
         if (captureListRequiresFailure(refusal)) {
           throw new ErrorException(
@@ -1334,7 +1334,7 @@ export function makeExecuteWithCaptures(
       hasErrorCaptures && captureListRequiresFailure(revert);
 
     // A command that completed without producing actions sent nothing, so
-    // there is no revert to observe: optional flags read `"false"`, a
+    // there is no revert to observe: optional flags read `false`, a
     // required revert capture is an assertion failure.
     if (
       hasErrorCaptures &&

@@ -1,3 +1,4 @@
+import type { Param } from "@evmcrispr/sdk";
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
 import { unzipParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
@@ -19,7 +20,7 @@ export default defineHelper<Lang>({
     },
   ],
   async run(_, { record }) {
-    return (record as [string, unknown][]).map(([name]) => String(name));
+    return (record as [Param, unknown][]).map(([name]) => name);
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 1) {

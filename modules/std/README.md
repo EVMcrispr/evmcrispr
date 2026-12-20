@@ -42,7 +42,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [@arr](src/helpers/arr.md) | `array` | Generate an array of sequential integers from start (inclusive) to end (exclusive). |
 | [@balance](src/helpers/balance.md) | `number` | Balance in base units: the native balance for ETH, or an ERC-20 balanceOf for any token symbol or address. |
 | [@block](src/helpers/block.md) | `array` | [number, timestamp] of the latest or a specific block. |
-| [@bool](src/helpers/bool.md) | `bool` | Evaluate a boolean expression or convert a value to a boolean string. |
+| [@bool](src/helpers/bool.md) | `bool` | Evaluate a boolean expression, or convert the text `true` or `false` to a boolean. |
 | [@bytes](src/helpers/bytes.md) | `bytes` | Convert a value to hex bytes, force UTF-8 encoding, or perform a bitwise operation. |
 | [@bytes32](src/helpers/bytes32.md) | `bytes32` | Pad a value to a 32-byte hex string. Integers and arithmetic expressions are left-padded like Solidity's `bytes32(uint256(...))` cast; hex strings pad left by default or right with a trailing `right`. |
 | [@calc](src/helpers/calc.md) | `number` | Evaluate checked 256-bit integer arithmetic; use // for truncating division. |

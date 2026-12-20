@@ -1,6 +1,5 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
 import {
-  coerceBoolean,
   defineCommand,
   described,
   ErrorException,
@@ -183,8 +182,7 @@ export default defineCommand<Giveth>({
     }
 
     const tipRate = opts.tip === undefined ? 0n : tipAmount(target, opts.tip);
-    const anonymous =
-      opts.anonymous !== undefined && coerceBoolean(opts.anonymous);
+    const anonymous = opts.anonymous === true;
 
     // Resolve the tip stream before moving funds so a missing tip anchor
     // aborts the whole donation.

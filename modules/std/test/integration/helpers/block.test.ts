@@ -1,4 +1,5 @@
 import "../../setup";
+import { Num } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
 import { helpers } from "../../../src/_generated";
@@ -24,7 +25,7 @@ describeHelper(
         validate: (result) => {
           expect(result).to.be.an("array");
           expect(result).to.have.lengthOf(2);
-          expect(result[0]).to.equal("1");
+          expect(result[0].eq(Num(1n))).to.be.true;
           expect(Number(result[1])).to.be.greaterThan(0);
         },
       },

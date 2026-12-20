@@ -11,17 +11,17 @@ describeHelper(
       {
         name: "should return true when all elements match",
         input: `@all([true true true] @isTrue)`,
-        expected: "true",
+        expected: true,
       },
       {
         name: "should return false when any element does not match",
         input: `@all([true false true] @isTrue)`,
-        expected: "false",
+        expected: false,
       },
       {
         name: "should return true for empty array",
         input: `@all([] @isTrue)`,
-        expected: "true",
+        expected: true,
       },
     ],
     docCases: [

@@ -147,7 +147,7 @@ sim:fork ${FORK} (
 )`,
       validate: (_actions, interpreter) => {
         expect(interpreter.getBinding("$failed", BindingsSpace.USER)).to.eq(
-          "true",
+          true,
         );
         expect(interpreter.getBinding("$back", BindingsSpace.USER)).to.eq(
           TEST_ACCOUNT_ADDRESS,

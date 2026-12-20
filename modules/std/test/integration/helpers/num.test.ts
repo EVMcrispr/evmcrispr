@@ -22,20 +22,6 @@ describeHelper("@num", {
       },
     },
     {
-      name: "should convert true to 1",
-      input: "@num(true)",
-      validate(result) {
-        expect(result.eq(Num(1n))).to.be.true;
-      },
-    },
-    {
-      name: "should convert false to 0",
-      input: "@num(false)",
-      validate(result) {
-        expect(result.eq(Num(0n))).to.be.true;
-      },
-    },
-    {
       name: "should pass through a number unchanged",
       input: "@num(100)",
       validate(result) {
@@ -116,6 +102,11 @@ describeHelper("@num", {
     { description: "Convert a string to number", code: `set $n @num("42")` },
   ],
   errorCases: [
+    {
+      name: "should refuse a boolean",
+      input: "@num(true + 1)",
+      error: "a boolean is not a number",
+    },
     {
       name: "should reject an unconvertible value",
       input: `@num("not_a_number")`,

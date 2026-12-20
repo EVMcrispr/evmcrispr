@@ -20,7 +20,7 @@ export default defineHelper<Token>({
 
     if (tokenAddr === zeroAddress) {
       const chain = await module.getChain();
-      return String(getChainNativeCurrency(chain).decimals);
+      return Num(getChainNativeCurrency(chain).decimals);
     }
 
     const client = await module.getClient();
@@ -30,7 +30,7 @@ export default defineHelper<Token>({
       functionName: "decimals",
     });
 
-    return String(decimals);
+    return Num(decimals);
   },
   compile: async (ctx, node) => {
     const token = await readTarget(ctx, "decimals!", node.args[0], (value) =>

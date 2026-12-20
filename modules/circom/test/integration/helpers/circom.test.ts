@@ -149,12 +149,12 @@ describeHelper(
       {
         name: "verifies a proof off-chain against its vkey",
         input: "@circom:verify($proof $vkey)",
-        expected: "true",
+        expected: true,
       },
       {
         name: "rejects a proof against the wrong public signals",
         input: "@circom:verify($tampered $vkey)",
-        expected: "false",
+        expected: false,
       },
     ],
     preamble: [

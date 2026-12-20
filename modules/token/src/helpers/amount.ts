@@ -41,7 +41,7 @@ export default defineHelper<Token>({
     if (tokenAddr === zeroAddress) {
       const chain = await module.getChain();
       const { decimals } = getChainNativeCurrency(chain);
-      return parseUnits(String(amount), decimals).toString();
+      return Num.fromBigInt(parseUnits(String(amount), decimals));
     }
 
     const client = await module.getClient();
@@ -50,7 +50,7 @@ export default defineHelper<Token>({
       abi: [parseAbiItem("function decimals() view returns (uint8)")],
       functionName: "decimals",
     });
-    return parseUnits(String(amount), decimals).toString();
+    return Num.fromBigInt(parseUnits(String(amount), decimals));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {

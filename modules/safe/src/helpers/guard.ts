@@ -44,8 +44,7 @@ export default defineHelper<Safe>({
     const [safeArg, moduleArg] = node.args;
     // Which slot to read is fixed when the script is built, like the Safe.
     const moduleGuard =
-      !!moduleArg &&
-      String(await ctx.interpreters.interpretNode(moduleArg)) === "true";
+      !!moduleArg && (await ctx.interpreters.interpretNode(moduleArg)) === true;
     const slot = moduleGuard ? MODULE_GUARD_STORAGE_SLOT : GUARD_STORAGE_SLOT;
     // getStorageAt(slot, 1) returns bytes [0x20][32][slot word]: the
     // guard address word is word 2 of the envelope.

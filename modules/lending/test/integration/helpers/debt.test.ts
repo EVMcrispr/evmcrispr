@@ -8,12 +8,12 @@ describeHelper("@lending:debt", {
     {
       name: "returns 0 for an account without debt",
       input: `@lending:debt(${SOME_ADDRESS} ${WXDAI})`,
-      expected: "0",
+      expected: 0n,
     },
     {
       name: "reads through the Spark market when selected",
       input: `@lending:debt(${SOME_ADDRESS} ${WXDAI} Spark)`,
-      expected: "0",
+      expected: 0n,
     },
   ],
   errorCases: [

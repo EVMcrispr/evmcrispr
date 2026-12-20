@@ -1,9 +1,4 @@
-import {
-  coerceBoolean,
-  defineCommand,
-  encodeAction,
-  words,
-} from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { VESTING_SCHEDULER_V3 } from "../addresses";
 import { requireCore, requirePeripheral } from "../utils/protocol";
@@ -44,7 +39,7 @@ export default defineCommand<Superfluid>({
       "VestingScheduler",
     );
     const superToken = await resolveSuperToken(module, token);
-    const endNow = opts.now !== undefined && coerceBoolean(opts.now);
+    const endNow = opts.now === true;
     const fn = endNow
       ? "endVestingScheduleNow(address,address)"
       : "deleteVestingSchedule(address,address)";

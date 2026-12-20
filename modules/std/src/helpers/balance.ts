@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, NodeType, Num } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
   callReadOperand,
@@ -47,7 +47,7 @@ export default defineHelper<Std>({
 
     if (tokenAddr === zeroAddress) {
       const balance = await client.getBalance({ address: holder });
-      return balance.toString();
+      return Num.fromBigInt(balance);
     }
 
     const balance = await client.readContract({
@@ -59,7 +59,7 @@ export default defineHelper<Std>({
       args: [holder],
     });
 
-    return balance.toString();
+    return Num.fromBigInt(balance);
   },
   compile: async (ctx, node): Promise<Operand> => {
     if (node.args.length !== 2) {

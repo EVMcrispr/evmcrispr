@@ -136,8 +136,8 @@ describe("resolveErrorCaptures — alternation", () => {
       { declared: COMMAND_ONLY },
     );
     await result;
-    expect(value("$same")).toBe("false");
-    expect(value("$small")).toBe("true");
+    expect(value("$same")).toBe(false);
+    expect(value("$small")).toBe(true);
   });
 
   it("applies only the matching clause's destructure, in source order", async () => {
@@ -181,7 +181,7 @@ describe("resolveErrorCaptures — alternation", () => {
       { declared: COMMAND_ONLY },
     );
     await result;
-    expect(value("$a")).toBe("true");
+    expect(value("$a")).toBe(true);
     expect(String(value("$min"))).toBe("5");
   });
 });
@@ -253,8 +253,8 @@ describe("resolveErrorCaptures — generic clauses", () => {
       { declared: COMMAND_ONLY },
     );
     await result;
-    expect(value("$any")).toBe("true");
-    expect(value("$same")).toBe("false");
+    expect(value("$any")).toBe(true);
+    expect(value("$same")).toBe(false);
   });
 
   it("binds a declared error's raise-site message", async () => {
@@ -367,7 +367,7 @@ describe("resolveErrorCaptures — signature selection", () => {
       { abi: SAME_TOKEN_ABI as Abi },
     );
     await result;
-    expect(value("$same")).toBe("true");
+    expect(value("$same")).toBe(true);
   });
 
   it("does not match a same-named on-chain error of another signature", async () => {
@@ -494,7 +494,7 @@ describe("resolveErrorCaptures — signature selection", () => {
       { declared: twice },
     );
     await result;
-    expect(value("$same")).toBe("true");
+    expect(value("$same")).toBe(true);
   });
 });
 
@@ -629,7 +629,7 @@ describe("resolveErrorCaptures — declared helper failures", () => {
       { declared: UNION },
     );
     await result;
-    expect(value("$missing")).toBe("true");
+    expect(value("$missing")).toBe(true);
   });
 
   it("is accepted by a required generic clause", async () => {
@@ -640,7 +640,7 @@ describe("resolveErrorCaptures — declared helper failures", () => {
       { declared: UNION },
     );
     await result;
-    expect(value("$failed")).toBe("true");
+    expect(value("$failed")).toBe(true);
   });
 });
 
@@ -799,7 +799,7 @@ describe("resolveErrorCaptures — timing", () => {
       { declared: COMMAND_ONLY },
     );
     await result;
-    expect(value("$same")).toBe("true");
+    expect(value("$same")).toBe(true);
   });
 
   it("does not match a declared refusal with a revert clause", async () => {
@@ -847,7 +847,7 @@ describe("resolveErrorCaptures — timing", () => {
       { declared: COMMAND_ONLY },
     );
     await result;
-    expect(value("$same")).toBe("true");
+    expect(value("$same")).toBe(true);
   });
 
   it("still resolves a refusal name in the declared union alone", async () => {

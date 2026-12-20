@@ -29,13 +29,13 @@ describeHelper(
         expected: 9n,
       },
       {
-        name: "judges a single token by truthiness",
-        input: "@ifElse(5 ? 7 : 9)",
+        name: "takes a single boolean",
+        input: "@ifElse(true ? 7 : 9)",
         expected: 7n,
       },
       {
-        name: "zero is false",
-        input: "@ifElse(0 ? 7 : 9)",
+        name: "a false condition takes the else side",
+        input: "@ifElse(false ? 7 : 9)",
         expected: 9n,
       },
       {
@@ -64,7 +64,7 @@ describeHelper(
       },
       {
         name: "parenthesized ternaries nest as branches",
-        input: "@ifElse(2 > 1 ? (0 ? 7 : 8) : 9)",
+        input: "@ifElse(2 > 1 ? (false ? 7 : 8) : 9)",
         expected: 8n,
       },
       {
@@ -74,11 +74,16 @@ describeHelper(
       },
       {
         name: "the else side nests too",
-        input: "@ifElse(0 ? 1 : (2 > 1 ? 5 : 6))",
+        input: "@ifElse(false ? 1 : (2 > 1 ? 5 : 6))",
         expected: 5n,
       },
     ],
     errorCases: [
+      {
+        name: "takes no number for a condition",
+        input: "@ifElse(5 ? 7 : 9)",
+        error: "the condition must be a boolean",
+      },
       {
         name: "requires the full ternary shape",
         input: "@ifElse(1 2 3)",

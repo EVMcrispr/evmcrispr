@@ -21,7 +21,7 @@ load lang
 | [@lang:concat](src/helpers/concat.md) | `array` | Concatenate arrays together. |
 | [@lang:count](src/helpers/count.md) | `number` | Count the elements of an array that satisfy the predicate. |
 | [@lang:enumerate](src/helpers/enumerate.md) | `array` | Pair every element of an array with its index. |
-| [@lang:filter](src/helpers/filter.md) | `array` | Keep elements of an array for which a helper returns truthy. |
+| [@lang:filter](src/helpers/filter.md) | `array` | Keep elements of an array for which a helper returns true. |
 | [@lang:find](src/helpers/find.md) | `any` | First element that satisfies the predicate; no match is an error. |
 | [@lang:flat](src/helpers/flat.md) | `array` | Flatten one level of nesting in an array. |
 | [@lang:includes](src/helpers/includes.md) | `bool` | Check whether an array contains an element. |

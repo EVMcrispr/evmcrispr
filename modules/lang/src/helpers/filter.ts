@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { asCondition, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import {
   arrayValuesParam,
   canonicalArgSpec,
@@ -14,7 +14,7 @@ import { wordCallbackTemplate } from "../utils/wordCallback";
 
 export default defineHelper<Lang>({
   name: "filter",
-  description: "Keep elements of an array for which a helper returns truthy.",
+  description: "Keep elements of an array for which a helper returns true.",
   compileDescription:
     "Uses a named boolean predicate. Callbacks may compose helpers and ABI calls over typed word or multiword values.",
   returnType: "array",
@@ -33,8 +33,11 @@ export default defineHelper<Lang>({
   async run(_, { arr, fn }) {
     const results = [];
     for (const item of arr) {
-      const result = await fn(item);
-      if (result === true || result === "true") {
+      const passes = asCondition(
+        await fn(item),
+        "@filter: what the predicate returns",
+      );
+      if (passes) {
         results.push(item);
       }
     }
