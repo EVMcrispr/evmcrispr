@@ -16,7 +16,6 @@ import {
   rehearseFrameMigration,
   snapshotMigration,
 } from "./migration";
-import { configured } from "./proof-account";
 import { sendProofAction } from "./send";
 
 export default class Frames extends defineModule({
@@ -38,28 +37,14 @@ export default class Frames extends defineModule({
 }
 
 export {
-  FRAME_ACCOUNT_DOMAIN_NAME,
-  frameAccountTypedData,
-  sendAccountFrameTransaction,
-} from "./account";
-export { frameAction } from "./actions";
-export {
   leanSphincsFrameValidatorAddress,
   referenceFrameAccount,
   referenceLeanSphincsAccount,
   secp256k1FrameValidatorAddress,
 } from "./addresses";
-export {
-  frameAccountAbi,
-  frameAccountFactoryAbi,
-  frameSponsorAbi,
-} from "./contracts/artifacts";
-export { describeFrameAction } from "./describe";
 export type {
   FrameAccountHost,
-  FrameActionData,
   FrameMigration,
-  FrameModuleAction,
   FrameSpec,
   MigrationSnapshot,
   ProofActionData,
@@ -124,14 +109,6 @@ export function withFrameAccounts(input: FrameAccountHost): typeof Frames {
       deployment: host.deployment,
     };
     static override readonly actions: typeof actions = {
-      frame: {
-        ...actions.frame,
-        async send(action, ctx) {
-          if (configured(host, action.from))
-            throw Error("Configured ERC-8286 account requires proof frames");
-          return actions.frame.send(action, ctx);
-        },
-      },
       erc8286: {
         ...actions.erc8286,
         send: (action, ctx) => sendProofAction(action, ctx, host),

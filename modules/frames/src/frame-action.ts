@@ -1,8 +1,4 @@
-import type {
-  FeeFields,
-  ModuleAction,
-  ModuleActionSimCtx,
-} from "@evmcrispr/sdk";
+import type { ModuleActionSimCtx } from "@evmcrispr/sdk";
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import type {
   Erc8286Profile,
@@ -16,10 +12,7 @@ import type { MigrationBranch } from "./migration-plan";
  * One frame of an EIP-8141 frame transaction, as `frames:tx` lays it out.
  */
 export interface FrameSpec {
-  /** `postTx`: a POST_TX frame (`post-verify`), on networks that run them. */
-  mode: "verify" | "sender" | "default" | "postTx";
-  /** What a verify frame approves. */
-  approve?: "execution" | "payment" | "both";
+  mode: "sender" | "default";
   /** ATOMIC_BATCH_FLAG: this frame and the next run atomically. */
   atomic?: boolean;
   /** `null` means the transaction's sender. */
@@ -30,34 +23,9 @@ export interface FrameSpec {
   gas?: bigint;
   /** limits.state */
   stateGas?: bigint;
-  /** Source line of a post-verify check or proof account call. */
+  /** Source line of a script call, when available. */
   line?: number;
 }
-
-/** How a failed post-verify frame is named: by its check's line. */
-export function postVerifyCheckName(
-  frames: FrameSpec[],
-  index: number,
-): string {
-  const line = frames[index]?.line;
-  return line === undefined
-    ? `post-verify frame ${index + 1}`
-    : `the check on line ${line}`;
-}
-
-/** What `frames:tx` hands the module to send: the frames, the mempool,
- *  and the account they are sent from when it is a FrameAccount. */
-export interface FrameActionData {
-  frames: FrameSpec[];
-  mempool: "alt" | "canonical";
-  /** Set when the sender is a FrameAccount the `owner` wallet signs for. */
-  account?: { kind: "frame-account"; owner: Address };
-  /** The fees `frames:tx` was given; without them the node's are used. */
-  fees?: FeeFields;
-}
-
-/** The frames module's `frame` action. */
-export type FrameModuleAction = ModuleAction<FrameActionData>;
 
 /** Cloneable intent only. The host that can authorize it never travels with it. */
 export interface ProofIntent {

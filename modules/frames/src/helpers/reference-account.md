@@ -44,4 +44,4 @@ pass 0 before the route. Prediction needs no host or wallet. It cannot
 establish who currently controls a deployed account.
 
 See [the reference host example](/guides/frame-transactions/#deploy-the-reference-account-on-a-disposable-node)
-for deployment. Use [`@frames:account`](../account/) for owner accounts.
+for deployment.

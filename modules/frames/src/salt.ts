@@ -2,7 +2,7 @@ import { asNum, ErrorException } from "@evmcrispr/sdk";
 
 const MAX = 2n ** 256n;
 
-/** A salt as `frames:new-account --salt` and `@frames:account` take it. */
+/** A salt as `frames:new-account --salt` and `@frames:reference-account` take it. */
 export function saltValue(value: unknown, label: string): bigint {
   if (value === undefined) return 0n;
   const n = asNum(value);

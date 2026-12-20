@@ -2,7 +2,7 @@
 title: "frames:default"
 ---
 
-Make every call of the block a DEFAULT frame of a frame transaction: called by the entry point, not by the sender. Only works inside `frames:tx`.
+Run the block’s calls from the entry point as DEFAULT frames inside `frames:tx`.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -24,17 +24,20 @@ frames:default <block>
 
 ## How it works
 
-Every call in the block becomes a DEFAULT frame of the enclosing [frames:tx](tx.md): it is called by the entry point instead of by the sender. A default frame right before a verify with the same target is that verify's pre-verify. `default` and `batch` compose both ways.
+The entry point calls each target in this block. Use a DEFAULT frame when
+the target expects that caller. DEFAULT frames cannot transfer value.
+An ordinary `batch` can include DEFAULT frames or run inside `default`.
+Smart batches require SENDER frames.
+
+In a [configured account transaction](tx.md), the following call runs
+from the entry point. Replace the sample account and target with the
+addresses from your local deployment.
 
 ```evml
-load frames [tx verify default]
-
-tx (
-  verify @me --approve execution
+load frames [tx default]
+tx --account 0x1111111111111111111111111111111111111111 --gas 90000 --max-fee 1000000000000000 --max-priority-fee-per-gas 1 (
   default (
-    exec 0x0000000000000000000000000000000000000002 "pullFee(address,uint256)" @me 1000000
+    exec 0x3333333333333333333333333333333333333333 "recordCaller()"
   )
-  verify 0x0000000000000000000000000000000000000002 "verify()" --approve payment
-  exec 0x0000000000000000000000000000000000000001 "f()"
 )
 ```

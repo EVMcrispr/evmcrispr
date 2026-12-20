@@ -71,7 +71,6 @@
         "@evmcrispr/core": "*",
         "@evmcrispr/dev-wallet": "*",
         "@evmcrispr/editor": "*",
-        "@evmcrispr/module-frames": "*",
         "@evmcrispr/modules": "*",
         "@evmcrispr/sdk": "*",
         "@evmcrispr/space": "*",
@@ -311,13 +310,11 @@
       "name": "@evmcrispr/module-frames",
       "version": "0.11.1",
       "dependencies": {
-        "@evmcrispr/module-contracts": "workspace:*",
         "@evmcrispr/sdk": "workspace:^",
         "@evmcrispr/viem-frames": "workspace:*",
       },
       "devDependencies": {
         "@evmcrispr/test-utils": "workspace:*",
-        "@forshtat/hegota-support": "0.0.1",
         "@openzeppelin/contracts": "5.6.1",
         "solc": "0.8.28",
       },

@@ -81,6 +81,19 @@ describe("sendInline", () => {
     ).rejects.toThrow("the transaction did not succeed");
   });
 
+  it("strips Arabic and directional marks from both status and reason", async () => {
+    await expect(
+      sendInline(
+        moduleWith(undefined),
+        host({
+          status: "que\u061cued\u200e\u200f",
+          reason: "wa\u061cit\u200f for\u200e it",
+        }),
+        { to: TO },
+      ),
+    ).rejects.toThrow("(status queued): wait for it");
+  });
+
   it("strips control and bidi characters from what the host reports", async () => {
     const error = await sendInline(
       moduleWith(undefined),

@@ -764,7 +764,7 @@ it("only accepts standalone validator commands from a configured proof transacti
   for (const source of [
     add,
     drop,
-    `frames:tx --account ${signer} --gas 90000 --mempool canonical (\n${add}\n)`,
+    `frames:tx --account ${signer} --gas 90000 --max-fee 1000000000000000 --max-priority-fee-per-gas 1 (\n${add}\n)`,
     tx(`frames:default (\n${add}\n)`),
     tx(`batch (\n${add}\n)`),
     tx(`${add}\n${add}`),

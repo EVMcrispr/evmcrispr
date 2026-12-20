@@ -598,3 +598,82 @@ it("refuses a third-party pin claiming leanSPHINCS before review", async () => {
   await expect(f.run()).rejects.toThrow(/reference validator/i);
   expect(f.events).toEqual([]);
 });
+
+for (const [name, opts, reason] of [
+  ["missing account", options.replace(`--account ${account}`, ""), /--account/],
+  ["missing gas", options.replace("--gas 500000", ""), /--gas/],
+  ["missing total cap", options.replace(`--max-fee ${cap}`, ""), /--max-fee/],
+  [
+    "missing priority cap",
+    options.replace("--max-priority-fee-per-gas 1", ""),
+    /--max-priority/,
+  ],
+  ["oversized gas", options.replace("500000", String(1n << 64n)), /--gas/],
+  ["oversized cap", options.replace(cap, String(1n << 256n)), /--max-fee/],
+  ["unknown account", options.replace(account, target), /profile/],
+  [
+    "negative state gas",
+    `${options} --state-gas -1`,
+    /--state-gas.*non-negative/,
+  ],
+  [
+    "fractional state gas",
+    `${options} --state-gas 1.5`,
+    /--state-gas.*integer/,
+  ],
+  ["fractional cap", options.replace(cap, "0.5"), /--max-fee/],
+  ["fractional priority", options.replace(/ 1$/, " 0.5"), /--max-priority/],
+  [
+    "obsolete paymaster data",
+    `${options} --paymaster-data 0xab`,
+    /paymaster-data/,
+  ],
+] as const) {
+  it(`rejects ${name} before evaluating the block`, async () => {
+    const f = fixture();
+    await expect(f.run(`print 42\n${call}`, opts)).rejects.toThrow(reason);
+    expect(f.output).toEqual([]);
+    expect(f.events).toEqual([]);
+    expect(f.sent).toEqual([]);
+  });
+}
+
+it("requires a unique profile on the current chain before interpreting calls", async () => {
+  const f = fixture();
+  const profile = f.host.profiles[0];
+  for (const profiles of [[{ ...profile, chainId: 1 }], [profile, profile]]) {
+    f.host.profiles = profiles;
+    await expect(f.run(`print 42\n${call}`)).rejects.toThrow(/profile/);
+    expect(f.output).toEqual([]);
+    expect(f.events).toEqual([]);
+    expect(f.sent).toEqual([]);
+  }
+});
+
+it("overrides the call gas and applies the block's state gas to ordinary and default frames", async () => {
+  const f = fixture();
+  await f.run(
+    `${call} --gas 77000
+frames:default (
+ ${call}
+)`,
+    `${options} --state-gas 9000`,
+  );
+  expect(
+    f
+      .review()
+      .request.frames.slice(2)
+      .map(({ mode, limits }) => [mode, limits]),
+  ).toEqual([
+    [2, { execution: 77000n, state: 9000n }],
+    [0, { execution: 500000n, state: 9000n }],
+  ]);
+});
+
+it("does not review or submit an empty block", async () => {
+  const f = fixture();
+  const { executed } = await f.run("");
+  expect(executed).toEqual([]);
+  expect(f.events).toEqual([]);
+  expect(f.sent).toEqual([]);
+});

@@ -3,11 +3,12 @@ import {
   type Action,
   defineCommand,
   ErrorException,
+  isBatchedAction,
   isSmartBatchAction,
   passOn,
 } from "@evmcrispr/sdk";
 import type Frames from "..";
-import { frameMarkOf, markFrame } from "../marks";
+import { defaultCalls } from "../marks";
 
 export default defineCommand<Frames>({
   smartSupport: {
@@ -17,7 +18,7 @@ export default defineCommand<Frames>({
   },
   name: "default",
   description:
-    "Make every call of the block a DEFAULT frame of a frame transaction: called by the entry point, not by the sender. Only works inside `frames:tx`.",
+    "Run the block’s calls from the entry point as DEFAULT frames inside `frames:tx`.",
   args: [
     {
       name: "block",
@@ -32,33 +33,16 @@ export default defineCommand<Frames>({
       ((await interpreters.interpretNode(block as BlockExpressionNode, {
         batchContext: interpreters.batchContext,
       })) as Action[] | undefined) ?? [];
-    if (
-      interpreters.batchContext?.name === "frames:tx" &&
-      actions.some(isSmartBatchAction)
-    )
+    if (actions.some(isSmartBatchAction))
       throw Error(
         "A smart batch requires SENDER frames and cannot run inside default",
       );
-    const calls = actions.flatMap((action) =>
-      "type" in action && action.type === "batched"
-        ? action.actions
-        : !("type" in action) || action.type === undefined
-          ? [action as TransactionAction]
-          : [],
-    );
-    // A verify is its own mode: marking it default would silently send it
-    // as a call by the entry point.
-    if (calls.some((call) => frameMarkOf(call)?.mode === "verify"))
-      throw new ErrorException(
-        "verify cannot go inside default: a VERIFY frame is its own mode, so write it outside the default block.",
-      );
-    // A check marked by post-verify stays one: default would make it a body
-    // call by the entry point.
-    if (calls.some((call) => frameMarkOf(call)?.mode === "postTx"))
-      throw new ErrorException(
-        "post-verify goes last in frames:tx, once: write it as the block's last statement, not inside a default block",
-      );
-    for (const call of calls) markFrame(call, { mode: "default" });
+    for (const action of actions) {
+      if (isBatchedAction(action))
+        for (const call of action.actions) defaultCalls.add(call);
+      else if (!("type" in action) || action.type === undefined)
+        defaultCalls.add(action as TransactionAction);
+    }
     return passOn(actions);
   },
 });

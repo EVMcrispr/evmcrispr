@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { experimentalModuleChains } from "@evmcrispr/modules/chains";
 import type { Action } from "@evmcrispr/sdk";
 import { createWalletClient, custom, type WalletClient } from "viem";
-import { OWNER } from "../../../../modules/frames/test/helpers/frame-gateway";
 import { networks, sharedChain } from "../../src/config/rpc";
 import { ensureSharedChain } from "../../src/wallet/shared-chain";
 import { testBrowser } from "../helpers/app";
 import { fakeEvml, type Step } from "../helpers/fake-evml";
 import { settle } from "../helpers/tabs";
 
+const walletAddress = "0x1111111111111111111111111111111111111111";
 const ALT_MEMPOOL = sharedChain(1337, true)!;
 const ALT_MEMPOOL_GATEWAY = ALT_MEMPOOL.rpcUrl;
 const MISMATCH = `Your wallet's chain 1337 is not the Alt-mempool devnet: set its RPC to ${ALT_MEMPOOL_GATEWAY}`;
@@ -63,7 +63,7 @@ function wallet({
   const state = { chainId, network: local };
   const other = node("ee", 7);
   const client: WalletClient = createWalletClient({
-    account: OWNER.address,
+    account: walletAddress,
     transport: custom({
       async request({ method, params }: { method: string; params: any }) {
         asked.push({ method, params });
@@ -71,7 +71,7 @@ function wallet({
           case "eth_chainId":
             return hex(state.chainId);
           case "eth_accounts":
-            return [OWNER.address];
+            return [walletAddress];
           case "wallet_addEthereumChain":
             await add?.();
             if (addTakes) state.network = devnet;
@@ -225,7 +225,7 @@ async function run(
   const app = browser.tab({
     evml: () => evml,
     sharedChainTransports: { 1337: gw.transport },
-    wallet: async () => ({ client: mm.client, address: OWNER.address }),
+    wallet: async () => ({ client: mm.client, address: walletAddress }),
   });
   const id = await app.spaces.create({ text: "a", source: "user" });
   app.spaces.show(id);

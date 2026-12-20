@@ -5,11 +5,6 @@ import {
   type TestWallet,
   type TestWalletChain,
 } from "@evmcrispr/dev-wallet";
-import {
-  frameAccountAbi,
-  frameAccountFactoryAbi,
-  frameSponsorAbi,
-} from "@evmcrispr/module-frames";
 import { fetchContractSource } from "@evmcrispr/sdk/host";
 import { type Chain, parseAbi, type Transport } from "viem";
 import { createSigningQueue, type SigningQueue } from "./queue";
@@ -59,11 +54,6 @@ export function createTerminalTestWallet(
         ? { abi: parseAbi(source.abi), label: "verified source" }
         : undefined;
     },
-    standards: [
-      { name: "the frame account", abi: frameAccountAbi },
-      { name: "the frame sponsor", abi: frameSponsorAbi },
-      { name: "the frame account factory", abi: frameAccountFactoryAbi },
-    ],
   });
   return { wallet, queue };
 }

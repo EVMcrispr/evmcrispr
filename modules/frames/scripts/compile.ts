@@ -1,6 +1,5 @@
 // Compiles one of the module's contracts with solc-js 0.8.28, resolving
-// imports from hegota-support, OpenZeppelin and the reference account.
-// Keep the same settings as hegota-support's compileSolidity.
+// imports from OpenZeppelin and the reference account.
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
@@ -8,31 +7,7 @@ import type { Abi, Hex } from "viem";
 
 const require = createRequire(import.meta.url);
 
-/** The directory of the package `name`, found from one of its files. */
-function packageRoot(entry: string, marker: string): string {
-  let dir = dirname(require.resolve(entry));
-  while (!existsSync(join(dir, marker))) {
-    const up = dirname(dir);
-    if (up === dir) throw new Error(`cannot find ${marker} above ${entry}`);
-    dir = up;
-  }
-  return dir;
-}
-
-const ROOTS: [prefix: string, root: () => string][] = [
-  [
-    "@forshtat/hegota-support/",
-    () =>
-      packageRoot(
-        "@forshtat/hegota-support/solidity",
-        "contracts/HegotaSupport.sol",
-      ),
-  ],
-  [
-    "@openzeppelin/contracts/",
-    () => dirname(require.resolve("@openzeppelin/contracts/package.json")),
-  ],
-];
+const openZeppelin = "@openzeppelin/contracts/";
 
 function findImports(path: string): { contents: string } | { error: string } {
   if (
@@ -50,16 +25,17 @@ function findImports(path: string): { contents: string } | { error: string } {
       ),
     };
   }
-  for (const [prefix, root] of ROOTS) {
-    if (!path.startsWith(prefix)) continue;
-    if (path.split(/[\\/]/).includes("..")) break;
-    const file = join(root(), path.slice(prefix.length));
+  if (path.startsWith(openZeppelin) && !path.split(/[\\/]/).includes("..")) {
+    const root = dirname(
+      require.resolve("@openzeppelin/contracts/package.json"),
+    );
+    const file = join(root, path.slice(openZeppelin.length));
     return existsSync(file)
       ? { contents: readFileSync(file, "utf8") }
       : { error: `no such file: ${path}` };
   }
   return {
-    error: `cannot import "${path}": only reference contracts, ${ROOTS.map(([p]) => `"${p}…"`).join(" and ")} resolve`,
+    error: `cannot import "${path}": only reference contracts and OpenZeppelin resolve`,
   };
 }
 

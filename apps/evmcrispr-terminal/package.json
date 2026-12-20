@@ -7,7 +7,6 @@
     "@evmcrispr/ai": "*",
     "@evmcrispr/core": "*",
     "@evmcrispr/editor": "*",
-    "@evmcrispr/module-frames": "*",
     "@evmcrispr/modules": "*",
     "@evmcrispr/sdk": "*",
     "@evmcrispr/space": "*",

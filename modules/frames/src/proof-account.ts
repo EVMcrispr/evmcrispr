@@ -42,9 +42,7 @@ const prefix = [
 
 function mode(frame: FrameSpec) {
   if (frame.mode !== "sender" && frame.mode !== "default")
-    throw Error(
-      "ERC-8286 generates verification and does not support post-verify",
-    );
+    throw Error("Expected a SENDER or DEFAULT frame in the ERC-8286 body");
   return {
     mode: frame.mode === "sender" ? (2 as const) : (0 as const),
     flags: frame.atomic ? 4 : 0,
@@ -113,11 +111,20 @@ export function proofReview({
   });
 }
 
-export function configured(
-  host: FrameAccountReads | undefined,
+export function requireProfile(
+  host: FrameAccountReads,
   account: Address,
+  chainId: number,
 ) {
-  return host?.profiles.some((p) => isAddressEqual(p.account, account));
+  const profiles = host.profiles.filter(
+    (p) => p.chainId === chainId && isAddressEqual(p.account, account),
+  );
+  if (profiles.length !== 1 || host.deployment.chainId !== BigInt(chainId))
+    throw Error(
+      "Expected one configured ERC-8286 account profile for this chain",
+    );
+  checkReferencePins(profiles[0]!);
+  return profiles[0]!;
 }
 
 export async function checkProofAccount(
@@ -130,18 +137,11 @@ export async function checkProofAccount(
   signal?: AbortSignal,
 ): Promise<ProofActionData> {
   const { rpc, deployment } = host;
-  const profiles = host.profiles.filter(
-    (p) => p.chainId === chainId && isAddressEqual(p.account, account),
-  );
-  if (profiles.length !== 1 || deployment.chainId !== BigInt(chainId))
-    throw Error(
-      "Expected one configured ERC-8286 account profile for this chain",
-    );
-  checkReferencePins(profiles[0]!);
+  const profile = requireProfile(host, account, chainId);
   const selection = await verifyErc8286(rpc, {
     chainId,
     account,
-    profile: profiles[0],
+    profile,
     validator: data.validator,
     frames: [...prefix, ...data.body.map(mode)],
     signal,
@@ -155,7 +155,7 @@ export async function checkProofAccount(
   );
   const lifecycle = await checkLifecycle(
     host,
-    profiles[0]!,
+    profile,
     selection,
     client,
     data,
