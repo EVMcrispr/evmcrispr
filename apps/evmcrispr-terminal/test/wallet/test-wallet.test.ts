@@ -25,11 +25,10 @@ describe("the terminal's test wallet", () => {
         method: "wallet_switchEthereumChain",
         params: [{ chainId: `0x${id.toString(16)}` }],
       } as never);
-    for (const id of [81411, 81412, 31337]) await switchTo(id);
-    // The alt-mempool devnet is 1337 through a public gateway: refused by name.
-    await expect(switchTo(1337)).rejects.toThrow(
-      "the Alt-mempool devnet's RPC is not on this machine",
-    );
+    await switchTo(31337);
+    await expect(switchTo(1)).rejects.toThrow("RPC is not on this machine");
+    for (const id of [1337, 3151908, 81411, 81412, 81413])
+      await expect(switchTo(id)).rejects.toMatchObject({ code: 4902 });
     expect(networks(false).chains.some((c) => c.id === 31337)).toBe(false);
   });
 
@@ -54,16 +53,22 @@ describe("the terminal's test wallet", () => {
 
   test("connects through wagmi as anvil #0, and follows a change of account and chain", async () => {
     const on = networks(true);
+    const anvil = on.chains.find((c) => c.id === 31337)!;
+    const second = {
+      ...anvil,
+      id: 31338,
+      name: "Second anvil",
+      rpcUrls: { default: { http: ["http://127.0.0.1:8546"] } },
+    };
+    const chains = [anvil, second] as const;
+    const transports = { 31337: http(), 31338: http() };
     const test = createTerminalTestWallet(
-      testWalletChains(on.chains, on.rpcUrls, on.transports),
-    );
-    const [anvil, quick] = [31337, 81411].map(
-      (id) => on.chains.find((c) => c.id === id)!,
+      testWalletChains(chains, {}, transports),
     );
     const config = createConfig({
-      chains: [anvil!, quick!],
+      chains,
       connectors: [testWalletConnector(test.wallet)],
-      transports: { 31337: http(), 81411: http() },
+      transports,
     });
     const connector = config.connectors.find(
       (c) => c.id === TEST_WALLET_CONNECTOR_ID,
@@ -75,7 +80,7 @@ describe("the terminal's test wallet", () => {
     expect(getConnection(config).address).toBe(
       test.wallet.accounts[2]!.address,
     );
-    await switchChain(config, { chainId: 81411 });
-    expect(getConnection(config).chainId).toBe(81411);
+    await switchChain(config, { chainId: 31338 });
+    expect(getConnection(config).chainId).toBe(31338);
   });
 });

@@ -4,7 +4,7 @@ import {
   defineModule,
   type ModuleAction,
 } from "@evmcrispr/sdk";
-import { chains, commands, configs, helpers } from "./_generated";
+import { commands, configs, helpers } from "./_generated";
 import { actions, stageProofSimulation } from "./actions";
 import type {
   FrameAccountHost,
@@ -23,7 +23,6 @@ export default class Frames extends defineModule({
   commands,
   helpers,
   configs,
-  chains,
 }) {
   /** The actions the module sends: `frames:tx`'s frame transaction. */
   static readonly actions = actions;

@@ -1,17 +1,22 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { experimentalModuleChains } from "@evmcrispr/modules/chains";
-import type { Action } from "@evmcrispr/sdk";
+import type { Action, ChainDef } from "@evmcrispr/sdk";
 import { createWalletClient, custom, type WalletClient } from "viem";
-import { networks, sharedChain } from "../../src/config/rpc";
+import * as rpc from "../../src/config/rpc";
 import { ensureSharedChain } from "../../src/wallet/shared-chain";
 import { testBrowser } from "../helpers/app";
 import { fakeEvml, type Step } from "../helpers/fake-evml";
 import { settle } from "../helpers/tabs";
 
 const walletAddress = "0x1111111111111111111111111111111111111111";
-const ALT_MEMPOOL = sharedChain(1337, true)!;
-const ALT_MEMPOOL_GATEWAY = ALT_MEMPOOL.rpcUrl;
-const MISMATCH = `Your wallet's chain 1337 is not the Alt-mempool devnet: set its RPC to ${ALT_MEMPOOL_GATEWAY}`;
+const SHARED: ChainDef = {
+  id: 1337,
+  key: "sharedTestnet",
+  name: "Shared testnet",
+  rpcUrl: "https://rpc.example.org",
+  sharedId: true,
+};
+const MISMATCH = `Your wallet's chain 1337 is not the Shared testnet: set its RPC to ${SHARED.rpcUrl}`;
 const refusal = Object.assign(new Error("User rejected the request."), {
   code: 4001,
 });
@@ -120,7 +125,7 @@ describe("ensureSharedChain", () => {
     const devnet = node("dd", 0x20);
     const mm = wallet({ chainId: 1, local: node("aa", 5), devnet });
     const gw = gateway(devnet);
-    await ensureSharedChain(mm.client, ALT_MEMPOOL, {
+    await ensureSharedChain(mm.client, SHARED, {
       transport: gw.transport,
     });
     const methods = mm.methods();
@@ -129,9 +134,9 @@ describe("ensureSharedChain", () => {
     expect(added).toBeLessThan(methods.indexOf("wallet_switchEthereumChain"));
     expect(mm.asked[added].params[0]).toMatchObject({
       chainId: "0x539",
-      chainName: "Alt-mempool devnet",
+      chainName: "Shared testnet",
       nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-      rpcUrls: [ALT_MEMPOOL_GATEWAY],
+      rpcUrls: [SHARED.rpcUrl],
     });
     expect(mm.state.chainId).toBe(1337);
     // The wallet's latest block was looked up on the gateway.
@@ -149,7 +154,7 @@ describe("ensureSharedChain", () => {
     for (const local of [node("aa", 5), node("aa", 0x40), node("bb", 0x20)]) {
       const mm = wallet({ chainId: 1, local, devnet, addTakes: false });
       await expect(
-        ensureSharedChain(mm.client, ALT_MEMPOOL, {
+        ensureSharedChain(mm.client, SHARED, {
           transport: gateway(devnet).transport,
           retryMs: 0,
         }),
@@ -162,7 +167,7 @@ describe("ensureSharedChain", () => {
     // The wallet's node is at 0x20, the gateway already at 0x23.
     const mm = wallet({ chainId: 1337, local: node("dd", 0x20), devnet });
     devnet.state.latest = 0x23;
-    await ensureSharedChain(mm.client, ALT_MEMPOOL, {
+    await ensureSharedChain(mm.client, SHARED, {
       transport: gateway(devnet).transport,
     });
     expect(mm.methods()).not.toContain("wallet_addEthereumChain");
@@ -174,7 +179,7 @@ describe("ensureSharedChain", () => {
     const ahead = node("dd", 0x22);
     mm.state.network = ahead;
     const gw = gateway(devnet);
-    await ensureSharedChain(mm.client, ALT_MEMPOOL, {
+    await ensureSharedChain(mm.client, SHARED, {
       transport: gw.transport,
       retryMs: 0,
     });
@@ -187,7 +192,7 @@ describe("ensureSharedChain", () => {
   test("a wallet already on the devnet is not asked to add it", async () => {
     const devnet = node("dd", 0x20);
     const mm = wallet({ chainId: 1337, local: devnet, devnet });
-    await ensureSharedChain(mm.client, ALT_MEMPOOL, {
+    await ensureSharedChain(mm.client, SHARED, {
       transport: gateway(devnet).transport,
     });
     expect(mm.methods()).not.toContain("wallet_addEthereumChain");
@@ -206,7 +211,7 @@ describe("ensureSharedChain", () => {
       ...devnet,
       block: () => ({ number: "0x5", hash: "‮evil" }),
     } as unknown as Node;
-    const error = await ensureSharedChain(mm.client, ALT_MEMPOOL, {
+    const error = await ensureSharedChain(mm.client, SHARED, {
       transport: gateway(devnet).transport,
       retryMs: 0,
     }).catch((e: Error) => e);
@@ -236,6 +241,15 @@ async function run(
 }
 
 describe("the terminal's chain 1337", () => {
+  let restore: () => void;
+  beforeEach(() => {
+    const lookup = spyOn(rpc, "sharedChain").mockImplementation((id) =>
+      id === SHARED.id ? SHARED : undefined,
+    );
+    restore = () => lookup.mockRestore();
+  });
+  afterEach(() => restore());
+
   test("a run stops before any transaction when the wallet's 1337 is not the devnet", async () => {
     const devnet = node("dd", 0x20);
     const gw = gateway(devnet);
@@ -310,40 +324,36 @@ describe("the terminal's chain 1337", () => {
     expect(mm.methods()).not.toContain("eth_getBlockByNumber");
     expect(gw.calls).toHaveLength(0);
   });
+});
 
-  test("chain 1337, the local anvil and the experimental modules' chains are absent when the experimental flag is off", async () => {
-    const off = networks(false);
-    expect(off.chains.some((c) => c.id === 1337)).toBe(false);
-    expect(off.rpcUrls[1337]).toBeUndefined();
-    expect(off.transports[1337]).toBeUndefined();
-    const on = networks(true);
-    const devnetChain = on.chains.find((c) => c.id === 1337);
-    expect(devnetChain?.name).toBe("Alt-mempool devnet");
-    expect(on.rpcUrls[1337]).toBe(ALT_MEMPOOL_GATEWAY);
-    // Everything else is as it was, but for the experimental modules' own
-    // chains (the frames devnets), which are listed only with the flag on.
-    // Declared chains only: a gateway an experimental module gives a chain
-    // viem knows (EEZ's for Chiado) leaves that chain listed.
-    const experimental = experimentalModuleChains
-      .filter((c) => "rpcUrl" in c)
-      .map((c) => c.id);
-    expect(experimental).toEqual(expect.arrayContaining([81411, 81412]));
-    for (const id of experimental) {
+describe("the terminal's network inventory", () => {
+  test("the experimental flag adds local anvil and module networks only", async () => {
+    const off = rpc.networks(false);
+    const on = rpc.networks(true);
+    for (const inventory of [off, on]) {
+      for (const id of [1337, 3151908, 81411, 81412, 81413]) {
+        expect(inventory.chains.some((c) => c.id === id)).toBe(false);
+        expect(inventory.rpcUrls[id]).toBeUndefined();
+        expect(inventory.transports[id]).toBeUndefined();
+        expect(rpc.sharedChain(id, true)).toBeUndefined();
+      }
+    }
+    expect(off.rpcUrls[31337]).toBeUndefined();
+    expect(on.rpcUrls[31337]).toBe("http://127.0.0.1:8545");
+    // A module's gateway for a chain viem knows leaves that chain listed.
+    const extra = [
+      31337,
+      ...experimentalModuleChains.filter((c) => "rpcUrl" in c).map((c) => c.id),
+    ];
+    for (const id of extra) {
       expect(off.chains.some((c) => c.id === id)).toBe(false);
       expect(on.chains.some((c) => c.id === id)).toBe(true);
     }
-    expect(
-      on.chains.filter(
-        (c) => ![1337, 31337].includes(c.id) && !experimental.includes(c.id),
+    expect(on.chains.filter((c) => !extra.includes(c.id))).toEqual(
+      off.chains.map((c) =>
+        expect.objectContaining({ id: c.id, name: c.name }),
       ),
-    ).toEqual(
-      off.chains
-        .filter((c) => !experimental.includes(c.id))
-        .map((c) => expect.objectContaining({ id: c.id, name: c.name })),
     );
-    // Their RPCs are the user's machine, never the hosted proxy.
-    expect(on.rpcUrls[81411]).toBe("http://127.0.0.1:8570");
-    expect(on.rpcUrls[81412]).toBe("http://127.0.0.1:32003");
 
     // And a run with the flag off asks nothing of the gateway.
     process.env.VITE_PUBLIC_EXPERIMENTAL = "false";

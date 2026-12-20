@@ -22,7 +22,7 @@ export function Chrome() {
       <Both>
         <Example label="facts: named values, a long one wrapping, one as code">
           <Facts>
-            <Facts.Item name="Chain">Frames quick devnet</Facts.Item>
+            <Facts.Item name="Chain">Local anvil</Facts.Item>
             <Facts.Item name="From">
               0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
             </Facts.Item>

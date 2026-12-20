@@ -1,117 +1,8 @@
 # @evmcrispr/viem-frames
 
-[EIP-8141](https://eips.ethereum.org/EIPS/eip-8141) frame transactions in
-viem, submitted through the
-[ERC-8421 alternative mempool](https://docs.altmempool.wtf/) or a node's
-canonical mempool. Experimental: EIP-8141 is a draft, and the legacy send path follows
-the ethrex profiles in `@forshtat/hegota-support`. Expect breaking changes
-with the devnets. The caller supplies any contract sender's signature.
-See [offline proof frames](#offline-proof-frames) for the separate draft codec and host API.
-
-```sh
-bun add @evmcrispr/viem-frames viem
-```
-
-It is built the way `viem/tempo` adds Tempo's transaction type, with an
-alt-mempool extension in the manner of `viem/account-abstraction`'s bundler
-actions:
-
-- **`withFrames(chain)`** gives a chain a serializer for type `0x06`, a
-  receipt formatter (`payer`, `frameReceipts`) and a prepare hook that fills
-  the nonce, fees and frame limits. A local account then signs a frame
-  transaction with viem's own `signTransaction`: unsigned, the serializer
-  produces exactly the bytes the signature hash is taken over.
-- **`altMempoolActions()`** adds the sidecar's methods: `sendFrameTransaction`
-  (`eth_sendFrameTransaction`, or `{ mempool: "canonical" }` for
-  `eth_sendRawTransaction`), `prepareFrameTransaction`,
-  `signFrameTransaction`, `estimateFrameTransactionGas`,
-  `simulateFrameTransaction`, `getFrameTransactionStatus`, `requestFaucet`.
-- **Frame builders**: `selfVerify()`, `onlyVerify()`, `pay(paymaster)`,
-  `call({ to, data, value })` and `atomic([...])`.
-- **`sendFrameTransactionFromWallet`** sends an account's frame transaction
-  that its wallet (any EIP-1193 provider) signs through `eth_signTransaction`
-  with a type `0x6` request, and checks what comes back before sending it.
-- **`sendFrameTransactionWithArbitrarySignature`** sends a contract sender's
-  transaction whose one `ARBITRARY` signature entry the caller produces.
-
-The wire format comes from
-[`@forshtat/hegota-support`](https://www.npmjs.com/package/@forshtat/hegota-support)
-(MIT): every devnet runs its own revision of the drafts, and the library
-describes each as a profile. The default is `ethrex-eip8141-tracer`, the
-alt-mempool devnet's. `withFrames(chain, { profile })` sets another, and two
-chains come ready:
-
-- **`altMempoolDevnet`** (chain 1337): the alt-mempool workshop's devnet,
-  through its sidecar.
-- **`hegotaDevnet`** (chain 3151908): the public Hegota devnet, a plain ethrex
-  node with EIP-7906 assertions, on `ethrexHegotaDevnetProfile`. That is the
-  library's `ethrex-hegota-devnet` profile with the atomic batch flag the
-  chain honours, which the library's leaves out. Its chain id is also
-  Kurtosis' default: do not take a chain with that id for this one.
-
-```ts
-import { createWalletClient, http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { altMempoolActions, altMempoolDevnet, call, selfVerify } from "@evmcrispr/viem-frames";
-
-const client = createWalletClient({
-  account: privateKeyToAccount(key),
-  chain: altMempoolDevnet,
-  transport: http(),
-}).extend(altMempoolActions());
-
-await client.requestFaucet(client.account.address);
-const hash = await client.sendFrameTransaction({
-  frames: [
-    selfVerify(),
-    call({ to: recipient, value: 1_000_000_000n, gas: 50_000n, stateGas: 200_000n }),
-  ],
-});
-```
-
-## Gas
-
-Validation frames carry their own limits (the builders' defaults: 30k for a
-sender without code, 50k for a paymaster). Body frames without limits are
-sized when the transaction is prepared:
-
-- **A sender with code:** `eth_estimateFrameTransactionGas` on the sidecar.
-- **A sender without code:** nothing estimates them. The sidecar's estimate
-  drops signatures, so the protocol's default code never approves, and the
-  node runs no frame of a transaction whose signature does not authenticate
-  the sender. Such a sender gives every call `gas` and `stateGas`; unused
-  state gas is refunded, so a generous reservation (one new account is
-  183,600) costs nothing once mined.
-
-## Limits
-
-- **Signing:** one secp256k1 signature with an empty `msg`, by a local
-  account, or by a wallet through `sendFrameTransactionFromWallet`: the
-  wallet is asked the standard `eth_signTransaction` with a type `0x6`
-  request (`formatFrameTransactionRequest`: the whole transaction, nonce and
-  fees filled in), and the bytes it returns are sent only if they are that
-  transaction, signed in canonical form by the sender. A wallet that does
-  not implement EIP-8141 refuses with its own error (a `FrameWalletError`);
-  `parseFrameTransactionRequest` is the other side, for a wallet that
-  signs them. A contract sender signs through
-  `sendFrameTransactionWithArbitrarySignature`: one `ARBITRARY` entry whose
-  bytes the caller's `sign(sigHash)` returns, in whatever form the sender's
-  VERIFY code checks (for an account that accepts its owner's EIP-712
-  signature over the hash, the wallet's typed data signature). Neither
-  sizes frames: they carry their limits. Both take `waitForReceipt: false`
-  for a chain that never mines.
-- **Not covered:** P256 signatures, paymaster signatures, keyed nonces
-  other than key 0, recent roots, `deploy` frames.
-- **Mining:** on 2026-11-06 the devnet admitted frame transactions but bundled
-  none of them, ours or anyone else's (24 pending in
-  `debug_bundler_dumpMempool`).
-
-## Tests
-
-- `bun run test:unit`: encoding against the library, signing and recovery,
-  prepare and send against a mocked sidecar, receipts.
-- `bun run test:devnet`: a real self-relayed transfer, admitted by the alt
-  mempool. Add `VIEM_FRAMES_DEVNET_MINED=1` to also wait for it to be mined.
+Experimental EIP-8141 proof frames for viem. Prepare and review transactions
+offline or use a host that independently verifies the deployment and supplies
+the proof provider. No compatible network is bundled.
 
 ## Offline proof frames
 
@@ -120,13 +11,9 @@ The [13 upstream vectors](https://github.com/ethereum/EIPs/blob/c1f411a686550273
 are copied unchanged into `test/fixtures/transaction-hash-vectors.json` under
 [CC0](https://github.com/ethereum/EIPs/blob/c1f411a6865502735085d31db56703b33103ff21/LICENSE.md).
 
-Although the draft also uses type `0x06`, the installed
-`@forshtat/hegota-support@0.0.1` tracer and Hegota decoders expect nine and
-eleven payload items respectively. Both reject the seven-item draft envelope.
-The tracer has no mode 3 and Hegota calls it POST_TX. Both use a separate
-signatures list, per-gas caps and Keccak-based identities. Their serializers,
-profiles and senders remain specific to those devnets. The draft codec reuses
-viem for RLP and Keccak and uses `@noble/hashes` for SHAKE256.
+The seven-item envelope uses transaction type `0x06` and mode 3 for PROOF.
+Older frame transactions and their signatures are incompatible. The codec
+uses viem for RLP and Keccak and `@noble/hashes` for SHAKE256.
 
 `ProofFrameTransaction` takes bigint `chainId` and `nonce`, empty
 `nonceKeys: []`, a `sender`, `frames`, `fees` and `blobVersionedHashes`.
@@ -250,9 +137,8 @@ default endpoint or Devnet 1 assignment.
 and [network metadata](https://github.com/ethpandaops/hegota-devnets/tree/932e19dda3e72d6db196b9fec68432c4b2d73ff0/network-configs/devnet-0/metadata)
 for chain 705632405. The Bogota fork timestamp is 1797254880 and Heze
 activates at epoch 20. The older [leanSPHINCS key and proof layout](https://pq.ethereum.org/briefs/acdt107/)
-is incompatible. Both joint profiles are excluded from legacy routing.
-The ethrex Hegota devnet (3151908) and the alt-mempool devnets keep their
-own serializers.
+is incompatible. The deployment guard rejects this genesis and the historical
+chain IDs 705632405, 1337, 3151908, 81411, 81412 and 81413.
 
 For a **separately verified deployment**, a host can call
 `await requestProofFrameTransaction(review, deployment, request, provider)`.

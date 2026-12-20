@@ -1,5 +1,5 @@
 import { type Address, type Hex, numberToHex, padHex } from "viem";
-import { ATOMIC_BATCH_FLAG } from "./frames";
+import { ATOMIC_BATCH_FLAG } from "./proof-frames";
 import { proofFrameCandidate } from "./proof-profile";
 import { type ProofFrameReview, requireSelfPaidReview } from "./proof-review";
 

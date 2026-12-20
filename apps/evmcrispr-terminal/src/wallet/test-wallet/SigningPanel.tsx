@@ -1,5 +1,5 @@
 import type { DecodedCall, SigningRequest } from "@evmcrispr/dev-wallet";
-import { Badge, Button, Facts, Overlay, Row, Well } from "@repo/ui";
+import { Badge, Button, Facts, Overlay, Well } from "@repo/ui";
 import { useEffect, useState } from "react";
 import { formatGwei } from "viem";
 
@@ -38,7 +38,6 @@ const TITLE: Record<SigningRequest["kind"], string> = {
   transaction: "Send a transaction",
   "typed-data": "Sign typed data",
   message: "Sign a message",
-  "frame-transaction": "Sign a frame transaction",
 };
 
 /** What the test wallet is asked to sign, as it read it from the bytes. */
@@ -108,52 +107,6 @@ export function SigningRequestView({ request }: { request: SigningRequest }) {
           ) : (
             <Well size="sm">{request.text}</Well>
           )}
-        </div>
-      );
-    case "frame-transaction":
-      return (
-        <div className="flex flex-col gap-3">
-          <ol className="m-0 flex list-none flex-col gap-2 p-0">
-            {request.frames.map((frame, i) => (
-              <Row
-                key={i}
-                as="li"
-                wrap
-                title={`${i + 1}. ${frame.mode}: ${frame.gloss}`}
-                meta={
-                  <span className="flex flex-wrap gap-2">
-                    {frame.scope && <Badge>{`approves ${frame.scope}`}</Badge>}
-                    {frame.atomic && <Badge>atomic with the next frame</Badge>}
-                  </span>
-                }
-              >
-                <div className="flex flex-col gap-2 px-2.5 pb-2">
-                  <Facts>
-                    <Facts.Item name="Target">
-                      {frame.target
-                        ? `${frame.target}${frame.targetLabel ? ` (${frame.targetLabel})` : ""}`
-                        : "the sender"}
-                    </Facts.Item>
-                    <Facts.Item name="Value">{frame.valueShown}</Facts.Item>
-                    <Facts.Item name="Limits">
-                      {`gas ${frame.gas}, state gas ${frame.stateGas}`}
-                    </Facts.Item>
-                  </Facts>
-                  {frame.call && <Call call={frame.call} />}
-                </div>
-              </Row>
-            ))}
-          </ol>
-          <Facts>
-            {common}
-            <Facts.Item name="Paid by">{request.payer}</Facts.Item>
-            <Facts.Item name="Nonce">{String(request.nonce)}</Facts.Item>
-            <Facts.Item name="Fees">
-              {`at most ${formatGwei(request.maxFeePerGas)} gwei per gas (priority ${formatGwei(request.maxPriorityFeePerGas)})`}
-            </Facts.Item>
-            <Facts.Item name="Costs at most">{request.maxCostShown}</Facts.Item>
-            <Facts.Item name="Signature hash">{request.sigHash}</Facts.Item>
-          </Facts>
         </div>
       );
   }

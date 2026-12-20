@@ -1,7 +1,7 @@
 {
   "name": "@evmcrispr/viem-frames",
   "version": "0.11.1",
-  "description": "EIP-8141 frame transactions in viem: a chain's serializer, receipts and prepare hook for type 0x06, an ERC-8421 alt-mempool client extension, and senders for wallet-signed and contract-verified frame transactions. Experimental: tracks devnets.",
+  "description": "Experimental EIP-8141 proof frame transactions for viem, with offline review, gas budgets, host-managed signing and receipt decoding.",
   "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",
@@ -25,11 +25,9 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@forshtat/hegota-support": "0.0.1",
     "@noble/hashes": "1.8.0"
   },
   "devDependencies": {
-    "@evmcrispr/sdk": "workspace:*",
     "@types/bun": "^1.4.2"
   },
   "peerDependencies": {
@@ -43,7 +41,6 @@
   "scripts": {
     "lint": "biome check src test",
     "test:unit": "bun test test/unit",
-    "test:devnet": "VIEM_FRAMES_DEVNET=1 bun test test/devnet",
     "type-check": "tsc --noEmit",
     "build": "evmcrispr-build --bundle",
     "types": "evmcrispr-build --types"

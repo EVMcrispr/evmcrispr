@@ -138,7 +138,7 @@ export async function decodeCall(
   }: {
     abiFor?: AbiFor;
     read: Read;
-    /** More ABIs to match by selector, after ERC-20, ERC-721 and ERC-4626 ("the frame account"). */
+    /** More ABIs to match by selector, after ERC-20, ERC-721 and ERC-4626. */
     standards?: readonly { name: string; abi: Abi }[];
   },
 ): Promise<DecodedCall | undefined> {

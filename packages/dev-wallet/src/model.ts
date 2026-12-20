@@ -62,43 +62,7 @@ export interface MessageRequestModel {
   hex: Hex;
 }
 
-export interface FrameModel {
-  /** "verify", "sender", "default", or the profile's name of the mode. */
-  mode: string;
-  /** What the mode means. */
-  gloss: string;
-  /** What a verify frame approves. */
-  scope?: "nothing" | "execution" | "payment" | "execution and payment";
-  /** This frame and the next run atomically. */
-  atomic: boolean;
-  /** Undefined: the sender. */
-  target?: Address;
-  targetLabel?: string;
-  value: bigint;
-  valueShown: string;
-  call?: DecodedCall;
-  gas: bigint;
-  stateGas: bigint;
-}
-
-export interface FrameTransactionRequestModel {
-  kind: "frame-transaction";
-  chain: ChainInfo;
-  /** The transaction's sender: the wallet's account. */
-  from: Address;
-  frames: FrameModel[];
-  /** "the sender", "the paymaster 0x…", or "no frame approves payment". */
-  payer: string;
-  nonce: bigint;
-  maxFeePerGas: bigint;
-  maxPriorityFeePerGas: bigint;
-  /** The frames' limits at the max fee plus their values, in the chain's currency. */
-  maxCostShown: string;
-  sigHash: Hex;
-}
-
 export type SigningRequest =
   | TransactionRequestModel
   | TypedDataRequestModel
-  | MessageRequestModel
-  | FrameTransactionRequestModel;
+  | MessageRequestModel;

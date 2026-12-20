@@ -12,10 +12,6 @@
     ".": "./src/index.ts",
     "./package.json": "./package.json"
   },
-  "dependencies": {
-    "@evmcrispr/viem-frames": "workspace:*",
-    "@forshtat/hegota-support": "0.0.1"
-  },
   "devDependencies": {
     "@types/bun": "^1.4.2"
   },
@@ -26,7 +22,6 @@
     "lint": "biome check src test",
     "test:unit": "bun test ./test/unit",
     "test:integration": "bun test ./test/integration",
-    "test:devnet": "EVMCRISPR_FRAME_DEVNET=1 bun test ./test/devnet",
     "type-check": "tsc --noEmit"
   }
 }

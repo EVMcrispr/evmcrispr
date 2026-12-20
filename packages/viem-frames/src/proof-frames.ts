@@ -15,6 +15,8 @@ import {
 import { proofFrameCandidate } from "./proof-profile";
 
 // ethereum/EIPs c1f411a6. Mode 3 has different semantics on legacy devnets.
+/** An operation with this flag reverts together with the next one. */
+export const ATOMIC_BATCH_FLAG = 0x04;
 const ELIDED = 0x40;
 const EXPIRY = "0x81413f0cf12e9b6a49b1d0439e081c577d57ffff";
 const PROTOCOL_VERIFIERS = new Set<string>(
@@ -306,12 +308,15 @@ function validate(tx: Wire, allowElided: boolean) {
     } else {
       check(Number.isInteger(flags) && flags >= 0 && flags <= 7, "flags");
       if (flags & 2) check(self, "execution approval target");
-      if (flags & 4)
+      if (flags & ATOMIC_BATCH_FLAG)
         check(
           mode !== 1 && i + 1 < tx.frames.length && tx.frames[i + 1].mode !== 1,
           "atomic batch boundary",
         );
-      if (flags & 4 || (i > 0 && tx.frames[i - 1].flags & 4))
+      if (
+        flags & ATOMIC_BATCH_FLAG ||
+        (i > 0 && tx.frames[i - 1].flags & ATOMIC_BATCH_FLAG)
+      )
         check((flags & 3) === 0, "batch approval");
       if (mode === 1 && target?.toLowerCase() === EXPIRY) {
         check(

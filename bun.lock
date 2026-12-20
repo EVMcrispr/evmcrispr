@@ -105,7 +105,6 @@
       },
       "devDependencies": {
         "@axe-core/playwright": "^4.13.0",
-        "@forshtat/hegota-support": "0.0.1",
         "@happy-dom/global-registrator": "^20.14.5",
         "@playwright/test": "^1.63.0",
         "@tailwindcss/typography": "^0.5.20",
@@ -627,10 +626,6 @@
     "packages/dev-wallet": {
       "name": "@evmcrispr/dev-wallet",
       "version": "0.11.1",
-      "dependencies": {
-        "@evmcrispr/viem-frames": "workspace:*",
-        "@forshtat/hegota-support": "0.0.1",
-      },
       "devDependencies": {
         "@types/bun": "^1.4.2",
       },
@@ -782,11 +777,9 @@
       "name": "@evmcrispr/viem-frames",
       "version": "0.11.1",
       "dependencies": {
-        "@forshtat/hegota-support": "0.0.1",
         "@noble/hashes": "1.8.0",
       },
       "devDependencies": {
-        "@evmcrispr/sdk": "workspace:*",
         "@types/bun": "^1.4.2",
       },
       "peerDependencies": {
@@ -1116,8 +1109,6 @@
     "@fontsource-variable/instrument-sans": ["@fontsource-variable/instrument-sans@5.3.0", "", {}, "sha512-u4gKbDBTNFGkg997tfQn3eHOhHuquWUFTRT/rwzuKtrxX5P2ekfs2x+LgBPP4P32+cC+vUwF1Cr+IdRoPQbrGw=="],
 
     "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@5.3.0", "", {}, "sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A=="],
-
-    "@forshtat/hegota-support": ["@forshtat/hegota-support@0.0.1", "", { "peerDependencies": { "solc": "0.8.28", "viem": "^2.57.0" }, "optionalPeers": ["solc"] }, "sha512-F6ZvduwrMBjzjoYE85DH7JHRaDyx2V2+kgSsi2eUDLiAJR1uiqp6mRzkYOLA+Y3pjxDpw60Z07mTer/4bebcZQ=="],
 
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@20.14.5", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^20.14.5" } }, "sha512-B05ID9DhSwLs6mlm1fzlkAtTIvB3duCvjJjfr19LBrlTK7VZtRjDqoTRIVv13GuYuNdhByu8LSZgThwV3Rkj7g=="],
 

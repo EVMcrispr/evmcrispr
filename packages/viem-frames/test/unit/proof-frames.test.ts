@@ -112,16 +112,6 @@ describe("EIP-8141 c1f411a6", () => {
       frames.proofFrameSigningInput(changingTransaction()).signingPreimage,
     ).toBe(vectors[0].rawTransaction);
   });
-  test("legacy profiles cannot consume the seven-field envelope", () => {
-    for (const profile of [
-      frames.eip8141TracerProfile,
-      frames.ethrexHegotaDevnetProfile,
-    ]) {
-      expect(() =>
-        frames.parseFrameTransaction(mixed.rawTransaction as Hex, profile),
-      ).toThrow(/payload items, got 7/);
-    }
-  });
   for (const vector of vectors) {
     test(vector.name, () => {
       const raw = vector.rawTransaction as Hex;

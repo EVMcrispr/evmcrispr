@@ -47,28 +47,6 @@ export const jointDevnet0 = Object.freeze({
   rpcMethods: null,
 } as const);
 
-/** Joint draft profiles cannot use the ethrex serializer, even from JS. */
-export function requireLegacyProfile(
-  chainId: number | string | undefined,
-  profile: { id: string },
-) {
-  if (
-    Number(chainId) === Number(jointDevnet0.chainId) ||
-    chainId === jointDevnet0.id ||
-    profile.id === jointDevnet0.id
-  )
-    throw new Error(
-      "Joint Devnet 0 is unsupported by the legacy frame serializer",
-    );
-  if (
-    chainId === proofFrameCandidate.id ||
-    profile.id === proofFrameCandidate.id
-  )
-    throw new Error(
-      "Unsupported offline proof frame profile for the legacy serializer",
-    );
-}
-
 /** Trusted host configuration, established out of band for this exact revision. */
 export interface ProofFrameDeployment {
   profileId: typeof proofFrameCandidate.id;

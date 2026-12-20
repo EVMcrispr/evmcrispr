@@ -1,6 +1,4 @@
-// Chains whose id other networks share (experimental only): the alt-mempool
-// devnet's 1337 is also every local devnet's, the Hegota devnet's 3151908
-// Kurtosis'. A wallet that already has a network on that id ("Localhost
+// A wallet that already has a network on a shared chain id ("Localhost
 // 8545") switches to that one, and the script's ordinary transactions
 // would go there. So the declared RPC is offered to the wallet before
 // switching, and the wallet's chain is checked to be the declared one

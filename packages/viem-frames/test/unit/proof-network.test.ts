@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { custom, type Hex, numberToHex } from "viem";
+import { type Hex, numberToHex } from "viem";
 import * as frames from "../../src";
 
 const specCommit = "c1f411a6865502735085d31db56703b33103ff21";
@@ -123,7 +123,7 @@ describe("guarded proof provider", () => {
       null,
       frames.proofFrameCandidate,
       frames.jointDevnet0,
-      frames.ethrexHegotaDevnetProfile,
+      { id: "ethrex-hegota-devnet", txType: 6 },
     ])
       await refuses(profile);
   });
@@ -147,7 +147,7 @@ describe("guarded proof provider", () => {
       { verifiers: [genesisHash] },
       { verifiers: ["0x00000000000000000000000000000000000081a1"] },
       { verifiers: [] },
-      { ...frames.ethrexHegotaDevnetProfile, ...deployment },
+      { ...deployment, txType: 6 },
     ])
       await refuses({ ...deployment, ...changes });
   });
@@ -235,186 +235,6 @@ describe("guarded proof provider", () => {
         async () => changed,
       ),
     ).rejects.toThrow(/the review/);
-  });
-});
-
-describe("legacy routing", () => {
-  const chainId = 705632405;
-  const chain = { ...frames.hegotaDevnet, id: chainId };
-  const tx = {
-    type: "frame",
-    chainId,
-    from: verifier,
-    nonce: 0,
-    frames: [frames.selfVerify() as frames.Frame],
-    maxFeePerGas: 1n,
-    maxPriorityFeePerGas: 1n,
-  } as const;
-  for (const metadata of [frames.proofFrameCandidate, frames.jointDevnet0]) {
-    test(`withFrames rejects ${metadata.id} metadata passed as a chain from JS`, () => {
-      expect(() => frames.withFrames(metadata as never)).toThrow(
-        /unsupported/i,
-      );
-    });
-    test(`frameProfileOf rejects ${metadata.id} metadata passed as a chain from JS`, () => {
-      expect(() => frames.frameProfileOf(metadata as never)).toThrow(
-        /unsupported/i,
-      );
-    });
-  }
-  test("cannot attach a legacy serializer to joint Devnet 0", () => {
-    expect(() => frames.withFrames(chain)).toThrow(/joint devnet 0/i);
-    expect(() => frames.frameProfileOf(chain)).toThrow(/joint devnet 0/i);
-  });
-  test("refuses legacy serialization for joint Devnet 0 even without a chain object", () => {
-    expect(() => frames.serializeFrameTransaction(tx)).toThrow(
-      /joint devnet 0/i,
-    );
-  });
-  test("a bigint chain ID from JS cannot bypass the legacy serializer guard", () => {
-    expect(() =>
-      frames.serializeFrameTransaction({ ...tx, chainId: 705632405n as never }),
-    ).toThrow(/joint devnet 0/i);
-  });
-  test("refuses joint devnet 0 before consulting a wallet", async () => {
-    let called = false;
-    await expect(
-      frames.sendFrameTransactionFromWallet({
-        wallet: {
-          getAddresses: async () => {
-            called = true;
-            return [];
-          },
-        } as never,
-        sender: verifier,
-        chain,
-        frames: [],
-        mempool: "canonical",
-      }),
-    ).rejects.toThrow(/joint devnet 0/i);
-    expect(called).toBe(false);
-  });
-  function legacySend(changeDuring?: string) {
-    const chain = {
-      ...frames.hegotaDevnet,
-      id: 3151908,
-      custom: { frameProfile: frames.ethrexHegotaDevnetProfile },
-    };
-    const calls: string[] = [];
-    const options = {
-      sender: verifier,
-      chain,
-      frames: [
-        {
-          mode: "verify",
-          approve: "both",
-          target: null,
-          data: "0x",
-          value: 0n,
-          gas: 40000n,
-        },
-      ],
-      mempool: "canonical",
-      fees: { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n },
-      transport: custom({
-        async request({ method }: { method: string }) {
-          calls.push(method);
-          if (method === "eth_getCode") return "0x6000";
-          if (method === changeDuring) chain.id = chainId;
-          if (method === "eth_getTransactionCount") return "0x7";
-          if (method === "ethrex_simulateFrameTransaction")
-            return { valid: true };
-          if (method === "eth_sendRawTransaction") return "0x";
-          throw new Error(`Unexpected ${method}`);
-        },
-      }),
-    } as const;
-    return { options, calls };
-  }
-  test("a chain change while reading the nonce stops the wallet request", async () => {
-    const { options, calls } = legacySend("eth_getTransactionCount");
-    await expect(
-      frames.sendFrameTransactionFromWallet({
-        ...options,
-        wallet: {
-          account: { address: verifier },
-          request: async ({ method }: { method: string }) => {
-            calls.push(method);
-          },
-        } as never,
-      }),
-    ).rejects.toThrow(/chain changed|joint devnet 0/i);
-    expect(calls).toEqual(["eth_getTransactionCount"]);
-  });
-  test("a chain change while reading the nonce stops arbitrary signature confirmation", async () => {
-    const { options, calls } = legacySend("eth_getTransactionCount");
-    await expect(
-      frames.sendFrameTransactionWithArbitrarySignature({
-        ...options,
-        signWith: async (_, sign) => {
-          calls.push("confirm");
-          return sign();
-        },
-        sign: async () => {
-          calls.push("sign");
-          return "0x01";
-        },
-      }),
-    ).rejects.toThrow(/chain changed|joint devnet 0/i);
-    expect(calls).toEqual(["eth_getCode", "eth_getTransactionCount"]);
-  });
-  test("a chain change inside confirmation stops the delayed signer", async () => {
-    const { options, calls } = legacySend();
-    await expect(
-      frames.sendFrameTransactionWithArbitrarySignature({
-        ...options,
-        signWith: async (_, sign) => {
-          options.chain.id = chainId;
-          return sign();
-        },
-        sign: async () => {
-          calls.push("sign");
-          return "0x01";
-        },
-      }),
-    ).rejects.toThrow(/chain changed|joint devnet 0/i);
-    expect(calls).not.toContain("sign");
-  });
-  for (const change of ["chain", "profile"]) {
-    test(`a legacy ${change} change while signing stops submission`, async () => {
-      const { options, calls } = legacySend();
-      await expect(
-        frames.sendFrameTransactionWithArbitrarySignature({
-          ...options,
-          sign: async () => {
-            if (change === "chain") options.chain.id = 1337;
-            else
-              options.chain.custom.frameProfile = frames.eip8141TracerProfile;
-            return "0x01";
-          },
-        }),
-      ).rejects.toThrow(/changed/i);
-      expect(calls).not.toContain("eth_sendRawTransaction");
-    });
-  }
-  test("a chain change during preflight stops submission", async () => {
-    const { options, calls } = legacySend("ethrex_simulateFrameTransaction");
-    await expect(
-      frames.sendFrameTransactionWithArbitrarySignature({
-        ...options,
-        preflight: true,
-        sign: async () => "0x01",
-      }),
-    ).rejects.toThrow(/chain changed|joint devnet 0/i);
-    expect(calls).toContain("ethrex_simulateFrameTransaction");
-    expect(calls).not.toContain("eth_sendRawTransaction");
-  });
-  test("the offline candidate cannot be installed on a legacy chain", () => {
-    expect(() =>
-      frames.withFrames(frames.hegotaDevnet, {
-        profile: frames.proofFrameCandidate as never,
-      }),
-    ).toThrow(/unsupported/i);
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   createWalletClient,
   custom,
@@ -102,12 +102,12 @@ describe("the test wallet's accounts and chains", () => {
   test("loopback RPCs only", () => {
     for (const url of [
       "http://127.0.0.1:8545",
-      "http://localhost:8570",
+      "http://localhost:8546",
       "http://[::1]:8545",
     ])
       expect(isLoopbackUrl(url)).toBe(true);
     for (const url of [
-      "https://altmempool.forshtat.com/rpc",
+      "https://rpc.example.org",
       "http://127.0.0.1.example.com",
       "not a url",
     ])
@@ -128,29 +128,29 @@ describe("the test wallet's accounts and chains", () => {
   test("switches to a loopback chain, refuses another, and an unknown one is 4902", async () => {
     const gateway = chain({
       id: 1337,
-      name: "Alt-mempool devnet",
-      rpcUrl: "https://altmempool.forshtat.com/rpc",
+      name: "Public testnet",
+      rpcUrl: "https://rpc.example.org",
     });
     const w = wallet({
       chains: [
         chain(),
         chain({
-          id: 81411,
-          name: "Frames quick devnet",
-          rpcUrl: "http://127.0.0.1:8570",
+          id: 31338,
+          name: "Second anvil",
+          rpcUrl: "http://127.0.0.1:8546",
         }),
         gateway,
       ],
     });
     const changed: unknown[] = [];
     w.provider.on("chainChanged", (id: unknown) => changed.push(id));
-    await w.request("wallet_switchEthereumChain", [{ chainId: "0x13e03" }]);
-    expect(await w.request("eth_chainId")).toBe("0x13e03");
-    expect(changed).toEqual(["0x13e03"]);
+    await w.request("wallet_switchEthereumChain", [{ chainId: "0x7a6a" }]);
+    expect(await w.request("eth_chainId")).toBe("0x7a6a");
+    expect(changed).toEqual(["0x7a6a"]);
     await expect(
       w.request("wallet_switchEthereumChain", [{ chainId: "0x539" }]),
     ).rejects.toThrow(
-      "The test wallet serves local chains only: the Alt-mempool devnet's RPC is not on this machine",
+      "The test wallet serves local chains only: the Public testnet's RPC is not on this machine",
     );
     const unknown = await w
       .request("wallet_switchEthereumChain", [{ chainId: "0x1" }])
@@ -168,6 +168,61 @@ describe("the test wallet's accounts and chains", () => {
 });
 
 describe("the test wallet's signing requests", () => {
+  for (const method of ["eth_signTransaction", "eth_sendTransaction"]) {
+    test(`${method} refuses frame requests before approval, signing or RPC`, async () => {
+      const n = node();
+      const w = wallet({ chains: [chain({}, n)] });
+      const signed = spyOn(w.account(), "signTransaction");
+      const signedHash = spyOn(w.account(), "sign");
+      try {
+        for (const fields of [
+          { type: 6 },
+          { type: 6n },
+          { type: "0x6" },
+          { type: "0x06" },
+          { type: "0x06", frames: [{ mode: "0x1" }] },
+          { type: "0X0006" },
+          { type: "6" },
+          { type: "frame" },
+          { frames: [] },
+          { nonceKeys: ["0x0"], type: "0x2" },
+          { signatures: [], nonceSeq: "0x0" },
+          { frames: null, type: "0x2" },
+          { frames: [{ mode: "0x1" }], type: 2 },
+        ])
+          await expect(
+            w.request(method, [{ from: ANVIL_0, to: TO, ...fields }]),
+          ).rejects.toMatchObject({ code: 4200 });
+        for (const params of [[], [null], [[{ type: 6 }]], [{}, { type: 6 }]])
+          await expect(w.request(method, params)).rejects.toMatchObject({
+            code: -32602,
+          });
+        expect(n.calls).toHaveLength(0);
+        expect(w.shown).toHaveLength(0);
+        expect(signed).not.toHaveBeenCalled();
+        expect(signedHash).not.toHaveBeenCalled();
+      } finally {
+        signed.mockRestore();
+        signedHash.mockRestore();
+      }
+    });
+  }
+
+  test("eth_signTransaction signs an ordinary transfer without submitting it", async () => {
+    const n = node();
+    const w = wallet({ chains: [chain({}, n)] });
+    const raw = await w.request("eth_signTransaction", [
+      { from: ANVIL_0, to: TO, type: "0x2", value: "0x7" },
+    ]);
+    expect(w.shown).toMatchObject([
+      { kind: "transaction", method: "eth_signTransaction" },
+    ]);
+    expect(parseTransaction(raw).value).toBe(7n);
+    expect(n.calls.some((c) => c.method === "eth_sendRawTransaction")).toBe(
+      false,
+    );
+  });
+
   test("eth_sendTransaction: shown filled in, signed on Approve, sent to the chain's RPC", async () => {
     const n = node();
     const w = wallet({ chains: [chain({}, n)] });
@@ -229,8 +284,8 @@ describe("the test wallet's signing requests", () => {
       chains: [
         chain({
           id: 1337,
-          name: "Alt-mempool devnet",
-          rpcUrl: "https://altmempool.forshtat.com/rpc",
+          name: "Public testnet",
+          rpcUrl: "https://rpc.example.org",
         }),
       ],
     });
@@ -264,7 +319,7 @@ describe("the test wallet's signing requests", () => {
     const w = wallet();
     const typed = {
       domain: {
-        name: "EVMcrispr Frame Account",
+        name: "Example Exchange",
         version: "1",
         chainId: 31337,
         verifyingContract: TO,
@@ -276,10 +331,10 @@ describe("the test wallet's signing requests", () => {
           { name: "chainId", type: "uint256" },
           { name: "verifyingContract", type: "address" },
         ],
-        FrameTransaction: [{ name: "sigHash", type: "bytes32" }],
+        Order: [{ name: "orderId", type: "bytes32" }],
       },
-      primaryType: "FrameTransaction",
-      message: { sigHash: `0x${"cd".repeat(32)}` },
+      primaryType: "Order",
+      message: { orderId: `0x${"cd".repeat(32)}` },
     };
     const signature = await w.request("eth_signTypedData_v4", [
       ANVIL_0,
@@ -287,10 +342,10 @@ describe("the test wallet's signing requests", () => {
     ]);
     expect(w.shown[0]).toMatchObject({
       kind: "typed-data",
-      primaryType: "FrameTransaction",
-      domain: { name: "EVMcrispr Frame Account", chainId: 31337 },
+      primaryType: "Order",
+      domain: { name: "Example Exchange", chainId: 31337 },
       fields: [
-        { name: "sigHash", type: "bytes32", shown: `0x${"cd".repeat(32)}` },
+        { name: "orderId", type: "bytes32", shown: `0x${"cd".repeat(32)}` },
       ],
     });
     const { EIP712Domain: _, ...types } = typed.types;
@@ -298,7 +353,7 @@ describe("the test wallet's signing requests", () => {
       await recoverTypedDataAddress({
         ...typed,
         types,
-        primaryType: "FrameTransaction",
+        primaryType: "Order",
         signature,
       } as never),
     ).toBe(ANVIL_0);

@@ -512,8 +512,7 @@ export function createRunManager(deps: RunDeps): RunManager {
         // A wallet request is sent in the form it is described in: what
         // the held action shows is the very value the wallet receives.
         //
-        // A change to a chain whose id other networks share (the
-        // alt-mempool and Hegota devnets, experimental) offers the wallet
+        // A change to a chain whose id other networks share offers the wallet
         // its declared RPC and checks the wallet's chain is that one before
         // the script goes on.
         wallet: (action, ctx) => {

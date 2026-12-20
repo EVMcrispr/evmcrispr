@@ -205,9 +205,7 @@ const experimentalChainIds = new Set(
   experimentalModuleChains.map((def) => def.id),
 );
 
-/** The terminal's networks, with or without the experimental ones (the
- *  alt-mempool devnet, a local anvil and the chains experimental modules
- *  declare). */
+/** The experimental flag enables local anvil and experimental module chains. */
 export function networks(experimental: boolean) {
   const extraChains = experimental
     ? [...moduleExtraChains, localAnvilChain]
@@ -245,9 +243,7 @@ export const { chains, rpcUrls, transports } = networks(
   isExperimentalEnabled(),
 );
 
-/** A chain the terminal lists whose id other networks share (`sharedId`,
- *  from an experimental module: the alt-mempool devnet's 1337, the Hegota
- *  devnet's 3151908). A wallet on that id is checked to be it. */
+/** A shared chain ID requires checking the wallet against the declared network. */
 export function sharedChain(
   chainId: number,
   experimental: boolean = isExperimentalEnabled(),

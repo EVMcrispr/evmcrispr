@@ -27,7 +27,6 @@ import type { HDAccount } from "viem/accounts";
 import { testAccounts } from "./accounts";
 import { type AbiFor, decodeCall, type Read } from "./decode";
 import { TestWalletError } from "./errors";
-import { signFrameRequest } from "./frames";
 import { isLoopbackUrl } from "./loopback";
 import type {
   ChainInfo,
@@ -122,7 +121,7 @@ export function createTestWallet({
   approve: (request: SigningRequest) => Promise<boolean>;
   /** ABIs the host vouches for (verified sources). */
   abiFor?: AbiFor;
-  /** More ABIs to match by selector, named ("the frame account"). */
+  /** More ABIs to match by selector. */
   standards?: readonly { name: string; abi: Abi }[];
 }): TestWallet {
   const accounts = testAccounts();
@@ -219,7 +218,24 @@ export function createTestWallet({
     params: unknown,
   ): Promise<Hex> {
     const c = served();
-    const p = (params ?? {}) as Record<string, unknown>;
+    if (!params || typeof params !== "object" || Array.isArray(params))
+      throw new TestWalletError(INVALID, "Expected a transaction object");
+    const p = params as Record<string, unknown>;
+    // Never let an unrecognized type or a disguised frame request become
+    // an ordinary transfer or deployment during transaction preparation.
+    const type = p.type;
+    const ordinary =
+      type === undefined ||
+      (typeof type === "number" && [0, 1, 2, 3, 4].includes(type)) ||
+      (typeof type === "string" && /^(?:0x)?0*[0-4]$/i.test(type));
+    if (
+      !ordinary ||
+      "frames" in p ||
+      "nonceKeys" in p ||
+      "nonceSeq" in p ||
+      "signatures" in p
+    )
+      throw new TestWalletError(UNSUPPORTED, "Unsupported transaction type");
     const account = signer(p.from);
     const invalid = (what: string) =>
       new TestWalletError(
@@ -452,26 +468,10 @@ export function createTestWallet({
       case "eth_signTypedData_v4":
         return typedData(list);
       case "eth_sendTransaction":
-        return transaction("eth_sendTransaction", list[0]);
-      case "eth_signTransaction": {
-        const tx = list[0] as { type?: unknown; from?: unknown } | undefined;
-        if (tx?.type === "0x6" || tx?.type === "0x06") {
-          const c = served();
-          return signFrameRequest(tx, {
-            account: signer(tx.from),
-            chain: info(c),
-            nativeShown: (v) => native(c, v),
-            ask,
-            decode: (to, data) =>
-              decodeCall(
-                { chainId: c.id, to, data },
-                { abiFor, read: readOn(c), standards },
-              ),
-            labelOf: (a) => labelOf(c.id, a),
-          });
-        }
-        return transaction("eth_signTransaction", list[0]);
-      }
+      case "eth_signTransaction":
+        if (list.length !== 1)
+          throw new TestWalletError(INVALID, "Expected one transaction");
+        return transaction(method, list[0]);
       default: {
         if (!READS.has(method))
           throw new TestWalletError(

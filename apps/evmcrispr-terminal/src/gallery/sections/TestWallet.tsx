@@ -8,7 +8,6 @@ import {
 import { Both, Example, Section } from "../kit";
 
 const ANVIL = { id: 31337, name: "Local anvil" };
-const QUICK = { id: 81411, name: "Frames quick devnet" };
 const ME = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 const TOKEN = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
 const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
@@ -63,16 +62,16 @@ const DEPLOYMENT: SigningRequest = {
 
 const TYPED: SigningRequest = {
   kind: "typed-data",
-  chain: QUICK,
+  chain: ANVIL,
   from: ME,
   domain: {
-    name: "EVMcrispr Frame Account",
+    name: "Example Exchange",
     version: "1",
-    chainId: 81411,
+    chainId: 31337,
     verifyingContract: TOKEN,
   },
-  primaryType: "FrameTransaction",
-  fields: [{ name: "sigHash", type: "bytes32", shown: `0x${"cd".repeat(32)}` }],
+  primaryType: "Order",
+  fields: [{ name: "orderId", type: "bytes32", shown: `0x${"cd".repeat(32)}` }],
 };
 
 const TEXT: SigningRequest = {
@@ -85,59 +84,13 @@ const TEXT: SigningRequest = {
 
 const BYTES: SigningRequest = { ...TEXT, text: undefined, hex: "0x00ff01" };
 
-const FRAMES: SigningRequest = {
-  kind: "frame-transaction",
-  chain: QUICK,
-  from: ME,
-  frames: [
-    {
-      mode: "verify",
-      gloss: "approves the transaction for the sender",
-      scope: "execution and payment",
-      atomic: false,
-      value: 0n,
-      valueShown: "0 ETH",
-      gas: 30_000n,
-      stateGas: 0n,
-    },
-    {
-      mode: "sender",
-      gloss: "a call made by the sender",
-      atomic: true,
-      target: TOKEN,
-      value: 0n,
-      valueShown: "0 ETH",
-      call: TRANSFER.call,
-      gas: 50_000n,
-      stateGas: 200_000n,
-    },
-    {
-      mode: "default",
-      gloss: "a call made by the entry point",
-      atomic: false,
-      target: BOB,
-      value: 10n ** 15n,
-      valueShown: "0.001 ETH",
-      gas: 21_000n,
-      stateGas: 200_000n,
-    },
-  ],
-  payer: "the sender",
-  nonce: 0n,
-  maxFeePerGas: 1_201_000_000n,
-  maxPriorityFeePerGas: 1_000_000n,
-  maxCostShown: "0.0006 ETH",
-  sigHash: `0x${"ab".repeat(32)}`,
-};
-
 const STATES: [string, SigningRequest][] = [
   ["transaction, decoded (ERC-20, deployed in this session)", TRANSFER],
   ["transaction, not decoded", UNDECODED],
   ["deployment", DEPLOYMENT],
-  ["typed data (a frame account's authorization)", TYPED],
+  ["typed data (an order)", TYPED],
   ["message as text", TEXT],
   ["message that is not text", BYTES],
-  ["frame transaction", FRAMES],
 ];
 
 export function TestWallet() {
