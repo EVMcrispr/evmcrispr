@@ -64,6 +64,11 @@ batch (
 
 - All commands in the batch are combined into a single atomic transaction
   (EIP-5792 `wallet_sendCalls` for EOAs, batched Safe transaction for Safes)
+- A wallet without `wallet_sendCalls` can still send the batch when the
+  account is already delegated with EIP-7702 to a contract that runs
+  batches (ERC-7579 or ERC-7821 `execute`, such as MetaMask's
+  EIP7702StatelessDeleGator): the batch goes out as one transaction from the
+  account to itself, which the wallet asks to sign like any other
 - If any command in the batch reverts, the entire batch reverts
 - Event captures (`->`) on a batch apply to the combined transaction receipt
 - Revert captures (`-!>` / `-?!>`) on a batch catch the combined transaction revert
