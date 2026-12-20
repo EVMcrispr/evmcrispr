@@ -786,6 +786,7 @@
       "version": "0.11.1",
       "dependencies": {
         "@forshtat/hegota-support": "0.0.1",
+        "@noble/hashes": "1.8.0",
       },
       "devDependencies": {
         "@evmcrispr/sdk": "workspace:*",

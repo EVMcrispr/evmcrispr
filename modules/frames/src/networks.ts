@@ -14,6 +14,9 @@ import { type Chain, defineChain } from "viem";
 import { chains } from "./chains";
 import type { MempoolAdmission } from "./simulate/admission";
 
+// Metadata only. Neither has a compatible send path.
+export { jointDevnet0, proofFrameCandidate } from "@evmcrispr/viem-frames";
+
 /** How a network's client charges a frame's own gas, as `sim:fork`
  *  models it (both measured on the chains). */
 export interface FrameGasRules {

@@ -15,7 +15,7 @@ import {
 import { sendAccountFrameTransaction } from "./account";
 import { type FrameModuleAction, postVerifyCheckName } from "./frame-action";
 import { requireLimits } from "./layout";
-import { frameNetwork, frameNetworkNames } from "./networks";
+import { frameNetwork, frameNetworkNames, jointDevnet0 } from "./networks";
 
 /** What a wallet that refused to sign a plain sender's transaction is told. */
 export const PLAIN_SENDER_HINT =
@@ -32,6 +32,8 @@ export async function sendFrameAction(
   ctx: ModuleActionSendCtx,
 ): Promise<unknown> {
   const { account, frames, mempool } = action.data;
+  if (action.chainId === Number(jointDevnet0.chainId))
+    throw new Error("Joint Devnet 0 uses an unsupported revision of EIP-8141");
   const network = frameNetwork(action.chainId);
   if (!network)
     throw new Error(

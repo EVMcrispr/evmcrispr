@@ -6,6 +6,7 @@ import { ethrexHegotaDevnetProfile } from "@evmcrispr/viem-frames";
 import { custom, type Hash, type Transport, type WalletClient } from "viem";
 import { frameAction } from "../../src/actions";
 import type { FrameModuleAction } from "../../src/frame-action";
+import * as networks from "../../src/networks";
 import {
   ACCOUNT,
   accountAction,
@@ -353,4 +354,20 @@ describe("the frames module sends its frame action", () => {
       expect(receipt.status).toBe("success");
     });
   });
+});
+
+test("joint Devnet 0 has no legacy route and the candidate stays offline", async () => {
+  const gateway = frameGateway();
+  const fw = frameWallet();
+  const c = ctx(fw.wallet, gateway.transport);
+  const unsupported = { ...plainAction(), chainId: 705632405 };
+  expect(networks.frameNetwork(unsupported.chainId)).toBeUndefined();
+  await expect(send(unsupported, c.ctx)).rejects.toThrow(/joint devnet 0/i);
+  expect(fw.asked).toHaveLength(0);
+  expect(networks.proofFrameCandidate.chainId).toBeNull();
+  expect(
+    networks.frameNetworks.some(
+      (n) => n.switchTo === networks.proofFrameCandidate.id,
+    ),
+  ).toBe(false);
 });

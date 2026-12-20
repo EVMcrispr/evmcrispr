@@ -28,7 +28,7 @@ import {
   type Transport,
   type WalletClient,
 } from "viem";
-import { altMempoolDevnet, frameProfileOf, frameSidecarOf } from "./chain";
+import { altMempoolDevnet, frameSidecarOf, pinLegacyChain } from "./chain";
 import type { FrameSpecLike } from "./frame-specs";
 import { printable } from "./printable";
 import {
@@ -289,7 +289,8 @@ export async function sendFrameTransactionFromWallet({
   /** false: return once the mempool admits it (a chain that never mines). */
   waitForReceipt?: boolean;
 }): Promise<{ hash: Hash; receipt?: FrameTransactionReceipt }> {
-  const profile = frameProfileOf(chain);
+  const pin = pinLegacyChain(chain);
+  const { chainId, profile } = pin;
   if (typeof sender !== "string" || !isAddress(sender, { strict: false }))
     throw new Error(`The sender ${printable(sender, 60)} is not an address`);
   const requests = framesWithLimits(frames, profile);
@@ -327,7 +328,7 @@ export async function sendFrameTransactionFromWallet({
     givenFees,
   );
   const unsigned = newTx({
-    chainId: chain.id,
+    chainId,
     sender,
     nonceSeq: BigInt(nonce),
     frames: requests,
@@ -336,6 +337,7 @@ export async function sendFrameTransactionFromWallet({
   });
   const payer = logFees(unsigned, profile, onLog);
 
+  pin.assertCurrent();
   const answer: unknown = await wallet
     .request({
       method: "eth_signTransaction",
@@ -354,7 +356,7 @@ export async function sendFrameTransactionFromWallet({
 
   return submitFrameTransaction({
     gateway,
-    chain,
+    pin,
     signed,
     mempool,
     payer,

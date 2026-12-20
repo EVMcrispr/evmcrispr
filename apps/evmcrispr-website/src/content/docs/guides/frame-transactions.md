@@ -9,8 +9,7 @@ native form of what EVMcrispr does with `batch`: one signed unit carrying many
 steps, with validation and payment as part of the transaction itself. The
 `frames` module writes one from a block and sends it on one of two devnets:
 
-- `hegotaDevnet` (chain 3151908), the public devnet of the Hegotá upgrade,
-  where EIP-8141 is scheduled. Its node admits a frame transaction under
+- `hegotaDevnet` (chain 3151908), the ethrex Hegota devnet. Its node admits a frame transaction under
   EIP-8141's own mempool rules, and it runs checks after the transaction
   ([post-verify](#checks-after-everything-post-verify)).
 - `framesAltMempool` (chain 81413), a devnet you run on your machine with an
@@ -459,6 +458,54 @@ devnet: no POST_TX frames, and `sim:fork` checks none of its mempool's rules.
   `framesAltMempool` among them; any other chain is refused by name. Only
   `framesAltMempool` has an alternative mempool, and only the Hegota devnet
   runs POST_TX assertion frames (`post-verify`, above).
+
+## Review proof frames offline
+
+The [December 19 EIP-8141 draft](https://github.com/ethereum/EIPs/blob/c1f411a6865502735085d31db56703b33103ff21/EIPS/eip-8141.md)
+uses mode 3 for PROOF. The ethrex Hegota devnet uses it for POST_TX.
+The draft is available in JavaScript for offline inspection only. It has
+no EVML send path. Joint Devnet 0 (705632405) follows an older revision,
+and compatibility with a later joint devnet remains unverified.
+
+Install with `bun add @evmcrispr/viem-frames viem` and run the example
+as an ES module in a runtime with `structuredClone`. All values are
+illustrative. No network connection or wallet is needed.
+
+```js
+import {
+  reviewProofFrameTransaction, finalizeProofFrameTransaction,
+  decodeProofFrameTransaction,
+} from "@evmcrispr/viem-frames"
+import { numberToHex } from "viem"
+
+const review = reviewProofFrameTransaction({
+  chainId: 31337n, nonceKeys: [], nonce: 0n,
+  sender: "0x1111111111111111111111111111111111111111",
+  fees: { maxFeeWei: 10n ** 18n, maxPriorityFeePerGasWei: 10n ** 9n },
+  blobVersionedHashes: [],
+  frames: [{
+    mode: 3, flags: 0, target: "0x2222222222222222222222222222222222222222",
+    limits: { execution: 8000n, state: 0n }, valueWei: 0n,
+    key: numberToHex(1, { size: 32 }), message: numberToHex(0, { size: 32 }),
+    proofLength: 2,
+  }, {
+    mode: 1, flags: 3, target: null,
+    limits: { execution: 80000n, state: 0n }, valueWei: 0n, data: "0x",
+  }],
+})
+console.log(review.request.fees, review.operations, review.signingPreimage)
+
+const result = finalizeProofFrameTransaction(review, ["0x0001"]) // dummy proof
+const checked = finalizeProofFrameTransaction(review, result.rawTransaction)
+console.log(checked.txHash, checked.payloadHash)
+console.log(decodeProofFrameTransaction(checked.rawTransaction))
+```
+
+The fee budget is total wei and the priority fee is wei per gas. Review the
+resolved claim and proof length in bytes before obtaining proofs. Finalization
+compares the complete signing input. Different proofs of equal length can
+have the same transaction ID and different payload hashes. The dummy proof
+demonstrates encoding only. Proof validity and execution remain unchecked.
 
 ## Combining with
 

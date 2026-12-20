@@ -12,6 +12,7 @@ import {
 import { parseAccount } from "viem/accounts";
 import { estimateFeesPerGas, getCode, getTransactionCount } from "viem/actions";
 import { ethrexHegotaDevnetProfile } from "./profiles";
+import { requireLegacyProfile } from "./proof-profile";
 import { frameSerializer, toFrameTx } from "./serializer";
 import type {
   Frame,
@@ -290,6 +291,7 @@ export function withFrames<const chain extends Chain>(
     sidecar?: boolean;
   } = {},
 ): chain {
+  requireLegacyProfile(chain.id, profile);
   // The prepare hook is typed `never` to get past viem's request type, which
   // knows no `frames`; the result is the chain it was given, with more hooks.
   return defineChain({
@@ -325,9 +327,31 @@ export function frameSidecarOf(chain: Chain | undefined): boolean {
   return chain?.custom?.frameSidecar === true;
 }
 
+function checkedProfile(chainId: number | undefined, custom: Chain["custom"]) {
+  const profile = (custom?.frameProfile as Profile | undefined) ?? tracer;
+  requireLegacyProfile(chainId, profile);
+  return profile;
+}
+
 /** The profile a chain was given by `withFrames`. */
 export function frameProfileOf(chain: Chain | undefined): Profile {
-  return (chain?.custom?.frameProfile as Profile | undefined) ?? tracer;
+  return checkedProfile(chain?.id, chain?.custom);
+}
+
+/** Keep the checked ID and profile together across RPC reads and wallet prompts. */
+export function pinLegacyChain(chain: Chain) {
+  const chainId = chain.id;
+  const profile = checkedProfile(chainId, chain.custom);
+  const profileId = profile.id;
+  function assertCurrent() {
+    if (
+      chain.id !== chainId ||
+      checkedProfile(chainId, chain.custom) !== profile ||
+      profile.id !== profileId
+    )
+      throw new Error("The frame chain changed its ID or profile");
+  }
+  return { chain, chainId, profile, assertCurrent };
 }
 
 /** The public EIP-8141 / ERC-8421 devnet (chain 1337) that the alt-mempool workshop runs on. */

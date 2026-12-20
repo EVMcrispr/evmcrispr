@@ -3,10 +3,10 @@
 [EIP-8141](https://eips.ethereum.org/EIPS/eip-8141) frame transactions in
 viem, submitted through the
 [ERC-8421 alternative mempool](https://docs.altmempool.wtf/) or a node's
-canonical mempool. Experimental: EIP-8141 is a draft, and the encoding follows
-the devnets' (`@forshtat/hegota-support`'s ethrex profile), so expect breaking
-changes with them. It ships no account contract: a contract sender's
-signature is the caller's to produce.
+canonical mempool. Experimental: EIP-8141 is a draft, and the send path follows
+the ethrex profiles in `@forshtat/hegota-support`. Expect breaking changes
+with the devnets. The caller supplies any contract sender's signature.
+See [offline proof frames](#offline-proof-frames) for the separate draft codec.
 
 ```sh
 bun add @evmcrispr/viem-frames viem
@@ -112,3 +112,132 @@ sized when the transaction is prepared:
   prepare and send against a mocked sidecar, receipts.
 - `bun run test:devnet`: a real self-relayed transfer, admitted by the alt
   mempool. Add `VIEM_FRAMES_DEVNET_MINED=1` to also wait for it to be mined.
+
+## Offline proof frames
+
+The offline codec follows the [EIP-8141 draft at c1f411a6](https://github.com/ethereum/EIPs/blob/c1f411a6865502735085d31db56703b33103ff21/EIPS/eip-8141.md).
+The [13 upstream vectors](https://github.com/ethereum/EIPs/blob/c1f411a6865502735085d31db56703b33103ff21/assets/eip-8141/transaction-hash-vectors.json)
+are copied unchanged into `test/fixtures/transaction-hash-vectors.json` under
+[CC0](https://github.com/ethereum/EIPs/blob/c1f411a6865502735085d31db56703b33103ff21/LICENSE.md).
+
+Although the draft also uses type `0x06`, the installed
+`@forshtat/hegota-support@0.0.1` tracer and Hegota decoders expect nine and
+eleven payload items respectively. Both reject the seven-item draft envelope.
+The tracer has no mode 3 and Hegota calls it POST_TX. Both use a separate
+signatures list, per-gas caps and Keccak-based identities. Their serializers,
+profiles and senders remain specific to those devnets. The draft codec reuses
+viem for RLP and Keccak and uses `@noble/hashes` for SHAKE256.
+
+`ProofFrameTransaction` takes bigint `chainId` and `nonce`, empty
+`nonceKeys: []`, a `sender`, `frames`, `fees` and `blobVersionedHashes`.
+Use `fees.maxFeeWei` for the total fee budget across all gas dimensions and
+`fees.maxPriorityFeePerGasWei` for the tip in wei per gas. Both are bigint.
+The codec rejects extra fields, including `maxFeePerGas`.
+
+Every frame takes numeric `mode` and `flags`, `target` (null resolves to
+the sender), bigint `limits.execution` and `limits.state` in gas, and bigint
+`valueWei`. Modes 0–2 take hex `data`. Leading proof frames (mode 3) take
+hex `key`, `message` and `proof` instead. For a `ProofFrameRequest`, replace
+each `proof` with `proofLength`, a number of bytes.
+
+- `proofFrameSigningInput(request)` derives the typed `signingPreimage`
+  from the claims and lengths alone. It returns the 40-byte SHAKE256
+  `wideSigHash`, its 32-byte prefix as both `sigHash` and `txHash`, and
+  each proof's verifier, claim, resolved claim, length and elided bytes.
+- `encodeProofFrameTransaction(tx)` and `decodeProofFrameTransaction(raw)`
+  convert between a complete transaction and canonical typed RLP.
+  `hashProofFrameTransaction(tx)` returns the signing fields plus
+  `rawTransaction` and its Keccak-256 `payloadHash`. Replacing a proof with
+  different bytes of the same length changes only the wire bytes and payload hash.
+- `hashProofFrameInput(raw)` also accepts partially or fully elided inputs
+  for hashing. A transaction containing an elision flag always fails decoding.
+
+These functions check structural constraints and static gas caps. They do
+not verify proofs, check chain state, sign or broadcast transactions.
+
+### Review and finalize offline
+
+Run this ES module with Bun or Node with `structuredClone`. The chain ID and
+addresses are example data. No network or wallet is needed.
+
+```js
+import {
+  reviewProofFrameTransaction, finalizeProofFrameTransaction,
+  decodeProofFrameTransaction,
+} from "@evmcrispr/viem-frames"
+import { numberToHex } from "viem"
+
+const review = reviewProofFrameTransaction({
+  chainId: 31337n, nonceKeys: [], nonce: 0n,
+  sender: "0x1111111111111111111111111111111111111111",
+  fees: { maxFeeWei: 10n ** 18n, maxPriorityFeePerGasWei: 10n ** 9n },
+  blobVersionedHashes: [],
+  frames: [{
+    mode: 3, flags: 0, target: "0x2222222222222222222222222222222222222222",
+    limits: { execution: 8000n, state: 0n }, valueWei: 0n,
+    key: numberToHex(1, { size: 32 }), message: numberToHex(0, { size: 32 }),
+    proofLength: 2,
+  }, {
+    mode: 1, flags: 3, target: null,
+    limits: { execution: 80000n, state: 0n }, valueWei: 0n, data: "0x",
+  }],
+})
+console.log(review.request.fees, review.operations, review.signingPreimage)
+
+const result = finalizeProofFrameTransaction(review, ["0x0001"]) // dummy proof
+const checked = finalizeProofFrameTransaction(review, result.rawTransaction)
+console.log(checked.txHash, checked.payloadHash)
+console.log(decodeProofFrameTransaction(checked.rawTransaction))
+```
+
+`reviewProofFrameTransaction` freezes a copy of the input along with the
+signing fields and operations. Inspect every operation, its flags, resolved
+target, gas limits and value, plus the chain ID, sender, nonce, blobs, total
+fee budget and tip. A 32- or 40-byte zero message resolves to the corresponding
+signing digest. Explicit messages remain literal. Show the resolved claims
+and proof lengths in bytes before asking for proofs.
+
+Pass the original review to `finalizeProofFrameTransaction` in the same
+module instance. A copy or deserialized review must be reviewed again.
+Provide either one byte string per proof in frame order or the entire
+returned transaction as hex. Finalization checks the full signing preimage
+including all claim bytes and proof lengths. **A match establishes byte
+consistency only.** An invalid proof of the right length can still match.
+Use `decodeProofFrameTransaction` directly for offline inspection of
+compatible bytes from an unknown chain.
+
+### Deployment boundary
+
+`proofFrameCandidate` identifies this draft by commit. Its provisional protocol
+verifiers end in `81a1` (secp256k1) and `81a3` (leanSPHINCS). The expiry
+verifier is a separate contract. The compatible fixture release, chain ID,
+genesis, fork and RPC methods are unknown. There is no built-in deployment,
+default endpoint or Devnet 1 assignment.
+
+`jointDevnet0` records the [older draft](https://notes.ethereum.org/@ethpandaops/hegota-devnet-0),
+[execution fixtures](https://github.com/ethereum/execution-specs/releases/tag/tests-hegota-devnet%40v0.1.0)
+and [network metadata](https://github.com/ethpandaops/hegota-devnets/tree/932e19dda3e72d6db196b9fec68432c4b2d73ff0/network-configs/devnet-0/metadata)
+for chain 705632405. The Bogota fork timestamp is 1797254880 and Heze
+activates at epoch 20. The older [leanSPHINCS key and proof layout](https://pq.ethereum.org/briefs/acdt107/)
+is incompatible. Both joint profiles are excluded from legacy routing.
+The ethrex Hegota devnet (3151908) and the alt-mempool devnets keep their
+own serializers.
+
+For a **separately verified deployment**, a host can call
+`await requestProofFrameTransaction(review, deployment, request, provider)`.
+The host must independently verify a fixture release for the exact revision
+and provision a trusted `ProofFrameDeployment` outside EVML. Pin the
+candidate's `profileId` (from `proofFrameCandidate.id`) and `specCommit`,
+`fixtureRelease`, bigint `chainId`, `genesisHash`, fork name and activation
+timestamp in Unix seconds (bigint), supported `rpcMethods` and a list of
+compatible `verifiers`, including custom verifier contracts. An empty list
+is sufficient only for a proof-free request.
+
+Supply a trusted uncached `request({ method, params })` returning the raw
+RPC result. The guard reads `eth_chainId` and `eth_getBlockByNumber` for
+genesis and latest, checks the fork timestamp, then calls the asynchronous
+`provider(review)`. It finalizes the returned proofs or full bytes and
+repeats the network checks before returning. RPC reads cannot establish
+the release, verify contract behavior or detect a dishonest node. The
+host controls both callbacks and must keep them bound to the trusted
+configuration. The package supplies no signer or broadcaster for this draft.

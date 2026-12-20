@@ -43,6 +43,27 @@ export {
 export { printable } from "./printable";
 export { ethrexHegotaDevnetProfile } from "./profiles";
 export {
+  decodeProofFrameTransaction,
+  encodeProofFrameTransaction,
+  hashProofFrameInput,
+  hashProofFrameTransaction,
+  type ProofFrameRequest,
+  type ProofFrameTransaction,
+  proofFrameSigningInput,
+} from "./proof-frames";
+export {
+  jointDevnet0,
+  type ProofFrameDeployment,
+  type ProofFrameRpc,
+  proofFrameCandidate,
+} from "./proof-profile";
+export {
+  finalizeProofFrameTransaction,
+  type ProofFrameReview,
+  requestProofFrameTransaction,
+  reviewProofFrameTransaction,
+} from "./proof-review";
+export {
   describeFrameTransaction,
   type FrameLogLevel,
   FrameTransactionDroppedError,

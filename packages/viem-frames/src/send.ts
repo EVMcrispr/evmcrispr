@@ -23,6 +23,7 @@ import {
   altMempoolDevnet,
   frameProfileOf,
   frameSidecarOf,
+  pinLegacyChain,
   sidecarGasPrice,
   withFrames,
 } from "./chain";
@@ -315,7 +316,7 @@ async function receiptOrDrop(
  */
 export async function submitFrameTransaction({
   gateway,
-  chain,
+  pin,
   signed,
   mempool,
   payer,
@@ -326,7 +327,7 @@ export async function submitFrameTransaction({
   preflight = false,
 }: {
   gateway: FrameClient;
-  chain: Chain;
+  pin: ReturnType<typeof pinLegacyChain>;
   signed: FrameTx;
   mempool: "alt" | "canonical";
   /** Already printable. */
@@ -344,12 +345,14 @@ export async function submitFrameTransaction({
    *  says no. A node that does not serve the method is not asked again. */
   preflight?: boolean;
 }): Promise<{ hash: Hash; receipt?: FrameTransactionReceipt }> {
-  const profile = frameProfileOf(chain);
+  pin.assertCurrent();
+  const { chain, profile } = pin;
   const sidecar = frameSidecarOf(chain);
   const explorer = chain.blockExplorers?.default.url;
   const sender = printable(signed.sender, 60);
   const expected = txHash(profile, signed) as Hash;
   const submit = async () => {
+    pin.assertCurrent();
     let answer: unknown;
     try {
       answer =
@@ -578,7 +581,8 @@ export async function sendFrameTransactionWithArbitrarySignature({
   /** false: return once the mempool admits it (a chain that never mines). */
   waitForReceipt?: boolean;
 }): Promise<{ hash: Hash; receipt?: FrameTransactionReceipt }> {
-  const profile = frameProfileOf(chain);
+  const pin = pinLegacyChain(chain);
+  const { chainId, profile } = pin;
   const sidecar = frameSidecarOf(chain);
 
   // It goes into every line below: refused here unless it is an address.
@@ -604,7 +608,7 @@ export async function sendFrameTransactionWithArbitrarySignature({
   const nonce = await readNonce(gateway, sender);
   const fees = await readFees(gateway, sidecar, maxFeePerGasCap, givenFees);
   const unsigned: FrameTx = newTx({
-    chainId: chain.id,
+    chainId,
     sender,
     nonceSeq: BigInt(nonce),
     frames: requests,
@@ -621,7 +625,11 @@ export async function sendFrameTransactionWithArbitrarySignature({
     profile,
     sigHash: hashToSign,
   });
-  const ask = () => sign(hashToSign);
+  const ask = async () => {
+    pin.assertCurrent();
+    return sign(hashToSign);
+  };
+  if (signWith) pin.assertCurrent();
   const signature: unknown = await (signWith
     ? signWith(description, ask)
     : ask());
@@ -646,7 +654,7 @@ export async function sendFrameTransactionWithArbitrarySignature({
 
   return submitFrameTransaction({
     gateway,
-    chain,
+    pin,
     signed,
     mempool,
     payer,

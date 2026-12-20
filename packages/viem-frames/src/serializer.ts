@@ -17,6 +17,7 @@ import {
   serializeTransaction,
   type TransactionSerializable,
 } from "viem";
+import { requireLegacyProfile } from "./proof-profile";
 import type { FrameTransactionSerializable, FrameTx, Profile } from "./types";
 
 export function isFrameTransaction(
@@ -34,8 +35,10 @@ export function toFrameTx(
   tx: FrameTransactionSerializable,
   profile: Profile = tracer,
 ): FrameTx {
+  const { chainId } = tx;
+  requireLegacyProfile(chainId, profile);
   return newTx({
-    chainId: tx.chainId,
+    chainId,
     sender: tx.from,
     nonceSeq: BigInt(tx.nonce),
     nonceKeys: tx.nonceKeys ? [...tx.nonceKeys] : undefined,
