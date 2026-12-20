@@ -10,12 +10,3 @@ export function rejectNative(token: Address): void {
     );
   }
 }
-
-/** Case-insensitive address equality. */
-export function sameAddress(a?: unknown, b?: unknown): boolean {
-  return (
-    typeof a === "string" &&
-    typeof b === "string" &&
-    a.toLowerCase() === b.toLowerCase()
-  );
-}

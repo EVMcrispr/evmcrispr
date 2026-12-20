@@ -1,11 +1,11 @@
 import {
   contract,
   defineEvent,
+  lastBy,
   line,
   say,
   stateCandidate,
 } from "@evmcrispr/sdk";
-import { lastBy } from "./_shared";
 
 export default defineEvent({
   name: "roleAdminChanged",

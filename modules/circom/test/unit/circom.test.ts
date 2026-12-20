@@ -6,10 +6,8 @@ import {
   CIRCOM2_VERSION,
   circuitName,
   compileCircomCached,
-  crawlIncludes,
   INLINE_ROOT_NAME,
   parseR1csConstraints,
-  resolveInclude,
   virtualizeSources,
 } from "../../src/utils/circom";
 import { MULTIPLIER2_R1CS_B64 } from "../fixtures/multiplier2";
@@ -50,44 +48,6 @@ describe("circom utils > circom", () => {
     expect(hex).to.equal(CIRCOM_WASM_SHA256);
   });
 
-  describe("resolveInclude", () => {
-    it("passes URLs through", () => {
-      expect(
-        resolveInclude("https://x.test/a.circom", INLINE_ROOT_NAME),
-      ).to.equal("https://x.test/a.circom");
-    });
-
-    it("maps bare npm paths as-is (fetched as verified tarballs)", () => {
-      expect(
-        resolveInclude("circomlib/circuits/poseidon.circom", INLINE_ROOT_NAME),
-      ).to.equal("circomlib/circuits/poseidon.circom");
-    });
-
-    it("resolves relative includes against a URL includer", () => {
-      expect(
-        resolveInclude("./lib/a.circom", "https://x.test/dir/main.circom"),
-      ).to.equal("https://x.test/dir/lib/a.circom");
-    });
-
-    it("resolves relative includes against an npm-path includer", () => {
-      expect(
-        resolveInclude("../bitify.circom", "circomlib/circuits/sub/a.circom"),
-      ).to.equal("circomlib/circuits/bitify.circom");
-    });
-
-    it("rejects relative includes in inline source", () => {
-      expect(() => resolveInclude("./a.circom", INLINE_ROOT_NAME)).to.throw(
-        "relative include",
-      );
-    });
-
-    it("rejects package-root escapes", () => {
-      expect(() =>
-        resolveInclude("../../../etc/passwd", "circomlib/circuits/a.circom"),
-      ).to.throw("escapes its package root");
-    });
-  });
-
   describe("virtualizeSources", () => {
     it("assigns deterministic virtual paths and rewrites includes", () => {
       const sources = {
@@ -124,14 +84,5 @@ describe("circom utils > circom", () => {
     const first = compileCircomCached(src, {});
     expect(compileCircomCached(src, {})).to.equal(first);
     expect(compileCircomCached(`${src}\n`, {})).to.not.equal(first);
-  });
-
-  it("crawls include closures from inline roots", async () => {
-    const sources = await crawlIncludes(
-      "no includes here",
-      INLINE_ROOT_NAME,
-      {},
-    );
-    expect(sources).to.deep.equal({ [INLINE_ROOT_NAME]: "no includes here" });
   });
 });

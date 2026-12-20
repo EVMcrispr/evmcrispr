@@ -1,8 +1,10 @@
 import type { Task, TransactionAction } from "@evmcrispr/sdk";
-import { descriptionOf, ErrorException, words } from "@evmcrispr/sdk";
-
-const lowerFirst = (text: string) =>
-  text.charAt(0).toLowerCase() + text.slice(1);
+import {
+  descriptionOf,
+  ErrorException,
+  lowerFirst,
+  words,
+} from "@evmcrispr/sdk";
 
 /**
  * Sends `actions` one by one, now, each as a step of `task` that says what

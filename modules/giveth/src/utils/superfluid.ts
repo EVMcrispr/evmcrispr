@@ -8,7 +8,7 @@ import {
   tokenLabel,
 } from "@evmcrispr/sdk";
 import type { Abi, Address } from "viem";
-import { getAddress, parseAbi, zeroAddress } from "viem";
+import { erc20Abi, getAddress, parseAbi, zeroAddress } from "viem";
 
 // Minimal Superfluid surface for recurring donations. Deliberately
 // self-contained: the superfluid module package exports only its module
@@ -27,11 +27,6 @@ export const cfaForwarderAbi = parseAbi([
 export const superTokenAbi = parseAbi([
   "function getUnderlyingToken() view returns (address)",
   "function balanceOf(address account) view returns (uint256)",
-]);
-
-export const erc20MetaAbi = parseAbi([
-  "function symbol() view returns (string)",
-  "function decimals() view returns (uint8)",
 ]);
 
 /** Largest int96 value — CFA flow rates are int96 wei/second. */
@@ -154,7 +149,7 @@ export async function donationCurrency(
   const client = await module.getClient();
   return (await client.readContract({
     address: resolved.underlying,
-    abi: erc20MetaAbi as Abi,
+    abi: erc20Abi,
     functionName: "symbol",
   })) as string;
 }
@@ -171,7 +166,7 @@ export async function toSuperTokenAmount(
   const client = await module.getClient();
   const decimals = (await client.readContract({
     address: underlying,
-    abi: erc20MetaAbi as Abi,
+    abi: erc20Abi,
     functionName: "decimals",
   })) as number;
   if (decimals > 18) {

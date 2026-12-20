@@ -1,18 +1,15 @@
 import type { Stage } from "@evmcrispr/sdk";
 import {
   compactAmount,
+  matchingLogs,
   optionalRead,
   outsideText,
+  receiptLogs,
+  sighting,
   words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
-import {
-  erc20Abi,
-  formatUnits,
-  isAddressEqual,
-  parseAbi,
-  toEventSelector,
-} from "viem";
+import { erc20Abi, formatUnits, parseAbi, toEventSelector } from "viem";
 import { erc7540Abi } from "./erc7540";
 
 const KINDS = {
@@ -39,13 +36,10 @@ const KINDS = {
 
 /** The id a vault gave the request; most key them by controller, under 0. */
 function requestId(receipt: unknown, vault: Address, event: Hex): bigint {
-  const logs =
-    (receipt as { logs?: { address: Address; topics: Hex[] }[] } | undefined)
-      ?.logs ?? [];
-  const log = logs.findLast(
-    ({ address, topics }) =>
-      topics[0] === event && topics[3] && isAddressEqual(address, vault),
-  );
+  const log = matchingLogs(receiptLogs(receipt), {
+    address: vault,
+    topics: [event],
+  }).findLast(({ topics }) => topics[3]);
   return log ? BigInt(log.topics[3]) : 0n;
 }
 
@@ -90,9 +84,6 @@ async function claimableText(
   return `${compactAmount(formatUnits(amount, decimals))} ${unit || "assets"}`;
 }
 
-/** How many readings may miss a request that was just made. */
-const UNSEEN = 3;
-
 /** Reads where a request of an ERC-7540 vault stands: its one step is the
  *  vault making it claimable, whenever its manager does. */
 export function requestReader(
@@ -104,8 +95,7 @@ export function requestReader(
 ): () => Promise<Stage> {
   const { event, pending, claimable, claim } = KINDS[kind];
   const args = [requestId(receipt, vault, event), controller] as const;
-  let unseen = 0;
-  let seen = false;
+  const request = sighting();
   return async () => {
     const read = { address: vault, abi: erc7540Abi, args } as const;
     const [waiting, ready] = await Promise.all([
@@ -117,13 +107,12 @@ export function requestReader(
       detail: words`Requested. Waiting for the vault to process it`,
     };
     if (waiting > 0n) {
-      seen = true;
+      request.seen();
       return requested;
     }
     // What is claimable can be of an earlier request, read from a node that
     // has not seen this one yet.
-    unseen += 1;
-    if (!seen && unseen < UNSEEN) return requested;
+    if (!request.gone()) return requested;
     if (ready === 0n)
       return {
         detail: words`No longer pending: claimed or cancelled`,

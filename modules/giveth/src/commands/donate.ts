@@ -11,7 +11,7 @@ import {
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
-import { formatUnits, parseAbi, zeroAddress } from "viem";
+import { erc20Abi, formatUnits, zeroAddress } from "viem";
 import type Giveth from "..";
 import { DONATION_HANDLER, GIVETH_TIP_SLUG } from "../addresses";
 import { tipAmount } from "../utils/amounts";
@@ -24,11 +24,6 @@ import {
 } from "../utils/graphql";
 import { saveOnGiveth } from "../utils/record";
 import { sendNow } from "../utils/tx";
-
-const erc20MetaAbi = parseAbi([
-  "function symbol() view returns (string)",
-  "function decimals() view returns (uint8)",
-]);
 
 function parseAmounts(value: unknown, count: number): bigint[] {
   if (Array.isArray(value)) {
@@ -159,12 +154,12 @@ export default defineCommand<Giveth>({
       [tokenSymbol, tokenDecimals] = await Promise.all([
         client.readContract({
           address: token as Address,
-          abi: erc20MetaAbi,
+          abi: erc20Abi,
           functionName: "symbol",
         }),
         client.readContract({
           address: token as Address,
-          abi: erc20MetaAbi,
+          abi: erc20Abi,
           functionName: "decimals",
         }),
       ]);

@@ -4,16 +4,6 @@ import type { Address } from "viem";
 // eth_getCode (2026-07). Adapters still lazily re-check with client.getCode
 // before use so a stale entry degrades to a clear error.
 
-/** Canonical wrapped-native token per chain (WETH, WXDAI, WPOL...). */
-export const WRAPPED_NATIVE: Record<number, Address> = {
-  1: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", // WETH
-  10: "0x4200000000000000000000000000000000000006", // WETH (OP Stack predeploy)
-  100: "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d", // WXDAI
-  137: "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270", // WPOL (ex-WMATIC)
-  8453: "0x4200000000000000000000000000000000000006", // WETH (OP Stack predeploy)
-  42161: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", // WETH
-};
-
 /**
  * Tokens a searched route may pass through (the wrapped native token
  * first): the ones the Uniswap app's router routes through on each chain.

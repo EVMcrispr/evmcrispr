@@ -1,12 +1,13 @@
 import {
+  collectSources,
   downloadProgress,
   ErrorException,
-  fetchNpmLatestVersion,
-  fetchVerifiedNpmFile,
-  parseNpmFileSpec,
-  parseNpmPackageName,
+  type FetchContext,
+  fetchFile,
+  fetchSource,
+  isSourceUrl,
   type Report,
-  readBytes,
+  type SourceLanguage,
   words,
 } from "@evmcrispr/sdk";
 import type { CompileOptions } from "./solc";
@@ -42,38 +43,11 @@ export interface CompileResult {
   abi: unknown[];
 }
 
-export interface CompileContext {
-  /** Where the compilation says what it is doing. */
-  report?: Report;
-  /** Fetch an IPFS cid (or cid/path) as text, hash-verified against the CID. */
-  fetchIpfs?: (cidPath: string) => Promise<string>;
-}
-
 type CompileFn = (inputJson: string) => Promise<string>;
 
 interface ReleaseList {
   /** version → long version, e.g. "0.8.26" → "0.8.26+commit.8a97fa7a" */
   releases: Record<string, string>;
-}
-
-const networkError = (what: string, url: string, err: unknown) =>
-  new ErrorException(
-    `@solidity: network error fetching ${what} (${url}): ${(err as Error).message}`,
-  );
-
-async function fetchText(url: string, what: string): Promise<Response> {
-  let res: Response;
-  try {
-    res = await fetch(url);
-  } catch (err) {
-    throw networkError(what, url, err);
-  }
-  if (!res.ok) {
-    throw new ErrorException(
-      `@solidity: ${res.status} ${res.statusText} fetching ${what} (${url})`,
-    );
-  }
-  return res;
 }
 
 let releaseListPromise: Promise<ReleaseList> | undefined;
@@ -82,11 +56,14 @@ let releaseListPromise: Promise<ReleaseList> | undefined;
  *  binaries.soliditylang.org. */
 export function fetchReleaseList(): Promise<ReleaseList> {
   releaseListPromise ??= (async () => {
-    const res = await fetchText(
+    const list = await fetchFile(
       `${BINARIES_BASE}/list.json`,
       "the solc release list",
+      SOLIDITY,
     );
-    const raw = (await res.json()) as { releases: Record<string, string> };
+    const raw = JSON.parse(new TextDecoder().decode(list)) as {
+      releases: Record<string, string>;
+    };
     const releases: Record<string, string> = {};
     for (const [version, file] of Object.entries(raw.releases)) {
       // "soljson-v0.8.26+commit.8a97fa7a.js" → "0.8.26+commit.8a97fa7a"
@@ -203,14 +180,11 @@ export function loadCompiler(
         report,
         words`Downloading solc ${longVersion.split("+")[0]}`,
       );
-      const url = `${BINARIES_BASE}/soljson-v${longVersion}.js`;
-      const what = `solc v${longVersion}`;
-      const res = await fetchText(url, what);
-      // The connection may also drop midway, which a browser reports with no
-      // word of what it was reading.
-      const bytes = await readBytes(res, download()).catch((err) => {
-        throw networkError(what, url, err);
-      });
+      const bytes = await fetchFile(
+        `${BINARIES_BASE}/soljson-v${longVersion}.js`,
+        `solc v${longVersion}`,
+        { errorPrefix: SOLIDITY.errorPrefix, onBytes: download() },
+      );
       const digest = new Uint8Array(
         await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer),
       );
@@ -234,130 +208,17 @@ export function loadCompiler(
   return cached;
 }
 
-const IMPORT_RE = /import\s+[^;]*?["']([^"']+)["']/g;
-
-function isUrl(s: string): boolean {
-  return /^(https?|ipfs):\/\//.test(s);
-}
-
-/** Normalize `.`/`..` segments of a slash-separated path. */
-function normalizeSegments(path: string): string {
-  const out: string[] = [];
-  for (const seg of path.split("/")) {
-    if (seg === "" || seg === ".") continue;
-    if (seg === "..") {
-      if (!out.length) {
-        throw new ErrorException(
-          `@solidity: import path escapes its package root: ${path}`,
-        );
-      }
-      out.pop();
-    } else {
-      out.push(seg);
-    }
-  }
-  return out.join("/");
-}
-
-/** Resolve an import path against the source unit name of its importer. */
-function resolveImport(importPath: string, importer: string): string {
-  if (isUrl(importPath)) return importPath;
-  if (importPath.startsWith("./") || importPath.startsWith("../")) {
-    if (isUrl(importer)) {
-      return new URL(importPath, importer).href;
-    }
-    const dir = importer.includes("/")
-      ? importer.slice(0, importer.lastIndexOf("/"))
-      : "";
-    if (!dir && !importer.includes("/")) {
-      throw new ErrorException(
-        `@solidity: relative import "${importPath}" is not supported in inline source — flatten the contract, host it at a URL, or use version-pinned npm imports (@scope/pkg@x.y.z/File.sol)`,
-      );
-    }
-    return normalizeSegments(`${dir}/${importPath}`);
-  }
-  // npm-style: @scope/pkg/path/File.sol or pkg/path/File.sol
-  return normalizeSegments(importPath);
-}
-
-async function fetchSource(
-  sourceName: string,
-  what: string,
-  ctx: CompileContext,
-): Promise<string> {
-  if (sourceName.startsWith("ipfs://")) {
-    if (!ctx.fetchIpfs) {
-      throw new ErrorException(
-        `@solidity: no IPFS resolver available for ${sourceName}`,
-      );
-    }
-    try {
-      return await ctx.fetchIpfs(sourceName.replace(/^ipfs:\/\//, ""));
-    } catch (err) {
-      throw new ErrorException(
-        `@solidity: fetching ${what} (${sourceName}): ${(err as Error).message ?? err}`,
-      );
-    }
-  }
-  if (isUrl(sourceName)) {
-    const res = await fetchText(sourceName, what);
-    return res.text();
-  }
-  // npm-style import: an exact version pin makes the content immutable, so
-  // it can be fetched as a registry-verified tarball.
-  const spec = parseNpmFileSpec(sourceName);
-  if (!spec) {
-    const pkg = parseNpmPackageName(sourceName) ?? "@scope/pkg";
-    const latest = await fetchNpmLatestVersion(pkg).catch(() => undefined);
-    throw new ErrorException(
-      `@solidity: import "${sourceName}" must pin an exact package version, e.g. ${pkg}@${latest ?? "x.y.z"}/… — unpinned npm content cannot be verified`,
-    );
-  }
-  try {
-    return new TextDecoder().decode(await fetchVerifiedNpmFile(spec));
-  } catch (err) {
-    throw new ErrorException(
-      `@solidity: fetching ${what} (${sourceName}): ${(err as Error).message ?? err}`,
-    );
-  }
-}
+const SOLIDITY: SourceLanguage = {
+  errorPrefix: "@solidity: ",
+  link: "import",
+  statement: /import\s+[^;]*?["']([^"']+)["']/g,
+  inlineHint:
+    "flatten the contract, host it at a URL, or use version-pinned npm imports (@scope/pkg@x.y.z/File.sol)",
+  examplePackage: "@scope/pkg",
+};
 
 /** Source unit name used for inline (non-URL) root sources. */
 export const INLINE_ROOT_NAME = "input.sol";
-
-/**
- * Prefetch the transitive import closure of a root source. Sources are
- * keyed by source unit name: full URLs for URL-hosted files, npm-style
- * paths (fetched from unpkg) for bare imports, `input.sol` for the inline
- * root. Since every source is prefetched, solc needs no import callback.
- */
-export async function crawlImports(
-  rootSource: string,
-  rootName: string,
-  ctx: CompileContext,
-): Promise<Record<string, string>> {
-  const sources: Record<string, string> = { [rootName]: rootSource };
-  const queue: string[] = [rootName];
-  const MAX_SOURCES = 200;
-
-  while (queue.length) {
-    const importer = queue.shift() as string;
-    const content = sources[importer];
-    for (const m of content.matchAll(IMPORT_RE)) {
-      const resolved = resolveImport(m[1], importer);
-      if (sources[resolved] !== undefined) continue;
-      if (Object.keys(sources).length >= MAX_SOURCES) {
-        throw new ErrorException(
-          `@solidity: import graph exceeds ${MAX_SOURCES} files`,
-        );
-      }
-      ctx.report?.busy(words`Fetching ${words.url(resolved)}`);
-      sources[resolved] = await fetchSource(resolved, resolved, ctx);
-      queue.push(resolved);
-    }
-  }
-  return sources;
-}
 
 const compileCache = new Map<string, Promise<CompileResult>>();
 
@@ -370,21 +231,29 @@ interface SolcError {
 async function compileFresh(
   sourceArg: string,
   opts: CompileOptions,
-  ctx: CompileContext,
+  ctx: FetchContext,
 ): Promise<CompileResult> {
   // 1. Root source: URL vs inline.
   let rootSource: string;
   let rootName: string;
-  if (isUrl(sourceArg)) {
+  if (isSourceUrl(sourceArg)) {
     rootName = sourceArg;
-    rootSource = await fetchSource(sourceArg, "the Solidity source", ctx);
+    rootSource = await fetchSource(sourceArg, {
+      ...ctx,
+      errorPrefix: SOLIDITY.errorPrefix,
+    });
   } else {
     rootName = INLINE_ROOT_NAME;
     rootSource = sourceArg;
   }
 
   // 2. Import closure.
-  const sources = await crawlImports(rootSource, rootName, ctx);
+  const sources = await collectSources(
+    { name: rootName, source: rootSource },
+    SOLIDITY,
+    ctx,
+    (name) => ctx.report?.busy(words`Fetching ${words.url(name)}`),
+  );
 
   // 3. Compiler version.
   const { releases } = await fetchReleaseList();
@@ -450,7 +319,7 @@ async function compileFresh(
 export function compileCached(
   sourceArg: string,
   opts: CompileOptions,
-  ctx: CompileContext,
+  ctx: FetchContext,
 ): Promise<CompileResult> {
   const key = compileCacheKey(sourceArg, opts);
   let cached = compileCache.get(key);

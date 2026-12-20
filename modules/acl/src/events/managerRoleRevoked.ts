@@ -1,5 +1,12 @@
-import { account, contract, defineEvent, line, say } from "@evmcrispr/sdk";
-import { firstWordCandidate, lastBy } from "./_shared";
+import {
+  account,
+  contract,
+  defineEvent,
+  lastBy,
+  line,
+  say,
+} from "@evmcrispr/sdk";
+import { firstWordCandidate } from "./_shared";
 
 export default defineEvent({
   name: "managerRoleRevoked",

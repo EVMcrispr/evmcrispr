@@ -1,6 +1,12 @@
 import type { Address } from "viem";
 import { getAddress, isAddress } from "viem";
 import { ErrorException } from "../errors";
+import {
+  BindingsSpace,
+  type CompletionContext,
+  type CompletionItem,
+} from "../types";
+import { truncateAddress } from "./format";
 import { fetchJson } from "./webRequest";
 
 /** What a token list says about one token, as far as symbols go. */
@@ -59,4 +65,84 @@ export function symbolInList(
     if (tokenInList(tokens, chainId, symbol) === wanted) return symbol;
   }
   return undefined;
+}
+
+/** A symbol the parser takes bare as an argument. */
+const BARE_SYMBOL = /^[a-zA-Z0-9.-]+$/;
+/** What a quoted symbol cannot hold. */
+const UNQUOTABLE = /[\\'"]/;
+
+export interface TokenCompletions<T> {
+  /** Where the chain's items are kept between completions. */
+  cacheKey: string;
+  url: string;
+  /** The chain's own currency, offered first. */
+  native?: { symbol: string; name: string };
+  /** Which tokens of the list to offer; all when left out. */
+  accepts?(token: T): boolean;
+}
+
+/** The symbols of a token list, for an argument that takes one. A symbol
+ *  that several tokens share, or that reads as the chain's own currency, is
+ *  written with its address: `USDC:0x…`. Nothing when there is no list. */
+export async function tokenSymbolCompletions<
+  T extends TokenListEntry & { name: string },
+>(
+  ctx: CompletionContext,
+  { cacheKey, url, native, accepts = () => true }: TokenCompletions<T>,
+): Promise<CompletionItem[]> {
+  const cached = ctx.cache.getBindingValue(cacheKey, BindingsSpace.CACHE);
+  if (cached) {
+    try {
+      return JSON.parse(cached as string) as CompletionItem[];
+    } catch {
+      // Not what was stored: it is asked for again.
+    }
+  }
+  if (!url.startsWith("https://")) return [];
+  try {
+    const tokens = (await fetchTokenList<T>(url)).filter(
+      (token) => token.chainId === ctx.chainId && accepts(token),
+    );
+    const uses = new Map<string, number>();
+    for (const { symbol } of tokens)
+      uses.set(symbol, (uses.get(symbol) ?? 0) + 1);
+
+    const items: CompletionItem[] = native
+      ? [
+          {
+            label: native.symbol,
+            insertText: native.symbol,
+            kind: "field",
+            sortPriority: 0,
+            detail: native.name,
+          },
+        ]
+      : [];
+    for (const { symbol, name, address } of tokens) {
+      if (UNQUOTABLE.test(symbol)) continue;
+      const ambiguous =
+        (uses.get(symbol) ?? 0) > 1 ||
+        symbol.toUpperCase() === native?.symbol.toUpperCase();
+      const text = ambiguous ? `${symbol}:${address}` : symbol;
+      items.push({
+        label: symbol,
+        insertText: BARE_SYMBOL.test(symbol) ? text : `"${text}"`,
+        kind: "field",
+        sortPriority: 1,
+        detail: `${name} · ${truncateAddress(address)}`,
+      });
+    }
+    ctx.cache.setBinding(
+      cacheKey,
+      JSON.stringify(items),
+      BindingsSpace.CACHE,
+      false,
+      undefined,
+      true,
+    );
+    return items;
+  } catch {
+    return [];
+  }
 }

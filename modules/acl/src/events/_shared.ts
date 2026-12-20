@@ -20,8 +20,3 @@ export async function firstWordCandidate(
   if (first === undefined || !sameValue(first, view.expect)) return [];
   return [{ line, sentence, kind: "state" }];
 }
-
-/** The last log per key: a run's final word on each subject. */
-export function lastBy<T>(logs: T[], key: (log: T) => string): T[] {
-  return [...new Map(logs.map((l) => [key(l), l])).values()];
-}

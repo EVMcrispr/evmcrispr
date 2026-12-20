@@ -15,8 +15,3 @@ export const poolAbi = parseAbi([
 export const oracleAbi = parseAbi([
   "function getAssetPrice(address asset) view returns (uint256)",
 ]);
-
-export const erc20Abi = parseAbi([
-  "function balanceOf(address owner) view returns (uint256)",
-  "function decimals() view returns (uint8)",
-]);

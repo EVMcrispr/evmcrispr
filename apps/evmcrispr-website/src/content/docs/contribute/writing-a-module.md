@@ -171,9 +171,18 @@ same way:
 | `chainArgType` | `@evmcrispr/sdk` | Argument type for a chain, by name or id |
 | `fetchJson(url, { service })` | `@evmcrispr/sdk` | Asks a web service, with a time limit and an error that names it |
 | `fetchGraphql(url, { query, variables }, { service })` | `@evmcrispr/sdk` | The same for a GraphQL service |
+| `fetchFile(url, what, ctx)` | `@evmcrispr/sdk` | A file at an http(s) or ipfs URL, given up on only when nothing arrives for 30 seconds |
+| `collectSources(root, language, ctx)` | `@evmcrispr/sdk` | A source and every file it imports, for a compiler; npm packages are verified |
+| `sighting()` | `@evmcrispr/sdk` | Tells what a node has not seen yet from what is gone, in a reader of where something stands |
+| `tokenVoteStage(client, vote)` | `@evmcrispr/sdk` | Where a vote weighed by tokens stands: its support, its quorum and when it ends |
+| `etaFrom(what, until)` | `@evmcrispr/sdk` | The time from which something is so: "Executable in", "now", "from" |
 | `parseAmount(value, module)` | `@evmcrispr/sdk/onchain` | An amount in base units, more than zero |
 | `parseAmountOrMax(value, module)` | `@evmcrispr/sdk/onchain` | The same, or the word `max` |
 | `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first; none with `--no-approve` |
+| `tokenSymbolCompletions(ctx, { cacheKey, url })` | `@evmcrispr/sdk` | The symbols of a token list, for an argument that takes one |
+| `pctToBps`, `applySlippageDown`, `applySlippageUp`, `defaultDeadline` | `@evmcrispr/sdk` | What `--slippage` and a missing `--deadline` mean for a trade |
+| `isContract(client, address)` | `@evmcrispr/sdk` | Whether an address is a contract; an account that delegates (EIP-7702) is not |
+| `sameAddress(a, b)` | `@evmcrispr/sdk` | Compares two addresses, however each is written |
 
 ## What a command shows
 

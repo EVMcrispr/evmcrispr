@@ -3,7 +3,7 @@ import {
   ErrorException,
   ErrorUnexpectedResult,
 } from "../errors";
-import { type OnBytes, readBytes } from "./artifacts";
+import { download, type OnBytes } from "./artifacts";
 
 /**
  * Verified npm file fetching: instead of trusting a CDN mirror (unpkg) to
@@ -54,27 +54,29 @@ function encodePackageName(name: string): string {
   return name.replace("/", "%2f");
 }
 
-async function fetchOk(url: string): Promise<Response> {
-  let response: Response;
+async function fetchOk(
+  url: string,
+  what: string,
+  onBytes?: OnBytes,
+): Promise<Uint8Array> {
   try {
-    response = await fetch(url);
-  } catch (_) {
-    throw new ErrorConnection(`Couldn't fetch ${url}.`);
+    return await download(url, what, onBytes);
+  } catch (err) {
+    throw new ErrorConnection((err as Error).message);
   }
-  if (!response.ok) {
-    throw new ErrorConnection(
-      `Couldn't fetch ${url} (${response.status} ${response.statusText}).`,
-    );
-  }
-  return response;
 }
+
+const parseJson = (bytes: Uint8Array) =>
+  JSON.parse(new TextDecoder().decode(bytes));
 
 /** The package's current `latest` dist-tag — used for error suggestions. */
 export async function fetchNpmLatestVersion(name: string): Promise<string> {
-  const response = await fetchOk(
-    `${NPM_REGISTRY}/${encodePackageName(name)}/latest`,
+  const meta: { version?: string } = parseJson(
+    await fetchOk(
+      `${NPM_REGISTRY}/${encodePackageName(name)}/latest`,
+      `the latest version of ${name}`,
+    ),
   );
-  const meta = (await response.json()) as { version?: string };
   if (!meta.version) {
     throw new ErrorUnexpectedResult(`No latest version found for ${name}.`);
   }
@@ -189,10 +191,11 @@ async function fetchVerifiedTarballFresh(
 ): Promise<Map<string, Uint8Array>> {
   const metaRes = await fetchOk(
     `${NPM_REGISTRY}/${encodePackageName(name)}/${version}`,
+    `what npm says of ${name}@${version}`,
   );
   let meta: { dist?: { integrity?: string; tarball?: string } };
   try {
-    meta = await metaRes.json();
+    meta = parseJson(metaRes);
   } catch (_) {
     throw new ErrorUnexpectedResult(
       `Couldn't parse the npm registry metadata for ${name}@${version}.`,
@@ -211,7 +214,7 @@ async function fetchVerifiedTarballFresh(
     );
   }
 
-  const tgz = await readBytes(await fetchOk(tarballUrl), onBytes);
+  const tgz = await fetchOk(tarballUrl, `${name}@${version}`, onBytes);
   const digest = toBase64(
     new Uint8Array(
       await crypto.subtle.digest("SHA-512", tgz as unknown as ArrayBuffer),

@@ -3,7 +3,7 @@
  *
  * The compiler is circom2 (the circom 2.x WASI build used by zkREPL),
  * executed over an in-memory wasmfs volume: the include closure is
- * prefetched up front (mirroring the @contracts:solidity import crawler —
+ * prefetched up front (see `collectSources` —
  * URL includes as written, version-pinned `circomlib@x.y.z/...` npm paths
  * from registry-verified tarballs), every source unit is written to a flat
  * virtual path and include
@@ -14,12 +14,14 @@
  */
 import {
   artifactName,
+  collectSources,
   downloadProgress,
   ErrorException,
-  fetchNpmLatestVersion,
+  fetchSource,
   fetchVerifiedNpmFile,
-  parseNpmFileSpec,
-  parseNpmPackageName,
+  isSourceUrl,
+  resolveSource,
+  type SourceLanguage,
 } from "@evmcrispr/sdk";
 import { keccak256, toHex } from "viem";
 import type { FetchContext } from "./snarkjs";
@@ -35,8 +37,14 @@ export const CIRCOM2_VERSION = "0.2.23";
 export const CIRCOM_WASM_SHA256 =
   "0x96fc92a93768f38979db6c2bac4b1aa9fc7d66742121a63d4c4792d5b4037162";
 
-const INCLUDE_RE = /include\s+"([^"]+)"\s*;?/g;
-const MAX_SOURCES = 200;
+const CIRCOM: SourceLanguage = {
+  errorPrefix: "@circom:circom: ",
+  link: "include",
+  statement: /include\s+"([^"]+)"\s*;?/g,
+  inlineHint:
+    "host the circuit at a URL or include a version-pinned npm path (circomlib@x.y.z/circuits/...)",
+  examplePackage: "circomlib",
+};
 
 /** Source unit name used for inline (non-URL) root sources. */
 export const INLINE_ROOT_NAME = "main.circom";
@@ -49,138 +57,6 @@ export interface CompileCircomResult {
   constraints: number;
   /** Cache key — also the prefix of the setup cache key. */
   compileKey: string;
-}
-
-function isUrl(s: string): boolean {
-  return /^(https?|ipfs):\/\//.test(s);
-}
-
-/** Normalize `.`/`..` segments of a slash-separated path. */
-function normalizeSegments(path: string): string {
-  const out: string[] = [];
-  for (const seg of path.split("/")) {
-    if (seg === "" || seg === ".") continue;
-    if (seg === "..") {
-      if (!out.length) {
-        throw new ErrorException(
-          `@circom:circom: include path escapes its package root: ${path}`,
-        );
-      }
-      out.pop();
-    } else {
-      out.push(seg);
-    }
-  }
-  return out.join("/");
-}
-
-/** Resolve an include path against the source unit name of its includer. */
-export function resolveInclude(includePath: string, includer: string): string {
-  if (isUrl(includePath)) return includePath;
-  if (includePath.startsWith("./") || includePath.startsWith("../")) {
-    if (isUrl(includer)) {
-      return new URL(includePath, includer).href;
-    }
-    const dir = includer.includes("/")
-      ? includer.slice(0, includer.lastIndexOf("/"))
-      : "";
-    if (!dir && !includer.includes("/")) {
-      throw new ErrorException(
-        `@circom:circom: relative include "${includePath}" is not supported in inline source — host the circuit at a URL or include a version-pinned npm path (circomlib@x.y.z/circuits/...)`,
-      );
-    }
-    return normalizeSegments(`${dir}/${includePath}`);
-  }
-  // npm-style: circomlib/circuits/poseidon.circom
-  return normalizeSegments(includePath);
-}
-
-async function fetchSource(
-  sourceName: string,
-  ctx: FetchContext,
-): Promise<string> {
-  if (sourceName.startsWith("ipfs://")) {
-    if (!ctx.fetchIpfs) {
-      throw new ErrorException(
-        `@circom:circom: no IPFS resolver available for ${sourceName}`,
-      );
-    }
-    try {
-      const bytes = await ctx.fetchIpfs(sourceName.replace(/^ipfs:\/\//, ""));
-      return new TextDecoder().decode(bytes);
-    } catch (err) {
-      throw new ErrorException(
-        `@circom:circom: fetching ${sourceName}: ${(err as Error).message ?? err}`,
-      );
-    }
-  }
-  if (isUrl(sourceName)) {
-    let res: Response;
-    try {
-      res = await fetch(sourceName);
-    } catch (err) {
-      throw new ErrorException(
-        `@circom:circom: network error fetching ${sourceName}: ${(err as Error).message}`,
-      );
-    }
-    if (!res.ok) {
-      throw new ErrorException(
-        `@circom:circom: ${res.status} ${res.statusText} fetching ${sourceName}`,
-      );
-    }
-    return res.text();
-  }
-  // npm-style include: an exact version pin makes the content immutable, so
-  // it can be fetched as a registry-verified tarball.
-  const spec = parseNpmFileSpec(sourceName);
-  if (!spec) {
-    const pkg = parseNpmPackageName(sourceName) ?? "circomlib";
-    const latest = await fetchNpmLatestVersion(pkg).catch(() => undefined);
-    throw new ErrorException(
-      `@circom:circom: include "${sourceName}" must pin an exact package version, e.g. ${pkg}@${latest ?? "x.y.z"}/… — unpinned npm content cannot be verified`,
-    );
-  }
-  try {
-    return new TextDecoder().decode(await fetchVerifiedNpmFile(spec));
-  } catch (err) {
-    throw new ErrorException(
-      `@circom:circom: fetching ${sourceName}: ${(err as Error).message ?? err}`,
-    );
-  }
-}
-
-/**
- * Prefetch the transitive include closure of a root source. Sources are
- * keyed by source unit name: full URLs for URL-hosted files, npm-style
- * paths (fetched from unpkg) for bare includes, `main.circom` for the
- * inline root.
- */
-export async function crawlIncludes(
-  rootSource: string,
-  rootName: string,
-  ctx: FetchContext,
-): Promise<Record<string, string>> {
-  const sources: Record<string, string> = { [rootName]: rootSource };
-  const queue: string[] = [rootName];
-
-  while (queue.length) {
-    const includer = queue.shift() as string;
-    for (const m of sources[includer].matchAll(INCLUDE_RE)) {
-      const resolved = resolveInclude(m[1], includer);
-      if (sources[resolved] !== undefined) continue;
-      if (Object.keys(sources).length >= MAX_SOURCES) {
-        throw new ErrorException(
-          `@circom:circom: include graph exceeds ${MAX_SOURCES} files`,
-        );
-      }
-      ctx.report?.busy("Fetching the included circuits", {
-        done: Object.keys(sources).length,
-      });
-      sources[resolved] = await fetchSource(resolved, ctx);
-      queue.push(resolved);
-    }
-  }
-  return sources;
 }
 
 /**
@@ -200,9 +76,9 @@ export function virtualizeSources(
   const virtualized: Record<string, string> = {};
   for (const [name, content] of Object.entries(sources)) {
     virtualized[paths.get(name) as string] = content.replace(
-      INCLUDE_RE,
+      CIRCOM.statement,
       (statement, includePath: string) => {
-        const target = paths.get(resolveInclude(includePath, name));
+        const target = paths.get(resolveSource(includePath, name, CIRCOM));
         return target ? statement.replace(includePath, target) : statement;
       },
     );
@@ -213,7 +89,7 @@ export function virtualizeSources(
 /** What a circuit is called: the template its main component is made of,
  *  or the name of the file at a URL. */
 export function circuitName(sourceArg: string): string | undefined {
-  if (isUrl(sourceArg)) return artifactName(sourceArg);
+  if (isSourceUrl(sourceArg)) return artifactName(sourceArg);
   const code = sourceArg.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
   return code.match(
     /\bcomponent\s+main\s*(?:\{[^}]*\}\s*)?=\s*(\w{1,40})\s*\(/,
@@ -378,11 +254,16 @@ async function compileCircomFresh(
   compileKey: string,
   ctx: FetchContext,
 ): Promise<CompileCircomResult> {
-  const rootName = isUrl(sourceArg) ? sourceArg : INLINE_ROOT_NAME;
-  const rootSource = isUrl(sourceArg)
-    ? await fetchSource(sourceArg, ctx)
+  const rootName = isSourceUrl(sourceArg) ? sourceArg : INLINE_ROOT_NAME;
+  const rootSource = isSourceUrl(sourceArg)
+    ? await fetchSource(sourceArg, { ...ctx, errorPrefix: CIRCOM.errorPrefix })
     : sourceArg;
-  const sources = await crawlIncludes(rootSource, rootName, ctx);
+  const sources = await collectSources(
+    { name: rootName, source: rootSource },
+    CIRCOM,
+    ctx,
+    (_, done) => ctx.report?.busy("Fetching the included circuits", { done }),
+  );
   const { wasm, r1cs } = await runCircom(
     virtualizeSources(sources, rootName),
     ctx,

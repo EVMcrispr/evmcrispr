@@ -1,13 +1,16 @@
 import "../../setup";
 import { describe, expect, it } from "bun:test";
-import { BindingsSpace, isTransactionAction } from "@evmcrispr/sdk";
+import {
+  BindingsSpace,
+  isTransactionAction,
+  WRAPPED_NATIVE,
+} from "@evmcrispr/sdk";
 import { ANVIL_POLLING_MS, startNode } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { createPublicClient, createWalletClient, http } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { arbitrum, base, gnosis, mainnet, polygon } from "viem/chains";
 import { getEndpoint } from "../../../../../scripts/anvil-config";
-import { WRAPPED_NATIVE } from "../../../../swaps/src/addresses";
 import { COW_FALLBACK, cowTwap } from "../../../src/twap/cow";
 import { TWAP_NETWORKS } from "../../../src/twap/networks";
 import { findReference } from "../../../src/twap/reference";

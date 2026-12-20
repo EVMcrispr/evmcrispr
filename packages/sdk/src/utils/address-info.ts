@@ -81,6 +81,17 @@ export function detectDelegation(
   }
 }
 
+/** Whether `address` is a contract (a Safe, a DAO) and not an account. One
+ *  that delegates to a contract (EIP-7702) is still an account: its key
+ *  signs for it. */
+export async function isContract(
+  client: Pick<PublicClient, "getCode">,
+  address: Address,
+): Promise<boolean> {
+  const code = await client.getCode({ address });
+  return !!code && code !== "0x" && !detectDelegation(code);
+}
+
 // ---------------------------------------------------------------------------
 // On-chain fetch
 // ---------------------------------------------------------------------------

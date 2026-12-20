@@ -92,9 +92,10 @@ export {
   type AddressInfo,
   classifyAddress,
   detectDelegation,
+  isContract,
 } from "./utils/address-info";
 export { fetchAddressTransactions } from "./utils/address-transactions";
-export { AddressMap, AddressSet } from "./utils/addresses";
+export { AddressMap, AddressSet, sameAddress } from "./utils/addresses";
 export {
   coerceBoolean,
   getOptValue,
@@ -108,7 +109,7 @@ export {
   downloadProgress,
   type FetchContext,
   fetchArtifact,
-  readBytes,
+  fetchFile,
 } from "./utils/artifacts";
 export {
   asCalls,
@@ -200,21 +201,16 @@ export {
   tokenMeta,
   truncateAddress,
 } from "./utils/format";
-export { commaListItems, listItems } from "./utils/formatters";
+export { commaListItems, listItems, lowerFirst } from "./utils/formatters";
 export { isCrossChainProxy } from "./utils/gateway";
 export { parseImportList } from "./utils/imports";
 export { decodeLocalCall } from "./utils/localAbi";
-export { matchingLogs } from "./utils/logs";
+export { matchingLogs, receiptLogs } from "./utils/logs";
 export { modularPower } from "./utils/modular";
 export { resolveModuleSource } from "./utils/moduleSource";
 export { Num } from "./utils/Num";
 export { isNamedArgNode, partitionHelperArgs } from "./utils/namedArgs";
-export {
-  fetchNpmLatestVersion,
-  fetchVerifiedNpmFile,
-  parseNpmFileSpec,
-  parseNpmPackageName,
-} from "./utils/npmRegistry";
+export { fetchVerifiedNpmFile } from "./utils/npmRegistry";
 export { overlaid } from "./utils/offchain";
 export { type ParsedSignature, parseSignature } from "./utils/parseSignature";
 export { type PassedOn, passOn } from "./utils/passOn";
@@ -255,10 +251,20 @@ export {
   registerRelayHandler,
 } from "./utils/simulation";
 export {
+  collectSources,
+  fetchSource,
+  isSourceUrl,
+  resolveSource,
+  type SourceLanguage,
+} from "./utils/sources";
+export {
+  etaFrom,
   isNear,
   LONGEST_WAIT_SECONDS,
   optionalRead,
+  sighting,
   stageTiming,
+  tokenVoteStage,
   utcLabel,
   wallTime,
 } from "./utils/stages";
@@ -280,6 +286,7 @@ export {
   exactly,
   GAS_ALLOWANCE_FACTOR,
   type LineTemplate,
+  lastBy,
   line,
   MAX_SUGGESTION_LOGS,
   MAX_SUGGESTION_READS,
@@ -305,7 +312,15 @@ export {
   symbolInList,
   type TokenListEntry,
   tokenInList,
+  tokenSymbolCompletions,
 } from "./utils/tokenlist";
+export {
+  applySlippageDown,
+  applySlippageUp,
+  defaultDeadline,
+  pctToBps,
+  WRAPPED_NATIVE,
+} from "./utils/trade";
 export { splitReadAbiSignature } from "./utils/web3";
 export {
   fetchGraphql,

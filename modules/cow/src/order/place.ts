@@ -10,6 +10,8 @@ import {
   compactAmount,
   ErrorException,
   encodeAction,
+  isContract,
+  lowerFirst,
   tokenMeta,
   words,
 } from "@evmcrispr/sdk";
@@ -25,7 +27,7 @@ import {
   zeroAddress,
 } from "viem";
 import type Cow from "..";
-import { isContract, wrappedNative } from "../utils/wrap";
+import { wrappedNative } from "../utils/wrap";
 import type { CowOrder, CowQuote, CowSigningScheme } from "./api";
 import {
   buildOrderTypedData,
@@ -380,9 +382,6 @@ export async function placeOrder(
   // Nothing is left to send: the order settles off-chain.
   return follow(order, uid as Hex);
 }
-
-const lowerFirst = (text: string) =>
-  text.charAt(0).toLowerCase() + text.slice(1);
 
 /** Sends the approvals an account's order needs and waits for them. The
  *  fill is the step after them. */

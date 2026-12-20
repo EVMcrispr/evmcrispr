@@ -474,7 +474,7 @@ export default defineCommand<Contracts>({
           }),
           {
             report,
-            fetchIpfs: (cidPath) => module.ipfsResolver.text(cidPath),
+            fetchIpfs: (cidPath) => module.ipfsResolver.bytes(cidPath),
           },
         );
         report.busy(null);

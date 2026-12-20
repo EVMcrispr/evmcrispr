@@ -1,10 +1,17 @@
 import type { CommandReport, NodesInterpreters, Task } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException } from "@evmcrispr/sdk";
+import {
+  applySlippageDown,
+  applySlippageUp,
+  chainLabel,
+  defaultDeadline,
+  ErrorException,
+  Num,
+  type Param,
+  pctToBps,
+  sameAddress,
+} from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import type Cow from "..";
-import { applySlippageDown, applySlippageUp, pctToBps } from "../utils/amounts";
-import { resolveDeadline } from "../utils/deadline";
-import { sameAddress } from "../utils/tokens";
 import { isNative, wrappedNative } from "../utils/wrap";
 import {
   placeEthFlowOrder,
@@ -75,7 +82,10 @@ export async function orderCommand(
         ? applySlippageDown(quote.amountOut, bps)
         : applySlippageUp(quote.amountIn, bps);
   }
-  const deadline = await resolveDeadline(module, args.deadline);
+  const deadline =
+    args.deadline === undefined
+      ? await defaultDeadline(module)
+      : Num(args.deadline as Param).toBigInt();
 
   const request = {
     chainId,

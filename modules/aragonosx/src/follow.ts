@@ -1,7 +1,14 @@
 import type { Stage } from "@evmcrispr/sdk";
-import { outsideText, wallTime, words } from "@evmcrispr/sdk";
-import type { Address, Hex, PublicClient } from "viem";
-import { isAddressEqual, parseAbi, toEventSelector } from "viem";
+import {
+  matchingLogs,
+  outsideText,
+  receiptLogs,
+  tokenVoteStage,
+  wallTime,
+  words,
+} from "@evmcrispr/sdk";
+import type { Address, PublicClient } from "viem";
+import { parseAbi, toEventSelector } from "viem";
 import type { GovernanceAdapter, ProposalReader } from "./plugins/types";
 
 const PROPOSAL_CREATED = toEventSelector(
@@ -14,13 +21,10 @@ export function createdProposal(
   receipt: unknown,
   plugin: Address,
 ): bigint | undefined {
-  const logs =
-    (receipt as { logs?: { address: Address; topics: Hex[] }[] } | undefined)
-      ?.logs ?? [];
-  const created = logs.filter(
-    (log) =>
-      log.topics[0] === PROPOSAL_CREATED && isAddressEqual(log.address, plugin),
-  );
+  const created = matchingLogs(receiptLogs(receipt), {
+    address: plugin,
+    topics: [PROPOSAL_CREATED],
+  });
   return created.length === 1 ? BigInt(created[0].topics[1]) : undefined;
 }
 
@@ -28,14 +32,10 @@ const PROPOSAL_EXECUTED = toEventSelector("ProposalExecuted(uint256)");
 
 /** Whether a proposal passed and executed in the transaction itself. */
 export const executedAtOnce = (receipt: unknown, plugin: Address): boolean =>
-  (
-    (receipt as { logs?: { address: Address; topics: Hex[] }[] } | undefined)
-      ?.logs ?? []
-  ).some(
-    (log) =>
-      log.topics[0] === PROPOSAL_EXECUTED &&
-      isAddressEqual(log.address, plugin),
-  );
+  matchingLogs(receiptLogs(receipt), {
+    address: plugin,
+    topics: [PROPOSAL_EXECUTED],
+  }).length > 0;
 
 /** "Proposal: raise the grants budget" when the metadata is words, and what
  *  it holds when it is an address of them (an IPFS URI). */
@@ -77,14 +77,9 @@ const multisigAbi = parseAbi([
   "function getProposal(uint256 proposalId) view returns (bool executed, uint16 approvals, (uint16 minApprovals, uint64 snapshotBlock, uint64 startDate, uint64 endDate) parameters)",
 ]);
 
-const FULL: [number, number] = [100, 100];
 const NEXT = words`Run \`aragonosx:execute-proposal\` next`;
 /** Percentages of the plugins are out of this. */
-const RATIO = 1_000_000;
-
-const share = (part: bigint, whole: bigint) =>
-  whole === 0n ? 0 : Number((part * 10_000n) / whole) / 10_000;
-const percent = (ratio: number) => `${Math.round(ratio * 1000) / 10}%`;
+const RATIO = 1_000_000n;
 
 export const readTokenVote: ProposalReader = async (client, plugin, id) => {
   const read = { address: plugin, abi: tokenVotingAbi, args: [id] } as const;
@@ -92,35 +87,10 @@ export const readTokenVote: ProposalReader = async (client, plugin, id) => {
     client.readContract({ ...read, functionName: "getProposal" }),
     client.readContract({ ...read, functionName: "canExecute" }),
   ]);
-  const support = share(tally.yes, tally.yes + tally.no);
-  const needed = terms.supportThreshold / RATIO;
-  const turnout = tally.yes + tally.no + tally.abstain;
-  const quorum = turnout >= terms.minVotingPower;
-  // What it lacks most, support or turnout, fills the bar.
-  const amount: [number, number] = [
-    Math.round(
-      100 *
-        Math.min(
-          needed ? support / needed : 1,
-          terms.minVotingPower ? share(turnout, terms.minVotingPower) : 1,
-          1,
-        ),
-    ),
-    100,
-  ];
-  if (executed) return { detail: words`Executed`, amount: FULL, end: "done" };
-  if (canExecute)
-    return {
-      detail: words`Passed with ${percent(support)} support. ${NEXT}`,
-      amount: FULL,
-      end: "done",
-    };
-  const [starts, ends] = await Promise.all([
-    wallTime(client, Number(terms.startDate)),
-    wallTime(client, Number(terms.endDate)),
-  ]);
-  const now = Date.now() / 1000;
-  if (now < starts)
+  if (executed)
+    return { detail: words`Executed`, amount: [100, 100], end: "done" };
+  const starts = await wallTime(client, Number(terms.startDate));
+  if (Date.now() / 1000 < starts)
     return {
       detail: words`Proposed`,
       amount: [0, 100],
@@ -131,29 +101,20 @@ export const readTokenVote: ProposalReader = async (client, plugin, id) => {
         until: starts,
       },
     };
-  // The chain says it: its last block can be from before the end.
-  if (now >= ends && !open)
-    return {
-      detail: quorum
-        ? words`Rejected with ${percent(support)} support`
-        : words`Rejected: quorum not reached`,
-      amount,
-      end: "failed",
-    };
-  return {
-    detail: words`${
-      support > needed
-        ? words`${percent(support)} support`
-        : words`${percent(support)} of the ${percent(needed)} support needed`
-    }${quorum ? "" : words`, quorum not reached yet`}`,
-    amount,
-    eta: {
-      label: "Vote ends in",
-      due: "Vote ending now",
-      dated: "The vote ends",
-      until: ends,
-    },
-  };
+  const turnout = tally.yes + tally.no + tally.abstain;
+  return tokenVoteStage(client, {
+    open,
+    passed: canExecute,
+    yes: tally.yes,
+    no: tally.no,
+    threshold: BigInt(terms.supportThreshold),
+    one: RATIO,
+    turnout,
+    minTurnout: terms.minVotingPower,
+    quorum: turnout >= terms.minVotingPower,
+    ends: terms.endDate,
+    next: NEXT,
+  });
 };
 
 export const readMultisig: ProposalReader = async (client, plugin, id) => {

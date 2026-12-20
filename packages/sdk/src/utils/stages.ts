@@ -1,5 +1,6 @@
 import type { PublicClient } from "viem";
 import type { EntryHandle, Eta, Reading, Stage, Step } from "../types";
+import { type Words, words } from "./words";
 
 /** The longest wait a box sits through. A longer one ends with its date. */
 export const LONGEST_WAIT_SECONDS = 3_600;
@@ -220,4 +221,113 @@ export async function optionalRead<T>(
   } catch {
     return undefined;
   }
+}
+
+/** How many readings may miss what was just sent. */
+const UNSEEN = 3;
+
+/** Tells what a node has not seen yet from what is gone. Call `seen` when a
+ *  reading finds it and `gone` when one does not: it is gone once it had
+ *  been seen, or after three readings without it. */
+export function sighting(): { seen(): void; gone(): boolean } {
+  let seen = false;
+  let missed = 0;
+  return {
+    seen() {
+      seen = true;
+    },
+    gone() {
+      missed += 1;
+      return seen || missed >= UNSEEN;
+    },
+  };
+}
+
+/** The time from which something is so: "Executable in 2 days", "Executable
+ *  now", "Executable from 18 May". */
+export const etaFrom = (what: string, until: number) => ({
+  label: `${what} in`,
+  due: `${what} now`,
+  dated: `${what} from`,
+  until,
+});
+
+/** A vote weighed by tokens, as its contract says it is. */
+export interface TokenVote {
+  /** What the texts call it ("Vote 42"), where its entry does not. */
+  name?: string;
+  open: boolean;
+  /** Whether the contract says it can be executed. */
+  passed: boolean;
+  yes: bigint;
+  no: bigint;
+  /** The share of yes and no that yes has to exceed, out of `one`. */
+  threshold: bigint;
+  one: bigint;
+  /** What counts for the quorum, of what is needed. */
+  turnout: bigint;
+  minTurnout: bigint;
+  quorum: boolean;
+  /** When it ends, by the chain's clock. */
+  ends: bigint;
+  /** What follows "Passed with 58% support". */
+  next: Words;
+}
+
+/** Where a token vote that was not executed yet stands. */
+export async function tokenVoteStage(
+  client: PublicClient,
+  vote: TokenVote,
+): Promise<Stage> {
+  const { name, yes, threshold, one, quorum } = vote;
+  const cast = yes + vote.no;
+  const verdict = (named: string, alone: string) =>
+    name ? `${name} ${named}` : alone;
+  // Rounded down: 49.96% is not the 50% it needs.
+  const percent = (part: bigint, whole: bigint) =>
+    `${whole ? Number((part * 1000n) / whole) / 10 : 0}%`;
+  const support = percent(yes, cast);
+  const met = (part: bigint, needed: bigint) =>
+    needed ? Math.min(Number((part * 1000n) / needed) / 1000, 1) : 1;
+  // What it lacks most, support or turnout, fills the bar.
+  const amount: [number, number] = [
+    Math.round(
+      100 *
+        Math.min(
+          met(yes * one, threshold * cast || threshold),
+          met(vote.turnout, vote.minTurnout),
+        ),
+    ),
+    100,
+  ];
+  if (vote.passed)
+    return {
+      detail: words`${verdict("passed", "Passed")} with ${support} support. ${vote.next}`,
+      amount: [100, 100],
+      end: "done",
+    };
+  const until = await wallTime(client, Number(vote.ends));
+  // The chain says it: its last block can be from before the end.
+  if (Date.now() / 1000 >= until && !vote.open)
+    return {
+      detail: quorum
+        ? words`${verdict("was rejected", "Rejected")} with ${support} support`
+        : words`${verdict("was rejected", "Rejected")}: quorum not reached`,
+      amount,
+      end: "failed",
+    };
+  return {
+    detail: words`${name ? words`${name}: ` : ""}${
+      yes * one > threshold * cast
+        ? words`${support} support`
+        : words`${support} of the ${percent(threshold, one)} support needed`
+    }${quorum ? "" : words`, quorum not reached yet`}`,
+    amount,
+    eta: {
+      label: "Vote ends in",
+      due: "Vote ending now",
+      dated: "The vote ends",
+      until,
+    },
+  };
 }

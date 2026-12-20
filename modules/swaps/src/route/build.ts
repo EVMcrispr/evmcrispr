@@ -3,11 +3,11 @@ import {
   ErrorException,
   ErrorNotFound,
   tokenLabel,
+  WRAPPED_NATIVE,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
 import type Swaps from "..";
-import { WRAPPED_NATIVE } from "../addresses";
 import {
   groupSources,
   type RouteSources,

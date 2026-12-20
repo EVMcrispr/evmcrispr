@@ -1,5 +1,12 @@
 import type { Stage, Words } from "@evmcrispr/sdk";
-import { optionalRead, outsideText, wallTime, words } from "@evmcrispr/sdk";
+import {
+  etaFrom,
+  optionalRead,
+  outsideText,
+  sighting,
+  wallTime,
+  words,
+} from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { erc20Abi, formatUnits } from "viem";
 import { governorAbi, timelockAbi } from "./utils";
@@ -260,12 +267,7 @@ export function proposalReader(
           : {
               over: 3,
               detail: words`Queued`,
-              eta: {
-                label: "Executable in",
-                due: "Executable now",
-                dated: "Executable from",
-                until,
-              },
+              eta: etaFrom("Executable", until),
             };
       }
       case 6:
@@ -276,17 +278,13 @@ export function proposalReader(
   };
 }
 
-/** How many readings may miss an operation that was just scheduled. */
-const UNSEEN = 3;
-
 /** Reads where a timelock operation stands: its one step is the wait. */
 export function operationReader(
   client: PublicClient,
   timelock: Address,
   id: Hex,
 ): () => Promise<Stage> {
-  let unseen = 0;
-  let seen = false;
+  const operation = sighting();
   return async () => {
     const at = await client.readContract({
       address: timelock,
@@ -295,12 +293,11 @@ export function operationReader(
       args: [id],
     });
     if (at === 0n) {
-      unseen += 1;
-      return seen || unseen >= UNSEEN
+      return operation.gone()
         ? { detail: words`Cancelled on-chain`, end: "stopped", skipped: true }
         : { over: 0, detail: words`Scheduled` };
     }
-    seen = true;
+    operation.seen();
     if (at === 1n) return { over: 1, detail: words`Executed`, end: "done" };
     const until = await wallTime(client, Number(at));
     return until <= Date.now() / 1000
@@ -312,12 +309,7 @@ export function operationReader(
       : {
           over: 0,
           detail: words`Scheduled`,
-          eta: {
-            label: "Executable in",
-            due: "Executable now",
-            dated: "Executable from",
-            until,
-          },
+          eta: etaFrom("Executable", until),
         };
   };
 }

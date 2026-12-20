@@ -67,7 +67,7 @@ export default defineHelper<Contracts>({
       buildCompileOptions(options),
       {
         report,
-        fetchIpfs: (cidPath) => module.ipfsResolver.text(cidPath),
+        fetchIpfs: (cidPath) => module.ipfsResolver.bytes(cidPath),
       },
     );
     return toCompilation(result);

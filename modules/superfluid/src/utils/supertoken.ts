@@ -12,8 +12,8 @@ import {
   smartArithmetic,
 } from "@evmcrispr/sdk/onchain";
 import type { Abi, Address } from "viem";
-import { getAddress, isAddress, zeroAddress } from "viem";
-import { erc20Abi, superTokenAbi } from "../abis";
+import { erc20Abi, getAddress, isAddress, zeroAddress } from "viem";
+import { superTokenAbi } from "../abis";
 import { NATIVE_SUPERTOKEN } from "../addresses";
 
 export interface SuperTokenEntry {
@@ -131,7 +131,7 @@ export async function toSuperTokenAmount(
   const client = await module.getClient();
   const decimals = (await client.readContract({
     address: underlying,
-    abi: erc20Abi as Abi,
+    abi: erc20Abi,
     functionName: "decimals",
   })) as number;
   if (decimals > 18) {

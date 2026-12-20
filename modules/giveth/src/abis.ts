@@ -22,7 +22,3 @@ export const givpowerAbi = parseAbi([
 export const tokenDistroAbi = parseAbi([
   "function claimableNow(address account) view returns (uint256)",
 ]);
-
-export const erc20Abi = parseAbi([
-  "function balanceOf(address account) view returns (uint256)",
-]);

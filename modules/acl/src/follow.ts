@@ -1,5 +1,5 @@
 import type { Stage } from "@evmcrispr/sdk";
-import { wallTime, words } from "@evmcrispr/sdk";
+import { etaFrom, sighting, wallTime, words } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { encodeAbiParameters, isAddressEqual, keccak256 } from "viem";
 import { accessManagerAbi, defaultAdminRulesAbi } from "./utils";
@@ -17,9 +17,6 @@ export const hashOperationLocal = (
     ),
   );
 
-/** How many readings may miss what was just sent. */
-const UNSEEN = 3;
-
 /** Reads where an operation scheduled on an AccessManager stands: its one
  *  step is the wait. */
 export function scheduleReader(
@@ -27,8 +24,7 @@ export function scheduleReader(
   manager: Address,
   id: Hex,
 ): () => Promise<Stage> {
-  let unseen = 0;
-  let seen = false;
+  const operation = sighting();
   return async () => {
     const at = await client.readContract({
       address: manager,
@@ -37,8 +33,7 @@ export function scheduleReader(
       args: [id],
     });
     if (!at) {
-      unseen += 1;
-      return seen || unseen >= UNSEEN
+      return operation.gone()
         ? // The manager forgets it in all three cases.
           {
             detail: words`No longer scheduled: executed, cancelled or expired`,
@@ -46,7 +41,7 @@ export function scheduleReader(
           }
         : { over: 0, detail: words`Scheduled` };
     }
-    seen = true;
+    operation.seen();
     const until = await wallTime(client, at);
     return until <= Date.now() / 1000
       ? {
@@ -57,12 +52,7 @@ export function scheduleReader(
       : {
           over: 0,
           detail: words`Scheduled`,
-          eta: {
-            label: "Executable in",
-            due: "Executable now",
-            dated: "Executable from",
-            until,
-          },
+          eta: etaFrom("Executable", until),
         };
   };
 }
@@ -74,8 +64,7 @@ export function adminTransferReader(
   contract: Address,
   newAdmin: Address,
 ): () => Promise<Stage> {
-  let unseen = 0;
-  let seen = false;
+  const transfer = sighting();
   return async () => {
     const read = { address: contract, abi: defaultAdminRulesAbi } as const;
     const [pending, at] = await client.readContract({
@@ -93,24 +82,18 @@ export function adminTransferReader(
           detail: words`Accepted by the new admin`,
           end: "done",
         };
-      unseen += 1;
-      return seen || unseen >= UNSEEN
+      return transfer.gone()
         ? { detail: words`Cancelled on-chain`, end: "stopped", skipped: true }
         : { over: 0, detail: words`Started` };
     }
-    seen = true;
+    transfer.seen();
     const until = await wallTime(client, at);
     return until < Date.now() / 1000
       ? { over: 1, detail: words`The new admin can accept it now`, end: "done" }
       : {
           over: 0,
           detail: words`Started, the new admin accepts it after the delay`,
-          eta: {
-            label: "Acceptable in",
-            due: "Acceptable now",
-            dated: "Acceptable from",
-            until,
-          },
+          eta: etaFrom("Acceptable", until),
         };
   };
 }
@@ -122,8 +105,7 @@ export function delayChangeReader(
   contract: Address,
   delay: bigint,
 ): () => Promise<Stage> {
-  let unseen = 0;
-  let seen = false;
+  const change = sighting();
   return async () => {
     const read = { address: contract, abi: defaultAdminRulesAbi } as const;
     const [pending, at] = await client.readContract({
@@ -137,21 +119,15 @@ export function delayChangeReader(
       });
       if (BigInt(current) === delay)
         return { over: 1, detail: words`The new delay applies`, end: "done" };
-      unseen += 1;
-      return seen || unseen >= UNSEEN
+      return change.gone()
         ? { detail: words`Cancelled on-chain`, end: "stopped", skipped: true }
         : { over: 0, detail: words`Scheduled` };
     }
-    seen = true;
+    change.seen();
     return {
       over: 0,
       detail: words`Scheduled`,
-      eta: {
-        label: "Applies in",
-        due: "Applies now",
-        dated: "Applies from",
-        until: await wallTime(client, at),
-      },
+      eta: etaFrom("Applies", await wallTime(client, at)),
     };
   };
 }

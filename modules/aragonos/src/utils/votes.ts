@@ -1,7 +1,12 @@
 import type { Stage } from "@evmcrispr/sdk";
-import { wallTime, words } from "@evmcrispr/sdk";
-import type { Address, Hex, PublicClient } from "viem";
-import { isAddressEqual, parseAbi, toEventSelector } from "viem";
+import {
+  matchingLogs,
+  receiptLogs,
+  tokenVoteStage,
+  words,
+} from "@evmcrispr/sdk";
+import type { Address, PublicClient } from "viem";
+import { parseAbi, toEventSelector } from "viem";
 
 /** Aragon's Voting app. */
 const START_VOTE = toEventSelector("StartVote(uint256,address,string)");
@@ -29,14 +34,10 @@ export function startedVote(
   receipt: unknown,
   forwarders: Address[],
 ): StartedVote | undefined {
-  const logs =
-    (receipt as { logs?: { address: Address; topics: Hex[] }[] } | undefined)
-      ?.logs ?? [];
-  const started = logs.filter(
-    ({ address, topics }) =>
-      (topics[0] === START_VOTE || topics[0] === START_DISPUTABLE_VOTE) &&
-      forwarders.some((forwarder) => isAddressEqual(forwarder, address)),
-  );
+  const started = matchingLogs(receiptLogs(receipt), {
+    address: forwarders,
+    topics: [[START_VOTE, START_DISPUTABLE_VOTE]],
+  });
   if (started.length === 0) return undefined;
   const [{ address, topics }] = started;
   return {
@@ -46,15 +47,8 @@ export function startedVote(
   };
 }
 
-const FULL: [number, number] = [100, 100];
-
 /** The app's percentages are out of this. */
 const ONE = 10n ** 18n;
-
-/** Parts of `whole`, in tenths of a percent. */
-const tenths = (part: bigint, whole: bigint) =>
-  whole === 0n ? 0 : Number((part * 1000n) / whole);
-const percent = (tenth: number) => `${tenth / 10}%`;
 
 /** Reads where a vote stands. Without one, the actions were made at once. */
 export function voteReader(
@@ -80,58 +74,27 @@ export function voteReader(
       client.readContract({ ...read, functionName: "voteTime" }),
       client.readContract({ ...read, functionName: "canExecute", args: [id] }),
     ]);
-    const support = tenths(yea, yea + nay);
-    const needed = tenths(required, ONE);
-    const inFavour = power ? (yea * ONE) / power : 0n;
-    const quorum = inFavour > minQuorum;
-    // What it lacks most, support or quorum, fills the bar.
-    const amount: [number, number] = [
-      Math.round(
-        100 *
-          Math.min(
-            needed ? support / needed : 1,
-            minQuorum ? Number((inFavour * 1000n) / minQuorum) / 1000 : 1,
-            1,
-          ),
-      ),
-      100,
-    ];
     const name = `Vote ${id}`;
     if (executed)
       return {
         detail: words`${name} passed and executed`,
-        amount: FULL,
+        amount: [100, 100],
         end: "done",
       };
-    if (canExecute)
-      return {
-        detail: words`${name} passed with ${percent(support)} support. It can be executed`,
-        amount: FULL,
-        end: "done",
-      };
-    const ends = await wallTime(client, Number(start + voteTime));
-    // The chain says it: its last block can be from before the end.
-    if (Date.now() / 1000 >= ends && !open)
-      return {
-        detail: quorum
-          ? words`${name} was rejected with ${percent(support)} support`
-          : words`${name} was rejected: quorum not reached`,
-        amount,
-        end: "failed",
-      };
-    return {
-      detail: words`${name}: ${
-        support > needed
-          ? words`${percent(support)} support`
-          : words`${percent(support)} of the ${percent(needed)} support needed`
-      }${quorum ? "" : words`, quorum not reached yet`}`,
-      amount,
-      eta: {
-        label: "Vote ends in",
-        due: "Vote ending now",
-        dated: "The vote ends",
-        until: ends,
-      },
-    };
+    const turnout = power ? (yea * ONE) / power : 0n;
+    return tokenVoteStage(client, {
+      name,
+      open,
+      passed: canExecute,
+      yes: yea,
+      no: nay,
+      threshold: required,
+      one: ONE,
+      turnout,
+      minTurnout: minQuorum,
+      quorum: turnout > minQuorum,
+      ends: start + voteTime,
+      next: words`It can be executed`,
+    });
   };
 }

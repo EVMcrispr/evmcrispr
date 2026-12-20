@@ -77,7 +77,7 @@ async function fetchArtifactFresh(
   const url = integrity
     ? urlWithFragment.slice(0, -integrity[0].length)
     : urlWithFragment;
-  const bytes = await fetchArtifactBytes(url, what, ctx);
+  const bytes = await fetchFile(url, what, ctx);
   if (integrity) {
     const digest = new Uint8Array(
       await crypto.subtle.digest("SHA-256", bytes as BufferSource),
@@ -92,7 +92,8 @@ async function fetchArtifactFresh(
   return bytes;
 }
 
-async function fetchArtifactBytes(
+/** The file at an http(s) or ipfs URL, fetched anew. */
+export async function fetchFile(
   url: string,
   what: string,
   ctx: FetchContext,
@@ -117,20 +118,49 @@ async function fetchArtifactBytes(
       `${prefix}<${what}> must be an http(s):// or ipfs:// URL, got ${url}`,
     );
   }
+  try {
+    return await download(url, what, ctx.onBytes);
+  } catch (err) {
+    throw new ErrorException(`${prefix}${(err as Error).message}`);
+  }
+}
+
+/** Longest a download may go without a byte arriving. How long all of it
+ *  takes is not limited: a compiler is megabytes, over any connection. */
+const STALL_TIMEOUT = 30_000;
+
+/** The file at an http(s) URL. The error says what was being fetched. */
+export async function download(
+  url: string,
+  what: string,
+  onBytes?: OnBytes,
+  stallTimeout = STALL_TIMEOUT,
+): Promise<Uint8Array> {
+  const stall = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stall.abort(), stallTimeout);
+  };
   let res: Response;
   try {
-    res = await fetch(url);
+    alive();
+    res = await fetch(url, { signal: stall.signal });
+    if (res.ok)
+      return await readBytes(res, (done, total) => {
+        alive();
+        onBytes?.(done, total);
+      });
   } catch (err) {
-    throw new ErrorException(
-      `${prefix}network error fetching ${what} (${url}): ${(err as Error).message}`,
-    );
+    const reason = stall.signal.aborted
+      ? `nothing arrived for ${stallTimeout / 1000} s`
+      : (err as Error).message;
+    throw new Error(`network error fetching ${what} (${url}): ${reason}`);
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res.ok) {
-    throw new ErrorException(
-      `${prefix}${res.status} ${res.statusText} fetching ${what} (${url})`,
-    );
-  }
-  return readBytes(res, ctx.onBytes);
+  void res.body?.cancel().catch(() => {});
+  throw new Error(`${res.status} ${res.statusText} fetching ${what} (${url})`);
 }
 
 /** The body of `res`, telling `onBytes` how much of it has arrived. */

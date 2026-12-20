@@ -4,6 +4,7 @@ import {
   type EventImportMap,
   GAS_ALLOWANCE_FACTOR,
   type IModuleConstructor,
+  isContract,
   MAX_SUGGESTION_LOGS,
   MAX_SUGGESTION_READS,
   type NativeRun,
@@ -29,9 +30,6 @@ import { MAX_NATIVE_ACCOUNTS } from "./balance-changes";
 
 /** How long a run waits for the token list before going without it. */
 const TOKEN_LIST_TIMEOUT = 5000;
-
-/** The code of an account that delegates to a contract (EIP-7702). */
-const DELEGATION = /^0xef0100[0-9a-f]{40}$/i;
 
 /** Every registered module's event declarations, std included. A module
  *  that cannot be loaded (experimental and switched off) declares none. */
@@ -173,8 +171,7 @@ export async function suggestFromRun(
   const hasCode = once(async (address): Promise<boolean | undefined> => {
     if (!budget.charge()) return undefined;
     try {
-      const code = await client.getCode({ address });
-      return !!code && code !== "0x" && !DELEGATION.test(code);
+      return await isContract(client, address);
     } catch {
       return undefined;
     }

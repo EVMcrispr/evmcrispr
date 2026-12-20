@@ -1,4 +1,4 @@
-import { ErrorException, encodeAction } from "@evmcrispr/sdk";
+import { ErrorException, encodeAction, sameAddress } from "@evmcrispr/sdk";
 import {
   callReadOperand,
   directReadOperand,
@@ -22,15 +22,15 @@ import {
 import type { AbiFunction, Address } from "viem";
 import {
   encodeFunctionData,
+  erc20Abi,
   getAbiItem,
   maxUint256,
   toFunctionSelector,
 } from "viem";
-import { sameAddress } from "../../utils/amounts";
 import { compileCompoundedApy } from "../../utils/compileRates";
 import { RAY, rayAprToApy } from "../../utils/rates";
 import type { LendingAdapter } from "../types";
-import { erc20Abi, oracleAbi, poolAbi } from "./abis";
+import { oracleAbi, poolAbi } from "./abis";
 import type { AaveStyleMarket } from "./market";
 import { getMarket, readReserve, readVariableDebt } from "./market";
 

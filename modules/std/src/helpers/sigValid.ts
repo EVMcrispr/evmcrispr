@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, isContract } from "@evmcrispr/sdk";
 import type { InputParam, Operand } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
@@ -168,17 +168,13 @@ export default defineHelper<Std>({
     }
 
     const client = await ctx.module.getClient();
-    const code = await client.getCode({ address });
     // An EIP-7702 delegation designator (0xef0100 || delegate) is an EOA
     // wearing a coat: the plain face verifies its ECDSA key, so the
     // on-chain face recovers against the same key rather than trusting
     // whatever isValidSignature the delegate happens to expose. (The
     // well-known anvil keys are delegated on several public chains, so
     // this is not a theoretical case.)
-    const hasCode =
-      code !== undefined &&
-      code !== "0x" &&
-      !code.toLowerCase().startsWith("0xef0100");
+    const hasCode = await isContract(client, address);
 
     const asBool = (eq: InputParam): Operand => ({
       kind: "call",

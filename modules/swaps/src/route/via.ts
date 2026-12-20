@@ -1,4 +1,9 @@
-import { chainLabel, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  ErrorException,
+  Num,
+  WRAPPED_NATIVE,
+} from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   encodeAbiParameters,
@@ -9,7 +14,6 @@ import {
   zeroAddress,
 } from "viem";
 import type Swaps from "..";
-import { WRAPPED_NATIVE } from "../addresses";
 import { chainSources, type Source } from "../sources";
 import {
   type Hop,

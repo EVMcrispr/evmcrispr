@@ -1,5 +1,10 @@
 import type { Action, CommandReport, Module, Words } from "@evmcrispr/sdk";
-import { ErrorException, explorerLink, words } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  explorerLink,
+  lowerFirst,
+  words,
+} from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
 import { concatHex, keccak256, parseTransaction } from "viem";
 import { KNOWN_SETS, type KnownSetName, loadKnownSet } from "./index";
@@ -144,9 +149,6 @@ async function planPresigned(
 /** The calldata of a replay through the deployer. */
 export const replayData = (contract: Create2Contract) =>
   concatHex([contract.salt, contract.initCode]);
-
-const lowerFirst = (text: string) =>
-  text.charAt(0).toLowerCase() + text.slice(1);
 
 const SET_TITLES: Record<KnownSetName, string> = {
   create2: "the CREATE2 deployer",

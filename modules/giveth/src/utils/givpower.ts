@@ -7,12 +7,13 @@ import {
 import type { Address, Log, PublicClient } from "viem";
 import {
   encodeAbiParameters,
+  erc20Abi,
   isAddressEqual,
   keccak256,
   parseEventLogs,
 } from "viem";
 import type Giveth from "..";
-import { erc20Abi, givpowerAbi } from "../abis";
+import { givpowerAbi } from "../abis";
 import {
   GIV_TOKEN,
   GIVPOWER,

@@ -798,6 +798,11 @@ export async function stateCandidate(
   return [{ line, sentence, kind: "state" }];
 }
 
+/** The last log per key: a run's final word on each subject. */
+export function lastBy<T>(logs: T[], key: (log: T) => string): T[] {
+  return [...new Map(logs.map((l) => [key(l), l])).values()];
+}
+
 /** How far above the simulated fee the real one is assumed to stay: a
  *  wallet pads the gas limit, and the price can rise before the
  *  transaction lands. The fee charged up front is limit × price, so both

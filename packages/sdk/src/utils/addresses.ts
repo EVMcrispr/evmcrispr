@@ -29,3 +29,9 @@ export class AddressMap<T> extends Map<Address, T> {
     return super.set(key.toLowerCase() as Address, value);
   }
 }
+
+/** Whether both are the same address, however each is written. */
+export const sameAddress = (a?: unknown, b?: unknown): boolean =>
+  typeof a === "string" &&
+  typeof b === "string" &&
+  a.toLowerCase() === b.toLowerCase();

@@ -3,6 +3,7 @@ import {
   type Candidate,
   contract,
   type EventLogs,
+  lastBy,
   line,
   type SuggestEnv,
   sameValue,
@@ -10,10 +11,6 @@ import {
   stateCandidate,
 } from "@evmcrispr/sdk";
 import { keccak256, toHex } from "viem";
-
-const lastBy = <T>(logs: T[], key: (l: T) => string) => [
-  ...new Map(logs.map((l) => [key(l), l])).values(),
-];
 
 export const ownerCheck =
   (isOwner: boolean) =>

@@ -40,13 +40,6 @@ export const superTokenAbi = parseAbi([
   "function balanceOf(address account) view returns (uint256)",
 ]);
 
-/** Minimal ERC20 read surface for underlying tokens. */
-export const erc20Abi = parseAbi([
-  "function allowance(address owner, address spender) view returns (uint256)",
-  "function balanceOf(address account) view returns (uint256)",
-  "function decimals() view returns (uint8)",
-]);
-
 /** VestingScheduler V3 reads used at plan time. */
 export const vestingSchedulerAbi = parseAbi([
   "function getMaximumNeededTokenAllowance(address superToken, address sender, address receiver) view returns (uint256)",

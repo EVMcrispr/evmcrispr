@@ -1,5 +1,16 @@
 import type { CommandReport, NodesInterpreters, Task } from "@evmcrispr/sdk";
-import { ErrorException, Num, words } from "@evmcrispr/sdk";
+import {
+  applySlippageDown,
+  applySlippageUp,
+  defaultDeadline,
+  ErrorException,
+  Num,
+  type Param,
+  pctToBps,
+  sameAddress,
+  WRAPPED_NATIVE,
+  words,
+} from "@evmcrispr/sdk";
 import {
   approvalsFor,
   getSmartCompileContext,
@@ -12,14 +23,10 @@ import {
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
 import type Swaps from "..";
-import { WRAPPED_NATIVE } from "../addresses";
 import { buildRoute, findRoute, quoteRoute } from "../route/build";
 import type { SwapRoute } from "../route/search";
 import { resolveVia } from "../route/via";
 import { selectSources } from "../sources";
-import { applySlippageDown, applySlippageUp, pctToBps } from "./amounts";
-import { resolveDeadline } from "./deadline";
-import { sameAddress } from "./tokens";
 
 const DEFAULT_SLIPPAGE_PCT = 0.5;
 
@@ -152,7 +159,12 @@ export async function runSwap(
     from: owner,
     limit,
     recipient,
-    deadline: await resolveDeadline(module, opts),
+    deadline:
+      opts.deadline === undefined
+        ? await defaultDeadline(module)
+        : isRuntimeValue(opts.deadline)
+          ? opts.deadline
+          : Num(opts.deadline as Param).toBigInt(),
     skipApproval,
   });
 

@@ -16,7 +16,12 @@
  * runtime. The version constants below are unit-tested against the
  * installed packages so they can't drift silently.
  */
-import { ErrorException, type FetchContext } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  type FetchContext,
+  fetchSource,
+  isSourceUrl,
+} from "@evmcrispr/sdk";
 import { keccak256, toHex } from "viem";
 
 export type { FetchContext };
@@ -46,45 +51,6 @@ export interface CompileNoirResult {
   artifactJson: string;
   /** Cache key — also the prefix of the vkey/verifier cache keys. */
   compileKey: string;
-}
-
-function isUrl(s: string): boolean {
-  return /^(https?|ipfs):\/\//.test(s);
-}
-
-async function fetchSource(
-  sourceName: string,
-  ctx: FetchContext,
-): Promise<string> {
-  if (sourceName.startsWith("ipfs://")) {
-    if (!ctx.fetchIpfs) {
-      throw new ErrorException(
-        `@noir:compile: no IPFS resolver available for ${sourceName}`,
-      );
-    }
-    try {
-      const bytes = await ctx.fetchIpfs(sourceName.replace(/^ipfs:\/\//, ""));
-      return new TextDecoder().decode(bytes);
-    } catch (err) {
-      throw new ErrorException(
-        `@noir:compile: fetching ${sourceName}: ${(err as Error).message ?? err}`,
-      );
-    }
-  }
-  let res: Response;
-  try {
-    res = await fetch(sourceName);
-  } catch (err) {
-    throw new ErrorException(
-      `@noir:compile: network error fetching ${sourceName}: ${(err as Error).message}`,
-    );
-  }
-  if (!res.ok) {
-    throw new ErrorException(
-      `@noir:compile: ${res.status} ${res.statusText} fetching ${sourceName}`,
-    );
-  }
-  return res.text();
 }
 
 type NoirWasm = typeof import("@noir-lang/noir_wasm");
@@ -129,8 +95,8 @@ async function compileNoirFresh(
   compileKey: string,
   ctx: FetchContext,
 ): Promise<CompileNoirResult> {
-  const source = isUrl(sourceArg)
-    ? await fetchSource(sourceArg, ctx)
+  const source = isSourceUrl(sourceArg)
+    ? await fetchSource(sourceArg, { ...ctx, errorPrefix: "@noir:compile: " })
     : sourceArg;
   if (DEP_USE_RE.test(source)) {
     throw new ErrorException(

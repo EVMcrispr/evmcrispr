@@ -1,4 +1,4 @@
-import { ErrorException, encodeAction } from "@evmcrispr/sdk";
+import { ErrorException, encodeAction, sameAddress } from "@evmcrispr/sdk";
 import {
   callReadOperand,
   directReadOperand,
@@ -11,7 +11,6 @@ import {
 import type { AbiFunction, Address } from "viem";
 import { encodeFunctionData, getAbiItem, maxUint256 } from "viem";
 import { COMPOUND_V3 } from "../../addresses";
-import { sameAddress } from "../../utils/amounts";
 import { compileCompoundedApy } from "../../utils/compileRates";
 import { perSecondRateToApy, WAD } from "../../utils/rates";
 import type { LendingAdapter } from "../types";

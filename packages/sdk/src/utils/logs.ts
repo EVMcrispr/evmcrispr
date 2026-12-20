@@ -38,3 +38,10 @@ export function matchingLogs<
     });
   });
 }
+
+/** The logs of a receipt, which a wallet gives in a shape of its own. */
+export const receiptLogs = (
+  receipt: unknown,
+): { address: Address; topics: Hex[] }[] =>
+  (receipt as { logs?: { address: Address; topics: Hex[] }[] } | undefined)
+    ?.logs ?? [];

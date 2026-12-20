@@ -1,8 +1,8 @@
 import type { Module } from "@evmcrispr/sdk";
 import { chainLabel, ErrorException, tokenLabel } from "@evmcrispr/sdk";
 import type { Address } from "viem";
-import { zeroAddress } from "viem";
-import { erc20Abi, poolAbi, providerAbi } from "./abis";
+import { erc20Abi, zeroAddress } from "viem";
+import { poolAbi, providerAbi } from "./abis";
 
 /** An Aave-v3-style market: a display name plus the per-chain
  *  PoolAddressesProvider address book that anchors it. */

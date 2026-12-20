@@ -13,3 +13,7 @@ export const listItems = (text: string, items: any[]): string => {
 
   return `${text}:\n${formattedItems.join("")}`;
 };
+
+/** A sentence, to go on after a colon. */
+export const lowerFirst = (text: string): string =>
+  text.charAt(0).toLowerCase() + text.slice(1);

@@ -4,12 +4,12 @@ import {
   ErrorNotFound,
   encodeAction,
   Num,
+  WRAPPED_NATIVE,
   words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Swaps from "..";
-import { WRAPPED_NATIVE } from "../addresses";
 
 export default defineCommand<Swaps>({
   smartSupport: { kind: "runtime" },

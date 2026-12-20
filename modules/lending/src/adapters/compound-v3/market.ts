@@ -3,12 +3,12 @@ import {
   chainLabel,
   ErrorException,
   rethrowUnanswered,
+  sameAddress,
   tokenLabel,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import type { CometDeployment } from "../../addresses";
 import { COMPOUND_V3 } from "../../addresses";
-import { sameAddress } from "../../utils/amounts";
 import { cometAbi } from "./abis";
 
 // Base token per comet, read once and cached (a comet's base is immutable).
