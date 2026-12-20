@@ -1,5 +1,6 @@
 import type { CallExpressionNode, HelperFunctionNode } from "@evmcrispr/sdk";
 import {
+  checkedRange,
   defineHelper,
   ErrorException,
   encodeParams,
@@ -332,6 +333,10 @@ export default defineHelper<Lang>({
     // positives and return the wrong element. The bitwise reducers have
     // no signed reading, so they stay on the uint256 overload either way.
     const signed = elemCat === "Int" && SIGNED_REDUCERS.has(name);
+    // The initial value has to be a number those elements could hold: -1
+    // over a uint256[] would be read as the largest one. A bitwise reducer
+    // takes a mask, where -1 is the word of all ones.
+    if (SIGNED_REDUCERS.has(name)) checkedRange(init, signed);
     const absorbing = absorbingInit(name, signed);
     // Compared as WORDS, so `-1` and `2^256 - 1` are recognised as the
     // same accumulator rather than two spellings that behave alike.

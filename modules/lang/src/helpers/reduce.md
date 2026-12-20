@@ -31,4 +31,4 @@ Reduce an array to a single value by applying a helper.
 
 ## On-chain face (@reduce!)
 
-Fold left with the accumulator as the first callback parameter and the element as the second. Named callbacks can compose helpers and ABI calls over typed values; their output must match the accumulator type. Bare operator names remain available for supported word reductions.
+Fold left with the accumulator as the first callback parameter and the element as the second. Named callbacks can compose helpers and ABI calls over typed values; their output must match the accumulator type. Bare operator names remain available for supported word reductions. With `add`, `mul`, `min` and `max` the initial value must fit the type of the elements: a negative one is refused over unsigned elements.

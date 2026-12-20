@@ -2,6 +2,7 @@ import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
   CORE_ABI,
+  encodeResolve,
   type InputParam,
   OP_SELECTORS,
   opSelector,
@@ -404,6 +405,40 @@ describe("@lang reductions > routing", () => {
     expect(operand.kind === "call" && operand.collection?.transport).toBe(
       "abi",
     );
+  });
+
+  test("the initial value of a fold is read with the sign of its elements", async () => {
+    const resolve = async (expression: string) => {
+      const { operand, ctx } = await compileExpression(expression, {
+        module: "lang",
+      });
+      if (operand.kind !== "call") throw new Error("expected a live operand");
+      const { data } = await client.call({
+        to: ctx.core,
+        data: encodeResolve(operand.param),
+      });
+      return BigInt.asIntN(256, BigInt(data!));
+    };
+    expect(await resolve(`@reduce!(${INTS} max -5)`)).toBe(7n);
+    expect(await resolve(`@reduce!(${INTS} min 0)`)).toBe(-3n);
+    expect(await resolve(`@reduce!(${ARR} max 7)`)).toBe(9n);
+    // A mask is a word, not a number: -1 is all ones over any elements.
+    expect(await resolve(`@reduce!(${ARR} bitAnd -1)`)).toBe(0n);
+
+    for (const [array, name, initial, type] of [
+      [ARR, "max", "-2", "uint256"],
+      [ARR, "min", "-1", "uint256"],
+      [ARR, "add", "-1", "uint256"],
+      [INTS, "max", `${2n ** 256n - 2n}`, "int256"],
+      [INTS, "min", `${2n ** 256n - 1n}`, "int256"],
+      [INTS, "add", `${2n ** 255n}`, "int256"],
+    ] as const) {
+      const expression = `@reduce!(${array} ${name} ${initial})`;
+      const outcome = await resolve(expression).then(String, (error) =>
+        String(error.message),
+      );
+      expect(outcome, expression).toContain(`does not fit ${type}`);
+    }
   });
 
   test("a plain sum keeps the native sum", async () => {
