@@ -1,9 +1,6 @@
 import type { Action } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
 import type { ActionReport } from "@evmcrispr/sdk/host";
-import type { Transport } from "viem";
-import { http } from "viem";
-
 import type { EvmlTag } from "../evml/tag";
 import {
   deserializeError,
@@ -12,6 +9,7 @@ import {
   type WorkerEvmlConfig,
   type WorkerToMainMessage,
 } from "./protocol";
+import { toTransports } from "./transports";
 
 export type {
   MainToWorkerMessage,
@@ -53,17 +51,14 @@ export function exposeEvmlWorker(tag: EvmlTag): void {
   const pendingActions = new Map<string, Map<number, PendingAction>>();
 
   const configuredTag = (id: string, config: WorkerEvmlConfig): EvmlTag => {
-    const transports: Record<number, Transport> = {};
-    for (const [chainId, url] of Object.entries(config.rpcUrls ?? {})) {
-      transports[Number(chainId)] = http(url);
-    }
     return tag.with({
       stdin: config.stdin,
       account: config.account,
       sender: config.sender,
       chainId: config.chainId,
       follow: config.follow,
-      transports,
+      transports: toTransports(config.rpcUrls),
+      bundlerTransports: toTransports(config.bundlerUrls),
       onEntry: (entry) => post({ kind: "entry", id, entry }),
       onOutput: (message) => post({ kind: "output", id, message }),
       onLine: (line) => post({ kind: "line", id, line }),

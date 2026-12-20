@@ -55,6 +55,15 @@ status. For Safe7579, `safe.adapterInitialized` reports whether the validator
 and executor lists have both been initialized. A native Safe may have Safe
 fields even if `family` is null.
 
+For a native Safe on Ethereum, `safe.setupAdapterFresh` checks the pinned
+[setup adapter](/guides/smart-accounts/#optional-safe7579-setup) directly
+with the Safe as caller. True requires two untouched lists (empty pages
+with zero next pointers), no global hook and neither ERC-1271 nor ERC-4337
+prevalidation hook. A previously initialized empty list fails this check.
+The field is null outside this preflight or if the result is unknown.
+Only an explicit true passes this part of setup. It does not certify
+other authorities or replace the other setup checks.
+
 ## What verification covers
 
 `verified` applies to the selected ERC-4337 authority at the block read from
@@ -72,6 +81,8 @@ Nexus 1.2.0’s built-in K1 validator, or the Safe owners. For a Safe,
 inspect a specific installed K1 validator separately.
 
 ```evml
+load accounts
+set $account 0x1111111111111111111111111111111111111111
 set $validator 0x2222222222222222222222222222222222222222
 print @accounts:inspect($account $validator)
 ```

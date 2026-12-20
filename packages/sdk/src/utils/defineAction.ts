@@ -15,10 +15,14 @@ export interface ModuleActionSendCtx {
   walletClient: WalletClient;
   getPublicClient(chainId?: number): PublicClient;
   /** Where it says what the user should know of what it sends. */
-  report: Pick<Report, "note" | "warn">;
+  report: Pick<Report, "note" | "warn"> & Partial<Pick<Report, "exact">>;
+  /** The exact action the host explicitly approved. */
+  reviewedAction?: ModuleAction;
   signal?: AbortSignal;
   /** Host-configured transports, keyed by chain id. */
   transports?: Record<number, Transport>;
+  /** Optional ERC-4337 transport distinct from the host's chain RPC. */
+  bundlerTransports?: Record<number, Transport>;
   /** The action was sent: its hash, for the action's box. */
   onSent?(hash: Hash): void;
 }

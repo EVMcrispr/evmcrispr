@@ -23,6 +23,7 @@ import {
   getAddress,
   type Hex,
   isAddressEqual,
+  keccak256,
   type PublicClient,
   type PublicRpcSchema,
   parseAbi,
@@ -71,25 +72,73 @@ function accountId(client: PublicClient, address: Address) {
 
 // Safe7579 keeps a linked list per Safe for each module type. An untouched
 // head points to zero. An initialized empty list points back to its sentinel.
-// Read through the proxy so the adapter sees the Safe as msg.sender.
-async function safe7579Initialized(client: PublicClient, address: Address) {
+const sentinel = "0x0000000000000000000000000000000000000001";
+async function adapterPages(
+  client: PublicClient,
+  address: Address,
+  account?: Address,
+) {
   const abi = parseAbi([
     "function getValidatorsPaginated(address,uint256) view returns (address[],address)",
     "function getExecutorsPaginated(address,uint256) view returns (address[],address)",
   ]);
-  const pages = await Promise.all(
+  return Promise.all(
     (["getValidatorsPaginated", "getExecutorsPaginated"] as const).map(
       (functionName) =>
         probe(
           client.readContract({
             address,
+            account,
             abi,
             functionName,
-            args: ["0x0000000000000000000000000000000000000001", 1n],
+            args: [sentinel, 1n],
           }),
         ),
     ),
   );
+}
+
+// Before setup the current fallback handler cannot report the new adapter's
+// state. Read the pinned Ethereum adapter directly with the Safe as caller.
+// initializeAccount([], ...) preserves independently initialized validators.
+async function setupAdapterFresh(client: PublicClient, safe: Address) {
+  const address = "0x7579f2ad53b01c3d8779fe17928e0d48885b0003";
+  const code = await client.getCode({ address });
+  if (
+    !code ||
+    keccak256(code) !==
+      "0xc9c3866bdfbdb586211254dbe457aa3d1c9fd1acf1bbaa36e4c86c3ebc156b69"
+  )
+    return null;
+  const target = { address, account: safe, abi: stateAbi } as const;
+  const [pages, ...hooks] = await Promise.all([
+    adapterPages(client, address, safe),
+    probe(client.readContract({ ...target, functionName: "getActiveHook" })),
+    probe(
+      client.readContract({
+        ...target,
+        functionName: "getPrevalidationHook",
+        args: [8n],
+      }),
+    ),
+    probe(
+      client.readContract({
+        ...target,
+        functionName: "getPrevalidationHook",
+        args: [9n],
+      }),
+    ),
+  ]);
+  if (pages.some((page) => !page) || hooks.some((hook) => !hook)) return null;
+  return (
+    pages.every((page) => page?.[0].length === 0 && page[1] === zeroAddress) &&
+    hooks.every((hook) => hook === zeroAddress)
+  );
+}
+
+// Once installed, read through the proxy so the adapter sees the Safe as msg.sender.
+async function safe7579Initialized(client: PublicClient, address: Address) {
+  const pages = await adapterPages(client, address);
   if (pages.some((page) => page?.[1] === zeroAddress)) return false;
   if (pages.some((page) => !page)) return null;
   return true;
@@ -100,6 +149,7 @@ async function inspectSafe(
   address: Address,
   warnings: string[],
   reportedSafe7579: boolean,
+  chainId: number,
 ) {
   // A Safe forwards accountId() to its fallback handler. Even without
   // an answer, the proxy slot and native owner views can identify a candidate.
@@ -176,6 +226,10 @@ async function inspectSafe(
     handlerAccountId,
     adapterEnabled,
     adapterInitialized,
+    setupAdapterFresh:
+      !reportedSafe7579 && chainId === 1
+        ? await setupAdapterFresh(client, address)
+        : null,
   };
 }
 
@@ -232,7 +286,7 @@ async function observe(
   const isSafe = profile?.family === "Safe7579";
   const safe =
     deployed && (!profile || isSafe)
-      ? await inspectSafe(client, address, warnings, isSafe)
+      ? await inspectSafe(client, address, warnings, isSafe, chainId)
       : null;
   const implementation =
     profile && !isSafe
@@ -286,7 +340,6 @@ const stateAbi = parseAbi([
   "function getOwner(address) view returns (address)",
   "function ecdsaValidatorStorage(address) view returns (address)",
 ]);
-const sentinel = "0x0000000000000000000000000000000000000001";
 
 async function attest(
   client: PublicClient,

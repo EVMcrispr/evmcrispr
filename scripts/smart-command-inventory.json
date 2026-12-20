@@ -1,4 +1,7 @@
 {
+  "accounts/tx": {
+    "kind": "incompatible"
+  },
   "acl/accept-default-admin-transfer": {
     "kind": "runtime"
   },

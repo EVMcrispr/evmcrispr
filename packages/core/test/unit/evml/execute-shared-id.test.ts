@@ -2,6 +2,7 @@ import { describe, it } from "bun:test";
 import type { TransactionAction } from "@evmcrispr/sdk";
 import { registerChains, silentReport } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
+import { http } from "viem";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";
 import { makeDefaultHandlers } from "../../../src/evml/execute";
 
@@ -87,10 +88,12 @@ describe("evml > execute > a chain whose id other networks share", () => {
 
   it("refuses, before anything is signed, a wallet on another network with the same id", async () => {
     const c = ctx(LOCAL_GENESIS, PUBLIC_GENESIS);
+    c.transports = { [SHARED]: http("https://example.invalid/SECRET") };
     try {
       await handlers.transaction(action(SHARED), c);
       throw new Error("Expected the handler to refuse");
     } catch (err: any) {
+      expect(/https?:|SECRET/.test(err.message)).to.equal(false);
       expect(err.message).to.include(
         `The wallet's chain ${SHARED} is another network than the Shared unit devnet`,
       );

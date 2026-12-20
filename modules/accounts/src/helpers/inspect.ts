@@ -1,5 +1,6 @@
 import { defineHelper } from "@evmcrispr/sdk";
 import type Accounts from "..";
+import { clients } from "../actions";
 import { inspectAccount } from "../inspect";
 
 export default defineHelper<Accounts>({
@@ -19,7 +20,7 @@ export default defineHelper<Accounts>({
   ],
   async run(module, { address, validator }) {
     const report = await inspectAccount(
-      await module.getClient(),
+      clients(await module.getClient()).rpc,
       await module.getChainId(),
       address,
       validator,

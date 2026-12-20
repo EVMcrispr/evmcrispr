@@ -119,7 +119,7 @@ export interface RunManager {
   start(spaceId: string, options: StartOptions): Promise<StartResult>;
   /** Passes a paused run's held action to the wallet. Only ever called
    *  from something the user just did. */
-  resume(runId: string): void;
+  resume(runId: string, shown?: Action): void;
   /** Ends the run. Nothing of it reaches the wallet afterwards. */
   cancel(runId: string): void;
   /** Marks as interrupted the runs of `space` that nobody is running, now
@@ -174,7 +174,7 @@ export function createRunManager(deps: RunDeps): RunManager {
   /** What only the manager needs to drive a run it started. */
   const controls = new Map<
     string,
-    { spaceId: string; resume(): void; cancel(): void }
+    { spaceId: string; resume(shown?: Action): void; cancel(): void }
   >();
 
   const update = (runId: string, change: (run: LiveRun) => LiveRun) =>
@@ -345,7 +345,7 @@ export function createRunManager(deps: RunDeps): RunManager {
     });
     controls.set(runId, {
       spaceId,
-      resume: () => gate.resume(),
+      resume: (shown) => gate.resume(shown),
       cancel() {
         if (cancelled) return;
         cancelled = true;
@@ -480,6 +480,7 @@ export function createRunManager(deps: RunDeps): RunManager {
       const gated =
         <A extends Action>(
           send: (action: A, ctx: ActionHandlerCtx) => Promise<unknown>,
+          requireReview = false,
         ) =>
         (action: A, ctx: ActionHandlerCtx) =>
           gate.pass(
@@ -496,6 +497,7 @@ export function createRunManager(deps: RunDeps): RunManager {
               }
             },
             (state) => ctx.onStatus?.(state),
+            requireReview,
           );
       const pass = (action: Action, ctx: ActionHandlerCtx) => ctx.next(action);
       const toSharedChain = (client: WalletClient, chain: ChainDef) =>
@@ -550,10 +552,17 @@ export function createRunManager(deps: RunDeps): RunManager {
               }
             : pass,
         ),
-        // A module's action (a frame transaction, from `frames:tx`) is
-        // held like any action that reaches the wallet, then sent by its
-        // module: what it sends is what was reviewed.
-        module: gated(pass),
+        // An operation whose wallet prompt may show only a hash needs
+        // explicit review even when the run is already on screen.
+        module: (action, ctx) => {
+          if (!action.description.requireReview)
+            return gated(pass)(action, ctx);
+          return gated<typeof action>(async (reviewed, host) => {
+            if (!host.approveReviewed)
+              throw Error("This host cannot approve a module action");
+            return host.approveReviewed(reviewed);
+          }, true)(action, ctx);
+        },
         rpc: pass,
         terminal: pass,
       };
@@ -725,7 +734,7 @@ export function createRunManager(deps: RunDeps): RunManager {
   return {
     store,
     start,
-    resume: (runId) => controls.get(runId)?.resume(),
+    resume: (runId, shown) => controls.get(runId)?.resume(shown),
     cancel: (runId) => controls.get(runId)?.cancel(),
     adopt,
   };

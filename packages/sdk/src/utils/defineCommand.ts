@@ -142,8 +142,9 @@ export interface CommandConfig<
   /** Whether this command opens an atomic batch context around its block
    *  body (`batch`, `connect`, `forward`). Commands nested in that block
    *  with `batchable: false` are rejected. Used by the static analyzer to
-   *  find non-batchable commands without executing the script. */
-  createsBatchContext?: boolean;
+   *  find non-batchable commands without executing the script. "groups"
+   *  accepts explicit batches as well as ordinary calls. */
+  createsBatchContext?: boolean | "groups";
   /** Only available when `VITE_PUBLIC_EXPERIMENTAL` is enabled. */
   experimental?: boolean;
 }
@@ -438,7 +439,9 @@ export function defineCommand<
         const verdict =
           typeof batchable === "function"
             ? batchable(parsedArgs, parsedOpts)
-            : batchable;
+            : batchable === "group"
+              ? !!interpreters.batchContext.acceptsGroups
+              : batchable;
         if (verdict !== true) {
           throw new ErrorException(
             typeof verdict === "string"

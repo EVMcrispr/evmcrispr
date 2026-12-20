@@ -420,6 +420,7 @@ export default defineConfig({
             docItem("Operating a Safe", "guides/safe"),
             docItem("Offline Safe Transactions", "guides/offline-safe"),
             docItem("Smart Batches", "guides/smart-batches"),
+            docItem("Smart Accounts", "guides/smart-accounts"),
             docItem("Managing OpenZeppelin Contracts", "guides/openzeppelin"),
             docItem("Zero-Knowledge Proofs", "guides/circom"),
             docItem("Cross-Chain with EEZ", "guides/eez"),

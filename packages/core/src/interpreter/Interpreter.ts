@@ -137,6 +137,7 @@ export class Interpreter {
 
   #ipfsResolver: IPFSResolver;
   #transports?: Record<number, Transport>;
+  #bundlerTransports?: Record<number, Transport>;
   /** Captures wrapper bound to this instance — used by the execution-mode
    *  command resolver. Built lazily once `interpretNode` is available. */
   #executeWithCaptures!: ReturnType<typeof makeExecuteWithCaptures>;
@@ -151,6 +152,7 @@ export class Interpreter {
     // Before the first client: the host's transports decide where the
     // initial chain is read from (a test's anvil, a proxied RPC, ...).
     this.#transports = config.transports;
+    this.#bundlerTransports = config.bundlerTransports;
     const initialTransport = this.#transportFor(this.#chainId);
     this.#chain = resolveChain(this.#chainId, initialTransport);
     if (!this.#chain) {
@@ -655,6 +657,7 @@ export class Interpreter {
       switchChainId: (chainId) => this.switchChainId(chainId),
       getConnectedAccount: (retreiveInjected) =>
         this.getConnectedAccount(retreiveInjected),
+      getBundlerTransport: (chainId) => this.#bundlerTransports?.[chainId],
       getTransport: (chainId) => this.#transportFor(chainId) ?? http(),
       setClient: (client) => this.setClient(client),
       setConnectedAccount: (account) => this.setConnectedAccount(account),

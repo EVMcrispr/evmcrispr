@@ -798,6 +798,10 @@ export function makeExecutionResolveCommand(
     const trackBatchActions = (res: Action[] | void): Action[] | void => {
       if (batchContext && Array.isArray(res) && res.length > 0) {
         batchContext.hasActions = true;
+        const { lines } = batchContext;
+        if (lines && c.loc)
+          for (const action of res)
+            if (!lines.has(action)) lines.set(action, c.loc.start.line);
       }
       return res;
     };

@@ -153,6 +153,10 @@ export function fakeEvml(
             report: silentReport,
             onSent: () => {},
             onStatus: (state: ActionHoldState) => fake.statuses.push(state),
+            approveReviewed: async (approved: Action) => {
+              if (approved !== action) throw Error("wrong approval");
+              return ask("personal_sign", approved);
+            },
             next: async (a: Action): Promise<unknown> => {
               if ("type" in a && a.type === "module") {
                 const def = options.modules?.find(

@@ -5,19 +5,29 @@ import {
   createPublicClient,
   createTestClient,
   createWalletClient,
+  encodeAbiParameters,
+  encodeFunctionData,
+  encodePacked,
   getAddress,
   getContractAddress,
   type Hex,
   http,
   type PublicClient,
+  parseAbi,
+  parseEventLogs,
+  toFunctionSelector,
+  toHex,
   zeroAddress,
 } from "viem";
+import { entryPoint07Abi } from "viem/account-abstraction";
+import { installSelectorMock } from "../../../../packages/test-utils/src/onchain/mock";
 import {
   deployEntryPoint07,
   deploySafe7579,
 } from "../../../../packages/test-utils/src/onchain/safe7579";
 import {
   deploySmartAccount,
+  fixtureOperation,
   fixtureOwner,
 } from "../../../../packages/test-utils/src/onchain/smart-account";
 import { inspectAccount, verifyAccount } from "../../src/inspect";
@@ -149,4 +159,230 @@ it("checks both Safe authorities independently and rejects substitute modules", 
   expect((await verifyAccount(client, chainId, address)).authority).toBe(
     "safe-owners",
   );
+});
+
+const restriction = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const recipient = "0x2222222222222222222222222222222222222222";
+const controlAbi = parseAbi([
+  "function changeRootValidator(bytes21,address,bytes,bytes)",
+  "function invalidateNonce(uint32)",
+  "function setGuard(address)",
+  "function setModuleGuard(address)",
+  "function installModule(uint256,address,bytes)",
+  "function onUninstall(bytes)",
+]);
+const yes = toHex(1n, { size: 32 });
+// A local module accepts installation and interface checks only. Every
+// execution and validation hook callback explicitly reverts.
+async function installRestriction() {
+  await installSelectorMock(client, restriction, [
+    {
+      selector: toFunctionSelector("isInitialized(address)"),
+      data: toHex(0n, { size: 32 }),
+    },
+    { selector: toFunctionSelector("isModuleType(uint256)"), data: yes },
+    { selector: toFunctionSelector("supportsInterface(bytes4)"), data: yes },
+    { selector: toFunctionSelector("onInstall(bytes)"), data: "0x" },
+  ]);
+}
+
+it("refuses a Kernel permission root and observes Kernel's own UserOperation denial", async () => {
+  const entryPoint = await deployEntryPoint07(client, wallet());
+  const kernel = await deploySmartAccount(
+    client,
+    wallet(),
+    "kernel",
+    false,
+    entryPoint,
+  );
+  await installRestriction();
+  // Kernel 0.3.1 permission id 0x11223344. Its 0x0001 SKIP_USEROP
+  // flag rejects before consulting the signer. Select it as root using
+  // the old ECDSA owner's native transaction, then try the old key.
+  const permission = encodePacked(
+    ["bytes1", "bytes4", "uint128"],
+    ["0x02", "0x11223344", 0n],
+  );
+  const data = encodeAbiParameters(
+    [{ type: "bytes[]" }],
+    [[encodePacked(["bytes2", "address"], ["0x0001", restriction])]],
+  );
+  const from = { account: fixtureOwner, chain: null, gas: 15_000_000n };
+  const hash = await wallet().writeContract({
+    ...from,
+    address: kernel.address,
+    abi: controlAbi,
+    functionName: "changeRootValidator",
+    args: [permission, zeroAddress, data, "0x"],
+  });
+  expect((await client.waitForTransactionReceipt({ hash })).status).toBe(
+    "success",
+  );
+  await expect(verifyAccount(client, chainId, kernel.address)).rejects.toThrow(
+    /root validation type/,
+  );
+  const op = fixtureOperation(
+    kernel.address,
+    [{ to: recipient, value: 17n }],
+    0n,
+  );
+  const ep = { address: entryPoint, abi: entryPoint07Abi };
+  const digest = await client.readContract({
+    ...ep,
+    functionName: "getUserOpHash",
+    args: [op],
+  });
+  op.signature = await fixtureOwner.signMessage({ message: { raw: digest } });
+  const request = {
+    ...from,
+    ...ep,
+    functionName: "handleOps",
+    args: [[op], fixtureOwner.address],
+  } as const;
+  await expect(
+    client.simulateContract({ ...request, chain: undefined }),
+  ).rejects.toThrow(toFunctionSelector("PermissionNotAlllowedForUserOp()"));
+  const before = await client.getBalance({ address: recipient });
+  const receipt = await client.waitForTransactionReceipt({
+    hash: await wallet().writeContract(request),
+  });
+  expect(receipt.status).toBe("reverted");
+  expect(await client.getBalance({ address: recipient })).toBe(before);
+});
+
+it("stops when the Kernel root nonce is below validNonceFrom", async () => {
+  const { address } = await deploySmartAccount(
+    client,
+    wallet(),
+    "kernel",
+    false,
+  );
+  await verifyAccount(client, chainId, address);
+  const hash = await wallet().writeContract({
+    chain: null,
+    account: fixtureOwner,
+    address,
+    abi: controlAbi,
+    functionName: "invalidateNonce",
+    args: [2],
+  });
+  expect((await client.waitForTransactionReceipt({ hash })).status).toBe(
+    "success",
+  );
+  await expect(verifyAccount(client, chainId, address)).rejects.toThrow(
+    /inactive kernel/i,
+  );
+});
+
+for (const functionName of ["setGuard", "setModuleGuard"] as const) {
+  it(`rejects a Safe after native owners call ${functionName}`, async () => {
+    const account = await deploySafe7579(client, wallet());
+    await installRestriction();
+    await account.native({
+      to: account.address,
+      data: encodeFunctionData({
+        abi: controlAbi,
+        functionName,
+        args: [restriction],
+      }),
+    });
+    await expect(
+      verifyAccount(client, chainId, account.address),
+    ).rejects.toThrow(/Safe guard/);
+  });
+}
+
+for (const type of [4n, 9n]) {
+  it(`refuses an active type-${type} Safe hook and confirms on-chain denial`, async () => {
+    const account = await deploySafe7579(client, wallet());
+    await installRestriction();
+    const init =
+      type === 4n
+        ? "0x"
+        : encodeAbiParameters(
+            [{ type: "uint256" }, { type: "bytes" }],
+            [type, "0x"],
+          );
+    const before = await client.getBalance({ address: recipient });
+    const signed = await account.sign(
+      [[{ to: recipient, value: 17n }]],
+      "owners",
+    );
+    await account.native({
+      to: account.address,
+      data: encodeFunctionData({
+        abi: controlAbi,
+        functionName: "installModule",
+        args: [type, restriction, init],
+      }),
+    });
+    await expect(
+      verifyAccount(client, chainId, account.address),
+    ).rejects.toThrow(type === 4n ? /execution hook/ : /validation hook/);
+    const receipt = await account.handleOps(signed);
+    if (type === 4n) {
+      expect(receipt.status).toBe("success");
+      const events = parseEventLogs({
+        abi: entryPoint07Abi,
+        logs: receipt.logs,
+        eventName: "UserOperationEvent",
+      });
+      expect(events.map((e) => e.args.success)).toEqual([false]);
+    } else expect(receipt.status).toBe("reverted");
+    expect(await client.getBalance({ address: recipient })).toBe(before);
+  });
+}
+
+it("rejects a listed but deinitialized Safe validator without losing native owner authority", async () => {
+  const safe = await deploySafe7579(client, wallet());
+  await verifyAccount(client, chainId, safe.address, safe.validator);
+  await safe.native({
+    to: safe.validator,
+    data: encodeFunctionData({
+      abi: controlAbi,
+      functionName: "onUninstall",
+      args: ["0x"],
+    }),
+  });
+  await expect(
+    verifyAccount(client, chainId, safe.address, safe.validator),
+  ).rejects.toThrow(/uninitialized validator/i);
+  expect((await verifyAccount(client, chainId, safe.address)).authority).toBe(
+    "safe-owners",
+  );
+});
+
+it("rejects an otherwise supported Kernel ECDSA root bound to a hook", async () => {
+  const { address } = await deploySmartAccount(
+    client,
+    wallet(),
+    "kernel",
+    false,
+  );
+  const { validator } = await deploySmartAccount(
+    client,
+    wallet(),
+    "kernel",
+    false,
+  );
+  await installRestriction();
+  const hash = await wallet().writeContract({
+    account: fixtureOwner,
+    chain: null,
+    address,
+    abi: controlAbi,
+    functionName: "changeRootValidator",
+    args: [
+      encodePacked(["bytes1", "address"], ["0x01", validator]),
+      restriction,
+      fixtureOwner.address,
+      "0x00",
+    ],
+  });
+  expect((await client.waitForTransactionReceipt({ hash })).status).toBe(
+    "success",
+  );
+  await expect(
+    verifyAccount(client, chainId, address, validator),
+  ).rejects.toThrow(/unsupported hook/i);
 });

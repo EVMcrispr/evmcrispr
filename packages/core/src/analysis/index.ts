@@ -62,6 +62,7 @@ import { ModuleSchemaProvider } from "./moduleSchemas";
  *  on-chain, so the non-batchable-helper gate is lifted for helpers with
  *  a `name!` sibling. */
 interface BatchFrame {
+  acceptsGroups?: boolean;
   name: string;
   smart?: boolean;
   conditional?: boolean;
@@ -1183,7 +1184,11 @@ class SemanticAnalyzer {
       const nextStack = opensBatch
         ? [
             ...batchStack,
-            { name: this.#batchName(c), smart: smartBlocks.has(blk) },
+            {
+              name: this.#batchName(c),
+              smart: smartBlocks.has(blk),
+              acceptsGroups: cmd?.createsBatchContext === "groups",
+            },
           ]
         : conditional
           ? [...batchStack, { name: c.name, smart: true, conditional: true }]
@@ -1632,7 +1637,10 @@ class SemanticAnalyzer {
     cmd: ICommand,
     batchStack: BatchFrame[],
   ): void {
-    if (cmd.batchable === false) {
+    if (
+      cmd.batchable === false ||
+      (cmd.batchable === "group" && !batchStack.at(-1)?.acceptsGroups)
+    ) {
       this.#diagnostics.push(
         diag(
           c,

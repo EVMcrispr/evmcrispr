@@ -21,6 +21,7 @@ Environment:
   EVMCRISPR_DEFAULT_CHAIN_ID Default chain ID (default: 1)
   EVMCRISPR_RPC_URL          Global RPC URL override
   EVMCRISPR_RPC_URL_<ID>     Per-chain RPC URL override
+  EVMCRISPR_BUNDLER_URL_<ID> Optional ERC-4337 bundler for accounts:tx
 `;
 
 /* Strip --experimental before dispatch: gating is read at import time by the

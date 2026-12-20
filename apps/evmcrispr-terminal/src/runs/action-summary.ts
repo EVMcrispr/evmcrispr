@@ -102,6 +102,8 @@ export interface ActionDescription {
   meta: string;
   /** Every warning of the action and of what it contains. */
   warning?: string;
+  /** The action’s own warning, separate from those shown on its calls. */
+  actionWarning?: string;
   chainId?: number;
   /** Every transaction the action sends: one, or all of a batch. */
   calls: CallDescription[];
@@ -401,7 +403,7 @@ function describeWalletRequest(
       signing: read
         ? { kind: "message", text: read.text, hex }
         : { kind: "message", hex },
-      warning: read?.dressed
+      actionWarning: read?.dressed
         ? "This message contains characters that do not show or that change the direction of text. They are written out here."
         : undefined,
       notes: [
@@ -504,7 +506,7 @@ function describeModuleAction(
     title: escaped(description.title),
     detail: escaped(description.detail),
     meta: escaped(description.meta),
-    warning:
+    actionWarning:
       description.warning === undefined
         ? undefined
         : escaped(description.warning),
@@ -531,7 +533,7 @@ function describeModuleAction(
 /** Every warning of the action and of what it contains, once each. */
 const allWarnings = (description: ActionDescription) => [
   ...new Set([
-    ...(description.warning ? [description.warning] : []),
+    ...(description.actionWarning ? [description.actionWarning] : []),
     ...[
       ...description.calls,
       ...(description.steps ?? []).flatMap((step) => step.call ?? []),

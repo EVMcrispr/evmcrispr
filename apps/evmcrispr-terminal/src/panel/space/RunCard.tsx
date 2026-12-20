@@ -44,6 +44,7 @@ const HEAD = 3;
 const TAIL = 5;
 
 const WHY = {
+  review: "review this action before signing",
   left: "you opened another space",
   declined: "you declined in your wallet",
 };

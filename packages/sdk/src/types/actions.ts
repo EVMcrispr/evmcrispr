@@ -129,6 +129,8 @@ export interface ModuleActionCall {
  * plain strings (a host escapes them) and raw calls (a host decodes them).
  */
 export interface ModuleActionDescription {
+  /** The host must display this action and ask for approval before sending. */
+  requireReview?: boolean;
   /** The one-line form, for lists. */
   title: string;
   detail: string;

@@ -1,9 +1,7 @@
 import type { Action } from "@evmcrispr/sdk";
 import type { ActionHoldState, ActionReport, Entry } from "@evmcrispr/sdk/host";
 import { endEntry } from "@evmcrispr/sdk/host";
-import type { Transport, WalletClient } from "viem";
-import { http } from "viem";
-
+import type { WalletClient } from "viem";
 import {
   type ExecuteOptions,
   type ExecutionResult,
@@ -24,6 +22,7 @@ import {
   type WorkerLike,
   type WorkerToMainMessage,
 } from "./protocol";
+import { toTransports } from "./transports";
 
 export type {
   SerializedError,
@@ -291,16 +290,6 @@ class WorkerManager {
   }
 }
 
-function toTransports(
-  rpcUrls: Record<number, string> | undefined,
-): Record<number, Transport> {
-  const transports: Record<number, Transport> = {};
-  for (const [chainId, url] of Object.entries(rpcUrls ?? {})) {
-    transports[Number(chainId)] = http(url);
-  }
-  return transports;
-}
-
 /**
  * Worker-backed `evml` mirror. Interpretation (and the whole `sim:fork`
  * VM) runs inside the worker created by `workerFactory`; wallet signing
@@ -337,6 +326,7 @@ function makeWorkerEvml(
     account: config.account ?? account,
     chainId: config.chainId,
     rpcUrls: config.rpcUrls,
+    bundlerUrls: config.bundlerUrls,
     follow: config.follow,
   });
 
@@ -381,6 +371,7 @@ function makeWorkerEvml(
         account: config.account,
         chainId: config.chainId,
         transports: toTransports(config.rpcUrls),
+        bundlerTransports: toTransports(config.bundlerUrls),
         onLog: config.onLog,
         onEntry: config.onEntry,
         onOutput: config.onOutput,
