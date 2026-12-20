@@ -1,6 +1,6 @@
 import { defineAction } from "@evmcrispr/sdk";
-import { describeFrameAction } from "./describe";
-import type { FrameActionData } from "./frame-action";
+import { describeFrameAction, describeProofAction } from "./describe";
+import type { FrameActionData, ProofActionData } from "./frame-action";
 import { sendFrameAction } from "./send";
 import { simulateFrameAction } from "./simulate/simulate";
 
@@ -11,4 +11,12 @@ export const frameAction = defineAction<FrameActionData>("frames", "frame", {
   simulate: simulateFrameAction,
 });
 
-export const actions = { frame: frameAction };
+// A distinct action kind keeps proof transactions out of the legacy simulator.
+// The global definition has no access to a host or a signing callback.
+export const proofAction = defineAction<ProofActionData>("frames", "erc8286", {
+  describe: describeProofAction,
+  async send() {
+    throw Error("ERC-8286 requires a configured frame host");
+  },
+});
+export const actions = { frame: frameAction, erc8286: proofAction };

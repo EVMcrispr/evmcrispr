@@ -4,10 +4,12 @@ import type {
   BlockExpressionNode,
 } from "@evmcrispr/sdk";
 import {
+  ControlFlowSignal,
   chainLabel,
   defineCommand,
   ErrorException,
   identifyChain,
+  isBatchedAction,
   isSmartBatchAction,
   withSender,
   words,
@@ -17,9 +19,11 @@ import { ERC7579_SMART_ABI } from "@evmcrispr/sdk/onchain/compiler";
 import { frameSidecarOf } from "@evmcrispr/viem-frames";
 import { type Address, isAddressEqual } from "viem";
 import type Frames from "..";
-import { frameAction } from "../actions";
+import { frameAction, proofAction } from "../actions";
+import type { ProofIntent } from "../frame-action";
 import { gasOption, layoutFrames, requireLimits } from "../layout";
 import { frameNetwork, isPostTxNetwork } from "../networks";
+import { checkProofAccount, configured } from "../proof-account";
 
 /**
  * A smart batch (`batch !(...)`) in the block, as the frames that run it: a
@@ -32,11 +36,14 @@ async function lowerSmartBatches(
   actions: Action[],
   account: Address | undefined,
   chainId: number,
+  proof?: { lines: WeakMap<Action, number>; plans: ProofIntent["plans"] },
 ): Promise<Action[]> {
   if (!actions.some(isSmartBatchAction)) return actions;
   const out: Action[] = [];
+  let start = 0;
   for (const action of actions) {
     if (!isSmartBatchAction(action)) {
+      start += isBatchedAction(action) ? action.actions.length : 1;
       out.push(action);
       continue;
     }
@@ -53,26 +60,33 @@ async function lowerSmartBatches(
       throw new ErrorException(
         "Only the executor route of a smart batch runs in a frame transaction",
       );
-    const client = await module.getClient();
-    await verifySmartDeployment(client, plan);
-    const installed = await client
-      .readContract({
-        address: account,
-        abi: ERC7579_SMART_ABI,
-        functionName: "isModuleInstalled",
-        args: [2n, plan.executor, "0x"],
-      })
-      .catch(() => false);
-    if (!installed)
-      throw new ErrorException(
-        `The frame account ${account} has not installed the smart-batch executor ${plan.executor}: install it first, in a frames:tx --account block, with exec ${account} "installModule(uint256,address,bytes)" 2 ${plan.executor} @bytes("" utf8)`,
-      );
+    if (proof) proof.plans.push({ start, plan });
+    else {
+      const client = await module.getClient();
+      await verifySmartDeployment(client, plan);
+      const installed = await client
+        .readContract({
+          address: account,
+          abi: ERC7579_SMART_ABI,
+          functionName: "isModuleInstalled",
+          args: [2n, plan.executor, "0x"],
+        })
+        .catch(() => false);
+      if (!installed)
+        throw new ErrorException(
+          `The frame account ${account} has not installed the smart-batch executor ${plan.executor}: install it first, in a frames:tx --account block, with exec ${account} "installModule(uint256,address,bytes)" 2 ${plan.executor} @bytes("" utf8)`,
+        );
+    }
     const lowered = lowerSmartBatch(plan).map((call) => ({
       ...call,
-      operation: undefined,
       from: account,
       chainId,
     }));
+    if (proof) {
+      const line = proof.lines.get(action);
+      if (line) for (const call of lowered) proof.lines.set(call, line);
+      start += lowered.length;
+    }
     out.push(
       lowered.length === 1
         ? lowered[0]!
@@ -95,7 +109,7 @@ export default defineCommand<Frames>({
   },
   name: "tx",
   description:
-    "Send the calls of a block as one EIP-8141 frame transaction: a verify frame first, then one frame per call, `batch` groups atomic. Experimental: on the alt-mempool devnet and the local frame devnets.",
+    "Send one EIP-8141 frame transaction with atomic `batch` groups on a frame devnet or through a host-configured ERC-8286 account.",
   args: [
     {
       name: "block",
@@ -109,7 +123,17 @@ export default defineCommand<Frames>({
       name: "account",
       type: "address",
       description:
-        "Frame account the wallet signs for: it becomes the sender, and its checks are called",
+        "Frame account that sends the transaction and verifies its authorization",
+    },
+    {
+      name: "validator",
+      type: "address",
+      description: "Installed validator for a host-configured ERC-8286 account",
+    },
+    {
+      name: "max-fee",
+      type: "number",
+      description: "Total ERC-8286 gas fee cap in wei",
     },
     {
       name: "paymaster",
@@ -141,8 +165,7 @@ export default defineCommand<Frames>({
     {
       name: "max-priority-fee-per-gas",
       type: "number",
-      description:
-        "Max priority fee per gas (EIP-1559); by default the node's, and nothing in a fork",
+      description: "Maximum priority fee in wei per gas, required for ERC-8286",
     },
     {
       name: "mempool",
@@ -152,18 +175,52 @@ export default defineCommand<Frames>({
     },
   ],
   batchable: false,
-  async run(module, { block }, { opts, interpreters, report }) {
-    // The default is the network's: the alt mempool where it has one, and
-    // only on that network itself (a local node on its id has no sidecar).
+  async run(module, { block }, { opts, interpreters, report, node }) {
     const chainNow = await module.getChainId();
+    const account = opts.account as Address | undefined;
+    const host = module.frameAccounts;
+    if (host && new Set(node.opts.map((o) => o.name)).size !== node.opts.length)
+      throw Error("Duplicate frames:tx option");
+    const proof = !!(
+      host && configured(host, account ?? (await module.getSender()))
+    );
+    if (
+      !proof &&
+      (opts.validator !== undefined || opts["max-fee"] !== undefined)
+    )
+      throw Error("ERC-8286 options require a configured account profile");
+    if (proof) {
+      if (
+        !account ||
+        opts.gas === undefined ||
+        opts["max-fee"] === undefined ||
+        opts["max-priority-fee-per-gas"] === undefined
+      )
+        throw Error(
+          "ERC-8286 requires --account, --gas, --max-fee and --max-priority-fee-per-gas",
+        );
+      if (
+        ["paymaster", "paymaster-data", "max-fee-per-gas", "mempool"].some(
+          (name) => opts[name] !== undefined,
+        )
+      )
+        throw Error(
+          "ERC-8286 does not support sponsorship, --max-fee-per-gas or mempool routing",
+        );
+      if (interpreters.simulation)
+        throw Error("The legacy frame simulator does not support ERC-8286");
+    }
+    // Only the legacy routes use a mempool. Default to alt only on the
+    // network itself (a local node on the same ID has no sidecar).
     const network = frameNetwork(chainNow);
     const onItself = async () =>
       (await identifyChain(chainNow, await module.getClient())) !== "other";
-    const mempool =
-      opts.mempool ??
-      ((!network || frameSidecarOf(network.chain)) && (await onItself())
-        ? "alt"
-        : "canonical");
+    const mempool = proof
+      ? "canonical"
+      : (opts.mempool ??
+        ((!network || frameSidecarOf(network.chain)) && (await onItself())
+          ? "alt"
+          : "canonical"));
     if (mempool !== "alt" && mempool !== "canonical")
       throw new ErrorException(
         `--mempool is alt or canonical, not ${mempool}.`,
@@ -191,16 +248,21 @@ export default defineCommand<Frames>({
       opts.gas === undefined ? undefined : gasOption(opts.gas, "--gas");
 
     const fee = (name: string) =>
-      opts[name] === undefined ? undefined : BigInt(opts[name]);
+      proof || opts[name] === undefined ? undefined : BigInt(opts[name]);
     const fees = {
       maxFeePerGas: fee("max-fee-per-gas"),
       maxPriorityFeePerGas: fee("max-priority-fee-per-gas"),
     };
 
-    const account = opts.account as Address | undefined;
+    const lines = new WeakMap<Action, number>();
     const run = async () =>
       ((await interpreters.interpretNode(block as BlockExpressionNode, {
-        batchContext: interpreters.batchContext,
+        batchContext: proof
+          ? { name: "frames:tx", hasActions: false, acceptsGroups: true, lines }
+          : interpreters.batchContext,
+        blockInitializer: proof
+          ? async () => module.context.setConnectedAccount(account!)
+          : undefined,
       })) as Action[] | undefined) ?? [];
 
     module.depth++;
@@ -209,6 +271,10 @@ export default defineCommand<Frames>({
       // The enclosing batch context, if any, is passed on as `eez:on` does:
       // the block's actions come back and nothing in it is sent on its own.
       actions = account ? await withSender(module, account, run) : await run();
+    } catch (error) {
+      if (proof && error instanceof ControlFlowSignal)
+        throw Error("Control flow cannot leave frames:tx");
+      throw error;
     } finally {
       module.depth--;
     }
@@ -216,6 +282,50 @@ export default defineCommand<Frames>({
 
     const sender = account ?? (await module.getSender());
     const chainId = await module.getChainId();
+    if (proof && host) {
+      if (chainId !== chainNow)
+        throw Error("ERC-8286 chain changed during interpretation");
+      const plans: ProofIntent["plans"] = [];
+      const body = layoutFrames({
+        actions: await lowerSmartBatches(module, actions, account, chainId, {
+          plans,
+          lines,
+        }),
+        proofLines: lines,
+        sender,
+        chainId,
+        gas,
+        stateGas,
+      });
+      const intent: ProofIntent = {
+        body,
+        plans,
+        validator: opts.validator,
+        verifyGas: gas!,
+        fees: {
+          maxFeeWei: gasOption(
+            opts["max-fee"],
+            "--max-fee",
+            "a total fee cap in wei",
+          ),
+          maxPriorityFeePerGasWei: gasOption(
+            opts["max-priority-fee-per-gas"],
+            "--max-priority-fee-per-gas",
+            "a priority cap in wei per gas",
+          ),
+        },
+      };
+      const data = await checkProofAccount(
+        host,
+        { from: sender, chainId, data: intent },
+        module.context.signal,
+      );
+      return report
+        .task(words`Send ERC-8286 frames from ${sender}`)
+        .send("send it", proofAction.create({ from: sender, chainId, data }), {
+          noun: "frame transaction",
+        });
+    }
     const frames = layoutFrames({
       actions: await lowerSmartBatches(module, actions, account, chainId),
       gas,

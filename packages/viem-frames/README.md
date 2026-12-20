@@ -3,10 +3,10 @@
 [EIP-8141](https://eips.ethereum.org/EIPS/eip-8141) frame transactions in
 viem, submitted through the
 [ERC-8421 alternative mempool](https://docs.altmempool.wtf/) or a node's
-canonical mempool. Experimental: EIP-8141 is a draft, and the send path follows
+canonical mempool. Experimental: EIP-8141 is a draft, and the legacy send path follows
 the ethrex profiles in `@forshtat/hegota-support`. Expect breaking changes
 with the devnets. The caller supplies any contract sender's signature.
-See [offline proof frames](#offline-proof-frames) for the separate draft codec.
+See [offline proof frames](#offline-proof-frames) for the separate draft codec and host API.
 
 ```sh
 bun add @evmcrispr/viem-frames viem
@@ -241,3 +241,73 @@ repeats the network checks before returning. RPC reads cannot establish
 the release, verify contract behavior or detect a dishonest node. The
 host controls both callbacks and must keep them bound to the trusted
 configuration. The package supplies no signer or broadcaster for this draft.
+
+### Host-managed proof submission
+
+`await sendProofFrameTransaction(review, host)` requires the original frozen
+review from `reviewProofFrameTransaction`. It supports one leading proof
+targeting the pinned secp256k1 verifier (at least 3100 execution gas),
+one self-paid VERIFY with flags 3 and one or more DEFAULT or SENDER calls
+with flags 0 or 4. The proof key is the signer address left-padded to 32
+bytes, the message is 32 zero bytes and the committed proof length is 65.
+The signer can differ from the account paying for the transaction.
+
+The trusted host supplies a `ProofFrameHost` with the deployment and
+uncached request described above. Bind every callback to that deployment
+and the intended account. No endpoint or signing method is selected here.
+
+1. `rehearse(review)` must successfully rehearse this exact request and
+   return `true` before the provider runs. The optional
+   `revalidate(review, stage)` should throw if account, nonce or other
+   assumptions have changed. It runs before signing (`"sign"`) and each
+   submission (`"send"`), followed by fresh deployment checks.
+2. `provider(review)` returns a one-element array of proof bytes or the
+   full canonical transaction. The sender checks the signing preimage and
+   recovers the signer over `review.sigHash` from the proof's
+   `v || r || s` (parity 0 or 1, 32-byte r and low s).
+3. Optional `preflight(raw, review)` checks the signed bytes before each
+   submission. Only `true` permits submission when provided.
+   `send(raw, review)` must return `review.txHash`. The sender checks this
+   before calling optional `onSent(txHash)` and then `wait(txHash)`.
+4. `wait` returns the normalized receipt below. Only the literal
+   `"dropped"` authorizes an identical-byte retry within `maxRetries`
+   (0 by default, maximum 3). Timeouts and unknown outcomes stop the
+   sender. Check the transaction by hash before taking further action.
+
+Callbacks are asynchronous except for the notification. Pass a `signal`
+and use it inside callbacks to interrupt pending operations. The sender
+checks cancellation at callback boundaries. Cancellation cannot recall a
+submission. Callback failures omit transport details.
+
+`decodeProofFrameReceipt(review, receipt)` accepts the following
+`ProofFrameReceipt` projection. The host adapts its own node's response,
+retaining frame order and omitting extra fields such as cumulative gas.
+
+```ts
+{
+  transactionHash: Hex
+  payer: Address
+  frames: {
+    status: 0 | 1 | 2
+    gasUsed: { execution: bigint, state: bigint }
+    logs: { address: Address, topics: Hex[], data: Hex }[]
+  }[]
+}
+```
+
+The hash must match the review and the payer must be the sender. Each
+frame reports execution gas before refunds and final state gas, both
+within its limits. PROOF consumes its full execution limit. Both prefix
+frames must succeed without logs. A failed frame (0) reverts and the
+rest of its atomic group is skipped (2) with zero gas. A successful
+frame (1) rolls back if any later group member fails, including the
+first member with a clear atomic flag. Reverted, skipped and rolled-back
+frames retain no logs or state gas. Only proof frames can succeed at the
+two reserved protocol verifier addresses. A committed transfer of nonzero
+ETH to another account must start its logs with the EIP-7708 system event
+for the reviewed sender, recipient and amount.
+
+The result includes `txHash`, `payer` and `frames` with zero-based `index`,
+`outcome` (committed, rolled-back, reverted or skipped) and the original
+status, gas and logs. Inspect each frame for durable effects. The sender's
+`ProofFrameResult` also reports `preflight` as `"passed"` or `"unavailable"`.

@@ -63,6 +63,29 @@ function requireReview(review: ProofFrameReview) {
     throw new Error("Use the review returned by reviewProofFrameTransaction");
 }
 
+// The host sender and receipt decoder support one self-paid account profile.
+export function requireSelfPaidReview(review: ProofFrameReview) {
+  requireReview(review);
+  const [proof, verify, ...body] = review.request.frames;
+  if (
+    proof?.mode !== 3 ||
+    proof.target?.toLowerCase() !==
+      proofFrameCandidate.provisionalVerifiers.secp256k1 ||
+    proof.limits.execution < 3100n ||
+    !/^0x0{24}[0-9a-fA-F]{40}$/.test(proof.key) ||
+    !/^0x0{64}$/.test(proof.message) ||
+    proof.proofLength !== 65 ||
+    verify?.mode !== 1 ||
+    verify.flags !== 3 ||
+    !body.length ||
+    body.some(
+      (f) => (f.mode !== 0 && f.mode !== 2) || (f.flags !== 0 && f.flags !== 4),
+    )
+  )
+    throw new Error("Unsupported self-paid proof frame review");
+  return proof.key;
+}
+
 function attachProofs(
   { request, proofs }: ProofFrameReview,
   answer: readonly Hex[],

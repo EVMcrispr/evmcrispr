@@ -2,7 +2,7 @@
 title: "frames:tx"
 ---
 
-Send the calls of a block as one EIP-8141 frame transaction: a verify frame first, then one frame per call, `batch` groups atomic. Experimental: on the alt-mempool devnet and the local frame devnets.
+Send one EIP-8141 frame transaction with atomic `batch` groups on a frame devnet or through a host-configured ERC-8286 account.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -24,18 +24,43 @@ frames:tx <block>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `--account` | `address` | Build time | Frame account the wallet signs for: it becomes the sender, and its checks are called |
+| `--account` | `address` | Build time | Frame account that sends the transaction and verifies its authorization |
+| `--validator` | `address` | Build time | Installed validator for a host-configured ERC-8286 account |
+| `--max-fee` | `number` | Build time | Total ERC-8286 gas fee cap in wei |
 | `--paymaster` | `address` | Build time | Account that pays for the transaction |
 | `--paymaster-data` | `bytes` | Build time | Data of the paymaster's pay frame |
 | `--gas` | `number` | Build time | Execution gas of every call frame written without its own --gas |
 | `--state-gas` | `number` | Build time | State gas limit of every body frame (200000 by default) |
 | `--max-fee-per-gas` | `number` | Build time | Max fee per gas (EIP-1559); by default the node's, and nothing in a fork |
-| `--max-priority-fee-per-gas` | `number` | Build time | Max priority fee per gas (EIP-1559); by default the node's, and nothing in a fork |
+| `--max-priority-fee-per-gas` | `number` | Build time | Maximum priority fee in wei per gas, required for ERC-8286 |
 | `--mempool` | `string` | Build time | `alt` or `canonical`; by default `alt` where the network has an alt mempool, else `canonical` |
 
 <!-- HAND-WRITTEN -->
 
-## How it works
+## ERC-8286 accounts
+
+A custom host can register trusted direct account and validator deployments
+with `withFrameAccounts`. No proof network is configured by default. For
+a configured account, both `@me` and `@sender` refer to that account in
+the block. It pays the total gas charge up to `--max-fee` wei plus any
+call values. The priority cap is in wei per gas. The host must review and
+rehearse the transaction before requesting a secp256k1 proof.
+
+```evml
+load frames
+frames:tx --account 0x1111111111111111111111111111111111111111 --gas 90000 --max-fee 1000000000000000 --max-priority-fee-per-gas 1 (
+  exec 0x3333333333333333333333333333333333333333 "add(uint256)" 1
+)
+```
+
+Use `--validator` to select an installed, pinned validator. Otherwise
+the host's default applies or the account must enumerate exactly one.
+The module generates PROOF and VERIFY and preserves each `batch` across
+protocol and contract dispatch. The explicit gas limit applies to VERIFY
+and to calls without their own limit. Sponsorship, manual verification,
+`post-verify`, `--max-fee-per-gas` and `--mempool` are unsupported.
+
+## Built-in devnets
 
 A frame is one call. The block lists the transaction's frames in order, and `frames:tx` returns one action for the whole transaction; nothing inside the block is sent on its own.
 

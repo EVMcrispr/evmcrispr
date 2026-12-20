@@ -28,7 +28,7 @@ Networks this module ships. They are available to `switch` as soon as the module
 | [frames:new-account](src/commands/new-account.md) | Create the frame account of an owner (default `@me`) through the factory, and bind its address to <variable>. Idempotent: an existing account is only bound. |
 | [frames:new-sponsor](src/commands/new-sponsor.md) | Deploy a frame sponsor that pays for the transactions of an account and bind its address to <variable>. |
 | [frames:post-verify](src/commands/post-verify.md) | Check, after every other frame of a frame transaction, what it did: each assert or exec of the block is a POST_TX frame, and if one fails the transaction's body is reverted. The last statement of `frames:tx`; only on networks that run POST_TX frames (the Hegota devnet). |
-| [frames:tx](src/commands/tx.md) | Send the calls of a block as one EIP-8141 frame transaction: a verify frame first, then one frame per call, `batch` groups atomic. Experimental: on the alt-mempool devnet and the local frame devnets. |
+| [frames:tx](src/commands/tx.md) | Send one EIP-8141 frame transaction with atomic `batch` groups on a frame devnet or through a host-configured ERC-8286 account. |
 | [frames:verify](src/commands/verify.md) | Write one VERIFY frame of a frame transaction: a static call to the target that approves the transaction. Only works inside `frames:tx`. |
 
 ## Helpers
@@ -36,4 +36,5 @@ Networks this module ships. They are available to `switch` as soon as the module
 | Helper | Returns | Description |
 |--------|---------|-------------|
 | [@frames:account](src/helpers/account.md) | `address` | The address of an owner's frame account (salt default 0), whether or not it exists yet. Sends nothing. |
+| [@frames:inspect](src/helpers/inspect.md) | `string` | Read ERC-8286 frame modes, route and validator installation as JSON. |
 

@@ -58,11 +58,21 @@ export {
   proofFrameCandidate,
 } from "./proof-profile";
 export {
+  decodeProofFrameReceipt,
+  type ProofFrameOutcome,
+  type ProofFrameReceipt,
+} from "./proof-receipt";
+export {
   finalizeProofFrameTransaction,
   type ProofFrameReview,
   requestProofFrameTransaction,
   reviewProofFrameTransaction,
 } from "./proof-review";
+export {
+  type ProofFrameHost,
+  type ProofFrameResult,
+  sendProofFrameTransaction,
+} from "./proof-send";
 export {
   describeFrameTransaction,
   type FrameLogLevel,

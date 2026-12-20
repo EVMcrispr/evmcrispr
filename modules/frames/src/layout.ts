@@ -31,12 +31,16 @@ const accountCheck = (scope: 2 | 3): Hex =>
     args: [scope],
   });
 
-/** An option's value as a gas limit: a whole number, zero or more. */
-export function gasOption(value: unknown, option: string): bigint {
+/** Gas limits and fee caps must be whole numbers, zero or more. */
+export function gasOption(
+  value: unknown,
+  option: string,
+  quantity = "a gas limit",
+): bigint {
   const n = asNum(value);
   if (!n?.isInteger() || n.lt(Num(0)))
     throw new ErrorException(
-      `${option} must be a non-negative integer, not ${String(value)}: it is a gas limit.`,
+      `${option} must be a non-negative integer, not ${String(value)}: it is ${quantity}.`,
     );
   return n.toBigInt();
 }
@@ -68,6 +72,8 @@ export function requireLimits(frames: readonly FrameSpec[]): void {
 
 export interface LayoutInput {
   actions: Action[];
+  /** A proof account supplies its own validation prefix and requires source lines. */
+  proofLines?: WeakMap<Action, number>;
   sender: Address;
   chainId: number;
   paymaster?: Address;
@@ -91,6 +97,23 @@ export function layoutFrames(input: LayoutInput): FrameSpec[] {
 
   const toFrame = (action: TransactionAction, pos: number): FrameSpec => {
     const mark = frameMarkOf(action);
+    if (input.proofLines) {
+      if (mark && mark.mode !== "default")
+        throw Error(
+          "ERC-8286 generates verification and does not support post-verify",
+        );
+      if (
+        action.crossChain ||
+        action.rpcUrl ||
+        action.operation === 1 ||
+        action.plannedCall ||
+        action.receiptCheck ||
+        action.nonce !== undefined ||
+        action.maxFeePerGas !== undefined ||
+        action.maxPriorityFeePerGas !== undefined
+      )
+        throw Error("Unsupported ERC-8286 call or relay");
+    }
     // A post-verify frame is a static call: a read (an assert) is what it is.
     if (action.readOnly && mark?.mode !== "postTx")
       throw new ErrorException(
@@ -114,6 +137,10 @@ export function layoutFrames(input: LayoutInput): FrameSpec[] {
       data: action.data ?? "0x",
       value: action.value ?? 0n,
     };
+    if (input.proofLines) {
+      spec.line = input.proofLines.get(action);
+      if (!spec.line) throw Error("Missing script line for ERC-8286 call");
+    }
     if (mark?.mode === "verify") spec.approve = mark.approve;
     if (mark?.mode === "postTx" && mark.line !== undefined)
       spec.line = mark.line;
@@ -152,6 +179,12 @@ export function layoutFrames(input: LayoutInput): FrameSpec[] {
     written.push(toFrame(action as TransactionAction, pos));
   }
 
+  if (input.proofLines)
+    return written.map((f) => ({
+      ...f,
+      gas: f.gas ?? input.gas,
+      stateGas: input.stateGas ?? DEFAULT_STATE_GAS,
+    }));
   const hasVerify = written.some((f) => f.mode === "verify");
   let generated: FrameSpec[] = [];
   if (input.paymaster) {

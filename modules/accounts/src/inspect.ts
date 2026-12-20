@@ -14,21 +14,18 @@ import {
   ERC7579_SINGLE_MODE,
   ERC7579_SMART_ABI,
   erc7579Profile,
+  inspectErc8286,
+  pinAccountReads,
 } from "@evmcrispr/sdk/onchain/compiler";
 import {
   type Address,
-  createPublicClient,
-  custom,
-  type EIP1193Parameters,
   getAddress,
   type Hex,
   isAddressEqual,
   keccak256,
   type PublicClient,
-  type PublicRpcSchema,
   parseAbi,
   sliceHex,
-  toHex,
   zeroAddress,
 } from "viem";
 
@@ -515,53 +512,17 @@ async function readProfile(
   chainId: number,
   address: Address,
   requested?: Address,
+  signal?: AbortSignal,
 ) {
-  if ((await rpc.getChainId()) !== chainId)
-    throw new ErrorException("RPC chain does not match the script");
-  // Keep every read, including the Safe library's slot reads, on one block.
-  // Preserve the host RPC route and never follow contract-supplied CCIP URLs.
-  const block = toHex(await rpc.getBlockNumber({ cacheTime: 0 }));
-  const client = createPublicClient({
-    chain: rpc.chain,
-    transport: custom(
-      {
-        async request(args: EIP1193Parameters<PublicRpcSchema>) {
-          switch (args.method) {
-            case "eth_getCode":
-              return rpc.request({
-                method: args.method,
-                params: [args.params[0], block],
-              });
-            case "eth_getStorageAt": {
-              const word = await rpc.request({
-                method: args.method,
-                params: [args.params[0], args.params[1], block],
-              });
-              // The Safe convenience reads otherwise default a missing word
-              // to zero, which would incorrectly certify an absent guard.
-              if (!word || !/^0x[0-9a-f]{64}$/i.test(word))
-                throw new Unsupported("Missing storage word");
-              return word;
-            }
-            case "eth_call":
-              return rpc.request({
-                method: args.method,
-                params: [args.params[0], block],
-              });
-            default:
-              throw new ErrorException("Unexpected account inspection request");
-          }
-        },
-      },
-      { retryCount: 0 },
-    ),
-    ccipRead: false,
-  });
+  const snapshot = await pinAccountReads(rpc, chainId, signal);
+  const { client } = snapshot;
   const code = await client.getCode({ address });
   const report = await observe(client, chainId, address, code);
   try {
     return {
       report,
+      snapshot,
+      code,
       profile: await attest(client, report, code, requested),
       error: null,
     };
@@ -569,6 +530,8 @@ async function readProfile(
     rethrowUnanswered(error);
     return {
       report,
+      snapshot,
+      code,
       profile: null,
       error:
         error instanceof Unsupported
@@ -584,15 +547,22 @@ export async function inspectAccount(
   chainId: number,
   address: Address,
   requestedValidator?: Address,
+  signal?: AbortSignal,
 ) {
-  const { report, profile, error } = await readProfile(
+  const { report, profile, error, snapshot, code } = await readProfile(
     rpc,
     chainId,
     address,
     requestedValidator,
+    signal,
   );
+  signal?.throwIfAborted();
   return {
     ...report,
+    erc8286: await inspectErc8286(snapshot, address, requestedValidator, {
+      code,
+      accountId: report.accountId,
+    }),
     verified: !!profile,
     verificationError: error,
     requestedValidator: requestedValidator ?? null,

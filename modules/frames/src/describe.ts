@@ -1,12 +1,18 @@
 // What a frame action's review shows, said by the module: every frame as
 // written, who pays, and what the wallet will be asked. Host-neutral: plain
 // strings and raw calls; the host escapes and decodes them.
-import { chainLabel, type ModuleActionDescription } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  type ModuleAction,
+  type ModuleActionDescription,
+} from "@evmcrispr/sdk";
+import { FETCHER_TYPE, PARAM_TYPE } from "@evmcrispr/sdk/onchain";
 import { frameSidecarOf } from "@evmcrispr/viem-frames";
-import { formatGwei } from "viem";
+import { formatGwei, getAddress } from "viem";
 import { FRAME_ACCOUNT_DOMAIN_NAME } from "./account";
-import type { FrameModuleAction } from "./frame-action";
+import type { FrameModuleAction, ProofActionData } from "./frame-action";
 import { frameNetwork, frameNetworkNames } from "./networks";
+import { proofReview } from "./proof-account";
 
 type Described = Omit<FrameModuleAction, "description">;
 
@@ -105,6 +111,136 @@ export function describeFrameAction(
       `Its domain: name "${FRAME_ACCOUNT_DOMAIN_NAME}", version "1", the ${chain}'s chain, verifying contract ${from} (the account).`,
       "sigHash is the transaction's signature hash. The nonce and fees it covers are read from the chain when it is sent, so they and the hash are not shown here: the wallet's prompt shows the hash.",
       ...feeNote(action),
+    ],
+  };
+}
+
+// lowerSmartBatch combines each consecutive run of composable steps into
+// one executor call. Transaction steps each keep a separate frame.
+function smartFrames({ start, plan }: ProofActionData["plans"][number]) {
+  let index = start - 1;
+  return plan.steps.map((step, i) => {
+    if (step.kind === "transaction" || plan.steps[i - 1]?.kind !== "composable")
+      index++;
+    return { step, index };
+  });
+}
+
+export function proofLabels({ body, plans }: ProofActionData) {
+  const sources = new Map<number, string[]>();
+  for (const { step, index } of plans.flatMap(smartFrames)) {
+    const lines = sources.get(index) ?? [];
+    if (step.line) lines.push(`line ${step.line}`);
+    sources.set(index, lines);
+  }
+  let first = 0;
+  const labels = [
+    "Frame 1 · PROOF secp256k1",
+    "Frame 2 · VERIFY execution and payment",
+  ];
+  for (const [i, f] of body.entries()) {
+    if (!body[i - 1]?.atomic) first = i;
+    const batch =
+      f.atomic || first < i
+        ? ` · atomic group from frame ${first + 3}${f.atomic ? "" : " (end)"}`
+        : "";
+    const steps = sources.get(i);
+    const smart = steps ? ` · smart batch (${steps.join(", ")})` : "";
+    labels.push(
+      `Frame ${i + 3} · ${f.mode.toUpperCase()}${smart}${batch} · line ${f.line}`,
+    );
+  }
+  return labels;
+}
+
+/** Show the executor's actual input segments. Never present runtime bytes as literals. */
+function smartSteps({ plans }: ProofActionData) {
+  return plans.flatMap(({ start, plan }) => {
+    const steps = smartFrames({ start, plan }).map(({ step, index }, i) => {
+      const label = `Frame ${index + 3}, smart step ${i + 1}, line ${step.line}`;
+      if (step.kind === "transaction") {
+        const { to, data, value } = step.action;
+        return `${label} · ${to} · ${value ?? 0n} wei · ${data ?? "0x"}`;
+      }
+      const { inputParams, functionSig } = step.execution;
+      const fixed = (type: number) => {
+        const p = inputParams.find((p) => p.paramType === type);
+        return p?.fetcherType === FETCHER_TYPE.RawBytes
+          ? p.paramData
+          : undefined;
+      };
+      const to = fixed(PARAM_TYPE.Target),
+        amount = fixed(PARAM_TYPE.Value);
+      return [
+        label,
+        to ? getAddress(`0x${to.slice(-40)}`) : "runtime target",
+        amount ? `${BigInt(amount)} wei` : "runtime value",
+        functionSig,
+        ...inputParams
+          .filter((p) => p.paramType === PARAM_TYPE.CallData)
+          .map((p) =>
+            p.fetcherType === FETCHER_TYPE.RawBytes
+              ? `fixed bytes ${p.paramData}`
+              : "runtime arguments",
+          ),
+        step.condition ? "runtime condition" : undefined,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    });
+    return [
+      `Frame ${start + 3} · executor ${plan.executor} · dependencies ${plan.dependencies.join(", ") || "none"}`,
+      ...steps,
+    ];
+  });
+}
+
+export function describeProofAction({
+  data,
+  from,
+  chainId,
+}: Omit<
+  ModuleAction<ProofActionData>,
+  "description"
+>): ModuleActionDescription {
+  const { selection: s, fees } = data;
+  const { operations, txHash, sigHash, profileId } = proofReview(data);
+  const labels = proofLabels(data);
+  const route =
+    s.route === 0 ? "protocol dispatch (0x00)" : "contract dispatch (0x01)";
+  return {
+    requireReview: true,
+    title: `ERC-8286 frame transaction from ${from}`,
+    detail: `${s.accountId} · ${route} · chain ${chainId} · signer ${s.signer}`,
+    meta: `Fee cap ${fees.maxFeeWei} wei`,
+    steps: operations.map((op, i) => {
+      const f = data.body[i - 2];
+      const label = `${labels[i]} · gas ${op.executionGas}, state gas ${op.stateGas}`;
+      if (f)
+        return {
+          label,
+          call: { to: f.target ?? from, data: f.data, value: f.value },
+        };
+      if (op.operation === "PROOF")
+        return { label: `${label} · verifier ${op.target}` };
+      return {
+        label,
+        call: { to: op.target, data: op.data, value: op.valueWei },
+      };
+    }),
+    notes: [
+      `${profileId} · ${data.network}`,
+      `Account code hash ${s.accountCodeHash} · validator ${s.validator} (${s.encoding}), code hash ${s.validatorCodeHash}, context ${s.context}`,
+      `SENDER modes ${s.modes.join(", ")}`,
+      `Payer ${from} · nonce ${data.nonce} · total fee cap ${fees.maxFeeWei} wei plus call values · priority cap ${fees.maxPriorityFeePerGasWei} wei/gas`,
+      `Transaction hash ${txHash} · secp256k1 signing hash ${sigHash}`,
+      "Capabilities checked. The host must successfully rehearse validation before requesting a proof.",
+      ...(s.route === 1
+        ? [
+            "Each SENDER call shown is the inner call of a separate ERC-7579 execute on the account.",
+          ]
+        : []),
+      ...smartSteps(data),
     ],
   };
 }

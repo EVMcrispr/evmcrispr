@@ -444,7 +444,7 @@ passes reads on to the node; frame transactions become valid a few minutes
 after it starts. It runs an earlier revision of EIP-8141 than the Hegota
 devnet: no POST_TX frames, and `sim:fork` checks none of its mempool's rules.
 
-## Limits
+## Limits on the built-in devnets
 
 - The sender is a frame account, or a plain address whose wallet signs type
   `0x06` transactions. The `frames` module sends wherever the script runs:
@@ -463,8 +463,9 @@ devnet: no POST_TX frames, and `sim:fork` checks none of its mempool's rules.
 
 The [December 19 EIP-8141 draft](https://github.com/ethereum/EIPs/blob/c1f411a6865502735085d31db56703b33103ff21/EIPS/eip-8141.md)
 uses mode 3 for PROOF. The ethrex Hegota devnet uses it for POST_TX.
-The draft is available in JavaScript for offline inspection only. It has
-no EVML send path. Joint Devnet 0 (705632405) follows an older revision,
+The draft is offline by default. Sending requires a separately verified
+deployment and a [configured host](#erc-8286-accounts-in-a-custom-host).
+Joint Devnet 0 (705632405) follows an older revision,
 and compatibility with a later joint devnet remains unverified.
 
 Install with `bun add @evmcrispr/viem-frames viem` and run the example
@@ -506,6 +507,127 @@ resolved claim and proof length in bytes before obtaining proofs. Finalization
 compares the complete signing input. Different proofs of equal length can
 have the same transaction ID and different payload hashes. The dummy proof
 demonstrates encoding only. Proof validity and execution remain unchecked.
+
+## ERC-8286 accounts in a custom host
+
+Use `@frames:inspect($account $validator)` to read account capabilities. The
+same observations appear under `erc8286` in `@accounts:inspect`. Type 11
+alone cannot identify a frame validator. An incomplete list means the
+account could not enumerate its installed validators reliably.
+
+The following example assumes a host that has pinned the illustrated account
+and validator. Replace both addresses and the call destinations with your
+fixture addresses. Omit `--validator` to use the configured default. Without
+a default, the account must enumerate exactly one validator matching a
+trusted pin. The module checks the selected validator's installation, code
+and context again before requesting a proof and before each submission.
+
+```evml
+load frames
+set $account 0x1111111111111111111111111111111111111111
+set $validator 0x2222222222222222222222222222222222222222
+set $target 0x3333333333333333333333333333333333333333
+frames:tx --account $account --validator $validator --gas 90000 --max-fee 1000000000000000 --max-priority-fee-per-gas 1 (
+  exec $target "add(uint256)" 1
+  batch (
+    exec $target "add(uint256)" 2
+    exec $target "add(uint256)" 3
+  )
+)
+```
+
+The account is both `@me` and `@sender` inside the block and pays for the
+transaction. The required `--max-fee` caps the total gas charge in wei.
+Call values are additional. Supply the priority cap in wei per gas and
+`--gas` for VERIFY and calls without their own limit. The prefix contains
+one secp256k1 PROOF (3100 execution gas) and one self-paid VERIFY that
+approves execution and payment. Leave out explicit verification, sponsorship,
+`--mempool`, `--max-fee-per-gas` and `post-verify`. The legacy fork simulator
+cannot run this revision.
+
+The same script works on both routes. Protocol dispatch (0x00) sends
+each SENDER frame directly to its destination. Validation must enforce
+all call policy. Contract dispatch (0x01) sends each SENDER frame to the
+account with zero outer value. Its ERC-7579 `execute` carries the original
+target, value and data in single-call revert mode. DEFAULT calls retain
+their own targets. A smart batch uses the installed ERC-7579 executor and
+its authenticated callback. Review its individual steps and any runtime
+values before approval.
+
+In this example, the account needs both `0x0301` for the first SENDER and
+`0x0300` for both group members. A single SENDER uses `0x0201` independently
+or `0x0200` in a group. Mode checks right-pad these prefixes to 32 bytes.
+The report numbers frames from 1. If the last call reverts, the first
+call commits and the second rolls back. The run reports each result before
+raising the error. A skipped frame never ran.
+
+### Register the host
+
+`withFrameAccounts` returns the frames module for one EVML registry. Supply
+the same uncached RPC transport for script reads and account checks. This
+example accepts the deployment, reviewed profiles and callbacks from the
+host. Display the full description, including the inner calls, fee cap
+and transaction hash, before accepting approval.
+
+```ts
+import { createEvml } from "@evmcrispr/core"
+import { withFrameAccounts, type FrameAccountHost } from "@evmcrispr/module-frames"
+import type { ModuleActionDescription } from "@evmcrispr/sdk"
+import { createPublicClient, type Transport, type WalletClient } from "viem"
+
+export function runFrames(
+  source: string,
+  wallet: WalletClient,
+  transport: Transport,
+  host: Omit<FrameAccountHost, "rpc">,
+  confirmReview: (review: ModuleActionDescription) => Promise<boolean>,
+) {
+  const rpc = createPublicClient({ transport, cacheTime: 0, ccipRead: false })
+  const chainId = Number(host.deployment.chainId)
+  return createEvml()
+    .use(withFrameAccounts({ ...host, rpc }))
+    .with({ chainId, transports: { [chainId]: transport }, onLog: console.log })
+    .script(source)
+    .execute(wallet, {
+      prepareChains: false,
+      signal: host.signal,
+      handlers: {
+        async module(action, ctx) {
+          if (action.module !== "frames" || action.kind !== "erc8286")
+            throw Error("Unexpected module action")
+          if (!await confirmReview(action.description)) throw Error("Cancelled")
+          return ctx.approveReviewed!(action)
+        },
+      },
+    })
+}
+```
+
+- Pin `deployment` to the exact `proofFrameCandidate` revision, fixture
+  release, chain ID, genesis, fork name and activation timestamp, verifier
+  addresses and RPC methods. No compatible public network is supplied.
+  Use the same deployment for every callback.
+- Supply `profiles` as an array of `Erc8286Profile` from
+  `@evmcrispr/sdk/onchain/compiler`. Each identifies a direct deployment by
+  `chainId`, `account`, `accountId`, `accountCodeHash`, numeric `route` and
+  `encoding`. Pin each validator's `address`, `codeHash`, installation
+  `context`, `signer` and optional `validatorData`. The optional
+  `defaultValidator` is an address. The account receives `verify(bytes)`
+  with either ABI-encoded `(address,bytes)` (`abi`) or the 20-byte validator
+  address followed by its data (`packed`). A proxy's code hash alone cannot
+  establish its implementation.
+- Implement `rehearse(review)` to validate the exact request on that route,
+  including the SENDER policy and payment approval. Only a successful
+  rehearsal returning `true` enables `provider(review)`. Return a one-item
+  array containing the 65-byte proof over `review.sigHash` (parity 0 or 1,
+  then 32-byte r and low s), or the full canonical signed transaction.
+- Optional `preflight(raw, review)` checks signed bytes. An omitted check
+  is reported as unavailable. `send(raw, review)` returns the transaction
+  hash, which must match `review.txHash`. `wait(hash)` returns a normalized
+  `ProofFrameReceipt` from `@evmcrispr/viem-frames` or `"dropped"`. Only
+  an explicit drop permits a retry using identical signed bytes. Set
+  `maxRetries` from 0 to 3. Observe the abort signal inside callbacks.
+  Cancellation cannot recall a submitted transaction.
 
 ## Combining with
 

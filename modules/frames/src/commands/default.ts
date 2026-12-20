@@ -3,6 +3,7 @@ import {
   type Action,
   defineCommand,
   ErrorException,
+  isSmartBatchAction,
   passOn,
 } from "@evmcrispr/sdk";
 import type Frames from "..";
@@ -31,6 +32,13 @@ export default defineCommand<Frames>({
       ((await interpreters.interpretNode(block as BlockExpressionNode, {
         batchContext: interpreters.batchContext,
       })) as Action[] | undefined) ?? [];
+    if (
+      interpreters.batchContext?.name === "frames:tx" &&
+      actions.some(isSmartBatchAction)
+    )
+      throw Error(
+        "A smart batch requires SENDER frames and cannot run inside default",
+      );
     const calls = actions.flatMap((action) =>
       "type" in action && action.type === "batched"
         ? action.actions

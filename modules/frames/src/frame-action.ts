@@ -1,5 +1,11 @@
 import type { FeeFields, ModuleAction } from "@evmcrispr/sdk";
-import type { Address } from "viem";
+import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
+import type {
+  Erc8286Profile,
+  Erc8286Selection,
+} from "@evmcrispr/sdk/onchain/compiler";
+import type { ProofFrameHost, ProofFrameRequest } from "@evmcrispr/viem-frames";
+import type { Address, PublicClient } from "viem";
 
 /**
  * One frame of an EIP-8141 frame transaction, as `frames:tx` lays it out.
@@ -19,7 +25,7 @@ export interface FrameSpec {
   gas?: bigint;
   /** limits.state */
   stateGas?: bigint;
-  /** A post-verify frame's check: its line in the script. */
+  /** Source line of a post-verify check or proof account call. */
   line?: number;
 }
 
@@ -47,3 +53,29 @@ export interface FrameActionData {
 
 /** The frames module's `frame` action. */
 export type FrameModuleAction = ModuleAction<FrameActionData>;
+
+/** Cloneable intent only. The host that can authorize it never travels with it. */
+export interface ProofIntent {
+  body: FrameSpec[];
+  plans: { start: number; plan: SmartBatchPlan }[];
+  validator?: Address;
+  fees: ProofFrameRequest["fees"];
+  verifyGas: bigint;
+}
+
+export interface ProofActionData extends ProofIntent {
+  selection: Erc8286Selection;
+  nonce: bigint;
+  network: string;
+}
+
+export interface FrameAccountReads {
+  deployment: ProofFrameHost["deployment"];
+  /** The sole RPC used for deployment, account, executor and nonce checks. */
+  rpc: PublicClient;
+  profiles: readonly Erc8286Profile[];
+}
+
+export interface FrameAccountHost
+  extends FrameAccountReads,
+    Omit<ProofFrameHost, "request" | "deployment"> {}

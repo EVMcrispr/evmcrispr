@@ -285,3 +285,18 @@ it("reports a missing guard slot as unknown", async () => {
   expect(report.safe.guard).toBeNull();
   expect(report.warnings).toContain("Incomplete Safe state");
 });
+
+it("reports ERC-8286 observations separately from ERC-4337 authority", async () => {
+  const report = await read({
+    adapterId: "kernel.advanced.v0.3.1",
+    safeViews: false,
+  });
+  expect(report.erc8286).toMatchObject({
+    address: safe,
+    blockNumber: "66",
+    accountId: "kernel.advanced.v0.3.1",
+    executionRoute: null,
+    enumerationComplete: false,
+    validators: [],
+  });
+});

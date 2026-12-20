@@ -1,4 +1,3 @@
-import { installKnownSets } from "@evmcrispr/module-contracts/known";
 import {
   type Address,
   defineCommand,
@@ -77,8 +76,12 @@ export default defineCommand<Frames>({
       });
     // They are deployed through the deterministic deployer, put on a chain
     // that lacks it as contracts:install create2 puts it.
-    if (steps.length && !(await hasCode(DETERMINISTIC_DEPLOYER)))
+    if (steps.length && !(await hasCode(DETERMINISTIC_DEPLOYER))) {
+      const { installKnownSets } = await import(
+        "@evmcrispr/module-contracts/known"
+      );
       await installKnownSets(module, report, ["create2"]);
+    }
     if (!(await hasCode(account)))
       steps.push({
         what: "the account",

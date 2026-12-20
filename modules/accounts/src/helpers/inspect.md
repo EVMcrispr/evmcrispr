@@ -97,3 +97,14 @@ validation hooks and Safe guards are outside these profiles.
 Ordinary calls need no composable executor. Its installation flag alone
 does not verify its bytecode. The report does not establish wallet access,
 transaction success, other modules’ safety or Frames support.
+
+## Frame accounts
+
+The separate `erc8286` field contains the same read-only report as
+`@frames:inspect(address validator?)` at this block. It includes the execution
+route, four SENDER modes, approval mode 3, module type 11, and validator
+installation probes with an empty context. A false `enumerationComplete`
+means that validator discovery was incomplete. A requested validator is
+checked directly even then. The top-level `verified` flag only covers
+ERC-4337. Frame execution needs independent deployment pins and a successful
+rehearsal of the transaction.
