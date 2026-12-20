@@ -26,6 +26,10 @@ export {
 } from "./account";
 export { frameAction } from "./actions";
 export {
+  referenceFrameAccount,
+  secp256k1FrameValidatorAddress,
+} from "./addresses";
+export {
   frameAccountAbi,
   frameAccountFactoryAbi,
   frameSponsorAbi,

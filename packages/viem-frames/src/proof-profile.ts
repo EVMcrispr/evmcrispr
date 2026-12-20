@@ -96,6 +96,30 @@ export function pinDeployment(
   review: ProofFrameReview,
   trusted: ProofFrameDeployment,
 ) {
+  return pinRequirements(
+    trusted,
+    review.request.chainId,
+    review.proofs.map(({ verifier }) => verifier),
+  );
+}
+
+/** Check a host deployment before the reference account exists. */
+export async function verifySecp256k1Deployment(
+  trusted: ProofFrameDeployment,
+  chainId: bigint,
+  request: ProofFrameRpc,
+) {
+  const pin = pinRequirements(trusted, chainId, [
+    proofFrameCandidate.provisionalVerifiers.secp256k1,
+  ]);
+  await checkDeployment(pin, request);
+}
+
+function pinRequirements(
+  trusted: ProofFrameDeployment,
+  expectedChain: bigint,
+  requiredVerifiers: readonly Address[],
+) {
   const pin = structuredClone(trusted);
   if (
     !pin ||
@@ -125,11 +149,7 @@ export function pinDeployment(
     fixtureRelease.toLowerCase().includes(jointDevnet0.id)
   )
     throw new Error("Missing or incompatible proof frame fixture release");
-  if (
-    chainId !== review.request.chainId ||
-    chainId <= 0n ||
-    legacyIds.includes(chainId)
-  )
+  if (chainId !== expectedChain || chainId <= 0n || legacyIds.includes(chainId))
     throw new Error("Unsupported proof frame chain");
   if (
     typeof genesisHash !== "string" ||
@@ -154,7 +174,7 @@ export function pinDeployment(
     !verifiers.every(
       (v) => typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v),
     ) ||
-    !review.proofs.every(({ verifier }) =>
+    !requiredVerifiers.every((verifier) =>
       verifiers.some((v) => v.toLowerCase() === verifier.toLowerCase()),
     )
   )

@@ -2,21 +2,35 @@
 // a build (the tracer devnets', the Hegota devnet's), through the
 // deterministic CREATE2 deployer. Computed from the committed
 // artifacts, never written by hand, so they follow every recompile.
+import type { Erc8286Profile } from "@evmcrispr/sdk/onchain/compiler";
 import {
   type Address,
   concatHex,
   encodeAbiParameters,
+  encodeDeployData,
+  getAddress,
   getContractAddress,
   type Hex,
+  isAddress,
+  keccak256,
   numberToHex,
   pad,
+  zeroAddress,
 } from "viem";
 import {
+  frameAccount8286Abi,
+  frameAccount8286Bytecode,
+  frameAccount8286DeployedBytecode,
+  frameAccount8286ImmutableReferences,
   frameAccountBytecode,
+  frameAccountFactory8286Bytecode,
   frameAccountFactoryBytecode,
   frameAccountHegotaBytecode,
   frameSponsorBytecode,
   frameSponsorHegotaBytecode,
+  secp256k1FrameValidatorBytecode,
+  secp256k1FrameValidatorDeployedBytecode,
+  secp256k1FrameValidatorImmutableReferences,
 } from "./contracts/artifacts";
 import { isHegotaBuild } from "./networks";
 
@@ -113,3 +127,89 @@ export const IMPLEMENTATION_ADDRESS: Address = TRACER.implementation;
 export const FACTORY_ADDRESS: Address = TRACER.factory;
 export const deploymentTransactions = TRACER.deploymentTransactions;
 export const predictAccountAddress = TRACER.predictAccountAddress;
+
+export const secp256k1FrameValidatorAddress = created(
+  secp256k1FrameValidatorBytecode,
+);
+const referenceFactory = created(frameAccountFactory8286Bytecode);
+const referenceAccountId = "evmcrispr.frame-account-8286.1.0.0";
+
+/** Both direct deployments create their opcode helper as their first child.
+ * Solidity embeds that address at every immutable reference in the runtime. */
+function runtimeHash(
+  address: Address,
+  template: Hex,
+  offsets: readonly { start: number; length: number }[],
+) {
+  const helper = getContractAddress({ from: address, nonce: 1n });
+  let code = template;
+  for (const { start, length } of offsets) {
+    const index = 2 + start * 2;
+    code =
+      `${code.slice(0, index)}${pad(helper, { size: length }).slice(2)}${code.slice(index + length * 2)}` as Hex;
+  }
+  return keccak256(code);
+}
+
+export const referenceValidatorHash = runtimeHash(
+  secp256k1FrameValidatorAddress,
+  secp256k1FrameValidatorDeployedBytecode,
+  secp256k1FrameValidatorImmutableReferences,
+);
+export const referenceAccountHash = (address: Address) =>
+  runtimeHash(
+    address,
+    frameAccount8286DeployedBytecode,
+    frameAccount8286ImmutableReferences,
+  );
+
+/** Build trusted pins before running EVML. No RPC or existing deployment required. */
+export function referenceFrameAccount({
+  chainId,
+  signer,
+  salt = 0n,
+  route = 0,
+}: {
+  chainId: number;
+  signer: Address;
+  salt?: bigint;
+  route?: 0 | 1;
+}) {
+  if (!Number.isSafeInteger(chainId) || chainId <= 0)
+    throw Error("Invalid chain ID");
+  if (!isAddress(signer) || signer === zeroAddress)
+    throw Error("Expected a nonzero secp256k1 signer");
+  if (route !== 0 && route !== 1) throw Error("Expected route 0 or 1");
+  if (typeof salt !== "bigint" || salt < 0n || salt >= 2n ** 256n)
+    throw Error("Expected uint256 salt");
+  const validator = secp256k1FrameValidatorAddress;
+  const initData = encodeAbiParameters([{ type: "address" }], [signer]);
+  const account = getContractAddress({
+    opcode: "CREATE2",
+    from: referenceFactory,
+    salt: numberToHex(salt, { size: 32 }),
+    bytecode: encodeDeployData({
+      abi: frameAccount8286Abi,
+      bytecode: frameAccount8286Bytecode,
+      args: [route, validator, initData],
+    }),
+  });
+  const profile: Erc8286Profile = {
+    chainId,
+    account,
+    accountId: referenceAccountId,
+    route,
+    encoding: "abi",
+    accountCodeHash: referenceAccountHash(account),
+    defaultValidator: validator,
+    validators: [
+      {
+        address: validator,
+        codeHash: referenceValidatorHash,
+        context: "0x",
+        signer: getAddress(signer),
+      },
+    ],
+  };
+  return { account, validator, factory: referenceFactory, initData, profile };
+}

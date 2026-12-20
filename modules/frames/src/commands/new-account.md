@@ -2,7 +2,7 @@
 title: "frames:new-account"
 ---
 
-Create the frame account of an owner (default `@me`) through the factory, and bind its address to <variable>. Idempotent: an existing account is only bound.
+Create or reuse an owner frame account or a host-configured ERC-8286 reference account and bind its address to <variable>.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -25,11 +25,38 @@ frames:new-account <variable>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `--owner` | `address` | Build time | Owner whose signature the account accepts (default `@me`) |
-| `--salt` | `number` | Build time | Which of the owner's accounts (default 0) |
+| `--salt` | `number` | Build time | Deployment salt (default 0) |
+| `--validator` | `address` | Build time | Reference secp256k1 validator for ERC-8286 (requires --init-data) |
+| `--init-data` | `bytes` | Build time | ABI-encoded address of the authorized signer (requires --validator) |
+| `--route` | `number` | Build time | ERC-8286 protocol dispatch (0, default) or contract dispatch (1) |
 
 <!-- HAND-WRITTEN -->
 
-## How it works
+## ERC-8286 reference accounts
+
+A [configured host](/guides/frame-transactions/#deploy-the-reference-account-on-a-disposable-node)
+must pin this exact account and signer. The example uses a sample signer.
+Substitute the validator and signer data returned by `referenceFrameAccount`.
+
+```evml
+load frames
+set $validator 0x203fbA5748Bc2c724de30D2F44D6E2A898c5815B
+set $init 0x0000000000000000000000001111111111111111111111111111111111111111
+print @frames:reference-account($validator $init 42 1)
+frames:new-account $a --validator $validator --init-data $init --salt 42 --route 1
+print $a
+```
+
+Supply both `--validator` and `--init-data`. Omit `--owner`. The reference
+build accepts the deterministic secp256k1 validator and a single nonzero
+ABI-encoded signer address. Choose route 0 for protocol dispatch or 1 for
+contract dispatch. The wallet deploys any missing factory, validator and
+account in separate transactions. This path requires the canonical Arachnid
+deployer to be present already. It checks code and current authorities
+before binding an existing address. Once the signer or installed modules
+change, use the existing address and an updated host profile with `frames:tx`.
+
+## Owner accounts
 
 `new-account` makes the owner's frame account through the frame account factory, with a transaction signed by the connected wallet, and binds its address to the variable. The account accepts frame signatures from its owner (default `@me`).
 

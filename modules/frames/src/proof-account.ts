@@ -27,6 +27,7 @@ import type {
   ProofActionData,
   ProofIntent,
 } from "./frame-action";
+import { checkReferenceSelection } from "./reference-checks";
 
 const prefix = [
   { mode: 3, flags: 0 },
@@ -137,6 +138,7 @@ export async function checkProofAccount(
     frames: [...prefix, ...data.body.map(mode)],
     signal,
   });
+  await checkReferenceSelection(rpc, selection, data.body, signal);
   for (const { start, plan } of data.plans) {
     if (
       plan.crossChain ||

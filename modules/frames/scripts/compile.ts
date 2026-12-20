@@ -1,11 +1,9 @@
 // Compiles one of the module's contracts with solc-js 0.8.28, resolving
-// imports from @forshtat/hegota-support and @openzeppelin/contracts (the
-// only two sources it accepts). The settings are the ones hegota-support's
-// own compileSolidity uses, so a contract that imports only hegota-support
-// compiles to the same bytecode either way.
+// imports from hegota-support, OpenZeppelin and the reference account.
+// Keep the same settings as hegota-support's compileSolidity.
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Abi, Hex } from "viem";
 
 const require = createRequire(import.meta.url);
@@ -37,22 +35,45 @@ const ROOTS: [prefix: string, root: () => string][] = [
 ];
 
 function findImports(path: string): { contents: string } | { error: string } {
+  if (
+    [
+      "FrameAccount8286.sol",
+      "FrameContext.sol",
+      "interfaces/IERC8286FrameAccount.sol",
+      "interfaces/IFrameValidator.sol",
+    ].includes(path)
+  ) {
+    return {
+      contents: readFileSync(
+        new URL(`../contracts/${path}`, import.meta.url),
+        "utf8",
+      ),
+    };
+  }
   for (const [prefix, root] of ROOTS) {
     if (!path.startsWith(prefix)) continue;
+    if (path.split(/[\\/]/).includes("..")) break;
     const file = join(root(), path.slice(prefix.length));
     return existsSync(file)
       ? { contents: readFileSync(file, "utf8") }
       : { error: `no such file: ${path}` };
   }
   return {
-    error: `cannot import "${path}": only ${ROOTS.map(([p]) => `"${p}…"`).join(" and ")} resolve`,
+    error: `cannot import "${path}": only reference contracts, ${ROOTS.map(([p]) => `"${p}…"`).join(" and ")} resolve`,
   };
 }
+
+type Reference = { start: number; length: number };
 
 export function compileFrameContract(
   name: string,
   source: string,
-): { abi: Abi; bytecode: Hex } {
+): {
+  abi: Abi;
+  bytecode: Hex;
+  deployedBytecode: Hex;
+  immutableReferences: Reference[];
+} {
   const solc = require("solc");
   const out = JSON.parse(
     solc.compile(
@@ -62,7 +83,16 @@ export function compileFrameContract(
         settings: {
           evmVersion: "cancun",
           optimizer: { enabled: true, runs: 200 },
-          outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
+          outputSelection: {
+            "*": {
+              "*": [
+                "abi",
+                "evm.bytecode.object",
+                "evm.deployedBytecode.object",
+                "evm.deployedBytecode.immutableReferences",
+              ],
+            },
+          },
         },
       }),
       { import: findImports },
@@ -71,13 +101,33 @@ export function compileFrameContract(
     errors?: { severity: string; formattedMessage: string }[];
     contracts?: Record<
       string,
-      Record<string, { abi: Abi; evm: { bytecode: { object: string } } }>
+      Record<
+        string,
+        {
+          abi: Abi;
+          evm: {
+            bytecode: { object: string };
+            deployedBytecode: {
+              object: string;
+              immutableReferences: Record<string, Reference[]>;
+            };
+          };
+        }
+      >
     >;
   };
   const errors = (out.errors ?? []).filter((e) => e.severity === "error");
   if (errors.length > 0)
     throw new Error(errors.map((e) => e.formattedMessage).join("\n"));
-  const contract = out.contracts?.[`${name}.sol`]?.[name];
+  const contract = out.contracts?.[`${name}.sol`]?.[basename(name)];
   if (!contract) throw new Error(`${name}.sol defines no contract "${name}"`);
-  return { abi: contract.abi, bytecode: `0x${contract.evm.bytecode.object}` };
+  const { bytecode, deployedBytecode } = contract.evm;
+  const references = Object.values(deployedBytecode.immutableReferences);
+
+  return {
+    abi: contract.abi,
+    bytecode: `0x${bytecode.object}`,
+    deployedBytecode: `0x${deployedBytecode.object}`,
+    immutableReferences: references.flat(),
+  };
 }

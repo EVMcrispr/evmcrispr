@@ -10,6 +10,8 @@ import type Frames from "..";
 import { accountContracts, DETERMINISTIC_DEPLOYER } from "../addresses";
 import { frameAccountFactoryAbi } from "../contracts/artifacts";
 import { sendingChainId } from "../deploy";
+import { deployReference } from "../reference-deploy";
+import { referenceInput } from "../reference-input";
 import { saltValue } from "../salt";
 
 export default defineCommand<Frames>({
@@ -19,7 +21,7 @@ export default defineCommand<Frames>({
   },
   name: "new-account",
   description:
-    "Create the frame account of an owner (default `@me`) through the factory, and bind its address to <variable>. Idempotent: an existing account is only bound.",
+    "Create or reuse an owner frame account or a host-configured ERC-8286 reference account and bind its address to <variable>.",
   args: [
     {
       name: "variable",
@@ -36,10 +38,53 @@ export default defineCommand<Frames>({
     {
       name: "salt",
       type: "number",
-      description: "Which of the owner's accounts (default 0)",
+      description: "Deployment salt (default 0)",
+    },
+    {
+      name: "validator",
+      type: "address",
+      description:
+        "Reference secp256k1 validator for ERC-8286 (requires --init-data)",
+    },
+    {
+      name: "init-data",
+      type: "bytes",
+      description:
+        "ABI-encoded address of the authorized signer (requires --validator)",
+    },
+    {
+      name: "route",
+      type: "number",
+      description:
+        "ERC-8286 protocol dispatch (0, default) or contract dispatch (1)",
     },
   ],
-  async run(module, { variable }, { opts, report }) {
+  async run(module, { variable }, { opts, report, node }) {
+    const names = node.opts.map((opt) => opt.name);
+    if (
+      names.some((name) => ["validator", "init-data", "route"].includes(name))
+    ) {
+      if (new Set(names).size !== names.length)
+        throw new ErrorException("Duplicate ERC-8286 deployment option");
+      if (names.includes("owner"))
+        throw new ErrorException(
+          "Cannot combine --owner with ERC-8286 options",
+        );
+      if (opts.validator === undefined || opts["init-data"] === undefined)
+        throw new ErrorException(
+          "ERC-8286 requires --validator and --init-data",
+        );
+      const ref = referenceInput(
+        await module.getChainId(),
+        opts.validator,
+        opts["init-data"],
+        opts.salt,
+        opts.route,
+      );
+      await deployReference(module, report, ref);
+      module.setVariable(variable, ref.account);
+      return;
+    }
     const owner =
       (opts.owner as Address | undefined) ??
       (await module.getConnectedAccount(true));

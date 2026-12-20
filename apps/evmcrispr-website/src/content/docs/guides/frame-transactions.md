@@ -515,6 +515,83 @@ same observations appear under `erc8286` in `@accounts:inspect`. Type 11
 alone cannot identify a frame validator. An incomplete list means the
 account could not enumerate its installed validators reliably.
 
+### Deploy the reference account on a disposable node
+
+Start a fresh local `anvil --chain-id 31337` with its default deterministic
+deployer. Use only its disposable, unlocked test accounts here. In an
+installed workspace, save this as `modules/frames/example.ts` and run
+`bun modules/frames/example.ts` from the repository root. This example
+pins the genesis of the node you just started for **deployment only**.
+Anvil runs the ordinary deployment transactions. The example disables
+proof signing and submission because this node lacks the draft opcodes.
+
+```ts
+import { createEvml } from "@evmcrispr/core"
+import { referenceFrameAccount, withFrameAccounts } from "@evmcrispr/module-frames"
+import { proofFrameCandidate as draft } from "@evmcrispr/viem-frames"
+import { createPublicClient, createWalletClient, http } from "viem"
+
+const chainId = 31337
+const transport = http("http://127.0.0.1:8545")
+const rpc = createPublicClient({ transport, cacheTime: 0, ccipRead: false })
+const [payer, signer] = await createWalletClient({ transport }).getAddresses()
+if (!payer || !signer) throw Error("Expected two local Anvil accounts")
+const wallet = createWalletClient({ transport, account: payer })
+const route = 1
+const salt = 42n
+const ref = referenceFrameAccount({ chainId, signer, route, salt })
+const disabled = async () => { throw Error("Deployment only") }
+const frames = withFrameAccounts({
+  rpc, profiles: [ref.profile],
+  deployment: {
+    profileId: draft.id, specCommit: draft.specCommit,
+    fixtureRelease: "anvil-local-deploy-only", chainId: BigInt(chainId),
+    genesisHash: (await rpc.getBlock({ blockNumber: 0n })).hash!,
+    fork: { name: "local", timestamp: 0n },
+    verifiers: [draft.provisionalVerifiers.secp256k1],
+    rpcMethods: ["eth_chainId", "eth_getBlockByNumber"],
+  },
+  rehearse: disabled, provider: disabled, send: disabled, wait: disabled,
+})
+console.log({ payer, signer, ...ref })
+await createEvml().use(frames)
+  .with({ chainId, transports: { [chainId]: transport },
+          onLog: console.log, onOutput: console.log })
+  .script(`load frames
+print @frames:reference-account(${ref.validator} ${ref.initData} ${salt} ${route})
+frames:new-account $a --validator ${ref.validator} --init-data ${ref.initData} --salt ${salt} --route ${route}
+print $a
+print @frames:inspect($a)`)
+  .execute(wallet, { prepareChains: false })
+```
+
+The two printed addresses should match `ref.account`. Running the same
+script again checks the deployment and sends nothing. Try route 0 to
+create a separate account. Both route and salt default to zero. The
+validator address is also exported as `secp256k1FrameValidatorAddress`.
+The host chooses the authorized signer independently of the EVML script.
+`initData` is exactly the 32-byte ABI encoding of that nonzero address.
+
+The connected wallet pays for up to three separately estimated transactions.
+The Arachnid proxy at `0x4e59b44847b379578588920cA78FbF26c0B4956C`
+creates the factory and stateless validator with zero CREATE2 salt.
+The factory creates a direct account with its initial validator and
+configuration bound into the constructor. The account and validator each
+create an opcode helper at nonce 1. The account therefore starts at nonce 2.
+Use the pending nonce when preparing a transaction.
+
+The host and script RPCs must agree with the deployment pins. The command
+checks the runtime code, including the helpers, before and after deployment.
+It can resume after an interruption. Reuse requires the original route,
+sole validator, signer data and zero executors. If you have since installed
+modules, use the existing address with `frames:tx`. The built-in validator
+reads its signer from the account. After rotating the key, update the
+trusted signer on the **existing** account profile. Predicting with the
+new key would produce a different address. Review any installed executor
+carefully because it can act as the account and change modules.
+
+### Send from a configured account
+
 The following example assumes a host that has pinned the illustrated account
 and validator. Replace both addresses and the call destinations with your
 fixture addresses. Omit `--validator` to use the configured default. Without
@@ -545,6 +622,15 @@ approves execution and payment. Leave out explicit verification, sponsorship,
 `--mempool`, `--max-fee-per-gas` and `post-verify`. The legacy fork simulator
 cannot run this revision.
 
+The draft public mempool allows a validation prefix of 100,000 execution
+gas, including the 3,100 for PROOF. This leaves at most 96,900 for VERIFY.
+The reference account inspects every frame to check the SENDER modes and
+targets, so large batches can exceed the budget. Rehearse the exact frames
+and split a batch only if separate transactions are acceptable. A larger
+fee cap cannot fix a frame gas shortage. Execution and state budgets are
+separate. Fund the account for the gas budget and call values before
+sending. Passing a rehearsal does not guarantee public mempool admission.
+
 The same script works on both routes. Protocol dispatch (0x00) sends
 each SENDER frame directly to its destination. Validation must enforce
 all call policy. Contract dispatch (0x01) sends each SENDER frame to the
@@ -553,6 +639,12 @@ target, value and data in single-call revert mode. DEFAULT calls retain
 their own targets. A smart batch uses the installed ERC-7579 executor and
 its authenticated callback. Review its individual steps and any runtime
 values before approval.
+
+On contract dispatch, the reference account's ERC-7579 implementation
+treats a zero target as a privileged call to the account itself.
+`frames:tx` rejects SENDER calls to the zero address before review on
+this route. To call the account itself, use its address explicitly.
+DEFAULT calls and protocol dispatch still target the address you provide.
 
 In this example, the account needs both `0x0301` for the first SENDER and
 `0x0300` for both group members. A single SENDER uses `0x0201` independently
@@ -572,7 +664,7 @@ and transaction hash, before accepting approval.
 ```ts
 import { createEvml } from "@evmcrispr/core"
 import { withFrameAccounts, type FrameAccountHost } from "@evmcrispr/module-frames"
-import type { ModuleActionDescription } from "@evmcrispr/sdk"
+import type { ModuleActionDescription, TransactionAction } from "@evmcrispr/sdk"
 import { createPublicClient, type Transport, type WalletClient } from "viem"
 
 export function runFrames(
@@ -580,7 +672,7 @@ export function runFrames(
   wallet: WalletClient,
   transport: Transport,
   host: Omit<FrameAccountHost, "rpc">,
-  confirmReview: (review: ModuleActionDescription) => Promise<boolean>,
+  confirmReview: (review: ModuleActionDescription | TransactionAction) => Promise<boolean>,
 ) {
   const rpc = createPublicClient({ transport, cacheTime: 0, ccipRead: false })
   const chainId = Number(host.deployment.chainId)
@@ -592,6 +684,10 @@ export function runFrames(
       prepareChains: false,
       signal: host.signal,
       handlers: {
+        async transaction(action, ctx) {
+          if (!await confirmReview(action)) throw Error("Cancelled")
+          return ctx.next(action)
+        },
         async module(action, ctx) {
           if (action.module !== "frames" || action.kind !== "erc8286")
             throw Error("Unexpected module action")
@@ -628,6 +724,23 @@ export function runFrames(
   an explicit drop permits a retry using identical signed bytes. Set
   `maxRetries` from 0 to 3. Observe the abort signal inside callbacks.
   Cancellation cannot recall a submitted transaction.
+
+### What the client tests cover
+
+The [local execution checks](https://github.com/EVMcrispr/evmcrispr/blob/next/modules/frames/test/eels/README.md)
+exercise 27 raw cases with unmodified Nethermind `Evm t8n` using
+`Eip8141Prototype` from [PR #17101](https://github.com/NethermindEth/nethermind/pull/17101)
+at `cd4c64c9fbc3f5056c0a5c9b5626baf581f3d2f9`. This is a local state
+transition. It tests neither RPC submission nor mempool propagation.
+
+The EELS comparison uses [Bogota PR #4209](https://github.com/ethereum/execution-specs/pull/4209)
+at `23830a1999da3dcdb1b4b64254d53e42c0aa3df4`. Its unchanged client
+rejects the control at the zero-message claim query. The test harness adapts
+proof elision, transaction ID and `HASCLAIM` to the pinned December draft.
+The account and adapted harness use the same 32-byte zero message to
+select the canonical transaction digest. No public deployment is enabled
+by these tests. Pin a compatible fixture independently before using a
+signing provider.
 
 ## Combining with
 

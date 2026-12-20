@@ -56,6 +56,7 @@ export {
   type ProofFrameDeployment,
   type ProofFrameRpc,
   proofFrameCandidate,
+  verifySecp256k1Deployment,
 } from "./proof-profile";
 export {
   decodeProofFrameReceipt,

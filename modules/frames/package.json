@@ -45,6 +45,8 @@
     "lint": "biome check src",
     "type-check": "tsc -p tsconfig.json",
     "build": "evmcrispr-build --bundle",
+    "test:eels": "bun test/eels/run.ts",
+    "test:nethermind": "bun test/eels/run.ts --nethermind",
     "test:unit": "bun test --timeout 30000 ./test/unit",
     "test:integration": "bun test ./test/integration",
     "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-skip-test-files ./test",

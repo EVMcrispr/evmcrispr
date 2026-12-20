@@ -60,6 +60,13 @@ protocol and contract dispatch. The explicit gas limit applies to VERIFY
 and to calls without their own limit. Sponsorship, manual verification,
 `post-verify`, `--max-fee-per-gas` and `--mempool` are unsupported.
 
+The draft public mempool budget of 100,000 execution gas includes 3,100
+for PROOF, leaving at most 96,900 for VERIFY. The reference account scans
+the frames during verification, so larger batches can exceed the budget.
+Rehearse the exact calls. Public admission is never guaranteed. See the
+[host guide](/guides/frame-transactions/#erc-8286-accounts-in-a-custom-host)
+for reference deployment and the tested client revisions.
+
 ## Built-in devnets
 
 A frame is one call. The block lists the transaction's frames in order, and `frames:tx` returns one action for the whole transaction; nothing inside the block is sent on its own.

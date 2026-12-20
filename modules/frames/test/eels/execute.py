@@ -1,0 +1,241 @@
+"""Run signed transactions on one disposable Bogota block, including all deployments."""
+
+import json
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+from ethereum.crypto.hash import Hash40, keccak256, shake256
+from ethereum.forks.bogota import fork, transactions
+from ethereum.forks.bogota.block_access_lists import BlockAccessListBuilder
+from ethereum.forks.bogota.exceptions import FrameTransactionExecutionError
+from ethereum.forks.bogota.state_tracker import BlockState
+from ethereum.forks.bogota.transactions import frame_transaction as ft
+from ethereum.forks.bogota.utils.address import compute_contract_address, to_address_masked
+from ethereum.forks.bogota.vm import BlockEnvironment, BlockOutput
+from ethereum.forks.bogota.vm.instructions import frame
+from ethereum.merkle_patricia_trie import trie_get
+from ethereum.state import Address, Account, EMPTY_ACCOUNT, EMPTY_CODE_HASH
+from ethereum.trace import OpStart, set_evm_trace
+from ethereum_rlp import rlp
+from ethereum_rlp.exceptions import DecodingError
+from ethereum_types.bytes import Bytes, Bytes32
+from ethereum_types.numeric import U64, U256, Uint
+
+
+def unhex(value):
+    return Bytes.fromhex(value[2:])
+
+
+def check_vectors():
+    path = Path(__file__).parents[4] / "packages/viem-frames/test/fixtures/transaction-hash-vectors.json"
+    for vector in json.loads(path.read_text()):
+        raw = unhex(vector["rawTransaction"])
+        try:
+            tx = transactions.decode_transaction(raw)
+        except DecodingError:
+            assert vector.get("validTransaction") is False, vector["name"]
+            continue
+        assert vector.get("validTransaction") is not False, vector["name"]
+        wide = ft.compute_frame_signature_hash_40(tx)
+        assert wide == unhex(vector["wideSigHash"]), vector["name"]
+        assert transactions.get_transaction_hash(raw) == unhex(vector["txHash"]), vector["name"]
+
+
+def elide(frame):
+    if frame.mode != ft.FrameMode.PROOF or int(frame.flags) & 0x40:
+        return frame
+    end = ft.claim_length(frame.data)
+    suffix = (len(frame.data) - end).to_bytes(4, "big")
+    return replace(frame, flags=Uint(0x40), data=frame.data[:end] + suffix)
+
+
+def wide_hash(tx):
+    elided = replace(tx, frames=tuple(map(elide, tx.frames)))
+    return Hash40(shake256(b"\x06" + rlp.encode(elided), Hash40.LENGTH))
+
+
+def has_claim(tx, digest, verifier, query):
+    try:
+        if ft.claim_length(query) != len(query):
+            return False
+    except ft.InvalidFrameError:
+        return False
+    return ft.proves_claim(tx, digest, verifier, ft.resolve_claim(query, digest))
+
+
+def use_pinned_draft():
+    frame.proves_claim = has_claim
+    ft.compute_frame_signature_hash_40 = wide_hash
+    transactions.compute_frame_transaction_hash = ft.compute_frame_signature_hash
+
+
+class Empty:
+    def get_account_optional(self, address):
+        return None
+
+    def get_storage(self, address, key):
+        return U256(0)
+
+    def get_code(self, code_hash):
+        assert code_hash == EMPTY_CODE_HASH
+        return b""
+
+
+def address(value):
+    return Address(unhex(value))
+
+
+def block(plan):
+    state = BlockState(Empty())
+    # Fund the CREATE address before deployment. The helper has no receive function.
+    for field in ("owner", "helper"):
+        state.account_writes[address(plan[field])] = Account(Uint(0), U256(10**22), EMPTY_CODE_HASH)
+    zero = Bytes32(bytes(32))
+    return BlockEnvironment(
+        chain_id=U64(31337), state=state, block_gas_limit=Uint(200_000_000),
+        block_hashes=[], coinbase=Address(bytes([68]) * 20), number=Uint(1),
+        base_fee_per_gas=Uint(1), time=U256(1_800_000_000), prev_randao=zero,
+        excess_blob_gas=U64(0), parent_beacon_block_root=zero,
+        block_access_list_builder=BlockAccessListBuilder(), slot_number=U64(0),
+    )
+
+
+def process(env, output, tx):
+    index = Uint(len(output.receipt_keys))
+    fork.process_transaction(env, output, tx, index)
+    return rlp.decode(trie_get(output.receipts_trie, rlp.encode(index))[1:])
+
+
+# EIP-8141 public validation rules for a PROOF + self_verify prefix only.
+CALLS = {0xF1, 0xF2, 0xF4, 0xFA}
+BANNED = {
+    0x31, 0x3A, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x47, 0x48, 0x4A, 0x4B,
+    0x55, 0x5D, 0xF0, 0xF5, 0xF6, 0xF7, 0xFE, 0xFF,
+}
+
+
+def check_prefix(state, tx, frames, trace, route):
+    proof, verify = tx.frames[:2]
+    sender = tx.sender
+    validator = address(plan["validator"])
+    helper = compute_contract_address(sender, Uint(1))
+    reader = compute_contract_address(validator, Uint(1))
+    names = {sender: "sender", validator: "validator", helper: "account-ops", reader: "claim-ops"}
+    assert (proof.mode, proof.flags, int.from_bytes(proof.to)) == (3, 0, 0x81A1)
+    assert (verify.mode, verify.flags, ft.resolve_frame_target(tx, verify)) == (1, 3, sender)
+    assert all(f.mode != 1 for f in tx.frames[2:])
+    budget = sum(int(f.gas_limits.execution) for f in tx.frames[:2])
+    used = sum(int.from_bytes(f[1][0]) for f in frames[:2])
+    assert 0 < used <= budget <= 100_000
+    assert sum(int(f.gas_limits.state) for f in tx.frames[:2]) <= 500_000
+    print(f"  proof 0x81a1 + VERIFY 0x{sender.hex()} gas {used}/{budget}")
+    # validatorConfig[validator] is a 32-byte dynamic bytes value at mapping slot 2.
+    config = keccak256(validator.rjust(32, b"\0") + (2).to_bytes(32))
+    key = keccak256(config)
+    reads, calls = {}, []
+    for i, (op, caller, operand) in enumerate(trace):
+        assert op.value not in BANNED, op
+        if op.value == 0xB4:
+            assert caller == reader
+            print("  claim-ops HASCLAIM 0x81a1")
+        if op.value == 0x5A:
+            assert trace[i + 1][1] == caller and trace[i + 1][0].value in CALLS
+        if op.value in CALLS or op.value in {0x3B, 0x3C, 0x3F}:
+            target = to_address_masked(operand)
+            code = state.code_writes[state.account_writes[target].code_hash]
+            assert code and not code.startswith(b"\xef\x01\x00")
+            print(f"  {names[caller]} {op.name} {names[target]} 0x{target.hex()}")
+            calls.append((op.name, target))
+        if op.value in {0x54, 0x5C}:
+            assert caller == sender and op.value == 0x54
+            slot = operand.to_be_bytes32()
+            reads[slot] = int(state.storage_writes[sender].get(slot, 0))
+            print(f"  sender SLOAD 0x{slot.hex()} = {hex(reads[slot])}")
+    assert reads[key] == int.from_bytes(address(plan["owner"]))
+    assert reads[bytes(32)] == route
+    assert ("STATICCALL", validator) in calls and ("STATICCALL", reader) in calls
+    assert ("STATICCALL", sender) in calls and ("STATICCALL", helper) in calls
+    assert ("DELEGATECALL", helper) in calls
+    assert {op.value for op, _, _ in trace} >= {0xAA, 0xB0, 0xB3, 0xB4}
+    print("  sender APPROVE 3")
+
+
+def run(env, output, case, upstream=False):
+    print(case["label"], flush=True)
+    raw = unhex(case["raw"])
+    tx = transactions.decode_transaction(raw)
+    assert ft.compute_frame_signature_hash(tx) == unhex(case["hash"])
+    if not upstream:
+        assert transactions.get_transaction_hash(raw) == unhex(case["hash"])
+    accounts = env.state.account_writes
+    before = accounts.copy()
+    storage_before = {addr: slots.copy() for addr, slots in env.state.storage_writes.items()}
+    receiver = address(plan["receiver"])
+    cumulative = int(output.cumulative_gas_used)
+    approvals, errors, claims, trace = [], [], [], []
+
+    def observe(evm, event):
+        if not isinstance(event, OpStart):
+            return
+        op = event.op.value
+        if "trace" in case and evm.tx_env.frame_context.current_frame_index < Uint(2):
+            assert evm.is_static
+            arg = evm.stack[-2] if op in CALLS else evm.stack[-1] if evm.stack else None
+            trace.append((event.op, evm.current_target, arg))
+        if op == 0xAA:
+            assert evm.current_target == tx.sender
+            assert evm.code_address == compute_contract_address(tx.sender, Uint(1))
+            approvals.append(int(evm.stack[-3]))
+        if op == 0xB4:
+            assert list(map(int, evm.stack[-3:])) == [66, 0, 0x81A1]
+            claims.append(bytes(evm.memory[:66]))
+        if op == 0xFD:
+            size, start = map(int, evm.stack[-2:])
+            errors.append(bytes(evm.memory[start:start + size])[:4])
+
+    set_evm_trace(observe)
+    try:
+        receipt = process(env, output, tx)
+    except FrameTransactionExecutionError as error:
+        assert str(error) == case.get("reject"), error
+        assert accounts == before and output.cumulative_gas_used == cumulative
+        assert env.state.storage_writes == storage_before
+    else:
+        cumulative_after, payer, frames = receipt
+        status = [int.from_bytes(f[0]) for f in frames]
+        assert status == case.get("status"), (status, errors)
+        if "trace" in case:
+            check_prefix(env.state, tx, frames, trace, case["trace"])
+        assert payer == tx.sender
+        assert accounts[payer].nonce == before[payer].nonce + Uint(1)
+        sent = case.get("transferred", 0)
+        # One wei base fee and one wei tip. The receipt includes any refund.
+        gas = int.from_bytes(cumulative_after) - cumulative
+        assert int(before[payer].balance) - int(accounts[payer].balance) == 2 * gas + sent
+        received = int(accounts.get(receiver, EMPTY_ACCOUNT).balance)
+        assert received - int(before.get(receiver, EMPTY_ACCOUNT).balance) == sent
+    assert approvals == case["approvals"], approvals
+    expected = [keccak256((name + "()").encode())[:4] if name else b"" for name in case.get("errors", [])]
+    assert errors == expected, errors
+    claim = b"\x20\x20" + address(plan["owner"]).rjust(32, b"\0") + bytes(32)
+    assert all(query == claim for query in claims)
+    if upstream or "trace" in case:
+        assert claims == [claim]
+    if "claims" in case:
+        assert len(claims) == case["claims"]
+
+
+if not __debug__:
+    raise RuntimeError("Python assertions must be enabled")
+plan = json.load(sys.stdin)
+env, output = block(plan), BlockOutput()
+for data in plan["setup"]:
+    tx = transactions.decode_transaction(unhex(data))
+    assert process(env, output, tx)[0] == b"\x01"
+run(env, output, plan["upstream"], upstream=True)
+use_pinned_draft()
+check_vectors()
+for case in plan["tests"]:
+    run(env, output, case)
+print(len(plan["tests"]), "draft cases passed")
