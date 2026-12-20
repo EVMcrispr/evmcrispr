@@ -77,7 +77,40 @@ jobs:
         run: |
           echo "VITE_DRPC_API_KEY=$VITE_DRPC_API_KEY" >> .env
           echo "VITE_PINATA_JWT=$VITE_PINATA_JWT" >> .env
-          bun run test:integration
+          bun run test:integration --jobs 4
         env:
           VITE_DRPC_API_KEY: ${{ secrets.VITE_DRPC_API_KEY }}
           VITE_PINATA_JWT: ${{ secrets.VITE_PINATA_JWT }}
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Install Dependencies
+        run: bun i
+      - name: Build
+        run: bun run build
+      - name: Install Chromium
+        working-directory: apps/evmcrispr-terminal
+        run: bunx playwright install --with-deps --only-shell chromium
+      # No RPC key: the tests answer the wallet, the assistant and the chain
+      # themselves.
+      - name: Browser Tests
+        working-directory: apps/evmcrispr-terminal
+        run: bun run test:e2e
+      - name: Keep what a failure left
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright
+          path: apps/evmcrispr-terminal/test-results
+          retention-days: 7

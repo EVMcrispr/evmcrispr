@@ -1,7 +1,7 @@
 import { describe, it } from "bun:test";
 import type { ArrayExpressionNode, NodeParserState } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
-import { type Case, runCases } from "@evmcrispr/test-utils/evml";
+import { at, type Case, runCases } from "@evmcrispr/test-utils/evml";
 import type { Err } from "arcsecond";
 import { withData } from "arcsecond";
 import { arrayExpressionParser } from "../../../src/parsers/array";
@@ -15,23 +15,15 @@ describe("Parsers - array", () => {
         {
           type: "ArrayExpression",
           elements: [
-            {
-              type: "NumberLiteral",
-              value: "1",
-              loc: { start: { line: 1, col: 5 }, end: { line: 1, col: 6 } },
-            },
+            { type: "NumberLiteral", value: "1", loc: at(1, 5, 6) },
             {
               type: "StringLiteral",
               value: "a text string",
-              loc: { start: { line: 1, col: 7 }, end: { line: 1, col: 22 } },
+              loc: at(1, 7, 22),
             },
-            {
-              type: "NumberLiteral",
-              value: "3",
-              loc: { start: { line: 1, col: 26 }, end: { line: 1, col: 27 } },
-            },
+            { type: "NumberLiteral", value: "3", loc: at(1, 26, 27) },
           ],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 32 } },
+          loc: at(1, 0, 32),
         },
         "Invalid array match",
       ],
@@ -45,122 +37,64 @@ describe("Parsers - array", () => {
               value: "145",
               power: 18,
               timeUnit: "y",
-              loc: { start: { line: 1, col: 1 }, end: { line: 1, col: 8 } },
+              loc: at(1, 1, 8),
             },
             {
               type: "HelperFunctionExpression",
               name: "token",
-              args: [
-                {
-                  type: "Bareword",
-                  value: "DAI",
-                  loc: {
-                    start: { line: 1, col: 16 },
-                    end: { line: 1, col: 19 },
-                  },
-                },
-              ],
-              loc: { start: { line: 1, col: 9 }, end: { line: 1, col: 20 } },
+              args: [{ type: "Bareword", value: "DAI", loc: at(1, 16, 19) }],
+              loc: at(1, 9, 20),
             },
-            {
-              type: "BoolLiteral",
-              value: false,
-              loc: { start: { line: 1, col: 21 }, end: { line: 1, col: 26 } },
-            },
+            { type: "BoolLiteral", value: false, loc: at(1, 21, 26) },
             {
               type: "ArrayExpression",
               elements: [
                 {
                   type: "StringLiteral",
                   value: "a string",
-                  loc: {
-                    start: { line: 1, col: 28 },
-                    end: { line: 1, col: 38 },
-                  },
+                  loc: at(1, 28, 38),
                 },
-                {
-                  type: "Bareword",
-                  value: "anIdentifier",
-                  loc: {
-                    start: { line: 1, col: 39 },
-                    end: { line: 1, col: 51 },
-                  },
-                },
+                { type: "Bareword", value: "anIdentifier", loc: at(1, 39, 51) },
                 {
                   type: "ArrayExpression",
                   elements: [
-                    {
-                      type: "NumberLiteral",
-                      value: "1",
-                      loc: {
-                        start: { line: 1, col: 53 },
-                        end: { line: 1, col: 54 },
-                      },
-                    },
-                    {
-                      type: "NumberLiteral",
-                      value: "2",
-                      loc: {
-                        start: { line: 1, col: 55 },
-                        end: { line: 1, col: 56 },
-                      },
-                    },
+                    { type: "NumberLiteral", value: "1", loc: at(1, 53, 54) },
+                    { type: "NumberLiteral", value: "2", loc: at(1, 55, 56) },
                     {
                       type: "ArrayExpression",
                       elements: [
                         {
                           type: "Bareword",
                           value: "aDeepDeepIdentifier.open",
-                          loc: {
-                            start: { line: 1, col: 58 },
-                            end: { line: 1, col: 82 },
-                          },
+                          loc: at(1, 58, 82),
                         },
                       ],
-                      loc: {
-                        start: { line: 1, col: 57 },
-                        end: { line: 1, col: 83 },
-                      },
+                      loc: at(1, 57, 83),
                     },
                   ],
-                  loc: {
-                    start: { line: 1, col: 52 },
-                    end: { line: 1, col: 84 },
-                  },
+                  loc: at(1, 52, 84),
                 },
                 {
                   type: "VariableIdentifier",
                   value: "$variable",
-                  loc: {
-                    start: { line: 1, col: 85 },
-                    end: { line: 1, col: 94 },
-                  },
+                  loc: at(1, 85, 94),
                 },
               ],
-              loc: {
-                start: { line: 1, col: 27 },
-                end: { line: 1, col: 95 },
-              },
+              loc: at(1, 27, 95),
             },
             {
               type: "CallExpression",
               target: {
                 type: "VariableIdentifier",
                 value: "$fDAIx",
-                loc: {
-                  start: { line: 1, col: 96 },
-                  end: { line: 1, col: 102 },
-                },
+                loc: at(1, 96, 102),
               },
               method: "host",
               args: [],
-              loc: {
-                start: { line: 1, col: 96 },
-                end: { line: 1, col: 110 },
-              },
+              loc: at(1, 96, 110),
             },
           ],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 111 } },
+          loc: at(1, 0, 111),
         },
         "Invalid nested array match",
       ],
@@ -187,23 +121,11 @@ describe("Parsers - array", () => {
         {
           type: "ArrayExpression",
           elements: [
-            {
-              type: "NumberLiteral",
-              value: "1",
-              loc: { start: { line: 2, col: 2 }, end: { line: 2, col: 3 } },
-            },
-            {
-              type: "NumberLiteral",
-              value: "2",
-              loc: { start: { line: 3, col: 2 }, end: { line: 3, col: 3 } },
-            },
-            {
-              type: "NumberLiteral",
-              value: "3",
-              loc: { start: { line: 4, col: 2 }, end: { line: 4, col: 3 } },
-            },
+            { type: "NumberLiteral", value: "1", loc: at(2, 2, 3) },
+            { type: "NumberLiteral", value: "2", loc: at(3, 2, 3) },
+            { type: "NumberLiteral", value: "3", loc: at(4, 2, 3) },
           ],
-          loc: { start: { line: 1, col: 0 }, end: { line: 5, col: 1 } },
+          loc: at(1, 0, 1, 5),
         },
         "Invalid multiline array match",
       ],

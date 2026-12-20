@@ -1,5 +1,7 @@
+import { Database } from "bun:sqlite";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -63,7 +65,7 @@ const REORG_MARGIN_BLOCKS = 100;
 const BLOCK_BUCKET = 1000;
 
 /** DRPC network slugs for the chains the tests fork. */
-const DRPC_NETWORKS: Record<number, string> = {
+export const DRPC_NETWORKS: Record<number, string> = {
   1: "ethereum",
   10: "optimism",
   100: "gnosis",
@@ -216,9 +218,9 @@ export async function isAnvilHealthy(): Promise<boolean> {
  * the latest block then shows the fork's base fee and gas limit, but the node
  * goes on asking for the ones it had: a transaction priced from the latest
  * block is refused ("max fee per gas less than block base fee") whenever an
- * earlier test left the fee high.
+ * earlier test left the fee high. The chain id is kept the same way.
  */
-export async function followForkedBlock(): Promise<void> {
+export async function followForkedBlock(chainId = 100): Promise<void> {
   const rpc = async (method: string, params: unknown[]): Promise<any> => {
     const res = await fetch(anvilUrl(), {
       method: "POST",
@@ -234,6 +236,7 @@ export async function followForkedBlock(): Promise<void> {
     return result;
   };
   const block = await rpc("eth_getBlockByNumber", ["latest", false]);
+  await rpc("anvil_setChainId", [chainId]);
   if (block.baseFeePerGas)
     await rpc("anvil_setNextBlockBaseFeePerGas", [block.baseFeePerGas]);
   await rpc("evm_setBlockGasLimit", [block.gasLimit]);
@@ -425,31 +428,51 @@ export function anvilPortLock(port: number): string {
   return join(anvilLockDir(), `${port}.lock`);
 }
 
+/** Run `claim` while no other process runs one. The lock is the system's on
+ *  an open file, so it ends with the process that holds it. */
+function oneAtATime<T>(claim: () => T): T {
+  const db = new Database(join(anvilLockDir(), "claims.sqlite"));
+  try {
+    db.run("PRAGMA busy_timeout = 10000");
+    db.run("BEGIN IMMEDIATE");
+    return claim();
+  } finally {
+    db.close();
+  }
+}
+
 /** Claim `port` for this process: a free port, or one whose claimer is
  *  gone. A stale lock is replaced (removed, then created exclusively),
  *  never written through. */
 export function claimLock(port: number): boolean {
-  const lock = anvilPortLock(port);
-  const create = () => {
+  return oneAtATime(() => {
+    const lock = anvilPortLock(port);
+    const create = () => {
+      // Never there without its pid, which reads as stale.
+      const written = `${lock}.${process.pid}`;
+      writeFileSync(written, String(process.pid));
+      try {
+        linkSync(written, lock);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        rmSync(written, { force: true });
+      }
+    };
+    if (create()) return true;
+    let owner = 0;
     try {
-      writeFileSync(lock, String(process.pid), { flag: "wx" });
-      return true;
+      if (!lstatSync(lock).isSymbolicLink())
+        owner = Number(readFileSync(lock, "utf8"));
     } catch {
-      return false;
+      // Gone meanwhile, or unreadable: treat as stale.
     }
-  };
-  if (create()) return true;
-  let owner = 0;
-  try {
-    if (!lstatSync(lock).isSymbolicLink())
-      owner = Number(readFileSync(lock, "utf8"));
-  } catch {
-    // Gone meanwhile, or unreadable: treat as stale.
-  }
-  if (owner === process.pid) return true;
-  if (Number.isInteger(owner) && owner > 0 && pidAlive(owner)) return false;
-  rmSync(lock, { force: true });
-  return create();
+    if (owner === process.pid) return true;
+    if (Number.isInteger(owner) && owner > 0 && pidAlive(owner)) return false;
+    rmSync(lock, { force: true });
+    return create();
+  });
 }
 
 /** Whether a live runner other than this process claimed `port`. */

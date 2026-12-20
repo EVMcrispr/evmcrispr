@@ -1,6 +1,6 @@
 import { describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
-import { type Case, runCases, runParser } from "@evmcrispr/test-utils/evml";
+import { at, type Case, runCases, runParser } from "@evmcrispr/test-utils/evml";
 import { callExpressionParser } from "../../../src/parsers/call";
 import { commandExpressionParser } from "../../../src/parsers/command";
 
@@ -15,32 +15,19 @@ export const callParserDescribe = () =>
             target: {
               type: "AddressLiteral",
               value: "0x14FA5C16Af56190239B997485656F5c8b4f86c4b",
-              loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 42 } },
+              loc: at(1, 0, 42),
             },
             method: "getEntry",
             args: [
-              {
-                type: "NumberLiteral",
-                value: "0",
-                loc: { start: { line: 1, col: 53 }, end: { line: 1, col: 54 } },
-              },
+              { type: "NumberLiteral", value: "0", loc: at(1, 53, 54) },
               {
                 type: "HelperFunctionExpression",
                 name: "token",
-                args: [
-                  {
-                    type: "Bareword",
-                    value: "WETH",
-                    loc: {
-                      start: { line: 1, col: 62 },
-                      end: { line: 1, col: 66 },
-                    },
-                  },
-                ],
-                loc: { start: { line: 1, col: 55 }, end: { line: 1, col: 67 } },
+                args: [{ type: "Bareword", value: "WETH", loc: at(1, 62, 66) }],
+                loc: at(1, 55, 67),
               },
             ],
-            loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 68 } },
+            loc: at(1, 0, 68),
           },
         ],
         [
@@ -50,7 +37,7 @@ export const callParserDescribe = () =>
             target: {
               type: "VariableIdentifier",
               value: "$superfluid",
-              loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 11 } },
+              loc: at(1, 0, 11),
             },
             method: "createFlow",
             args: [
@@ -58,96 +45,56 @@ export const callParserDescribe = () =>
                 type: "HelperFunctionExpression",
                 name: "token",
                 args: [
-                  {
-                    type: "StringLiteral",
-                    value: "DAIx",
-                    loc: {
-                      start: { line: 1, col: 31 },
-                      end: { line: 1, col: 37 },
-                    },
-                  },
+                  { type: "StringLiteral", value: "DAIx", loc: at(1, 31, 37) },
                 ],
-                loc: { start: { line: 1, col: 24 }, end: { line: 1, col: 38 } },
+                loc: at(1, 24, 38),
               },
               {
                 type: "CallExpression",
                 target: {
                   type: "VariableIdentifier",
                   value: "$finance",
-                  loc: {
-                    start: { line: 1, col: 39 },
-                    end: { line: 1, col: 47 },
-                  },
+                  loc: at(1, 39, 47),
                 },
                 method: "vault",
                 args: [
                   {
                     type: "ArrayExpression",
                     elements: [
-                      {
-                        type: "NumberLiteral",
-                        value: "1",
-                        loc: {
-                          start: { line: 1, col: 56 },
-                          end: { line: 1, col: 57 },
-                        },
-                      },
-                      {
-                        type: "NumberLiteral",
-                        value: "2",
-                        loc: {
-                          start: { line: 1, col: 58 },
-                          end: { line: 1, col: 59 },
-                        },
-                      },
-                      {
-                        type: "NumberLiteral",
-                        value: "3",
-                        loc: {
-                          start: { line: 1, col: 60 },
-                          end: { line: 1, col: 61 },
-                        },
-                      },
+                      { type: "NumberLiteral", value: "1", loc: at(1, 56, 57) },
+                      { type: "NumberLiteral", value: "2", loc: at(1, 58, 59) },
+                      { type: "NumberLiteral", value: "3", loc: at(1, 60, 61) },
                     ],
-                    loc: {
-                      start: { line: 1, col: 55 },
-                      end: { line: 1, col: 62 },
-                    },
+                    loc: at(1, 55, 62),
                   },
                 ],
-                loc: { start: { line: 1, col: 39 }, end: { line: 1, col: 63 } },
+                loc: at(1, 39, 63),
               },
               {
                 type: "CallExpression",
                 target: {
                   type: "VariableIdentifier",
                   value: "$contract",
-                  loc: {
-                    start: { line: 1, col: 64 },
-                    end: { line: 1, col: 73 },
-                  },
+                  loc: at(1, 64, 73),
                 },
                 method: "method",
                 args: [],
-                loc: { start: { line: 1, col: 64 }, end: { line: 1, col: 83 } },
+                loc: at(1, 64, 83),
               },
               {
                 type: "NumberLiteral",
                 value: "10",
                 power: 18,
                 timeUnit: "m",
-                loc: { start: { line: 1, col: 84 }, end: { line: 1, col: 90 } },
+                loc: at(1, 84, 90),
               },
               {
                 type: "StringLiteral",
                 value: "this is a nice description",
-                loc: {
-                  start: { line: 1, col: 91 },
-                  end: { line: 1, col: 119 },
-                },
+                loc: at(1, 91, 119),
               },
             ],
-            loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 120 } },
+            loc: at(1, 0, 120),
           },
           "invalid nested call expression",
         ],
@@ -158,43 +105,25 @@ export const callParserDescribe = () =>
             target: {
               type: "HelperFunctionExpression",
               name: "token",
-              args: [
-                {
-                  type: "Bareword",
-                  value: "DAIx",
-                  loc: {
-                    start: { line: 1, col: 7 },
-                    end: { line: 1, col: 11 },
-                  },
-                },
-              ],
-              loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 12 } },
+              args: [{ type: "Bareword", value: "DAIx", loc: at(1, 7, 11) }],
+              loc: at(1, 0, 12),
             },
             method: "upgrade",
             args: [
               {
                 type: "HelperFunctionExpression",
                 name: "token",
-                args: [
-                  {
-                    type: "Bareword",
-                    value: "DAI",
-                    loc: {
-                      start: { line: 1, col: 29 },
-                      end: { line: 1, col: 32 },
-                    },
-                  },
-                ],
-                loc: { start: { line: 1, col: 22 }, end: { line: 1, col: 33 } },
+                args: [{ type: "Bareword", value: "DAI", loc: at(1, 29, 32) }],
+                loc: at(1, 22, 33),
               },
               {
                 type: "NumberLiteral",
                 value: "1800",
                 power: 18,
-                loc: { start: { line: 1, col: 34 }, end: { line: 1, col: 41 } },
+                loc: at(1, 34, 41),
               },
             ],
-            loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 42 } },
+            loc: at(1, 0, 42),
           },
           "invalid helper call expression",
         ],
@@ -209,23 +138,13 @@ export const callParserDescribe = () =>
                 target: {
                   type: "VariableIdentifier",
                   value: "$registryContract",
-                  loc: {
-                    start: { line: 1, col: 0 },
-                    end: { line: 1, col: 17 },
-                  },
+                  loc: at(1, 0, 17),
                 },
                 method: "getToken",
                 args: [
-                  {
-                    type: "NumberLiteral",
-                    value: "1",
-                    loc: {
-                      start: { line: 1, col: 28 },
-                      end: { line: 1, col: 29 },
-                    },
-                  },
+                  { type: "NumberLiteral", value: "1", loc: at(1, 28, 29) },
                 ],
-                loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 30 } },
+                loc: at(1, 0, 30),
               },
               method: "approve",
               args: [
@@ -233,26 +152,20 @@ export const callParserDescribe = () =>
                   type: "HelperFunctionExpression",
                   name: "me",
                   args: [],
-                  loc: {
-                    start: { line: 1, col: 40 },
-                    end: { line: 1, col: 43 },
-                  },
+                  loc: at(1, 40, 43),
                 },
                 {
                   type: "NumberLiteral",
                   value: "560.25",
                   power: 18,
-                  loc: {
-                    start: { line: 1, col: 44 },
-                    end: { line: 1, col: 53 },
-                  },
+                  loc: at(1, 44, 53),
                 },
               ],
-              loc: { start: { line: 1, col: 32 }, end: { line: 1, col: 54 } },
+              loc: at(1, 32, 54),
             },
             method: "another",
             args: [],
-            loc: { start: { line: 1, col: 56 }, end: { line: 1, col: 65 } },
+            loc: at(1, 56, 65),
           },
           "invalid recursive call expression",
         ],
@@ -531,23 +444,14 @@ describe("Parsers - call expression (multiline)", () => {
       type: "VariableIdentifier",
       value: "$to",
     });
-    expect(result.args[0].loc).to.eql({
-      start: { line: 2, col: 2 },
-      end: { line: 2, col: 5 },
-    });
+    expect(result.args[0].loc).to.eql(at(2, 2, 5));
     expect(result.args[1]).to.deep.include({
       type: "NumberLiteral",
       value: "100",
       power: 18,
     });
-    expect(result.args[1].loc).to.eql({
-      start: { line: 3, col: 2 },
-      end: { line: 3, col: 8 },
-    });
-    expect(result.loc).to.eql({
-      start: { line: 1, col: 0 },
-      end: { line: 4, col: 1 },
-    });
+    expect(result.args[1].loc).to.eql(at(3, 2, 8));
+    expect(result.loc).to.eql(at(1, 0, 1, 4));
   });
 
   it("should parse inline ABI call args spanning multiple lines", () => {

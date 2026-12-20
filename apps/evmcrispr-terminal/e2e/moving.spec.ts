@@ -47,11 +47,6 @@ function ipfs() {
   const pins = new Map<string, string>();
   const requests: string[] = [];
   const serve = async (context: BrowserContext) => {
-    await context.addInitScript(() => {
-      Object.assign(window, {
-        process: { env: { EVMCRISPR_TRUST_IPFS_GATEWAY: "true" } },
-      });
-    });
     await context.route("**/ipfs/pin", async (route) => {
       const body = JSON.stringify(route.request().postDataJSON().pinataContent);
       const cid = (await singleBlockCid(new TextEncoder().encode(body)))!;

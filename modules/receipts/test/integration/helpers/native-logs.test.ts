@@ -33,12 +33,16 @@ const transfer = (address: Address, value: bigint) =>
     data: amount(value),
   }) as unknown as Log;
 
-/** The log lines of the summary of a Gnosis transaction with `logs`. */
-async function logLines(logs: Log[]): Promise<string[]> {
-  const unreachable = async () => {
-    throw new Error("offline");
-  };
-  const summary = await renderTxSummary(
+const unreachable = async () => {
+  throw new Error("offline");
+};
+
+/** The summary of a Gnosis transaction with `logs`. */
+const summarize = (
+  logs: Log[],
+  getBlock: () => Promise<unknown> = unreachable,
+) =>
+  renderTxSummary(
     {
       getTransport: () => () => {
         throw new Error("offline");
@@ -56,12 +60,21 @@ async function logLines(logs: Log[]): Promise<string[]> {
         logs,
       },
       client: { getCode: async () => undefined, getChainId: async () => 100 },
-      getBlock: unreachable,
+      getBlock,
     } as unknown as TxContext,
   );
-  const lines = summary.split("\n");
+
+/** Its log lines. */
+async function logLines(logs: Log[]): Promise<string[]> {
+  const lines = (await summarize(logs)).split("\n");
   return lines.slice(lines.findIndex((l) => l.startsWith("Logs (")) + 1);
 }
+
+it("says when the transaction's block was, if the block can be read", async () => {
+  const at = async () => ({ timestamp: 1_700_000_000n });
+  expect(await summarize([], at)).toContain("(2023-11-14 22:13:20 UTC)");
+  expect(await summarize([])).not.toContain("UTC");
+});
 
 describe("Receipts > tx summary > native currency logs (EIP-7708)", () => {
   it("says a native transfer in the chain's currency, however small", async () => {

@@ -54,6 +54,11 @@ describeHelper("@bytes32", {
   ],
   errorCases: [
     {
+      name: "should say how long a hex string over 32 bytes is",
+      input: `@bytes32(0x${"ab".repeat(33)})`,
+      error: "value is 33 bytes, exceeds 32",
+    },
+    {
       name: "should reject a non-integer number",
       input: "@bytes32(1.5)",
       error: "must be an integer",

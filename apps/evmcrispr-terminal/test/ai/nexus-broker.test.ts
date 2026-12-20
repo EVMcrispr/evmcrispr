@@ -151,4 +151,60 @@ describe("initNexusBroker", () => {
       createLocalStorageChatStorage(NEXUS_BROKER_STORAGE_NAMESPACE).getAuth(),
     ).toBeNull();
   });
+
+  const broker = () => {
+    const statuses: string[] = [];
+    const button = document.createElement("button");
+    initNexusBroker({
+      allowedOrigins: [parentOrigin, /^https:\/\/[a-z]+\.ok\.example$/],
+      loginButton: button,
+      onStatus: (status) => statuses.push(status),
+    });
+    return { button, statuses };
+  };
+
+  test("works only inside a site it allows", () => {
+    for (const [parent, works] of [
+      ["https://my.ok.example", true],
+      ["https://evil.example", false],
+      [`${parentOrigin}.evil.example`, false],
+      ["", false],
+    ] as const) {
+      posted = [];
+      setUrl(
+        `https://terminal.evmcrispr.com/auth/nexus/broker/?parent=${encodeURIComponent(parent)}`,
+      );
+      document.body.textContent = "";
+      broker();
+      expect(posted, parent).toHaveLength(works ? 1 : 0);
+      expect(document.body.textContent === "", parent).toBe(works);
+    }
+    document.body.textContent = "";
+  });
+
+  test("answers nobody but the site it is in", async () => {
+    broker();
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://evil.example",
+        data: { type: "nexus-broker:balance", id: "req-2" },
+      }),
+    );
+    await Bun.sleep(0);
+    expect(posted).toEqual([{ type: "nexus-broker:ready" }]);
+  });
+
+  test("tells its site why a login failed", async () => {
+    const { button, statuses } = broker();
+    const { open } = window;
+    window.open = () => null;
+    button.click();
+    for (let i = 0; i < 100 && statuses.length < 2; i++) await Bun.sleep(1);
+    window.open = open;
+    expect(statuses).toEqual(["logging-in", "error"]);
+    expect(posted).toContainEqual({
+      type: "nexus-broker:error",
+      message: "Popup blocked — allow popups for this site.",
+    });
+  });
 });

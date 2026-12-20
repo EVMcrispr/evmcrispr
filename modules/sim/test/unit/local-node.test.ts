@@ -40,7 +40,21 @@ describe("the anvil a fork swaps", () => {
 // `anvil_nodeInfo`; later versions redact it to its origin.
 const COMPLETE = "https://upstream.invalid/gnosis/secret";
 const REDACTED = "https://upstream.invalid/";
-const fake = { forkUrl: COMPLETE };
+const fake = { forkUrl: COMPLETE, chainId: 100, gasLimit: 17_000_000 };
+// The block each upstream ends at, as the fake reports it after a reset.
+const GNOSIS_BLOCK = {
+  number: "0x10",
+  baseFeePerGas: "0xa",
+  gasLimit: "0x1036640",
+};
+const MAINNET_BLOCK = {
+  number: "0x20",
+  baseFeePerGas: "0x3e8",
+  gasLimit: "0x3938700",
+};
+let onMainnet = false;
+/** What the node was told its next block is to be like. */
+const settings: [string, unknown][] = [];
 const calls: string[] = [];
 const resets: unknown[][] = [];
 const node = Bun.serve({
@@ -61,10 +75,25 @@ const node = Bun.serve({
       params?: unknown[];
     }) => {
       calls.push(method);
-      if (method === "anvil_reset") resets.push(params ?? []);
+      if (method === "anvil_reset") {
+        resets.push(params ?? []);
+        onMainnet = !!forkedFrom(params ?? [])?.includes("mainnet");
+      }
+      if (/^(anvil_setChainId|anvil_setNextBlock|evm_setBlock)/.test(method))
+        settings.push([method, params?.[0]]);
+      if (method === "anvil_setChainId") fake.chainId = params?.[0] as number;
+      const block = {
+        ...(onMainnet ? MAINNET_BLOCK : GNOSIS_BLOCK),
+        ...(params?.[0] === "pending" && {
+          gasLimit: `0x${fake.gasLimit.toString(16)}`,
+        }),
+        timestamp: "0x1",
+        transactions: [],
+      };
       const result: Record<string, unknown> = {
         anvil_nodeInfo: { forkConfig: { forkUrl: fake.forkUrl } },
-        eth_chainId: "0x64",
+        eth_chainId: `0x${fake.chainId.toString(16)}`,
+        eth_getBlockByNumber: block,
         eth_blockNumber: "0x10",
         anvil_dumpState: "0x",
       };
@@ -90,6 +119,8 @@ const run = (script: string, forkUrl: string, declared?: string) => {
   else delete process.env[DECLARED];
   calls.length = 0;
   resets.length = 0;
+  settings.length = 0;
+  onMainnet = false;
   const interpreter = new Interpreter(evml.registry, {
     account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
     chainId: 100,
@@ -166,5 +197,48 @@ describe("sim:fork --using anvil", () => {
       undefined,
       "https://mainnet.invalid/secret",
     ]);
+  });
+
+  const swap =
+    "load sim\nsim:fork --using anvil (\n  switch 1\n  switch 100\n)";
+  const set = (method: string) =>
+    settings.filter(([name]) => name === method).map(([, value]) => value);
+  const started = (chainId: number, gasLimit: number) => {
+    fake.chainId = chainId;
+    fake.gasLimit = gasLimit;
+  };
+
+  it("gives each chain its own id, base fee and gas limit, which a reset keeps from the last one", async () => {
+    started(100, 17_000_000);
+    await run(swap, COMPLETE);
+    expect(set("anvil_setChainId")).toEqual([100, 1, 100]);
+    expect(set("anvil_setNextBlockBaseFeePerGas")).toEqual([
+      "0xa",
+      "0x3e8",
+      "0xa",
+    ]);
+    expect(set("evm_setBlockGasLimit")).toEqual([
+      "0x1036640",
+      "0x3938700",
+      "0x1036640",
+    ]);
+  });
+
+  it("keeps the id and the gas limit the node was started with", async () => {
+    started(31337, 900_000_000);
+    await run(swap, COMPLETE);
+    expect(set("anvil_setChainId")).toEqual([31337, 1, 31337]);
+    expect(set("evm_setBlockGasLimit")).toEqual([
+      "0x35a4e900",
+      "0x3938700",
+      "0x35a4e900",
+    ]);
+  });
+
+  it("takes nothing from a node an earlier simulation left on another chain", async () => {
+    started(1, 60_000_000);
+    await run("load sim\nsim:fork --using anvil (\n)", COMPLETE);
+    expect(set("anvil_setChainId")).toEqual([100]);
+    expect(set("evm_setBlockGasLimit")).toEqual(["0x1036640"]);
   });
 });

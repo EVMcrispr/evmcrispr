@@ -1,8 +1,8 @@
 import type { PublicClient } from "viem";
 import { getAddress } from "viem";
-
 import { ErrorException } from "../errors";
 import type { Abi, Address } from "../types";
+import { fetchInTime } from "./fetchInTime";
 import { fetchImplementationAddress } from "./proxies";
 
 /** Build the binding key for an ABI entry: `<chainId>:<address>`. */
@@ -10,7 +10,7 @@ export const abiBindingKey = (chainId: number, address: Address): string =>
   `${chainId}:${getAddress(address)}`;
 
 async function getAbiEntries(address: Address, chainId: number): Promise<Abi> {
-  const res = await fetch(
+  const res = await fetchInTime(
     `https://api.evmcrispr.com/abi/${chainId}/${getAddress(address)}`,
   );
   if (!res.ok) {

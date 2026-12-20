@@ -410,6 +410,14 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     );
     expect(page.items[0].index).toBe(1);
     expect(page.nextOffset).toBe(2);
+    for (const [offset, limit] of [
+      [0, 0],
+      [0, 129],
+      [2 ** 32, 1],
+    ])
+      await expect(
+        run(`set $page @cow:twapParts(${refArg()} ${offset} ${limit})`),
+      ).rejects.toThrow("limit must be between 1 and 128");
   }, 120000);
 
   it("proves all fills before expiry even with donated sell tokens remaining", async () => {

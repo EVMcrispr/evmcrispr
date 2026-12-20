@@ -42,6 +42,7 @@
         "@types/node": "^26.6.2",
         "husky": "^9.1.7",
         "lint-staged": "^17.5.1",
+        "rolldown": "^1.2.9",
         "turbo": "^2.11.3",
         "typescript": "^7.0.2",
       },

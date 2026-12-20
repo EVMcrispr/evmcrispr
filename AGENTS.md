@@ -254,6 +254,22 @@ after a migration, an upgrade or a rotation cannot satisfy.
 - **Regenerate codegen**: `bun packages/sdk/scripts/codegen.ts` (from module dir)
 - **Regenerate docs**: `bun run scripts/generate-docs.ts`
 - **Run tests**: `bun test:unit` / `bun test:integration` (needs anvil)
+  The integration suites run several at a time, each on its own anvil
+  (`--jobs N`, `--no-cache`, and filters: `bun test:integration std vault`)
+- **What the tests read of a chain** goes through a cache
+  (`scripts/rpc-cache.ts`, kept a day in `~/.cache/evmcrispr-tests`), where
+  each chain ends at one block: a fork at "latest" is the same fork in every
+  test. A test that needs a newer block names its RPC itself
+  (`EVMCRISPR_RPC_URL_<id>`). Start a node of a test's own with
+  `startNode(args)` from test-utils: it finds the port and waits.
+- **Browser tests**: `bun run test:e2e` in `apps/evmcrispr-terminal` builds
+  the app and tests the build, which refuses IPFS content that does not
+  match its address: give a fixture its own (`singleBlockCid`).
+- **What the tests miss**: `bun test:coverage` gives the lines none runs;
+  `bun test:check --sample 40` (or `--changed origin/next`) breaks the code
+  one place at a time and lists what no test noticed. A miss is a place to
+  look at: some breakages change nothing one can observe
+- **Browser tests**: `bun run test:e2e` in `apps/evmcrispr-terminal`
 - **Dev terminal**: `bun dev:terminal`
 - **Dev website**: `bun dev:website`
 - **Lint**: `biome check .`

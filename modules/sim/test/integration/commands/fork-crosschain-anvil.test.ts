@@ -55,6 +55,37 @@ sim:fork --using anvil (
 )`);
   });
 
+  it("runs each chain with its own id and gas limit", async () => {
+    const LIMIT_ADDR = "0x59c2de8db2d1516bd9354ca31a58fea25eb37baa";
+    // Contracts that return CHAINID and GASLIMIT. The transaction mines a
+    // block: what one of the chain's own looks like is what is asked for.
+    const env = (chain: string) => `
+  sim:set-code ${ADDR} 0x465f5260205ff3
+  sim:set-code ${LIMIT_ADDR} 0x455f5260205ff3
+  exec ${ADDR} "touch()"
+  print "${chain} id" @get(${ADDR} "id()(uint256)")
+  print "${chain} limit" @get(${LIMIT_ADDR} "limit()(uint256)")`;
+    const { evm, logs } = createRunner();
+    await evm.interpret(`load sim
+sim:fork --using anvil (${env("first")}
+  switch 1${env("second")}
+  switch 100${env("third")}
+)`);
+    const said = (what: string) =>
+      Number(
+        logs
+          .find((line) => line.startsWith(what))
+          ?.slice(what.length)
+          .trim(),
+      );
+    expect([said("first id"), said("second id"), said("third id")]).to.eql([
+      100, 1, 100,
+    ]);
+    // A block of Ethereum's holds more than twice what one of Gnosis's does.
+    expect(said("second limit")).to.be.greaterThan(2 * said("first limit"));
+    expect(said("third limit")).to.equal(said("first limit"));
+  });
+
   it("auto-relays bridge transfers across the network swap", async () => {
     const { evm, logs } = createRunner();
     await evm.interpret(`load sim

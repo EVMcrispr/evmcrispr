@@ -60,7 +60,7 @@
     "type-check": "tsc --noEmit",
     "preview": "vite preview --port 3000",
     "lint": "biome check src",
-    "test:unit": "bun test --timeout 30000 test",
+    "test:unit": "bun test --timeout 30000 --parallel=4 --no-isolate test",
     "test:e2e": "playwright test"
   },
   "license": "AGPL-3.0-or-later"

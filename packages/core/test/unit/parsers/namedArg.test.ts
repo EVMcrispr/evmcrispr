@@ -1,6 +1,6 @@
 import { describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
-import { runParser } from "@evmcrispr/test-utils/evml";
+import { at, runParser } from "@evmcrispr/test-utils/evml";
 import { arrayExpressionParser } from "../../../src/parsers/array";
 import { helperFunctionParser } from "../../../src/parsers/helper";
 
@@ -40,10 +40,7 @@ describe("Parsers - named args", () => {
 
     it("records the source location of the whole name:value span", () => {
       const [named] = parseHelperArgs("@h(opt:3)");
-      expect(named.loc).to.eql({
-        start: { line: 1, col: 3 },
-        end: { line: 1, col: 8 },
-      });
+      expect(named.loc).to.eql(at(1, 3, 8));
     });
 
     it("leaves URLs as barewords (value must not start with /)", () => {

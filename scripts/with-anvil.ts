@@ -15,6 +15,7 @@ import {
   loadEnv,
   resetAnvil,
 } from "./anvil-config";
+import { cacheChainReads } from "./rpc-cache";
 
 export async function runWithAnvilPort(
   argv: string[],
@@ -22,12 +23,18 @@ export async function runWithAnvilPort(
 ): Promise<number> {
   const release = claimAnvilPort();
   let anvil: Awaited<ReturnType<typeof ensureAnvil>>;
+  let stopCache: (() => void) | undefined;
   const cleanUp = () => {
     anvil?.kill();
     anvil = undefined;
+    stopCache?.();
+    stopCache = undefined;
     release?.();
   };
+  let child: ReturnType<typeof Bun.spawn> | undefined;
   const onSignal = (signal: NodeJS.Signals) => {
+    // Not asked but stopped: a test in an endless loop answers no signal.
+    child?.kill("SIGKILL");
     cleanUp();
     process.exit(signal === "SIGINT" ? 130 : 143);
   };
@@ -36,12 +43,13 @@ export async function runWithAnvilPort(
   try {
     if (startAnvil) {
       await loadEnv();
+      stopCache = await cacheChainReads();
       anvil = await ensureAnvil();
       // A left-over anvil of a run that died on this port: start pristine.
       const endpoint = getEndpoint();
       if (release && !anvil && endpoint) await resetAnvil(endpoint);
     }
-    const child = Bun.spawn(argv, {
+    child = Bun.spawn(argv, {
       stdio: ["inherit", "inherit", "inherit"],
       env: process.env,
     });

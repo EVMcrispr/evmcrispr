@@ -1,7 +1,7 @@
 import "../../setup";
 import { describe, expect, it } from "bun:test";
-import { createServer } from "node:net";
 import { BindingsSpace, isTransactionAction } from "@evmcrispr/sdk";
+import { ANVIL_POLLING_MS, startNode } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { createPublicClient, createWalletClient, http } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
@@ -23,51 +23,27 @@ describe("TWAP > five-network deployment and lifecycle smoke", () => {
         throw new Error(
           `Set EVMCRISPR_RPC_URL_${chain.id} or VITE_DRPC_API_KEY for network smoke tests`,
         );
-      const socket = createServer();
-      await new Promise<void>((resolve) =>
-        socket.listen(0, "127.0.0.1", resolve),
-      );
-      const port = (socket.address() as { port: number }).port;
-      await new Promise<void>((resolve, reject) =>
-        socket.close((err) => (err ? reject(err) : resolve())),
-      );
-      const node = Bun.spawn(
-        [
-          "anvil",
-          "--host",
-          "127.0.0.1",
-          "--port",
-          String(port),
-          "--chain-id",
-          String(chain.id),
-          "--fork-url",
-          endpoint,
-          "--silent",
-        ],
-        { stdout: "ignore", stderr: "ignore" },
-      );
-      const transport = http(`http://127.0.0.1:${port}`, {
+      const node = await startNode([
+        "--chain-id",
+        String(chain.id),
+        "--fork-url",
+        endpoint,
+      ]);
+      const transport = http(node.url, {
         retryCount: 0,
         timeout: 2000,
       });
-      const client = createPublicClient({ chain, transport });
+      const client = createPublicClient({
+        chain,
+        transport,
+        pollingInterval: ANVIL_POLLING_MS,
+      });
       const account = mnemonicToAccount(
         "test test test test test test test test test test test junk",
         { addressIndex: 7 },
       );
       const wallet = createWalletClient({ chain, transport, account });
       try {
-        let ready = false;
-        for (let i = 0; i < 60; i++) {
-          try {
-            await client.getBlockNumber();
-            ready = true;
-            break;
-          } catch {
-            await Bun.sleep(500);
-          }
-        }
-        if (!ready) throw new Error(`Local ${chain.name} fork failed to start`);
         expect(await client.getChainId()).toBe(chain.id);
         const run = async (source: string) => {
           const interpreter = new Interpreter(evml.registry, {

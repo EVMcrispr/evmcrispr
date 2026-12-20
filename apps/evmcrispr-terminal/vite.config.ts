@@ -326,6 +326,10 @@ export default defineConfig({
       input: {
         main: path.resolve(APP_DIR, "index.html"),
         "nexus-broker": path.resolve(APP_DIR, "auth/nexus/broker/index.html"),
+        // The browser tests run on a build, and the gallery is tested too.
+        ...(process.env.E2E && {
+          gallery: path.resolve(APP_DIR, "gallery.html"),
+        }),
       },
       // Externalize @metamask/sdk's uninstalled transitive browser deps.
       // cross-fetch does NOT belong here: WalletConnect's HTTP JSON-RPC

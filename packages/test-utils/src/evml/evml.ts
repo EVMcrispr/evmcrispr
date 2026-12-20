@@ -42,6 +42,18 @@ const { Between, Equal, Greater } = ComparisonType;
 
 export type Case = [string, any, string?];
 
+/** Where a node is in the script: on `line` from column `start` up to
+ *  `end`, which is on `endLine` when it spans several. */
+export const at = (
+  line: number,
+  start: number,
+  end: number,
+  endLine = line,
+) => ({
+  start: { line, col: start },
+  end: { line: endLine, col: end },
+});
+
 export type InterpreterCase = [Node, any, string?];
 
 export interface TestInterpreter {

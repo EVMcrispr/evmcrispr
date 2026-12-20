@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { createServer } from "node:net";
 import { createEvml, Interpreter } from "@evmcrispr/core";
 import {
   type AssertionAction,
@@ -7,6 +6,7 @@ import {
   CORE_ADDRESS,
   FETCHER_TYPE,
 } from "@evmcrispr/sdk/onchain";
+import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
   type Address,
   createPublicClient,
@@ -24,7 +24,7 @@ import { installConstantMock } from "../../../../packages/test-utils/src/onchain
 // must never be judged as if it were in range. A dedicated, unforked EVM
 // runs the pinned Assertions and Operations bytecode.
 
-let anvil: ReturnType<typeof Bun.spawn>;
+let anvil: LocalNode;
 let client: PublicClient;
 let transport: ReturnType<typeof http>;
 const tag = createEvml();
@@ -82,25 +82,9 @@ function judgedCall(action: AssertionAction): { target: Address; data: Hex } {
 }
 
 beforeAll(async () => {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  anvil = Bun.spawn(
-    ["anvil", "--port", String(port), "--chain-id", "1", "--silent"],
-    { stdout: "ignore", stderr: "pipe" },
-  );
-  transport = http(`http://127.0.0.1:${port}`, { retryCount: 0 });
+  anvil = await startNode(["--chain-id", "1"]);
+  transport = http(anvil.url, { retryCount: 0 });
   client = createPublicClient({ transport });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await client.getChainId();
-      break;
-    } catch (error) {
-      if (attempt > 50) throw error;
-      await Bun.sleep(40);
-    }
-  }
   await installAssertionsCore(client);
   for (const name of Object.keys(SOURCES) as (keyof typeof SOURCES)[])
     await installConstantMock(client, at(name), SOURCES[name][1]);

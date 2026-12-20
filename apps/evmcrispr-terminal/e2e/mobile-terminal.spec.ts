@@ -1,7 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
+import { singleBlockCid } from "@evmcrispr/core";
 import { expect, type Page, test } from "@playwright/test";
-
-const CID = "QmZYrSACX7w6DbPg2SRJ4JrKkZpHbg86mqQ27xvChTCRry";
 
 for (const viewport of [
   { width: 320, height: 568 },
@@ -53,22 +52,17 @@ async function openScript(page: Page) {
 
 test("received CID links land on the read-only script", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => {
-    Object.assign(window, {
-      process: { env: { EVMCRISPR_TRUST_IPFS_GATEWAY: "true" } },
-    });
+  const body = JSON.stringify({
+    title: "Treasury rebalance",
+    script: "switch mainnet\nprint 1",
   });
+  // Its own address: the app refuses content that is not what a link names.
+  const cid = await singleBlockCid(new TextEncoder().encode(body));
   await page.route("https://ipfs.blossom.software/**", async (route) => {
-    await route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
-        title: "Treasury rebalance",
-        script: "switch mainnet\nprint 1",
-      }),
-    });
+    await route.fulfill({ contentType: "application/json", body });
   });
 
-  await page.goto(`/#/${CID}`);
+  await page.goto(`/#/${cid}`);
 
   // The share's title arrives as the script's first comment.
   await expect(

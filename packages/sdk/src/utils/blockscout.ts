@@ -1,5 +1,6 @@
 import type { Address } from "../types";
 import type { EtherscanSourceResult } from "./contract-verification";
+import { fetchInTime } from "./fetchInTime";
 
 /**
  * Blockscout instances by chain id. Blockscout exposes an
@@ -142,7 +143,7 @@ export async function fetchBlockscoutSource(
     url.searchParams.set("action", "getsourcecode");
     url.searchParams.set("address", address);
 
-    const res = await fetch(url.toString());
+    const res = await fetchInTime(url.toString());
     if (!res.ok) return null;
     const json = (await res.json()) as {
       status?: string;

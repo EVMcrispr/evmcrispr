@@ -21,6 +21,7 @@ import {
   packSignableSigners,
   parseContractSignatureBlob,
   parseSafeSignable,
+  parseSafeSignature,
   reviewSafeSignable,
   serviceSignature,
   signableHashes,
@@ -54,6 +55,21 @@ describe("Safe signables", () => {
     expect(() =>
       parseSafeSignable({ ...json, tx: { ...json.tx, nonce: "4" } }),
     ).toThrow("mismatch");
+  });
+  it("takes a contract's signature only when it says whose it is", () => {
+    const signature = { type: "contract", owner: child, signature: "0x1234" };
+    expect(parseSafeSignature(signature)).toEqual(signature as any);
+    for (const wrong of [
+      { ...signature, type: "eoa" },
+      { ...signature, owner: undefined },
+      { ...signature, owner: 7 },
+      { ...signature, owner: "0x1234" },
+      null,
+      7,
+    ])
+      expect(() => parseSafeSignature(wrong)).toThrow(
+        "expected an EOA signature",
+      );
   });
   it("rejects tampered data at the public review boundary as well as during import", async () => {
     const signable = JSON.parse(stringifySafeTransaction(base()));

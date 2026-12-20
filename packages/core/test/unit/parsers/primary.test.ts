@@ -11,7 +11,12 @@ import type {
 import { NodeType } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import type { Case } from "@evmcrispr/test-utils/evml";
-import { runCases, runErrorCase, runParser } from "@evmcrispr/test-utils/evml";
+import {
+  at,
+  runCases,
+  runErrorCase,
+  runParser,
+} from "@evmcrispr/test-utils/evml";
 import { arrayExpressionParser } from "../../../src/parsers/array";
 import {
   ADDRESS_PARSER_ERROR,
@@ -290,10 +295,7 @@ describe("Parsers - primary", () => {
 
       it("should not bump source line for inline \\n escapes", () => {
         const result = runParser(stringParser(), '"line1\\nline2"');
-        expect(result.loc).to.eql({
-          start: { line: 1, col: 0 },
-          end: { line: 1, col: 14 },
-        });
+        expect(result.loc).to.eql(at(1, 0, 14));
       });
     });
 
@@ -313,10 +315,7 @@ describe("Parsers - primary", () => {
           type: NodeType.StringLiteral,
           value: "hello\nworld",
         });
-        expect(result.loc).to.eql({
-          start: { line: 1, col: 0 },
-          end: { line: 2, col: 6 },
-        });
+        expect(result.loc).to.eql(at(1, 0, 6, 2));
       });
 
       it("should advance line/col so subsequent tokens have correct loc", () => {
@@ -326,18 +325,12 @@ describe("Parsers - primary", () => {
           type: NodeType.StringLiteral,
           value: "a\nb",
         });
-        expect(result.elements[0].loc).to.eql({
-          start: { line: 1, col: 1 },
-          end: { line: 2, col: 2 },
-        });
+        expect(result.elements[0].loc).to.eql(at(1, 1, 2, 2));
         expect(result.elements[1]).to.deep.include({
           type: NodeType.NumberLiteral,
           value: "42",
         });
-        expect(result.elements[1].loc).to.eql({
-          start: { line: 2, col: 3 },
-          end: { line: 2, col: 5 },
-        });
+        expect(result.elements[1].loc).to.eql(at(2, 3, 5));
       });
     });
 
@@ -387,14 +380,8 @@ describe("Parsers - primary", () => {
           type: NodeType.StringLiteral,
           value: "a\nb",
         });
-        expect(result.elements[0].loc).to.eql({
-          start: { line: 1, col: 1 },
-          end: { line: 4, col: 3 },
-        });
-        expect(result.elements[1].loc).to.eql({
-          start: { line: 4, col: 4 },
-          end: { line: 4, col: 6 },
-        });
+        expect(result.elements[0].loc).to.eql(at(1, 1, 3, 4));
+        expect(result.elements[1].loc).to.eql(at(4, 4, 6));
       });
 
       it("should fail on an unterminated heredoc instead of falling back to a bareword", () => {

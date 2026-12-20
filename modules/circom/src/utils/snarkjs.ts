@@ -45,13 +45,6 @@ type Snarkjs = {
   plonk: Prover;
   fflonk: Prover;
   powersOfTau: {
-    newAccumulator(curve: unknown, power: number, out: MemFile): Promise<void>;
-    contribute(
-      oldPtau: MemFile,
-      newPtau: MemFile,
-      name: string,
-      entropy: string,
-    ): Promise<unknown>;
     preparePhase2(oldPtau: MemFile, newPtau: MemFile): Promise<void>;
   };
   zKey: {

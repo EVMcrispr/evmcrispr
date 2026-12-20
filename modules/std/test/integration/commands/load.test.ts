@@ -1,5 +1,6 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
+import { BindingsSpace } from "@evmcrispr/sdk";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import { createInterpreter, describeCommand } from "@evmcrispr/test-utils/evml";
 import type { PublicClient } from "viem";
@@ -121,6 +122,22 @@ describe("Std > commands > load <name> [imports]", () => {
         "module ens has no command named nonExistent",
       );
     }
+  });
+
+  it("imports a module's constant, under its name or another", async () => {
+    const interpreter = createInterpreter(
+      "load aragonos [@ANY_ENTITY @NO_ENTITY>@nobody]\nset $any @ANY_ENTITY\nset $none @nobody",
+      client,
+    );
+    await interpreter.interpret();
+    const value = (name: string) =>
+      interpreter.getBinding(name, BindingsSpace.USER);
+    expect(value("$any")).to.equal(
+      "0xffffffffffffffffffffffffffffffffffffffff",
+    );
+    expect(value("$none")).to.equal(
+      "0x0000000000000000000000000000000000000000",
+    );
   });
 
   it("should fail when importing a non-existent helper", async () => {

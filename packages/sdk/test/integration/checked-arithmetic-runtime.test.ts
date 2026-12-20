@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Interpreter } from "@evmcrispr/core";
+import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import { evml, registerAllModules } from "@evmcrispr/test-utils/evml";
 import {
   ASSERTIONS_RUNTIME_BYTECODE,
@@ -12,6 +13,7 @@ import {
   encodeAbiParameters,
   type Hex,
   http,
+  type PublicClient,
   parseAbiParameters,
   toFunctionSelector,
 } from "viem";
@@ -27,6 +29,7 @@ import {
   type CompileCtx,
   compileCheckedExpr,
   encodeResolve,
+  guardAbiInteger,
   operandNode,
   rawParam,
   toWord,
@@ -35,30 +38,19 @@ import { CORE_ABI } from "../../src/onchain/core";
 import { type Node, NodeType } from "../../src/types";
 
 // An isolated, unforked EVM makes these differential tests independent of RPCs.
-const port = 20000 + Math.floor(Math.random() * 20000);
-const client = createPublicClient({
-  chain: foundry,
-  transport: http(`http://127.0.0.1:${port}`, { retryCount: 0 }),
-});
+let client: PublicClient;
 registerAllModules();
-let process: ReturnType<typeof Bun.spawn>;
+let process: LocalNode;
 const ctx = {
   core: "0x0000000000000000000000000000000000001001",
   operators: "0x0000000000000000000000000000000000001002",
 } as unknown as CompileCtx;
 beforeAll(async () => {
-  process = Bun.spawn(["anvil", "--port", String(port), "--silent"], {
-    stdout: "ignore",
-    stderr: "ignore",
+  process = await startNode();
+  client = createPublicClient({
+    chain: foundry,
+    transport: http(process.url, { retryCount: 0 }),
   });
-  for (let i = 0; i < 100; i++) {
-    try {
-      await client.getBlockNumber();
-      break;
-    } catch {
-      await Bun.sleep(20);
-    }
-  }
   await client.request({
     method: "anvil_setCode" as any,
     params: [ctx.core, ASSERTIONS_RUNTIME_BYTECODE] as any,
@@ -151,6 +143,57 @@ describe("checked arithmetic real-EVM parity", () => {
   });
 });
 
+describe("a live integer passed as a narrower argument", () => {
+  const passes = (value: bigint, type: string, signed = value < 0n) =>
+    client
+      .call({
+        to: ctx.core,
+        data: encodeResolve(
+          guardAbiInteger(
+            ctx,
+            rawParam(toWord(value)),
+            signed ? "Int" : "Uint",
+            type,
+          ),
+        ),
+      })
+      .then(
+        ({ data }) => BigInt(data as Hex) === BigInt.asUintN(256, value),
+        () => false,
+      );
+
+  it("goes through at each end of the type's range and not one past it", async () => {
+    for (const [type, min, max] of [
+      ["uint8", 0n, 255n],
+      ["uint128", 0n, 2n ** 128n - 1n],
+      ["int8", -128n, 127n],
+      ["int128", -(2n ** 127n), 2n ** 127n - 1n],
+    ] as const) {
+      expect(await passes(min, type, true), `${type} ${min}`).toBe(true);
+      expect(await passes(max, type, true), `${type} ${max}`).toBe(true);
+      expect(await passes(min - 1n, type, true), `${type} ${min - 1n}`).toBe(
+        false,
+      );
+      expect(await passes(max + 1n, type, true), `${type} ${max + 1n}`).toBe(
+        false,
+      );
+    }
+  });
+
+  it("keeps the two 256-bit types apart by sign", async () => {
+    expect(await passes(-1n, "int256")).toBe(true);
+    expect(await passes(-1n, "uint256")).toBe(false);
+    expect(await passes(UINT256_MAX, "uint256")).toBe(true);
+    expect(await passes(UINT256_MAX, "int256")).toBe(false);
+    expect(await passes(INT256_MAX, "int256")).toBe(true);
+    // Unsigned words past a narrow signed type's range, too.
+    expect(await passes(128n, "int8")).toBe(false);
+    expect(await passes(127n, "int8")).toBe(true);
+    expect(await passes(256n, "uint8")).toBe(false);
+    expect(await passes(255n, "uint8")).toBe(true);
+  });
+});
+
 describe("signed ABI provenance through the interpreter", () => {
   it("checks positive signed results from get, arrays and tuple selection as int256", async () => {
     const target = "0x0000000000000000000000000000000000001003";
@@ -170,7 +213,7 @@ describe("signed ABI provenance through the interpreter", () => {
       });
       const interpreter = new Interpreter(evml.registry, {
         chainId: 31337,
-        transports: { 31337: http(`http://127.0.0.1:${port}`) },
+        transports: { 31337: http(process.url) },
       });
       await expect(
         interpreter.interpret(`load lang

@@ -20,6 +20,7 @@
  */
 import { downloadProgress, ErrorException, words } from "@evmcrispr/sdk";
 import { compileCircomCached } from "./circom";
+import { buildDevPtau } from "./devPtau";
 import { parseZkeyProtocol } from "./proof";
 import {
   type FetchContext,
@@ -123,21 +124,9 @@ async function devPtauFresh(
   power: number,
   ctx: FetchContext,
 ): Promise<Uint8Array> {
-  const snarkjs = await loadSnarkjs();
   const curve = await getBn128();
   ctx.report?.busy("Generating a local powers of tau");
-  const ptau0: MemFile = { type: "mem" };
-  const ptau1: MemFile = { type: "mem" };
-  const ptauFinal: MemFile = { type: "mem" };
-  await snarkjs.powersOfTau.newAccumulator(curve, power, ptau0);
-  await snarkjs.powersOfTau.contribute(
-    ptau0,
-    ptau1,
-    "evmcrispr dev setup",
-    randomEntropy(),
-  );
-  await snarkjs.powersOfTau.preparePhase2(ptau1, ptauFinal);
-  return ptauFinal.data as Uint8Array;
+  return buildDevPtau(curve, power);
 }
 
 export async function getPtau(

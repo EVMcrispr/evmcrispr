@@ -101,6 +101,22 @@ describe("Swaps > @swaps:uniswapRoute", () => {
     expect(body.protocols).to.deep.eq(["V2", "V3", "V4"]);
   });
 
+  it("reads what a V4 pool leaves out as none", async () => {
+    const [, [v4]] = SPLIT as any[][];
+    const { fee: _, tickSpacing: __, hooks: ___, ...bare } = v4;
+    api([[bare]]);
+    const [{ pools }] = viaPaths(await fetchUniswapRoute(module(), req));
+    expect(pools).to.deep.eq([
+      {
+        in: zeroAddress,
+        out: WBTC,
+        fee: Num.fromBigInt(0n),
+        tickSpacing: Num.fromBigInt(0n),
+        hooks: zeroAddress,
+      },
+    ]);
+  });
+
   it("returns a split route as paths weighed by what each takes", async () => {
     api(SPLIT);
     const via = await fetchUniswapRoute(module(), req);

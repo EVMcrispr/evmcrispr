@@ -1,5 +1,10 @@
 import { describe, it } from "bun:test";
-import { type Case, runCases, runErrorCase } from "@evmcrispr/test-utils/evml";
+import {
+  at,
+  type Case,
+  runCases,
+  runErrorCase,
+} from "@evmcrispr/test-utils/evml";
 import {
   COMMAND_PARSER_ERROR,
   commandExpressionParser,
@@ -22,73 +27,44 @@ describe("Parsers - command expression", () => {
                 {
                   type: "StringLiteral",
                   value: "upload this to ipfs",
-                  loc: {
-                    start: { line: 1, col: 17 },
-                    end: { line: 1, col: 38 },
-                  },
+                  loc: at(1, 17, 38),
                 },
               ],
-              loc: { start: { line: 1, col: 11 }, end: { line: 1, col: 39 } },
+              loc: at(1, 11, 39),
             },
             {
               type: "CallExpression",
               target: {
                 type: "Bareword",
                 value: "contract",
-                loc: {
-                  start: { line: 1, col: 40 },
-                  end: { line: 1, col: 48 },
-                },
+                loc: at(1, 40, 48),
               },
               method: "getData",
               args: [
-                {
-                  type: "StringLiteral",
-                  value: "param1",
-                  loc: {
-                    start: { line: 1, col: 58 },
-                    end: { line: 1, col: 66 },
-                  },
-                },
-                {
-                  type: "BoolLiteral",
-                  value: false,
-                  loc: {
-                    start: { line: 1, col: 67 },
-                    end: { line: 1, col: 72 },
-                  },
-                },
+                { type: "StringLiteral", value: "param1", loc: at(1, 58, 66) },
+                { type: "BoolLiteral", value: false, loc: at(1, 67, 72) },
                 {
                   type: "Bareword",
                   value: "an-identifier",
-                  loc: {
-                    start: { line: 1, col: 73 },
-                    end: { line: 1, col: 86 },
-                  },
+                  loc: at(1, 73, 86),
                 },
                 {
                   type: "HelperFunctionExpression",
                   name: "me",
                   args: [],
-                  loc: {
-                    start: { line: 1, col: 87 },
-                    end: { line: 1, col: 90 },
-                  },
+                  loc: at(1, 87, 90),
                 },
               ],
-              loc: { start: { line: 1, col: 40 }, end: { line: 1, col: 91 } },
+              loc: at(1, 40, 91),
             },
             {
               type: "Bareword",
               value: "anotherIdentifier.open",
-              loc: {
-                start: { line: 1, col: 92 },
-                end: { line: 1, col: 114 },
-              },
+              loc: at(1, 92, 114),
             },
           ],
           opts: [],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 114 } },
+          loc: at(1, 0, 114),
         },
       ],
       [
@@ -96,15 +72,9 @@ describe("Parsers - command expression", () => {
         {
           type: "CommandExpression",
           name: "load",
-          args: [
-            {
-              type: "Bareword",
-              value: "superfluid",
-              loc: { start: { line: 1, col: 5 }, end: { line: 1, col: 15 } },
-            },
-          ],
+          args: [{ type: "Bareword", value: "superfluid", loc: at(1, 5, 15) }],
           opts: [],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 15 } },
+          loc: at(1, 0, 15),
         },
         "invalid `load` command match",
       ],
@@ -114,75 +84,22 @@ describe("Parsers - command expression", () => {
           type: "CommandExpression",
           name: "load",
           args: [
-            {
-              type: "Bareword",
-              value: "aragonos",
-              loc: {
-                start: {
-                  line: 1,
-                  col: 5,
-                },
-                end: {
-                  line: 1,
-                  col: 13,
-                },
-              },
-            },
+            { type: "Bareword", value: "aragonos", loc: at(1, 5, 13) },
             {
               type: "ArrayExpression",
               elements: [
-                {
-                  type: "Bareword",
-                  value: "connect",
-                  loc: {
-                    start: {
-                      line: 1,
-                      col: 15,
-                    },
-                    end: {
-                      line: 1,
-                      col: 22,
-                    },
-                  },
-                },
+                { type: "Bareword", value: "connect", loc: at(1, 15, 22) },
                 {
                   type: "Bareword",
                   value: "grant>grantPerm",
-                  loc: {
-                    start: {
-                      line: 1,
-                      col: 23,
-                    },
-                    end: {
-                      line: 1,
-                      col: 38,
-                    },
-                  },
+                  loc: at(1, 23, 38),
                 },
               ],
-              loc: {
-                start: {
-                  line: 1,
-                  col: 14,
-                },
-                end: {
-                  line: 1,
-                  col: 39,
-                },
-              },
+              loc: at(1, 14, 39),
             },
           ],
           opts: [],
-          loc: {
-            start: {
-              line: 1,
-              col: 0,
-            },
-            end: {
-              line: 1,
-              col: 39,
-            },
-          },
+          loc: at(1, 0, 39),
         },
         "invalid `load` command with import list match",
       ],
@@ -191,15 +108,9 @@ describe("Parsers - command expression", () => {
         {
           type: "CommandExpression",
           name: "switch",
-          args: [
-            {
-              type: "Bareword",
-              value: "gnosis",
-              loc: { start: { line: 1, col: 7 }, end: { line: 1, col: 13 } },
-            },
-          ],
+          args: [{ type: "Bareword", value: "gnosis", loc: at(1, 7, 13) }],
           opts: [],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 13 } },
+          loc: at(1, 0, 13),
         },
         "invalid `switch` command match",
       ],
@@ -212,16 +123,12 @@ describe("Parsers - command expression", () => {
             {
               type: "VariableIdentifier",
               value: "$new-variable",
-              loc: { start: { line: 1, col: 4 }, end: { line: 1, col: 17 } },
+              loc: at(1, 4, 17),
             },
-            {
-              type: "StringLiteral",
-              value: "a variable",
-              loc: { start: { line: 1, col: 18 }, end: { line: 1, col: 30 } },
-            },
+            { type: "StringLiteral", value: "a variable", loc: at(1, 18, 30) },
           ],
           opts: [],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 30 } },
+          loc: at(1, 0, 30),
         },
         "invalid `set` command match",
       ],
@@ -233,7 +140,7 @@ describe("Parsers - command expression", () => {
           name: "no-arg-command",
           args: [],
           opts: [],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 18 } },
+          loc: at(1, 0, 18),
         },
         "invalid command without args match",
       ],
@@ -249,16 +156,12 @@ describe("Parsers - command expression", () => {
         type: "CommandExpression",
         name: "example-command",
         args: [
-          {
-            type: "Bareword",
-            value: "myArg1",
-            loc: { start: { line: 1, col: 16 }, end: { line: 1, col: 22 } },
-          },
+          { type: "Bareword", value: "myArg1", loc: at(1, 16, 22) },
           {
             type: "NumberLiteral",
             value: "125.23",
             power: 18,
-            loc: { start: { line: 1, col: 23 }, end: { line: 1, col: 32 } },
+            loc: at(1, 23, 32),
           },
           {
             type: "HelperFunctionExpression",
@@ -269,34 +172,17 @@ describe("Parsers - command expression", () => {
                 target: {
                   type: "Bareword",
                   value: "contract",
-                  loc: {
-                    start: { line: 1, col: 42 },
-                    end: { line: 1, col: 50 },
-                  },
+                  loc: at(1, 42, 50),
                 },
                 method: "getSomething",
                 args: [],
-                loc: {
-                  start: { line: 1, col: 42 },
-                  end: { line: 1, col: 66 },
-                },
+                loc: at(1, 42, 66),
               },
-              {
-                type: "BoolLiteral",
-                value: false,
-                loc: {
-                  start: { line: 1, col: 67 },
-                  end: { line: 1, col: 72 },
-                },
-              },
+              { type: "BoolLiteral", value: false, loc: at(1, 67, 72) },
             ],
-            loc: { start: { line: 1, col: 33 }, end: { line: 1, col: 73 } },
+            loc: at(1, 33, 73),
           },
-          {
-            type: "StringLiteral",
-            value: "text",
-            loc: { start: { line: 1, col: 74 }, end: { line: 1, col: 80 } },
-          },
+          { type: "StringLiteral", value: "text", loc: at(1, 74, 80) },
         ],
         opts: [
           {
@@ -305,12 +191,9 @@ describe("Parsers - command expression", () => {
             value: {
               type: "Bareword",
               value: "optionValue",
-              loc: {
-                start: { line: 1, col: 91 },
-                end: { line: 1, col: 102 },
-              },
+              loc: at(1, 91, 102),
             },
-            loc: { start: { line: 1, col: 81 }, end: { line: 1, col: 102 } },
+            loc: at(1, 81, 102),
           },
           {
             type: "CommandOpt",
@@ -318,22 +201,10 @@ describe("Parsers - command expression", () => {
             value: {
               type: "HelperFunctionExpression",
               name: "token",
-              args: [
-                {
-                  type: "Bareword",
-                  value: "DAI",
-                  loc: {
-                    start: { line: 1, col: 127 },
-                    end: { line: 1, col: 130 },
-                  },
-                },
-              ],
-              loc: {
-                start: { line: 1, col: 120 },
-                end: { line: 1, col: 131 },
-              },
+              args: [{ type: "Bareword", value: "DAI", loc: at(1, 127, 130) }],
+              loc: at(1, 120, 131),
             },
-            loc: { start: { line: 1, col: 103 }, end: { line: 1, col: 131 } },
+            loc: at(1, 103, 131),
           },
           {
             type: "CommandOpt",
@@ -342,15 +213,12 @@ describe("Parsers - command expression", () => {
               type: "NumberLiteral",
               value: "1",
               power: 18,
-              loc: {
-                start: { line: 1, col: 145 },
-                end: { line: 1, col: 149 },
-              },
+              loc: at(1, 145, 149),
             },
-            loc: { start: { line: 1, col: 132 }, end: { line: 1, col: 149 } },
+            loc: at(1, 132, 149),
           },
         ],
-        loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 149 } },
+        loc: at(1, 0, 149),
       },
     ];
 
@@ -370,36 +238,17 @@ describe("Parsers - command expression", () => {
           {
             type: "AddressLiteral",
             value: "0x9C33eaCc2F50E39940D3AfaF2c7B8246B681A374",
-            loc: { start: { line: 1, col: 5 }, end: { line: 1, col: 47 } },
+            loc: at(1, 5, 47),
           },
-          {
-            type: "NumberLiteral",
-            value: "1",
-            power: 18,
-            loc: { start: { line: 1, col: 73 }, end: { line: 1, col: 77 } },
-          },
+          { type: "NumberLiteral", value: "1", power: 18, loc: at(1, 73, 77) },
           {
             type: "HelperFunctionExpression",
             name: "token",
             args: [
-              {
-                type: "Bareword",
-                value: "DAI",
-                loc: {
-                  start: { line: 1, col: 123 },
-                  end: { line: 1, col: 126 },
-                },
-              },
-              {
-                type: "StringLiteral",
-                value: "see",
-                loc: {
-                  start: { line: 1, col: 127 },
-                  end: { line: 1, col: 132 },
-                },
-              },
+              { type: "Bareword", value: "DAI", loc: at(1, 123, 126) },
+              { type: "StringLiteral", value: "see", loc: at(1, 127, 132) },
             ],
-            loc: { start: { line: 1, col: 116 }, end: { line: 1, col: 133 } },
+            loc: at(1, 116, 133),
           },
           {
             type: "BlockExpression",
@@ -412,19 +261,13 @@ describe("Parsers - command expression", () => {
                     type: "HelperFunctionExpression",
                     name: "me",
                     args: [],
-                    loc: {
-                      start: { line: 2, col: 25 },
-                      end: { line: 2, col: 28 },
-                    },
+                    loc: at(2, 25, 28),
                   },
                   {
                     type: "NumberLiteral",
                     value: "25",
                     power: 16,
-                    loc: {
-                      start: { line: 2, col: 43 },
-                      end: { line: 2, col: 48 },
-                    },
+                    loc: at(2, 43, 48),
                   },
                 ],
                 opts: [
@@ -434,21 +277,12 @@ describe("Parsers - command expression", () => {
                     value: {
                       type: "StringLiteral",
                       value: "testing",
-                      loc: {
-                        start: { line: 2, col: 33 },
-                        end: { line: 2, col: 42 },
-                      },
+                      loc: at(2, 33, 42),
                     },
-                    loc: {
-                      start: { line: 2, col: 29 },
-                      end: { line: 2, col: 42 },
-                    },
+                    loc: at(2, 29, 42),
                   },
                 ],
-                loc: {
-                  start: { line: 2, col: 10 },
-                  end: { line: 2, col: 48 },
-                },
+                loc: at(2, 10, 48),
               },
               {
                 type: "CommandExpression",
@@ -457,18 +291,12 @@ describe("Parsers - command expression", () => {
                   {
                     type: "Bareword",
                     value: "token-manager:0",
-                    loc: {
-                      start: { line: 3, col: 21 },
-                      end: { line: 3, col: 36 },
-                    },
+                    loc: at(3, 21, 36),
                   },
                   {
                     type: "Bareword",
                     value: "superfluid.open:3",
-                    loc: {
-                      start: { line: 3, col: 37 },
-                      end: { line: 3, col: 54 },
-                    },
+                    loc: at(3, 37, 54),
                   },
                 ],
                 opts: [
@@ -478,24 +306,15 @@ describe("Parsers - command expression", () => {
                     value: {
                       type: "BoolLiteral",
                       value: true,
-                      loc: {
-                        start: { line: 3, col: 65 },
-                        end: { line: 3, col: 69 },
-                      },
+                      loc: at(3, 65, 69),
                     },
-                    loc: {
-                      start: { line: 3, col: 55 },
-                      end: { line: 3, col: 69 },
-                    },
+                    loc: at(3, 55, 69),
                   },
                 ],
-                loc: {
-                  start: { line: 3, col: 10 },
-                  end: { line: 3, col: 69 },
-                },
+                loc: at(3, 10, 69),
               },
             ],
-            loc: { start: { line: 1, col: 134 }, end: { line: 4, col: 9 } },
+            loc: at(1, 134, 9, 4),
           },
         ],
         opts: [
@@ -504,19 +323,12 @@ describe("Parsers - command expression", () => {
             name: "inBetween",
             value: {
               type: "CallExpression",
-              target: {
-                type: "Bareword",
-                value: "a",
-                loc: {
-                  start: { line: 1, col: 60 },
-                  end: { line: 1, col: 61 },
-                },
-              },
+              target: { type: "Bareword", value: "a", loc: at(1, 60, 61) },
               method: "getInfo",
               args: [],
-              loc: { start: { line: 1, col: 60 }, end: { line: 1, col: 72 } },
+              loc: at(1, 60, 72),
             },
-            loc: { start: { line: 1, col: 48 }, end: { line: 1, col: 72 } },
+            loc: at(1, 48, 72),
           },
           {
             type: "CommandOpt",
@@ -525,43 +337,26 @@ describe("Parsers - command expression", () => {
               type: "HelperFunctionExpression",
               name: "token.balance",
               args: [
-                {
-                  type: "Bareword",
-                  value: "GIV",
-                  loc: {
-                    start: { line: 1, col: 107 },
-                    end: { line: 1, col: 110 },
-                  },
-                },
+                { type: "Bareword", value: "GIV", loc: at(1, 107, 110) },
                 {
                   type: "HelperFunctionExpression",
                   name: "me",
                   args: [],
-                  loc: {
-                    start: { line: 1, col: 111 },
-                    end: { line: 1, col: 114 },
-                  },
+                  loc: at(1, 111, 114),
                 },
               ],
-              loc: {
-                start: { line: 1, col: 92 },
-                end: { line: 1, col: 115 },
-              },
+              loc: at(1, 92, 115),
             },
-            loc: { start: { line: 1, col: 78 }, end: { line: 1, col: 115 } },
+            loc: at(1, 78, 115),
           },
           {
             type: "CommandOpt",
             name: "lastOne",
-            value: {
-              type: "BoolLiteral",
-              value: false,
-              loc: { start: { line: 4, col: 20 }, end: { line: 4, col: 25 } },
-            },
-            loc: { start: { line: 4, col: 10 }, end: { line: 4, col: 25 } },
+            value: { type: "BoolLiteral", value: false, loc: at(4, 20, 25) },
+            loc: at(4, 10, 25),
           },
         ],
-        loc: { start: { line: 1, col: 0 }, end: { line: 4, col: 25 } },
+        loc: at(1, 0, 25, 4),
       },
     ];
 
@@ -581,26 +376,18 @@ describe("Parsers - command expression", () => {
             {
               type: "Bareword",
               value: "wrapper-hooked-token-manager",
-              loc: { start: { line: 1, col: 8 }, end: { line: 1, col: 36 } },
+              loc: at(1, 8, 36),
             },
             {
               type: "AddressLiteral",
               value: "0x83E57888cd55C3ea1cfbf0114C963564d81e318d",
-              loc: { start: { line: 1, col: 37 }, end: { line: 1, col: 79 } },
+              loc: at(1, 37, 79),
             },
-            {
-              type: "BoolLiteral",
-              value: false,
-              loc: { start: { line: 1, col: 80 }, end: { line: 1, col: 85 } },
-            },
-            {
-              type: "NumberLiteral",
-              value: "0",
-              loc: { start: { line: 1, col: 86 }, end: { line: 1, col: 87 } },
-            },
+            { type: "BoolLiteral", value: false, loc: at(1, 80, 85) },
+            { type: "NumberLiteral", value: "0", loc: at(1, 86, 87) },
           ],
           opts: [],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 87 } },
+          loc: at(1, 0, 87),
         },
         "invalid command match with right whitespaces",
       ],
@@ -613,26 +400,18 @@ describe("Parsers - command expression", () => {
             {
               type: "Bareword",
               value: "wrapper-hooked-token-manager",
-              loc: { start: { line: 1, col: 11 }, end: { line: 1, col: 39 } },
+              loc: at(1, 11, 39),
             },
             {
               type: "AddressLiteral",
               value: "0x83E57888cd55C3ea1cfbf0114C963564d81e318d",
-              loc: { start: { line: 1, col: 40 }, end: { line: 1, col: 82 } },
+              loc: at(1, 40, 82),
             },
-            {
-              type: "BoolLiteral",
-              value: false,
-              loc: { start: { line: 1, col: 83 }, end: { line: 1, col: 88 } },
-            },
-            {
-              type: "NumberLiteral",
-              value: "0",
-              loc: { start: { line: 1, col: 89 }, end: { line: 1, col: 90 } },
-            },
+            { type: "BoolLiteral", value: false, loc: at(1, 83, 88) },
+            { type: "NumberLiteral", value: "0", loc: at(1, 89, 90) },
           ],
           opts: [],
-          loc: { start: { line: 1, col: 3 }, end: { line: 1, col: 90 } },
+          loc: at(1, 3, 90),
         },
         "invalid command match with left whitespaces",
       ],
@@ -645,26 +424,18 @@ describe("Parsers - command expression", () => {
             {
               type: "Bareword",
               value: "wrapper-hooked-token-manager",
-              loc: { start: { line: 1, col: 15 }, end: { line: 1, col: 43 } },
+              loc: at(1, 15, 43),
             },
             {
               type: "AddressLiteral",
               value: "0x83E57888cd55C3ea1cfbf0114C963564d81e318d",
-              loc: { start: { line: 1, col: 44 }, end: { line: 1, col: 86 } },
+              loc: at(1, 44, 86),
             },
-            {
-              type: "BoolLiteral",
-              value: false,
-              loc: { start: { line: 1, col: 87 }, end: { line: 1, col: 92 } },
-            },
-            {
-              type: "NumberLiteral",
-              value: "0",
-              loc: { start: { line: 1, col: 93 }, end: { line: 1, col: 94 } },
-            },
+            { type: "BoolLiteral", value: false, loc: at(1, 87, 92) },
+            { type: "NumberLiteral", value: "0", loc: at(1, 93, 94) },
           ],
           opts: [],
-          loc: { start: { line: 1, col: 0 }, end: { line: 1, col: 94 } },
+          loc: at(1, 0, 94),
         },
         "invalid command match with in-between whitespaces",
       ],
@@ -687,21 +458,9 @@ describe("Parsers - command expression", () => {
         type: "CommandExpression",
         name: "forward",
         args: [
-          {
-            type: "Bareword",
-            value: "token-manager",
-            loc: { start: { line: 1, col: 8 }, end: { line: 1, col: 21 } },
-          },
-          {
-            type: "Bareword",
-            value: "voting",
-            loc: { start: { line: 1, col: 22 }, end: { line: 1, col: 28 } },
-          },
-          {
-            type: "Bareword",
-            value: "agent",
-            loc: { start: { line: 1, col: 29 }, end: { line: 1, col: 34 } },
-          },
+          { type: "Bareword", value: "token-manager", loc: at(1, 8, 21) },
+          { type: "Bareword", value: "voting", loc: at(1, 22, 28) },
+          { type: "Bareword", value: "agent", loc: at(1, 29, 34) },
           {
             type: "BlockExpression",
             body: [
@@ -712,34 +471,22 @@ describe("Parsers - command expression", () => {
                   {
                     type: "VariableIdentifier",
                     value: "$agent",
-                    loc: {
-                      start: { line: 2, col: 14 },
-                      end: { line: 2, col: 20 },
-                    },
+                    loc: at(2, 14, 20),
                   },
                   {
                     type: "CallExpression",
                     target: {
                       type: "VariableIdentifier",
                       value: "$finance",
-                      loc: {
-                        start: { line: 2, col: 21 },
-                        end: { line: 2, col: 29 },
-                      },
+                      loc: at(2, 21, 29),
                     },
                     method: "vault",
                     args: [],
-                    loc: {
-                      start: { line: 2, col: 21 },
-                      end: { line: 2, col: 38 },
-                    },
+                    loc: at(2, 21, 38),
                   },
                 ],
                 opts: [],
-                loc: {
-                  start: { line: 2, col: 10 },
-                  end: { line: 2, col: 38 },
-                },
+                loc: at(2, 10, 38),
               },
               {
                 type: "CommandExpression",
@@ -748,27 +495,14 @@ describe("Parsers - command expression", () => {
                   {
                     type: "Bareword",
                     value: "wrappable-token-manager.open",
-                    loc: {
-                      start: { line: 3, col: 18 },
-                      end: { line: 3, col: 46 },
-                    },
+                    loc: at(3, 18, 46),
                   },
                   {
                     type: "Bareword",
                     value: "disputable-voting.open",
-                    loc: {
-                      start: { line: 3, col: 47 },
-                      end: { line: 3, col: 69 },
-                    },
+                    loc: at(3, 47, 69),
                   },
-                  {
-                    type: "Bareword",
-                    value: "agent",
-                    loc: {
-                      start: { line: 3, col: 70 },
-                      end: { line: 3, col: 75 },
-                    },
-                  },
+                  { type: "Bareword", value: "agent", loc: at(3, 70, 75) },
                   {
                     type: "BlockExpression",
                     body: [
@@ -787,10 +521,7 @@ describe("Parsers - command expression", () => {
                                   {
                                     type: "Bareword",
                                     value: "create",
-                                    loc: {
-                                      start: { line: 5, col: 19 },
-                                      end: { line: 5, col: 25 },
-                                    },
+                                    loc: at(5, 19, 25),
                                   },
                                   {
                                     type: "HelperFunctionExpression",
@@ -799,74 +530,47 @@ describe("Parsers - command expression", () => {
                                       {
                                         type: "Bareword",
                                         value: "fDAIx",
-                                        loc: {
-                                          start: { line: 5, col: 33 },
-                                          end: { line: 5, col: 38 },
-                                        },
+                                        loc: at(5, 33, 38),
                                       },
                                     ],
-                                    loc: {
-                                      start: { line: 5, col: 26 },
-                                      end: { line: 5, col: 39 },
-                                    },
+                                    loc: at(5, 26, 39),
                                   },
                                   {
                                     type: "VariableIdentifier",
                                     value: "$agent",
-                                    loc: {
-                                      start: { line: 5, col: 40 },
-                                      end: { line: 5, col: 46 },
-                                    },
+                                    loc: at(5, 40, 46),
                                   },
                                   {
                                     type: "NumberLiteral",
                                     value: "1",
                                     power: 18,
                                     timeUnit: "mo",
-                                    loc: {
-                                      start: { line: 5, col: 47 },
-                                      end: { line: 5, col: 53 },
-                                    },
+                                    loc: at(5, 47, 53),
                                   },
                                 ],
                                 opts: [],
-                                loc: {
-                                  start: { line: 5, col: 14 },
-                                  end: { line: 5, col: 53 },
-                                },
+                                loc: at(5, 14, 53),
                               },
                             ],
-                            loc: {
-                              start: { line: 4, col: 25 },
-                              end: { line: 6, col: 13 },
-                            },
+                            loc: at(4, 25, 13, 6),
                           },
                         ],
                         opts: [],
-                        loc: {
-                          start: { line: 4, col: 12 },
-                          end: { line: 6, col: 13 },
-                        },
+                        loc: at(4, 12, 13, 6),
                       },
                     ],
-                    loc: {
-                      start: { line: 3, col: 76 },
-                      end: { line: 7, col: 11 },
-                    },
+                    loc: at(3, 76, 11, 7),
                   },
                 ],
                 opts: [],
-                loc: {
-                  start: { line: 3, col: 10 },
-                  end: { line: 7, col: 11 },
-                },
+                loc: at(3, 10, 11, 7),
               },
             ],
-            loc: { start: { line: 1, col: 35 }, end: { line: 8, col: 9 } },
+            loc: at(1, 35, 9, 8),
           },
         ],
         opts: [],
-        loc: { start: { line: 1, col: 0 }, end: { line: 8, col: 9 } },
+        loc: at(1, 0, 9, 8),
       },
     ];
 

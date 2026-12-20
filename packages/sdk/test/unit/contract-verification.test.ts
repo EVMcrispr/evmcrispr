@@ -134,6 +134,50 @@ describe("fetchVerifiedContract (Blockscout fallback)", () => {
     expect(requested.some((u) => u.includes("gnosisscan.io"))).to.be.true;
   });
 
+  it("asks Blockscout when Etherscan refuses the request or knows no name", async () => {
+    process.env.VITE_ETHERSCAN_API_KEY = "test-key";
+    const verified = { ...BLOCKSCOUT_SINGLE.result[0], ContractName: "Other" };
+    for (const answer of [
+      // What it says over its rate limit: a text where the list goes.
+      { status: "0", message: "NOTOK", result: "Max rate limit reached" },
+      { status: "0", message: "NOTOK", result: [verified] },
+      { status: "1", message: "OK", result: [] },
+      {
+        status: "1",
+        message: "OK",
+        result: [{ ...verified, ContractName: " " }],
+      },
+      {
+        status: "1",
+        message: "OK",
+        result: [{ ...verified, ABI: "Contract source code not verified" }],
+      },
+    ]) {
+      clearContractVerificationCache();
+      stubFetch({
+        "api.etherscan.io": answer,
+        "gnosisscan.io": BLOCKSCOUT_SINGLE,
+      });
+      expect((await fetchVerifiedContract(100, WXDAI))?.name).to.equal("WXDAI");
+    }
+  });
+
+  it("says whether a contract is a proxy, and to what", async () => {
+    delete process.env.VITE_ETHERSCAN_API_KEY;
+    stubFetch({ "gnosisscan.io": BLOCKSCOUT_MULTI });
+    const proxy = await fetchVerifiedContract(100, WXDAI);
+    expect(proxy?.isProxy).to.equal(true);
+    expect(proxy?.implementation).to.equal(
+      "0x43506849D7C04F9138D1A2050bbF3A0c054402dd",
+    );
+
+    clearContractVerificationCache();
+    stubFetch({ "gnosisscan.io": BLOCKSCOUT_SINGLE });
+    const plain = await fetchVerifiedContract(100, WXDAI);
+    expect(plain?.isProxy).to.equal(false);
+    expect(plain?.implementation).to.equal(undefined);
+  });
+
   it("returns null for chains without a Blockscout host", async () => {
     delete process.env.VITE_ETHERSCAN_API_KEY;
     stubFetch({});

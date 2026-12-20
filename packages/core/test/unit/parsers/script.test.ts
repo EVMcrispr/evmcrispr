@@ -1,6 +1,6 @@
 import { describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
-import { type Case, runCases } from "@evmcrispr/test-utils/evml";
+import { at, type Case, runCases } from "@evmcrispr/test-utils/evml";
 import { parseScript, scriptParser } from "../../../src/parsers/script";
 
 describe("Parsers - script", () => {
@@ -63,84 +63,25 @@ describe("Parsers - script", () => {
           {
             type: "CommandExpression",
             name: "load",
-            args: [
-              {
-                type: "Bareword",
-                value: "aragonos",
-                loc: {
-                  start: {
-                    line: 2,
-                    col: 11,
-                  },
-                  end: {
-                    line: 2,
-                    col: 19,
-                  },
-                },
-              },
-            ],
+            args: [{ type: "Bareword", value: "aragonos", loc: at(2, 11, 19) }],
             opts: [],
-            loc: {
-              start: {
-                line: 2,
-                col: 6,
-              },
-              end: {
-                line: 2,
-                col: 19,
-              },
-            },
+            loc: at(2, 6, 19),
           },
           {
             type: "CommandExpression",
             name: "load",
             args: [
-              {
-                type: "Bareword",
-                value: "superfluid",
-                loc: {
-                  start: {
-                    line: 3,
-                    col: 11,
-                  },
-                  end: {
-                    line: 3,
-                    col: 21,
-                  },
-                },
-              },
+              { type: "Bareword", value: "superfluid", loc: at(3, 11, 21) },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 3,
-                col: 6,
-              },
-              end: {
-                line: 3,
-                col: 21,
-              },
-            },
+            loc: at(3, 6, 21),
           },
           {
             type: "CommandExpression",
             module: "aragonos",
             name: "connect",
             args: [
-              {
-                type: "Bareword",
-                value: "my-dao-ens",
-                loc: {
-                  start: {
-                    line: 6,
-                    col: 23,
-                  },
-                  end: {
-                    line: 6,
-                    col: 33,
-                  },
-                },
-              },
+              { type: "Bareword", value: "my-dao-ens", loc: at(6, 23, 33) },
               {
                 type: "BlockExpression",
                 body: [
@@ -151,31 +92,9 @@ describe("Parsers - script", () => {
                       {
                         type: "Bareword",
                         value: "token-manager",
-                        loc: {
-                          start: {
-                            line: 7,
-                            col: 16,
-                          },
-                          end: {
-                            line: 7,
-                            col: 29,
-                          },
-                        },
+                        loc: at(7, 16, 29),
                       },
-                      {
-                        type: "Bareword",
-                        value: "voting",
-                        loc: {
-                          start: {
-                            line: 7,
-                            col: 30,
-                          },
-                          end: {
-                            line: 7,
-                            col: 36,
-                          },
-                        },
-                      },
+                      { type: "Bareword", value: "voting", loc: at(7, 30, 36) },
                       {
                         type: "BlockExpression",
                         body: [
@@ -186,97 +105,34 @@ describe("Parsers - script", () => {
                               {
                                 type: "Bareword",
                                 value: "wrapper-hooked-token-manager.open",
-                                loc: {
-                                  start: {
-                                    line: 8,
-                                    col: 18,
-                                  },
-                                  end: {
-                                    line: 8,
-                                    col: 51,
-                                  },
-                                },
+                                loc: at(8, 18, 51),
                               },
                               {
                                 type: "AddressLiteral",
                                 value:
                                   "0x83E57888cd55C3ea1cfbf0114C963564d81e318d",
-                                loc: {
-                                  start: {
-                                    line: 8,
-                                    col: 52,
-                                  },
-                                  end: {
-                                    line: 8,
-                                    col: 94,
-                                  },
-                                },
+                                loc: at(8, 52, 94),
                               },
                               {
                                 type: "BoolLiteral",
                                 value: false,
-                                loc: {
-                                  start: {
-                                    line: 8,
-                                    col: 95,
-                                  },
-                                  end: {
-                                    line: 8,
-                                    col: 100,
-                                  },
-                                },
+                                loc: at(8, 95, 100),
                               },
                               {
                                 type: "NumberLiteral",
                                 value: "0",
-                                loc: {
-                                  start: {
-                                    line: 8,
-                                    col: 101,
-                                  },
-                                  end: {
-                                    line: 8,
-                                    col: 102,
-                                  },
-                                },
+                                loc: at(8, 101, 102),
                               },
                             ],
                             opts: [],
-                            loc: {
-                              start: {
-                                line: 8,
-                                col: 10,
-                              },
-                              end: {
-                                line: 8,
-                                col: 102,
-                              },
-                            },
+                            loc: at(8, 10, 102),
                           },
                         ],
-                        loc: {
-                          start: {
-                            line: 7,
-                            col: 42,
-                          },
-                          end: {
-                            line: 11,
-                            col: 9,
-                          },
-                        },
+                        loc: at(7, 42, 9, 11),
                       },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 7,
-                        col: 8,
-                      },
-                      end: {
-                        line: 11,
-                        col: 9,
-                      },
-                    },
+                    loc: at(7, 8, 9, 11),
                   },
                   {
                     type: "CommandExpression",
@@ -285,45 +141,14 @@ describe("Parsers - script", () => {
                       {
                         type: "Bareword",
                         value: "token-manager",
-                        loc: {
-                          start: {
-                            line: 16,
-                            col: 16,
-                          },
-                          end: {
-                            line: 16,
-                            col: 29,
-                          },
-                        },
+                        loc: at(16, 16, 29),
                       },
                       {
                         type: "Bareword",
                         value: "voting",
-                        loc: {
-                          start: {
-                            line: 16,
-                            col: 30,
-                          },
-                          end: {
-                            line: 16,
-                            col: 36,
-                          },
-                        },
+                        loc: at(16, 30, 36),
                       },
-                      {
-                        type: "Bareword",
-                        value: "agent",
-                        loc: {
-                          start: {
-                            line: 16,
-                            col: 37,
-                          },
-                          end: {
-                            line: 16,
-                            col: 42,
-                          },
-                        },
-                      },
+                      { type: "Bareword", value: "agent", loc: at(16, 37, 42) },
                       {
                         type: "BlockExpression",
                         body: [
@@ -334,58 +159,22 @@ describe("Parsers - script", () => {
                               {
                                 type: "VariableIdentifier",
                                 value: "$agent",
-                                loc: {
-                                  start: {
-                                    line: 18,
-                                    col: 14,
-                                  },
-                                  end: {
-                                    line: 18,
-                                    col: 20,
-                                  },
-                                },
+                                loc: at(18, 14, 20),
                               },
                               {
                                 type: "CallExpression",
                                 target: {
                                   type: "Bareword",
                                   value: "finance",
-                                  loc: {
-                                    start: {
-                                      line: 18,
-                                      col: 21,
-                                    },
-                                    end: {
-                                      line: 18,
-                                      col: 28,
-                                    },
-                                  },
+                                  loc: at(18, 21, 28),
                                 },
                                 method: "vault",
                                 args: [],
-                                loc: {
-                                  start: {
-                                    line: 18,
-                                    col: 21,
-                                  },
-                                  end: {
-                                    line: 18,
-                                    col: 37,
-                                  },
-                                },
+                                loc: at(18, 21, 37),
                               },
                             ],
                             opts: [],
-                            loc: {
-                              start: {
-                                line: 18,
-                                col: 10,
-                              },
-                              end: {
-                                line: 18,
-                                col: 37,
-                              },
-                            },
+                            loc: at(18, 10, 37),
                           },
                           {
                             type: "CommandExpression",
@@ -394,44 +183,17 @@ describe("Parsers - script", () => {
                               {
                                 type: "Bareword",
                                 value: "wrappable-token-manager.open",
-                                loc: {
-                                  start: {
-                                    line: 20,
-                                    col: 18,
-                                  },
-                                  end: {
-                                    line: 20,
-                                    col: 46,
-                                  },
-                                },
+                                loc: at(20, 18, 46),
                               },
                               {
                                 type: "Bareword",
                                 value: "disputable-voting.open",
-                                loc: {
-                                  start: {
-                                    line: 20,
-                                    col: 47,
-                                  },
-                                  end: {
-                                    line: 20,
-                                    col: 69,
-                                  },
-                                },
+                                loc: at(20, 47, 69),
                               },
                               {
                                 type: "Bareword",
                                 value: "agent",
-                                loc: {
-                                  start: {
-                                    line: 20,
-                                    col: 70,
-                                  },
-                                  end: {
-                                    line: 20,
-                                    col: 75,
-                                  },
-                                },
+                                loc: at(20, 70, 75),
                               },
                               {
                                 type: "BlockExpression",
@@ -443,16 +205,7 @@ describe("Parsers - script", () => {
                                       {
                                         type: "VariableIdentifier",
                                         value: "$daix",
-                                        loc: {
-                                          start: {
-                                            line: 21,
-                                            col: 16,
-                                          },
-                                          end: {
-                                            line: 21,
-                                            col: 21,
-                                          },
-                                        },
+                                        loc: at(21, 16, 21),
                                       },
                                       {
                                         type: "HelperFunctionExpression",
@@ -461,41 +214,14 @@ describe("Parsers - script", () => {
                                           {
                                             type: "StringLiteral",
                                             value: "fDAIx",
-                                            loc: {
-                                              start: {
-                                                line: 21,
-                                                col: 29,
-                                              },
-                                              end: {
-                                                line: 21,
-                                                col: 36,
-                                              },
-                                            },
+                                            loc: at(21, 29, 36),
                                           },
                                         ],
-                                        loc: {
-                                          start: {
-                                            line: 21,
-                                            col: 22,
-                                          },
-                                          end: {
-                                            line: 21,
-                                            col: 37,
-                                          },
-                                        },
+                                        loc: at(21, 22, 37),
                                       },
                                     ],
                                     opts: [],
-                                    loc: {
-                                      start: {
-                                        line: 21,
-                                        col: 12,
-                                      },
-                                      end: {
-                                        line: 21,
-                                        col: 37,
-                                      },
-                                    },
+                                    loc: at(21, 12, 37),
                                   },
                                   {
                                     type: "CommandExpression",
@@ -505,16 +231,7 @@ describe("Parsers - script", () => {
                                       {
                                         type: "Bareword",
                                         value: "approve",
-                                        loc: {
-                                          start: {
-                                            line: 30,
-                                            col: 29,
-                                          },
-                                          end: {
-                                            line: 30,
-                                            col: 36,
-                                          },
-                                        },
+                                        loc: at(30, 29, 36),
                                       },
                                       {
                                         type: "HelperFunctionExpression",
@@ -523,71 +240,26 @@ describe("Parsers - script", () => {
                                           {
                                             type: "StringLiteral",
                                             value: "DAI",
-                                            loc: {
-                                              start: {
-                                                line: 30,
-                                                col: 44,
-                                              },
-                                              end: {
-                                                line: 30,
-                                                col: 49,
-                                              },
-                                            },
+                                            loc: at(30, 44, 49),
                                           },
                                         ],
-                                        loc: {
-                                          start: {
-                                            line: 30,
-                                            col: 37,
-                                          },
-                                          end: {
-                                            line: 30,
-                                            col: 50,
-                                          },
-                                        },
+                                        loc: at(30, 37, 50),
                                       },
                                       {
                                         type: "HelperFunctionExpression",
                                         name: "me",
                                         args: [],
-                                        loc: {
-                                          start: {
-                                            line: 30,
-                                            col: 51,
-                                          },
-                                          end: {
-                                            line: 30,
-                                            col: 54,
-                                          },
-                                        },
+                                        loc: at(30, 51, 54),
                                       },
                                       {
                                         type: "NumberLiteral",
                                         value: "15.45",
                                         power: 18,
-                                        loc: {
-                                          start: {
-                                            line: 30,
-                                            col: 55,
-                                          },
-                                          end: {
-                                            line: 30,
-                                            col: 63,
-                                          },
-                                        },
+                                        loc: at(30, 55, 63),
                                       },
                                     ],
                                     opts: [],
-                                    loc: {
-                                      start: {
-                                        line: 30,
-                                        col: 12,
-                                      },
-                                      end: {
-                                        line: 30,
-                                        col: 63,
-                                      },
-                                    },
+                                    loc: at(30, 12, 63),
                                   },
                                   {
                                     type: "CommandExpression",
@@ -604,58 +276,22 @@ describe("Parsers - script", () => {
                                               {
                                                 type: "Bareword",
                                                 value: "upgrade",
-                                                loc: {
-                                                  start: {
-                                                    line: 34,
-                                                    col: 20,
-                                                  },
-                                                  end: {
-                                                    line: 34,
-                                                    col: 27,
-                                                  },
-                                                },
+                                                loc: at(34, 20, 27),
                                               },
                                               {
                                                 type: "VariableIdentifier",
                                                 value: "$daix",
-                                                loc: {
-                                                  start: {
-                                                    line: 34,
-                                                    col: 28,
-                                                  },
-                                                  end: {
-                                                    line: 34,
-                                                    col: 33,
-                                                  },
-                                                },
+                                                loc: at(34, 28, 33),
                                               },
                                               {
                                                 type: "NumberLiteral",
                                                 value: "4500.43",
                                                 power: 18,
-                                                loc: {
-                                                  start: {
-                                                    line: 34,
-                                                    col: 34,
-                                                  },
-                                                  end: {
-                                                    line: 34,
-                                                    col: 44,
-                                                  },
-                                                },
+                                                loc: at(34, 34, 44),
                                               },
                                             ],
                                             opts: [],
-                                            loc: {
-                                              start: {
-                                                line: 34,
-                                                col: 14,
-                                              },
-                                              end: {
-                                                line: 34,
-                                                col: 44,
-                                              },
-                                            },
+                                            loc: at(34, 14, 44),
                                           },
                                           {
                                             type: "CommandExpression",
@@ -664,73 +300,28 @@ describe("Parsers - script", () => {
                                               {
                                                 type: "Bareword",
                                                 value: "create",
-                                                loc: {
-                                                  start: {
-                                                    line: 35,
-                                                    col: 19,
-                                                  },
-                                                  end: {
-                                                    line: 35,
-                                                    col: 25,
-                                                  },
-                                                },
+                                                loc: at(35, 19, 25),
                                               },
                                               {
                                                 type: "VariableIdentifier",
                                                 value: "$daix",
-                                                loc: {
-                                                  start: {
-                                                    line: 35,
-                                                    col: 26,
-                                                  },
-                                                  end: {
-                                                    line: 35,
-                                                    col: 31,
-                                                  },
-                                                },
+                                                loc: at(35, 26, 31),
                                               },
                                               {
                                                 type: "VariableIdentifier",
                                                 value: "$agent",
-                                                loc: {
-                                                  start: {
-                                                    line: 35,
-                                                    col: 32,
-                                                  },
-                                                  end: {
-                                                    line: 35,
-                                                    col: 38,
-                                                  },
-                                                },
+                                                loc: at(35, 32, 38),
                                               },
                                               {
                                                 type: "NumberLiteral",
                                                 value: "1",
                                                 power: 18,
                                                 timeUnit: "mo",
-                                                loc: {
-                                                  start: {
-                                                    line: 35,
-                                                    col: 39,
-                                                  },
-                                                  end: {
-                                                    line: 35,
-                                                    col: 45,
-                                                  },
-                                                },
+                                                loc: at(35, 39, 45),
                                               },
                                             ],
                                             opts: [],
-                                            loc: {
-                                              start: {
-                                                line: 35,
-                                                col: 14,
-                                              },
-                                              end: {
-                                                line: 35,
-                                                col: 45,
-                                              },
-                                            },
+                                            loc: at(35, 14, 45),
                                           },
                                           {
                                             type: "CommandExpression",
@@ -739,16 +330,7 @@ describe("Parsers - script", () => {
                                               {
                                                 type: "Bareword",
                                                 value: "downgrade",
-                                                loc: {
-                                                  start: {
-                                                    line: 36,
-                                                    col: 20,
-                                                  },
-                                                  end: {
-                                                    line: 36,
-                                                    col: 29,
-                                                  },
-                                                },
+                                                loc: at(36, 20, 29),
                                               },
                                               {
                                                 type: "HelperFunctionExpression",
@@ -757,141 +339,42 @@ describe("Parsers - script", () => {
                                                   {
                                                     type: "StringLiteral",
                                                     value: "USDCx",
-                                                    loc: {
-                                                      start: {
-                                                        line: 36,
-                                                        col: 37,
-                                                      },
-                                                      end: {
-                                                        line: 36,
-                                                        col: 44,
-                                                      },
-                                                    },
+                                                    loc: at(36, 37, 44),
                                                   },
                                                 ],
-                                                loc: {
-                                                  start: {
-                                                    line: 36,
-                                                    col: 30,
-                                                  },
-                                                  end: {
-                                                    line: 36,
-                                                    col: 45,
-                                                  },
-                                                },
+                                                loc: at(36, 30, 45),
                                               },
                                             ],
                                             opts: [],
-                                            loc: {
-                                              start: {
-                                                line: 36,
-                                                col: 14,
-                                              },
-                                              end: {
-                                                line: 36,
-                                                col: 45,
-                                              },
-                                            },
+                                            loc: at(36, 14, 45),
                                           },
                                         ],
-                                        loc: {
-                                          start: {
-                                            line: 33,
-                                            col: 33,
-                                          },
-                                          end: {
-                                            line: 37,
-                                            col: 13,
-                                          },
-                                        },
+                                        loc: at(33, 33, 13, 37),
                                       },
                                     ],
                                     opts: [],
-                                    loc: {
-                                      start: {
-                                        line: 33,
-                                        col: 12,
-                                      },
-                                      end: {
-                                        line: 37,
-                                        col: 13,
-                                      },
-                                    },
+                                    loc: at(33, 12, 13, 37),
                                   },
                                 ],
-                                loc: {
-                                  start: {
-                                    line: 20,
-                                    col: 76,
-                                  },
-                                  end: {
-                                    line: 40,
-                                    col: 11,
-                                  },
-                                },
+                                loc: at(20, 76, 11, 40),
                               },
                             ],
                             opts: [],
-                            loc: {
-                              start: {
-                                line: 20,
-                                col: 10,
-                              },
-                              end: {
-                                line: 40,
-                                col: 11,
-                              },
-                            },
+                            loc: at(20, 10, 11, 40),
                           },
                         ],
-                        loc: {
-                          start: {
-                            line: 16,
-                            col: 43,
-                          },
-                          end: {
-                            line: 43,
-                            col: 9,
-                          },
-                        },
+                        loc: at(16, 43, 9, 43),
                       },
                     ],
                     opts: [],
-                    loc: {
-                      start: {
-                        line: 16,
-                        col: 8,
-                      },
-                      end: {
-                        line: 43,
-                        col: 9,
-                      },
-                    },
+                    loc: at(16, 8, 9, 43),
                   },
                 ],
-                loc: {
-                  start: {
-                    line: 6,
-                    col: 34,
-                  },
-                  end: {
-                    line: 46,
-                    col: 27,
-                  },
-                },
+                loc: at(6, 34, 27, 46),
               },
             ],
             opts: [],
-            loc: {
-              start: {
-                line: 6,
-                col: 6,
-              },
-              end: {
-                line: 46,
-                col: 27,
-              },
-            },
+            loc: at(6, 6, 27, 46),
           },
         ],
       },
@@ -917,10 +400,7 @@ print @helper(
       type: "StringLiteral",
       value: "hello\nworld",
     });
-    expect(first.args[0].loc).to.eql({
-      start: { line: 1, col: 6 },
-      end: { line: 2, col: 6 },
-    });
+    expect(first.args[0].loc).to.eql(at(1, 6, 6, 2));
 
     expect(second.name).to.equal("print");
     expect(second.args).to.have.lengthOf(1);
@@ -932,22 +412,13 @@ print @helper(
     expect(helper.loc.start).to.eql({ line: 3, col: 6 });
     expect(helper.loc.end).to.eql({ line: 7, col: 1 });
     expect(helper.args).to.have.lengthOf(2);
-    expect(helper.args[0]).to.deep.include({
-      type: "Bareword",
-      value: "arg1",
-    });
-    expect(helper.args[0].loc).to.eql({
-      start: { line: 4, col: 2 },
-      end: { line: 4, col: 6 },
-    });
+    expect(helper.args[0]).to.deep.include({ type: "Bareword", value: "arg1" });
+    expect(helper.args[0].loc).to.eql(at(4, 2, 6));
     expect(helper.args[1]).to.deep.include({
       type: "StringLiteral",
       value: "arg2\n  still arg2",
     });
-    expect(helper.args[1].loc).to.eql({
-      start: { line: 5, col: 2 },
-      end: { line: 6, col: 13 },
-    });
+    expect(helper.args[1].loc).to.eql(at(5, 2, 13, 6));
   });
 
   describe("comma hint", () => {
@@ -1121,10 +592,7 @@ print @helper(
         "$name",
         "→ é",
       ]);
-      expect(commands[1].loc).to.deep.equal({
-        start: { line: 3, col: 0 },
-        end: { line: 3, col: 21 },
-      });
+      expect(commands[1].loc).to.deep.equal(at(3, 0, 21));
     });
 
     /** What a parse gives, as the grammar gave it before its `regex` was
