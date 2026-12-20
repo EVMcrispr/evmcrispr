@@ -296,6 +296,29 @@ export function materializeWord(_ctx: CompileCtx, o: Operand): InputParam {
   return rawParam(toWord(constBigInt(o)));
 }
 
+/** {@link materializeWord} for an operation that may be signed. An unsigned
+ *  value has to fit int256 there, or its word would read as a negative number:
+ *  a constant is refused now, and a live one fails when it is resolved, through
+ *  a checked addition that keeps the arithmetic Panic(0x11). */
+export function operandWord(
+  ctx: CompileCtx,
+  o: Operand,
+  signed: boolean,
+): InputParam {
+  const p = materializeWord(ctx, o);
+  if (!signed || o.cat !== "Uint") return p;
+  if (o.kind === "const") {
+    checkedRange(constBigInt(o), true);
+    return p;
+  }
+  const max = rawParam(toWord(INT256_MAX));
+  const overflow = wordOpParam(ctx, "add", true, max, rawParam(toWord(1n)));
+  return staticCallParam(
+    ctx.core,
+    encodeCond(wordOpParam(ctx, "le", false, p, max), p, overflow),
+  );
+}
+
 /** Whether two operands can stand in for one another as branches of a
  *  merge point (`orElse`'s fallback, `cond`'s then/else): both travel as
  *  raw words through the core and the judge compares whichever one
@@ -1501,8 +1524,8 @@ export function arithCombine(
   // Must come before materializeWord, which has no integer to hand back.
   const fused = fuseRationalFactor(ctx, op, l, r, signed, check.result);
   if (fused) return scaled(fused);
-  const lp = materializeWord(ctx, l);
-  const rp = materializeWord(ctx, r);
+  const lp = operandWord(ctx, l, signed);
+  const rp = operandWord(ctx, r, signed);
   // mul-then-div fuses into one 512-bit mulDiv read, so a * b / c never
   // reverts on an intermediate past 2^256 (unsigned only: there is no
   // signed mulDiv on-chain).
@@ -1656,6 +1679,9 @@ export function stringDigest(value: string): Hex {
   return keccak256(stringToHex(value));
 }
 
+export const UNSIGNED_AGAINST_NEGATIVE =
+  "cannot compare an unsigned return against a negative value: cast the return as int256 with an inline ABI, e.g. ::!{method()(int256)}";
+
 /** Combine two operands with an Operations comparison (nested use).
  *  Acceptance comes from the composition table; a `Bytes`-categorized
  *  constant (a short hex literal) keeps its historical numeric coercion. */
@@ -1766,9 +1792,16 @@ export function cmpCombine(
       value: foldCmp(op, constBigInt(l), constBigInt(r)),
     };
   }
-  const signed = l.cat === "Int" || r.cat === "Int";
-  const lp = materializeWord(ctx, l);
-  const rp = materializeWord(ctx, r);
+  // A constant takes the sign of the live side it is compared with.
+  const live = l.kind === "call" ? l : r;
+  const fixed = l.kind === "const" ? l : r.kind === "const" ? r : undefined;
+  if (live.cat === "Uint" && fixed?.cat === "Int" && constBigInt(fixed) < 0n)
+    throw new ErrorException(UNSIGNED_AGAINST_NEGATIVE);
+  const signed = fixed
+    ? live.cat === "Int"
+    : l.cat === "Int" || r.cat === "Int";
+  const lp = operandWord(ctx, l, signed);
+  const rp = operandWord(ctx, r, signed);
   return {
     kind: "call",
     param: wordOpParam(ctx, CMP_FN[op], signed, lp, rp),
@@ -2285,31 +2318,8 @@ export async function compileCheckedExpr(
     cat: value.signed ? "Int" : "Uint",
     value: checkedNum(value),
   });
-  // Fail before reinterpreting a uint256 word as signed. The failing branch
-  // uses checked addition to preserve the arithmetic Panic(0x11) category.
-  const promote = (o: Operand, signed: boolean): InputParam => {
-    const p = materializeWord(ctx, o);
-    if (!signed || o.cat === "Int") return p;
-    if (o.kind === "const") {
-      checkedRange(constBigInt(o), true);
-      return p;
-    }
-    const valid = wordOpParam(
-      ctx,
-      "le",
-      false,
-      p,
-      rawParam(toWord(INT256_MAX)),
-    );
-    const overflow = wordOpParam(
-      ctx,
-      "add",
-      true,
-      rawParam(toWord(INT256_MAX)),
-      rawParam(toWord(1n)),
-    );
-    return staticCallParam(ctx.core, encodeCond(valid, p, overflow));
-  };
+  const promote = (o: Operand, signed: boolean): InputParam =>
+    operandWord(ctx, o, signed);
   const binary = (op: string, a: Operand, b: Operand): Operand => {
     if (a.kind === "const" && b.kind === "const")
       return folded(checkedBinary(op, constant(a), constant(b)));

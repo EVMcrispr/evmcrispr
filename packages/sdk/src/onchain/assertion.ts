@@ -16,6 +16,7 @@ import type {
   TransactionAction,
 } from "../types";
 import { isTransactionAction, NodeType } from "../types";
+import { checkedRange } from "../utils/checkedArithmetic";
 import { Num } from "../utils/Num";
 import { guardAbiInteger } from "./abi-guards";
 import {
@@ -39,6 +40,7 @@ import {
   hashParamOf,
   scaleOf,
   stringDigest,
+  UNSIGNED_AGAINST_NEGATIVE,
 } from "./compile";
 import { compileOnchainHelper, isBangHelperNode } from "./dispatch";
 import { constraint, type InputParam } from "./erc8211";
@@ -411,14 +413,15 @@ export async function compileAssertion(
       // bound, while `x <= -0.5` stays negative and is rejected below.
       expectedWord = asWord(requireNum(cnst, "the expected value"));
       if (expectedWord < 0n) {
-        throw new ErrorException(
-          "cannot compare an unsigned return against a negative value: cast the return as int256 with an inline ABI, e.g. ::!{method()(int256)}",
-        );
+        throw new ErrorException(UNSIGNED_AGAINST_NEGATIVE);
       }
       break;
     }
     case "Int":
-      expectedWord = asWord(requireNum(cnst, "the expected value"));
+      expectedWord = checkedRange(
+        asWord(requireNum(cnst, "the expected value")),
+        true,
+      );
       break;
     case "Address": {
       if (cnst.cat !== "Address") {
