@@ -25,7 +25,7 @@ describe("ACL > boxes", () => {
       {
         reads: {
           "getSchedule(bytes32) view returns (uint48)": () =>
-            (at ||= now() + 1),
+            (at ||= now() + 2),
         },
       },
     );
