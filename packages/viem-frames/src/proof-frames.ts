@@ -68,15 +68,16 @@ export type ProofFrameRequest = Envelope<
 >;
 
 type WireFrame = Fields & { mode: 0 | 1 | 2 | 3; data: Hex };
+type EncodableFrame = WireFrame | (Fields & { mode: 3; data: [Hex, Hex] });
 type Wire = Envelope<WireFrame>;
 
-function integer(n: bigint): Hex {
+export function integer(n: bigint): Hex {
   if (n === 0n) return "0x";
   const hex = numberToHex(n);
   return hex.length % 2 ? `0x0${hex.slice(2)}` : hex;
 }
 
-function frameFields(f: WireFrame) {
+function frameFields(f: EncodableFrame) {
   return [
     integer(BigInt(f.mode)),
     integer(BigInt(f.flags)),
@@ -87,7 +88,7 @@ function frameFields(f: WireFrame) {
   ];
 }
 
-function encode(tx: Wire): Hex {
+export function encodeFrameEnvelope(tx: Envelope<EncodableFrame>): Hex {
   return concatHex([
     "0x06",
     toRlp([
@@ -151,7 +152,8 @@ function decode(raw: Hex): Wire {
     fees: { maxFeeWei: uint(max), maxPriorityFeePerGasWei: uint(priority) },
     blobVersionedHashes: list(blobs).map(bytes),
   };
-  if (encode(tx) !== raw.toLowerCase()) throw new Error("Noncanonical RLP");
+  if (encodeFrameEnvelope(tx) !== raw.toLowerCase())
+    throw new Error("Noncanonical RLP");
   return tx;
 }
 
@@ -374,7 +376,7 @@ function validate(tx: Wire, allowElided: boolean) {
 
 function signingInput(tx: Wire, allowElided: boolean) {
   const { claims } = validate(tx, allowElided);
-  const signingPreimage = encode({
+  const signingPreimage = encodeFrameEnvelope({
     ...tx,
     frames: tx.frames.map((f, i) =>
       f.mode === 3 ? { ...f, flags: ELIDED, data: claims[i].elidedData } : f,
@@ -403,7 +405,7 @@ export function encodeProofFrameTransaction(
 ) {
   const tx = wire(transaction, false);
   validate(tx, false);
-  return encode(tx);
+  return encodeFrameEnvelope(tx);
 }
 
 export function decodeProofFrameTransaction(raw: Hex): ProofFrameTransaction {
@@ -425,7 +427,7 @@ export function decodeProofFrameTransaction(raw: Hex): ProofFrameTransaction {
 export function hashProofFrameTransaction(transaction: ProofFrameTransaction) {
   const tx = wire(transaction, false);
   const input = signingInput(tx, false);
-  const rawTransaction = encode(tx);
+  const rawTransaction = encodeFrameEnvelope(tx);
   return { ...input, rawTransaction, payloadHash: keccak256(rawTransaction) };
 }
 

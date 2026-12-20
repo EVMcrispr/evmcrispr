@@ -288,3 +288,49 @@ callback must perform cryptographic verification locally. Only the boolean
 `true` authorizes progress. A custom provider, including one returning raw
 transactions, still needs this trusted callback. Offline finalization and
 `requestProofFrameTransaction` alone only establish byte consistency.
+
+## Offline Hegotá Devnet 1 draft
+
+Import `@evmcrispr/viem-frames/devnet1` to select the
+[EIP-8141 draft at 4cebdca7](https://github.com/soispoke/EIPs/blob/4cebdca7c381465dfe83f761be46786e8c63489c/EIPS/eip-8141.md).
+The transaction bytes alone cannot identify the revision. The package root
+and its signing, review and submission APIs still use `c1f411a6`.
+
+Run this example from `packages/viem-frames` in a checkout with dependencies
+installed. It prints the draft ID, the mixed transaction ID and `true`.
+
+```sh
+bun -e '
+import { devnet1Draft, hashDevnet1Transaction } from "@evmcrispr/viem-frames/devnet1"
+import mixed from "./test/fixtures/devnet1/mixed-signatures.json"
+const result = hashDevnet1Transaction(mixed.rawTransaction)
+console.log(devnet1Draft.id, result.txHash, result.txHash === mixed.txHash)
+'
+```
+
+`hashDevnet1Transaction(raw)` accepts complete canonical type-`0x06` hex
+bytes. It rejects stripped proofs and partial inputs. Each proof contributes
+its original claim and proof byte length to the `signingPreimage`. SHAKE256
+produces the 40-byte `wideSigHash` and its 32-byte prefix `sigHash`. In
+`resolvedClaims`, only all-zero messages of exactly 32 or 40 bytes resolve to
+the corresponding hash. The result also includes `profileId`, ordered
+`proofDigests`, their combined `witnessHash` and the transaction ID `txHash`.
+Replacing a proof with different bytes of the same length leaves both
+signing hashes unchanged and changes the witness and transaction ID.
+
+This offline calculation applies the existing decoder's structural and
+static gas checks. It does not check verifier-specific proof lengths,
+verify signatures, sign, select a network, call RPC or submit transactions.
+The proposed leanSPHINCS parameters use a 40-byte key, a 40-byte message and
+a 6,772-byte signature. They are incompatible with the local signer above.
+Matching the fixtures establishes no network compatibility. A release must
+confirm the encoding, gas schedule, verifier parameters and RPC identifiers.
+
+The frozen `devnet1Draft` records the revision, source URLs and SHA-256
+digests. The upstream [CC0](https://github.com/soispoke/EIPs/blob/4cebdca7c381465dfe83f761be46786e8c63489c/LICENSE.md)
+fixtures are copied unchanged into `test/fixtures/devnet1/`.
+
+| Source | SHA-256 |
+| --- | --- |
+| [11 transactions](https://github.com/soispoke/EIPs/blob/4cebdca7c381465dfe83f761be46786e8c63489c/assets/eip-8141/transaction-hash-vectors.json) | `2bd2aa6e3eb9b80fc72bee3c1abace789221ba64cc7f680c9d0453fdc2bf6f80` |
+| [Mixed signatures](https://github.com/soispoke/EIPs/blob/4cebdca7c381465dfe83f761be46786e8c63489c/assets/eip-8141/mixed-signatures.json) | `1b1211edb7a56706ffd215833f88830d28b9847d7f381cade7a4a096d22cc4d1` |

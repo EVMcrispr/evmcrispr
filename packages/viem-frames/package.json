@@ -22,6 +22,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./devnet1": {
+      "bun": "./src/devnet1.ts",
+      "types": "./dist/devnet1.d.ts",
+      "import": "./dist/devnet1.js"
+    },
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -42,7 +47,7 @@
     "lint": "biome check src test",
     "test:unit": "bun test test/unit",
     "type-check": "tsc --noEmit",
-    "build": "evmcrispr-build --bundle",
+    "build": "evmcrispr-build --bundle ./src/index.ts ./src/devnet1.ts",
     "types": "evmcrispr-build --types"
   }
 }
