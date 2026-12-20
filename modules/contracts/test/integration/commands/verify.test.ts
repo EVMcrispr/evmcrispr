@@ -1,7 +1,15 @@
 import "../../setup";
 import { afterEach, beforeAll, beforeEach, describe, it } from "bun:test";
-import { expect, getPublicClient } from "@evmcrispr/test-utils";
-import { createInterpreter, describeCommand } from "@evmcrispr/test-utils/evml";
+import type { Entry } from "@evmcrispr/sdk";
+import { expect, getPublicClient, getTransports } from "@evmcrispr/test-utils";
+import {
+  boxListener,
+  createInterpreter,
+  describeCommand,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
 import {
   etherscanVerifiedFixtures,
   etherscanVerifyState,
@@ -82,6 +90,17 @@ describe("Contracts > commands > verify", () => {
       process.env.VITE_ETHERSCAN_API_KEY = ORIGINAL_API_KEY;
     }
   });
+
+  function boxed(script: string) {
+    const boxes: Entry[] = [];
+    const interpreter = new Interpreter(evml.registry, {
+      account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      transports: getTransports(),
+      onEntry: boxListener((snapshot) => boxes.push(snapshot)),
+    });
+    interpreter.switchChainId(TARGET_CHAIN_ID);
+    return { boxes, done: interpreter.interpret(script) };
+  }
 
   // ── Mirror happy paths ────────────────────────────────────────────
 
@@ -555,9 +574,55 @@ contracts:verify ${VERIFIED_ADDR} --source @contracts:solidity('https://sources.
       { status: "1", message: "OK", result: "Pass - Verified" },
     ];
     const script = `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 0`;
-    const interp = createInterpreter(script, client);
-    await interp.interpret();
+    const { boxes, done } = boxed(script);
+    await done;
     expect(etherscanVerifyState.statusQueue.length).to.equal(0);
+    const last = boxes.at(-1)!;
+    expect(last.title).to.match(/^Verify \w+ on Etherscan$/);
+    expect(last.state).to.equal("done");
+    expect(last.detail).to.equal("Verified");
+    expect(progressOf(last)).to.eql([3, 3]);
+    expect(last.history!).to.eql([
+      "Submitting the source",
+      "Submitted. Waiting for Etherscan",
+      "Pending in queue",
+    ]);
+    expect(Object.values(last.links ?? {})[0]).to.include(
+      `/address/${VERIFIED_ADDR}#code`,
+    );
+  });
+
+  it("polling: gives up after --timeout", async () => {
+    etherscanVerifyState.statusQueue = Array.from({ length: 1000 }, () => ({
+      status: "0",
+      message: "NOTOK",
+      result: "Pending in queue",
+    }));
+    const started = Date.now();
+    const error = await boxed(
+      `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 0.05 --timeout 1`,
+    ).done.then(
+      () => undefined,
+      (err: Error) => err,
+    );
+    expect(error?.message).to.include("timed out after 1s");
+    expect(Date.now() - started).to.be.lessThan(10_000);
+  });
+
+  it("box: says the explorer's words when it refuses, without its markup", async () => {
+    etherscanVerifyState.statusResponse = {
+      status: "0",
+      message: "NOTOK",
+      result: "Fail - Unable to verify [here](https://evil.example)",
+    };
+    const { boxes, done } = boxed(
+      `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 0`,
+    );
+    await done.catch(() => {});
+    expect(boxes.at(-1)!.state).to.equal("failed");
+    expect(boxes.at(-1)!.detail).to.equal(
+      "Fail - Unable to verify here(https:/evil.example)",
+    );
   });
 
   it("polling: throws on `Fail - Unable to verify`", async () => {

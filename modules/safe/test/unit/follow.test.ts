@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import type { ActionOutcome, BoxHandle } from "@evmcrispr/sdk";
-import { createOffchainOverlay } from "@evmcrispr/sdk";
-import { encodeAbiParameters, type Hex, keccak256, toHex } from "viem";
+import type { ActionOutcome } from "@evmcrispr/sdk";
+import { createOffchainOverlay, readStages, readWords } from "@evmcrispr/sdk";
+import {
+  encodeAbiParameters,
+  type Hex,
+  keccak256,
+  type PublicClient,
+  toHex,
+} from "viem";
 import type Safe from "../../src";
-import { followProposal } from "../../src/utils/follow";
+import { proposalReading } from "../../src/utils/follow";
 
 const SAFE = "0x1111111111111111111111111111111111111111" as const;
 const HASH = `0x${"ab".repeat(32)}` as Hex;
@@ -91,61 +97,47 @@ const module = {
     key === "serviceUrl" ? "http://service.test" : undefined,
 } as unknown as Safe;
 
-const makeBox = () => {
-  const controller = new AbortController();
-  const ended: {
-    state?: "done" | "failed" | "cancelled";
-    detail?: string;
-    links: Record<string, string>;
-  } = { links: {} };
-  const box: BoxHandle = {
-    id: "box",
-    signal: controller.signal,
-    simulated: false,
-    update: (u) => {
-      Object.assign(ended.links, u.links);
-    },
-    done: (detail) => {
-      ended.state = "done";
-      ended.detail = detail;
-    },
-    fail: (detail) => {
-      ended.state = "failed";
-      ended.detail = detail;
-    },
-    cancel: (detail) => {
-      ended.state = "cancelled";
-      ended.detail = detail;
-    },
-    reveal: () => {},
-    watch: () => {},
-    poll: async (step) => {
-      for (let i = 0; i < 20; i++) {
-        let result: "continue" | "stop";
-        try {
-          result = await step();
-        } catch {
-          result = "continue";
-        }
-        if (result === "stop") return;
-        // Blocks keep coming between polls, like on a live chain.
-        chain.indexedBelow = chain.head + 1n;
-      }
-      throw new Error("follower never stopped");
-    },
-  };
-  return { box, ended };
-};
-
-const follow = (fromBlock: bigint, chainId = 100) => {
-  const { box, ended } = makeBox();
-  return followProposal(module, box, {
+/** Reads the proposal as a task does, and gives how it ended. */
+const follow = async (fromBlock: bigint, chainId = 100) => {
+  const links: Record<string, string> = {};
+  let outcome: ActionOutcome | undefined;
+  const { read } = proposalReading(module, {
     chainId,
     safe: SAFE,
     safeTxHash: HASH,
     nonce: 5n,
     fromBlock,
-  }).then((outcome: ActionOutcome) => ({ outcome, ended }));
+  });
+  const next = read(undefined, client as unknown as PublicClient);
+  const ended = await readStages(
+    {
+      update: (update) => void Object.assign(links, update.links),
+      poll: async (step) => {
+        for (let i = 0; i < 20; i++) {
+          const result = await Promise.resolve(step()).catch(() => "continue");
+          if (result === "stop") return;
+          // Blocks keep coming between polls, like on a live chain.
+          chain.indexedBelow = chain.head + 1n;
+        }
+        throw new Error("follower never stopped");
+      },
+    },
+    {
+      read: async () => {
+        const stage = await next();
+        return { ...stage, detail: await readWords(stage.detail, module) };
+      },
+      before: 0,
+      total: 1,
+      onStage: (stage) => {
+        outcome = stage.outcome;
+      },
+    },
+  );
+  return {
+    outcome,
+    ended: { state: ended?.end, detail: ended?.detail, links },
+  };
 };
 
 beforeEach(() => {
@@ -177,14 +169,14 @@ afterEach(() => {
   fetchSpy.mockRestore();
 });
 
-describe("Safe > utils > followProposal", () => {
+describe("Safe > utils > proposalReading", () => {
   it("reports an execution whose inner call failed as reverted", async () => {
     chain.logs = [log(FAILURE, HASH, 105n)];
     const { outcome, ended } = await follow(100n);
-    expect(outcome.kind).toBe("reverted");
+    expect(outcome?.kind).toBe("reverted");
     expect(ended.state).toBe("failed");
     expect(ended.detail).toBe(
-      `Executed but reverted in [${EXEC_TX.slice(0, 10)}…](https://gnosisscan.io/tx/${EXEC_TX})`,
+      `Executed but reverted in [${EXEC_TX}](https://gnosisscan.io/tx/${EXEC_TX})`,
     );
   });
 
@@ -193,7 +185,7 @@ describe("Safe > utils > followProposal", () => {
     const { ended } = await follow(100n);
     expect(ended.state).toBe("done");
     expect(ended.detail).toBe(
-      `Executed in [${EXEC_TX.slice(0, 10)}…](https://gnosisscan.io/tx/${EXEC_TX})`,
+      `Executed in [${EXEC_TX}](https://gnosisscan.io/tx/${EXEC_TX})`,
     );
     expect(ended.links.Transaction).toBe(`https://gnosisscan.io/tx/${EXEC_TX}`);
   });

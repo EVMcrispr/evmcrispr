@@ -1,7 +1,18 @@
-import { defineCommand, encodeAction, Num } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
 import { boundedRuntimeAmount, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Governor from "..";
 import { resolveVoteSupport } from "../argTypes";
+
+/** "Vote for proposal 42", "Vote against proposal 42". */
+function voteTitle(support: unknown, id: string): string {
+  if (isRuntimeValue(support)) return `Vote on proposal ${id}`;
+  return [
+    `Vote against proposal ${id}`,
+    `Vote for proposal ${id}`,
+    `Abstain on proposal ${id}`,
+  ][resolveVoteSupport(support)];
+}
 
 export default defineCommand<Governor>({
   smartSupport: { kind: "runtime" },
@@ -36,26 +47,35 @@ export default defineCommand<Governor>({
       description: "Reason for the vote, stored on-chain",
     },
   ],
-  async run(module, { governor, proposalId, support }, { opts }) {
+  async run(module, { governor, proposalId, support }, { opts, report }) {
     const supportValue = isRuntimeValue(support)
       ? boundedRuntimeAmount(module, support, 0n, 2n, "uint8")
       : Num.fromBigInt(BigInt(resolveVoteSupport(support)));
 
+    const send = (action: Action) =>
+      report
+        .task(
+          isRuntimeValue(proposalId)
+            ? "Vote on a proposal"
+            : words`${voteTitle(support, String(proposalId))}`,
+        )
+        .send("vote", action, { noun: "vote" });
+
     if (opts.reason !== undefined) {
-      return [
+      return send(
         encodeAction(governor, "castVoteWithReason(uint256,uint8,string)", [
           proposalId,
           supportValue,
           opts.reason,
         ]),
-      ];
+      );
     }
 
-    return [
+    return send(
       encodeAction(governor, "castVote(uint256,uint8)", [
         proposalId,
         supportValue,
       ]),
-    ];
+    );
   },
 });

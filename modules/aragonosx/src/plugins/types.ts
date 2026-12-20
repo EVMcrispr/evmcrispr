@@ -1,5 +1,5 @@
-import type { Action } from "@evmcrispr/sdk";
-import type { Address, Hex } from "viem";
+import type { Action, Stage } from "@evmcrispr/sdk";
+import type { Address, Hex, PublicClient } from "viem";
 import type { OsxAction } from "../utils/osxActions";
 
 /** Options collected by `propose` and handed to the adapter. */
@@ -19,6 +19,13 @@ export interface ProposeOpts {
   tryExecution?: boolean;
 }
 
+/** Where a proposal stands, for the box of the command that created it. */
+export type ProposalReader = (
+  client: PublicClient,
+  plugin: Address,
+  proposalId: bigint,
+) => Promise<Stage>;
+
 /** Encodes proposal-lifecycle calls for one governance plugin type. */
 export interface GovernanceAdapter {
   id: string;
@@ -29,6 +36,10 @@ export interface GovernanceAdapter {
     actions: OsxAction[],
     opts: ProposeOpts,
   ): Action[];
+  /** Absent for a plugin whose proposals are not followed. */
+  readProposal?: ProposalReader;
+  /** Its proposals execute in the call that creates them. */
+  immediate?: boolean;
   buildVote?(
     plugin: Address,
     proposalId: bigint | import("@evmcrispr/sdk/onchain").RuntimeValue,

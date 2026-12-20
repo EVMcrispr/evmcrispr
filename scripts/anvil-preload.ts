@@ -12,6 +12,7 @@
  */
 import { afterAll } from "bun:test";
 import {
+  atTestRunEnd,
   CHAIN_ID,
   claimAnvilPort,
   ensureAnvil,
@@ -50,6 +51,7 @@ if (endpoint) process.env[`EVMCRISPR_FORK_URL_${CHAIN_ID}`] ??= endpoint;
 // A preload's afterAll runs once, after every file (bun fires no "exit"
 // handler at the end of a test run).
 afterAll(() => {
+  for (const end of atTestRunEnd.splice(0)) end();
   anvil?.kill();
   release?.();
 });

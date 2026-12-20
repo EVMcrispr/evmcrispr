@@ -5,7 +5,9 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
+  words,
 } from "@evmcrispr/sdk";
+
 import { encodePacked, keccak256, parseAbi } from "viem";
 import type AragonOS from "..";
 import { _aragonEns } from "../helpers/aragonEns";
@@ -15,7 +17,7 @@ const registerAragonId = async (
   module: AragonOS,
   name: string,
   owner: string,
-): Promise<Action[]> => {
+): Promise<Action> => {
   const chainId = await module.getChainId();
 
   if (!ARAGON_REGISTRARS.has(chainId)) {
@@ -24,13 +26,11 @@ const registerAragonId = async (
     );
   }
 
-  return [
-    encodeAction(
-      ARAGON_REGISTRARS.get(chainId)!,
-      "register(bytes32 _subnode, address _owner)",
-      [keccak256(encodePacked(["string"], [name])), owner],
-    ),
-  ];
+  return encodeAction(
+    ARAGON_REGISTRARS.get(chainId)!,
+    "register(bytes32 _subnode, address _owner)",
+    [keccak256(encodePacked(["string"], [name])), owner],
+  );
 };
 
 export default defineCommand<AragonOS>({
@@ -45,7 +45,7 @@ export default defineCommand<AragonOS>({
     { name: "variable", type: "variable", description: "Variable name" },
     { name: "daoName", type: "string", description: "ENS name for the DAO" },
   ],
-  async run(module, { variable, daoName }) {
+  async run(module, { variable, daoName }, { report }) {
     const provider = await module.getClient();
 
     const bareTemplateRepoAddr: Address = (await _aragonEns(
@@ -81,17 +81,15 @@ export default defineCommand<AragonOS>({
       true,
     );
 
-    let registerAragonIdActions: Action[] = [];
+    const registerName = await registerAragonId(module, daoName, newDaoAddress);
 
-    registerAragonIdActions = await registerAragonId(
-      module,
-      daoName,
-      newDaoAddress,
-    );
-
-    return [
-      encodeAction(bareTemplateAddr!, "newInstance()", []),
-      ...registerAragonIdActions,
-    ];
+    return report
+      .task(words`Create the DAO ${daoName} at ${newDaoAddress}`)
+      .send(
+        "create the DAO",
+        encodeAction(bareTemplateAddr!, "newInstance()", []),
+        { noun: "creation" },
+      )
+      .send("register its name", registerName, { noun: "registration" });
   },
 });

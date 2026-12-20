@@ -72,7 +72,11 @@ export default defineCommand<Swaps>({
   completions: {
     to: () => [fieldItem("to")],
   },
-  async run(module, { amount, tokenIn, tokenOut, to }, { opts, interpreters }) {
+  async run(
+    module,
+    { amount, tokenIn, tokenOut, to },
+    { opts, interpreters, report },
+  ) {
     if (to !== "to")
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     return runSwap(
@@ -80,6 +84,7 @@ export default defineCommand<Swaps>({
       { kind: "exactIn", amount, tokenIn, tokenOut },
       opts,
       interpreters,
+      report,
     );
   },
 });

@@ -64,7 +64,7 @@ bridges:claim $transferId
 | `NativeBridge` (Ethereum → Arbitrum) | A token deposit is a retryable ticket that Arbitrum redeems by itself. When that automatic redeem fails, the ticket stays open for 7 days and `@bridges:status` reports `claimable`: run `claim` on Arbitrum to redeem it (`ArbRetryableTx.redeem`) |
 | `Across` / `LayerZero` / `CCIP` | Nothing to claim — relayers, executors and the DON deliver these. A LayerZero or CCIP message that arrived but did not execute (`@bridges:status` reports `failed`) is retried from LayerZero Scan or the CCIP Explorer, which the error links to |
 
-Claiming too early fails with the reason, and with a date when the chain gives one (attestation pending; no dispute game covering the withdrawal yet; proven, and finalizable from a given time). Poll `@bridges:status` until it reports `claimable`.
+A withdrawal that can be proven or finalized within the hour is waited for: `claim` shows the time left and goes on when it is over. Claiming earlier than that, or inside a batch, fails with the reason, and with a date when the chain gives one (attestation pending; no dispute game covering the withdrawal yet; proven, and finalizable from a given time). Claim again then, or poll `@bridges:status` until it reports `claimable`.
 
 Inside a `sim:fork`, claims are unnecessary: the simulation auto-relays the destination leg when you switch chains.
 

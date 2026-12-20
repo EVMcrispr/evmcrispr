@@ -61,6 +61,16 @@ describeCommand("forward", {
         expect(forwardActions).to.eql(expectedActions);
       },
     },
+    {
+      name: "should forward through an app it was told not to check",
+      script: `forward @app(acl) (
+    grant PAUSE_CONTRACT_ROLE on @app(disputable-conviction-voting.open) to @app(disputable-voting.open) @app(disputable-voting.open)
+  ) --check-forwarder false\n)`,
+      validate: async (actions) => {
+        expect(actions).to.have.length(1);
+        expect((actions[0] as { to: string }).to).to.equal(DAO.acl);
+      },
+    },
   ],
   errorCases: [
     {

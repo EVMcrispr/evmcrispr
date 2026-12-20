@@ -1,9 +1,14 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
 import { fetchArtifact } from "@evmcrispr/module-circom";
-import { type Action, isWalletAction } from "@evmcrispr/sdk";
+import { type Action, type Entry, isWalletAction } from "@evmcrispr/sdk";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
-import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  evml,
+  Interpreter,
+  progressOf,
+} from "@evmcrispr/test-utils/evml";
 import { gnosis } from "viem/chains";
 import { artifactUrls } from "../../../src/utils/proof";
 
@@ -25,12 +30,13 @@ beforeAll(async () => {
 const BOB = "1234567890123456789012345678901234567890";
 const CAROL = "9876543210987654321098765432109876543210";
 
-const runScript = async (script: string) => {
+const runScript = async (script: string, boxes: Entry[] = []) => {
   const walletClient = getWalletClients()[0];
   const account = walletClient.account!;
   const evm = new Interpreter(evml.registry, {
     account: account.address,
     transports: getTransports(),
+    onEntry: boxListener((snapshot) => boxes.push(snapshot)),
   });
   evm.switchChainId(gnosis.id);
   const actionCallback = async (action: Action) => {
@@ -64,7 +70,9 @@ describe("Semaphore > commands > lifecycle (create-group / add-member / prove / 
   it(
     "creates a group, proves membership with a wallet identity, validates on-chain and removes a member",
     async () => {
-      await runScript(`${OPEN_FORK}
+      const boxes: Entry[] = [];
+      await runScript(
+        `${OPEN_FORK}
   sim:expect @bool(@semaphore:size($group) == 3)
   sim:expect @bool(@semaphore:root($group) == @circom:tree.root(@semaphore:members($group)))
   semaphore:prove $proof --group $group --message "gm anon" --scope "test-poll"
@@ -75,7 +83,17 @@ describe("Semaphore > commands > lifecycle (create-group / add-member / prove / 
   sim:expect @bool(@semaphore:size($group) == 3)
   sim:expect @bool(@lang:at(@semaphore:members($group) 1) == 0)
   sim:expect @bool(@semaphore:root($group) == @circom:tree.root(@semaphore:members($group)))
-)`);
+)`,
+        boxes,
+      );
+      const proof = boxes.findLast((box) => box.title.startsWith("Prove "))!;
+      expect(proof.title).to.match(/^Prove membership of group \d+$/);
+      expect(proof).to.include({
+        state: "done",
+        detail: "Membership proof generated",
+        simulated: true,
+      });
+      expect(progressOf(proof)).to.deep.equal([3, 3]);
     },
     { timeout: 120_000 },
   );
@@ -85,7 +103,7 @@ describe("Semaphore > commands > lifecycle (create-group / add-member / prove / 
     async () => {
       await expectScriptError(
         `${OPEN_FORK}
-  semaphore:prove $proof --group $group --message 1 --scope 7
+  semaphore:prove $proof --group $group --message 1 --scope 7 --identity $me
   semaphore:validate $proof for $group
   semaphore:prove $again --group $group --message 2 --scope 7
   semaphore:validate $again for $group
@@ -114,6 +132,20 @@ sim:fork --using anvil (
     },
     { timeout: 60_000 },
   );
+
+  it("only proves with an identity of this session (--identity)", async () => {
+    await expectScriptError(
+      `load sim
+semaphore:identity $me
+sim:fork --using anvil (
+  sim:set-balance @me 1000e18
+  semaphore:create-group $group
+  semaphore:add-member [$me ${BOB}] to $group
+  semaphore:prove $proof --group $group --message 1 --scope 1 --identity ${BOB}
+)`,
+      `no identity with commitment ${BOB} in this session`,
+    );
+  });
 
   it("requires an identity for prove", async () => {
     await expectScriptError(

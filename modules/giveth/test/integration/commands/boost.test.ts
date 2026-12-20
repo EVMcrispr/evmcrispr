@@ -1,8 +1,18 @@
 import "../../setup";
 import { beforeAll, beforeEach, describe, it } from "bun:test";
-import { type Action, BindingsSpace, isWalletAction } from "@evmcrispr/sdk";
+import {
+  type Action,
+  BindingsSpace,
+  type Entry,
+  isWalletAction,
+} from "@evmcrispr/sdk";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
-import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+} from "@evmcrispr/test-utils/evml";
 import type { WalletClient } from "viem";
 import { recoverMessageAddress } from "viem";
 import { gnosis } from "viem/chains";
@@ -84,12 +94,17 @@ describe("Giveth > commands > boost > with wallet", () => {
     recordedLogins.length = 0;
   });
 
-  const runBoost = async (script: string, client?: WalletClient) => {
+  const runBoost = async (
+    script: string,
+    client?: WalletClient,
+    onBox?: (snapshot: Entry) => void,
+  ) => {
     const wallet = client ?? walletClient;
     const account = wallet.account!;
     const evm = new Interpreter(evml.registry, {
       account: account.address,
       transports: getTransports(),
+      onEntry: onBox && boxListener(onBox),
     });
     evm.switchChainId(gnosis.id);
 
@@ -105,6 +120,24 @@ describe("Giveth > commands > boost > with wallet", () => {
 
     return evm.interpret(`load giveth\n${script}`, actionCallback);
   };
+
+  it("shows the allocation it saved", async () => {
+    const boxes: Entry[] = [];
+    await runBoost(
+      "giveth:boost [evmcrispr wayback-machine] --with [70 30]",
+      undefined,
+      (s) => boxes.push(s),
+    );
+    expect(boxes.at(-1)).to.deep.include({
+      title: "Set your boosts on Giveth",
+      state: "done",
+      detail: "Saved",
+      steps: [
+        { state: "done", title: "evmcrispr: 70%" },
+        { state: "done", title: "wayback-machine: 30%" },
+      ],
+    });
+  });
 
   it("signs in with SIWE and replaces the boost allocation", async () => {
     const actions = await runBoost(

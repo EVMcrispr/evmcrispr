@@ -6,6 +6,7 @@ import {
 } from "@evmcrispr/sdk";
 import { toFunctionSelector } from "viem";
 import type AccessControl from "..";
+import { named } from "../named";
 import { smartManagerRoleId } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -39,7 +40,7 @@ export default defineCommand<AccessControl>({
       description: "Function signatures to gate",
     },
   ],
-  async run(_module, { manager, target, roleId, signatures }) {
+  async run(_module, { manager, target, roleId, signatures }, { report }) {
     const selectors = (signatures as unknown[]).map((sig) => {
       if (typeof sig !== "string") {
         throw new ErrorException(
@@ -53,12 +54,16 @@ export default defineCommand<AccessControl>({
       }
     });
 
-    return [
+    return named(
+      report,
       encodeAction(manager, "setTargetFunctionRole(address,bytes4[],uint64)", [
         target,
         selectors,
         smartManagerRoleId(roleId),
       ]),
-    ];
+      "Set the role that calls",
+      target,
+      { does: "set the role", noun: "change" },
+    );
   },
 });

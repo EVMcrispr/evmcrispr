@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { DELAY_MASTERCOPIES } from "../addresses";
 import {
@@ -40,7 +40,7 @@ export default defineCommand<Safe>({
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, { cooldown, expiration }, { opts }) {
+  async run(module, { cooldown, expiration }, { opts, report }) {
     const safe = await module.resolveSafe();
     const salt = opts.salt !== undefined ? toBigInt(opts.salt) : 0n;
     const mastercopy = await pickDeployedMastercopy(
@@ -62,11 +62,17 @@ export default defineCommand<Safe>({
 
     const delay = predictZodiacModuleAddress(mastercopy, initializer, salt);
 
-    module.context.log(`Installing Delay modifier at ${delay}`);
+    report.note(words`Installing Delay modifier at ${delay}`);
 
-    return [
-      encodeDeployModule(mastercopy, initializer, salt),
-      encodeAction(safe, "enableModule(address)", [delay]),
-    ];
+    return report
+      .task("Install the Delay modifier")
+      .send("deploy it", encodeDeployModule(mastercopy, initializer, salt), {
+        noun: "deployment",
+      })
+      .send(
+        "enable it on the Safe",
+        encodeAction(safe, "enableModule(address)", [delay]),
+        { noun: "change of the Safe" },
+      );
   },
 });

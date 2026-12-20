@@ -4,6 +4,7 @@ import {
   clientFor,
   ErrorException,
   encodeAction,
+  words,
 } from "@evmcrispr/sdk";
 import {
   smartAbiParameters,
@@ -27,6 +28,7 @@ import {
   CCIP_SELECTORS,
 } from "../addresses";
 import type { SourceTx } from "../utils/receipts";
+import { received } from "../utils/words";
 import { decodeCcipMessageSent } from "./lib/ccipMessage";
 import type {
   BridgeAdapter,
@@ -178,8 +180,8 @@ const ccip: BridgeAdapter = {
     };
   },
 
-  async buildBridge(module, req) {
-    const quote = req.quote ?? (await ccip.quote(module, req));
+  async buildBridge(module, req, { report }) {
+    const quote = req.quote ?? (await ccip.quote(module, req, report));
     const route = quote.route as {
       router: Address;
       selector: bigint;
@@ -216,9 +218,30 @@ const ccip: BridgeAdapter = {
     return "pending";
   },
 
+  stepsAfterSend() {
+    return 1;
+  },
+
+  async stage(_module, src, sent) {
+    if (!findCcipSend(src))
+      throw new ErrorException("no CCIP message in the transaction");
+    const links = { Message: explorerLink(src) };
+    // Not in Chainlink's API yet: it is indexed a moment after it is sent.
+    const message = await fetchCcipMessage(src.hash);
+    if (message?.status === "SUCCESS")
+      return { over: 1, end: "done", detail: received(sent), links };
+    if (message?.status === "FAILED" || message?.readyForManualExecution)
+      return {
+        over: 0,
+        end: "failed",
+        detail: words`Arrived but did not run. It needs a manual execution`,
+        links,
+      };
+    return { over: 0, detail: words`On its way`, links };
+  },
+
   async buildClaim(_module, src) {
-    const messageId = findMessageId(src);
-    const explorer = `https://ccip.chain.link/${messageId ? `msg/${messageId}` : `tx/${src.hash}`}`;
+    const explorer = explorerLink(src);
     const message = await fetchCcipMessage(src.hash);
     if (message?.status === "FAILED" || message?.readyForManualExecution) {
       throw new ErrorException(
@@ -232,6 +255,7 @@ const ccip: BridgeAdapter = {
 
   relayHandler: {
     id: "ccip",
+    name: "CCIP",
     sourceEvents() {
       // The OnRamp address is lane-specific, so match on topic alone.
       return [
@@ -259,8 +283,8 @@ const ccip: BridgeAdapter = {
     async buildDelivery(module, log, ctx): Promise<Action[]> {
       const transfer = decodeCcipTransfer(log);
       if (!transfer) {
-        module.context.log(
-          ":warning: couldn't decode the CCIP token transfer from the source event; skipping the simulated delivery",
+        ctx.report.warn(
+          "couldn't decode the CCIP token transfer from the source event; skipping the simulated delivery",
         );
         return [];
       }
@@ -272,8 +296,8 @@ const ccip: BridgeAdapter = {
             ctx.dstChainId,
             transfer.token,
           );
-      module.context.log(
-        ":warning: CCIP delivery is simulated by crediting the recipient — the OffRamp is not executed",
+      ctx.report.warn(
+        "CCIP delivery is simulated by crediting the recipient — the OffRamp is not executed",
       );
       const client = await module.getClient();
       const current = (await client
@@ -315,6 +339,11 @@ function findMessageId(src: SourceTx): Hex | undefined {
   // OnRamp 2.0's CCIPMessageSent indexes (destChainSelector, sender,
   // messageId); 1.5's CCIPSendRequested indexes nothing.
   return log.topics?.[3] as Hex | undefined;
+}
+
+function explorerLink(src: SourceTx): string {
+  const messageId = findMessageId(src);
+  return `https://ccip.chain.link/${messageId ? `msg/${messageId}` : `tx/${src.hash}`}`;
 }
 
 function findDestinationChain(src: {

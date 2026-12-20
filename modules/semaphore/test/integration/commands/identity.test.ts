@@ -3,11 +3,17 @@ import { expect as bunExpect, describe, it } from "bun:test";
 import {
   type Action,
   BindingsSpace,
+  type Entry,
   isWalletAction,
   type Num,
 } from "@evmcrispr/sdk";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
-import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import {
+  boxListener,
+  describeCommand,
+  evml,
+  Interpreter,
+} from "@evmcrispr/test-utils/evml";
 import { gnosis } from "viem/chains";
 import { IDENTITY_MESSAGE } from "../../../src/utils/identity";
 import { ANVIL0_COMMITMENT } from "../../fixtures/vectors";
@@ -16,9 +22,11 @@ describe("Semaphore > commands > identity <$variable>", () => {
   it("derives the identity from the wallet signature (deterministic per wallet)", async () => {
     const walletClient = getWalletClients()[0];
     const account = walletClient.account!;
+    const boxes: Entry[] = [];
     const evm = new Interpreter(evml.registry, {
       account: account.address,
       transports: getTransports(),
+      onEntry: boxListener((snapshot) => boxes.push(snapshot)),
     });
     evm.switchChainId(gnosis.id);
 
@@ -38,6 +46,14 @@ describe("Semaphore > commands > identity <$variable>", () => {
     bunExpect(signed).toEqual([IDENTITY_MESSAGE]);
     const bound = evm.getBinding("$id", BindingsSpace.USER) as Num;
     expect(bound.toBigInt()).to.equal(ANVIL0_COMMITMENT);
+    bunExpect(boxes.map((box) => [box.title, box.state, box.detail])).toEqual([
+      ["Semaphore identity", "active", "Waiting for wallet…"],
+      [
+        "Semaphore identity",
+        "done",
+        `Ready, commitment \`${ANVIL0_COMMITMENT}\``,
+      ],
+    ]);
   });
 });
 

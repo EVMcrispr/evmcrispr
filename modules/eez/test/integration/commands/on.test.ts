@@ -1,8 +1,10 @@
 import "../../setup";
+import { afterAll, beforeAll } from "bun:test";
 import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import {
   decodeFunctionData,
+  encodeFunctionData,
   getAddress,
   isAddressEqual,
   parseAbi,
@@ -11,25 +13,47 @@ import {
 import { eezBaseAbi } from "../../../src/abis";
 import { EEZ_CHAINS, EEZ_L2_MANAGER } from "../../../src/constants";
 import {
-  devnet,
-  ensureFunded,
+  eezForks,
   L1_ID,
   L2_ID,
   L2_ROLLUP_ID,
-  l1,
-  l1Wallet,
-  l2,
-  l2Wallet,
-  RECEIPT_TIMEOUT,
+  readTestnets,
+  sendAs,
+  USER,
   VALUE_BYTECODE,
-} from "../../devnet";
+} from "../../forks";
+
+// The blocks are only built here, never sent, but they read proxies that
+// the setup creates when missing: both run on the local forks.
+const forks = await eezForks();
+const l1 = forks.l1.client;
+const l2 = forks.l2.client;
+beforeAll(() => {
+  for (const fork of [forks.l1, forks.l2])
+    process.env[`EVMCRISPR_RPC_URL_${fork.chainId}`] = fork.url;
+});
+afterAll(() => readTestnets());
+
+const createProxy = (
+  side: "l1" | "l2",
+  original: `0x${string}`,
+  rollupId: bigint,
+) =>
+  sendAs(forks[side], USER, {
+    to: EEZ_CHAINS[forks[side].chainId].registry,
+    data: encodeFunctionData({
+      abi: eezBaseAbi,
+      functionName: "createCrossChainProxy",
+      args: [original, rollupId],
+    }),
+  });
 
 const valueAbi = parseAbi(["function setValue(uint256 v)"]);
 const ownerAbi = parseAbi(["function setOwner(address a)"]);
 const { registry } = EEZ_CHAINS[L1_ID];
 const freshAddress = (offset: bigint): `0x${string}` =>
-  `0x${toHex(BigInt(Date.now()) + offset, { size: 20 }).slice(2)}`;
-/** Targets nobody has proxied: fresh per run, so the create action is emitted. */
+  `0x${toHex(0xe2e2000n + offset, { size: 20 }).slice(2)}`;
+/** Targets nobody has proxied, so the create action is emitted. */
 const fresh = freshAddress(1n);
 const fresh2 = freshAddress(2n);
 const fresh4 = freshAddress(4n);
@@ -45,17 +69,10 @@ const proxyOf = (target: `0x${string}`) =>
   });
 
 const ensureKnownProxy = async () => {
-  await ensureFunded();
   const proxy = await proxyOf(KNOWN);
   const code = await l1.getCode({ address: proxy });
   if (code && code !== "0x") return;
-  const hash = await l1Wallet.writeContract({
-    address: registry,
-    abi: eezBaseAbi,
-    functionName: "createCrossChainProxy",
-    args: [KNOWN, L2_ROLLUP_ID],
-  });
-  await l1.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT });
+  await createProxy("l1", KNOWN, L2_ROLLUP_ID);
 };
 
 /** Make sure `original` (an address on the other side) has its proxy on
@@ -64,10 +81,10 @@ const ensureProxyOn = async (
   side: "l1" | "l2",
   original: `0x${string}`,
 ): Promise<`0x${string}`> => {
-  const [client, wallet, chainId, originalRollup] =
+  const [client, chainId, originalRollup] =
     side === "l1"
-      ? ([l1, l1Wallet, L1_ID, L2_ROLLUP_ID] as const)
-      : ([l2, l2Wallet, L2_ID, 0n] as const);
+      ? ([l1, L1_ID, L2_ROLLUP_ID] as const)
+      : ([l2, L2_ID, 0n] as const);
   const proxy = await client.readContract({
     address: EEZ_CHAINS[chainId].registry,
     abi: eezBaseAbi,
@@ -76,13 +93,7 @@ const ensureProxyOn = async (
   });
   const code = await client.getCode({ address: proxy });
   if (code && code !== "0x") return proxy;
-  const hash = await wallet.writeContract({
-    address: EEZ_CHAINS[chainId].registry,
-    abi: eezBaseAbi,
-    functionName: "createCrossChainProxy",
-    args: [original, originalRollup],
-  });
-  await client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT });
+  await createProxy(side, original, originalRollup);
   return proxy;
 };
 
@@ -99,7 +110,6 @@ describeCommand("on", {
   module: "eez",
   preamble: "load eez",
   chainId: L1_ID,
-  skip: !devnet,
   cases: [
     {
       name: "creates a missing proxy, then calls through it via the ingress",
@@ -226,7 +236,6 @@ describeCommand("on", {
       script: `eez:on chiadoX (\n  eez:on gnosisChiado (\n    exec ${KNOWN} setValue(uint256) 1\n  )\n)`,
       timeout: 120_000,
       setup: async () => {
-        await ensureFunded();
         await ensureProxyOn("l1", await ensureProxyOn("l2", KNOWN));
       },
       validate: async (actions) => {
@@ -245,7 +254,6 @@ describeCommand("on", {
       name: "creates the missing proxies of a nested block on both chains",
       script: `eez:on chiadoX (\n  eez:on gnosisChiado (\n    exec ${fresh4} setValue(uint256) 2\n  )\n)`,
       timeout: 120_000,
-      setup: () => ensureFunded(),
       validate: async (actions) => {
         expect(actions).to.have.lengthOf(5);
         const [toL2, createRemote, back, createHome, call] = actions as any[];
@@ -296,7 +304,6 @@ describeCommand("on", {
       ].join("\n"),
       timeout: 120_000,
       setup: async () => {
-        await ensureFunded();
         const first = await ensureProxyOn("l1", KNOWN);
         await ensureProxyOn("l1", await ensureProxyOn("l2", first));
       },

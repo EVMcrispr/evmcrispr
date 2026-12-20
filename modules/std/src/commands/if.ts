@@ -1,5 +1,5 @@
 import type { Action, BlockExpressionNode } from "@evmcrispr/sdk";
-import { defineCommand } from "@evmcrispr/sdk";
+import { defineCommand, passOn } from "@evmcrispr/sdk";
 import {
   defaultCompileCtx,
   encodeCond,
@@ -90,23 +90,25 @@ export default defineCommand<Std>({
           state.condition = parent;
         }
       }
-      return [];
+      return;
     }
 
     if (condition) {
-      return (await interpretNode(
-        thenBlock as BlockExpressionNode,
-        blockOpts,
-      )) as Action[];
+      return passOn(
+        (await interpretNode(
+          thenBlock as BlockExpressionNode,
+          blockOpts,
+        )) as Action[],
+      );
     }
 
     if (elseBlock) {
-      return (await interpretNode(
-        elseBlock as BlockExpressionNode,
-        blockOpts,
-      )) as Action[];
+      return passOn(
+        (await interpretNode(
+          elseBlock as BlockExpressionNode,
+          blockOpts,
+        )) as Action[],
+      );
     }
-
-    return [];
   },
 });

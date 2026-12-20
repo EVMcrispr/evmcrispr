@@ -25,6 +25,5 @@ export default defineCommand<Module, typeof ERRORS>({
     if (amount < 1) {
       fail("BelowMinimum", { minimum: 1n }, "each part is below the minimum");
     }
-    return [];
   },
 });

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "bun:test";
+import type { Eta, Step } from "@evmcrispr/sdk";
 import {
   countdownText,
   formatDuration,
   MAX_SEGMENTS,
   segments,
 } from "../../src/console/countdown";
+
+const bar = (eta: Eta | undefined, now: number, steps: Step[]) =>
+  segments({ eta, steps }, now);
 
 describe("countdown", () => {
   it("formats the two most significant units", () => {
@@ -35,9 +39,9 @@ describe("countdown", () => {
 
   it("grows the running step with its time, faint until it executes", () => {
     expect(
-      segments([1, 4], window, 130, [
+      bar(window, 130, [
         { state: "done" },
-        { state: "open", current: true },
+        { state: "active" },
         { state: "pending" },
         { state: "pending" },
       ]),
@@ -50,12 +54,16 @@ describe("countdown", () => {
   });
 
   it("keeps growing a step executed early, in solid colour, until its time is up", () => {
-    const opens = { label: "Segment 3 opens in", from: 100, until: 160 };
-    const early = segments([2, 4], opens, 130, [
+    const opens = {
+      label: "Segment 3 opens in",
+      from: 100,
+      until: 160,
+      step: 1,
+    };
+    const early = bar(opens, 130, [
       { state: "done", href: "https://explorer.cow.fi/gc/orders/0x1" },
       {
         state: "done",
-        current: true,
         href: "https://explorer.cow.fi/gc/orders/0x2",
       },
       { state: "pending" },
@@ -69,34 +77,67 @@ describe("countdown", () => {
     // The next step has not opened: it waits empty.
     expect(early?.[2]).toEqual({ kind: "pending" });
     // Once the countdown is gone (the box ended), done steps are full.
-    expect(
-      segments([1, 1], undefined, 0, [{ state: "done", current: true }])?.[0],
-    ).toEqual({ kind: "done", fill: 1, href: undefined });
+    expect(bar(undefined, 0, [{ state: "done" }])?.[0]).toEqual({
+      kind: "done",
+      fill: 1,
+      href: undefined,
+    });
+  });
+
+  it("fills an open step as far as it says, when no time is running", () => {
+    const at = (fill?: number) =>
+      bar(undefined, 0, [
+        { state: "done" },
+        { state: "active", fill },
+        { state: "pending" },
+      ])?.[1];
+    expect(at(0.45)).toEqual({ kind: "open", fill: 0.45 });
+    expect(at()).toEqual({ kind: "open", fill: 0 });
+    expect(at(7)).toEqual({ kind: "open", fill: 1 });
   });
 
   it("hatches missed steps, whatever order steps complete in", () => {
     expect(
-      segments([2, 4], window, 130, [
+      bar(window, 130, [
         { state: "done" },
-        { state: "missed" },
+        { state: "skipped" },
         { state: "done" },
-        { state: "open", current: true },
+        { state: "active" },
       ])?.map((s) => s.kind),
     ).toEqual(["done", "missed", "done", "open"]);
   });
 
-  it("without steps, fills the first done and grows the countdown's segment", () => {
-    expect(segments([1, 3], { ...window, segment: 1 }, 130)).toEqual([
+  it("without steps, an amount fills the first ones and the time the next", () => {
+    const amount = { done: 1, total: 3 };
+    expect(segments({ amount, eta: { ...window, step: 1 } }, 130)).toEqual([
       { kind: "done", fill: 1 },
       { kind: "open", fill: 0.5 },
       { kind: "pending" },
     ]);
-    expect(
-      segments([1, 3], undefined, 0, [{ state: "done" }])?.map((s) => s.kind),
-    ).toEqual(["done", "pending", "pending"]);
+    expect(segments({ amount }, 0)?.map((s) => s.kind)).toEqual([
+      "done",
+      "pending",
+      "pending",
+    ]);
   });
 
-  it("falls back to a plain bar with too many steps", () => {
-    expect(segments([0, MAX_SEGMENTS + 1], undefined, 0)).toBeNull();
+  it("draws the amount in place of the steps", () => {
+    const steps: Step[] = [{ state: "active" }];
+    expect(segments({ steps, amount: { done: 1, total: 2 } }, 0)).toHaveLength(
+      2,
+    );
+  });
+
+  it("falls back to a plain bar with too many steps, or parts to count", () => {
+    const steps = Array.from(
+      { length: MAX_SEGMENTS + 1 },
+      (): Step => ({ state: "pending" }),
+    );
+    expect(segments({ steps }, 0)).toBeNull();
+    expect(segments({ amount: { done: 62, total: 100 } }, 0)).toBeNull();
+    expect(
+      segments({ amount: { done: 1, total: 2, unit: "bytes" } }, 0),
+    ).toBeNull();
+    expect(segments({ amount: { done: 1 } }, 0)).toBeNull();
   });
 });

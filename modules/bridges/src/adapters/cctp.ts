@@ -1,5 +1,11 @@
 import type { Action } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException, encodeAction } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  compactAmount,
+  ErrorException,
+  encodeAction,
+  words,
+} from "@evmcrispr/sdk";
 import {
   amountParam,
   isRuntimeValue,
@@ -8,6 +14,7 @@ import {
 import type { Address, Hex } from "viem";
 import {
   encodeFunctionData,
+  formatUnits,
   keccak256,
   parseAbi,
   toEventSelector,
@@ -23,6 +30,7 @@ import {
   USDC,
 } from "../addresses";
 import type { SourceTx } from "../utils/receipts";
+import { received } from "../utils/words";
 import {
   addressToBytes32,
   bytes32ToAddress,
@@ -188,6 +196,7 @@ async function readCctpTransfer(
 
 const cctp: BridgeAdapter = {
   name: "CCTPv2",
+  label: "CCTP",
   kind: "onchain",
 
   supports(srcChainId, dstChainId, token) {
@@ -270,6 +279,29 @@ const cctp: BridgeAdapter = {
     }
   },
 
+  stepsAfterSend() {
+    return 2;
+  },
+
+  async stage(module, src, sent) {
+    const transfer = await readCctpTransfer(module, src);
+    if (transfer.kind === "received")
+      return { over: 2, end: "done", detail: received(sent) };
+    if (transfer.kind === "attested")
+      return {
+        over: 1,
+        end: "done",
+        detail: words`Attested. Run \`bridges:claim\` on ${chainLabel(transfer.dstChainId)} to receive it`,
+      };
+    const { delayReason } = transfer;
+    return {
+      over: 0,
+      detail: delayReason
+        ? words`Delayed: ${IRIS_DELAY_REASONS[delayReason] ?? delayReason}`
+        : words`Waiting for Circle's attestation`,
+    };
+  },
+
   async buildClaim(module, src, dstChainId) {
     const transfer = await readCctpTransfer(module, src);
     if (transfer.dstChainId !== dstChainId) {
@@ -296,16 +328,26 @@ const cctp: BridgeAdapter = {
         "Circle's attestation for this transfer expired before it was received, so Circle was asked to sign it again. Claim again once @bridges:status reports claimable.",
       );
     }
-    return [
-      encodeAction(CCTP_MESSAGE_TRANSMITTER_V2, "receiveMessage(bytes,bytes)", [
-        transfer.message,
-        transfer.attestation,
-      ]),
-    ];
+    const { amount } = decodeCctpBurnBody(
+      decodeCctpMessage(transfer.message).messageBody,
+    );
+    return {
+      actions: [
+        encodeAction(
+          CCTP_MESSAGE_TRANSMITTER_V2,
+          "receiveMessage(bytes,bytes)",
+          [transfer.message, transfer.attestation],
+        ),
+      ],
+      step: { does: "receive it", noun: "claim" },
+      before: 2,
+      amount: `${compactAmount(formatUnits(amount, 6))} USDC`,
+    };
   },
 
   relayHandler: {
     id: "cctp-v2",
+    name: "CCTP",
     sourceEvents() {
       return [
         { topic: MESSAGE_SENT_TOPIC, address: CCTP_MESSAGE_TRANSMITTER_V2 },

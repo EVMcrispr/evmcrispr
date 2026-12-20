@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, Num } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Giveth from "..";
@@ -26,7 +26,7 @@ export default defineCommand<Giveth>({
       description: "Accounts to unlock (defaults to the connected account)",
     },
   ],
-  async run(module, { round, account }, { interpreters }) {
+  async run(module, { round, account }, { interpreters, report }) {
     const { chainId, deployment } = await requireGivpower(module);
     const connected = await module.getSender();
     const accounts: Address[] =
@@ -51,11 +51,17 @@ export default defineCommand<Giveth>({
       });
     }
 
-    return [
-      encodeAction(deployment.lm, "unlock(address[],uint256)", [
-        accounts,
-        isRuntimeValue(round) ? round : Num(round),
-      ]),
-    ];
+    return report
+      .task(
+        words`Unlock the GIVpower of round ${words.or(round, "that ended")}`,
+      )
+      .send(
+        "unlock",
+        encodeAction(deployment.lm, "unlock(address[],uint256)", [
+          accounts,
+          isRuntimeValue(round) ? round : Num(round),
+        ]),
+        { noun: "unlock" },
+      );
   },
 });

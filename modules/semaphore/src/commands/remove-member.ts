@@ -9,6 +9,7 @@ import {
   encodeAction,
   fieldItem,
   Num,
+  words,
 } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { getGroupMembers } from "../utils/members";
@@ -33,7 +34,7 @@ export default defineCommand<Semaphore>({
     { name: "group", type: "number", description: "Group id" },
   ],
   completions: { from: () => [fieldItem("from")] },
-  async run(module, { commitment, from, group }) {
+  async run(module, { commitment, from, group }, { report }) {
     if (from !== "from") {
       throw new ErrorException(`expected keyword "from", got "${from}"`);
     }
@@ -41,7 +42,7 @@ export default defineCommand<Semaphore>({
     const groupId = parseGroupId(group);
     const target = parseFieldInput(commitment, "commitment");
     const h = await loadPoseidon2();
-    const members = await getGroupMembers(module, groupId, h);
+    const members = await getGroupMembers(module, groupId, h, report);
     const index = members.indexOf(target);
     if (index === -1) {
       throw new ErrorException(
@@ -49,12 +50,16 @@ export default defineCommand<Semaphore>({
       );
     }
     const { siblings } = leanProof(members, index, h);
-    return [
-      encodeAction(address, "removeMember(uint256,uint256,uint256[])", [
-        Num.fromBigInt(groupId),
-        Num.fromBigInt(target),
-        siblings.map(Num.fromBigInt),
-      ]),
-    ];
+    return report
+      .task(words`Remove a member from group ${groupId}`)
+      .send(
+        "remove the member",
+        encodeAction(address, "removeMember(uint256,uint256,uint256[])", [
+          Num.fromBigInt(groupId),
+          Num.fromBigInt(target),
+          siblings.map(Num.fromBigInt),
+        ]),
+        { noun: "removal" },
+      );
   },
 });

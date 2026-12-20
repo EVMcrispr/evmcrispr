@@ -1,4 +1,10 @@
-import { defineCommand, ErrorException, encodeAction } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  encodeAction,
+  words,
+} from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { encodeAbiParameters, labelhash, parseAbi, zeroAddress } from "viem";
 import type Ens from "..";
@@ -77,7 +83,7 @@ export default defineCommand<Ens>({
         "Registry of the name's subnames on ENSv2 (default: none; not for locked names, whose controller creates one)",
     },
   ],
-  async run(module, { name }, { opts }) {
+  async run(module, { name }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     if (!isEth2LD(name)) {
@@ -131,6 +137,11 @@ export default defineCommand<Ens>({
       );
     }
     const locked = !!wrapper && (wrapper.fuses & CANNOT_UNWRAP) !== 0;
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(words`Migrate ${words.or(name, "the name")} to ENSv2`)
+        .send("migrate the name", actions, { noun: "migration" });
+
     if (locked && opts.subregistry !== undefined) {
       throw new ErrorException(
         `${name} is locked (CANNOT_UNWRAP burned): its migration creates its subregistry, so --subregistry does not apply`,
@@ -170,20 +181,20 @@ export default defineCommand<Ens>({
     // The owner hands the name's token to the controller; the sender is the
     // owner (or approved by it).
     if (wrapped) {
-      return [
+      return send(
         encodeAction(
           requireAddress(nameWrapperMap, chainId, "NameWrapper"),
           "safeTransferFrom(address,address,uint256,uint256,bytes)",
           [owner, controller, BigInt(node), 1, data],
         ),
-      ];
+      );
     }
-    return [
+    return send(
       encodeAction(
         baseRegistrar,
         "safeTransferFrom(address,address,uint256,bytes)",
         [owner, controller, id, data],
       ),
-    ];
+    );
   },
 });

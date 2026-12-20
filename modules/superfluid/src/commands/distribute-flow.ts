@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
@@ -10,6 +11,7 @@ import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
 import { parseFlowRateOrZero } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
+import { rateText } from "../utils/words";
 
 export default defineCommand<Superfluid>({
   smartSupport: { kind: "runtime" },
@@ -47,7 +49,7 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { rate, token, to, pool }, { opts }) {
+  async run(module, { rate, token, to, pool }, { opts, report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -56,12 +58,18 @@ export default defineCommand<Superfluid>({
     const flowRate = parseFlowRateOrZero(rate, "<rate>", module);
     const account = await module.getSender();
     const from = opts.from ?? account;
-    return [
-      encodeAction(
-        GDA_FORWARDER,
-        "distributeFlow(address,address,address,int96,bytes)",
-        [superToken, from, pool, amountParam(flowRate), "0x"],
-      ),
-    ];
+    return report
+      .task(
+        words`Distribute ${rateText(superToken, flowRate)} to the pool ${pool}`,
+      )
+      .send(
+        "distribute",
+        encodeAction(
+          GDA_FORWARDER,
+          "distributeFlow(address,address,address,int96,bytes)",
+          [superToken, from, pool, amountParam(flowRate), "0x"],
+        ),
+        { noun: "distribution" },
+      );
   },
 });

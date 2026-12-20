@@ -1,10 +1,12 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+
 import {
   isRuntimeValue,
   type RuntimeValue,
   smartRawAction,
 } from "@evmcrispr/sdk/onchain";
+import { zeroAddress } from "viem";
 import type Std from "..";
 
 export default defineCommand<Std>({
@@ -60,7 +62,7 @@ export default defineCommand<Std>({
       description: "Transaction nonce override",
     },
   ],
-  async run(_module, { to }, { opts }) {
+  async run(_module, { to }, { opts, report }) {
     const data = opts.data as `0x${string}` | RuntimeValue | undefined;
 
     if (!to && !data) {
@@ -104,6 +106,19 @@ export default defineCommand<Std>({
       action.nonce = Number(opts.nonce);
     }
 
-    return [action];
+    const sent =
+      opts.value === undefined
+        ? "data"
+        : words.amount(
+            zeroAddress,
+            isRuntimeValue(opts.value) ? opts.value : BigInt(opts.value),
+          );
+    return report
+      .task(
+        to
+          ? words`Send ${sent} to ${words.or(to, "an account")}`
+          : "Deploy a contract",
+      )
+      .send("send", action, { noun: "transfer" });
   },
 });

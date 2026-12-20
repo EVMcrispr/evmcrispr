@@ -63,14 +63,7 @@ export function exposeEvmlWorker(tag: EvmlTag): void {
       chainId: config.chainId,
       follow: config.follow,
       transports,
-      onLog: (message, _prev, meta) =>
-        post({
-          kind: "log",
-          id,
-          message,
-          ...(meta?.box ? { box: meta.box } : {}),
-        }),
-      onBox: (snapshot) => post({ kind: "box", id, snapshot }),
+      onEntry: (entry) => post({ kind: "entry", id, entry }),
       onOutput: (message) => post({ kind: "output", id, message }),
       onLine: (line) => post({ kind: "line", id, line }),
     });

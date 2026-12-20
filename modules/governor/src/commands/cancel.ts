@@ -1,5 +1,6 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Governor from "..";
+import { proposalName } from "../follow";
 import {
   collectBlockActions,
   governorExecutor,
@@ -29,8 +30,12 @@ export default defineCommand<Governor>({
       description: "Block of commands making up the proposal",
     },
   ],
-  async run(module, { governor, description, actions }, { interpreters }) {
-    const { targets, values, calldatas } = await collectBlockActions(
+  async run(
+    module,
+    { governor, description, actions },
+    { interpreters, report },
+  ) {
+    const { inner, targets, values, calldatas } = await collectBlockActions(
       "cancel",
       actions,
       interpreters,
@@ -40,7 +45,7 @@ export default defineCommand<Governor>({
       },
     );
 
-    return [
+    const cancel = [
       encodeAction(governor, "cancel(address[],uint256[],bytes[],bytes32)", [
         targets,
         values,
@@ -48,5 +53,9 @@ export default defineCommand<Governor>({
         hashDescription(description),
       ]),
     ];
+    return report
+      .task(words`Cancel proposal: ${proposalName(description)}`)
+      .send("cancel", cancel, { noun: "cancellation" })
+      .carry(inner, "Cancelled");
   },
 });

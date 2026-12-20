@@ -1,4 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import { smartAddressBytes } from "@evmcrispr/sdk/onchain";
 import type Ens from "..";
 import { v2Name, v2Resolver } from "../ethRegistry";
@@ -26,36 +27,43 @@ export default defineCommand<Ens>({
         "ENSIP-9/11 coin type (defaults to 60, ETH; e.g. @coinType(optimism); only EVM-style addresses are supported)",
     },
   ],
-  async run(module, { name, address, coinType }) {
+  async run(module, { name, address, coinType }, { report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
     const v2 = await v2Name(client, chainId, name);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Set the address of ${words.or(name, "the name")} to ${words.or(address, "an account")}`,
+        )
+        .send("set the address", actions, { noun: "change" });
+
     if (v2) {
       const resolver = v2Resolver(name, v2);
-      return [
+      return send(
         encodeAction(resolver, SET_ADDRESS, [
           dnsName(name),
           coinType ?? COIN_TYPE_ETH,
           smartAddressBytes(module, address),
         ]),
-      ];
+      );
     }
     const node = getNode(name);
     const resolver = await getRegistryResolver(client, chainId, node, name);
 
     if (coinType !== undefined) {
-      return [
+      return send(
         encodeAction(resolver, "setAddr(bytes32,uint256,bytes)", [
           node,
           coinType,
           smartAddressBytes(module, address),
         ]),
-      ];
+      );
     }
 
-    return [
+    return send(
       encodeAction(resolver, "setAddr(bytes32,address)", [node, address]),
-    ];
+    );
   },
 });

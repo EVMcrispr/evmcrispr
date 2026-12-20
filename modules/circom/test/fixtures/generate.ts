@@ -18,6 +18,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { silentReport } from "@evmcrispr/sdk";
 
 const CIRCUIT_SOURCE = `pragma circom 2.0.0;
 
@@ -85,7 +86,12 @@ const { bytecode: verifierBytecode, compilerLongVersion } = await compileCached(
   verifierSource,
   buildCompileOptions({ version: solcVersion }),
   {
-    log: (m: string) => console.log(m),
+    report: {
+      ...silentReport,
+      busy: (text) => {
+        if (text) console.log(text);
+      },
+    },
   },
 );
 console.log(`verifier compiled with solc ${compilerLongVersion}`);

@@ -3,7 +3,8 @@ import type {
   ActionHoldState,
   ActionReport,
   BatchedAction,
-  BoxSnapshot,
+  Entry,
+  Report,
   RpcAction,
   SmartBatchAction,
   TerminalAction,
@@ -13,6 +14,7 @@ import type {
 import {
   chainGateway,
   defaultTransport,
+  describeRevertData,
   ExitSignal,
   extractRevertData,
   gatewayEstimateFailure,
@@ -26,9 +28,11 @@ import {
   tracesCrossChainProxy,
   transportUrl,
   truncateAddress,
+  words,
 } from "@evmcrispr/sdk";
 import {
   checkSmartAccountReceipt,
+  failedAssertion,
   prepareSmartAccountSimulation,
   prepareSmartAccountTransaction,
 } from "@evmcrispr/sdk/onchain";
@@ -69,11 +73,8 @@ export type InterpretRunner = (
   hooks: {
     /** Sender account resolved from the config or wallet. */
     account?: Address;
-    /** Feed script log output into the execution's log stream (`meta.box`
-     *  tags status box lines). */
-    onLog(message: string, meta?: { box?: string }): void;
-    /** Feed status box snapshots to the config's box listener. */
-    onBox(snapshot: BoxSnapshot): void;
+    /** Feed what the run says to the config's listeners. */
+    onEntry(entry: Entry): void;
     /** Feed printed text to the configured output stream. */
     onOutput(message: string): void;
     /** Feed line progress to the config's line listener. */
@@ -90,9 +91,6 @@ export interface ExecuteOptions {
   /** Advanced: replace the local interpretation step (e.g. run it in a
    *  Web Worker). Action handling stays on the caller's side. */
   interpretRunner?: InterpretRunner;
-  /** Status updates (":success:...", ":waiting:..." conventions). Defaults
-   *  to the interpreter's log stream (i.e. the tag's `onLog`). */
-  onLog?: (message: string) => void;
   /** Use a maximum gas limit when the action doesn't specify one. */
   maximizeGasLimit?: boolean;
   /** Align the wallet with the chains the script switches to before
@@ -117,7 +115,8 @@ export type PrepareChain = (
 export interface ActionHandlerCtx {
   walletClient: WalletClient;
   getPublicClient(chainId?: number): PublicClient;
-  onLog(message: string): void;
+  /** Where a handler says what the user should know of what it sends. */
+  report: Pick<Report, "note" | "warn">;
   signal?: AbortSignal;
   /** Host-configured transports, keyed by chain id. */
   transports?: Record<number, Transport>;
@@ -614,8 +613,8 @@ async function sendThrough(
 ): Promise<Hash> {
   const account = ctx.walletClient.account;
   if (account?.type !== "local") {
-    ctx.onLog(
-      `:warning:This transaction must reach ${rpcUrl} — make sure the wallet's RPC for this network points there`,
+    ctx.report.warn(
+      words`This transaction must reach ${words.url(rpcUrl)} — make sure the wallet's RPC for this network points there`,
     );
     return ctx.walletClient.sendTransaction(request);
   }
@@ -918,7 +917,7 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
             "Read-only assertion action is missing a target address",
           );
         }
-        ctx.onLog(`Checking assertion at ${truncateAddress(action.to)}`);
+        // The run's assertion box says what is checked and how it went.
         try {
           await publicClient.call({
             to: action.to,
@@ -927,11 +926,18 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
             ...(action.value !== undefined ? { value: action.value } : {}),
           });
         } catch (err: any) {
+          const data = extractRevertData(err);
           const reason =
-            err?.shortMessage ?? err?.details ?? err?.message ?? String(err);
-          throw new Error(`Assertion failed: ${reason}`);
+            // The message the script gave it, or what a value it reads
+            // reverted with.
+            failedAssertion(data) ??
+            describeRevertData(data) ??
+            err?.shortMessage ??
+            err?.details ??
+            err?.message ??
+            String(err);
+          throw new Error(`Assertion failed: ${reason || "it does not hold"}`);
         }
-        ctx.onLog(":success:Assertion passed");
         return;
       }
 
@@ -1013,15 +1019,11 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
           "Cannot observe contract deployment transactions from other signers",
         );
       }
-      ctx.onLog(
-        `:waiting:Waiting for ${truncateAddress(action.from!)} to execute transaction to ${truncateAddress(action.to)}`,
-      );
       const observed = await observeTransaction({
         to: action.to,
         data: action.data,
         from: action.from!,
         publicClient,
-        onStatusUpdate: ctx.onLog,
         signal: ctx.signal,
       });
       ctx.onSent?.(observed.hash);
@@ -1057,10 +1059,6 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
           "A wallet batch cannot carry the fee a cross-chain call pays for its settlement. Send the cross-chain calls as their own transactions, or run the block through a Safe (safe:execute) to make them atomic.",
         );
       }
-
-      ctx.onLog(
-        `Executing batch of ${actions.length} transactions from ${truncateAddress(action.from)}`,
-      );
 
       const chain = chainFor(chainId, ctx);
       if (chain) {
@@ -1139,7 +1137,6 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
     },
 
     async rpc(action, ctx) {
-      ctx.onLog(`RPC call: ${action.method}`);
       return ctx.getPublicClient().request({
         method: action.method as any,
         params: action.params as any,
@@ -1149,14 +1146,13 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
     async terminal(action, ctx) {
       if (action.command === "wait") {
         const seconds = Number(action.args.seconds ?? 0);
-        ctx.onLog(`Waiting ${seconds}s before the next action`);
         await sleep(seconds * 1000, ctx.signal);
         return;
       }
       if (action.command.startsWith("io."))
         throw new Error("This execution host does not support local I/O");
-      ctx.onLog(
-        `Terminal action: ${action.command} ${JSON.stringify(action.args)}`,
+      ctx.report.note(
+        words`Terminal action: ${action.command} ${JSON.stringify(action.args)}`,
       );
     },
   };
@@ -1185,12 +1181,9 @@ export async function executeScript(
     config.account ?? (walletClient?.account?.address as Address | undefined);
 
   const interpreter = new Interpreter(registry, { ...config, account });
-  interpreter.registerLogListener((message) => {
-    logs.push(message);
+  interpreter.registerLogListener((line) => {
+    logs.push(line);
   });
-
-  const onLog =
-    options.onLog ?? ((message: string) => interpreter.log(message));
 
   const getPublicClient = (chainId?: number): PublicClient => {
     if (chainId !== undefined) {
@@ -1255,7 +1248,7 @@ export async function executeScript(
         return walletClient;
       },
       getPublicClient,
-      onLog,
+      report: interpreter.report,
       signal: handlerSignal,
       transports: config.transports,
       onSent: report ? (hash) => report.sent(hash) : undefined,
@@ -1319,8 +1312,7 @@ export async function executeScript(
   try {
     await runInterpret(source, dispatch, {
       account,
-      onLog: (message, meta) => interpreter.log(message, meta),
-      onBox: (snapshot) => config.onBox?.(snapshot),
+      onEntry: (entry) => interpreter.show(entry),
       onOutput: (message) => interpreter.output(message),
       onLine: (line) => config.onLine?.(line),
       signal: options.signal,

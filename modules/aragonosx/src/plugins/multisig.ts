@@ -1,5 +1,6 @@
 import { ErrorException } from "@evmcrispr/sdk";
 import { parseAbi } from "viem";
+import { readMultisig } from "../follow";
 import { abiAction } from "../utils/encode";
 import type { GovernanceAdapter } from "./types";
 
@@ -12,6 +13,7 @@ export const MULTISIG_ABI = parseAbi([
 const multisig: GovernanceAdapter = {
   id: "multisig",
   repoSubdomains: ["multisig"],
+  readProposal: readMultisig,
 
   buildCreateProposal(plugin, actions, opts) {
     if (opts.vote !== undefined) {

@@ -42,7 +42,7 @@ const run = (id: string, revisionId: string, status: string) => ({
   status: status as "success",
   startedAt: 5,
   by: me,
-  console: { slots: [], boxes: {}, live: 0 },
+  console: { version: 2, items: [], entries: {}, live: 0 },
   errors: [],
   output: "",
   executedCount: 0,

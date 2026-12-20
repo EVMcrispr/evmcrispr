@@ -70,8 +70,8 @@ for (const using of ["ethereumjs", "rpc"] as const)
       );
       expect(result.error).toBeUndefined();
       const logs = result.logs.join("\n");
-      expect(logs).toContain(`Simulation: ${A} confirms`);
-      expect(logs).toContain(`Simulation: ${B} confirms`);
+      expect(logs).toContain(`Proposed and confirmed by ${A} on the fork`);
+      expect(logs).toContain(`${B} confirms it on the fork`);
       // Nothing left the run.
       expect(serviceState.proposals).toHaveLength(0);
       expect(serviceState.confirmations).toHaveLength(0);
@@ -170,7 +170,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
         ].join("\n"),
       );
       expect(result.error).toBeUndefined();
-      expect(result.logs.join("\n")).toContain(`as delegate of ${A}`);
+      expect(result.logs.join("\n")).toContain(`as a delegate of ${A}`);
       expect(serviceState.delegates).toHaveLength(0);
 
       const removed = await simulate(

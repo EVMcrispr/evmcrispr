@@ -21,6 +21,7 @@ export function registerSimRelayHandler(
   module: Module,
   handler: {
     id: string;
+    name?: string;
     sourceEvents: (srcChainId: number) => { topic: string; address?: string }[];
     parse: (log: any, ctx: any) => Promise<{ dstChainId: number } | null>;
     buildDelivery: (module: Module, log: any, ctx: any) => Promise<any[]>;

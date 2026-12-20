@@ -4,6 +4,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import {
   amountParam,
@@ -29,19 +30,25 @@ export default defineCommand<Semaphore>({
     { name: "group", type: "number", runtime: true, description: "Group id" },
   ],
   completions: { to: () => [fieldItem("to")] },
-  async run(module, { commitment, to, group }) {
+  async run(module, { commitment, to, group }, { report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
     const { address } = await requireSemaphore(module);
     const groupId = isRuntimeValue(group) ? group : parseGroupId(group);
     if (isRuntimeValue(commitment) && /\[\]$/.test(commitment.abiType.type)) {
-      return [
-        encodeAction(address, "addMembers(uint256,uint256[])", [
-          amountParam(groupId),
-          commitment,
-        ]),
-      ];
+      return report
+        .task(
+          words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+        )
+        .send(
+          "add to the group",
+          encodeAction(address, "addMembers(uint256,uint256[])", [
+            amountParam(groupId),
+            commitment,
+          ]),
+          { noun: "addition" },
+        );
     }
     if (isRuntimeValue(commitment)) {
       const length = commitment.abiType.type.match(/^uint256\[(\d+)\]$/)?.[1];
@@ -56,20 +63,32 @@ export default defineCommand<Semaphore>({
       const commitments = commitment.map((c, i) =>
         isRuntimeValue(c) ? c : parseFieldInput(c, `commitment[${i}]`),
       );
-      return [
-        encodeAction(address, "addMembers(uint256,uint256[])", [
-          amountParam(groupId),
-          commitments.map(amountParam),
-        ]),
-      ];
+      return report
+        .task(
+          words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+        )
+        .send(
+          "add to the group",
+          encodeAction(address, "addMembers(uint256,uint256[])", [
+            amountParam(groupId),
+            commitments.map(amountParam),
+          ]),
+          { noun: "addition" },
+        );
     }
-    return [
-      encodeAction(address, "addMember(uint256,uint256)", [
-        amountParam(groupId),
-        isRuntimeValue(commitment)
-          ? commitment
-          : amountParam(parseFieldInput(commitment, "commitment")),
-      ]),
-    ];
+    return report
+      .task(
+        words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+      )
+      .send(
+        "add to the group",
+        encodeAction(address, "addMember(uint256,uint256)", [
+          amountParam(groupId),
+          isRuntimeValue(commitment)
+            ? commitment
+            : amountParam(parseFieldInput(commitment, "commitment")),
+        ]),
+        { noun: "addition" },
+      );
   },
 });

@@ -9,6 +9,7 @@ export const givpowerAbi = parseAbi([
   "function balanceOf(address account) view returns (uint256)",
   "function currentRound() view returns (uint256)",
   "function roundEndsIn() view returns (uint256)",
+  "event TokenLocked(address indexed account, uint256 amount, uint256 rounds, uint256 untilRound)",
   "function calculatePower(uint256 amount, uint256 rounds) pure returns (uint256)",
   "function earned(address account) view returns (uint256)",
   // Total locked GIV (public struct getter: only the non-mapping field)

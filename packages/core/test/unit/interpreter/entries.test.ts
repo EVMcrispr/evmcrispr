@@ -1,17 +1,21 @@
 import { describe, expect, it } from "bun:test";
 import { getEventListeners } from "node:events";
-import type { Action, BoxSnapshot } from "@evmcrispr/sdk";
-import { BoxRegistry } from "../../../src/interpreter/boxes";
+import type { Action, Entry, Progress, ProgressReporter } from "@evmcrispr/sdk";
+import { EntryRegistry } from "../../../src/interpreter/entries";
+import { EntryLines } from "../../../src/interpreter/entry-lines";
 import { OutcomeRegistry } from "../../../src/interpreter/outcomes";
 
 function setup(realRun = true, { realSleep = false } = {}) {
   const outcomes = new OutcomeRegistry();
-  const snapshots: BoxSnapshot[] = [];
+  const snapshots: Entry[] = [];
   const lines: string[] = [];
-  const boxes = new BoxRegistry({
+  const printed = new EntryLines((line) => lines.push(line));
+  const boxes = new EntryRegistry({
     outcomes,
-    emit: (s) => snapshots.push(s),
-    log: (m, box) => lines.push(`${box}|${m}`),
+    emit: (s) => {
+      snapshots.push(s);
+      printed.entry(s);
+    },
     sleep: realSleep
       ? undefined
       : (ms, signal) =>
@@ -24,7 +28,7 @@ function setup(realRun = true, { realSleep = false } = {}) {
           }),
   });
   const open = (
-    o: Parameters<BoxRegistry["open"]>[0] extends infer T
+    o: Parameters<EntryRegistry["open"]>[0] extends infer T
       ? Omit<T & object, "simulated" | "realRun">
       : never,
     simulated = false,
@@ -34,22 +38,22 @@ function setup(realRun = true, { realSleep = false } = {}) {
 
 const tx = (): Action => ({ to: "0x01", data: "0x" });
 
-describe("BoxRegistry", () => {
+describe("EntryRegistry", () => {
   it("emits a snapshot and a tagged log line per change", () => {
     const { open, snapshots, lines } = setup();
     const box = open({ title: "CoW TWAP 0x45", detail: "Waiting" });
-    box.update({ detail: "1/4 executed", progress: [1, 4] });
+    box.update({ detail: "1/4 executed", amount: { done: 1, total: 4 } });
     box.done("Finished");
     expect(snapshots.map((s) => [s.state, s.detail])).toEqual([
-      ["live", "Waiting"],
-      ["live", "1/4 executed"],
+      ["active", "Waiting"],
+      ["active", "1/4 executed"],
       ["done", "Finished"],
     ]);
     expect(snapshots.at(-1)!.history).toEqual(["Waiting", "1/4 executed"]);
     expect(lines).toEqual([
-      `${box.id}|CoW TWAP 0x45: Waiting`,
-      `${box.id}|CoW TWAP 0x45: 1/4 executed`,
-      `${box.id}|CoW TWAP 0x45: Finished`,
+      "CoW TWAP 0x45: Waiting",
+      "CoW TWAP 0x45: 1/4 executed",
+      "CoW TWAP 0x45: Finished",
     ]);
   });
 
@@ -147,7 +151,7 @@ describe("BoxRegistry", () => {
         }),
       ]);
       expect(snapshots.at(-1)).toMatchObject({
-        state: "cancelled",
+        state: "stopped",
         detail: "Stopped following",
       });
       expect(box.signal.aborted).toBe(true);
@@ -167,12 +171,12 @@ describe("BoxRegistry", () => {
   it("does not publish or log no-op updates", () => {
     const { open, snapshots, lines } = setup();
     const box = open({ title: "Safe tx", detail: "1/2 confirmations" });
-    box.update({ detail: "1/2 confirmations", progress: [1, 2] });
-    box.update({ detail: "1/2 confirmations", progress: [1, 2] });
+    box.update({ detail: "1/2 confirmations", amount: { done: 1, total: 2 } });
+    box.update({ detail: "1/2 confirmations", amount: { done: 1, total: 2 } });
     box.update({});
     expect(snapshots).toHaveLength(2);
-    expect(lines).toEqual([`${box.id}|Safe tx: 1/2 confirmations`]);
-    box.update({ progress: [1, 2], links: { safe: "https://x" } });
+    expect(lines).toEqual(["Safe tx: 1/2 confirmations"]);
+    box.update({ amount: { done: 1, total: 2 }, links: { safe: "https://x" } });
     box.update({ links: { safe: "https://x" } });
     expect(snapshots).toHaveLength(3);
     expect(lines).toHaveLength(1);
@@ -201,7 +205,7 @@ describe("BoxRegistry", () => {
       state: "done",
       detail: "4/4 executed",
     });
-    expect(lines).toEqual([`${box.id}|T: 4/4 executed`]);
+    expect(lines).toEqual(["T: 4/4 executed"]);
   });
 
   it("parents a following box under its carrier box, even when the carrier appears later", () => {
@@ -276,9 +280,9 @@ describe("BoxRegistry", () => {
   it("cancel ends a box cancelled with its detail", () => {
     const { open, snapshots } = setup();
     const box = open({ title: "CoW TWAP", detail: "1/4 executed" });
-    box.cancel("Cancelled on-chain");
+    box.stop("Cancelled on-chain");
     expect(snapshots.at(-1)).toMatchObject({
-      state: "cancelled",
+      state: "stopped",
       detail: "Cancelled on-chain",
       history: ["1/4 executed"],
     });
@@ -299,7 +303,7 @@ describe("BoxRegistry", () => {
     controller.abort();
     await expect(waiting).rejects.toThrow("Execution cancelled");
     expect(snapshots.at(-1)).toMatchObject({
-      state: "cancelled",
+      state: "stopped",
       detail: "Stopped following",
     });
   });
@@ -322,11 +326,11 @@ describe("BoxRegistry", () => {
     const last = (title: string) =>
       snapshots.filter((s) => s.title === title).at(-1);
     expect(last("Proposal")).toMatchObject({
-      state: "cancelled",
+      state: "stopped",
       detail: "Stopped following: the script failed",
     });
     expect(last("TWAP")).toMatchObject({
-      state: "cancelled",
+      state: "stopped",
       detail: "Stopped following: the script failed",
     });
     expect(last("Waiting")).toMatchObject({
@@ -346,19 +350,22 @@ describe("BoxRegistry", () => {
       state: "done",
       detail: "Simulation ended",
     });
-    expect(last("Real")!.state).toBe("live");
+    expect(last("Real")!.state).toBe("active");
   });
 });
 
-describe("BoxRegistry countdown", () => {
-  it("publishes countdown changes without a log line, and clears it when the box ends", () => {
+describe("EntryRegistry eta", () => {
+  it("publishes eta changes without a log line, and clears it when the box ends", () => {
     const outcomes = new OutcomeRegistry();
-    const snapshots: BoxSnapshot[] = [];
+    const snapshots: Entry[] = [];
     const lines: string[] = [];
-    const boxes = new BoxRegistry({
+    const printed = new EntryLines((line) => lines.push(line));
+    const boxes = new EntryRegistry({
       outcomes,
-      emit: (s) => snapshots.push(s),
-      log: (m) => lines.push(m),
+      emit: (s) => {
+        snapshots.push(s);
+        printed.entry(s);
+      },
     });
     const box = boxes.open({
       title: "T",
@@ -366,37 +373,38 @@ describe("BoxRegistry countdown", () => {
       simulated: false,
       realRun: () => true,
     });
-    const countdown = {
+    const eta = {
       label: "Next part in",
       from: 100,
       until: 160,
-      segment: 1,
+      step: 1,
     };
-    box.update({ countdown });
-    box.update({ countdown }); // unchanged: not republished
-    expect(snapshots.at(-1)!.countdown).toEqual(countdown);
+    box.update({ eta });
+    box.update({ eta }); // unchanged: not republished
+    expect(snapshots.at(-1)!.eta).toEqual(eta);
     expect(snapshots).toHaveLength(2);
     expect(lines).toEqual(["T: d"]);
-    box.update({ countdown: null });
-    expect(snapshots.at(-1)!.countdown).toBeUndefined();
-    box.update({ countdown });
+    box.update({ eta: null });
+    expect(snapshots.at(-1)!.eta).toBeUndefined();
+    box.update({ eta });
     box.done("Finished");
-    expect(snapshots.at(-1)).toMatchObject({
-      state: "done",
-      countdown: undefined,
-    });
+    expect(snapshots.at(-1)!.state).toBe("done");
+    expect(snapshots.at(-1)!.eta).toBeUndefined();
   });
 });
 
-describe("BoxRegistry hidden boxes", () => {
+describe("EntryRegistry hidden boxes", () => {
   const setup = () => {
     const outcomes = new OutcomeRegistry();
-    const snapshots: BoxSnapshot[] = [];
+    const snapshots: Entry[] = [];
     const lines: string[] = [];
-    const boxes = new BoxRegistry({
+    const printed = new EntryLines((line) => lines.push(line));
+    const boxes = new EntryRegistry({
       outcomes,
-      emit: (s) => snapshots.push(s),
-      log: (m) => lines.push(m),
+      emit: (s) => {
+        snapshots.push(s);
+        printed.entry(s);
+      },
     });
     return { boxes, snapshots, lines };
   };
@@ -416,7 +424,7 @@ describe("BoxRegistry hidden boxes", () => {
     box.reveal();
     expect(snapshots).toHaveLength(1);
     expect(snapshots[0]).toMatchObject({
-      state: "live",
+      state: "active",
       detail: "Executed 0/4",
     });
     expect(lines).toEqual(["TWAP: Executed 0/4"]);
@@ -442,5 +450,237 @@ describe("BoxRegistry hidden boxes", () => {
     box.fail("Not registered: rejected");
     await waiting;
     expect(snapshots).toEqual([]);
+  });
+});
+
+describe("EntryRegistry states and steps", () => {
+  it("is whole and plain from the start", () => {
+    const { open, snapshots } = setup();
+    const entry = open({ title: "T", steps: [{ state: "pending" }] });
+    expect(snapshots).toEqual([
+      {
+        id: entry.id,
+        title: "T",
+        state: "active",
+        severity: "info",
+        permanent: true,
+        steps: [{ state: "pending" }],
+        simulated: false,
+      },
+    ]);
+  });
+
+  it("the step it was at ends the way the entry does", () => {
+    const steps = [
+      { state: "done" },
+      { state: "active" },
+      { state: "pending" },
+    ] as const;
+    const ended = (end: "fail" | "stop") => {
+      const { open, snapshots } = setup();
+      const entry = open({ title: "T", steps: [...steps] });
+      entry.update({ eta: { label: "Next", from: 1, until: 2 } });
+      entry[end]("over");
+      return snapshots.at(-1)!;
+    };
+    const failed = ended("fail");
+    expect(failed.steps!.map((s) => s.state)).toEqual([
+      "done",
+      "failed",
+      "pending",
+    ]);
+    expect(failed.severity).toBe("error");
+    expect(failed.eta).toBeUndefined();
+    expect(ended("stop").steps![1].state).toBe("stopped");
+  });
+
+  it("a severity is kept to the end, but a failure is an error", () => {
+    const { open, snapshots } = setup();
+    const well = open({ title: "A" });
+    well.update({ severity: "warning" });
+    well.done("Proposed");
+    expect(snapshots.at(-1)!.severity).toBe("warning");
+    const badly = open({ title: "B" });
+    badly.update({ severity: "warning" });
+    badly.fail("no");
+    expect(snapshots.at(-1)!.severity).toBe("error");
+  });
+
+  it("null clears an amount and an eta", () => {
+    const { open, snapshots } = setup();
+    const entry = open({ title: "T" });
+    entry.update({ amount: { done: 1, total: 2 } });
+    entry.update({ amount: null });
+    expect("amount" in snapshots.at(-1)!).toBe(false);
+    entry.update({ amount: null });
+    expect(snapshots).toHaveLength(3);
+  });
+
+  it("a line is an entry that is over, with an id of its own", () => {
+    const { boxes, snapshots } = setup();
+    boxes.line("a note");
+    boxes.line("careful", { severity: "warning", exact: " <b> " });
+    boxes.line("no", { severity: "error" });
+    expect(snapshots.map(({ id: _, ...entry }) => entry)).toEqual([
+      { title: "a note", state: "done", severity: "info", permanent: true },
+      {
+        title: "careful",
+        state: "done",
+        severity: "warning",
+        permanent: true,
+        exact: " <b> ",
+      },
+      { title: "no", state: "failed", severity: "error", permanent: true },
+    ]);
+    expect(new Set(snapshots.map((s) => s.id)).size).toBe(3);
+    expect(boxes.liveCount()).toBe(0);
+  });
+});
+
+describe("EntryRegistry: what the calls are busy with", () => {
+  const make = () => {
+    const entries: Entry[] = [];
+    /** What a host shows: the words, or nothing once it is over. */
+    const seen: (Progress | null)[] = [];
+    const registry = new EntryRegistry({
+      outcomes: new OutcomeRegistry(),
+      emit: (e) => {
+        entries.push(e);
+        seen.push(
+          e.state === "done"
+            ? null
+            : ({ text: e.title, ...e.amount } as Progress),
+        );
+      },
+    });
+    return { entries, seen, registry };
+  };
+  const texts = (seen: (Progress | null)[]) => seen.map((p) => p?.text ?? null);
+
+  it("is one transient entry for the whole run", async () => {
+    const { entries, registry } = make();
+    await registry.during(async (busy) => busy("Compiling"));
+    await registry.during(async (busy) => busy("Proving", { done: 1 }));
+    expect(new Set(entries.map((e) => e.id)).size).toBe(1);
+    expect(entries.map(({ id: _, ...entry }) => entry)).toEqual([
+      {
+        title: "Compiling",
+        state: "active",
+        severity: "info",
+        permanent: false,
+      },
+      { title: "Compiling", state: "done", severity: "info", permanent: false },
+      {
+        title: "Proving",
+        state: "active",
+        severity: "info",
+        permanent: false,
+        amount: { done: 1 },
+      },
+      { title: "Proving", state: "done", severity: "info", permanent: false },
+    ]);
+    expect(registry.liveCount()).toBe(0);
+  });
+
+  it("shows each phase and clears it when the call returns", async () => {
+    const { seen, registry } = make();
+    const result = await registry.during(async (progress) => {
+      progress("Fetching");
+      progress("Proving");
+      return 7;
+    });
+    expect(result).toBe(7);
+    expect(texts(seen)).toEqual(["Fetching", "Proving", null]);
+  });
+
+  it("clears it when the call throws", async () => {
+    const { seen, registry } = make();
+    const failing = registry.during(async (progress) => {
+      progress("Compiling");
+      throw new Error("no");
+    });
+    await expect(failing).rejects.toThrow("no");
+    expect(texts(seen)).toEqual(["Compiling", null]);
+  });
+
+  it("a call that says nothing shows nothing", async () => {
+    const { seen, registry } = make();
+    await registry.during(async (progress) => progress(null));
+    expect(seen).toEqual([]);
+  });
+
+  it("ignores what a call reports after it is over", async () => {
+    const { seen, registry } = make();
+    let late!: ProgressReporter;
+    await registry.during(async (progress) => {
+      late = progress;
+    });
+    late("Still fetching");
+    expect(seen).toEqual([]);
+  });
+
+  it("shows the call that spoke last, and the other one again after it", async () => {
+    const { seen, registry } = make();
+    await registry.during(async (outer) => {
+      outer("Fetching");
+      await registry.during(async (inner) => inner("Compiling"));
+      outer("Fetching more");
+    });
+    expect(texts(seen)).toEqual([
+      "Fetching",
+      "Compiling",
+      "Fetching",
+      "Fetching more",
+      null,
+    ]);
+  });
+
+  it("holds back amounts that move fast, and always shows the last", async () => {
+    const { seen, registry } = make();
+    await registry.during(async (progress) => {
+      for (let done = 0; done <= 1000; done++)
+        progress("Fetching", { done, total: 1000, unit: "bytes" });
+      await Bun.sleep(150);
+    });
+    expect(seen).toEqual([
+      { text: "Fetching", done: 0, total: 1000, unit: "bytes" },
+      { text: "Fetching", done: 1000, total: 1000, unit: "bytes" },
+      null,
+    ]);
+  });
+
+  it("says the same thing once", async () => {
+    const { seen, registry } = make();
+    await registry.during(async (progress) => {
+      for (let i = 0; i < 3; i++) progress("Compiling");
+    });
+    expect(texts(seen)).toEqual(["Compiling", null]);
+  });
+
+  it("an amount held back does not come after the end", async () => {
+    const { seen, registry } = make();
+    await registry.during(async (progress) => {
+      progress("Fetching", { done: 0, total: 2 });
+      progress("Fetching", { done: 1, total: 2 });
+    });
+    await Bun.sleep(130);
+    expect(seen.at(-1)).toBeNull();
+    expect(seen).toHaveLength(2);
+  });
+
+  it("closing clears it and stops listening to calls still busy", async () => {
+    const { seen, registry } = make();
+    let end!: () => void;
+    const busy = registry.during(async (progress) => {
+      progress("Proving");
+      await new Promise<void>((r) => {
+        end = r;
+      });
+      progress("Too late");
+    });
+    registry.close();
+    end();
+    await busy;
+    expect(texts(seen)).toEqual(["Proving", null]);
   });
 });

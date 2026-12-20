@@ -1,8 +1,10 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import {
   amountParam,
@@ -47,7 +49,7 @@ export default defineCommand<Superfluid>({
     amount: () => [fieldItem("max")],
     of: () => [fieldItem("of")],
   },
-  async run(module, { amount, of, token }) {
+  async run(module, { amount, of, token }, { report }) {
     if (of !== "of") {
       throw new ErrorException(`expected keyword "of", got "${of}"`);
     }
@@ -75,14 +77,18 @@ export default defineCommand<Superfluid>({
       if (!isRuntimeValue(parsed) && parsed <= 0n)
         throw new ErrorException("nothing to unwrap");
     } else parsed = parseAmount(amount, "<amount>", module);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(words`Unwrap ${words.amount(superToken, parsed)}`)
+        .send("unwrap", actions, { noun: "unwrap" });
 
     const chainId = await module.getChainId();
     if (isNativeSuperToken(chainId, superToken)) {
-      return [
+      return send(
         encodeAction(superToken, "downgradeToETH(uint256)", [
           amountParam(parsed),
         ]),
-      ];
+      );
     }
 
     const underlying = await getUnderlyingToken(module, superToken);
@@ -91,8 +97,8 @@ export default defineCommand<Superfluid>({
         `${superToken} is a pure SuperToken with no underlying token to unwrap`,
       );
     }
-    return [
+    return send(
       encodeAction(superToken, "downgrade(uint256)", [amountParam(parsed)]),
-    ];
+    );
   },
 });

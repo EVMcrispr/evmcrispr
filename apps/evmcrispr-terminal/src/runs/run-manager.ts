@@ -26,7 +26,7 @@ import {
   emptyConsole,
   reduceConsole,
 } from "@evmcrispr/editor";
-import type { Action } from "@evmcrispr/sdk";
+import type { Action, Entry } from "@evmcrispr/sdk";
 import {
   type Author,
   head,
@@ -59,6 +59,9 @@ export interface LiveRun {
   /** 1-based line being executed, while the script runs. */
   line: number | null;
   phase: RunPhase | null;
+  /** What the running line is busy with. Not in the record: it is never
+   *  stored. */
+  busy: Entry | null;
   held: Held<Action> | null;
   /** What a real run sent, once it ended. */
   executed: { action: Action; result?: unknown }[];
@@ -145,8 +148,8 @@ export const isUnfinished = (run: { status: RunStatus }) =>
 /** Live boxes that hold a run open after its script ended. Simulated ones
  *  never do. */
 export const followedBoxes = (console: ConsoleState): number =>
-  Object.values(console.boxes).filter(
-    (box) => box.state === "live" && !box.simulated,
+  Object.values(console.entries).filter(
+    (box) => box.state === "active" && !box.simulated,
   ).length;
 
 const switchTo = (chainId: number): Action => ({
@@ -353,6 +356,7 @@ export function createRunManager(deps: RunDeps): RunManager {
         spaceId,
         line: null,
         phase: "preparing",
+        busy: null,
         held: null,
         executed: [],
         record: {
@@ -379,11 +383,16 @@ export function createRunManager(deps: RunDeps): RunManager {
     /** The page's side of the run: everything the worker reports. */
     const listeners: WorkerEvmlClientConfig = {
       stdin: options.stdin,
-      onLog: (text, _prev, meta) =>
-        feed({ kind: "line", text, box: meta?.box }),
-      onBox: (snapshot) => feed({ kind: "box", snapshot }),
+      onEntry: (entry) => {
+        if (entry.permanent) feed({ kind: "entry", entry });
+        else if (!over)
+          update(runId, (r) => ({
+            ...r,
+            busy: entry.state === "active" ? entry : null,
+          }));
+      },
       onOutput: (text) => {
-        feed({ kind: "line", text });
+        feed({ kind: "output", text });
         update(runId, (r) => ({
           ...r,
           record: {
@@ -424,7 +433,13 @@ export function createRunManager(deps: RunDeps): RunManager {
               ? "Stopped following"
               : "Stopped following: the script stopped unexpectedly",
         });
-      update(runId, (r) => ({ ...r, line: null, phase: null, held: null }));
+      update(runId, (r) => ({
+        ...r,
+        line: null,
+        phase: null,
+        busy: null,
+        held: null,
+      }));
       setStatus(status, {
         errors: boundErrors(errors),
         endedAt: now(),

@@ -1,6 +1,7 @@
 import type { Address } from "viem";
 import { formatUnits, parseAbiItem, zeroAddress } from "viem";
 import type { Module } from "../Module";
+import type { ProgressAmount } from "../types";
 import { viemChainById } from "./chains";
 
 const decimalsAbi = parseAbiItem("function decimals() view returns (uint8)");
@@ -17,6 +18,28 @@ export function chainLabel(chainId: number): string {
 /** Short form of an address for messages (e.g. "0x4f4F...9e75"). */
 export function truncateAddress(addr: string): string {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+}
+
+/**
+ * Text someone else wrote (a token's contract, an explorer), made safe to
+ * put in a sentence of ours. The console renders markdown, so nothing that
+ * makes a link, code, emphasis or a new line is left, nor any invisible or
+ * direction-changing character; and it is cut at `max` characters.
+ */
+export function outsideText(text: string, max = 200): string {
+  const clean = text
+    .replace(/\s+/gu, " ")
+    .replace(/[\p{C}[\]<>`*\\|]/gu, "")
+    // A bare URL becomes a link, also when written with an entity. Whole
+    // runs go at once: removing one character of "&&#58;" or of ":://"
+    // would leave what it was meant to remove.
+    .replace(/&+(?=#?\w+;)/gu, "")
+    .replace(/\/{2,}/gu, "/")
+    .trim();
+  const characters = [...clean];
+  return characters.length > max
+    ? `${characters.slice(0, max).join("")}…`
+    : clean;
 }
 
 /** A token's symbol and decimals, for display only: any failure (no
@@ -44,7 +67,8 @@ export async function tokenMeta(
         functionName: "symbol",
       }),
     ]);
-    return { symbol, decimals };
+    const shown = outsideText(symbol, 32);
+    return shown ? { symbol: shown, decimals } : undefined;
   } catch {
     return undefined;
   }
@@ -92,4 +116,26 @@ export async function tokenLabel(
   token: Address,
 ): Promise<string> {
   return (await tokenMeta(module, token))?.symbol ?? token;
+}
+
+const MB = 1_000_000;
+
+/** How far along some work is, in words: "3.2 / 12.0 MB", "340 / 1,200",
+ *  "3.2 MB" when the total is not known, undefined when there is nothing to
+ *  say. */
+export function progressAmount({
+  done,
+  total,
+  unit,
+}: Partial<ProgressAmount>): string | undefined {
+  if (done === undefined || (!total && !done)) return undefined;
+  const inMB = (total || done) >= MB;
+  const say = (value: number) =>
+    unit !== "bytes"
+      ? value.toLocaleString("en-US")
+      : inMB
+        ? (value / MB).toFixed(1)
+        : Math.round(value / 1000).toLocaleString("en-US");
+  const suffix = unit === "bytes" ? (inMB ? " MB" : " kB") : "";
+  return `${total ? `${say(done)} / ${say(total)}` : say(done)}${suffix}`;
 }

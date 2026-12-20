@@ -3,13 +3,14 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { isAsyncDepositVault } from "../erc7540";
 import { parseAmount, rejectNative } from "../utils/amounts";
-import { withApproval } from "../utils/plan";
+import { approved } from "../utils/plan";
 
 export default defineCommand<Vault>({
   smartSupport: { kind: "runtime" },
@@ -50,7 +51,7 @@ export default defineCommand<Vault>({
   completions: {
     into: () => [fieldItem("into")],
   },
-  async run(module, { assets, into, vault }, { opts }) {
+  async run(module, { assets, into, vault }, { opts, report }) {
     if (into !== "into") {
       throw new ErrorException(`expected keyword "into", got "${into}"`);
     }
@@ -69,6 +70,12 @@ export default defineCommand<Vault>({
       "deposit(uint256,address) returns (uint256)",
       [amountParam(amount), receiver],
     );
-    return withApproval(module, [action], asset, owner, vault, amount, opts);
+    return report
+      .task(words`Deposit ${words.amount(asset, amount)} into the vault`)
+      .send(
+        "deposit",
+        await approved(module, [action], asset, owner, vault, amount, opts),
+        { noun: "deposit" },
+      );
   },
 });

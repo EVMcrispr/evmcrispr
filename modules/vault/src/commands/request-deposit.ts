@@ -3,13 +3,20 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  LONGEST_WAIT_SECONDS,
+  words,
 } from "@evmcrispr/sdk";
-import { amountParam } from "@evmcrispr/sdk/onchain";
+import {
+  amountParam,
+  getSmartCompileContext,
+  isRuntimeValue,
+} from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { requireAsyncDeposit } from "../erc7540";
+import { requestReader } from "../follow";
 import { parseAmount, rejectNative } from "../utils/amounts";
-import { withApproval } from "../utils/plan";
+import { approved } from "../utils/plan";
 
 export default defineCommand<Vault>({
   smartSupport: { kind: "runtime" },
@@ -50,7 +57,7 @@ export default defineCommand<Vault>({
   completions: {
     into: () => [fieldItem("into")],
   },
-  async run(module, { assets, into, vault }, { opts }) {
+  async run(module, { assets, into, vault }, { opts, report }) {
     if (into !== "into") {
       throw new ErrorException(`expected keyword "into", got "${into}"`);
     }
@@ -65,6 +72,30 @@ export default defineCommand<Vault>({
       "requestDeposit(uint256,address,address) returns (uint256)",
       [amountParam(amount), controller, owner],
     );
-    return withApproval(module, [action], asset, owner, vault, amount, opts);
+    const actions = await approved(
+      module,
+      [action],
+      asset,
+      owner,
+      vault,
+      amount,
+      opts,
+    );
+    const task = report
+      .task(
+        words`Request a deposit of ${words.amount(asset, amount)} into the vault`,
+      )
+      .send("request the deposit", actions, { noun: "request" });
+    // A smart batch may take the controller from the chain.
+    if (getSmartCompileContext(module) || isRuntimeValue(controller))
+      return task;
+    return task.wait(1, {
+      read: (receipt, client) =>
+        requestReader(client, vault, controller, "deposit", receipt),
+      unread: "Requested. The vault does not say where it stands",
+      // It is claimable when the vault's manager says: there is no date.
+      atMost: LONGEST_WAIT_SECONDS,
+      stillThere: "The request is still pending",
+    });
   },
 });

@@ -1,4 +1,9 @@
-import { BindingsSpace, defineCommand, ErrorException } from "@evmcrispr/sdk";
+import {
+  BindingsSpace,
+  defineCommand,
+  ErrorException,
+  words,
+} from "@evmcrispr/sdk";
 import { getAddress, isAddress } from "viem";
 import type AragonOSx from "..";
 import { getDeployment, type KnownRepo } from "../addresses";
@@ -43,7 +48,11 @@ export default defineCommand<AragonOSx>({
       description: "Version to install as <release>.<build> (default latest)",
     },
   ],
-  async run(module, { variable, repo, params = [] }, { opts, interpreters }) {
+  async run(
+    module,
+    { variable, repo, params = [] },
+    { opts, interpreters, report },
+  ) {
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
       throw new ErrorException(
@@ -102,22 +111,28 @@ export default defineCommand<AragonOSx>({
       helpers: [...preparedSetupData.helpers],
     });
 
-    return [
-      abiAction(psp, PSP_ABI, "prepareInstallation", [
-        dao.address,
-        { pluginSetupRef, data },
-      ]),
-      ...withRootGrant(dao.address, psp, [
-        abiAction(psp, PSP_ABI, "applyInstallation", [
-          dao.address,
-          {
-            pluginSetupRef,
-            plugin: pluginAddress,
-            permissions: preparedSetupData.permissions,
-            helpersHash: hashHelpers(preparedSetupData.helpers),
-          },
-        ]),
-      ]),
-    ];
+    return report
+      .task(words`Install the plugin ${repo} at ${pluginAddress}`)
+      .send(
+        "install the plugin",
+        [
+          abiAction(psp, PSP_ABI, "prepareInstallation", [
+            dao.address,
+            { pluginSetupRef, data },
+          ]),
+          ...withRootGrant(dao.address, psp, [
+            abiAction(psp, PSP_ABI, "applyInstallation", [
+              dao.address,
+              {
+                pluginSetupRef,
+                plugin: pluginAddress,
+                permissions: preparedSetupData.permissions,
+                helpersHash: hashHelpers(preparedSetupData.helpers),
+              },
+            ]),
+          ]),
+        ],
+        { noun: "installation" },
+      );
   },
 });

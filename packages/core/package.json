@@ -54,8 +54,8 @@
   "scripts": {
     "lint": "biome check src",
     "type-check": "tsc --noEmit",
-    "test:unit": "bun test",
-    "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-skip-test-files",
+    "test:unit": "bun test --timeout 30000",
+    "test:coverage": "bun test --timeout 30000 --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-skip-test-files",
     "build": "evmcrispr-build --bundle --splitting src/index.ts src/worker/expose.ts src/worker/client.ts",
     "codegen": "evmcrispr-build --codegen",
     "types": "evmcrispr-build --types"

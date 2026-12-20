@@ -1,4 +1,9 @@
-import { defineCommand, type TerminalAction } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  type TerminalAction,
+  timeText,
+  words,
+} from "@evmcrispr/sdk";
 import type Std from "..";
 
 export default defineCommand<Std>({
@@ -18,12 +23,15 @@ export default defineCommand<Std>({
       description: "Time to wait, in time units (e.g. 30s, 1d)",
     },
   ],
-  async run(_, { duration }) {
+  async run(_module, { duration }, { report }) {
+    const seconds = Number(duration);
     const wait: TerminalAction = {
       type: "terminal",
       command: "wait",
-      args: { seconds: Number(duration) },
+      args: { seconds },
     };
-    return [wait];
+    return report
+      .task(words`Wait ${timeText(seconds)}`)
+      .send("wait", wait, { noun: "wait" });
   },
 });

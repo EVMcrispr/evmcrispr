@@ -1,5 +1,6 @@
 import { defineCommand, encodeAction } from "@evmcrispr/sdk";
 import type AccessControl from "..";
+import { named } from "../named";
 import { smartManagerRoleId } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -27,12 +28,16 @@ export default defineCommand<AccessControl>({
       description: "New admin role id",
     },
   ],
-  async run(_module, { manager, roleId, adminRoleId }) {
-    return [
+  async run(_module, { manager, roleId, adminRoleId }, { report }) {
+    return named(
+      report,
       encodeAction(manager, "setRoleAdmin(uint64,uint64)", [
         smartManagerRoleId(roleId),
         smartManagerRoleId(adminRoleId),
       ]),
-    ];
+      "Set the admin of a role of",
+      manager,
+      { does: "set the admin role", noun: "change" },
+    );
   },
 });

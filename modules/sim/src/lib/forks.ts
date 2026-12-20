@@ -191,7 +191,15 @@ interface LocalNodeChainState {
   ownFork?: boolean;
   forkBlockNumber?: bigint;
   stateBlob?: `0x${string}`;
-  timeOffset: bigint;
+  /** A `wait` moved its clock. */
+  warped: boolean;
+}
+
+/** A chain's state as `ForkManager.saved` keeps it. */
+export interface SavedChain {
+  stateBlob?: `0x${string}`;
+  /** A `wait` moved its clock. */
+  warped: boolean;
 }
 
 /**
@@ -289,11 +297,40 @@ export class ForkManager {
     return handle;
   }
 
-  /** Track fork-time warps so the anvil network swap can replay them. */
-  noteTimeWarp(seconds: bigint): void {
+  /** Whether the simulation has been to `chainId`: before that, its state
+   *  is the chain's own. */
+  visited(chainId: number): boolean {
+    return this.#handles.has(chainId);
+  }
+
+  /** What the node would load for `chainId` when it comes back to it: to
+   *  hand to `restore`. Only for a chain the node is not on. */
+  saved(chainId: number): SavedChain {
+    if (chainId === this.#active.chainId)
+      throw new ErrorException("the fork it is on has no saved state");
+    const state = this.#local.get(chainId);
+    // A chain not visited yet comes back as it is upstream.
+    return state
+      ? { stateBlob: state.stateBlob, warped: state.warped }
+      : { warped: false };
+  }
+
+  /** Put back what `saved` returned, for a chain the node is not on. */
+  restore(chainId: number, saved: SavedChain): void {
+    if (chainId === this.#active.chainId)
+      throw new ErrorException("the fork it is on cannot be restored");
+    const state = this.#local.get(chainId);
+    if (!state) return;
+    state.stateBlob = saved.stateBlob;
+    state.warped = saved.warped;
+  }
+
+  /** Note that the active fork's clock was moved, for the anvil network
+   *  swap to keep it there. */
+  noteTimeWarp(): void {
     if (this.mode !== "anvil" && this.mode !== "hardhat") return;
     const state = this.#local.get(this.#active.chainId);
-    if (state) state.timeOffset += seconds;
+    if (state) state.warped = true;
   }
 
   #upstreamRpcUrl(chainId: number, chain: Chain): string | undefined {
@@ -564,7 +601,7 @@ export class ForkManager {
         ownFork,
         forkBlockNumber:
           pinBlockNumber !== undefined ? BigInt(pinBlockNumber) : undefined,
-        timeOffset: 0n,
+        warped: false,
       };
       this.#local.set(chainId, state);
     }
@@ -628,10 +665,14 @@ export class ForkManager {
         method: `${prefix}_loadState` as any,
         params: [state.stateBlob] as any,
       });
-      if (state.timeOffset > 0n) {
+      if (state.warped) {
+        // The loaded blocks are dated as they were, but whether the clock
+        // goes on from them depends on the Anvil: some go back to the
+        // fork's time. A block dated after the last one settles it.
+        const { timestamp } = await handle.publicClient.getBlock();
         await handle.walletClient!.request({
-          method: "evm_increaseTime" as any,
-          params: [numberToHex(state.timeOffset)] as any,
+          method: "evm_setNextBlockTimestamp" as any,
+          params: [numberToHex(timestamp + 1n)] as any,
         });
         await handle.walletClient!.request({
           method: `${prefix}_mine` as any,

@@ -1,6 +1,9 @@
+import type {
+  Action,
+  BlockExpressionNode,
+  TransactionAction,
+} from "@evmcrispr/sdk";
 import {
-  type Action,
-  type BlockExpressionNode,
   chainLabel,
   defineCommand,
   ErrorException,
@@ -12,11 +15,12 @@ import {
   isWalletAction,
   RevertError,
   resolveChainId,
-  type TransactionAction,
+  timeText,
 } from "@evmcrispr/sdk";
 import {
   type Address,
   encodeAbiParameters,
+  type Hex,
   keccak256,
   numberToHex,
   toHex,
@@ -30,6 +34,14 @@ import {
   tracedBalanceChanges,
 } from "../lib/balance-changes";
 import {
+  type CallFrame,
+  type ComposeCtx,
+  type ComposeFork,
+  type ComposeTx,
+  ComposeUnsupported,
+  composersOf,
+} from "../lib/composer";
+import {
   DELEGATOR_ADDRESS,
   DELEGATOR_BYTECODE,
   delegationDesignator,
@@ -42,9 +54,11 @@ import {
   delegatecallStub,
   delegatecallSuggestionLog,
 } from "../lib/delegatecall";
+import { ForkEntry } from "../lib/fork-entry";
 import {
   collectSwitchTargets,
   ForkManager,
+  type SavedChain,
   type TenderlyAuth,
 } from "../lib/forks";
 import { rpcPrefix } from "../lib/modes";
@@ -119,7 +133,7 @@ export default defineCommand<Sim>({
         "Simulation backend (anvil, hardhat, tenderly, tenderly-multichain, ethereumjs, revm, rpc: the chain's own node, through eth_simulateV1)",
     },
   ],
-  async run(module, { block }, { opts, interpreters }) {
+  async run(module, { block }, { opts, interpreters, report }) {
     const { interpretNode } = interpreters;
     const blockExpressionNode = block as BlockExpressionNode;
 
@@ -167,18 +181,24 @@ export default defineCommand<Sim>({
       auth = { user, project, accessKey };
     }
 
+    const switchTargets = collectSwitchTargets(blockExpressionNode);
+    const entry = new ForkEntry(module, report, mode, chainId, switchTargets);
     const forkManager = new ForkManager(module, mode, {
       blockNumber: blockNumber ? Number(blockNumber.toString()) : undefined,
       auth,
       // The environments API needs every network at creation time, so scan
       // the block for literal switch targets upfront.
       multichainTargets:
-        mode === "tenderly-multichain"
-          ? collectSwitchTargets(blockExpressionNode)
-          : undefined,
+        mode === "tenderly-multichain" ? switchTargets : undefined,
     });
 
-    await forkManager.init(chainId);
+    try {
+      await forkManager.init(chainId);
+    } catch (err) {
+      entry.stopped(err, []);
+      throw err;
+    }
+    entry.running(chainId, forkManager.tenderlyLinks);
     module.mode = mode;
     module.activeChainId = chainId;
     if (from) {
@@ -223,20 +243,6 @@ export default defineCommand<Sim>({
 
     const prefix = rpcPrefix(mode);
     let relaySeq = 0;
-
-    const logTenderlyLinks = (outcome: string) => {
-      for (const link of forkManager.tenderlyLinks) {
-        module.context.log(
-          `${outcome}: [*Click here to watch on Tenderly*](${link}).`,
-        );
-      }
-    };
-
-    const onError = () => {
-      if (mode === "tenderly" || mode === "tenderly-multichain") {
-        logTenderlyLinks(":error: A transaction failed");
-      }
-    };
 
     const withImpersonation = async <T>(
       sender: string,
@@ -284,8 +290,8 @@ export default defineCommand<Sim>({
             note: parsed.note,
           });
           if (parsed.dstChainId !== srcChainId)
-            module.context.log(
-              `Queued ${handler.id} transfer ${chainLabel(srcChainId)} → ${chainLabel(parsed.dstChainId)}` +
+            entry.say(
+              `The ${handler.name ?? handler.id} transfer from ${chainLabel(srcChainId)} to ${chainLabel(parsed.dstChainId)} is on its way` +
                 (parsed.note ? ` (${parsed.note})` : ""),
             );
         }
@@ -307,13 +313,14 @@ export default defineCommand<Sim>({
         );
         if (!handler) continue;
         if (delivery.srcChainId !== dstChainId)
-          module.context.log(
-            `Delivering ${delivery.handlerId} transfer from ${chainLabel(delivery.srcChainId)}`,
+          entry.say(
+            `Delivering the ${handler.name ?? handler.id} transfer from ${chainLabel(delivery.srcChainId)} to ${chainLabel(dstChainId)}`,
           );
         const actions = await handler.buildDelivery(module, delivery.log, {
           srcChainId: delivery.srcChainId,
           dstChainId,
           txLogs: delivery.txLogs,
+          report,
         });
         // Delivery receipts are deliberately not relay-scanned: a mocked
         // destination leg that emits a watched event must not chain-relay.
@@ -329,7 +336,21 @@ export default defineCommand<Sim>({
       // chain at interpret time — repair it to point at the fork.
       module.context.setClient(handle.publicClient);
       module.activeChainId = dstChainId;
+      entry.running(dstChainId, forkManager.tenderlyLinks);
       await drainDeliveries(dstChainId);
+      entry.running(dstChainId, forkManager.tenderlyLinks);
+    };
+
+    module.visitFork = async (chainId, fn) => {
+      const back = forkManager.active.chainId;
+      if (chainId !== back && !forkManager.visited(chainId)) return fn();
+      const { publicClient } = await forkManager.activate(chainId);
+      module.context.setClient(publicClient);
+      try {
+        return await fn();
+      } finally {
+        await forkManager.activate(back);
+      }
     };
 
     // ── Virtual admin methods for relay deliveries ───────────────────────
@@ -417,6 +438,320 @@ export default defineCommand<Sim>({
       );
     };
 
+    // ── Fork composers ───────────────────────────────────────────────────
+    // A loaded module that stands in for a cross-chain operator (EEZ's
+    // composer) prepares a transaction before it is sent: see
+    // lib/composer.ts. Only anvil and hardhat keep blocks the composer can
+    // fill; elsewhere it is told so through ComposeUnsupported.
+
+    const localNode = mode === "anvil" || mode === "hardhat";
+
+    const forkOf = (handle: typeof forkManager.active): ComposeFork => {
+      const rpc = (method: string, params: unknown[]) =>
+        handle.publicClient.request({
+          method: (method.startsWith("anvil_")
+            ? `${prefix}_${method.slice("anvil_".length)}`
+            : method) as any,
+          params: params as any,
+        });
+      return {
+        chainId: handle.chainId,
+        publicClient: handle.publicClient,
+        rpc,
+        async send(tx) {
+          if (!localNode) throw new ComposeUnsupported(mode);
+          const gas = tx.gas ?? (await gasFor(handle, tx));
+          await coverGas(rpc, tx, gas);
+          try {
+            const hash = await submit(rpc, tx, gas);
+            const receipt = await handle.publicClient.waitForTransactionReceipt(
+              { hash },
+            );
+            return { status: receipt.status, hash };
+          } finally {
+            await rpc("anvil_stopImpersonatingAccount", [tx.from]);
+          }
+        },
+      };
+    };
+
+    /** Send `tx` from its account, impersonated, without waiting. */
+    const submit = async (
+      rpc: ComposeFork["rpc"],
+      tx: ComposeTx & { nonce?: number },
+      gas: bigint,
+    ): Promise<Hex> => {
+      await rpc("anvil_impersonateAccount", [tx.from]);
+      return (await rpc("eth_sendTransaction", [
+        {
+          from: tx.from,
+          ...(tx.to && { to: tx.to }),
+          data: tx.data ?? "0x",
+          value: toHex(tx.value ?? 0n),
+          gas: toHex(gas),
+          ...(tx.maxFeePerGas !== undefined && {
+            maxFeePerGas: toHex(tx.maxFeePerGas),
+          }),
+          ...(tx.maxPriorityFeePerGas !== undefined && {
+            maxPriorityFeePerGas: toHex(tx.maxPriorityFeePerGas),
+          }),
+          ...(tx.nonce !== undefined && { nonce: toHex(tx.nonce) }),
+        },
+      ])) as Hex;
+    };
+
+    /** The gas the node gives the block it mines next. The latest block can
+     *  say another: on a fork just reset it is the chain's own, whose limit
+     *  Anvil shows but does not take. */
+    const nextGasLimit = async (
+      handle: typeof forkManager.active,
+    ): Promise<bigint> =>
+      (await handle.publicClient.getBlock({ blockTag: "pending" })).gasLimit;
+
+    /** Gas for a composer's own transaction: what the node estimates, with
+     *  headroom, or a share of the block when it cannot estimate one. */
+    const gasFor = async (
+      handle: typeof forkManager.active,
+      tx: ComposeTx,
+      share = 2n,
+    ): Promise<bigint> => {
+      try {
+        const estimated = await handle.publicClient.estimateGas({
+          account: tx.from,
+          to: tx.to,
+          data: tx.data,
+          value: tx.value,
+        });
+        return (estimated * 125n) / 100n;
+      } catch {
+        return (await nextGasLimit(handle)) / share;
+      }
+    };
+
+    /** An operator pays for its own transactions; on a fork, nobody does:
+     *  give its sender what the transaction can cost. */
+    const coverGas = async (
+      rpc: ComposeFork["rpc"],
+      tx: ComposeTx,
+      gas: bigint,
+    ): Promise<void> => {
+      const [balance, price] = (await Promise.all([
+        rpc("eth_getBalance", [tx.from, "latest"]),
+        rpc("eth_gasPrice", []),
+      ])) as [Hex, Hex];
+      const perGas = tx.maxFeePerGas ?? BigInt(price) * 2n;
+      const needed = gas * perGas + (tx.value ?? 0n);
+      if (BigInt(balance) < needed)
+        await rpc("anvil_setBalance", [
+          tx.from,
+          toHex(BigInt(balance) + needed),
+        ]);
+    };
+
+    /** `before` priced to land before `tx`: the node fills a block with the
+     *  best paid first, and a transaction may name its own fees. */
+    const aheadOf = async (
+      rpc: ComposeFork["rpc"],
+      before: ComposeTx[],
+      tx: ComposeTx,
+    ): Promise<ComposeTx[]> => {
+      if (
+        tx.maxFeePerGas === undefined &&
+        tx.maxPriorityFeePerGas === undefined
+      )
+        return before;
+      const price = BigInt((await rpc("eth_gasPrice", [])) as Hex);
+      const bid =
+        price * 2n + (tx.maxFeePerGas ?? 0n) + (tx.maxPriorityFeePerGas ?? 0n);
+      return before.map((t, i) => {
+        const fee = bid + BigInt(before.length - i);
+        return { ...t, maxFeePerGas: fee, maxPriorityFeePerGas: fee };
+      });
+    };
+
+    /** Mine `txs` in one block; their hashes, in order. A `paid` one has its
+     *  gas covered first: an operator's, or any in a trial. When the node
+     *  refuses one, those already sent are dropped: the next block is not
+     *  theirs. */
+    const inOneBlock = async (
+      rpc: ComposeFork["rpc"],
+      txs: {
+        tx: ComposeTx & { nonce?: number };
+        gas: bigint;
+        paid?: boolean;
+      }[],
+    ): Promise<Hex[]> => {
+      for (const { tx, gas, paid } of txs)
+        if (paid) await coverGas(rpc, tx, gas);
+      await rpc("evm_setAutomine", [false]);
+      const hashes: Hex[] = [];
+      try {
+        for (const { tx, gas } of txs) hashes.push(await submit(rpc, tx, gas));
+        await rpc("evm_mine", []);
+      } catch (err) {
+        for (const hash of hashes)
+          await rpc("anvil_dropTransaction", [hash]).catch(() => {});
+        throw err;
+      } finally {
+        // Each whatever the others do, and none hides why it failed.
+        await rpc("evm_setAutomine", [true]).catch(() => {});
+        for (const from of new Set(txs.map(({ tx }) => tx.from)))
+          await rpc("anvil_stopImpersonatingAccount", [from]).catch(() => {});
+      }
+      return hashes;
+    };
+
+    /** `kept` collects, for each other chain the composer changes, its
+     *  state from before: put back if the transaction does not go through,
+     *  as nothing of a cross-chain call stays when it fails. */
+    const composeCtx = (kept: Map<number, SavedChain>): ComposeCtx => {
+      const home = forkOf(forkManager.active);
+      return {
+        ...home,
+        supported: localNode,
+        traces: !forkManager.active.backend,
+        async trial(before, tx) {
+          if (!localNode) throw new ComposeUnsupported(mode);
+          const handle = forkManager.active;
+          const gasLimit = await nextGasLimit(handle);
+          // Each one fits its share of the block, whatever gas it came
+          // with: they all land in it.
+          const share = gasLimit / BigInt(before.length + 1);
+          const fit = (gas?: bigint) =>
+            gas === undefined || gas > share ? share : gas;
+          const snapshot = await home.rpc("evm_snapshot", []);
+          try {
+            const hashes = await inOneBlock(home.rpc, [
+              ...(await aheadOf(home.rpc, before, tx)).map((t) => ({
+                tx: t,
+                gas: fit(t.gas),
+                paid: true,
+              })),
+              // Undone with the rest: a share of the block is more gas than
+              // it will be sent with, and its sender need not afford it.
+              { tx, gas: fit(tx.gas), paid: true },
+            ]);
+            return (await home.rpc("debug_traceTransaction", [
+              hashes[hashes.length - 1],
+              { tracer: "callTracer" },
+            ])) as CallFrame;
+          } finally {
+            await home.rpc("evm_revert", [snapshot]);
+          }
+        },
+        async onFork(chainId, fn) {
+          if (!localNode) throw new ComposeUnsupported(mode);
+          const back = forkManager.active.chainId;
+          if (chainId === back) return fn(forkOf(forkManager.active));
+          if (!kept.has(chainId)) kept.set(chainId, forkManager.saved(chainId));
+          const handle = await forkManager.activate(chainId);
+          try {
+            return await fn(forkOf(handle));
+          } finally {
+            await forkManager.activate(back);
+          }
+        },
+      };
+    };
+
+    /** Send `action` after what a composer put before it, in one block. */
+    const sendComposed = async (
+      before: ComposeTx[],
+      tx: ComposeTx & { nonce?: number },
+      ctx: ComposeCtx,
+      { relayScan }: { relayScan: boolean },
+    ): Promise<unknown> => {
+      const handle = forkManager.active;
+      // A transaction through an operator's entries cannot be estimated on
+      // its own: measure it with them, then add headroom.
+      const trace = await ctx.trial(before, tx);
+      if (trace.error)
+        throw new RevertError("Transaction failed.", trace.output);
+      // The gas it asks for, or what it used beside them, with headroom.
+      const gasLimit = await nextGasLimit(handle);
+      const used = BigInt((trace as { gasUsed?: Hex }).gasUsed ?? "0x0");
+      const wanted = tx.gas ?? (used * 3n) / 2n + 50_000n;
+      const gas = wanted > gasLimit / 2n ? gasLimit / 2n : wanted;
+      const share = (gasLimit - gas) / BigInt(Math.max(before.length, 1));
+      const hashes = await inOneBlock(ctx.rpc, [
+        ...(await aheadOf(ctx.rpc, before, tx)).map((t) => ({
+          tx: t,
+          gas: t.gas === undefined || t.gas > share ? share : t.gas,
+          paid: true,
+        })),
+        { tx, gas },
+      ]);
+      const receipts = await Promise.all(
+        hashes.map((hash) =>
+          handle.publicClient.waitForTransactionReceipt({ hash }),
+        ),
+      );
+      const receipt = receipts[receipts.length - 1];
+      if (receipts.slice(0, -1).some((r) => r.status !== "success"))
+        throw new ErrorException(
+          "a transaction prepared for this one on the fork failed",
+        );
+      if (receipt.status === "reverted") {
+        const frame = (await ctx.rpc("debug_traceTransaction", [
+          receipt.transactionHash,
+          { tracer: "callTracer" },
+        ])) as CallFrame;
+        throw new RevertError("Transaction failed.", frame.output);
+      }
+      if (relayScan && receipt.logs.length > 0)
+        await scanAndQueue(receipt.logs as unknown as ReceiptLog[]);
+      return receipt;
+    };
+
+    /** What the loaded composers make of `action`: undefined when none of
+     *  them has anything to do with it. */
+    const compose = async (
+      action: Action,
+      { relayScan }: { relayScan: boolean },
+    ): Promise<{ result: unknown } | undefined> => {
+      if (!isTransactionAction(action)) return undefined;
+      const composers = composersOf(module);
+      if (composers.length === 0) return undefined;
+      const tx: ComposeTx & { nonce?: number } = {
+        from: (action.from || (await module.getConnectedAccount())) as Address,
+        to: action.to,
+        data: action.data,
+        value: action.value,
+        gas: action.gas,
+        maxFeePerGas: action.maxFeePerGas,
+        maxPriorityFeePerGas: action.maxPriorityFeePerGas,
+        ...(action.nonce !== undefined && { nonce: Number(action.nonce) }),
+      };
+      const kept = new Map<number, SavedChain>();
+      const ctx = composeCtx(kept);
+      try {
+        for (const composer of composers) {
+          const before = await composer.compose(tx, ctx);
+          if (before)
+            return {
+              result: await sendComposed(before, tx, ctx, { relayScan }),
+            };
+        }
+        return undefined;
+      } catch (err) {
+        for (const [chainId, saved] of kept)
+          forkManager.restore(chainId, saved);
+        throw err;
+      }
+    };
+
+    /** Why a transaction sent as it is failed, when a composer knows its
+     *  revert as that of one it had to prepare, and could not see before. */
+    const composerReason = (err: unknown): Error | undefined => {
+      const data = err instanceof RevertError ? err.revertData : undefined;
+      if (!data) return undefined;
+      for (const composer of composersOf(module)) {
+        const reason = composer.explain?.(data, forkManager.active.chainId);
+        if (reason) return new ErrorException(reason);
+      }
+      return undefined;
+    };
+
     // ── Action execution ─────────────────────────────────────────────────
 
     const execAction = async (
@@ -448,7 +783,9 @@ export default defineCommand<Sim>({
         // Real-time waits are simulated by warping the fork's clock instead
         // of sleeping.
         const seconds = BigInt(Number(action.args.seconds ?? 0));
-        module.context.log(`Advancing fork time by ${seconds}s`);
+        entry.say(
+          `Moved the fork's clock ${timeText(Number(seconds))} forward`,
+        );
         for (const rpcAction of buildWaitActions(module, seconds)) {
           await execAction(rpcAction, { relayScan: false });
         }
@@ -517,8 +854,8 @@ export default defineCommand<Sim>({
             },
             { relayScan: false },
           );
-          module.context.log(
-            `Installed EIP-7702 delegation to ${DELEGATOR_ADDRESS} on ${sender}`,
+          entry.say(
+            `Installed an EIP-7702 delegation to ${DELEGATOR_ADDRESS} on ${sender} to run the batch`,
           );
         }
 
@@ -562,9 +899,12 @@ export default defineCommand<Sim>({
           action.method === "evm_increaseTime" &&
           (mode === "anvil" || mode === "hardhat")
         ) {
-          forkManager.noteTimeWarp(BigInt(action.params[0] as string));
+          forkManager.noteTimeWarp();
         }
       }
+
+      const composed = await compose(action, { relayScan });
+      if (composed) return composed.result;
 
       const backend = forkManager.active.backend;
       if (backend) {
@@ -572,7 +912,9 @@ export default defineCommand<Sim>({
         if (isTransactionAction(resolved) && !resolved.from) {
           resolved = { ...resolved, from: await module.getConnectedAccount() };
         }
-        const receipt = await backend.handleAction(resolved);
+        const receipt = await backend.handleAction(resolved).catch((err) => {
+          throw composerReason(err) ?? err;
+        });
         if (relayScan && receipt?.logs?.length) {
           await scanAndQueue(receipt.logs);
         }
@@ -634,7 +976,6 @@ export default defineCommand<Sim>({
             hash: tx,
           });
           if (receipt.status === "reverted") {
-            onError();
             // Replay via eth_call to extract revert data
             let revertData: `0x${string}` | undefined;
             try {
@@ -827,27 +1168,21 @@ export default defineCommand<Sim>({
           });
         }
       }
+      entry.ended(module.pendingDeliveries);
+    } catch (err) {
+      entry.stopped(err, module.pendingDeliveries);
+      throw err;
     } finally {
-      if (module.pendingDeliveries.length > 0) {
-        const destinations = [
-          ...new Set(module.pendingDeliveries.map((d) => d.dstChainId)),
-        ]
-          .map(chainLabel)
-          .join(", ");
-        module.context.log(
-          `:warning: ${module.pendingDeliveries.length} bridge transfer(s) were never delivered — ` +
-            `the script did not switch to destination chain(s): ${destinations}`,
-        );
-        module.pendingDeliveries.length = 0;
-      }
+      module.pendingDeliveries.length = 0;
       module.mode = null;
       module.activeChainId = null;
+      module.visitFork = null;
       module.relayHandlers.length = 0;
       // Simulated off-chain effects (recorded by commands that skipped a
       // real API write) must not outlive the fork.
       module.context.offchain.clear();
       setNonces(outerNonces);
-      // Status boxes opened in the fork follow simulated actions: they end
+      // Entries opened in the fork follow simulated actions: they end
       // with it, not with the script.
       await module.context.endSimulatedBoxes?.("Simulation ended");
       // Restore the pre-fork chain so the rest of the script doesn't see the
@@ -859,21 +1194,5 @@ export default defineCommand<Sim>({
       module.context.switchChainId(previousChainId);
       module.context.setConnectedAccount(previousAccount);
     }
-
-    if (mode === "tenderly" || mode === "tenderly-multichain") {
-      logTenderlyLinks(":success: All transactions succeeded");
-    } else if (mode === "anvil" || mode === "hardhat") {
-      module.context.log(
-        `:success: All transactions succeeded on ${mode === "anvil" ? "Anvil" : "Hardhat"} fork.`,
-      );
-    } else {
-      module.context.log(
-        mode === "rpc"
-          ? ":success: All transactions succeeded on the chain's node (eth_simulateV1)."
-          : `:success: All transactions succeeded in-browser (${mode === "revm" ? "Revm/WASM" : "EthereumJS"}).`,
-      );
-    }
-
-    return [];
   },
 });

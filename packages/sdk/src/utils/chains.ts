@@ -130,6 +130,17 @@ export function viemChainById(chainId: number | undefined): Chain | undefined {
   ) as Chain | undefined;
 }
 
+/** The page of an address or a transaction on its chain's explorer, if the
+ *  chain has one. */
+export function explorerLink(
+  chainId: number,
+  kind: "address" | "tx",
+  id: string,
+): string | undefined {
+  const explorer = viemChainById(chainId)?.blockExplorers?.default.url;
+  return explorer && `${explorer.replace(/\/$/, "")}/${kind}/${id}`;
+}
+
 /** URL behind an `http()` transport, when it carries one. */
 export function transportUrl(transport?: Transport): string | undefined {
   if (!transport) return undefined;

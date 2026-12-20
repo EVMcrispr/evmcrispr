@@ -117,6 +117,19 @@ for (const [name, make] of backends)
       expect((await r.loadTimeline("t2")).entries!.length).toBe(1);
       expect("spaceId" in t1.entries![0]).toBe(false);
     });
+    test("a run saved before consoles kept entries opens with an empty one", async () => {
+      const r = await make();
+      const old = {
+        ...run("old", 1),
+        status: "success" as const,
+        output: "42\n",
+        console: { slots: [{ kind: "line", text: "42" }], boxes: {}, live: 0 },
+      };
+      await r.mergeTimeline("old", { runs: [old] });
+      expect((await r.loadTimeline("old")).runs).toEqual([
+        { ...old, console: { version: 2, items: [], entries: {}, live: 0 } },
+      ]);
+    });
     test("markers and prefs", async () => {
       const r = await make();
       expect(await r.getMarkers("m1")).toEqual({});

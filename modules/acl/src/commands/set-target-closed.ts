@@ -1,5 +1,6 @@
 import { defineCommand, encodeAction } from "@evmcrispr/sdk";
 import type AccessControl from "..";
+import { named } from "../named";
 
 export default defineCommand<AccessControl>({
   smartSupport: { kind: "runtime" },
@@ -26,9 +27,13 @@ export default defineCommand<AccessControl>({
       description: "true to close, false to reopen",
     },
   ],
-  async run(_module, { manager, target, closed }) {
-    return [
+  async run(_module, { manager, target, closed }, { report }) {
+    return named(
+      report,
       encodeAction(manager, "setTargetClosed(address,bool)", [target, closed]),
-    ];
+      "Open or close",
+      target,
+      { does: "change it", noun: "change" },
+    );
   },
 });

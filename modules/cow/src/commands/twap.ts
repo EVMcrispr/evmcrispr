@@ -6,10 +6,11 @@ import {
   defineCommand,
   ErrorException,
   fieldItem,
-  tokenAmountFormatter,
   tokenLabel,
   tokenMeta,
+  words,
 } from "@evmcrispr/sdk";
+
 import { erc20Abi, formatUnits, isAddressEqual, toHex } from "viem";
 import type Cow from "..";
 import {
@@ -28,7 +29,7 @@ import { rememberReference } from "../twap/reference";
 import { resolveTwap } from "../twap/registry";
 import { isSafeAccount, prepareOwnSafe } from "../twap/safe";
 import type { TwapReference, TwapSchedule } from "../twap/types";
-import { watchTwap } from "../twap/watch";
+import { type TwapNote, watchTwap } from "../twap/watch";
 import { activeSimMode } from "../utils/sim";
 import { isNative, wrapAction, wrappedNative } from "../utils/wrap";
 
@@ -128,7 +129,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
   async run(
     module,
     { variable, amount, tokenIn: given, to, tokenOut },
-    { opts, fail, interpreters },
+    { opts, fail, report },
   ) {
     if (to !== "to")
       throw new ErrorException(`expected keyword "to", got "${to}"`);
@@ -213,13 +214,11 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     // never divides evenly, and the remainder stays in the Safe.
     const dust = requested % parts;
     const total = requested - dust;
-    if (dust > 0n) {
-      const fmt = await tokenAmountFormatter(module, tokenIn);
-      const symbol = await tokenLabel(module, tokenIn);
-      module.context.log(
-        `TWAP sells ${fmt(total)}: ${dust} base unit${dust === 1n ? "" : "s"} of ${symbol} (${fmt(dust)}) stays in the Safe because ${parts} equal parts cannot include it.`,
-      );
-    }
+    const notes: TwapNote[] = [];
+    if (dust > 0n)
+      notes.push({
+        text: `${dust} base unit${dust === 1n ? "" : "s"} of ${await tokenLabel(module, tokenIn)} ${dust === 1n ? "stays" : "stay"} in the Safe`,
+      });
     const block = await client.getBlock();
     const schedule: TwapSchedule = {
       sellToken: tokenIn,
@@ -260,13 +259,15 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       throw new ErrorException("CoW TWAP quote expired while preparing; retry");
     if (preflight) {
       if (schedule.minPartLimit > preflight.netBuy)
-        module.context.log(
-          "TWAP limit is currently unfillable at the quoted price; parts require a better price to execute.",
-        );
+        notes.push({
+          text: "No segment fills at today's price; the limit asks for a better one",
+          untilFilled: true,
+        });
     } else
-      module.context.log(
-        "TWAP offline mode: external quote, valuation and service checks were explicitly skipped.",
-      );
+      notes.push({
+        text: "Offline: the quote and the service were not checked",
+        untilFilled: true,
+      });
     rememberReference(module, ref);
     module.bindingsManager.setBinding(
       variable,
@@ -279,25 +280,35 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     const actions: Action[] = [...setup.calls, provider.create(params)];
     if (native) actions.unshift(wrapAction(chainId, total));
     setup.commit();
+    if (setup.replaced) report.warn(setup.replaced);
     // Follows the order until its schedule ends. `client` is the order's
     // chain, even if the script switches chains afterwards.
     const [sell, buy] = await Promise.all([
       tokenMeta(module, tokenIn),
       tokenMeta(module, tokenOut),
     ]);
+    // "TWAP 4 USDC → WETH": what it sells in total, and for what.
+    const title =
+      sell && buy
+        ? `TWAP ${compactAmount(formatUnits(total, sell.decimals))} ${sell.symbol} → ${buy.symbol}`
+        : `CoW TWAP ${hash}`;
     // Shown only once the registration is confirmed, after its carrier.
-    const box = interpreters.box?.({
-      // "TWAP 4 USDC → WETH": what it sells in total, and for what.
-      title:
-        sell && buy
-          ? `TWAP ${compactAmount(formatUnits(total, sell.decimals))} ${sell.symbol} → ${buy.symbol}`
-          : `CoW TWAP ${hash.slice(0, 10)}…`,
+    const entry = report.entry({
+      title,
       detail: "Waiting for execution",
       follows: actions,
       showWhenConfirmed: true,
     });
     const tokens = sell && buy ? { sell, buy } : undefined;
-    box?.watch((watch) => watchTwap(box, client, ref, watch, { tokens }));
-    return actions;
+    entry.watch((watch) =>
+      watchTwap(entry, client, ref, watch, {
+        tokens,
+        notes,
+        note: (text) => report.note(text),
+      }),
+    );
+    return report
+      .task(words`Place ${title}`)
+      .send("place the order", actions, { noun: "order" });
   },
 });

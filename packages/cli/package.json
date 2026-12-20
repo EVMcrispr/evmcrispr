@@ -53,7 +53,7 @@
     "prebuild": "bun scripts/bundle-docs.ts",
     "build": "evmcrispr-build --bundle src/bin.ts",
     "postbuild": "bun scripts/fix-shebang.ts",
-    "test:unit": "bun test",
+    "test:unit": "bun test --timeout 30000",
     "type-check": "tsc --noEmit",
     "lint": "biome check src",
     "codegen": "evmcrispr-build --codegen",

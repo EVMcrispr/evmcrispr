@@ -1,8 +1,10 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
@@ -54,7 +56,7 @@ export default defineCommand<Superfluid>({
       fieldItem('"create,delete"'),
     ],
   },
-  async run(module, { token, to, operator }, { opts }) {
+  async run(module, { token, to, operator }, { opts, report }) {
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
@@ -66,17 +68,23 @@ export default defineCommand<Superfluid>({
       opts.allowance === undefined
         ? INT96_MAX
         : parseFlowRate(opts.allowance, "--allowance", module);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Let ${words.or(operator, "an operator")} manage your streams of ${words.token(superToken)}`,
+        )
+        .send("grant the permissions", actions, { noun: "grant" });
 
     if (permissions === PERM_FULL && allowance === INT96_MAX) {
-      return [
+      return send(
         encodeAction(forwarder, "grantPermissions(address,address)", [
           superToken,
           operator,
         ]),
-      ];
+      );
     }
 
-    return [
+    return send(
       encodeAction(
         forwarder,
         "updateFlowOperatorPermissions(address,address,uint8,int96)",
@@ -87,6 +95,6 @@ export default defineCommand<Superfluid>({
           amountParam(allowance),
         ],
       ),
-    ];
+    );
   },
 });

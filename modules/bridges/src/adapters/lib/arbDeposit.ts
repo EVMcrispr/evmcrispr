@@ -1,9 +1,10 @@
-import type { Action, Module } from "@evmcrispr/sdk";
+import type { Module } from "@evmcrispr/sdk";
 import {
   chainLabel,
   clientFor,
   ErrorException,
   matchingLogs,
+  words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import {
@@ -23,6 +24,8 @@ import {
 } from "viem";
 import { arbitrum } from "viem/chains";
 import { ARB_BRIDGE, ARB_INBOX } from "../../addresses";
+import { received } from "../../utils/words";
+import type { ClaimPlan, SentTransfer, TransferStage } from "../types";
 
 /**
  * Ethereum → Arbitrum deposits, read the way Arbitrum's bridge reads them
@@ -315,11 +318,46 @@ export async function getArbDepositPhase(
   };
 }
 
+/** A deposit's stage for its box; undefined when the transaction sends
+ *  nothing to Arbitrum. */
+export async function arbDepositStage(
+  module: Module,
+  logs: Log[],
+  sent: SentTransfer,
+): Promise<TransferStage | undefined> {
+  const state = await getArbDepositPhase(module, logs);
+  if (!state) return undefined;
+  const on = chainLabel(arbitrum.id);
+  switch (state.phase) {
+    case "done":
+      return { over: 1, end: "done", detail: received(sent) };
+    case "redeemable":
+      return {
+        over: 0,
+        end: "failed",
+        detail: words`The automatic redeem failed. Run \`bridges:claim\` on ${on} within 7 days`,
+      };
+    case "failed":
+      return {
+        over: 0,
+        end: "failed",
+        detail: words`Its ticket on ${on} could not be created, or expired unredeemed`,
+      };
+    default:
+      return {
+        over: 0,
+        detail: findArbDeposits(logs).some((d) => d.kind === "retryable")
+          ? words`Waiting for its ticket on ${on}`
+          : words`On its way to ${on}`,
+      };
+  }
+}
+
 /** Redeem the open tickets of a deposit, on Arbitrum. */
 export async function buildArbDepositClaim(
   module: Module,
   logs: Log[],
-): Promise<Action[]> {
+): Promise<ClaimPlan> {
   const state = await getArbDepositPhase(module, logs);
   if (!state) {
     throw new ErrorException(
@@ -337,12 +375,16 @@ export async function buildArbDepositClaim(
       `this deposit has nothing to redeem: ${why[state.phase]}`,
     );
   }
-  return state.redeemable.map((ticketId) => ({
-    to: ARB_RETRYABLE_TX,
-    data: encodeFunctionData({
-      abi: retryableAbi,
-      functionName: "redeem",
-      args: [ticketId],
-    }),
-  }));
+  return {
+    actions: state.redeemable.map((ticketId) => ({
+      to: ARB_RETRYABLE_TX,
+      data: encodeFunctionData({
+        abi: retryableAbi,
+        functionName: "redeem",
+        args: [ticketId],
+      }),
+    })),
+    step: { does: "redeem its ticket", noun: "redeem" },
+    before: 1,
+  };
 }

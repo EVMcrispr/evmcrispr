@@ -1,4 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
 import type Ens from "..";
 import { v2Name, v2Resolver } from "../ethRegistry";
 import { dnsName, SET_TEXT } from "../permissionedResolver";
@@ -23,23 +24,32 @@ export default defineCommand<Ens>({
       description: "Text record value",
     },
   ],
-  async run(module, { name, key, value }) {
+  async run(module, { name, key, value }, { report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
     const v2 = await v2Name(client, chainId, name);
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(
+          words`Set the text record ${key} of ${words.or(name, "the name")}`,
+        )
+        .send("set the record", actions, { noun: "change" });
+
     if (v2) {
       const resolver = v2Resolver(name, v2);
-      return [encodeAction(resolver, SET_TEXT, [dnsName(name), key, value])];
+      return send(
+        encodeAction(resolver, SET_TEXT, [dnsName(name), key, value]),
+      );
     }
     const node = getNode(name);
     const resolver = await getRegistryResolver(client, chainId, node, name);
-    return [
+    return send(
       encodeAction(resolver, "setText(bytes32,string,string)", [
         node,
         key,
         value,
       ]),
-    ];
+    );
   },
 });

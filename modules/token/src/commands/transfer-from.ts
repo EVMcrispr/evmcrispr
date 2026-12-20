@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Token from "..";
 
@@ -43,19 +44,29 @@ export default defineCommand<Token>({
     from: () => [fieldItem("from")],
     to: () => [fieldItem("to")],
   },
-  async run(_module, { amount, token, from, owner, to, recipient }) {
+  async run(
+    _module,
+    { amount, token, from, owner, to, recipient },
+    { report },
+  ) {
     if (from !== "from") {
       throw new ErrorException(`expected keyword "from", got "${from}"`);
     }
     if (to !== "to") {
       throw new ErrorException(`expected keyword "to", got "${to}"`);
     }
-    return [
-      encodeAction(
-        token,
-        "transferFrom(address,address,uint256) returns (bool)",
-        [owner, recipient, amount],
-      ),
-    ];
+    return report
+      .task(
+        words`Transfer ${words.amount(token, amount)} from ${words.or(owner, "an account")} to ${words.or(recipient, "an account")}`,
+      )
+      .send(
+        "transfer",
+        encodeAction(
+          token,
+          "transferFrom(address,address,uint256) returns (bool)",
+          [owner, recipient, amount],
+        ),
+        { noun: "transfer" },
+      );
   },
 });

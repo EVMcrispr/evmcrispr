@@ -44,7 +44,8 @@ print @http:json($signedReview signatures)
             account.signTypedData(JSON.parse(action.params[1])),
         },
       });
-    expect(logs.join("\n")).toContain("EIP-712 signing payload");
+    expect(logs.join("\n")).toContain("Sign SafeTx: Waiting for wallet…");
+    expect(logs.join("\n")).toContain("Domain hash `0x");
     expect(logs.join("\n")).toContain("recovered");
   });
   it("recognizes output variables in static validation", async () => {

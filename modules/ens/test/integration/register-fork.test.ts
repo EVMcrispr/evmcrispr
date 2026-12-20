@@ -20,6 +20,9 @@ import { mainnet } from "viem/chains";
 
 const NAME = "evmcrispr-register-e2e";
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F";
+// Any address: the registry only records it.
+const SUBREGISTRY = "0x1111111111111111111111111111111111111111";
 const ETH_REGISTRY = "0xf60aba43E1f7F3DAB1186Ff03B561401C9Df85E2";
 
 describe("Ens > register (ENSv2, mainnet fork)", () => {
@@ -53,5 +56,32 @@ sim:fork --using anvil (
     // Reaching this point means the commit, the wait, the approval, the
     // reveal and every expectation on the fork succeeded.
     expect(true).to.be.true;
+  }, 240_000);
+
+  it("is paid in DAI and points at a registry of subnames when asked, and renews in DAI", async () => {
+    const evm = new Interpreter(evml.registry, {
+      account: TEST_ACCOUNT_ADDRESS,
+      transports: getTransports(),
+    });
+    evm.switchChainId(mainnet.id);
+    const dai = `@get(${DAI} "balanceOf(address)(uint256)" @me)`;
+    const expiry = (label: string) =>
+      `@get(${ETH_REGISTRY} "getExpiry(uint256)(uint64)" @num(@ens:labelhash("${label}")))`;
+    // No USDC: only what is paid in DAI can go through.
+    await evm.interpret(`load sim
+load ens
+load contracts
+sim:fork --using anvil (
+  sim:set-balance @me 1e18
+  sim:set-storage-at ${DAI} @contracts:slot.mapping(2 @me) @abi.encode("uint256" 1000e18)
+  ens:register ${NAME}-dai.eth @me 1y --secret @hash("register fork test") --payment-token ${DAI} --subregistry ${SUBREGISTRY}
+  sim:expect @bool(@str(@get(${ETH_REGISTRY} "getSubregistry(string)(address)" "${NAME}-dai")) == @str(${SUBREGISTRY}))
+  set $paid ${dai}
+  sim:expect @bool($paid < 1000e18)
+  set $before ${expiry(`${NAME}-dai`)}
+  ens:renew ${NAME}-dai.eth 1y --payment-token ${DAI}
+  sim:expect @bool(${dai} < $paid)
+  sim:expect @bool(${expiry(`${NAME}-dai`)} == @num($before + 31536000))
+)`);
   }, 240_000);
 });

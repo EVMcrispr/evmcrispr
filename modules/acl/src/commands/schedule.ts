@@ -1,6 +1,11 @@
-import { defineCommand, encodeAction, Num } from "@evmcrispr/sdk";
-import { smartSignatureCall } from "@evmcrispr/sdk/onchain";
+import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
+import {
+  getSmartCompileContext,
+  smartSignatureCall,
+} from "@evmcrispr/sdk/onchain";
+import { isAddress, isHex } from "viem";
 import type AccessControl from "..";
+import { hashOperationLocal, scheduleReader } from "../follow";
 
 export default defineCommand<AccessControl>({
   smartSupport: { kind: "runtime" },
@@ -42,13 +47,31 @@ export default defineCommand<AccessControl>({
         "Unix timestamp at which the operation becomes executable (default 0 = as soon as the delay allows)",
     },
   ],
-  async run(_module, { manager, target, signature, params }, { opts }) {
-    return [
-      encodeAction(manager, "schedule(address,bytes,uint48)", [
-        target,
-        smartSignatureCall(_module, signature, params ?? []),
-        opts.when ?? Num.fromBigInt(0n),
-      ]),
-    ];
+  async run(module, { manager, target, signature, params }, { opts, report }) {
+    const data = smartSignatureCall(module, signature, params ?? []);
+    const action = encodeAction(manager, "schedule(address,bytes,uint48)", [
+      target,
+      data,
+      opts.when ?? Num.fromBigInt(0n),
+    ]);
+    const fn = String(signature).split("(")[0];
+    // A smart batch may take any of these from the chain.
+    if (
+      getSmartCompileContext(module) ||
+      !isAddress(manager) ||
+      !isAddress(target) ||
+      !isHex(data)
+    )
+      return report
+        .task(words`Schedule ${fn}`)
+        .send("schedule", action, { noun: "scheduling" });
+    const id = hashOperationLocal(await module.getSender(), target, data);
+    return report
+      .task(words`Schedule ${fn} on ${target}`)
+      .send("schedule", action, { noun: "scheduling" })
+      .wait(1, {
+        read: (_receipt, client) => scheduleReader(client, manager, id),
+        unread: "Scheduled. The manager does not say until when",
+      });
   },
 });

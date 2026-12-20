@@ -1,123 +1,25 @@
-import {
-  CheckCircleIcon,
-  ClockIcon,
-  XCircleIcon,
-} from "@heroicons/react/24/solid";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
-import { cn } from "../ui/cn";
+import type { Entry } from "@evmcrispr/sdk";
+import { useEffect, useMemo, useRef } from "react";
 import { PROSE } from "../ui/prose";
-import { BoxCard } from "./BoxCard";
-import { ConsoleMarkdown } from "./ConsoleMarkdown";
-import type { ConsoleEntry } from "./entries";
-
-type LogStatus = "success" | "error" | "warning" | "info";
-
-const status = (log: string): LogStatus => {
-  return log.startsWith(":success:")
-    ? "success"
-    : log.startsWith(":error:")
-      ? "error"
-      : log.startsWith(":waiting:")
-        ? "warning"
-        : "info";
-};
-
-const stripString = (log: string): string => {
-  return log.startsWith(":success:")
-    ? log.slice(":success:".length)
-    : log.startsWith(":error:")
-      ? log.slice(":error:".length)
-      : log.startsWith(":waiting:")
-        ? log.slice(":waiting:".length)
-        : log;
-};
-
-// A line is a framed block like a status box (see BoxCard). A plain one
-// has no colour and no icon: it is what the script printed. The marked
-// ones take the tone of what they report. Written out in full for
-// Tailwind to find.
-const lineFrame: Record<LogStatus, string> = {
-  info: "border-edge bg-surface-2",
-  success: "border-success bg-success-surface",
-  error: "border-danger bg-danger-surface",
-  warning: "border-info bg-info-surface",
-};
-
-const statusColorClass: Record<LogStatus, string> = {
-  info: "",
-  success: "text-success",
-  error: "text-danger",
-  warning: "text-info",
-};
-
-const statusIcon: Record<LogStatus, typeof XCircleIcon | null> = {
-  info: null,
-  success: CheckCircleIcon,
-  error: XCircleIcon,
-  warning: ClockIcon,
-};
-
-const statusLabel: Record<LogStatus, string> = {
-  info: "",
-  success: "Passed",
-  error: "Failed",
-  warning: "Waiting",
-};
-
-/** One framed line of output. */
-function Line({
-  status: tone,
-  children,
-}: {
-  status: LogStatus;
-  children: ReactNode;
-}) {
-  const IconComp = statusIcon[tone];
-  return (
-    <div
-      data-line-status={tone}
-      className={cn(
-        "flex w-full items-start gap-2 border-2 px-2.5 py-2 font-sans text-fg",
-        lineFrame[tone],
-      )}
-    >
-      {IconComp && (
-        <IconComp
-          className={`mt-0.5 size-4 shrink-0 ${statusColorClass[tone]}`}
-          aria-label={statusLabel[tone]}
-        />
-      )}
-      <div className={`${PROSE} min-w-0 flex-1`}>{children}</div>
-    </div>
-  );
-}
-
-/** One plain log line, in the tone of its `:success:` / `:error:` /
- *  `:waiting:` prefix. */
-function LogLine({ log, markdown }: { log: string; markdown: boolean }) {
-  return (
-    <Line status={status(log)}>
-      <ConsoleMarkdown markdown={markdown}>{stripString(log)}</ConsoleMarkdown>
-    </Line>
-  );
-}
+import { EntryCard } from "./EntryCard";
+import { EntryLine, Line, LineText } from "./EntryLine";
+import { type ConsoleItem, isLine } from "./entries";
+import { ProgressLine } from "./ProgressLine";
 
 export interface ConsoleProps {
-  /** Log lines and status boxes in order (from `useExecutionLogs`). */
-  entries?: ConsoleEntry[];
-  /** Plain log lines. Used only when `entries` is not given. */
-  logs?: string[];
+  /** What was printed and the entries, in order (`consoleItems`). */
+  items: ConsoleItem[];
   errors: string[];
-  /** Shown when there are no logs or errors yet. */
+  /** Shown when there is nothing to show yet. */
   placeholder?: string;
   /** Render the output as markdown (see `ConsoleMarkdown` for what that
    *  allows). Off unless asked for: output is shown as plain text. Ask for
-   *  it only for a run this page made. An entry marked `unverified` (from
+   *  it only for a run this page made. An item marked `unverified` (from
    *  a console that arrived from outside) is plain text whatever this
    *  says, and its boxes show no link. */
   markdown?: boolean;
-  /** Shows the first `head` and the last `tail` entries, and every status
-   *  box wherever it is, with one line in place of each stretch left
+  /** Shows the first `head` and the last `tail` items, and every box
+   *  wherever it is, with one line in place of each stretch left
    *  out: "… 480 more lines", which calls `onOpen` (the whole log is
    *  somewhere else). For a console that must stay short, with no scroll
    *  of its own. */
@@ -125,62 +27,63 @@ export interface ConsoleProps {
   /** `false`: new output does not scroll anything into view. For a
    *  console inside something else that scrolls. */
   follow?: boolean;
+  /** What the running line is busy with, drawn as the last row until the
+   *  call that reports it returns. Never part of `items`: it is not
+   *  kept. */
+  busy?: Entry;
 }
 
-/** An entry to draw, or the place of `count` entries left out. */
+/** An item to draw, or the place of `folded` of them left out. */
 type Shown =
-  | { entry: ConsoleEntry; index: number }
+  | { item: ConsoleItem; index: number }
   | { folded: number; index: number };
 
 /** What a folded console draws: see `ConsoleProps.fold`. Folding only
  *  happens where it leaves out more than a line or two. */
-function folded(entries: ConsoleEntry[], fold: ConsoleProps["fold"]): Shown[] {
-  const all = entries.map((entry, index) => ({ entry, index }));
-  if (!fold || entries.length <= fold.head + fold.tail + 2) return all;
+function folded(items: ConsoleItem[], fold: ConsoleProps["fold"]): Shown[] {
+  const all = items.map((item, index) => ({ item, index }));
+  if (!fold || items.length <= fold.head + fold.tail + 2) return all;
   const shown: Shown[] = [];
-  for (const item of all) {
+  for (const each of all) {
+    const { item, index } = each;
     const kept =
-      item.index < fold.head ||
-      item.index >= entries.length - fold.tail ||
-      item.entry.kind === "box";
+      index < fold.head ||
+      index >= items.length - fold.tail ||
+      (item.kind === "entry" && !isLine(item.entry));
     const last = shown.at(-1);
-    if (kept) shown.push(item);
+    if (kept) shown.push(each);
     else if (last && "folded" in last) last.folded += 1;
-    else shown.push({ folded: 1, index: item.index });
+    else shown.push({ folded: 1, index });
   }
   return shown;
 }
 
 export function Console({
-  entries: entriesProp,
-  logs,
+  items,
   errors,
   placeholder = "Console output will appear here during the run.",
   markdown = false,
   fold,
   follow = true,
+  busy,
 }: ConsoleProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const entries = useMemo<ConsoleEntry[]>(
-    () =>
-      entriesProp ??
-      (logs ?? []).map((text) => ({ kind: "line" as const, text })),
-    [entriesProp, logs],
-  );
+  const hasContent =
+    items.length > 0 || errors.length > 0 || busy !== undefined;
 
-  const hasContent = entries.length > 0 || errors.length > 0;
-
-  // Follow new output, including in-place box updates (a new `entries`
+  // Follow new output, including entries that change in place (a new `items`
   // array on every change). `block: "nearest"` keeps the scroll inside the
   // console's own container — never the embedding page.
+  // Progress appearing scrolls too; its amount moving does not.
+  const isBusy = busy !== undefined;
   useEffect(() => {
     if (!follow) return;
-    if (entries.length === 0 && errors.length === 0) return;
+    if (items.length === 0 && errors.length === 0 && !isBusy) return;
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [entries, errors.length, follow]);
+  }, [items, errors.length, follow, isBusy]);
 
-  const shown = useMemo(() => folded(entries, fold), [entries, fold]);
+  const shown = useMemo(() => folded(items, fold), [items, fold]);
 
   return (
     <div
@@ -195,36 +98,40 @@ export function Console({
           {placeholder}
         </p>
       )}
-      {shown.map((item) => {
-        if ("folded" in item)
+      {shown.map((each) => {
+        if ("folded" in each)
           return (
             <button
-              key={`fold-${item.index}`}
+              key={`fold-${each.index}`}
               type="button"
               onClick={fold?.onOpen}
               className="cursor-pointer self-center rounded-(--radius) border-0 bg-transparent px-2 py-0.5 font-sans text-caption text-primary outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
-              … {item.folded} more {item.folded === 1 ? "line" : "lines"}
+              … {each.folded} more {each.folded === 1 ? "line" : "lines"}
             </button>
           );
-        const { entry, index: i } = item;
-        // Decided from the entry itself: no caller can ask for more.
-        const rich = markdown && !entry.unverified;
-        return entry.kind === "box" ? (
-          <BoxCard
-            key={`box-${entry.box.id}`}
-            box={entry.box}
-            markdown={rich}
-          />
+        const { item, index } = each;
+        // Decided from the item itself: no caller can ask for more.
+        const rich = markdown && !item.unverified;
+        if (item.kind === "output")
+          return (
+            <Line key={index}>
+              <LineText markdown={rich}>{item.text}</LineText>
+            </Line>
+          );
+        const { entry } = item;
+        return isLine(entry) ? (
+          <EntryLine key={entry.id} entry={entry} markdown={rich} />
         ) : (
-          <LogLine key={`log-${i}`} log={entry.text} markdown={rich} />
+          <EntryCard key={entry.id} entry={entry} markdown={rich} />
         );
       })}
       {errors.map((e, i) => (
-        <Line key={`err-${i}`} status="error">
-          {e}
+        <Line key={`err-${i}`} severity="error">
+          <div className={PROSE}>{e}</div>
         </Line>
       ))}
+      {busy && <ProgressLine entry={busy} />}
       <div ref={bottomRef} />
     </div>
   );

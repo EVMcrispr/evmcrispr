@@ -1,5 +1,5 @@
 import type { Address, Hex } from "viem";
-import { encodeFunctionData, parseAbi } from "viem";
+import { decodeErrorResult, encodeFunctionData, parseAbi } from "viem";
 import type { InputParam } from "./erc8211";
 import { rawParam, staticCallParam, toWord } from "./erc8211";
 import { targetRead } from "./unchecked-words";
@@ -27,6 +27,32 @@ export const CORE_ABI = parseAbi([
   "function isValid(InputParam a) view returns (uint256)",
   "function revertData(InputParam a, bytes4 expectedSelector) view",
 ]);
+
+const CONSTRAINT_FAILED_ABI = parseAbi([
+  "error ConstraintFailed(string assertion, uint256 entryIndex, uint256 paramIndex, uint256 constraintIndex, uint8 constraintType, bytes32 actual, bytes referenceData)",
+]);
+
+/** What the core says of an assertion that was given no message. */
+const NO_MESSAGE = "PARAM";
+
+/** The message of the assertion `data` (what a call reverted with) says
+ *  does not hold, empty when the script gave it none; undefined when the
+ *  call reverted for something else. */
+export function failedAssertion(data: Hex | undefined): string | undefined {
+  if (!data) return undefined;
+  try {
+    const { errorName, args } = decodeErrorResult({
+      abi: CONSTRAINT_FAILED_ABI,
+      data,
+    });
+    // viem decodes `Error(string)` and `Panic` with any ABI.
+    if (errorName !== "ConstraintFailed") return undefined;
+    const message = String(args[0]);
+    return message === NO_MESSAGE ? "" : message;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Sentinel path entry (Assertions.LEN = type(int256).min): as the last
  *  entry of a nav path it selects the decoded LENGTH of the dynamic value

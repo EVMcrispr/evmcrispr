@@ -1,9 +1,11 @@
 import type {
-  BoxCountdown,
-  BoxHandle,
-  BoxStep,
+  EntryHandle,
+  Eta,
+  Step,
   WatchContext,
+  Words,
 } from "@evmcrispr/sdk";
+import { words } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { formatUnits } from "viem";
 import { decodeSchedule } from "./cow";
@@ -17,9 +19,9 @@ export const twapWatchTiming = { every: 60_000 };
 /** Largest part page `twapSnapshot` reads in one call. */
 const MAX_PAGE = 128;
 /** Polls an order may read as unregistered before it was ever seen
- *  registered (RPC lag behind the confirming node) before the box ends. */
+ *  registered (RPC lag behind the confirming node) before the entry ends. */
 const REGISTRATION_GRACE = 5;
-/** Polls an ended order gets to complete its fill evidence before the box
+/** Polls an ended order gets to complete its fill evidence before the entry
  *  ends with an unverified count (about five minutes at the default
  *  interval). */
 const EVIDENCE_POLLS = 5;
@@ -28,29 +30,26 @@ interface Reading {
   status: TwapStatus;
   /** Each part's state, linking settled ones to their order on CoW
    *  Explorer. Empty when the order is too long to read in one page. */
-  steps: BoxStep[];
+  steps: Step[];
 }
 
-/** A part as a bar step: executed (linked to its order), missed (its
- *  window closed unexecuted), open (its window is running) or pending. A
- *  closed window with incomplete fill history stays pending: it may have
- *  executed. `current` marks the part whose window is running, executed
- *  early or not. */
+/** A part as a step: executed (linked to its order), skipped (its window
+ *  closed unexecuted), active (its window is running) or pending. A closed
+ *  window with incomplete fill history stays pending: it may have
+ *  executed. */
 export const partStep = (item: {
   window: string;
   filled: string;
   explorer: string;
-}): BoxStep => {
-  const current = item.window === "active";
-  const step: BoxStep =
-    item.filled === "complete"
-      ? { state: "done", href: item.explorer }
-      : current
-        ? { state: "open" }
-        : item.window === "expired" && item.filled === "none"
-          ? { state: "missed" }
-          : { state: "pending" };
-  return current ? { ...step, current } : step;
+}): Step => {
+  if (item.filled === "complete") return { state: "done", href: item.explorer };
+  if (item.window === "active") return { state: "active" };
+  return {
+    state:
+      item.window === "expired" && item.filled === "none"
+        ? "skipped"
+        : "pending",
+  };
 };
 
 /** Status plus a settlement link per filled part. Orders of up to 128
@@ -89,22 +88,16 @@ const utc = (seconds: string) =>
  *  the running segment has not executed, its closing. None once it has
  *  ended, or when the schedule is unknown. `steps` tells whether the
  *  running segment executed (without them, the next opening is counted).
- *  The countdown spans the running segment's window, which hosts use to
- *  grow its bar. */
+ *  The time spans the running segment's window, whose step fills
+ *  meanwhile, executed early or not. */
 export const twapCountdown = (
   s: TwapStatus,
-  steps: BoxStep[] = [],
-): BoxCountdown | null => {
+  steps: Step[] = [],
+): Eta | null => {
   if (!s.start || !s.end || s.totalParts <= 0) return null;
   const start = Number(s.start);
   const end = Number(s.end);
   const interval = (end - start) / s.totalParts;
-  const next = (from: number, until: number): BoxCountdown => ({
-    label: "Next segment starts in",
-    due: "Next segment opening now",
-    from,
-    until,
-  });
   if (s.schedule === "scheduled")
     return {
       label: "First segment starts in",
@@ -117,14 +110,23 @@ export const twapCountdown = (
   if (index === null) return null;
   const from = start + index * interval;
   const until = index + 1 < s.totalParts ? from + interval : end;
-  if (steps[index]?.state === "open")
+  if (steps[index]?.state === "active")
     return {
       label: "Segment closes in",
       due: "Segment closing now",
       from,
       until,
+      step: index,
     };
-  return index + 1 < s.totalParts ? next(from, until) : null;
+  return index + 1 < s.totalParts
+    ? {
+        label: "Next segment starts in",
+        due: "Next segment opening now",
+        from,
+        until,
+        step: index,
+      }
+    : null;
 };
 
 /** A price reads with 5 significant digits: "2,709.5". */
@@ -148,9 +150,17 @@ export const averagePrice = (
     : `${price.format(b / s)} ${tokens.buy.symbol}/${tokens.sell.symbol}`;
 };
 
-/** A TWAP box from its registration's outcome to the end of its schedule. */
+/** Something the order was created with that its reader should know:
+ *  "2 base units of USDC stay in the Safe". */
+export interface TwapNote {
+  text: string;
+  /** Says nothing any more once a part executed. */
+  untilFilled?: boolean;
+}
+
+/** A TWAP's entry from its registration's outcome to the end of its schedule. */
 export async function watchTwap(
-  box: BoxHandle,
+  entry: EntryHandle,
   client: PublicClient,
   ref: TwapReference,
   { outcome, simulated }: WatchContext,
@@ -162,20 +172,36 @@ export async function watchTwap(
       sell: { symbol: string; decimals: number };
       buy: { symbol: string; decimals: number };
     };
+    /** A second line of the entry. */
+    notes?: TwapNote[];
+    /** Says the notes when the entry is not going to be seen. */
+    note?: (text: Words) => void;
   } = {},
 ): Promise<void> {
+  const notes = options.notes ?? [];
+  const noted = (detail: string, filled = 0) =>
+    [
+      detail,
+      ...notes
+        .filter((note) => !(note.untilFilled && filled > 0))
+        .map((note) => note.text),
+    ].join("\n\n");
+  if (outcome.kind === "unknown" || outcome.kind === "not-sent")
+    for (const note of notes) options.note?.(words`TWAP: ${note.text}.`);
   // Opened `showWhenConfirmed`: it shows only once the registration is
   // confirmed, after the transaction that carries it. Otherwise that
-  // transaction's box already says why, and this one ends unseen.
-  if (outcome.kind === "not-sent") return box.done("Prepared, not sent");
+  // transaction's entry already says why, and this one ends unseen.
+  if (outcome.kind === "not-sent") return entry.done("Prepared, not sent");
   // Queued in a Safe, or sent by a host that returned no receipt: it may
-  // still register, just out of this box's sight.
+  // still register, just out of this entry's sight.
   if (outcome.kind === "unknown")
-    return box.done(`${outcome.reason}; check it later with @cow:twapStatus`);
+    return entry.done(`${outcome.reason}; check it later with @cow:twapStatus`);
   if (outcome.kind !== "confirmed")
-    return box.fail(`Not registered: ${outcome.reason}`);
+    return entry.fail(`Not registered: ${outcome.reason}`);
   if (simulated)
-    return box.done("Registered (simulated; nothing settles in a fork)");
+    return entry.done(
+      noted("Registered (simulated; nothing settles in a fork)"),
+    );
   const tokens = options.tokens;
   /** "Executed 1/4 (avg 2,709 USDC/WETH)". */
   const executedText = (s: TwapStatus) => {
@@ -195,23 +221,26 @@ export async function watchTwap(
         status: await custom(client, ref),
         steps: [],
       })
-    : () => readTwap(client, ref, box.signal);
+    : () => readTwap(client, ref, entry.signal);
   let seenRegistered = false;
   let unregisteredPolls = 0;
   let unverifiedPolls = 0;
-  await box.poll(
+  await entry.poll(
     async () => {
       const reading = await read();
       if (!reading) return "stop";
       const { status: s, steps } = reading;
-      const progress: [number, number] = [s.filledParts, s.totalParts];
+      // An order too long to read part by part has one bar.
+      const parts = steps.length
+        ? { steps }
+        : { amount: { done: s.filledParts, total: s.totalParts } };
       const executed = executedText(s);
       const unknown = s.filled === "unknown";
       const reason = s.evidence?.reasons?.[0] ?? "fill history unavailable";
       // Completion first: a finished order may be removed afterwards.
       if (s.filled === "complete") {
-        box.update({ steps, progress });
-        box.done(executed);
+        entry.update(parts);
+        entry.done(noted(executed, s.filledParts));
         return "stop";
       }
       if (s.registered) {
@@ -231,22 +260,24 @@ export async function watchTwap(
             ? "Cancelled on-chain"
             : "No longer registered on-chain"
           : "Ended";
-        // Removed for certain (not merely never seen): the box ends ⊘.
+        // Removed for certain (not merely never seen): it only stops.
         const end = (detail: string) =>
           removed && (s.cancelled === true || seenRegistered)
-            ? box.cancel(detail)
-            : box.done(detail);
+            ? entry.stop(detail)
+            : entry.done(detail);
         if (unknown) {
           // Incomplete evidence is not a final count: keep reading it.
           if (++unverifiedPolls < EVIDENCE_POLLS) {
-            box.update({ detail: `${ending}; confirming fills…` });
+            entry.update({
+              detail: noted(`${ending}; confirming fills…`, s.filledParts),
+            });
             return "continue";
           }
-          box.update({ steps });
+          if (steps.length) entry.update({ steps });
           end(`${ending}; fill count could not be verified: ${reason}`);
           return "stop";
         }
-        box.update({ steps, progress });
+        entry.update(parts);
         end(
           removed
             ? `${ending} after ${executed.replace("Executed", "executing")}`
@@ -255,19 +286,18 @@ export async function watchTwap(
         return "stop";
       }
       unverifiedPolls = 0;
-      const detail = !s.registered
-        ? "Waiting for the order to appear on-chain"
-        : s.schedule === "scheduled" && s.start
-          ? `Starts at ${utc(s.start)}`
-          : unknown
-            ? `Fills unknown: ${reason}`
-            : executed;
-      const countdown = s.registered ? twapCountdown(s, steps) : null;
-      box.update(
-        unknown
-          ? { detail, countdown }
-          : { detail, progress, steps, countdown },
+      const detail = noted(
+        !s.registered
+          ? "Waiting for the order to appear on-chain"
+          : s.schedule === "scheduled" && s.start
+            ? `Starts at ${utc(s.start)}`
+            : unknown
+              ? `Fills unknown: ${reason}`
+              : executed,
+        s.filledParts,
       );
+      const eta = s.registered ? twapCountdown(s, steps) : null;
+      entry.update(unknown ? { detail, eta } : { detail, ...parts, eta });
       return "continue";
     },
     { every: options.every ?? twapWatchTiming.every },

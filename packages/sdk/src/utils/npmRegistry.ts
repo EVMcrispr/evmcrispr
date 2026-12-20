@@ -3,6 +3,7 @@ import {
   ErrorException,
   ErrorUnexpectedResult,
 } from "../errors";
+import { type OnBytes, readBytes } from "./artifacts";
 
 /**
  * Verified npm file fetching: instead of trusting a CDN mirror (unpkg) to
@@ -169,11 +170,12 @@ const tarballCache = new Map<string, Promise<Map<string, Uint8Array>>>();
 function fetchVerifiedTarball(
   name: string,
   version: string,
+  onBytes?: OnBytes,
 ): Promise<Map<string, Uint8Array>> {
   const key = `${name}@${version}`;
   let cached = tarballCache.get(key);
   if (!cached) {
-    cached = fetchVerifiedTarballFresh(name, version);
+    cached = fetchVerifiedTarballFresh(name, version, onBytes);
     tarballCache.set(key, cached);
     cached.catch(() => tarballCache.delete(key));
   }
@@ -183,6 +185,7 @@ function fetchVerifiedTarball(
 async function fetchVerifiedTarballFresh(
   name: string,
   version: string,
+  onBytes?: OnBytes,
 ): Promise<Map<string, Uint8Array>> {
   const metaRes = await fetchOk(
     `${NPM_REGISTRY}/${encodePackageName(name)}/${version}`,
@@ -208,7 +211,7 @@ async function fetchVerifiedTarballFresh(
     );
   }
 
-  const tgz = new Uint8Array(await (await fetchOk(tarballUrl)).arrayBuffer());
+  const tgz = await readBytes(await fetchOk(tarballUrl), onBytes);
   const digest = toBase64(
     new Uint8Array(
       await crypto.subtle.digest("SHA-512", tgz as unknown as ArrayBuffer),
@@ -230,8 +233,9 @@ async function fetchVerifiedTarballFresh(
  */
 export async function fetchVerifiedNpmFile(
   spec: NpmFileSpec,
+  onBytes?: OnBytes,
 ): Promise<Uint8Array> {
-  const files = await fetchVerifiedTarball(spec.name, spec.version);
+  const files = await fetchVerifiedTarball(spec.name, spec.version, onBytes);
   const file = files.get(spec.path);
   if (file === undefined) {
     throw new ErrorException(

@@ -26,8 +26,24 @@ const refuse = defineHelper<Module, typeof REFUSE_ERRORS>({
   },
 });
 
+const busy = defineHelper({
+  name: "busy",
+  description: "says what it is busy with",
+  returnType: "string",
+  args: [],
+  async run(_module, _args, { report }) {
+    report.busy("Compiling", { done: 1, total: 4 });
+    return "done";
+  },
+});
+
 const load = <T>(value: T) => ({ load: async () => ({ default: value }) });
 
-const Declaring = defineModule("declaring", {}, { refuse: load(refuse) }, {});
+const Declaring = defineModule(
+  "declaring",
+  {},
+  { refuse: load(refuse), busy: load(busy) },
+  {},
+);
 
 exposeEvmlWorker(createEvml().use(Http).use(Declaring));

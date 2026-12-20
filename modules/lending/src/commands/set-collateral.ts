@@ -1,4 +1,9 @@
-import { defineCommand, ErrorException, fieldItem } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  fieldItem,
+  words,
+} from "@evmcrispr/sdk";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
 import { rejectNative } from "../utils/amounts";
@@ -32,7 +37,7 @@ export default defineCommand<Lending>({
   completions: {
     mode: () => [fieldItem("on"), fieldItem("off")],
   },
-  async run(module, { token, mode }, { opts }) {
+  async run(module, { token, mode }, { opts, report }) {
     if (mode !== "on" && mode !== "off") {
       throw new ErrorException(`<mode> must be \`on\` or \`off\`, got ${mode}`);
     }
@@ -49,6 +54,10 @@ export default defineCommand<Lending>({
       token,
       enabled: mode === "on",
     });
-    return plan.actions;
+    return report
+      .task(
+        words`${mode === "on" ? "Use" : "Stop using"} ${words.token(token)} as collateral on ${adapter.name}`,
+      )
+      .send("set the collateral", plan.actions, { noun: "change" });
   },
 });

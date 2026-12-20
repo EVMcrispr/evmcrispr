@@ -68,6 +68,18 @@ describeCommand("schedule-flow", {
       },
     },
     {
+      name: "gives the keeper 3 days to start the stream, or --start-window",
+      script: `superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --no-approve true
+superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --start-window 1d --no-approve true`,
+      validate: (actions) => {
+        const windows = (actions as any[]).map(
+          ({ data }) =>
+            decodeFunctionData({ abi: schedulerAbi, data }).args?.[3],
+        );
+        expect(windows).to.eql([3 * 86400, 86400]);
+      },
+    },
+    {
       name: "schedules and unschedules on a fork",
       script: `load sim
 sim:fork --using anvil (

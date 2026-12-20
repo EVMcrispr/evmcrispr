@@ -91,24 +91,14 @@ describe("Core > Interpreter", () => {
     });
   });
 
-  describe("registerLogListener() / log()", () => {
+  describe("registerLogListener() / report", () => {
     it("should call registered listeners", () => {
       const evm = createEvm();
       const messages: string[] = [];
       evm.registerLogListener((msg) => messages.push(msg));
-      evm.log("hello");
-      evm.log("world");
+      evm.report.note("hello");
+      evm.report.note("world");
       expect(messages).to.eql(["hello", "world"]);
-    });
-
-    it("should pass previous messages to listener", () => {
-      const evm = createEvm();
-      const prevLogs: string[][] = [];
-      evm.registerLogListener((_msg, prev) => prevLogs.push([...prev]));
-      evm.log("first");
-      evm.log("second");
-      expect(prevLogs[0]).to.eql([]);
-      expect(prevLogs[1]).to.eql(["first"]);
     });
 
     it("should support multiple listeners", () => {
@@ -117,7 +107,7 @@ describe("Core > Interpreter", () => {
       const b: string[] = [];
       evm.registerLogListener((msg) => a.push(msg));
       evm.registerLogListener((msg) => b.push(msg));
-      evm.log("test");
+      evm.report.note("test");
       expect(a).to.eql(["test"]);
       expect(b).to.eql(["test"]);
     });

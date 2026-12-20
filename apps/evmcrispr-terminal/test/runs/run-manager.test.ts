@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type ConsoleState, consoleEntries } from "@evmcrispr/editor";
-import type { Action, BoxSnapshot } from "@evmcrispr/sdk";
+import { type ConsoleState, consoleItems } from "@evmcrispr/editor";
+import type { Action, Entry } from "@evmcrispr/sdk";
 import { applyText, revisions } from "@evmcrispr/space";
 import { ORIGIN } from "../../src/space/undo";
 import { lockNames } from "../../src/storage/locks";
@@ -14,17 +14,19 @@ const refusal = Object.assign(new Error("User rejected the request."), {
   code: 4001,
 });
 const receipt = { status: "success", blockNumber: 1n };
-const box = (id: string, over: Partial<BoxSnapshot> = {}): BoxSnapshot => ({
+const box = (id: string, over: Partial<Entry> = {}): Entry => ({
   id,
-  state: "live",
+  state: "active",
   title: "TWAP",
   detail: "Started",
-  history: [],
-  simulated: false,
+  severity: "info",
+  permanent: true,
   ...over,
 });
+/** What a line is busy with, and that it is over. */
+const PROVING = box("busy", { title: "Proving", permanent: false });
 const boxes = (record: { console: unknown }) =>
-  Object.values((record.console as ConsoleState).boxes);
+  Object.values((record.console as ConsoleState).entries);
 
 /** A tab with one space on screen and a scripted worker. */
 async function setup(
@@ -67,8 +69,8 @@ describe("run manager", () => {
     expect(record.revisionId).toBe(typed.id);
     expect(record.status).toBe("success");
     expect(record.executedCount).toBe(1);
-    expect(consoleEntries(record.console as ConsoleState)).toEqual([
-      { kind: "line", text: "one" },
+    expect(consoleItems(record.console as ConsoleState)).toEqual([
+      { kind: "output", text: "one" },
     ]);
     const entry = t.space.timeline.getState().entries.get(started.runId)!;
     expect(entry).toMatchObject({ kind: "run", runId: started.runId });
@@ -78,6 +80,22 @@ describe("run manager", () => {
       false,
     );
     expect((await t.app.storage.records.getSpace(t.id))?.run).toBeUndefined();
+  });
+
+  test("what a line is busy with is shown, never stored, and gone when the run ends", async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const t = await setup(
+      [{ line: 1, entry: PROVING }, { action: tx(1) }],
+      () => answer.promise,
+    );
+    const started = await t.start();
+    await settle();
+    expect(t.run(started.runId).busy).toEqual(PROVING);
+    expect(JSON.stringify(t.stored(started.runId))).not.toContain("Proving");
+    answer.resolve(receipt);
+    await started.ended;
+    expect(t.run(started.runId).busy).toBeNull();
+    expect(JSON.stringify(t.stored(started.runId))).not.toContain("Proving");
   });
 
   test("what runs is the script on screen, whatever the timeline says is latest", async () => {
@@ -413,9 +431,13 @@ describe("run manager", () => {
   });
 
   test("a watching run carries on when the space is left; cancelling ends its boxes", async () => {
-    const t = await setup([{ line: 1, box: box("b1") }], async () => receipt, {
-      hold: true,
-    });
+    const t = await setup(
+      [{ line: 1, entry: box("b1") }],
+      async () => receipt,
+      {
+        hold: true,
+      },
+    );
     const started = await t.start();
     await settle();
     expect(t.run(started.runId).record.status).toBe("watching");
@@ -426,13 +448,13 @@ describe("run manager", () => {
     t.app.runs.cancel(started.runId);
     expect(await started.ended).toBe("cancelled");
     expect(
-      boxes(t.stored(started.runId)).every((b) => b.state !== "live"),
+      boxes(t.stored(started.runId)).every((b) => b.state !== "active"),
     ).toBe(true);
   });
 
   test("only boxes that hold the run make it a watching one", async () => {
     const t = await setup(
-      [{ line: 1, box: box("sim", { simulated: true }) }],
+      [{ line: 1, entry: box("sim", { simulated: true }) }],
       async () => receipt,
       { hold: true },
     );
@@ -444,10 +466,14 @@ describe("run manager", () => {
   });
 
   test("to stop following a script that had ended leaves the run a success", async () => {
-    const t = await setup([{ line: 1, box: box("b1") }], async () => receipt, {
-      hold: true,
-      resolveOnAbort: true,
-    });
+    const t = await setup(
+      [{ line: 1, entry: box("b1") }],
+      async () => receipt,
+      {
+        hold: true,
+        resolveOnAbort: true,
+      },
+    );
     const started = await t.start();
     await settle();
     t.app.runs.cancel(started.runId);
@@ -490,7 +516,7 @@ describe("run manager", () => {
 
   test("a run nobody holds is interrupted, with its live boxes ended", async () => {
     const t = await setup(
-      [{ box: box("b1") }, { action: tx(1) }],
+      [{ entry: box("b1") }, { action: tx(1) }],
       () => new Promise(() => {}),
     );
     const started = await t.start();
@@ -507,7 +533,7 @@ describe("run manager", () => {
     await settle();
     const record = space.timeline.getState().runs.get(started.runId)!;
     expect(record.status).toBe("interrupted");
-    expect(boxes(record)[0].state).toBe("cancelled");
+    expect(boxes(record)[0].state).toBe("stopped");
     expect((await other.storage.records.getSpace(t.id))?.run).toBeUndefined();
     other.spaces.show(t.id);
     expect((await other.runs.start(t.id, { mode: "real" })).ok).toBe(true);
@@ -516,10 +542,10 @@ describe("run manager", () => {
   test("cancelling one run leaves another space's run alive", async () => {
     const browser = testBrowser();
     const evmls = [
-      fakeEvml([{ line: 1, box: box("a") }], async () => receipt, {
+      fakeEvml([{ line: 1, entry: box("a") }], async () => receipt, {
         hold: true,
       }),
-      fakeEvml([{ line: 1, box: box("b") }], async () => receipt, {
+      fakeEvml([{ line: 1, entry: box("b") }], async () => receipt, {
         hold: true,
       }),
     ];
@@ -569,7 +595,7 @@ describe("run manager", () => {
       status: "running" as const,
       startedAt: 5,
       by: { kind: "user" as const },
-      console: { slots: [], boxes: {}, live: 0 },
+      console: { version: 2, items: [], entries: {}, live: 0 },
       errors: [],
       output: "",
       executedCount: 0,

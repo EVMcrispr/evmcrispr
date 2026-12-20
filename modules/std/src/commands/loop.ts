@@ -9,6 +9,7 @@ import {
   ErrorException,
   fieldItem,
   isBoolean,
+  passOn,
   variableItem,
 } from "@evmcrispr/sdk";
 import {
@@ -103,7 +104,7 @@ export default defineCommand<Std>({
       ) {
         throw new ErrorException(`"loop ${connector}" takes no arguments`);
       }
-      if (await smartLoopControl(module, connector)) return [];
+      if (await smartLoopControl(module, connector)) return;
       throw connector === "break" ? new BreakSignal() : new ContinueSignal();
     }
 
@@ -209,7 +210,7 @@ export default defineCommand<Std>({
         } finally {
           module.bindingsManager.exitScope();
         }
-        return actions;
+        return passOn(actions);
       }
 
       // Iteration form: `loop $x of <array> ( ... )`
@@ -252,7 +253,7 @@ export default defineCommand<Std>({
           } finally {
             module.bindingsManager.exitScope();
           }
-          return actions;
+          return passOn(actions);
         }
         if (Number(length) > MAX_ITERATIONS)
           throw new ErrorException("loop: exceeded 10,000 iterations");
@@ -284,7 +285,7 @@ export default defineCommand<Std>({
       } finally {
         module.bindingsManager.exitScope();
       }
-      return actions;
+      return passOn(actions);
     });
   },
 });

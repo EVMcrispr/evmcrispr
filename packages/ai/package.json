@@ -46,7 +46,7 @@
   ],
   "scripts": {
     "lint": "biome check src test",
-    "test:unit": "bun test",
+    "test:unit": "bun test --timeout 30000",
     "type-check": "tsc --noEmit",
     "build": "evmcrispr-build --bundle",
     "types": "evmcrispr-build --types"

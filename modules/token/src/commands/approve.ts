@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import type Token from "..";
 
@@ -32,15 +33,21 @@ export default defineCommand<Token>({
     },
   ],
   completions: { for: () => [fieldItem("for")] },
-  async run(_module, { amount, token, for: forKeyword, spender }) {
+  async run(_module, { amount, token, for: forKeyword, spender }, { report }) {
     if (forKeyword !== "for") {
       throw new ErrorException(`expected keyword "for", got "${forKeyword}"`);
     }
-    return [
-      encodeAction(token, "approve(address,uint256) returns (bool)", [
-        spender,
-        amount,
-      ]),
-    ];
+    return report
+      .task(
+        words`Approve ${words.amount(token, amount)} for ${words.or(spender, "an account")}`,
+      )
+      .send(
+        "approve",
+        encodeAction(token, "approve(address,uint256) returns (bool)", [
+          spender,
+          amount,
+        ]),
+        { noun: "approval" },
+      );
   },
 });

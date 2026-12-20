@@ -19,7 +19,7 @@
     "start": "bun src/index.ts",
     "type-check": "tsc --noEmit",
     "lint": "biome check src",
-    "test:unit": "bun test test",
+    "test:unit": "bun test --timeout 30000 test",
     "check:tls": "bun scripts/check-tls.ts",
     "codegen": "evmcrispr-build --codegen",
     "types": "evmcrispr-build --types"

@@ -18,7 +18,6 @@ const BlockTestModule = defineModule("blocktest", {
         ],
         run: async () => {
           runs++;
-          return [];
         },
       }),
     }),

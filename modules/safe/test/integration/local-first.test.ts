@@ -377,7 +377,7 @@ for (const [version, singletonArtifact, proxyArtifact, handlerArtifact] of [
           cli.stdin!.end(source);
         });
         await outputFile.close();
-        expect(result.stderr).toContain("EIP-712 signing payload");
+        expect(result.stderr).toContain("Domain hash `0x");
         expect(result.code).toBe(0);
         expect(JSON.parse(await readFile(output, "utf8")).safeTxHash).toBe(
           signableHashes(replacement).finalHash,

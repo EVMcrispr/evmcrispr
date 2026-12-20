@@ -58,6 +58,9 @@ sim:fork --using anvil (
   sim:expect @bool(@ens:expiry(vault.${NAME}.eth) > 0)
   ens:set-text vault.${NAME}.eth url "https://vault.example"
   sim:expect @bool(@ens:text(vault.${NAME}.eth url) == "https://vault.example")
+  set $month @num(@ens:expiry(vault.${NAME}.eth) - 2592000)
+  ens:create-subname ${NAME}.eth brief @me --expiry $month
+  sim:expect @bool(@ens:expiry(brief.${NAME}.eth) == $month)
   ens:transfer vault.${NAME}.eth to ${NEW_OWNER}
   sim:expect @bool(@str(@ens:owner(vault.${NAME}.eth)) == @str(${NEW_OWNER}))
   assert @ens:owner!(vault.${NAME}.eth) == ${NEW_OWNER}

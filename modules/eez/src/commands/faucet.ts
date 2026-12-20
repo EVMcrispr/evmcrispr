@@ -1,4 +1,10 @@
-import { chainLabel, defineCommand, ErrorException } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  defineCommand,
+  ErrorException,
+  explorerLink,
+  words,
+} from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { createWalletClient, formatEther, parseEther } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -33,7 +39,7 @@ export default defineCommand<Eez>({
         "Amount to send in wei (default 0.1 ETH, enough for many transactions)",
     },
   ],
-  async run(module, { recipient }, { opts, interpreters }) {
+  async run(module, { recipient }, { opts, report }) {
     const chainId = await module.getChainId();
     const custom = module.getConfigBinding("faucetKey");
     const key = (custom ? String(custom) : EEZ_CHAINS[chainId]?.faucetKey) as
@@ -48,32 +54,41 @@ export default defineCommand<Eez>({
     const amount =
       opts.amount !== undefined ? BigInt(opts.amount) : DEFAULT_AMOUNT;
 
-    if (interpreters.simulation) {
-      module.context.log(
-        `Would send ${formatEther(amount)} ETH to ${to} from the ${chainLabel(chainId)} faucet`,
-      );
-      return [];
+    const task = report.task(words`Faucet ${formatEther(amount)} ETH to ${to}`);
+    if (report.simulation) {
+      task.done("Nothing was sent: a simulation does not use the faucet");
+      return;
     }
-
+    task.plan([{ title: "send it" }, { title: "wait for it to arrive" }]);
     const client = await module.getClient();
-    const faucet = createWalletClient({
-      account: privateKeyToAccount(key),
-      chain: client.chain,
-      transport: module.getTransport(chainId),
+    const hash = await task.work("send it", (busy) => {
+      busy("Sending");
+      return createWalletClient({
+        account: privateKeyToAccount(key),
+        chain: client.chain,
+        transport: module.getTransport(chainId),
+      }).sendTransaction({
+        to,
+        value: amount,
+        chain: client.chain ?? null,
+      });
     });
-    const hash = await faucet.sendTransaction({
-      to,
-      value: amount,
-      chain: client.chain ?? null,
+    const link = explorerLink(chainId, "tx", hash);
+    if (link) task.link("Transaction", link);
+    const balance = await task.work("wait for it to arrive", async (busy) => {
+      busy(
+        words`Sent ${link ? words.link(hash, link) : hash}, waiting for it to arrive`,
+      );
+      const { status } = await client.waitForTransactionReceipt({
+        hash,
+        timeout: 90_000,
+      });
+      if (status !== "success")
+        throw new ErrorException("Reverted: nothing was sent");
+      return client.getBalance({ address: to });
     });
-    module.context.log(
-      `Sending ${formatEther(amount)} ETH to ${to} from the ${chainLabel(chainId)} faucet: ${hash}`,
+    task.done(
+      words`${to} now holds ${formatEther(balance)} ETH on ${words.chain(chainId)}`,
     );
-    await client.waitForTransactionReceipt({ hash, timeout: 90_000 });
-    const balance = await client.getBalance({ address: to });
-    module.context.log(
-      `:success:${to} now holds ${formatEther(balance)} ETH on ${chainLabel(chainId)}`,
-    );
-    return [];
   },
 });

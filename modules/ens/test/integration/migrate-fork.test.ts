@@ -28,6 +28,13 @@ const BASE_REGISTRAR = "0x57f1887a8BF19b14fC0dF6Fd9B2acc9Af147eA85";
 const NAME_WRAPPER = "0xD4416b13d2b3a9aBae7AcD5D6C2BbDBE25686401";
 const REGISTRY = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e";
 
+// Addresses whose checksum has no letters.
+const OTHERS = [
+  "0x1111111111111111111111111111111111111111",
+  "0x2222222222222222222222222222222222222222",
+  "0x3333333333333333333333333333333333333333",
+] as const;
+
 const CANDIDATES = {
   unwrapped: ["brantly", "coinbase", "vitalik"],
   unlocked: ["sassal"],
@@ -126,4 +133,63 @@ describe("Ens > migrate (ENS v1 to ENSv2, mainnet fork)", () => {
       expect(true).to.be.true;
     }, 240_000);
   }
+
+  const run = (block: string) => {
+    const evm = new Interpreter(evml.registry, {
+      account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      transports: getTransports(),
+    });
+    evm.switchChainId(mainnet.id);
+    return evm.interpret(`load sim
+load lang
+load ens
+sim:fork --using anvil (
+${block}
+)`);
+  };
+  const holderOf = (label: string) =>
+    `@get(${BASE_REGISTRAR} "ownerOf(uint256)(address)" @num(@ens:labelhash("${label}")))`;
+
+  it("migrates to the owner, resolver and registry of subnames asked for", async () => {
+    const label = await pick("unwrapped");
+    await run(`  set $holder ${holderOf(label)}
+  sim:set-balance $holder 1e18
+  switch --as $holder (
+    ens:migrate ${label}.eth --owner ${OTHERS[0]} --resolver ${OTHERS[1]} --subregistry ${OTHERS[2]}
+  )
+  sim:expect @bool(@str(@ens:owner(${label}.eth)) == @str(${OTHERS[0]}))
+  sim:expect @bool(@str(@get(${ETH_REGISTRY} "getResolver(string)(address)" "${label}")) == @str(${OTHERS[1]}))
+  sim:expect @bool(@str(@get(${ETH_REGISTRY} "getSubregistry(string)(address)" "${label}")) == @str(${OTHERS[2]}))`);
+  }, 240_000);
+
+  it("burns the fuses asked for, until the expiry asked for, on ENS v1 names", async () => {
+    const label = await pick("unwrapped");
+    /** Puts a wrapped name's fuses and expiry in $fuses and $until. */
+    const read = (name: string) =>
+      `  set [_ $fuses $until] @get(${NAME_WRAPPER} "getData(uint256)(address,uint32,uint64)" @num(@ens:namehash("${name}")))`;
+    await run(`  set $holder ${holderOf(label)}
+  set $expires @get(${BASE_REGISTRAR} "nameExpires(uint256)(uint256)" @num(@ens:labelhash("${label}")))
+  set $sooner @num($expires - 1000)
+  set $later @num($expires - 500)
+  sim:set-balance $holder 1e18
+  switch --as $holder (
+    ens:wrap ${label}.eth --fuses @ens:fuses(cannot-unwrap cannot-set-ttl)
+    ens:create-subname ${label}.eth vault ${OTHERS[0]} --fuses @ens:fuses(parent-cannot-control cannot-unwrap) --expiry $sooner
+    ens:create-subname ${label}.eth open ${OTHERS[0]} --expiry $sooner
+  )
+${read(`${label}.eth`)}
+  # With the two the NameWrapper burns itself on a .eth name.
+  sim:expect @bool($fuses == ${1 + 16 + 0x10000 + 0x20000})
+${read(`vault.${label}.eth`)}
+  sim:expect @bool($fuses == ${1 + 0x10000})
+  sim:expect @bool($until == $sooner)
+${read(`open.${label}.eth`)}
+  sim:expect @bool($fuses == 0)
+  switch --as $holder (
+    ens:set-fuses open.${label}.eth parent-cannot-control --expiry $later
+  )
+${read(`open.${label}.eth`)}
+  sim:expect @bool($fuses == ${0x10000})
+  sim:expect @bool($until == $later)`);
+  }, 240_000);
 });

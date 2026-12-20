@@ -5,9 +5,18 @@
  * hash-verified against the CID by the resolver the caller provides.
  */
 import { ErrorException } from "../errors";
+import type { Report, Said } from "../types";
+import { isCid } from "./verifiedIpfs";
+import type { Words } from "./words";
+
+/** How much of a download has arrived; `total` when the server says it. */
+export type OnBytes = (done: number, total?: number) => void;
 
 export interface FetchContext {
-  log?: (message: string) => void;
+  /** Where the work says what it is doing: the report of the call. */
+  report?: Report;
+  /** Follows the download of an artifact (see `downloadProgress`). */
+  onBytes?: OnBytes;
   /** Fetch an IPFS cid (or cid/path), hash-verified against the CID. */
   fetchIpfs?: (cidPath: string) => Promise<Uint8Array>;
   /** Prefix for error messages, e.g. `"circom:prove: "`. */
@@ -30,6 +39,27 @@ export function fetchArtifact(
     cached.catch(() => artifactCache.delete(url));
   }
   return cached;
+}
+
+/** File names every circuit has, which tell none apart. */
+const COMMON_NAME =
+  /^(artifacts?|build|circuit|final|index|main|output|program|target|wasm|zkey)$/i;
+
+/** What the file of an artifact calls its circuit: "transfer" of
+ *  "https://…/transfer.wasm". Undefined when its name says nothing. */
+export function artifactName(url: string): string | undefined {
+  const [, path] =
+    url.replace(/[?#].*$/s, "").match(/^\w+:\/\/[^/]*\/(.*)$/s) ?? [];
+  const name = path
+    ?.split("/")
+    .at(-1)
+    ?.replace(/\.[\w.]*$/, "");
+  return name &&
+    /^[a-z][\w-]{0,39}$/i.test(name) &&
+    !COMMON_NAME.test(name) &&
+    !isCid(name)
+    ? name
+    : undefined;
 }
 
 const INTEGRITY_RE = /#sha256=(0x[0-9a-fA-F]{64})$/;
@@ -100,5 +130,63 @@ async function fetchArtifactBytes(
       `${prefix}${res.status} ${res.statusText} fetching ${what} (${url})`,
     );
   }
-  return new Uint8Array(await res.arrayBuffer());
+  return readBytes(res, ctx.onBytes);
+}
+
+/** The body of `res`, telling `onBytes` how much of it has arrived. */
+export async function readBytes(
+  res: Response,
+  onBytes?: OnBytes,
+): Promise<Uint8Array> {
+  if (!onBytes || !res.body) return new Uint8Array(await res.arrayBuffer());
+  const declared = Number(res.headers.get("content-length")) || undefined;
+  const chunks: Uint8Array[] = [];
+  let done = 0;
+  const tell = () =>
+    // The length of a compressed response is that of what travels, and the
+    // bytes read are what it unpacks to: past it, it says nothing.
+    onBytes(done, declared && done <= declared ? declared : undefined);
+  tell();
+  const reader = res.body.getReader();
+  for (;;) {
+    const { value, done: ended } = await reader.read();
+    if (ended) break;
+    chunks.push(value);
+    done += value.length;
+    tell();
+  }
+  const bytes = new Uint8Array(done);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  return bytes;
+}
+
+/**
+ * Says `text` while something is downloaded, with how much of it is there.
+ * Call the result once per download: several at the same time are added up
+ * in the one line, with a total while the size of all of them is known.
+ */
+export function downloadProgress<T extends string>(
+  report: Pick<Report, "busy"> | undefined,
+  text: Words | Said<T>,
+): () => OnBytes {
+  report?.busy(text);
+  const parts = new Map<object, { done: number; total?: number }>();
+  return () => {
+    const part = {};
+    return (done, total) => {
+      parts.set(part, { done, total });
+      const all = [...parts.values()];
+      const sum = (sizes: number[]) => sizes.reduce((a, b) => a + b, 0);
+      const totals = all.flatMap((p) => (p.total ? [p.total] : []));
+      report?.busy(text, {
+        done: sum(all.map((p) => p.done)),
+        total: totals.length === all.length ? sum(totals) : undefined,
+        unit: "bytes",
+      });
+    };
+  };
 }

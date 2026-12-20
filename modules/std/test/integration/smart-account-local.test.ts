@@ -5,7 +5,11 @@ import Contracts from "@evmcrispr/module-contracts";
 import Sim from "@evmcrispr/module-sim";
 import Token from "@evmcrispr/module-token";
 import Vault from "@evmcrispr/module-vault";
-import { encodeAction, type SmartBatchAction } from "@evmcrispr/sdk";
+import {
+  encodeAction,
+  type SmartBatchAction,
+  silentReport,
+} from "@evmcrispr/sdk";
 import {
   COMPOSABLE_EXECUTOR_ADDRESS,
   COMPOSABLE_STORAGE_ADDRESS,
@@ -700,7 +704,7 @@ assert @balance!(ETH $child) == 7
       const ctx: ActionHandlerCtx = {
         walletClient: provider,
         getPublicClient: () => client,
-        onLog: () => {},
+        report: silentReport,
         next: async (action) =>
           "type" in action && action.type === "batched"
             ? handlers.batched(action, ctx)

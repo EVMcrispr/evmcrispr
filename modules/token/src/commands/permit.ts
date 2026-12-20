@@ -1,12 +1,20 @@
 import {
+  chainLabel,
   defineCommand,
   ErrorException,
   encodeAction,
   fieldItem,
   Num,
+  words,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
-import { hashDomain, maxUint256, parseAbi, parseSignature } from "viem";
+import {
+  hashDomain,
+  isAddressEqual,
+  maxUint256,
+  parseAbi,
+  parseSignature,
+} from "viem";
 import type Token from "..";
 
 const PERMIT_ABI = parseAbi([
@@ -113,13 +121,13 @@ export default defineCommand<Token>({
   async run(
     module,
     { amount, token, for: forKeyword, spender },
-    { opts, interpreters },
+    { opts, interpreters, report },
   ) {
     if (forKeyword !== "for") {
       throw new ErrorException(`expected keyword "for", got "${forKeyword}"`);
     }
-    const { actionCallback } = interpreters;
-    if (!actionCallback) {
+    const { actionCallback, dispatch } = interpreters;
+    if (!actionCallback || !dispatch) {
       throw new ErrorException(
         "token:permit requires an execution context with wallet access",
       );
@@ -152,6 +160,15 @@ export default defineCommand<Token>({
     }
 
     const domain = await resolveDomain(client, token, chainId);
+    // A token says its own domain: one that names another contract or chain
+    // would have the wallet sign a permit for that one instead.
+    if (
+      !isAddressEqual(domain.verifyingContract, token) ||
+      domain.chainId !== chainId
+    )
+      throw new ErrorException(
+        `the token's signing domain is of ${domain.verifyingContract} on ${chainLabel(domain.chainId)}, not of ${token} on ${chainLabel(chainId)}; the permit was not signed`,
+      );
     const domainHash = hashDomain({
       domain: { ...domain, chainId: BigInt(domain.chainId) },
       types: { EIP712Domain: DOMAIN_TYPE },
@@ -179,28 +196,41 @@ export default defineCommand<Token>({
       },
     });
 
-    const signature = (await actionCallback({
-      type: "wallet",
-      method: "eth_signTypedData_v4",
-      params: [owner, typedData],
-    })) as `0x${string}`;
+    const task = report.task(
+      words`Permit ${words.amount(token, value)} to ${spender}`,
+    );
+    // Signed first, then submitted as a transaction.
+    task.plan([{ title: "sign the permit" }, { title: "submit the permit" }]);
+    const answer = await task.ask(
+      "sign the permit",
+      {
+        type: "wallet",
+        method: "eth_signTypedData_v4",
+        params: [owner, typedData],
+      },
+      {
+        say: (status) =>
+          words`Signature: ${words.lower(status)}\n\nToken \`${token}\``,
+      },
+    );
+    task.note("Signed");
+    const { r, s, v, yParity } = parseSignature(answer as `0x${string}`);
 
-    const { r, s, v, yParity } = parseSignature(signature);
-
-    return [
-      encodeAction(
-        token,
-        "permit(address,address,uint256,uint256,uint8,bytes32,bytes32)",
-        [
-          owner,
-          spender,
-          Num.fromBigInt(value),
-          Num.fromBigInt(deadline),
-          Num.fromBigInt(v ?? BigInt(yParity) + 27n),
-          r,
-          s,
-        ],
-      ),
-    ];
+    const action = encodeAction(
+      token,
+      "permit(address,address,uint256,uint256,uint8,bytes32,bytes32)",
+      [
+        owner,
+        spender,
+        Num.fromBigInt(value),
+        Num.fromBigInt(deadline),
+        Num.fromBigInt(v ?? BigInt(yParity) + 27n),
+        r,
+        s,
+      ],
+    );
+    return task
+      .send("submit the permit", action, { noun: "permit" })
+      .done("Permitted");
   },
 });

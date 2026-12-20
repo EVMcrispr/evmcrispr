@@ -53,6 +53,23 @@ describeCommand("propose", {
       ],
     },
     {
+      name: "says which of the proposed actions may fail",
+      script: `aragonosx:propose admin --allow-failure-map 1 (
+  ${INNER_SCRIPT}
+)
+)`,
+      expectedActions: [
+        {
+          to: ADMIN_PLUGIN,
+          data: encodeFunctionData({
+            abi: ADMIN_ABI,
+            functionName: "executeProposal",
+            args: ["0x", INNER_ACTIONS, 1n],
+          }),
+        },
+      ],
+    },
+    {
       name: "creates a multisig proposal with approval and execution window",
       script: `aragonosx:propose multisig --approve true --try-execution true --end 1893456000 (
   ${INNER_SCRIPT}

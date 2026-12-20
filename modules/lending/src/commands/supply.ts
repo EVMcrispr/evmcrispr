@@ -1,8 +1,8 @@
-import { defineCommand } from "@evmcrispr/sdk";
+import { defineCommand, words } from "@evmcrispr/sdk";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
 import { parseAmount, rejectNative } from "../utils/amounts";
-import { withApproval } from "../utils/plan";
+import { planActions } from "../utils/plan";
 
 export default defineCommand<Lending>({
   smartSupport: { kind: "runtime" },
@@ -45,7 +45,7 @@ export default defineCommand<Lending>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  async run(module, { amount, token }, { opts }) {
+  async run(module, { amount, token }, { opts, report }) {
     rejectNative(token);
     const amountIn = parseAmount(amount, module);
     const chainId = await module.getChainId();
@@ -60,6 +60,10 @@ export default defineCommand<Lending>({
       onBehalfOf,
       to: from,
     });
-    return withApproval(module, plan, token, from, opts);
+    return report
+      .task(words`Supply ${words.amount(token, amountIn)} to ${adapter.name}`)
+      .send("supply", await planActions(module, plan, token, from, opts), {
+        noun: "supply",
+      });
   },
 });

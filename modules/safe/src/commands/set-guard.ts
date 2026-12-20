@@ -1,4 +1,4 @@
-import { defineCommand } from "@evmcrispr/sdk";
+import { defineCommand, words } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { encodeGuardChange } from "../utils";
 
@@ -23,9 +23,20 @@ export default defineCommand<Safe>({
         "Set the module guard instead of the transaction guard (Safe v1.5.0 or later, or upgraded by safe:upgrade earlier in the block)",
     },
   ],
-  async run(module, { guard }, { opts }) {
-    return [
-      await encodeGuardChange(module, "safe:set-guard", guard, !!opts.module),
-    ];
+  async run(module, { guard }, { opts, report }) {
+    const change = await encodeGuardChange(
+      module,
+      "safe:set-guard",
+      guard,
+      !!opts.module,
+      report,
+    );
+    const kind = opts.module ? "module" : "transaction";
+    const safe = await module.resolveSafe();
+    return report
+      .task(
+        words`Set the ${kind} guard of Safe ${safe} to ${words.or(guard, "a contract")}`,
+      )
+      .send("set the guard", change, { noun: "change" });
   },
 });

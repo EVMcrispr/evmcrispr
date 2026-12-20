@@ -1,5 +1,5 @@
 import { afterAll, describe, it } from "bun:test";
-import type { BoxSnapshot } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk";
 import {
   CommandError,
   DeclaredError,
@@ -10,6 +10,7 @@ import {
 } from "@evmcrispr/sdk";
 import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import type { WalletClient } from "viem";
+import { createEvml } from "../../../src/evml/tag";
 import { createWorkerEvml } from "../../../src/worker/client";
 import { deserializeError, serializeError } from "../../../src/worker/protocol";
 
@@ -46,6 +47,48 @@ afterAll(() => {
 });
 
 describe("evml > worker", () => {
+  it("what a line is busy with reaches the page, and its end", async () => {
+    const seen: unknown[] = [];
+    await workerEvml
+      .with({ onEntry: ({ id: _, ...entry }) => seen.push(entry) })
+      .script("load declaring\nset $x @declaring:busy()")
+      .execute(stubWallet, { prepareChains: false });
+    expect(seen).to.deep.equal([
+      {
+        title: "Compiling",
+        amount: { done: 1, total: 4 },
+        state: "active",
+        severity: "info",
+        permanent: false,
+      },
+      { title: "Compiling", state: "done", severity: "info", permanent: false },
+    ]);
+  });
+
+  it("what is printed comes once, as output where a host takes it and as an entry where not", async () => {
+    const entries: Entry[] = [];
+    const output: string[] = [];
+    const script = 'print "hi :warning: there"';
+    const hosts = {
+      onEntry: (e: Entry) => entries.push(e),
+      onOutput: (text: string) => output.push(text),
+    };
+    for (const host of [workerEvml, createEvml({ chainId: 100 })]) {
+      const tag = host.with(hosts).script(script);
+      await tag.execute(stubWallet, { prepareChains: false });
+      expect(output.splice(0)).to.deep.equal(["hi :warning: there"]);
+      expect(entries).to.deep.equal([]);
+      const { onEntry } = hosts;
+      await host
+        .with({ onEntry, onOutput: undefined })
+        .script(script)
+        .execute(stubWallet, { prepareChains: false });
+      expect(entries.splice(0).map((e) => e.title)).to.deep.equal([
+        "hi :warning: there",
+      ]);
+    }
+  }, 15_000);
+
   describe("error serialization", () => {
     it("round-trips error classes for instanceof checks", () => {
       const revert = deserializeError(
@@ -230,9 +273,9 @@ describe("evml > worker", () => {
     }, 15_000);
 
     it("tells the worker where a held action stands", async () => {
-      const snapshots: BoxSnapshot[] = [];
+      const snapshots: Entry[] = [];
       await workerEvml
-        .with({ onBox: (s) => snapshots.push(s) })
+        .with({ onEntry: (s) => snapshots.push(s) })
         .script(
           "exec 0x1111111111111111111111111111111111111111 transfer(address,uint256) 0x2222222222222222222222222222222222222222 5",
         )
@@ -254,20 +297,17 @@ describe("evml > worker", () => {
         "Waiting for wallet…",
         "Confirmed in block 1",
       ]);
-      expect(snapshots.slice(0, 4).every((s) => s.state === "live")).to.be.true;
+      expect(snapshots.slice(0, 4).every((s) => s.state === "active")).to.be
+        .true;
     }, 15_000);
 
     it("streams the transaction box and the sent hash across the worker", async () => {
-      const snapshots: BoxSnapshot[] = [];
-      const tagged: string[] = [];
+      const snapshots: Entry[] = [];
       const logs: string[] = [];
       await workerEvml
         .with({
-          onBox: (s) => snapshots.push(s),
-          onLog: (m, _prev, meta) => {
-            logs.push(m);
-            if (meta?.box) tagged.push(m);
-          },
+          onEntry: (s) => snapshots.push(s),
+          onLog: (line) => logs.push(line),
         })
         .script(
           "exec 0x1111111111111111111111111111111111111111 transfer(address,uint256) 0x2222222222222222222222222222222222222222 5",
@@ -284,24 +324,23 @@ describe("evml > worker", () => {
       const details = snapshots.map((s) => s.detail);
       expect(details).to.deep.equal([
         "Waiting for wallet…",
-        `Sent [0xabababab…](https://gnosisscan.io/tx/0x${"ab".repeat(32)})`,
+        `Sent [0x${"ab".repeat(32)}](https://gnosisscan.io/tx/0x${"ab".repeat(32)})`,
         "Confirmed in block 12",
       ]);
       expect(snapshots.at(-1)!.state).to.equal("done");
-      expect(tagged).to.include(
-        "Transaction to 0x1111...1111: Confirmed in block 12",
+      expect(logs).to.include(
+        "Call transfer on 0x1111111111111111111111111111111111111111: Confirmed in block 12",
       );
-      // Hosts without `onBox` (the CLI) still get the full hash.
+      // Hosts that only print (the CLI) still get the full hash.
       expect(logs.join("\n")).to.include(`0x${"ab".repeat(32)}`);
-      // The transaction box replaces the old untagged confirmation line.
       expect(logs.some((m) => m.includes("Transaction confirmed"))).to.be.false;
     }, 15_000);
 
     it("marks a wallet rejection on the transaction box across the worker", async () => {
-      const snapshots: BoxSnapshot[] = [];
+      const snapshots: Entry[] = [];
       try {
         await workerEvml
-          .with({ onBox: (s) => snapshots.push(s) })
+          .with({ onEntry: (s) => snapshots.push(s) })
           .script(
             "exec 0x1111111111111111111111111111111111111111 transfer(address,uint256) 0x2222222222222222222222222222222222222222 5",
           )
@@ -324,14 +363,14 @@ describe("evml > worker", () => {
     }, 15_000);
 
     it("ends a pending transaction box as cancelled when the run is cancelled", async () => {
-      const snapshots: BoxSnapshot[] = [];
+      const snapshots: Entry[] = [];
       const controller = new AbortController();
       let sending!: () => void;
       const started = new Promise<void>((r) => {
         sending = r;
       });
       const run = workerEvml
-        .with({ onBox: (s) => snapshots.push(s) })
+        .with({ onEntry: (s) => snapshots.push(s) })
         .script(
           "exec 0x1111111111111111111111111111111111111111 transfer(address,uint256) 0x2222222222222222222222222222222222222222 5",
         )
@@ -354,7 +393,7 @@ describe("evml > worker", () => {
         expect((err as Error).message).to.equal("Execution cancelled");
       }
       expect(snapshots.at(-1)).to.deep.include({
-        state: "cancelled",
+        state: "stopped",
         detail: "Cancelled",
       });
     }, 15_000);

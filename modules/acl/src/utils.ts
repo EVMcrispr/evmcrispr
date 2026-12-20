@@ -25,6 +25,7 @@ export const defaultAdminRulesAbi = parseAbi([
   "function defaultAdmin() view returns (address)",
   "function pendingDefaultAdmin() view returns (address newAdmin, uint48 acceptSchedule)",
   "function defaultAdminDelay() view returns (uint48)",
+  "function pendingDefaultAdminDelay() view returns (uint48 newDelay, uint48 effectSchedule)",
 ]);
 
 export const MAX_UINT64 = 2n ** 64n - 1n;

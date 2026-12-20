@@ -1,8 +1,10 @@
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import {
   amountParam,
@@ -31,13 +33,13 @@ export default defineCommand<Giveth>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount }, { interpreters }) {
+  async run(module, { amount }, { interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
     if (parsed === "max" && getSmartCompileContext(module))
       throw new ErrorException(
         "max requires GIVpower lock storage that has no on-chain view; provide an explicit amount or a supported runtime expression",
       );
-    const { chainId, deployment } = await requireGivpower(module);
+    const { chainId, giv, deployment } = await requireGivpower(module);
     const account = await module.getSender();
 
     // The lm gates withdrawals on balance − totalAmountLocked, the same
@@ -53,8 +55,12 @@ export default defineCommand<Giveth>({
           )
         : parsed;
     if (unstaked === 0n) {
-      return [];
+      return;
     }
+    const send = (actions: Action | Action[]) =>
+      report
+        .task(words`Unstake ${words.amount(giv, unstaked)}`)
+        .send("unstake", actions, { noun: "unstake" });
 
     if (!isRuntimeValue(unstaked))
       recordVirtual(module, interpreters, chainId, account, {
@@ -62,14 +68,14 @@ export default defineCommand<Giveth>({
         giv: unstaked,
       });
     if (deployment.kind === "garden") {
-      return [
+      return send(
         encodeAction(deployment.garden!, "unwrap(uint256)", [
           amountParam(unstaked),
         ]),
-      ];
+      );
     }
-    return [
+    return send(
       encodeAction(deployment.lm, "withdraw(uint256)", [amountParam(unstaked)]),
-    ];
+    );
   },
 });

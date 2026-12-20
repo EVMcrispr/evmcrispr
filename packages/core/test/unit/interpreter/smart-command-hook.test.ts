@@ -60,7 +60,6 @@ it("passes raw AST to command compilation and captures the designated protocol c
     },
     async run() {
       ran = true;
-      return [];
     },
   });
   await command.run(module, node, context);
@@ -74,9 +73,7 @@ it("passes raw AST to command compilation and captures the designated protocol c
     args: [{ name: "raw", type: "any" }],
     batchable: () => "disabled mode",
     compile: command.compile,
-    async run() {
-      return [];
-    },
+    async run() {},
   });
   await expect(
     incompatible.run(module, parseScript("custom 1").ast.body[0], context),

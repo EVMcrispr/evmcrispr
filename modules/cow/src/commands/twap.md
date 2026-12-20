@@ -136,7 +136,7 @@ registration and validity, not future solver fills.
 `--min` is the total minimum **if all parts fill**. It is divided by the number
 of parts and rounded upward. Every part sells the same amount, so the sell
 amount is rounded **down** to a multiple of the part count; the few base units
-left over stay in the Safe, and the log reports them. The keyword `max`
+left over stay in the Safe, and the order's box says how many. The keyword `max`
 sells the Safe's whole balance, read when the script builds: the balance
 before the Safe transaction executes, so keep one `max` order per token.
 
@@ -210,8 +210,8 @@ safe:execute 0x1111111111111111111111111111111111111111 (
 Protection accepts 0–99.99 percent in exact basis points. Each part's minimum is
 `ceil(quotedNetBuyAmount × (10000 − protectionBps) / 10000)`. That fixed minimum
 is encoded on-chain; it does not follow later prices. A fixed `--min` above the
-quote is permitted with a
-“currently unfillable” warning, since waiting for a better price is valid.
+quote is permitted, and the
+order's box says that no segment fills at today's price, since waiting for a better price is valid.
 
 Online checks require intervals of at least five minutes and a minimum part
 value of 1,000 USDC on Ethereum or 1 USDC on Gnosis, Polygon, Base, and Arbitrum.

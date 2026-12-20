@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { DAO_ABI } from "../abis";
 import { getDeployment } from "../addresses";
@@ -46,7 +46,7 @@ export default defineCommand<AragonOSx>({
   async run(
     module,
     { plugin: pluginIdentifier, params = [] },
-    { opts, interpreters },
+    { opts, interpreters, report },
   ) {
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
@@ -115,33 +115,41 @@ export default defineCommand<AragonOSx>({
     plugin.versionTag = newVersion.tag;
     plugin.helpers = [...preparedSetupData.helpers];
 
-    return [
-      abiAction(psp, PSP_ABI, "prepareUpdate", [dao.address, updateParams]),
-      abiAction(dao.address, DAO_ABI, "grant", [
-        plugin.address,
-        psp,
-        UPGRADE_PLUGIN_PERMISSION_ID,
-      ]),
-      ...withRootGrant(dao.address, psp, [
-        abiAction(psp, PSP_ABI, "applyUpdate", [
-          dao.address,
-          {
-            plugin: plugin.address,
-            pluginSetupRef: {
-              versionTag: newVersion.tag,
-              pluginSetupRepo: plugin.repoAddress,
-            },
-            initData,
-            permissions: preparedSetupData.permissions,
-            helpersHash: hashHelpers(preparedSetupData.helpers),
-          },
-        ]),
-      ]),
-      abiAction(dao.address, DAO_ABI, "revoke", [
-        plugin.address,
-        psp,
-        UPGRADE_PLUGIN_PERMISSION_ID,
-      ]),
-    ];
+    return report
+      .task(
+        words`Upgrade the plugin ${pluginDisplayName(plugin)} to build ${newVersion.tag.build}`,
+      )
+      .send(
+        "upgrade the plugin",
+        [
+          abiAction(psp, PSP_ABI, "prepareUpdate", [dao.address, updateParams]),
+          abiAction(dao.address, DAO_ABI, "grant", [
+            plugin.address,
+            psp,
+            UPGRADE_PLUGIN_PERMISSION_ID,
+          ]),
+          ...withRootGrant(dao.address, psp, [
+            abiAction(psp, PSP_ABI, "applyUpdate", [
+              dao.address,
+              {
+                plugin: plugin.address,
+                pluginSetupRef: {
+                  versionTag: newVersion.tag,
+                  pluginSetupRepo: plugin.repoAddress,
+                },
+                initData,
+                permissions: preparedSetupData.permissions,
+                helpersHash: hashHelpers(preparedSetupData.helpers),
+              },
+            ]),
+          ]),
+          abiAction(dao.address, DAO_ABI, "revoke", [
+            plugin.address,
+            psp,
+            UPGRADE_PLUGIN_PERMISSION_ID,
+          ]),
+        ],
+        { noun: "upgrade" },
+      );
   },
 });

@@ -3,6 +3,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
+  words,
 } from "@evmcrispr/sdk";
 import { amountParam, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -44,7 +45,7 @@ export default defineCommand<Vault>({
     shares: () => [fieldItem("max")],
     of: () => [fieldItem("of")],
   },
-  async run(module, { shares, of, vault }, { opts }) {
+  async run(module, { shares, of, vault }, { opts, report }) {
     if (of !== "of") {
       throw new ErrorException(`expected keyword "of", got "${of}"`);
     }
@@ -62,12 +63,16 @@ export default defineCommand<Vault>({
     if (!isRuntimeValue(amount) && amount <= 0n) {
       throw new ErrorException("nothing to redeem");
     }
-    return [
-      encodeAction(vault, "redeem(uint256,address,address) returns (uint256)", [
-        amountParam(amount),
-        receiver,
-        owner,
-      ]),
-    ];
+    return report
+      .task(words`Redeem ${words.amount(vault, amount)} from the vault`)
+      .send(
+        "redeem",
+        encodeAction(
+          vault,
+          "redeem(uint256,address,address) returns (uint256)",
+          [amountParam(amount), receiver, owner],
+        ),
+        { noun: "redemption" },
+      );
   },
 });

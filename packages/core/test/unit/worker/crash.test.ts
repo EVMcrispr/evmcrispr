@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { BoxSnapshot } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk";
 import type { WalletClient } from "viem";
 
 import { createWorkerEvml } from "../../../src/worker/client";
@@ -8,13 +8,23 @@ import type { WorkerLike } from "../../../src/worker/protocol";
 const ACCOUNT = "0x000000000000000000000000000000000000dEaD";
 const wallet = { account: { address: ACCOUNT } } as unknown as WalletClient;
 
-const liveBox: BoxSnapshot = {
+const liveBox: Entry = {
   id: "box-run-1",
-  state: "live",
+  state: "active",
   title: "Transaction to 0x1111...1111",
   detail: "Waiting for wallet…",
-  history: [],
+  severity: "info",
+  permanent: true,
+  steps: [{ state: "active" }],
   simulated: false,
+};
+
+const proving: Entry = {
+  id: "busy-run",
+  state: "active",
+  title: "Proving",
+  severity: "info",
+  permanent: false,
 };
 
 /** An in-process worker that opens one live box and proxies one action,
@@ -32,9 +42,18 @@ function fakeWorker() {
     return {
       postMessage(message: any) {
         posted.push(message);
-        if (message.kind !== "interpret") return;
         const id = message.id;
-        emit("message", { data: { kind: "box", id, snapshot: liveBox } });
+        if (message.kind === "simulate") {
+          emit("message", { data: { kind: "entry", id, entry: proving } });
+          emit("message", { data: { kind: "entry", id, entry: liveBox } });
+          emit("message", { data: { kind: "output", id, message: "hi" } });
+          emit("message", { data: { kind: "result", id, ok: true } });
+        }
+        if (message.kind !== "interpret") return;
+        emit("message", { data: { kind: "entry", id, entry: liveBox } });
+        emit("message", {
+          data: { kind: "entry", id, entry: proving },
+        });
         emit("message", {
           data: {
             kind: "action",
@@ -58,7 +77,9 @@ function fakeWorker() {
 
 async function start(signal?: AbortSignal) {
   const worker = fakeWorker();
-  const snapshots: BoxSnapshot[] = [];
+  const snapshots: Entry[] = [];
+  const progress: (string | null)[] = [];
+  const lines: string[] = [];
   let handlerSignal: AbortSignal | undefined;
   let finishHandler!: () => void;
   let handling!: () => void;
@@ -67,7 +88,13 @@ async function start(signal?: AbortSignal) {
   });
   const evml = createWorkerEvml(
     worker.factory,
-    { onBox: (s) => snapshots.push(s) },
+    {
+      onEntry: (e) =>
+        e.permanent
+          ? snapshots.push(e)
+          : progress.push(e.state === "active" ? e.title : null),
+      onLog: (line) => lines.push(line),
+    },
     { killGraceMs: 20 },
   );
   const run = evml.script("exec").execute(wallet, {
@@ -89,22 +116,39 @@ async function start(signal?: AbortSignal) {
     worker,
     run,
     snapshots,
+    progress,
+    lines,
     handlerSignal: () => handlerSignal,
     finishHandler: () => finishHandler(),
   };
 }
 
 describe("worker kill and crash", () => {
+  it("a crash leaves no progress behind", async () => {
+    const { worker, run, progress, finishHandler } = await start();
+    expect(progress).toEqual(["Proving"]);
+    worker.emit("error", { message: "out of memory" });
+    await expect(run).rejects.toThrow("EVML worker crashed");
+    expect(progress).toEqual(["Proving", null]);
+    finishHandler();
+  });
+
   it("a crash ends the boxes the worker left live and stops pending actions", async () => {
-    const { worker, run, snapshots, handlerSignal, finishHandler } =
+    const { worker, run, snapshots, lines, handlerSignal, finishHandler } =
       await start();
     worker.emit("error", { message: "out of memory" });
     await expect(run).rejects.toThrow("EVML worker crashed: out of memory");
     expect(snapshots.at(-1)).toMatchObject({
       id: liveBox.id,
-      state: "cancelled",
+      state: "stopped",
       detail: "Stopped following: the EVML worker crashed",
+      history: ["Waiting for wallet…"],
+      steps: [{ state: "stopped" }],
     });
+    expect(lines).toEqual([
+      `${liveBox.title}: Waiting for wallet…`,
+      `${liveBox.title}: Stopped following: the EVML worker crashed`,
+    ]);
     // The proxied wallet prompt is told to stop.
     expect(handlerSignal()?.aborted).toBe(true);
     // Answering it later does not respawn a worker for a dead run.
@@ -120,8 +164,39 @@ describe("worker kill and crash", () => {
     await expect(run).rejects.toThrow("Execution cancelled");
     expect(snapshots.at(-1)).toMatchObject({
       id: liveBox.id,
-      state: "cancelled",
+      state: "stopped",
       detail: "Stopped following",
+    });
+  });
+});
+
+describe("a simulation in the worker", () => {
+  const simulate = async (takesOutput: boolean) => {
+    const entries: Entry[] = [];
+    const lines: string[] = [];
+    const output: string[] = [];
+    await createWorkerEvml(fakeWorker().factory, {
+      onEntry: (entry) => entries.push(entry),
+      onLog: (line) => lines.push(line),
+      ...(takesOutput ? { onOutput: (text) => output.push(text) } : {}),
+    })
+      .script('print "hi"')
+      .simulate();
+    return { titles: entries.map((e) => e.title), lines, output };
+  };
+  const { title } = liveBox;
+  const waiting = `${title}: Waiting for wallet…`;
+
+  it("reports its entries, the lines of them, and what is printed once", async () => {
+    expect(await simulate(true)).toEqual({
+      titles: ["Proving", title],
+      lines: [waiting],
+      output: ["hi"],
+    });
+    expect(await simulate(false)).toEqual({
+      titles: ["Proving", title, "hi"],
+      lines: [waiting, "hi"],
+      output: [],
     });
   });
 });

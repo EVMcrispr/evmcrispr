@@ -38,6 +38,17 @@ describeCommand("vest", {
       },
     },
     {
+      name: "lets the receiver claim for as long as --claimable-for says",
+      script: `superfluid:vest 12000e18 ${XDAIX} to ${RECEIVER} over 1y --claimable-for 30d --no-approve true`,
+      validate: (actions) => {
+        const { args } = decodeFunctionData({
+          abi: schedulerAbi,
+          data: (actions[0] as any).data,
+        });
+        expect(args?.[6]).to.eq(30 * 86400);
+      },
+    },
+    {
       name: "skips the grant and approval with --no-approve true",
       script: `superfluid:vest 12000e18 ${XDAIX} to ${RECEIVER} over 1y --no-approve true`,
       validate: (actions) => {

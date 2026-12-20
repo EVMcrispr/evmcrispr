@@ -1,5 +1,6 @@
-import type { Action, Node } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import type { Node } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+
 import {
   ASSERT_WRAP_HINT,
   assertionAction,
@@ -7,6 +8,22 @@ import {
   defaultCompileCtx,
 } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
+
+/** The comparison as the script writes it, on one line; undefined when a
+ *  part of it was not written (an argument filled in by a caller). */
+function assertionText(
+  module: Std,
+  parts: (Node | string | undefined)[],
+): string | undefined {
+  const texts = parts
+    .filter((part) => part !== undefined)
+    .map((part) =>
+      typeof part === "string" ? part : module.context.textOf?.(part),
+    );
+  return texts.every((text) => text)
+    ? texts.join(" ").replace(/\s+/g, " ")
+    : undefined;
+}
 
 export default defineCommand<Std>({
   smartSupport: { kind: "runtime" },
@@ -61,8 +78,8 @@ export default defineCommand<Std>({
   async run(
     module,
     { call, operator, expected, message, extra },
-    { opts, interpreters },
-  ): Promise<Action[]> {
+    { opts, interpreters, report },
+  ) {
     if (Array.isArray(extra) && extra.length > 0) {
       throw new ErrorException(ASSERT_WRAP_HINT);
     }
@@ -76,6 +93,22 @@ export default defineCommand<Std>({
       message: message as string | undefined,
       delta: opts.delta as Node | undefined,
     });
-    return [assertionAction(compiled)];
+    const action = assertionAction(compiled);
+    const text = assertionText(module, [
+      call as Node,
+      operator as string | undefined,
+      expected as Node | undefined,
+      opts.delta ? "--delta" : undefined,
+      opts.delta as Node | undefined,
+    ]);
+    // Checked by itself it has a line, with these words, in the entry of the
+    // run's assertions; one that needs a transaction is a task like any other.
+    return report
+      .task(text ? words`Check ${words.script(text)}` : "Check an assertion")
+      .send(
+        text ? words.script(text) : words`A check on ${action.to}`,
+        action,
+        { noun: "assertion" },
+      );
   },
 });

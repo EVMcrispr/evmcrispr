@@ -1,62 +1,40 @@
 import { describe, expect, it } from "bun:test";
-import type {
-  BoxCountdown,
-  BoxHandle,
-  BoxUpdate,
-  WatchContext,
+import {
+  type ActionOutcome,
+  type Module,
+  type Reading,
+  readWords,
+  type Stage,
+  type Words,
 } from "@evmcrispr/sdk";
-import { type CowOrderReading, watchCowOrder } from "../../src/order/watch";
+import type { PublicClient } from "viem";
+import { type CowOrderReading, orderReading } from "../../src/order/watch";
 
-function fakeBox() {
-  const log: string[] = [];
-  const countdowns: (BoxCountdown | null)[] = [];
-  let state = "live";
-  const box: BoxHandle = {
-    id: "b",
-    signal: new AbortController().signal,
-    simulated: false,
-    update: (u: BoxUpdate) => {
-      if (u.detail) log.push(u.detail);
-      if (u.countdown !== undefined) countdowns.push(u.countdown);
-    },
-    done: (d) => {
-      state = "done";
-      log.push(d);
-    },
-    fail: (d) => {
-      state = "failed";
-      log.push(d);
-    },
-    cancel: (d) => {
-      state = "cancelled";
-      log.push(d);
-    },
-    reveal: () => {},
-    watch: () => {},
-    poll: async (step) => {
-      while (state === "live") {
-        try {
-          if ((await step()) === "stop") return;
-        } catch {
-          log.push("Reconnecting…");
-        }
-      }
-    },
-  };
-  return { box, log, state: () => state, countdowns };
-}
-
-const ctx = (
-  kind: WatchContext["outcome"]["kind"],
+/** What a run shows of the order, given how its transactions ended. */
+async function follow(
+  reading: Reading,
+  kind: ActionOutcome["kind"],
   simulated = false,
-): WatchContext => ({
-  outcome:
-    kind === "confirmed"
-      ? { kind }
-      : ({ kind, reason: `because ${kind}` } as WatchContext["outcome"]),
-  signal: new AbortController().signal,
-  simulated,
-});
+): Promise<{ log: string[]; etas: Stage["eta"][]; end?: Stage["end"] }> {
+  const text = (words: Words) => readWords(words, {} as Module);
+  const outcome = (
+    kind === "confirmed" ? { kind } : { kind, reason: `because ${kind}` }
+  ) as ActionOutcome;
+  if (kind !== "confirmed") {
+    const said = reading.unconfirmed!(outcome)!;
+    if (said !== "follow") return { log: [await text(said)], etas: [] };
+  }
+  if (simulated) return { log: [await text(reading.simulated!())], etas: [] };
+  const read = reading.read(undefined, {} as PublicClient);
+  const log: string[] = [];
+  const etas: Stage["eta"][] = [];
+  for (;;) {
+    const { detail, end, eta } = await read();
+    log.push(await text(detail));
+    etas.push(eta);
+    if (end) return { log, etas, end };
+  }
+}
 
 const VALID_TO = 1_900_000_000;
 const tokens = {
@@ -80,133 +58,101 @@ const reading = (
   executedBuyAmount: bought,
 });
 
-const options = (read: () => Promise<CowOrderReading>, presign = false) => ({
-  read,
-  presign,
-  validTo: VALID_TO,
-  order,
-  tokens,
-  every: 0,
-});
+const placed = (
+  read: () => Promise<CowOrderReading>,
+  failure = "Approval failed",
+) => orderReading({ read, failure, validTo: VALID_TO, order, tokens });
 
-describe("Cow > CoWSwap order box", () => {
+describe("Cow > CoWSwap order", () => {
   it("follows an order from open to filled, with what it sold and bought", async () => {
-    const b = fakeBox();
-    await watchCowOrder(
-      b.box,
-      ctx("confirmed"),
-      options(
+    const { log, end } = await follow(
+      placed(
         readings(
           reading("open"),
           reading("fulfilled", 100n * 10n ** 18n, 6n * 10n ** 17n),
         ),
       ),
+      "confirmed",
     );
-    expect(b.log).toEqual([
+    expect(log).toEqual([
       "Open, waiting for a solver",
       "Filled: 100 WXDAI → 0.6 GNO (166.67 WXDAI/GNO)",
     ]);
-    expect(b.state()).toBe("done");
+    expect(end).toBe("done");
   });
 
   it("counts down to the order's expiry while it is open, and stops when it ends", async () => {
-    const b = fakeBox();
-    await watchCowOrder(
-      b.box,
-      ctx("confirmed"),
-      options(readings(reading("open"), reading("cancelled"))),
+    const { etas } = await follow(
+      placed(readings(reading("open"), reading("cancelled"))),
+      "confirmed",
     );
-    expect(b.countdowns[0]).toMatchObject({
-      label: "Expires in",
-      due: "Expiring now",
-      until: VALID_TO,
-    });
-    expect(b.countdowns.at(-1)).toBeNull();
+    expect(etas).toEqual([
+      { label: "Expires in", due: "Expiring now", until: VALID_TO },
+      undefined,
+    ]);
   });
 
   it("waits for a contract's pre-signature, also when its transaction is only queued", async () => {
-    const b = fakeBox();
-    await watchCowOrder(
-      b.box,
-      ctx("unknown"),
-      options(
+    const { log } = await follow(
+      placed(
         readings(
           reading("presignaturePending"),
           reading("open"),
           reading("fulfilled", 100n * 10n ** 18n, 5n * 10n ** 17n),
         ),
-        true,
+        "Not pre-signed",
       ),
+      "unknown",
     );
-    expect(b.log).toEqual([
+    expect(log).toEqual([
       "Waiting for its owner to pre-sign it",
       "Open, waiting for a solver",
       "Filled: 100 WXDAI → 0.5 GNO (200 WXDAI/GNO)",
     ]);
   });
 
-  it("ends cancelled or failed when the orderbook does", async () => {
-    const cancelled = fakeBox();
-    await watchCowOrder(
-      cancelled.box,
-      ctx("confirmed"),
-      options(readings(reading("cancelled"))),
+  it("ends stopped or failed when the orderbook does", async () => {
+    const cancelled = await follow(
+      placed(readings(reading("cancelled"))),
+      "confirmed",
     );
-    expect(cancelled.state()).toBe("cancelled");
+    expect(cancelled.end).toBe("stopped");
     expect(cancelled.log.at(-1)).toBe("Cancelled");
 
-    const expired = fakeBox();
-    await watchCowOrder(
-      expired.box,
-      ctx("confirmed"),
-      options(readings(reading("expired"))),
+    const expired = await follow(
+      placed(readings(reading("expired"))),
+      "confirmed",
     );
-    expect(expired.state()).toBe("failed");
+    expect(expired.end).toBe("failed");
     expect(expired.log.at(-1)).toBe("Expired without a fill");
   });
 
   it("says what kept the order from being valid when its transaction did not go through", async () => {
-    const reverted = fakeBox();
-    await watchCowOrder(
-      reverted.box,
-      ctx("reverted"),
-      options(readings(reading("presignaturePending")), true),
-    );
-    expect(reverted.state()).toBe("failed");
-    expect(reverted.log.at(-1)).toBe("Not pre-signed: because reverted");
-
-    const approval = fakeBox();
-    await watchCowOrder(
-      approval.box,
-      ctx("rejected"),
-      options(readings(reading("open"))),
-    );
-    expect(approval.state()).toBe("failed");
-    expect(approval.log.at(-1)).toBe("Approval failed: because rejected");
-
-    const notSent = fakeBox();
-    await watchCowOrder(
-      notSent.box,
-      ctx("not-sent"),
-      options(readings(reading("presignaturePending")), true),
-    );
-    expect(notSent.state()).toBe("done");
-    expect(notSent.log.at(-1)).toBe("Prepared, not sent");
+    const ended = async (kind: ActionOutcome["kind"], failure?: string) =>
+      (await follow(placed(readings(reading("open")), failure), kind)).log;
+    expect(await ended("reverted", "Not pre-signed")).toEqual([
+      "Not pre-signed: because reverted",
+    ]);
+    expect(await ended("rejected")).toEqual([
+      "Approval failed: because rejected",
+    ]);
+    expect(await ended("not-sent", "Not pre-signed")).toEqual([
+      "Prepared, not sent",
+    ]);
   });
 
   it("reads a simulated order as filled at its limit, without the orderbook", async () => {
-    const b = fakeBox();
     let reads = 0;
-    await watchCowOrder(
-      b.box,
-      ctx("confirmed", true),
-      options(async () => {
+    const { log } = await follow(
+      placed(async () => {
         reads++;
         return reading("open");
       }),
+      "confirmed",
+      true,
     );
     expect(reads).toBe(0);
-    expect(b.log).toEqual([
+    expect(log).toEqual([
       "Filled at its limit (simulated): 100 WXDAI → 0.5 GNO",
     ]);
   });

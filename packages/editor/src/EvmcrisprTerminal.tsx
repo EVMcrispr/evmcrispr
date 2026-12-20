@@ -1,8 +1,9 @@
 import type { EvmlScript } from "@evmcrispr/core";
-import type { BoxSnapshot } from "@evmcrispr/sdk";
+import type { Entry } from "@evmcrispr/sdk";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Console } from "./console/Console";
+import { ProgressLine } from "./console/ProgressLine";
 import {
   EvmcrisprProvider,
   type EvmcrisprProviderProps,
@@ -52,8 +53,8 @@ export interface EvmcrisprTerminalProps
   executeAction?: (
     script: EvmlScript,
     ctx: {
-      onLog: (log: string) => void;
-      onBox: (snapshot: BoxSnapshot) => void;
+      onEntry: (entry: Entry) => void;
+      onOutput: (text: string) => void;
     },
   ) => Promise<void>;
   className?: string;
@@ -115,13 +116,13 @@ function TerminalInner({
       try {
         const evmlScript = tag
           .with({
-            onLog: interpreter.logListener,
-            onBox: interpreter.boxListener,
+            onEntry: interpreter.entryListener,
+            onOutput: interpreter.outputListener,
           })
           .script(scriptRef.current);
         await executeAction(evmlScript, {
-          onLog: interpreter.logListener,
-          onBox: interpreter.boxListener,
+          onEntry: interpreter.entryListener,
+          onOutput: interpreter.outputListener,
         });
       } catch (err) {
         setExecuteErrors([err instanceof Error ? err.message : String(err)]);
@@ -208,23 +209,27 @@ function TerminalInner({
             </div>
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-3 py-2">
               {interpreter.isRunning ? (
-                <p className="py-2 text-sm text-foreground/40">
-                  Running the script against a read-only client…
-                </p>
+                interpreter.busy ? (
+                  <ProgressLine entry={interpreter.busy} />
+                ) : (
+                  <p className="py-2 text-sm text-foreground/40">
+                    Running the script against a read-only client…
+                  </p>
+                )
               ) : (
                 <>
                   {interpreter.actions.length > 0 && (
                     <ActionsPreview actions={interpreter.actions} />
                   )}
-                  {(interpreter.entries.length > 0 || errors.length > 0) && (
+                  {(interpreter.items.length > 0 || errors.length > 0) && (
                     <Console
-                      entries={interpreter.entries}
+                      items={interpreter.items}
                       errors={errors}
                       markdown
                     />
                   )}
                   {interpreter.actions.length === 0 &&
-                    interpreter.entries.length === 0 &&
+                    interpreter.items.length === 0 &&
                     errors.length === 0 && (
                       <p className="py-2 text-sm text-foreground/40">
                         The script completed without producing transactions or
@@ -260,8 +265,9 @@ function TerminalInner({
       {showConsole && executeAction && (
         <div className="border-t border-border/40 max-h-56 overflow-y-auto bg-evm-gray-900/30">
           <Console
-            entries={interpreter.entries}
+            items={interpreter.items}
             errors={errors}
+            busy={interpreter.busy ?? undefined}
             placeholder="Console output will appear here during the run."
             markdown
           />

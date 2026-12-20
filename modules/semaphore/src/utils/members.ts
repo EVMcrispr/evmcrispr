@@ -14,7 +14,13 @@
  */
 
 import { type Hash2, leanRoot } from "@evmcrispr/module-circom";
-import { ErrorException, type Module, matchingLogs } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  type Module,
+  matchingLogs,
+  type Report,
+  words,
+} from "@evmcrispr/sdk";
 import type { AbiEvent } from "viem";
 import type Semaphore from "..";
 import {
@@ -48,6 +54,7 @@ async function getMemberLogs(
   groupId: bigint,
   fromBlock: bigint,
   toBlock: bigint,
+  report?: Report,
 ): Promise<MemberLog[]> {
   const { address } = await requireSemaphore(module);
   const client = await module.getClient();
@@ -57,6 +64,10 @@ async function getMemberLogs(
   let chunk = LOG_CHUNK;
   let from = fromBlock;
   while (from <= toBlock) {
+    report?.busy(words`Scanning blocks for the members of group ${groupId}`, {
+      done: Number(from - fromBlock),
+      total: Number(toBlock - fromBlock + 1n),
+    });
     const to = from + chunk - 1n > toBlock ? toBlock : from + chunk - 1n;
     let results: unknown[][];
     try {
@@ -127,6 +138,7 @@ export async function getGroupMembers(
   module: Semaphore,
   groupId: bigint,
   h: Hash2,
+  report?: Report,
 ): Promise<bigint[]> {
   const { chainId, deployBlock } = await requireSemaphore(module);
   const client = await module.getClient();
@@ -138,10 +150,10 @@ export async function getGroupMembers(
   const members = cached ? [...cached.members] : [];
   const fromBlock = cached ? cached.lastBlock + 1n : deployBlock;
   if (fromBlock <= latest) {
-    module.context.log(
-      `semaphore: scanning group ${groupId} members${cached ? " (incremental)" : ""}…`,
+    replay(
+      members,
+      await getMemberLogs(module, groupId, fromBlock, latest, report),
     );
-    replay(members, await getMemberLogs(module, groupId, fromBlock, latest));
   }
   const onchainRoot = await readSemaphore(module, "getMerkleTreeRoot", [
     groupId,

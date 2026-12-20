@@ -1,5 +1,6 @@
 import "../../setup";
 import { beforeEach, describe, it } from "bun:test";
+import { readWords } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import type { Hex, Log } from "viem";
 import { encodeAbiParameters, encodeEventTopics, pad, parseAbi } from "viem";
@@ -7,6 +8,7 @@ import { base } from "viem/chains";
 import across from "../../../src/adapters/across";
 import ccip, { CCIP_MESSAGE_SENT_TOPIC } from "../../../src/adapters/ccip";
 import layerzero from "../../../src/adapters/layerzero";
+import type { TransferStage } from "../../../src/adapters/types";
 import { ACROSS_SPOKE_POOL, CCIP_SELECTORS } from "../../../src/addresses";
 import { acrossState, ccipState, lzState } from "../../fixtures/msw-handlers";
 
@@ -15,6 +17,12 @@ import { acrossState, ccipState, lzState } from "../../fixtures/msw-handlers";
 
 const HASH = `0x${"12".repeat(32)}` as Hex;
 const module = {} as any;
+
+/** A stage as it is shown: its words read. */
+const shown = async (stage: Promise<TransferStage>) => {
+  const read = await stage;
+  return { ...read, detail: await readWords(read.detail, module) };
+};
 const DEPOSIT_ID = 77n;
 
 const depositEvent = parseAbi([
@@ -49,6 +57,12 @@ function acrossDeposit(fillDeadline: number) {
   } as unknown as Log;
   return { chainId: base.id, hash: HASH, logs: [log] };
 }
+
+const sent = {
+  dstChainId: 1,
+  amount: "250 USDT0",
+  format: (amount: bigint) => `${amount} WETH`,
+};
 
 const inAnHour = Math.floor(Date.now() / 1000) + 3600;
 const anHourAgo = Math.floor(Date.now() / 1000) - 3600;
@@ -168,3 +182,65 @@ describe("Bridges > adapter statuses > CCIP", () => {
     );
   });
 });
+
+describe("Bridges > what a transfer's box says", () => {
+  beforeEach(() => {
+    acrossState.reset();
+    ccipState.reset();
+    lzState.reset();
+  });
+  const lzSrc = { chainId: base.id, hash: HASH, logs: [] };
+
+  it("Across: waits with the fill deadline, then filled or refunded", async () => {
+    const src = acrossDeposit(inAnHour);
+    expect(await shown(across.stage(module, src, sent))).to.containSubset({
+      detail: "Waiting for a relayer",
+      eta: { until: inAnHour },
+    });
+    acrossState.statuses[String(DEPOSIT_ID)] = "filled";
+    expect(await shown(across.stage(module, src, sent))).to.containSubset({
+      over: 1,
+      end: "done",
+      detail: "Filled. 1 WETH received",
+    });
+    acrossState.reset();
+    acrossState.refunds[String(DEPOSIT_ID)] = HASH;
+    expect(await shown(across.stage(module, src, sent))).to.containSubset({
+      end: "stopped",
+      skipped: true,
+      detail: "Not filled in time. Refunded on Base",
+      links: { Refund: `https://basescan.org/tx/${HASH}` },
+    });
+  });
+
+  it("LayerZero: on its way, received, or who can fix it", async () => {
+    const stage = () => layerzero.stage(module, lzSrc, sent);
+    expect(await shown(stage())).to.containSubset({
+      over: 0,
+      detail: "On its way",
+    });
+    lzState.status = "DELIVERED";
+    expect(await shown(stage())).to.containSubset({
+      end: "done",
+      detail: "Received 250 USDT0",
+    });
+    lzState.status = "PAYLOAD_STORED";
+    expect(await shown(stage())).to.containSubset({
+      end: "failed",
+      detail: "Arrived but did not run. Anyone can retry it",
+    });
+  });
+
+  it("refuses to speak for a transaction without its transfer", async () => {
+    await expectRejects(ccip.stage(module, lzSrc, sent), "no CCIP message");
+    await expectRejects(across.stage(module, lzSrc, sent), "no Across deposit");
+  });
+});
+
+async function expectRejects(promise: Promise<unknown>, message: string) {
+  const error = await promise.then(
+    () => undefined,
+    (err: Error) => err,
+  );
+  expect(error?.message).to.include(message);
+}

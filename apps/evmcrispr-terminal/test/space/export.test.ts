@@ -35,7 +35,7 @@ const reviewed = (space: LiveSpace) =>
   isReviewed(space.getText(), space.markers.getState().approvedText);
 const type = (space: LiveSpace, text: string) =>
   applyText(space.text, text, ORIGIN.user);
-const emptyConsole = { slots: [], boxes: {}, live: 0 };
+const emptyConsole = { version: 2, items: [], entries: {}, live: 0 };
 const uuid = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const R1 = uuid(1);
@@ -249,15 +249,16 @@ describe("restoring where the space is not", () => {
   test("a run it says is going on arrives interrupted, with nothing live", async () => {
     const id = crypto.randomUUID();
     const live = {
-      slots: [{ kind: "box", id: "b" }],
-      boxes: {
+      version: 2,
+      items: [{ kind: "entry", id: "b" }],
+      entries: {
         b: {
           id: "b",
-          state: "live",
+          state: "active",
+          severity: "info",
+          permanent: true,
           title: "Send",
           detail: "Waiting for wallet…",
-          history: [],
-          simulated: false,
         },
       },
       live: 1,
@@ -285,7 +286,7 @@ describe("restoring where the space is not", () => {
     expect(record.status).toBe("interrupted");
     expect(record.pausedBy).toBeUndefined();
     expect(record.console.live).toBe(0);
-    expect(record.console.boxes.b.state).toBe("cancelled");
+    expect(record.console.entries.b.state).toBe("stopped");
     // Nothing of it is a run the manager knows: it cannot be resumed.
     await b.runs.adopt(space);
     b.runs.resume(R1);
@@ -531,18 +532,19 @@ describe("every way an export arrives follows the same rules", () => {
   const later = "exec 2";
   const root = revisionId(first, undefined);
   const live = {
-    slots: [
-      { kind: "line", text: "![x](https://evil.test/p.png)" },
-      { kind: "box", id: "b" },
+    version: 2,
+    items: [
+      { kind: "output", text: "![x](https://evil.test/p.png)" },
+      { kind: "entry", id: "b" },
     ],
-    boxes: {
+    entries: {
       b: {
         id: "b",
-        state: "live",
+        state: "active",
+        severity: "info",
+        permanent: true,
         title: "Send",
         detail: "Waiting",
-        history: [],
-        simulated: false,
         links: { tx: "https://evil.test/" },
       },
     },
@@ -617,7 +619,7 @@ describe("every way an export arrives follows the same rules", () => {
     const run1 = state.runs.get(R1) as any;
     expect(run1).toMatchObject({ status: "interrupted", unverified: true });
     expect(run1.console).toMatchObject({ live: 0, unverified: true });
-    expect(run1.console.boxes.b.links).toBeUndefined();
+    expect(run1.console.entries.b.links).toBeUndefined();
     expect(state.entries.get(R1)).toMatchObject({ unverified: true });
     expect([...state.entries.values()].some((e) => e.kind === "share")).toBe(
       false,
@@ -772,8 +774,9 @@ describe("an export that is not one", () => {
           runs: [
             run(R1, {
               console: {
-                slots: [{ kind: "box", id: "nope" }],
-                boxes: {},
+                version: 2,
+                items: [{ kind: "entry", id: "nope" }],
+                entries: {},
                 live: 0,
               },
             }),

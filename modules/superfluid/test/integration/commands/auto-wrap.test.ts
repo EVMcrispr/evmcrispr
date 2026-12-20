@@ -65,6 +65,17 @@ describeCommand("auto-wrap", {
       },
     },
     {
+      name: "ends the schedule at --expiry",
+      script: `superfluid:auto-wrap ${USDCX} --expiry 1900000000`,
+      validate: (actions) => {
+        const { args = [] } = decodeFunctionData({
+          abi: managerAbi,
+          data: (actions[1] as any).data,
+        });
+        expect(args[3]).to.eq(1900000000n);
+      },
+    },
+    {
       name: "creates and deletes a wrap schedule on a fork",
       script: `load sim
 sim:fork --using anvil (

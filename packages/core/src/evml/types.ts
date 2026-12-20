@@ -1,8 +1,4 @@
-import type {
-  BoxSnapshot,
-  IModuleConstructor,
-  ModuleChainDef,
-} from "@evmcrispr/sdk";
+import type { Entry, IModuleConstructor, ModuleChainDef } from "@evmcrispr/sdk";
 import type { Address, Transport } from "viem";
 
 /**
@@ -24,20 +20,18 @@ export interface EvmlConfig {
   /** Per-chain viem transports. Chains without an entry fall back to
    *  viem's default `http()` transport. */
   transports?: Record<number, Transport>;
-  /** Log listener, invoked for every `print`/module log message. `meta.box`
-   *  tags lines that belong to a status box. */
-  onLog?: (
-    message: string,
-    prevMessages: string[],
-    meta?: { box?: string },
-  ) => void;
-  /** Status box listener: a complete snapshot on every change. */
-  onBox?: (snapshot: BoxSnapshot) => void;
-  /** Wait for status boxes that hold the run (default true). False ends
+  /** The lines of a run, for hosts that only print: each entry as text,
+   *  once for every time it says something new. */
+  onLog?: (line: string) => void;
+  /** What a console shows: an entry that is new or changed, whole each
+   *  time. One that is not `permanent` is what the run is busy with right
+   *  now: it is sent once more, not `active`, when it is to go. */
+  onEntry?: (entry: Entry) => void;
+  /** Wait for entries that hold the run (default true). False ends
    *  them as "Stopped following" when the script ends. */
   follow?: boolean;
-  /** Printed text, without its terminating newline. When absent, `print`
-   *  uses the log stream for backwards compatibility. */
+  /** Printed text, without its terminating newline. When absent, it is an
+   *  entry like any other. */
   onOutput?: (message: string) => void;
   /** Line listener, invoked as the interpreter advances through the
    *  script (`null` when the run finishes). */

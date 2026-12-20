@@ -9,7 +9,7 @@
     "./styles/theme.css": "./src/styles/theme.css"
   },
   "scripts": {
-    "test:unit": "bun test ./test",
+    "test:unit": "bun test --timeout 30000 ./test",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {

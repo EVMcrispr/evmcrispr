@@ -1,4 +1,5 @@
-import { defineCommand, ErrorException } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+
 import type Giveth from "..";
 import { givethLogin } from "../utils/auth";
 import {
@@ -123,7 +124,7 @@ export default defineCommand<Giveth>({
         "Percentage-point change per project (e.g. [20 -20]), matching <projects>; the net change is absorbed proportionally by your other boosted projects",
     },
   ],
-  async run(module, { projects }, { opts, interpreters }) {
+  async run(module, { projects }, { opts, interpreters, report }) {
     const slugs = parseSlugs(projects);
     if (opts.with !== undefined && opts.by !== undefined) {
       throw new ErrorException("--with and --by cannot be combined");
@@ -254,17 +255,32 @@ export default defineCommand<Giveth>({
         project: { id, slug: slugById.get(id) ?? String(id) },
       }));
       module.offchain.set(boostingsOverlayKey(userId), allocation);
-      module.context.log(
-        `simulation: boosted [${allocation
-          .map((b) => `${b.project.slug}: ${b.percentage}%`)
-          .join(", ")}] — applied to the simulation only, not sent to Giveth`,
+      const boosts = allocation.map(
+        (b) => words`${b.project.slug}: ${b.percentage}%`,
       );
-      return [];
+      report.note(
+        words`simulation: boosted ${words.join(boosts)} — applied to the simulation only, not sent to Giveth`,
+      );
+      return;
     }
 
-    const jwt = await givethLogin(module, actionCallback);
-    await setPowerBoostings(module, jwt, finalIds, finalPercentages);
-
-    return [];
+    const jwt = await givethLogin(module, report);
+    // Giveth takes the whole allocation at once.
+    const task = report
+      .task("Set your boosts on Giveth", { listed: true })
+      .plan(
+        finalIds.map((id, i) => ({
+          title: words`${slugById.get(id) ?? `Project ${id}`}: ${finalPercentages[i]}%`,
+        })),
+      );
+    await task.work(
+      "save them",
+      (busy) => {
+        busy("Saving");
+        return setPowerBoostings(module, jwt, finalIds, finalPercentages);
+      },
+      { step: 0, steps: finalIds.length },
+    );
+    task.done("Saved");
   },
 });

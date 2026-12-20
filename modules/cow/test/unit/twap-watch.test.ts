@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { BoxHandle, BoxUpdate, WatchContext } from "@evmcrispr/sdk";
+import type { EntryHandle, EntryUpdate, WatchContext } from "@evmcrispr/sdk";
+import { readWords } from "@evmcrispr/sdk";
 import {
   averagePrice,
   partStep,
@@ -14,13 +15,13 @@ function fakeBox() {
   let state = "live";
   let revealed = false;
   const controller = new AbortController();
-  const box: BoxHandle = {
+  const box: EntryHandle = {
     id: "b",
     signal: controller.signal,
     simulated: false,
-    update: (u: BoxUpdate) => {
+    update: (u: EntryUpdate) => {
       if (u.detail) log.push(u.detail);
-      if (u.progress) progress = u.progress;
+      if (u.amount) progress = [u.amount.done, u.amount.total!];
       Object.assign(links, u.links);
     },
     done: (d) => {
@@ -31,10 +32,11 @@ function fakeBox() {
       state = "failed";
       log.push(d);
     },
-    cancel: (d) => {
-      state = "cancelled";
+    stop: (d) => {
+      state = "stopped";
       log.push(d);
     },
+    follow: () => {},
     reveal: () => {
       revealed = true;
     },
@@ -127,6 +129,53 @@ describe("watchTwap", () => {
     expect(links).toEqual({});
   });
 
+  it("says what the order was created with, while it still matters", async () => {
+    const notes = [
+      { text: "2 base units of USDC stay in the Safe" },
+      { text: "No segment fills at today's price", untilFilled: true },
+    ];
+    const status = (filledParts: number) => ({
+      registered: true,
+      schedule: "active",
+      filledParts,
+      totalParts: 2,
+      filled: filledParts === 2 ? "complete" : "none",
+      submission: { partIndex: filledParts },
+      ...HOURLY,
+    });
+    const { box, log } = fakeBox();
+    let i = 0;
+    await watchTwap(box, {} as any, ref, ctx("confirmed"), {
+      status: async () => status(i++) as any,
+      notes,
+    });
+    expect(log).toEqual([
+      "Executed 0/2\n\n2 base units of USDC stay in the Safe\n\nNo segment fills at today's price",
+      "Executed 1/2\n\n2 base units of USDC stay in the Safe",
+      "Executed 2/2\n\n2 base units of USDC stay in the Safe",
+    ]);
+
+    // Queued in a Safe, the box is never seen: the notes are logged.
+    const logged: string[] = [];
+    await watchTwap(
+      fakeBox().box,
+      {} as any,
+      ref,
+      {
+        ...ctx("not-sent"),
+        outcome: { kind: "unknown", reason: "Queued" },
+      },
+      {
+        notes,
+        note: (text) => logged.push(readWords(text, {} as any) as string),
+      },
+    );
+    expect(logged).toEqual([
+      "TWAP: 2 base units of USDC stay in the Safe.",
+      "TWAP: No segment fills at today's price.",
+    ]);
+  });
+
   it("says when the order started, without naming parts", async () => {
     const { box, log } = fakeBox();
     const statuses = [
@@ -172,7 +221,7 @@ describe("watchTwap", () => {
     expect(progress()).toEqual([3, 4]);
   });
 
-  it("ends cancelled-on-chain when the order was removed", async () => {
+  it("stops, cancelled on-chain, when the order was removed", async () => {
     const { box, log, state } = fakeBox();
     await watchTwap(box, {} as any, ref, ctx("confirmed"), {
       status: async () =>
@@ -187,7 +236,7 @@ describe("watchTwap", () => {
         }) as any,
     });
     expect(log.at(-1)).toBe("Cancelled on-chain after executing 1/4");
-    expect(state()).toBe("cancelled");
+    expect(state()).toBe("stopped");
   });
 
   it("finishes when every part filled even if the order was removed afterwards", async () => {
@@ -305,7 +354,7 @@ describe("watchTwap", () => {
       "No longer registered on-chain; fill count could not be verified: History request budget exhausted",
     );
     expect(log).toContain("No longer registered on-chain; confirming fills…");
-    expect(state()).toBe("cancelled");
+    expect(state()).toBe("stopped");
   });
 
   it("stops waiting for an order that never appears after a grace period", async () => {
@@ -423,10 +472,10 @@ describe("twapCountdown", () => {
       filledParts: 0,
       ...over,
     }) as any;
-  const steps = (current: "open" | "done") =>
+  const steps = (current: "active" | "done") =>
     [
       { state: "done" },
-      { state: current, current: true },
+      { state: current },
       { state: "pending" },
       { state: "pending" },
     ] as const;
@@ -441,11 +490,12 @@ describe("twapCountdown", () => {
   });
 
   it("counts down to the running segment's close while it has not executed", () => {
-    expect(twapCountdown(status({}), [...steps("open")])).toEqual({
+    expect(twapCountdown(status({}), [...steps("active")])).toEqual({
       label: "Segment closes in",
       due: "Segment closing now",
       from: 1060,
       until: 1120,
+      step: 1,
     });
   });
 
@@ -456,6 +506,7 @@ describe("twapCountdown", () => {
       due: "Next segment opening now",
       from: 1060,
       until: 1120,
+      step: 1,
     });
   });
 
@@ -466,7 +517,7 @@ describe("twapCountdown", () => {
         { state: "done" },
         { state: "done" },
         { state: "done" },
-        { state: "done", current: true },
+        { state: "done" },
       ]),
     ).toBeNull();
     expect(twapCountdown(status({ schedule: "expired" }))).toBeNull();
@@ -481,26 +532,22 @@ describe("partStep", () => {
     explorer: "https://explorer.cow.fi/gc/orders/0xabc",
   });
 
-  it("maps each part to its own bar state", () => {
+  it("maps each part to its own step", () => {
     expect(partStep(item("expired", "complete"))).toEqual({
       state: "done",
       href: "https://explorer.cow.fi/gc/orders/0xabc",
     });
-    // Executed early, while its window still runs: done, and still current.
+    // Executed early, while its window still runs.
     expect(partStep(item("active", "complete"))).toEqual({
       state: "done",
       href: "https://explorer.cow.fi/gc/orders/0xabc",
-      current: true,
     });
-    expect(partStep(item("active", "none"))).toEqual({
-      state: "open",
-      current: true,
-    });
-    expect(partStep(item("expired", "none"))).toEqual({ state: "missed" });
+    expect(partStep(item("active", "none"))).toEqual({ state: "active" });
+    expect(partStep(item("expired", "none"))).toEqual({ state: "skipped" });
     expect(partStep(item("scheduled", "none"))).toEqual({ state: "pending" });
   });
 
-  it("never calls a part missed while its fill history is incomplete", () => {
+  it("never calls a part skipped while its fill history is incomplete", () => {
     expect(partStep(item("expired", "unknown"))).toEqual({ state: "pending" });
   });
 });
