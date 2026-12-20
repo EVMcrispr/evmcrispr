@@ -126,7 +126,7 @@ function smartFrames({ start, plan }: ProofActionData["plans"][number]) {
   });
 }
 
-export function proofLabels({ body, plans }: ProofActionData) {
+export function proofLabels({ body, plans, selection }: ProofActionData) {
   const sources = new Map<number, string[]>();
   for (const { step, index } of plans.flatMap(smartFrames)) {
     const lines = sources.get(index) ?? [];
@@ -135,7 +135,7 @@ export function proofLabels({ body, plans }: ProofActionData) {
   }
   let first = 0;
   const labels = [
-    "Frame 1 · PROOF secp256k1",
+    `Frame 1 · PROOF ${selection.scheme ?? "secp256k1"}`,
     "Frame 2 · VERIFY execution and payment",
   ];
   for (const [i, f] of body.entries()) {
@@ -233,7 +233,7 @@ export function describeProofAction({
       `Account code hash ${s.accountCodeHash} · validator ${s.validator} (${s.encoding}), code hash ${s.validatorCodeHash}, context ${s.context}`,
       `SENDER modes ${s.modes.join(", ")}`,
       `Payer ${from} · nonce ${data.nonce} · total fee cap ${fees.maxFeeWei} wei plus call values · priority cap ${fees.maxPriorityFeePerGasWei} wei/gas`,
-      `Transaction hash ${txHash} · secp256k1 signing hash ${sigHash}`,
+      `Transaction hash ${txHash} · ${s.scheme ?? "secp256k1"} signing hash ${sigHash}`,
       "Capabilities checked. The host must successfully rehearse validation before requesting a proof.",
       ...(s.route === 1
         ? [

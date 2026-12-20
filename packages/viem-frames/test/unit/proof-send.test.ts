@@ -555,3 +555,308 @@ describe("host-driven proof sender", () => {
       }
   });
 });
+
+const pqProof = {
+  ...proof,
+  target: "0x00000000000000000000000000000000000081a3",
+  limits: { execution: 21300n, state: 0n },
+  key: `0x${"ab".repeat(36)}`,
+  proofLength: 5646,
+} as const;
+const pqInput = { ...input, frames: [pqProof, verify, call] } as const;
+const pqReview = frames.reviewProofFrameTransaction(pqInput);
+const signature: Hex = `0x${"55".repeat(5646)}`;
+
+function pqFixture() {
+  const { host, events, sent, controller } = fixture();
+  host.deployment.verifiers = [pqProof.target];
+  host.rehearse = async (r) => {
+    events.push("rehearse");
+    return r === pqReview;
+  };
+  host.provider = async () => {
+    events.push("provider");
+    return [signature];
+  };
+  host.verifyLeanSphincs = async (key, message, proof, signal) => {
+    events.push("verify");
+    return (
+      key === pqProof.key &&
+      message === `${pqReview.sigHash}00000000` &&
+      proof === signature &&
+      signal === controller.signal
+    );
+  };
+  host.preflight = async () => {
+    events.push("preflight");
+    return true;
+  };
+  host.wait = async (transactionHash) => {
+    const value = receipt([1, 1, 1]);
+    value.frames[0].gasUsed.execution = 21300n;
+    return { ...value, transactionHash };
+  };
+  return { host, events, sent, controller };
+}
+
+describe("leanSPHINCS host", () => {
+  test("verifies the exact proof and extended digest locally before preflight, then charges the full proof limit", async () => {
+    const { host, sent, events } = pqFixture();
+    const result = await frames.sendProofFrameTransaction(pqReview, host);
+    expect(events).toEqual([
+      "rehearse",
+      "provider",
+      "verify",
+      "preflight",
+      "submit",
+    ]);
+    expect(result.frames[0].gasUsed).toEqual({ execution: 21300n, state: 0n });
+    expect(frames.decodeProofFrameTransaction(sent[0]).frames[0]).toMatchObject(
+      {
+        target: pqProof.target,
+        key: pqProof.key,
+        message: proof.message,
+        proof: signature,
+      },
+    );
+  });
+  test("requires an explicit verifier and a matching deployment before any signing", async () => {
+    for (const patch of [
+      { verifyLeanSphincs: undefined },
+      { verifyLeanSphincs: true },
+      { deployment: fixture().host.deployment },
+    ]) {
+      const { host, events } = pqFixture();
+      Object.assign(host, patch);
+      await expect(
+        frames.sendProofFrameTransaction(pqReview, host),
+      ).rejects.toThrow();
+      expect(events).toEqual([]);
+    }
+  });
+  test("rechecks the chain after asynchronous verification before sharing signed bytes", async () => {
+    const { host, events } = pqFixture();
+    const request = host.request;
+    host.request = async (q) =>
+      events.includes("verify") && q.method === "eth_chainId"
+        ? "0x1"
+        : request(q);
+    await expect(
+      frames.sendProofFrameTransaction(pqReview, host),
+    ).rejects.toThrow(/chain/i);
+    expect(events).toEqual(["rehearse", "provider", "verify"]);
+  });
+  test("rejects mixed schemes and malformed claims before rehearsal", async () => {
+    for (const operations of [
+      [pqProof, proof, verify, call],
+      [{ ...pqProof, target: proof.target }, verify, call],
+      [{ ...pqProof, limits: { execution: 21299n, state: 0n } }, verify, call],
+      [{ ...pqProof, key: proof.key }, verify, call],
+      [{ ...pqProof, key: pqProof.key.slice(0, -2) }, verify, call],
+      [{ ...pqProof, proofLength: 5645 }, verify, call],
+      [{ ...pqProof, message: genesisHash }, verify, call],
+      [{ ...pqProof, message: numberToHex(0, { size: 40 }) }, verify, call],
+    ]) {
+      const { host, events } = pqFixture();
+      const r = frames.reviewProofFrameTransaction({
+        ...pqInput,
+        frames: operations,
+      } as frames.ProofFrameRequest);
+      await expect(frames.sendProofFrameTransaction(r, host)).rejects.toThrow(
+        /self-paid/i,
+      );
+      expect(events).toEqual([]);
+    }
+  });
+  test("does not share bytes after refusal, non-boolean success, private errors, or cancellation", async () => {
+    for (const verdict of [false, "true", 1, "error", "cancel"]) {
+      const { host, controller, events } = pqFixture();
+      host.verifyLeanSphincs = async () => {
+        if (verdict === "error") throw Error("SECRET");
+        if (verdict === "cancel") controller.abort();
+        return verdict as boolean;
+      };
+      const failure = await frames
+        .sendProofFrameTransaction(pqReview, host)
+        .catch((e) => e);
+      expect(failure.name).toBe(verdict === "cancel" ? "AbortError" : "Error");
+      expect(String(failure)).not.toContain("SECRET");
+      expect(events).toEqual(["rehearse", "provider"]);
+    }
+  });
+  test("checks changed signatures even in complete transactions and rejects altered calls before verification", async () => {
+    const altered: Hex = `0x${signature.slice(2, -2)}56`;
+    const changed = frames.reviewProofFrameTransaction({
+      ...pqInput,
+      frames: [pqProof, verify, { ...call, data: "0x1123" }],
+    });
+    const checked = ["rehearse", "verify"];
+    const refused = ["rehearse"];
+    for (const [answer, expected] of [
+      [[altered], checked],
+      [
+        frames.finalizeProofFrameTransaction(pqReview, [altered])
+          .rawTransaction,
+        checked,
+      ],
+      [[signature.slice(0, -2) as Hex], refused],
+      [
+        frames.finalizeProofFrameTransaction(changed, [signature])
+          .rawTransaction,
+        refused,
+      ],
+    ] as const) {
+      const { host, events } = pqFixture();
+      host.provider = async () => answer;
+      await expect(
+        frames.sendProofFrameTransaction(pqReview, host),
+      ).rejects.toThrow();
+      expect(events).toEqual(expected);
+    }
+  });
+});
+
+describe("external leanSPHINCS signer", () => {
+  function signer(): frames.LeanSphincsSigner {
+    return {
+      publicKey: pqProof.key,
+      sign: async () => signature,
+      verify: async (pk, msg, sig) =>
+        pk === pqProof.key &&
+        msg === `${pqReview.sigHash}00000000` &&
+        sig === signature,
+    };
+  }
+  test("exposes a checked public identity before review and refuses key drift", () => {
+    const key = signer();
+    const adapter = frames.leanSphincsProvider(key);
+    expect(adapter.leanSphincsPublicKey).toBeFunction();
+    expect(adapter.leanSphincsPublicKey()).toBe(pqProof.key);
+    Object.assign(key, { publicKey: `0x02${pqProof.key.slice(4)}` });
+    expect(() => adapter.leanSphincsPublicKey()).toThrow("Signer key changed");
+  });
+  test("binds the external signer and verifier to the same 36-byte message and cancellation signal across retries", async () => {
+    const { host, sent, controller } = pqFixture();
+    const messages: unknown[] = [];
+    const key = signer();
+    const verify = key.verify;
+    key.sign = async (message, signal) => {
+      messages.push([message, signal]);
+      return signature;
+    };
+    key.verify = async (pk, message, sig, signal) => {
+      messages.push([message, signal]);
+      return verify(pk, message, sig);
+    };
+    const wait = host.wait;
+    const run = async () =>
+      frames.sendProofFrameTransaction(pqReview, {
+        ...host,
+        ...frames.leanSphincsProvider(key),
+        maxRetries: 1,
+        wait: (hash) =>
+          sent.length === 1 ? Promise.resolve("dropped") : wait(hash),
+      });
+    await expect(run()).resolves.toMatchObject({ txHash: pqReview.txHash });
+    const expected = [`${pqReview.sigHash}00000000`, controller.signal];
+    expect(messages).toEqual([expected, expected]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe(sent[0]);
+  });
+  test("refuses foreign or rotated keys, wrong scheme, and cancellation before signing", async () => {
+    const calls: Hex[] = [];
+    const key = signer();
+    key.sign = async (message) => {
+      calls.push(message);
+      return signature;
+    };
+    const { provider } = frames.leanSphincsProvider(key);
+    const wrong = frames.reviewProofFrameTransaction({
+      ...pqInput,
+      frames: [
+        { ...pqProof, key: `0x01${pqProof.key.slice(4)}` },
+        verify,
+        call,
+      ],
+    });
+    await expect(provider(wrong)).rejects.toThrow();
+    await expect(provider(review)).rejects.toThrow();
+    await expect(provider(pqReview, AbortSignal.abort())).rejects.toMatchObject(
+      { name: "AbortError" },
+    );
+    Object.assign(key, { publicKey: `0x02${pqProof.key.slice(4)}` });
+    await expect(provider(pqReview)).rejects.toThrow();
+    expect(calls).toEqual([]);
+  });
+  test("rejects malformed or zero keys and missing verification", () => {
+    for (const publicKey of [
+      "0x",
+      numberToHex(0, { size: 36 }),
+      proof.key,
+      `${pqProof.key}00`,
+    ]) {
+      expect(() =>
+        frames.leanSphincsProvider({
+          ...signer(),
+          publicKey: publicKey as Hex,
+        }),
+      ).toThrow("Invalid leanSPHINCS public key");
+    }
+    expect(() =>
+      frames.leanSphincsProvider({ ...signer(), verify: undefined as never }),
+    ).toThrow("Invalid leanSPHINCS signer");
+  });
+  test("redacts private failures, enforces signature shape and observes cancellation during signing", async () => {
+    for (const fault of ["error", "length", "hex", "cancel"]) {
+      const { host, events, controller } = pqFixture();
+      const adapter = frames.leanSphincsProvider({
+        ...signer(),
+        sign: async () => {
+          if (fault === "error") throw Error("SECRET");
+          if (fault === "length") return signature.slice(0, -2) as Hex;
+          if (fault === "hex") return `0x${signature.slice(2, -2)}gg`;
+          controller.abort();
+          return signature;
+        },
+      });
+      const failure = await adapter
+        .provider(pqReview, controller.signal)
+        .catch((e) => e);
+      expect(failure.name).toBe(fault === "cancel" ? "AbortError" : "Error");
+      expect(String(failure)).not.toContain("SECRET");
+      await expect(
+        frames.sendProofFrameTransaction(pqReview, { ...host, ...adapter }),
+      ).rejects.toThrow();
+      expect(events).not.toContain("submit");
+    }
+  });
+  test("a complete transaction from another provider still requires a valid signature for this key", async () => {
+    const { host, events } = pqFixture();
+    const { verifyLeanSphincs } = frames.leanSphincsProvider(signer());
+    const raw = frames.finalizeProofFrameTransaction(pqReview, [
+      `0x00${signature.slice(4)}`,
+    ]).rawTransaction;
+    await expect(
+      frames.sendProofFrameTransaction(pqReview, {
+        ...host,
+        provider: async () => raw,
+        verifyLeanSphincs,
+      }),
+    ).rejects.toThrow(/leanSPHINCS/i);
+    expect(events).toEqual(["rehearse"]);
+  });
+  test("the adapter refuses non-profile inputs even when the underlying verifier supports other formats", async () => {
+    const { verifyLeanSphincs } = frames.leanSphincsProvider({
+      ...signer(),
+      verify: async () => true,
+    });
+    const message = `${pqReview.sigHash}00000000` as const;
+    for (const [key, msg, sig] of [
+      [`0x01${pqProof.key.slice(4)}`, message, signature],
+      [pqProof.key, pqReview.sigHash, signature],
+      [pqProof.key, `${pqReview.sigHash}00000001`, signature],
+      [pqProof.key, message, "0x"],
+    ] as const)
+      expect(await verifyLeanSphincs(key, msg, sig)).toBe(false);
+  });
+});

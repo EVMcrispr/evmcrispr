@@ -3,7 +3,6 @@ import {
   type Erc8286Profile,
   pinAccountReads,
 } from "@evmcrispr/sdk/onchain/compiler";
-import { verifySecp256k1Deployment } from "@evmcrispr/viem-frames";
 import {
   concatHex,
   encodeFunctionData,
@@ -19,9 +18,15 @@ import {
   frameAccountFactory8286Abi,
   frameAccountFactory8286Bytecode,
   frameAccountFactory8286DeployedBytecode,
+  leanSphincsFrameValidatorBytecode,
   secp256k1FrameValidatorBytecode,
 } from "./contracts/artifacts";
-import { checkedDirect, checkSigner, deployed } from "./reference-checks";
+import {
+  checkedDirect,
+  checkProofDeployment,
+  checkSigner,
+  deployed,
+} from "./reference-checks";
 import type { referenceInput } from "./reference-input";
 
 type Reference = ReturnType<typeof referenceInput>;
@@ -52,7 +57,9 @@ function authorized(
     !key ||
     !isAddressEqual(key.address, validator) ||
     key.codeHash !== profile.validators[0]!.codeHash ||
-    !isAddressEqual(key.signer, profile.validators[0]!.signer) ||
+    (key.scheme === undefined ? "secp256k1" : key.scheme) !==
+      (profile.validators[0]!.scheme ?? "secp256k1") ||
+    key.signer.toLowerCase() !== profile.validators[0]!.signer.toLowerCase() ||
     key.context !== "0x" ||
     (key.validatorData ?? "0x") !== "0x"
   )
@@ -94,7 +101,7 @@ async function deploymentState(client: PublicClient, ref: Reference) {
       count !== 0n
     )
       throw new ErrorException("Reference account configuration changed");
-    await checkSigner(client, account, initData);
+    await checkSigner(client, account, validator, initData);
   }
   return { factory: hasFactory, validator: hasValidator, account: hasAccount };
 }
@@ -109,22 +116,18 @@ export async function deployReference(
     throw new ErrorException(
       "ERC-8286 deployment requires a configured frame host",
     );
-  const { deployment, rpc: hostRpc, profiles } = host;
+  const { rpc: hostRpc, profiles } = host;
   authorized(profiles, ref);
   const { account, validator, initData, factory, profile, salt } = ref;
   const { chainId, route } = profile;
+  const pin = profile.validators[0]!;
   const signal = module.context.signal;
   const command = await module.getClient();
-  async function inspect(rpc: PublicClient) {
-    await verifySecp256k1Deployment(deployment, BigInt(chainId), (q) =>
-      rpc.request(q.method === "eth_chainId" ? { method: q.method } : q, {
-        retryCount: 0,
-        signal,
-      }),
-    );
+  const inspect = async (rpc: PublicClient) => {
+    await checkProofDeployment(host, rpc, chainId, pin, signal);
     const { client } = await pinAccountReads(rpc, chainId, signal);
     return deploymentState(client, ref);
-  }
+  };
   // Check the whole deployment on both RPCs before spending, then again
   // after every receipt. Never rely on a boolean code-presence probe.
   async function checkedState() {
@@ -151,7 +154,12 @@ export async function deployReference(
       kind: "validator",
       address: validator,
       to: DETERMINISTIC_DEPLOYER,
-      data: concatHex([zeroHash, secp256k1FrameValidatorBytecode]),
+      data: concatHex([
+        zeroHash,
+        pin.scheme === "leanSPHINCS"
+          ? leanSphincsFrameValidatorBytecode
+          : secp256k1FrameValidatorBytecode,
+      ]),
     },
     {
       kind: "account",
@@ -166,7 +174,7 @@ export async function deployReference(
   ] as const;
   const needed = steps.filter((step) => !state[step.kind]);
   report.note(
-    words`ERC-8286 account ${account}, factory ${factory}, validator ${validator}, signer ${profile.validators[0]!.signer}, init data ${initData}, route ${route}, salt ${salt}`,
+    words`ERC-8286 account ${account}, factory ${factory}, validator ${validator}, ${pin.scheme ?? "secp256k1"} signer ${pin.signer}, init data ${initData}, route ${route}, salt ${salt}`,
   );
   if (!needed.length) return;
   const task = report.task(words`Create ERC-8286 account ${account}`).plan(

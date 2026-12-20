@@ -26,8 +26,8 @@ frames:new-account <variable>
 |------|------|------------|-------------|
 | `--owner` | `address` | Build time | Owner whose signature the account accepts (default `@me`) |
 | `--salt` | `number` | Build time | Deployment salt (default 0) |
-| `--validator` | `address` | Build time | Reference secp256k1 validator for ERC-8286 (requires --init-data) |
-| `--init-data` | `bytes` | Build time | ABI-encoded address of the authorized signer (requires --validator) |
+| `--validator` | `address` | Build time | Reference secp256k1 or leanSPHINCS validator (requires --init-data) |
+| `--init-data` | `bytes` | Build time | ABI-encoded secp256k1 address or raw 36-byte leanSPHINCS public key (requires --validator) |
 | `--route` | `number` | Build time | ERC-8286 protocol dispatch (0, default) or contract dispatch (1) |
 
 <!-- HAND-WRITTEN -->
@@ -48,8 +48,11 @@ print $a
 ```
 
 Supply both `--validator` and `--init-data`. Omit `--owner`. The reference
-build accepts the deterministic secp256k1 validator and a single nonzero
-ABI-encoded signer address. Choose route 0 for protocol dispatch or 1 for
+build accepts a nonzero ABI-encoded signer address for secp256k1 or a raw
+nonzero 36-byte public key for leanSPHINCS. Use the validator and init data
+returned by `referenceLeanSphincsAccount` with a
+[matching host signer](/guides/frame-transactions/#try-leansphincs-locally).
+Keep private input outside EVML. Choose route 0 for protocol dispatch or 1 for
 contract dispatch. The wallet deploys any missing factory, validator and
 account in separate transactions. This path requires the canonical Arachnid
 deployer to be present already. It checks code and current authorities

@@ -26,7 +26,9 @@ export {
 } from "./account";
 export { frameAction } from "./actions";
 export {
+  leanSphincsFrameValidatorAddress,
   referenceFrameAccount,
+  referenceLeanSphincsAccount,
   secp256k1FrameValidatorAddress,
 } from "./addresses";
 export {
@@ -49,10 +51,16 @@ export function withFrameAccounts(input: FrameAccountHost): typeof Frames {
     ...input,
     profiles: structuredClone(input.profiles),
     deployment: structuredClone(input.deployment),
+    leanSphincsPublicKey:
+      typeof input.provider === "function" &&
+      typeof input.verifyLeanSphincs === "function"
+        ? input.leanSphincsPublicKey
+        : undefined,
   };
   return class extends Frames {
     override readonly frameAccounts = {
       profiles: host.profiles,
+      leanSphincsPublicKey: host.leanSphincsPublicKey,
       rpc: host.rpc,
       deployment: host.deployment,
     };

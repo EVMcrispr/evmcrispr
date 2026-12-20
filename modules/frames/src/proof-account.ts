@@ -8,7 +8,7 @@ import {
   verifyErc8286,
 } from "@evmcrispr/sdk/onchain/compiler";
 import {
-  proofFrameCandidate,
+  leanSphincs,
   reviewProofFrameTransaction,
 } from "@evmcrispr/viem-frames";
 import {
@@ -27,7 +27,12 @@ import type {
   ProofActionData,
   ProofIntent,
 } from "./frame-action";
-import { checkReferenceSelection } from "./reference-checks";
+import {
+  checkProofDeployment,
+  checkReferencePins,
+  checkReferenceSelection,
+  verifierFor,
+} from "./reference-checks";
 
 const prefix = [
   { mode: 3, flags: 0 },
@@ -52,6 +57,7 @@ export function proofReview({
   verifyGas,
   nonce,
 }: ProofActionData) {
+  const pq = s.scheme === "leanSPHINCS";
   const data =
     s.encoding === "abi"
       ? encodeAbiParameters(
@@ -69,12 +75,12 @@ export function proofReview({
     frames: [
       {
         ...prefix[0],
-        target: proofFrameCandidate.provisionalVerifiers.secp256k1,
-        limits: { execution: 3100n, state: 0n },
+        target: verifierFor(s.scheme),
+        limits: { execution: pq ? leanSphincs.executionGas : 3100n, state: 0n },
         valueWei: 0n,
-        key: padHex(s.signer),
+        key: pq ? s.signer : padHex(s.signer),
         message: zeroHash,
-        proofLength: 65,
+        proofLength: pq ? leanSphincs.signatureBytes : 65,
       },
       {
         ...prefix[1],
@@ -130,6 +136,7 @@ export async function checkProofAccount(
     throw Error(
       "Expected one configured ERC-8286 account profile for this chain",
     );
+  checkReferencePins(profiles[0]!);
   const selection = await verifyErc8286(rpc, {
     chainId,
     account,
@@ -138,6 +145,7 @@ export async function checkProofAccount(
     frames: [...prefix, ...data.body.map(mode)],
     signal,
   });
+  await checkProofDeployment(host, rpc, chainId, selection, signal);
   await checkReferenceSelection(rpc, selection, data.body, signal);
   for (const { start, plan } of data.plans) {
     if (

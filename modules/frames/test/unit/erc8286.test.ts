@@ -572,3 +572,29 @@ for (const [option, unit] of [
     expect(f.events).toEqual([]);
   });
 }
+
+it("refuses a third-party pin claiming leanSPHINCS before review", async () => {
+  const f = fixture();
+  const key = padHex("0xff", { size: 36 });
+  const [profile] = f.host.profiles;
+  f.host.profiles = [
+    {
+      ...profile,
+      validators: [
+        {
+          ...profile.validators[0],
+          scheme: "leanSPHINCS",
+          signer: key,
+          validatorData: "0x",
+        },
+      ],
+    },
+  ];
+  f.host.deployment.verifiers = [
+    proofFrameCandidate.provisionalVerifiers.leanSPHINCS,
+  ];
+  f.host.leanSphincsPublicKey = () => key;
+  f.host.verifyLeanSphincs = async () => false;
+  await expect(f.run()).rejects.toThrow(/reference validator/i);
+  expect(f.events).toEqual([]);
+});

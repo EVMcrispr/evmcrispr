@@ -54,8 +54,8 @@ async function deploy(data: Hex, to?: Address, value = 0n) {
 const validator = await deploy(artifacts.secp256k1FrameValidatorBytecode);
 const factory = await deploy(artifacts.frameAccountFactory8286Bytecode);
 const config = encodeAbiParameters([{ type: "address" }], [owner.address]);
-async function account(route: number) {
-  const args = [route, validator, config] as const;
+async function account(route: number, module = validator, initData = config) {
+  const args = [route, module, initData] as const;
   const bytecode = encodeDeployData({
     abi,
     bytecode: artifacts.frameAccount8286Bytecode,
@@ -89,7 +89,7 @@ const profile = {
   fees: { maxFeeWei: 10n ** 13n, maxPriorityFeePerGasWei: 1n },
   blobVersionedHashes: [],
 } as const;
-type Call = Exclude<ProofFrameRequest["frames"][number], { mode: 3 }>;
+export type Call = Exclude<ProofFrameRequest["frames"][number], { mode: 3 }>;
 function send(valueWei: bigint): Call {
   return {
     mode: 2,
@@ -175,12 +175,19 @@ type Expect = {
   errors?: string[];
   transferred?: number;
   trace?: number;
+  pqClaim?: boolean;
   claims?: number;
 } & (
   | { status: number[] }
-  | { reject: "VERIFY frame failed" | "proof frame claim does not hold" }
+  | {
+      reject:
+        | "VERIFY frame failed"
+        | "proof frame claim does not hold"
+        | "nonce too low";
+    }
 );
-const tests: (Expect & { label: string; raw: Hex; hash: Hex })[] = [];
+export type Case = Expect & { label: string; raw: Hex; hash: Hex };
+const tests: Case[] = [];
 const rejected = {
   reject: "VERIFY frame failed" as const,
   approvals: [],
@@ -197,196 +204,217 @@ const upstream = {
   label: "unchanged EELS",
   ...rejected,
 };
-for (const [sender, makeCall, trace] of [
-  [protocol, send, 0],
-  [contract, dispatch, 1],
-] as const) {
-  tests.push({
-    ...(await sign(sender, 2n, controls(makeCall))),
-    label: `self-pay route ${trace}`,
-    approvals: [3],
-    status: [1, 1, 1, 1, 1],
-    transferred: 38,
-    trace,
+const builders = {
+  account,
+  deploy,
+  sign,
+  verify,
+  send,
+  dispatch,
+  validator,
+  profile,
+  protocol,
+  contract,
+  rejected,
+};
+export type Builders = typeof builders;
+let pq: { validator: Address; key: Hex } | undefined;
+if (process.argv.includes("--pq")) {
+  const { pqCases } = await import("./pq");
+  pq = await pqCases(builders, tests);
+} else {
+  for (const [sender, makeCall, trace] of [
+    [protocol, send, 0],
+    [contract, dispatch, 1],
+  ] as const) {
+    tests.push({
+      ...(await sign(sender, 2n, controls(makeCall))),
+      label: `self-pay route ${trace}`,
+      approvals: [3],
+      status: [1, 1, 1, 1, 1],
+      transferred: 38,
+      trace,
+    });
+  }
+
+  const failed = { ...rejected, errors: ["InvalidSelection"] };
+  async function check(
+    label: string,
+    calls: Call[],
+    result: Expect,
+    sender = protocol,
+  ) {
+    // A refused transaction must leave the nonce available to the next case.
+    const nonce = nonces.get(sender) ?? 2n;
+    tests.push({ ...(await sign(sender, nonce, calls)), label, ...result });
+    if ("status" in result) nonces.set(sender, nonce + 1n);
+  }
+  const nonces = new Map([
+    [protocol, 3n],
+    [contract, 3n],
+  ]);
+  const direct = hashProofFrameTransaction({
+    ...profile,
+    sender: helper,
+    nonce: 1n,
+    frames: [{ ...verify(), data: "0x03" }, send(1n)],
   });
-}
-
-const failed = { ...rejected, errors: ["InvalidSelection"] };
-async function check(
-  label: string,
-  calls: Call[],
-  result: Expect,
-  sender = protocol,
-) {
-  // A refused transaction must leave the nonce available to the next case.
-  const nonce = nonces.get(sender) ?? 2n;
-  tests.push({ ...(await sign(sender, nonce, calls)), label, ...result });
-  if ("status" in result) nonces.set(sender, nonce + 1n);
-}
-const nonces = new Map([
-  [protocol, 3n],
-  [contract, 3n],
-]);
-const direct = hashProofFrameTransaction({
-  ...profile,
-  sender: helper,
-  nonce: 1n,
-  frames: [{ ...verify(), data: "0x03" }, send(1n)],
-});
-tests.push({
-  raw: direct.rawTransaction,
-  hash: direct.txHash,
-  label: "direct helper",
-  ...rejected,
-  errors: [""],
-});
-
-tests.push({
-  ...(await sign(
-    protocol,
-    3n,
-    [verify(), send(1n)],
-    privateKeyToAccount(padHex("0x02")),
-  )),
-  label: "valid proof for another key",
-  claims: 1,
-  ...rejected,
-});
-const original = decodeProofFrameTransaction(
-  (await sign(protocol, 3n, [verify(), send(1n)])).raw,
-);
-const changed = hashProofFrameTransaction({
-  ...original,
-  frames: [...original.frames.slice(0, -1), send(2n)],
-});
-tests.push({
-  raw: changed.rawTransaction,
-  hash: changed.txHash,
-  label: "changed amount after signing",
-  approvals: [],
-  reject: "proof frame claim does not hold",
-});
-
-await check(
-  "split secp approvals",
-  [verify(validator, 2), verify(validator, 1), send(5n)],
-  { status: [1, 1, 1, 1], approvals: [2, 1], transferred: 5 },
-);
-await check("empty scope", [verify(validator, 0)], rejected);
-await check(
-  "unexpected validator data",
-  [verify(validator, 3, "0x01")],
-  rejected,
-);
-// Clearing execution leaves payment alone. The VM refuses it before sender approval.
-await check(
-  "external target at atomic tail",
-  [verify(), dispatch(1n), { ...dispatch(2n), flags: 4 }, send(3n)],
-  { ...rejected, approvals: [1], errors: ["OpcodeFailure"] },
-  contract,
-);
-await check(
-  "external target, execution only",
-  [verify(validator, 2), dispatch(1n), send(2n)],
-  rejected,
-  contract,
-);
-await check("DEFAULT cannot verify", [{ ...verify(), mode: 0 }, verify()], {
-  approvals: [3],
-  status: [1, 0, 1],
-  errors: ["Unauthorized"],
-});
-await check(
-  "independent transfer survives atomic rollback",
-  [
-    verify(),
-    send(1n),
-    { ...send(2n), flags: 4 },
-    { ...send(0n), target: null, data: "0xdeadbeef", flags: 4 },
-    send(4n),
-    send(8n),
-  ],
-  {
-    approvals: [3],
-    status: [1, 1, 1, 1, 0, 2, 1],
+  tests.push({
+    raw: direct.rawTransaction,
+    hash: direct.txHash,
+    label: "direct helper",
+    ...rejected,
     errors: [""],
-    transferred: 9,
-  },
-);
+  });
 
-const source = await Bun.file(`${import.meta.dir}/Probe.sol`).text();
-const probe = await deploy(compileFrameContract("Probe", source).bytecode);
-const change = (id: bigint, remove = false): Call => ({
-  ...send(0n),
-  target: null,
-  limits: { execution: 150000n, state: 500000n },
-  data: encodeFunctionData({
-    abi,
-    functionName: remove ? "uninstallModule" : "installModule",
-    args: [id, probe, "0x"],
-  }),
-});
-const excess = (flags = 3) => verify(probe, flags, "0xff");
-const accepted = { status: [1, 1, 1], approvals: [3] };
-await check("install from DEFAULT", [verify(), { ...change(11n), mode: 0 }], {
-  ...accepted,
-  status: [1, 1, 0],
-  errors: ["Unauthorized"],
-});
-await check("missing validator", [excess()], failed);
-await check("install executor", [verify(), change(2n)], accepted);
-await check("executor is not a validator", [excess()], failed);
-await check("install validator", [verify(), change(11n)], accepted);
-await check(
-  "nested verify with correct secp selection",
-  [verify(probe, 3, verify().data)],
-  { ...rejected, claims: 0, errors: ["Unauthorized", "ApprovalDenied"] },
-);
-await check("validator denies", [verify(probe, 3, "0x00")], rejected);
-await check("mask excess bits to zero", [excess(0)], rejected);
-await check(
-  "mask excess bits to execution then payment",
-  [excess(2), excess(1), send(7n)],
-  { status: [1, 1, 1, 1], approvals: [2, 1], transferred: 7 },
-);
-await check("remove validator", [verify(), change(11n, true)], accepted);
-await check("removed validator", [excess()], failed);
+  tests.push({
+    ...(await sign(
+      protocol,
+      3n,
+      [verify(), send(1n)],
+      privateKeyToAccount(padHex("0x02")),
+    )),
+    label: "valid proof for another key",
+    claims: 1,
+    ...rejected,
+  });
+  const original = decodeProofFrameTransaction(
+    (await sign(protocol, 3n, [verify(), send(1n)])).raw,
+  );
+  const changed = hashProofFrameTransaction({
+    ...original,
+    frames: [...original.frames.slice(0, -1), send(2n)],
+  });
+  tests.push({
+    raw: changed.rawTransaction,
+    hash: changed.txHash,
+    label: "changed amount after signing",
+    approvals: [],
+    reject: "proof frame claim does not hold",
+  });
 
-const limited = await deploy(
-  encodeDeployData({
-    abi,
-    bytecode: compileFrameContract("Limited", source).bytecode,
-    args: [0, validator, config],
-  }),
-);
-await deploy("0x", limited, 10n ** 18n);
-await check(
-  "unsupported final approval",
-  [verify(validator, 2)],
-  rejected,
-  limited,
-);
-const lead: Call = { ...send(0n), mode: 0, flags: 4 };
-await check(
-  "unsupported single atomic tail",
-  [verify(), lead, send(1n)],
-  rejected,
-  limited,
-);
-await check(
-  "mixed standalone and atomic tail",
-  [verify(), send(1n), lead, send(2n)],
-  rejected,
-  limited,
-);
-await check(
-  "supported standalone batch",
-  [verify(), send(1n), send(2n)],
-  { ...accepted, status: [1, 1, 1, 1], transferred: 3 },
-  limited,
-);
+  await check(
+    "split secp approvals",
+    [verify(validator, 2), verify(validator, 1), send(5n)],
+    { status: [1, 1, 1, 1], approvals: [2, 1], transferred: 5 },
+  );
+  await check("empty scope", [verify(validator, 0)], rejected);
+  await check(
+    "unexpected validator data",
+    [verify(validator, 3, "0x01")],
+    rejected,
+  );
+  // Clearing execution leaves payment alone. The VM refuses it before sender approval.
+  await check(
+    "external target at atomic tail",
+    [verify(), dispatch(1n), { ...dispatch(2n), flags: 4 }, send(3n)],
+    { ...rejected, approvals: [1], errors: ["OpcodeFailure"] },
+    contract,
+  );
+  await check(
+    "external target, execution only",
+    [verify(validator, 2), dispatch(1n), send(2n)],
+    rejected,
+    contract,
+  );
+  await check("DEFAULT cannot verify", [{ ...verify(), mode: 0 }, verify()], {
+    approvals: [3],
+    status: [1, 0, 1],
+    errors: ["Unauthorized"],
+  });
+  await check(
+    "independent transfer survives atomic rollback",
+    [
+      verify(),
+      send(1n),
+      { ...send(2n), flags: 4 },
+      { ...send(0n), target: null, data: "0xdeadbeef", flags: 4 },
+      send(4n),
+      send(8n),
+    ],
+    {
+      approvals: [3],
+      status: [1, 1, 1, 1, 0, 2, 1],
+      errors: [""],
+      transferred: 9,
+    },
+  );
+
+  const source = await Bun.file(`${import.meta.dir}/Probe.sol`).text();
+  const probe = await deploy(compileFrameContract("Probe", source).bytecode);
+  const change = (id: bigint, remove = false): Call => ({
+    ...send(0n),
+    target: null,
+    limits: { execution: 150000n, state: 500000n },
+    data: encodeFunctionData({
+      abi,
+      functionName: remove ? "uninstallModule" : "installModule",
+      args: [id, probe, "0x"],
+    }),
+  });
+  const excess = (flags = 3) => verify(probe, flags, "0xff");
+  const accepted = { status: [1, 1, 1], approvals: [3] };
+  await check("install from DEFAULT", [verify(), { ...change(11n), mode: 0 }], {
+    ...accepted,
+    status: [1, 1, 0],
+    errors: ["Unauthorized"],
+  });
+  await check("missing validator", [excess()], failed);
+  await check("install executor", [verify(), change(2n)], accepted);
+  await check("executor is not a validator", [excess()], failed);
+  await check("install validator", [verify(), change(11n)], accepted);
+  await check(
+    "nested verify with correct secp selection",
+    [verify(probe, 3, verify().data)],
+    { ...rejected, claims: 0, errors: ["Unauthorized", "ApprovalDenied"] },
+  );
+  await check("validator denies", [verify(probe, 3, "0x00")], rejected);
+  await check("mask excess bits to zero", [excess(0)], rejected);
+  await check(
+    "mask excess bits to execution then payment",
+    [excess(2), excess(1), send(7n)],
+    { status: [1, 1, 1, 1], approvals: [2, 1], transferred: 7 },
+  );
+  await check("remove validator", [verify(), change(11n, true)], accepted);
+  await check("removed validator", [excess()], failed);
+
+  const limited = await deploy(
+    encodeDeployData({
+      abi,
+      bytecode: compileFrameContract("Limited", source).bytecode,
+      args: [0, validator, config],
+    }),
+  );
+  await deploy("0x", limited, 10n ** 18n);
+  await check(
+    "unsupported final approval",
+    [verify(validator, 2)],
+    rejected,
+    limited,
+  );
+  const lead: Call = { ...send(0n), mode: 0, flags: 4 };
+  await check(
+    "unsupported single atomic tail",
+    [verify(), lead, send(1n)],
+    rejected,
+    limited,
+  );
+  await check(
+    "mixed standalone and atomic tail",
+    [verify(), send(1n), lead, send(2n)],
+    rejected,
+    limited,
+  );
+  await check(
+    "supported standalone batch",
+    [verify(), send(1n), send(2n)],
+    { ...accepted, status: [1, 1, 1, 1], transferred: 3 },
+    limited,
+  );
+}
 
 const fixtures = {
+  pq,
   setup,
   upstream,
   tests,

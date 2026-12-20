@@ -35,3 +35,19 @@ The unchanged PR first rejects an upstream-signed control at the zero-message cl
 The fixture checks the pinned hash vectors, individual frame receipts, attempted approval operands, revert selectors and settlement. It prints every call and storage access in both ordinary self-payment prefixes and checks the public trace restrictions and gas caps for those two prefixes. The other cases deliberately exercise behavior outside that admission policy.
 
 `bun run test:eels --fixtures` writes the signed JSON plan to stdout without requiring either client. The `upstream` case uses the older EELS preimage and is excluded from Nethermind replay.
+
+## Opt-in leanSPHINCS replay
+
+Use the Python environment above for **both** clients and for fixture export. The pinned EELS dependencies include `py-lean-pq==0.23.0b3` (protocol 6). For Nethermind alone, a Python 3.12 environment with that package installed and `EELS_PYTHON` pointing to its interpreter suffices alongside the .NET setup.
+
+```sh
+bun run test:eels --pq --fixtures > /tmp/frames-pq.json
+bun run test:eels --pq
+bun run test:nethermind --pq
+```
+
+All three commands build the same deterministic plan. The Python child in `signer.py` holds the public test seeds and takes requests over stdin. Never use these identities for real funds. The suite checks the public key and signature digest for [ethereum/lean-sphincs e03316d, python_key0_0](https://github.com/ethereum/lean-sphincs/blob/e03316dff00781c6e11a9ddaba15d3f6b63a87d5/evm/test/LeanSphincs.t.sol) and uses `leanSphincsProvider` to sign and locally verify the transaction digest extended with four zero bytes. The wrong-target control signs directly because the adapter refuses that profile.
+
+On each route a fresh PQ account and a secp256k1 account that installs the validator in a signed frame pay for two linked transfers. PQ authorization then removes the original validator. Both clients must refuse legacy-only authorization and a stale nonce. The cases also check changed calldata, atomic rollback, a different valid PQ key, nonempty validator data, a secp256k1 claim presented to the PQ validator and a PQ proof sent to the secp256k1 verifier.
+
+Both runs print accepted transaction IDs, payer, gas and status. Replays repeat an ID, so use the transaction index for rejections. EELS traces check the 70-byte `HASCLAIM` query at `0x81a3`, both key storage words and the 21,300 PROOF plus 78,700 VERIFY execution limit. Only the three EELS adjustments above apply. The pinned clients have different intrinsic gas and calldata floor schedules, so each payer balance is checked against that client's own gas usage.

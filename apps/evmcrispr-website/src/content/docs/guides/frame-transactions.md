@@ -511,7 +511,9 @@ demonstrates encoding only. Proof validity and execution remain unchecked.
 ## ERC-8286 accounts in a custom host
 
 Use `@frames:inspect($account $validator)` to read account capabilities. The
-same observations appear under `erc8286` in `@accounts:inspect`. Type 11
+same capability probes appear under `erc8286` in `@accounts:inspect`.
+For a reference deployment `@frames:inspect` also reports the scheme and
+public signer of each recognized installed validator. Type 11
 alone cannot identify a frame validator. An incomplete list means the
 account could not enumerate its installed validators reliably.
 
@@ -590,6 +592,107 @@ trusted signer on the **existing** account profile. Predicting with the
 new key would produce a different address. Review any installed executor
 carefully because it can act as the account and change modules.
 
+### Try leanSPHINCS locally
+
+The [runnable example](https://github.com/EVMcrispr/evmcrispr/blob/next/modules/frames/test/examples/lean-sphincs.ts)
+starts a disposable Anvil, deploys an account on each route, checks the
+predictions against the bound addresses and prints two atomic transfers
+for review. It stops before signing. Install Anvil and set `EELS_PYTHON`
+as in the [local fixture setup](https://github.com/EVMcrispr/evmcrispr/blob/next/modules/frames/test/eels/README.md#opt-in-leansphincs-replay).
+Run these commands from `modules/frames` in the installed workspace.
+
+```sh
+bun test/examples/lean-sphincs.ts
+bun run test:eels --pq
+bun run test:nethermind --pq
+```
+
+The last two commands exercise signed transactions locally and require
+the corresponding client setup. The test identities are public. Never
+fund them on a public network. Keep all private input in the signer.
+
+For a new account use `referenceLeanSphincsAccount({ chainId, publicKey, route, salt })`
+and register its `profile`. The validator is also exported as
+`leanSphincsFrameValidatorAddress`. Its `initData` is the raw nonzero 36-byte
+public key (18-byte public seed followed by the 18-byte root). The example
+uses this fixture on route 0 with salt 0.
+
+```evml
+load frames
+set $validator 0x7309Af13D3E9A0CfaaF7D8757F856F8669332b43
+set $key 0x81bb540acd7d0f1cbe22541a629baac7dfab8050723f30790d0a7f2f3896bea66adaf442
+print @frames:reference-account($validator $key)
+frames:new-account $a --validator $validator --init-data $key
+print @frames:inspect($a)
+```
+
+For an **existing account**, keep the original account, route and code
+hash. Add only the validator pin once that validator has been installed
+on chain. A new prediction using the PQ key describes a different
+account. An account with a secp256k1 validator still installed can still
+be authorized by that key. Selecting leanSPHINCS for one transaction
+leaves that authority in place.
+
+This host example assumes one existing secp256k1 profile and a deployment
+independently verified for **both** protocol verifiers. Pass its result
+to `withFrameAccounts`. A host configured only for leanSPHINCS can pin
+just `leanSphincs.verifier` and use `...leanSphincsProvider(signer)`
+directly with the new account profile.
+
+```ts
+import { referenceLeanSphincsAccount, type FrameAccountHost } from "@evmcrispr/module-frames"
+import { leanSphincs, leanSphincsProvider, type LeanSphincsSigner,
+         proofFrameCandidate } from "@evmcrispr/viem-frames"
+
+export function mixedHost(host: FrameAccountHost, signer: LeanSphincsSigner): FrameAccountHost {
+  const [existing] = host.profiles
+  if (!existing || host.profiles.length !== 1) throw Error("Expected one account")
+  const pq = referenceLeanSphincsAccount({
+    chainId: existing.chainId, publicKey: signer.publicKey,
+  })
+  const adapter = leanSphincsProvider(signer)
+  return {
+    ...host, ...adapter,
+    profiles: [{
+      ...existing,
+      validators: [...existing.validators, ...pq.profile.validators],
+    }],
+    async provider(review, signal) {
+      const verifier = review.proofs[0]?.verifier.toLowerCase()
+      if (verifier === leanSphincs.verifier) return adapter.provider(review, signal)
+      if (verifier === proofFrameCandidate.provisionalVerifiers.secp256k1)
+        return host.provider(review, signal)
+      throw Error("Unexpected proof verifier")
+    },
+  }
+}
+```
+
+Choose the installed validator explicitly in EVML. Substitute the current
+account and destination. Use the same reviewed host gate shown below.
+
+```evml
+load frames
+set $account 0x1111111111111111111111111111111111111111
+set $validator 0x7309Af13D3E9A0CfaaF7D8757F856F8669332b43
+frames:tx --account $account --validator $validator --gas 78700 --max-fee 1000000000000000 --max-priority-fee-per-gas 1 (
+  send 0x3333333333333333333333333333333333333333 --value 1
+)
+```
+
+The pin carries `scheme: "leanSPHINCS"` and `signer: publicKey`. Omitted
+schemes retain the secp256k1 address format. The module checks the host
+key, installed validator, account configuration, runtime and helper code
+before review, signing and submission. Only the reference leanSPHINCS
+validator is supported. Its validator data must be empty.
+
+The adapter exposes `leanSphincsPublicKey()` for identity checks and verifies
+each signature locally before submission. Both signing and verification
+use the 32-byte signing hash followed by four zero bytes. This draft uses
+[leanSPHINCS e03316d](https://github.com/ethereum/lean-sphincs/tree/e03316dff00781c6e11a9ddaba15d3f6b63a87d5)
+with a 5,646-byte signature and verifier `0x…81a3`. Other parameter sets
+require separate compatibility checks.
+
 ### Send from a configured account
 
 The following example assumes a host that has pinned the illustrated account
@@ -617,13 +720,14 @@ The account is both `@me` and `@sender` inside the block and pays for the
 transaction. The required `--max-fee` caps the total gas charge in wei.
 Call values are additional. Supply the priority cap in wei per gas and
 `--gas` for VERIFY and calls without their own limit. The prefix contains
-one secp256k1 PROOF (3100 execution gas) and one self-paid VERIFY that
+one PROOF for the selected scheme and one self-paid VERIFY that
 approves execution and payment. Leave out explicit verification, sponsorship,
 `--mempool`, `--max-fee-per-gas` and `post-verify`. The legacy fork simulator
 cannot run this revision.
 
 The draft public mempool allows a validation prefix of 100,000 execution
-gas, including the 3,100 for PROOF. This leaves at most 96,900 for VERIFY.
+gas. A secp256k1 PROOF uses 3,100, leaving at most 96,900 for VERIFY.
+A leanSPHINCS PROOF uses 21,300, leaving at most 78,700 for VERIFY.
 The reference account inspects every frame to check the SENDER modes and
 targets, so large batches can exceed the budget. Rehearse the exact frames
 and split a batch only if separate transactions are acceptable. A larger
@@ -714,7 +818,7 @@ export function runFrames(
   establish its implementation.
 - Implement `rehearse(review)` to validate the exact request on that route,
   including the SENDER policy and payment approval. Only a successful
-  rehearsal returning `true` enables `provider(review)`. Return a one-item
+  rehearsal returning `true` enables `provider(review)`. For secp256k1, return a one-item
   array containing the 65-byte proof over `review.sigHash` (parity 0 or 1,
   then 32-byte r and low s), or the full canonical signed transaction.
 - Optional `preflight(raw, review)` checks signed bytes. An omitted check
@@ -728,7 +832,7 @@ export function runFrames(
 ### What the client tests cover
 
 The [local execution checks](https://github.com/EVMcrispr/evmcrispr/blob/next/modules/frames/test/eels/README.md)
-exercise 27 raw cases with unmodified Nethermind `Evm t8n` using
+exercise 27 secp256k1 cases and a separate 24-case leanSPHINCS suite with unmodified Nethermind `Evm t8n` using
 `Eip8141Prototype` from [PR #17101](https://github.com/NethermindEth/nethermind/pull/17101)
 at `cd4c64c9fbc3f5056c0a5c9b5626baf581f3d2f9`. This is a local state
 transition. It tests neither RPC submission nor mempool propagation.
@@ -738,7 +842,10 @@ at `23830a1999da3dcdb1b4b64254d53e42c0aa3df4`. Its unchanged client
 rejects the control at the zero-message claim query. The test harness adapts
 proof elision, transaction ID and `HASCLAIM` to the pinned December draft.
 The account and adapted harness use the same 32-byte zero message to
-select the canonical transaction digest. No public deployment is enabled
+select the canonical transaction digest. The two clients share the same
+lean-pq release. Their intrinsic gas and calldata floor schedules differ,
+so compare fee settlement against each client's own gas usage.
+No public deployment is enabled
 by these tests. Pin a compatible fixture independently before using a
 signing provider.
 

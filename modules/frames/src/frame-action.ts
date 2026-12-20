@@ -5,7 +5,7 @@ import type {
   Erc8286Selection,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { ProofFrameHost, ProofFrameRequest } from "@evmcrispr/viem-frames";
-import type { Address, PublicClient } from "viem";
+import type { Address, Hex, PublicClient } from "viem";
 
 /**
  * One frame of an EIP-8141 frame transaction, as `frames:tx` lays it out.
@@ -74,6 +74,8 @@ export interface FrameAccountReads {
   /** The sole RPC used for deployment, account, executor and nonce checks. */
   rpc: PublicClient;
   profiles: readonly Erc8286Profile[];
+  /** A host-only identity check, supplied by leanSphincsProvider. */
+  leanSphincsPublicKey?: () => Hex;
 }
 
 export interface FrameAccountHost

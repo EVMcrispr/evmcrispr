@@ -36,6 +36,6 @@ Networks this module ships. They are available to `switch` as soon as the module
 | Helper | Returns | Description |
 |--------|---------|-------------|
 | [@frames:account](src/helpers/account.md) | `address` | The address of an owner's frame account (salt default 0), whether or not it exists yet. Sends nothing. |
-| [@frames:inspect](src/helpers/inspect.md) | `string` | Read ERC-8286 frame modes, route and validator installation as JSON. |
-| [@frames:reference-account](src/helpers/reference-account.md) | `address` | Predict a direct ERC-8286 account for the reference secp256k1 validator without reading the chain. |
+| [@frames:inspect](src/helpers/inspect.md) | `string` | Read ERC-8286 frame modes, route, installed validators and reference signers as JSON. |
+| [@frames:reference-account](src/helpers/reference-account.md) | `address` | Predict a direct ERC-8286 account for the reference secp256k1 or leanSPHINCS validator without reading the chain. |
 

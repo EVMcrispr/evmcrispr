@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ethereum.crypto.hash import Hash40, keccak256, shake256
+from ethereum.exceptions import NonceMismatchError
 from ethereum.forks.bogota import fork, transactions
 from ethereum.forks.bogota.block_access_lists import BlockAccessListBuilder
 from ethereum.forks.bogota.exceptions import FrameTransactionExecutionError
@@ -118,19 +119,26 @@ BANNED = {
 def check_prefix(state, tx, frames, trace, route):
     proof, verify = tx.frames[:2]
     sender = tx.sender
-    validator = address(plan["validator"])
+    pq = plan.get("pq")
+    validator = address((pq or plan)["validator"])
+    verifier = 0x81A3 if pq else 0x81A1
+    if pq:
+        assert int(proof.gas_limits.execution) == 21_300
+        assert int(verify.gas_limits.execution) <= 78_700
+        assert proof.data[:70] == b"\x24\x20" + unhex(pq["key"]) + bytes(32)
+        assert len(proof.data) == 70 + 5646
     helper = compute_contract_address(sender, Uint(1))
     reader = compute_contract_address(validator, Uint(1))
     names = {sender: "sender", validator: "validator", helper: "account-ops", reader: "claim-ops"}
-    assert (proof.mode, proof.flags, int.from_bytes(proof.to)) == (3, 0, 0x81A1)
+    assert (proof.mode, proof.flags, int.from_bytes(proof.to)) == (3, 0, verifier)
     assert (verify.mode, verify.flags, ft.resolve_frame_target(tx, verify)) == (1, 3, sender)
     assert all(f.mode != 1 for f in tx.frames[2:])
     budget = sum(int(f.gas_limits.execution) for f in tx.frames[:2])
     used = sum(int.from_bytes(f[1][0]) for f in frames[:2])
     assert 0 < used <= budget <= 100_000
     assert sum(int(f.gas_limits.state) for f in tx.frames[:2]) <= 500_000
-    print(f"  proof 0x81a1 + VERIFY 0x{sender.hex()} gas {used}/{budget}")
-    # validatorConfig[validator] is a 32-byte dynamic bytes value at mapping slot 2.
+    print(f"  proof {verifier:#x} + VERIFY 0x{sender.hex()} gas {used}/{budget}")
+    # validatorConfig[validator] is a dynamic bytes value at mapping slot 2.
     config = keccak256(validator.rjust(32, b"\0") + (2).to_bytes(32))
     key = keccak256(config)
     reads, calls = {}, []
@@ -138,7 +146,7 @@ def check_prefix(state, tx, frames, trace, route):
         assert op.value not in BANNED, op
         if op.value == 0xB4:
             assert caller == reader
-            print("  claim-ops HASCLAIM 0x81a1")
+            print(f"  claim-ops HASCLAIM {verifier:#x}")
         if op.value == 0x5A:
             assert trace[i + 1][1] == caller and trace[i + 1][0].value in CALLS
         if op.value in CALLS or op.value in {0x3B, 0x3C, 0x3F}:
@@ -152,7 +160,11 @@ def check_prefix(state, tx, frames, trace, route):
             slot = operand.to_be_bytes32()
             reads[slot] = int(state.storage_writes[sender].get(slot, 0))
             print(f"  sender SLOAD 0x{slot.hex()} = {hex(reads[slot])}")
-    assert reads[key] == int.from_bytes(address(plan["owner"]))
+    expected = unhex(pq["key"]) if pq else address(plan["owner"]).rjust(32, b"\0")
+    assert reads[config] == len(expected) * 2 + 1
+    for i in range(0, len(expected), 32):
+        slot = (int.from_bytes(key) + i // 32).to_bytes(32)
+        assert reads[slot] == int.from_bytes(expected[i:i + 32].ljust(32, b"\0"))
     assert reads[bytes(32)] == route
     assert ("STATICCALL", validator) in calls and ("STATICCALL", reader) in calls
     assert ("STATICCALL", sender) in calls and ("STATICCALL", helper) in calls
@@ -175,6 +187,13 @@ def run(env, output, case, upstream=False):
     cumulative = int(output.cumulative_gas_used)
     approvals, errors, claims, trace = [], [], [], []
 
+    if case.get("pqClaim"):
+        verifier = 0x81A3
+        claim = b"\x24\x20" + unhex(plan["pq"]["key"]) + bytes(32)
+    else:
+        verifier = 0x81A1
+        claim = b"\x20\x20" + address(plan["owner"]).rjust(32, b"\0") + bytes(32)
+
     def observe(evm, event):
         if not isinstance(event, OpStart):
             return
@@ -188,8 +207,8 @@ def run(env, output, case, upstream=False):
             assert evm.code_address == compute_contract_address(tx.sender, Uint(1))
             approvals.append(int(evm.stack[-3]))
         if op == 0xB4:
-            assert list(map(int, evm.stack[-3:])) == [66, 0, 0x81A1]
-            claims.append(bytes(evm.memory[:66]))
+            assert list(map(int, evm.stack[-3:])) == [len(claim), 0, verifier]
+            claims.append(bytes(evm.memory[:len(claim)]))
         if op == 0xFD:
             size, start = map(int, evm.stack[-2:])
             errors.append(bytes(evm.memory[start:start + size])[:4])
@@ -197,7 +216,7 @@ def run(env, output, case, upstream=False):
     set_evm_trace(observe)
     try:
         receipt = process(env, output, tx)
-    except FrameTransactionExecutionError as error:
+    except (FrameTransactionExecutionError, NonceMismatchError) as error:
         assert str(error) == case.get("reject"), error
         assert accounts == before and output.cumulative_gas_used == cumulative
         assert env.state.storage_writes == storage_before
@@ -213,12 +232,13 @@ def run(env, output, case, upstream=False):
         # One wei base fee and one wei tip. The receipt includes any refund.
         gas = int.from_bytes(cumulative_after) - cumulative
         assert int(before[payer].balance) - int(accounts[payer].balance) == 2 * gas + sent
+        if plan.get("pq"):
+            print(f"  {case['hash']} payer 0x{payer.hex()} gas {gas} status {status}")
         received = int(accounts.get(receiver, EMPTY_ACCOUNT).balance)
         assert received - int(before.get(receiver, EMPTY_ACCOUNT).balance) == sent
     assert approvals == case["approvals"], approvals
     expected = [keccak256((name + "()").encode())[:4] if name else b"" for name in case.get("errors", [])]
     assert errors == expected, errors
-    claim = b"\x20\x20" + address(plan["owner"]).rjust(32, b"\0") + bytes(32)
     assert all(query == claim for query in claims)
     if upstream or "trace" in case:
         assert claims == [claim]

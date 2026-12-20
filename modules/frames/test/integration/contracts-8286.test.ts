@@ -31,6 +31,7 @@ function localClient(url: string) {
     .extend(walletActions);
 }
 let node: LocalNode, client: ReturnType<typeof localClient>;
+let pq: Address;
 let owner: Address, factory: Address, validator: Address, executor: Address;
 const {
   frameAccount8286Abi: accountAbi,
@@ -68,6 +69,7 @@ beforeAll(async () => {
   owner = (await client.getAddresses())[0]!;
   factory = await deploy(artifacts.frameAccountFactory8286Bytecode);
   validator = await deploy(artifacts.secp256k1FrameValidatorBytecode);
+  pq = await deploy(artifacts.leanSphincsFrameValidatorBytecode);
   executor = await deploy(
     compileFrameContract(
       "Executor",
@@ -174,6 +176,12 @@ it("binds route, validator, key and salt to the full deployment, with reproducib
       artifacts.secp256k1FrameValidatorDeployedBytecode,
       artifacts.secp256k1FrameValidatorImmutableReferences,
     ],
+    [
+      pq,
+      artifacts.leanSphincsFrameValidatorHelperRuntime,
+      artifacts.leanSphincsFrameValidatorDeployedBytecode,
+      artifacts.leanSphincsFrameValidatorImmutableReferences,
+    ],
   ] as const) {
     const helper = getContractAddress({ from, nonce: 1n });
     expect(await client.getCode({ address: helper })).toBe(helperCode);
@@ -187,6 +195,14 @@ it("binds route, validator, key and salt to the full deployment, with reproducib
 
 it("rejects invalid route, wrong type, empty code, malformed data or zero signer atomically", async () => {
   for (const [route, module, data] of [
+    [0, pq, padHex("0x01", { size: 35 })],
+    [0, pq, padHex("0x01", { size: 37 })],
+    [0, pq, padHex("0x00", { size: 36 })],
+    [
+      0,
+      pq,
+      encodeAbiParameters([{ type: "bytes" }], [padHex("0x01", { size: 36 })]),
+    ],
     [2, validator, config(owner)],
     [0, executor, config(owner)],
     [0, owner, config(owner)],
@@ -212,6 +228,42 @@ it("rejects invalid route, wrong type, empty code, malformed data or zero signer
       false,
     );
     expect(await client.getCode({ address })).toBeUndefined();
+  }
+});
+
+it("only accepts type 11 and keeps the full 36-byte leanSPHINCS key on each account", async () => {
+  for (const [salt, dir] of [
+    [7n, "right"],
+    [8n, "left"],
+  ] as const) {
+    const key = padHex("0x01", { size: 36, dir });
+    const args = [0, pq, key, salt] as const;
+    const address = await client.readContract({
+      address: factory,
+      abi: factoryAbi,
+      functionName: "getAddress",
+      args,
+    });
+    await send(
+      owner,
+      factory,
+      encodeFunctionData({
+        abi: factoryAbi,
+        functionName: "createAccount",
+        args,
+      }),
+    );
+    expect(
+      await client.readContract({
+        address,
+        abi: accountAbi,
+        functionName: "validatorConfig",
+        args: [pq],
+      }),
+    ).toBe(key);
+    await client.impersonateAccount({ address });
+    await client.setBalance({ address, value: 10n ** 18n });
+    await send(address, address, change(true, 2n, pq, key), false);
   }
 });
 

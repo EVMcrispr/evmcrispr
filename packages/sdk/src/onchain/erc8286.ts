@@ -46,6 +46,24 @@ export function requiredFrameModes(frames: readonly Frame[]): Hex[] {
   return [...modes];
 }
 
+type FrameSigner =
+  | { scheme?: "secp256k1"; signer: Address }
+  | { scheme: "leanSPHINCS"; signer: Hex };
+
+function validSigner({ scheme, signer }: FrameSigner) {
+  if (scheme === "leanSPHINCS")
+    return (
+      typeof signer === "string" &&
+      /^0x[0-9a-fA-F]{72}$/.test(signer) &&
+      !/^0x0+$/.test(signer)
+    );
+  return (
+    (scheme === undefined || scheme === "secp256k1") &&
+    isAddress(signer) &&
+    signer !== zeroAddress
+  );
+}
+
 /** Only a host may supply these pins, for reviewed direct deployments.
  * Pinning a proxy runtime cannot authenticate its implementation or signer. */
 export interface Erc8286Profile {
@@ -55,27 +73,26 @@ export interface Erc8286Profile {
   accountCodeHash: Hex;
   route: 0 | 1;
   encoding: "abi" | "packed";
-  validators: readonly {
+  validators: readonly (FrameSigner & {
     address: Address;
     codeHash: Hex;
     context: Hex;
-    signer: Address;
     validatorData?: Hex;
-  }[];
+  })[];
   defaultValidator?: Address;
 }
 
 export type Erc8286Selection = Omit<
   Erc8286Profile,
   "validators" | "defaultValidator"
-> & {
-  validator: Address;
-  validatorCodeHash: Hex;
-  context: Hex;
-  signer: Address;
-  validatorData: Hex;
-  modes: Hex[];
-};
+> &
+  FrameSigner & {
+    validator: Address;
+    validatorCodeHash: Hex;
+    context: Hex;
+    validatorData: Hex;
+    modes: Hex[];
+  };
 
 type Snapshot = Awaited<ReturnType<typeof pinAccountReads>>;
 const abi = [
@@ -269,6 +286,8 @@ export async function verifyErc8286(
     (profile.encoding !== "abi" && profile.encoding !== "packed")
   )
     throw new ErrorException("Unsupported ERC-8286 profile");
+  if (!profile.validators.every(validSigner))
+    throw new ErrorException("Unsupported frame validator profile");
   const modes = requiredFrameModes(frames);
   if (!modes.length) throw new ErrorException("Missing SENDER frame");
   const requested = options.validator ?? profile.defaultValidator;
@@ -306,8 +325,6 @@ export async function verifyErc8286(
   if (
     validator === zeroAddress ||
     pins.length !== 1 ||
-    !isAddress(pin.signer) ||
-    pin.signer === zeroAddress ||
     !/^0x([\da-f]{2})*$/i.test(pin.context) ||
     !/^0x([\da-f]{2})*$/i.test(pin.validatorData ?? "0x")
   )
@@ -330,6 +347,7 @@ export async function verifyErc8286(
     validator,
     validatorCodeHash,
     context: pin.context,
+    ...(pin.scheme === undefined ? {} : { scheme: pin.scheme }),
     signer: pin.signer,
     validatorData: pin.validatorData ?? "0x",
     modes,

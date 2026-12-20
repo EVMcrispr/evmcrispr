@@ -2,7 +2,11 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import type { ModuleActionDescription } from "@evmcrispr/sdk";
 import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import { createEvml } from "@evmcrispr/test-utils/evml";
-import { proofFrameCandidate } from "@evmcrispr/viem-frames";
+import {
+  leanSphincsProvider,
+  type ProofFrameReview,
+  proofFrameCandidate,
+} from "@evmcrispr/viem-frames";
 import {
   type Address,
   concatHex,
@@ -21,6 +25,7 @@ import { compileFrameContract } from "../../scripts/compile";
 import {
   type FrameAccountHost,
   referenceFrameAccount,
+  referenceLeanSphincsAccount,
   withFrameAccounts,
 } from "../../src";
 import { DETERMINISTIC_DEPLOYER } from "../../src/addresses";
@@ -117,6 +122,7 @@ async function setup(url: string) {
     id: bigint,
     address: Address,
     data: Hex = "0x",
+    account = ref.account,
   ) {
     await test.impersonateAccount({ address: account });
     await test.setBalance({ address: account, value: 10n ** 18n });
@@ -279,7 +285,7 @@ it("rejects a zero SENDER target before review only on contract dispatch", async
   ).toEqual([[contract.account, zeroAddress], [zeroAddress]]);
 }, 30000);
 
-async function deployDirectly() {
+async function deployDirectly(route: 0 | 1 = 0) {
   const { send } = fixture;
   for (const code of [
     frameAccountFactory8286Bytecode,
@@ -291,7 +297,7 @@ async function deployDirectly() {
     encodeFunctionData({
       abi: frameAccountFactory8286Abi,
       functionName: "createAccount",
-      args: [0, validator, initData, 0n],
+      args: [route, validator, initData, 0n],
     }),
   );
 }
@@ -338,3 +344,221 @@ it("allows other installed modules when sending but refuses to bind changed auth
     await change(false, kind, extra!);
   }
 });
+
+// Anvil can run ordinary CREATE2 and account calls. Capture the signed proof
+// locally, substituting only the external signer and draft client callbacks.
+const publicKey = padHex("0x1234", { size: 36 });
+const otherKey = padHex("0x5678", { size: 36 });
+function configurePQ(route: 0 | 1) {
+  const { host, reviews } = fixture;
+  const pq = referenceLeanSphincsAccount({ chainId, publicKey, route });
+  const events: string[] = [];
+  let reviewed: ProofFrameReview;
+  const identity = {
+    publicKey,
+    async sign(message: Hex) {
+      events.push("sign");
+      expect(message).toBe(`${reviewed.sigHash}00000000`);
+      return padHex("0xff", { size: 5646 });
+    },
+    async verify(key: Hex, message: Hex) {
+      events.push("verify");
+      return key === publicKey && message === `${reviewed.sigHash}00000000`;
+    },
+  };
+  Object.assign(host, leanSphincsProvider(identity));
+  host.profiles = [pq.profile];
+  host.deployment.verifiers = [
+    proofFrameCandidate.provisionalVerifiers.leanSPHINCS,
+  ];
+  host.rehearse = async (review) => {
+    expect(reviews.length).toBeGreaterThan(0);
+    reviewed = review;
+    events.push("rehearse");
+    return true;
+  };
+  host.send = async (_, review) => {
+    events.push("submit");
+    return review.txHash;
+  };
+  host.wait = async () => "dropped";
+  const create = `frames:new-account $pq --validator ${pq.validator} --init-data ${publicKey} --route ${route}`;
+  const use = (address = pq.account) =>
+    transaction(address, `exec ${signer} "add(uint256)" 1`).replace(
+      "--gas 90000",
+      `--validator ${pq.validator} --gas 78700`,
+    );
+  return { pq, create, use, events, identity, review: () => reviewed };
+}
+
+for (const route of [0, 1] as const) {
+  it(`route ${route} deploys and reuses a leanSPHINCS account, then reviews and signs with the selected public key`, async () => {
+    const { run, count, reviews } = fixture;
+    const { pq, create, use, events, review } = configurePQ(route);
+    const [bound, inspection] = await run(`${create}
+print $pq
+print @frames:inspect($pq)`);
+    expect(bound).toBe(pq.account);
+    expect(JSON.parse(inspection!)).toMatchObject({
+      executionRoute: route,
+      validators: [
+        {
+          address: pq.validator,
+          installed: true,
+          scheme: "leanSPHINCS",
+          signer: publicKey,
+        },
+      ],
+    });
+    await run(create);
+    expect(await count()).toBe(3);
+    await expect(run(use())).rejects.toThrow(/dropped/);
+    expect(events).toEqual(["rehearse", "sign", "verify", "submit"]);
+    const description = reviews[0]!;
+    expect(description.detail).toContain(publicKey);
+    expect(description.meta).toContain("1000000000000000");
+    expect(description.steps[0]!.label).toContain("leanSPHINCS");
+    expect(description.notes.join(" ")).not.toContain("secp256k1");
+    expect(review().request.frames).toMatchObject([
+      {
+        mode: 3,
+        target: "0x00000000000000000000000000000000000081a3",
+        key: publicKey,
+        proofLength: 5646,
+        limits: { execution: 21300n },
+      },
+      { mode: 1, limits: { execution: 78700n } },
+      { mode: 2, target: route ? pq.account : signer },
+    ]);
+  }, 30000);
+
+  it(
+    `route ${route} uses the installed PQ pin at the existing account address and rejects signer or helper drift`,
+    () => checkInstalledPQ(route),
+    30000,
+  );
+}
+
+it("checks PQ deployment pins and host identity before any wallet request or review", async () => {
+  const { run, host, count, reviews } = fixture;
+  const { pq, create, use, identity, events } = configurePQ(0);
+  identity.publicKey = otherKey;
+  await expect(run(create)).rejects.toThrow(/key|signer/i);
+  identity.publicKey = publicKey;
+  host.deployment.verifiers = [
+    proofFrameCandidate.provisionalVerifiers.secp256k1,
+  ];
+  await expect(run(create)).rejects.toThrow(/verifier/i);
+  host.deployment.verifiers = [
+    proofFrameCandidate.provisionalVerifiers.leanSPHINCS,
+  ];
+  host.profiles = [
+    {
+      ...pq.profile,
+      validators: [
+        { ...pq.profile.validators[0]!, scheme: "secp256k1", signer },
+      ],
+    },
+  ];
+  await expect(run(create)).rejects.toThrow(/profile/i);
+  expect(await count()).toBe(0);
+  host.profiles = [pq.profile];
+  await run(create);
+  identity.publicKey = otherKey;
+  await expect(run(use())).rejects.toThrow(/key|signer/i);
+  identity.publicKey = publicKey;
+  const verify = host.verifyLeanSphincs;
+  delete host.verifyLeanSphincs;
+  await expect(run(use())).rejects.toThrow(/verif/i);
+  host.verifyLeanSphincs = verify;
+  host.deployment.verifiers = [];
+  await expect(run(use())).rejects.toThrow(/verifier/i);
+  expect(reviews).toHaveLength(0);
+  expect(events).toEqual([]);
+}, 30000);
+
+async function checkInstalledPQ(route: 0 | 1) {
+  const { host, change, test, run, reviews } = fixture;
+  const { account, profile } = referenceFrameAccount({
+    chainId,
+    signer,
+    route,
+  });
+  await deployDirectly(route);
+  const { pq, create, use, events } = configurePQ(route);
+  await run(create);
+  const both = [...profile.validators, ...pq.profile.validators];
+  host.profiles = [pq.profile, { ...profile, validators: both }];
+  host.deployment.verifiers = Object.values(
+    proofFrameCandidate.provisionalVerifiers,
+  );
+  await expect(run(use(account))).rejects.toThrow(/installed/i);
+  await change(true, 11n, pq.validator, publicKey, account);
+  for (const [index, scheme, key] of [
+    [0, "leanSPHINCS", publicKey],
+    [1, "secp256k1", signer],
+  ] as const) {
+    host.profiles = [
+      {
+        ...profile,
+        validators: both.map((pin, i) =>
+          i === index ? { ...pin, scheme, signer: key } : pin,
+        ),
+      },
+    ];
+    await expect(run(use(account))).rejects.toThrow(/scheme|profile/i);
+  }
+  expect(reviews).toHaveLength(0);
+  host.profiles = [pq.profile, { ...profile, validators: both }];
+  const helper = getContractAddress({ from: pq.validator, nonce: 1n });
+  const snapshot = await test.snapshot();
+  host.revalidate = async (_, stage) => {
+    if (stage === "send")
+      await test.setCode({ address: helper, bytecode: "0x6000" });
+  };
+  await expect(run(use(account))).rejects.toThrow(/revalidation/);
+  expect(events).toEqual(["rehearse", "sign", "verify"]);
+  await expect(run(use(account))).rejects.toThrow(/code/);
+  await expect(run(create)).rejects.toThrow(/code/);
+  await expect(run(`print @frames:inspect(${account})`)).rejects.toThrow(
+    /code/,
+  );
+  await test.revert({ id: snapshot });
+  host.revalidate = async (review, stage) => {
+    if (stage === "sign") {
+      await change(false, 11n, pq.validator, "0x", account);
+      await change(true, 11n, pq.validator, otherKey, account);
+      await test.setNonce({
+        address: account,
+        nonce: Number(review.request.nonce),
+      });
+    }
+  };
+  await expect(run(use(account))).rejects.toThrow(/revalidation/);
+  await expect(run(use(account))).rejects.toThrow(/signer/);
+  expect(events).toEqual(["rehearse", "sign", "verify", "rehearse"]);
+}
+
+it("stops a PQ request on cancellation, stale nonce or key rotation before submission", async () => {
+  const { run, host, test } = fixture;
+  const { pq, create, use, events, identity } = configurePQ(1);
+  await run(create);
+  for (const change of ["cancel", "nonce", "key"]) {
+    const control = new AbortController();
+    host.signal = control.signal;
+    host.revalidate = async (review, stage) => {
+      if (stage !== "send") return;
+      if (change === "cancel") control.abort();
+      if (change === "key") identity.publicKey = otherKey;
+      if (change === "nonce")
+        await test.setNonce({
+          address: pq.account,
+          nonce: Number(review.request.nonce) + 1,
+        });
+    };
+    await expect(run(use())).rejects.toThrow(
+      change === "cancel" ? /cancel|abort/i : /revalidation/,
+    );
+    expect(events.splice(0)).toEqual(["rehearse", "sign", "verify"]);
+  }
+}, 30000);

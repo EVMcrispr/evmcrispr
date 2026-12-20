@@ -7,6 +7,7 @@ import {
 } from "./proof-frames";
 import {
   checkDeployment,
+  leanSphincs,
   type ProofFrameDeployment,
   type ProofFrameRpc,
   pinDeployment,
@@ -69,12 +70,7 @@ export function requireSelfPaidReview(review: ProofFrameReview) {
   const [proof, verify, ...body] = review.request.frames;
   if (
     proof?.mode !== 3 ||
-    proof.target?.toLowerCase() !==
-      proofFrameCandidate.provisionalVerifiers.secp256k1 ||
-    proof.limits.execution < 3100n ||
-    !/^0x0{24}[0-9a-fA-F]{40}$/.test(proof.key) ||
     !/^0x0{64}$/.test(proof.message) ||
-    proof.proofLength !== 65 ||
     verify?.mode !== 1 ||
     verify.flags !== 3 ||
     !body.length ||
@@ -83,7 +79,23 @@ export function requireSelfPaidReview(review: ProofFrameReview) {
     )
   )
     throw new Error("Unsupported self-paid proof frame review");
-  return proof.key;
+  const { key, target, limits, proofLength } = proof;
+  if (
+    target?.toLowerCase() === leanSphincs.verifier &&
+    limits.execution >= leanSphincs.executionGas &&
+    key.length === 2 + leanSphincs.publicKeyBytes * 2 &&
+    proofLength === leanSphincs.signatureBytes
+  )
+    return { key, scheme: "leanSPHINCS" } as const;
+  if (
+    target?.toLowerCase() ===
+      proofFrameCandidate.provisionalVerifiers.secp256k1 &&
+    limits.execution >= 3100n &&
+    /^0x0{24}[0-9a-fA-F]{40}$/.test(key) &&
+    proofLength === 65
+  )
+    return { key, scheme: "secp256k1" } as const;
+  throw new Error("Unsupported self-paid proof frame review");
 }
 
 function attachProofs(

@@ -59,3 +59,27 @@ it("never falls through to owner deployment or enables reference deployment with
       reason,
     );
 });
+
+it("derives reference leanSPHINCS accounts from the raw key and refuses secp256k1 init data", async () => {
+  const publicKey = padHex("0x1234", { size: 36 });
+  expect(frames.referenceLeanSphincsAccount).toBeFunction();
+  const pq = frames.referenceLeanSphincsAccount({
+    chainId: 31337,
+    publicKey,
+    route: 1,
+    salt: 3n,
+  });
+  expect(pq.initData).toBe(publicKey);
+  expect(pq.profile.validators).toMatchObject([
+    {
+      address: frames.leanSphincsFrameValidatorAddress,
+      scheme: "leanSPHINCS",
+      signer: publicKey,
+    },
+  ]);
+  const predict = (data: string) =>
+    run(`print @frames:reference-account(${pq.validator} ${data} 3 1)`);
+  expect(await predict(publicKey)).toEqual([pq.account]);
+  for (const data of [config, padHex("0x00", { size: 36 }), `${publicKey}00`])
+    await expect(predict(data)).rejects.toThrow(/key/);
+});

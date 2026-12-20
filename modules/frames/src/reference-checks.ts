@@ -1,8 +1,14 @@
 import { ErrorException } from "@evmcrispr/sdk";
 import {
+  type Erc8286Profile,
   type Erc8286Selection,
   pinAccountReads,
 } from "@evmcrispr/sdk/onchain/compiler";
+import {
+  leanSphincs,
+  proofFrameCandidate,
+  verifyProofFrameDeployment,
+} from "@evmcrispr/viem-frames";
 import {
   type Address,
   encodeAbiParameters,
@@ -14,6 +20,8 @@ import {
   zeroAddress,
 } from "viem";
 import {
+  leanSphincsFrameValidatorAddress,
+  leanSphincsValidatorHash,
   referenceAccountHash,
   referenceValidatorHash,
   secp256k1FrameValidatorAddress,
@@ -21,9 +29,76 @@ import {
 import {
   frameAccount8286Abi,
   frameAccount8286HelperRuntime,
+  leanSphincsFrameValidatorHelperRuntime,
   secp256k1FrameValidatorHelperRuntime,
 } from "./contracts/artifacts";
-import type { FrameSpec } from "./frame-action";
+import type { FrameAccountReads, FrameSpec } from "./frame-action";
+
+export function referenceScheme(address: Address) {
+  if (isAddressEqual(address, leanSphincsFrameValidatorAddress))
+    return "leanSPHINCS";
+  if (isAddressEqual(address, secp256k1FrameValidatorAddress))
+    return "secp256k1";
+  return undefined;
+}
+
+export function checkReferencePins(profile: Erc8286Profile) {
+  for (const pin of profile.validators) {
+    const scheme = referenceScheme(pin.address);
+    if (!scheme) {
+      if (pin.scheme === "leanSPHINCS")
+        throw new ErrorException(
+          "Expected the reference validator for leanSPHINCS",
+        );
+      continue;
+    }
+    if (
+      (pin.scheme ?? "secp256k1") !== scheme ||
+      pin.codeHash !==
+        (scheme === "leanSPHINCS"
+          ? leanSphincsValidatorHash
+          : referenceValidatorHash) ||
+      (pin.validatorData ?? "0x") !== "0x"
+    )
+      throw new ErrorException("Invalid reference validator profile or scheme");
+  }
+}
+
+export function verifierFor(scheme: Erc8286Selection["scheme"]) {
+  return scheme === "leanSPHINCS"
+    ? leanSphincs.verifier
+    : proofFrameCandidate.provisionalVerifiers.secp256k1;
+}
+
+export async function checkProofDeployment(
+  host: FrameAccountReads,
+  rpc: PublicClient,
+  chainId: number,
+  { scheme, signer }: Pick<Erc8286Selection, "scheme" | "signer">,
+  signal?: AbortSignal,
+) {
+  await verifyProofFrameDeployment(
+    host.deployment,
+    BigInt(chainId),
+    (q) =>
+      rpc.request(q.method === "eth_chainId" ? { method: q.method } : q, {
+        retryCount: 0,
+        signal,
+      }),
+    verifierFor(scheme),
+  );
+  if (scheme === "leanSPHINCS") {
+    try {
+      if (host.leanSphincsPublicKey?.().toLowerCase() === signer.toLowerCase())
+        return;
+    } catch {
+      // The signer implementation may include private details in its errors.
+    }
+    throw new ErrorException(
+      "Expected a matching leanSPHINCS host signer key and verifier",
+    );
+  }
+}
 
 /** Only empty code is deployable. Any existing runtime must match the build. */
 export async function deployed(
@@ -44,14 +119,19 @@ export async function checkedDirect(
   kind: "account" | "validator",
 ) {
   const validator = kind === "validator";
-  const hash = validator
-    ? referenceValidatorHash
-    : referenceAccountHash(address);
+  const pq = validator && referenceScheme(address) === "leanSPHINCS";
+  const hash = pq
+    ? leanSphincsValidatorHash
+    : validator
+      ? referenceValidatorHash
+      : referenceAccountHash(address);
   const helper = getContractAddress({ from: address, nonce: 1n });
   const helperHash = keccak256(
-    validator
-      ? secp256k1FrameValidatorHelperRuntime
-      : frameAccount8286HelperRuntime,
+    pq
+      ? leanSphincsFrameValidatorHelperRuntime
+      : validator
+        ? secp256k1FrameValidatorHelperRuntime
+        : frameAccount8286HelperRuntime,
   );
   const [exists, hasHelper] = await Promise.all([
     deployed(client, address, hash),
@@ -65,13 +145,14 @@ export async function checkedDirect(
 export async function checkSigner(
   client: PublicClient,
   account: Address,
+  validator: Address,
   initData: Hex,
 ) {
   const config = await client.readContract({
     address: account,
     abi: frameAccount8286Abi,
     functionName: "validatorConfig",
-    args: [secp256k1FrameValidatorAddress],
+    args: [validator],
   });
   if (config.toLowerCase() !== initData.toLowerCase())
     throw new ErrorException(
@@ -87,8 +168,13 @@ export async function checkReferenceSelection(
   body: readonly FrameSpec[],
   signal?: AbortSignal,
 ) {
-  if (s.accountCodeHash !== referenceAccountHash(s.account)) return;
+  const reference = s.accountCodeHash === referenceAccountHash(s.account);
+  const knownValidator = referenceScheme(s.validator);
+  if (!reference && !knownValidator) return;
+  if (reference && s.encoding !== "abi")
+    throw new ErrorException("Invalid reference account encoding");
   if (
+    reference &&
     s.route === 1 &&
     body.some(
       (frame) => frame.mode === "sender" && frame.target === zeroAddress,
@@ -98,14 +184,17 @@ export async function checkReferenceSelection(
       "On contract dispatch, the reference account treats SENDER calls to the zero address as self-calls. Use the account address explicitly.",
     );
   const { client } = await pinAccountReads(rpc, s.chainId, signal);
-  if (!(await checkedDirect(client, s.account, "account")))
+  if (reference && !(await checkedDirect(client, s.account, "account")))
     throw new ErrorException("Missing reference account code");
-  if (!isAddressEqual(s.validator, secp256k1FrameValidatorAddress)) return;
+  if (!knownValidator) return;
   if (!(await checkedDirect(client, s.validator, "validator")))
     throw new ErrorException("Missing reference validator code");
   await checkSigner(
     client,
     s.account,
-    encodeAbiParameters([{ type: "address" }], [s.signer]),
+    s.validator,
+    s.scheme === "leanSPHINCS"
+      ? s.signer
+      : encodeAbiParameters([{ type: "address" }], [s.signer]),
   );
 }

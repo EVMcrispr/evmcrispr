@@ -26,8 +26,16 @@ for (const [name, abi, bytecode, deployedBytecode, immutableReferences] of [
     artifacts.secp256k1FrameValidatorDeployedBytecode,
     artifacts.secp256k1FrameValidatorImmutableReferences,
   ],
+  [
+    "validators/LeanSphincsFrameValidator",
+    artifacts.leanSphincsFrameValidatorAbi,
+    artifacts.leanSphincsFrameValidatorBytecode,
+    artifacts.leanSphincsFrameValidatorDeployedBytecode,
+    artifacts.leanSphincsFrameValidatorImmutableReferences,
+  ],
 ] as const) {
   it(`reproduces ${name}'s deployment and runtime from pinned sources`, () => {
+    expect(bytecode).toMatch(/^0x[0-9a-f]+$/);
     const source = readFileSync(
       new URL(`../../contracts/${name}.sol`, import.meta.url),
       "utf8",

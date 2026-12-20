@@ -44,13 +44,13 @@ export default defineCommand<Frames>({
       name: "validator",
       type: "address",
       description:
-        "Reference secp256k1 validator for ERC-8286 (requires --init-data)",
+        "Reference secp256k1 or leanSPHINCS validator (requires --init-data)",
     },
     {
       name: "init-data",
       type: "bytes",
       description:
-        "ABI-encoded address of the authorized signer (requires --validator)",
+        "ABI-encoded secp256k1 address or raw 36-byte leanSPHINCS public key (requires --validator)",
     },
     {
       name: "route",

@@ -15,7 +15,7 @@ type Result = {
 type Accounts = Record<string, { nonce: string; balance: string }>;
 
 function check(
-  { setup, tests, helper, receiver }: Fixtures,
+  { setup, tests, helper, receiver, pq }: Fixtures,
   { receipts, rejected }: Result,
   final: Accounts,
 ) {
@@ -24,10 +24,12 @@ function check(
       ? [
           {
             index: setup.length + i,
-            error:
-              test.reject === "VERIFY frame failed"
-                ? "VERIFY frame reverted"
-                : "PROOF frame claim does not hold",
+            error: {
+              "VERIFY frame failed": "VERIFY frame reverted",
+              "proof frame claim does not hold":
+                "PROOF frame claim does not hold",
+              "nonce too low": "frame transaction nonce too low",
+            }[test.reject],
           },
         ]
       : [],
@@ -52,6 +54,17 @@ function check(
       test.label,
     );
     const { sender, nonce } = decodeProofFrameTransaction(test.raw);
+    if (pq)
+      console.log(
+        test.label,
+        receipt.transactionHash,
+        "payer",
+        sender,
+        "gas",
+        Number(receipt.gasUsed),
+        "status",
+        receipt.status,
+      );
     const account = senders.get(sender) ?? { balance: 10n ** 18n, nonce: 2n };
     assert.equal(nonce, account.nonce, test.label);
     const sent = BigInt(test.transferred ?? 0);

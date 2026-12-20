@@ -240,17 +240,28 @@ genesis and latest, checks the fork timestamp, then calls the asynchronous
 repeats the network checks before returning. RPC reads cannot establish
 the release, verify contract behavior or detect a dishonest node. The
 host controls both callbacks and must keep them bound to the trusted
-configuration. The package supplies no signer or broadcaster for this draft.
+configuration. The package supplies no private keys or broadcaster.
+
+Before account deployment, call
+`verifyProofFrameDeployment(deployment, chainId, request, verifier)` with
+either protocol address from `proofFrameCandidate.provisionalVerifiers`.
+A leanSPHINCS-only deployment may list just `leanSphincs.verifier`.
+`verifySecp256k1Deployment(deployment, chainId, request)` still checks the
+secp256k1 address.
 
 ### Host-managed proof submission
 
 `await sendProofFrameTransaction(review, host)` requires the original frozen
-review from `reviewProofFrameTransaction`. It supports one leading proof
-targeting the pinned secp256k1 verifier (at least 3100 execution gas),
-one self-paid VERIFY with flags 3 and one or more DEFAULT or SENDER calls
-with flags 0 or 4. The proof key is the signer address left-padded to 32
-bytes, the message is 32 zero bytes and the committed proof length is 65.
-The signer can differ from the account paying for the transaction.
+review from `reviewProofFrameTransaction`. It accepts exactly one leading
+proof, one self-paid VERIFY with flags 3 and one or more DEFAULT or SENDER
+calls with flags 0 or 4. Both schemes use a 32-byte zero message marker
+and zero proof state gas. The account paying for the transaction may differ
+from the signer.
+
+| Proof target | Key | Proof length in bytes | Minimum execution gas |
+| --- | --- | ---: | ---: |
+| secp256k1 (`0x…81a1`) | signer address left-padded to 32 bytes | 65 | 3,100 |
+| leanSPHINCS (`0x…81a3`) | raw nonzero 36-byte public key | 5,646 | 21,300 |
 
 The trusted host supplies a `ProofFrameHost` with the deployment and
 uncached request described above. Bind every callback to that deployment
@@ -262,9 +273,11 @@ and the intended account. No endpoint or signing method is selected here.
    assumptions have changed. It runs before signing (`"sign"`) and each
    submission (`"send"`), followed by fresh deployment checks.
 2. `provider(review)` returns a one-element array of proof bytes or the
-   full canonical transaction. The sender checks the signing preimage and
-   recovers the signer over `review.sigHash` from the proof's
-   `v || r || s` (parity 0 or 1, 32-byte r and low s).
+   full canonical transaction. The sender checks the signing preimage.
+   For secp256k1 it recovers the signer over `review.sigHash` from the
+   proof's `v || r || s` (parity 0 or 1, 32-byte r and low s).
+   For leanSPHINCS the sender also passes the host signal to the provider
+   and requires local verification of the finalized proof before preflight.
 3. Optional `preflight(raw, review)` checks the signed bytes before each
    submission. Only `true` permits submission when provided.
    `send(raw, review)` must return `review.txHash`. The sender checks this
@@ -311,3 +324,50 @@ The result includes `txHash`, `payer` and `frames` with zero-based `index`,
 `outcome` (committed, rolled-back, reverted or skipped) and the original
 status, gas and logs. Inspect each frame for durable effects. The sender's
 `ProofFrameResult` also reports `preflight` as `"passed"` or `"unavailable"`.
+
+### Experimental leanSPHINCS signer
+
+Use disposable keys for local tests only. The draft above pins
+[ethereum/lean-sphincs at e03316d](https://github.com/ethereum/lean-sphincs/tree/e03316dff00781c6e11a9ddaba15d3f6b63a87d5).
+The local test backend uses `py-lean-pq==0.23.0b3` (protocol 6).
+Parameter sets with different key or signature lengths are incompatible.
+The public key is the concatenation of the 18-byte public seed and the
+18-byte root. The minimum proof budget includes 21,200 for verification
+and 100 for warm access. Use `leanSphincs.executionGas` for this total.
+
+Supply a trusted `LeanSphincsSigner` with `publicKey: Hex` and asynchronous
+`sign(message, signal?)` and `verify(publicKey, message, signature, signal?)`.
+All bytes are hex. Keep private material, signing limits and cancellation
+handling inside the signer. Both methods receive the 32-byte `review.sigHash`
+followed by four zero bytes. Sign those exact 36 bytes once, without an
+additional hash or message prefix.
+
+```ts
+import {
+  leanSphincs, leanSphincsProvider, sendProofFrameTransaction,
+} from "@evmcrispr/viem-frames"
+import { zeroHash } from "viem"
+
+// Use this as frame 0 before reviewing the complete request.
+const proof = {
+  mode: 3, flags: 0, target: leanSphincs.verifier,
+  limits: { execution: leanSphincs.executionGas, state: 0n },
+  valueWei: 0n, key: signer.publicKey, message: zeroHash,
+  proofLength: leanSphincs.signatureBytes,
+} as const
+
+// After review, with the trusted host callbacks and pinned deployment above.
+const result = await sendProofFrameTransaction(review, {
+  ...host,
+  ...leanSphincsProvider(signer),
+})
+```
+
+The adapter pins the public key and checks it against the review before
+signing. Its `leanSphincsPublicKey()` returns the pinned key or throws
+if the signer identity changed. The EVML module checks this before review,
+signing and submission. The `verifyLeanSphincs(publicKey, message, signature, signal?)`
+callback must perform cryptographic verification locally. Only the boolean
+`true` authorizes progress. A custom provider, including one returning raw
+transactions, still needs this trusted callback. Offline finalization and
+`requestProofFrameTransaction` alone only establish byte consistency.

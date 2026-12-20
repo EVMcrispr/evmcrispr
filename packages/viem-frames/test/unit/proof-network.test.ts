@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { custom, numberToHex } from "viem";
+import { custom, type Hex, numberToHex } from "viem";
 import * as frames from "../../src";
 
 const specCommit = "c1f411a6865502735085d31db56703b33103ff21";
@@ -469,4 +469,23 @@ test("a proof-free request needs no verifier addresses", async () => {
     async () => [],
   );
   expect(result.rawTransaction).toBe(input.signingPreimage);
+});
+
+test("pre-deployment checks pin only the selected protocol verifier", async () => {
+  const calls: unknown[] = [];
+  const request: frames.ProofFrameRpc = async (q) => {
+    calls.push(q);
+    return responses[(calls.length - 1) % 3];
+  };
+  const pq = "0x00000000000000000000000000000000000081a3";
+  const pin = { ...deployment, verifiers: [pq] } as const;
+  const check = async (target: Hex, profile: frames.ProofFrameDeployment) =>
+    frames.verifyProofFrameDeployment(profile, 31337n, request, target);
+  await expect(check(pq, pin)).resolves.toBeUndefined();
+  await expect(
+    frames.verifySecp256k1Deployment(pin, 31337n, request),
+  ).rejects.toThrow(/verifier/i);
+  await expect(check(pq, deployment)).rejects.toThrow(/verifier/i);
+  await expect(check(verifier, deployment)).rejects.toThrow(/verifier/i);
+  expect(calls).toEqual(reads);
 });

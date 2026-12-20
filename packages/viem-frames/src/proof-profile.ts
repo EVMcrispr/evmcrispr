@@ -21,6 +21,15 @@ export const proofFrameCandidate = Object.freeze({
   rpcMethods: null,
 } as const);
 
+const leanVerifierGas = 21200n;
+export const leanSphincs = Object.freeze({
+  verifier: proofFrameCandidate.provisionalVerifiers.leanSPHINCS,
+  publicKeyBytes: 36,
+  signatureBytes: 5646,
+  verifierGas: leanVerifierGas,
+  executionGas: leanVerifierGas + 100n, // Warm entry access
+} as const);
+
 /** Historical, incompatible release. See the pinned network sources in README. */
 export const jointDevnet0 = Object.freeze({
   id: "hegota-devnet-0",
@@ -104,15 +113,33 @@ export function pinDeployment(
 }
 
 /** Check a host deployment before the reference account exists. */
+export async function verifyProofFrameDeployment(
+  trusted: ProofFrameDeployment,
+  chainId: bigint,
+  request: ProofFrameRpc,
+  verifier: Address,
+) {
+  if (
+    typeof verifier !== "string" ||
+    !Object.values(proofFrameCandidate.provisionalVerifiers).some(
+      (v) => v === verifier.toLowerCase(),
+    )
+  )
+    throw new Error("Unsupported protocol verifier");
+  await checkDeployment(pinRequirements(trusted, chainId, [verifier]), request);
+}
+
 export async function verifySecp256k1Deployment(
   trusted: ProofFrameDeployment,
   chainId: bigint,
   request: ProofFrameRpc,
 ) {
-  const pin = pinRequirements(trusted, chainId, [
+  await verifyProofFrameDeployment(
+    trusted,
+    chainId,
+    request,
     proofFrameCandidate.provisionalVerifiers.secp256k1,
-  ]);
-  await checkDeployment(pin, request);
+  );
 }
 
 function pinRequirements(

@@ -2,7 +2,7 @@
 title: "@frames:inspect"
 ---
 
-Read ERC-8286 frame modes, route and validator installation as JSON.
+Read ERC-8286 frame modes, route, installed validators and reference signers as JSON.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -38,7 +38,7 @@ print @http:json($report modes.batchAtomic)
 
 Replace the example addresses with addresses on the selected chain. The helper
 reads one block from the script's RPC and needs no wallet. It signs and sends
-nothing. The same observations appear under `erc8286` in `@accounts:inspect`.
+nothing. The capability probes also appear under `erc8286` in `@accounts:inspect`.
 
 ## Reading the report
 
@@ -61,6 +61,10 @@ unavailable or inapplicable. A `false` result is a negative answer.
   `requestedValidator` even when enumeration is incomplete. Each `installed`
   result checks module type 11 with the displayed `context` (`0x` here).
   A deployment may require a different installation context.
+- On the reference account, `@frames:inspect` checks the runtime and helper
+  of each installed reference validator and reports its `scheme` and
+  `signer` from the account configuration. The signer is a secp256k1 address
+  or a raw 36-byte leanSPHINCS public key. An unexpected runtime stops the read.
 
 These are contract claims. A reported ID or support for type 11 alone cannot
 establish compatibility. Using a validator requires trusted deployment pins

@@ -324,3 +324,38 @@ it("keeps the original signer, encoding and context if host pins change during a
     context: "0xabab",
   });
 });
+
+it("selects only explicit leanSPHINCS pins with a nonzero 36-byte key, including on mixed accounts", async () => {
+  const key = padHex("0xcf", { size: 36 });
+  const pq = {
+    ...pin,
+    scheme: "leanSPHINCS",
+    signer: key,
+    address: other,
+  } as const;
+  const select = (candidate: typeof pq, selected: Address = other) =>
+    verifyErc8286(rpc({ validators: [validator, other] }), {
+      ...setup,
+      validator: selected,
+      profile: { ...profile, validators: [pin, candidate] },
+    });
+  expect(await select(pq)).toMatchObject({
+    validator: other,
+    signer: key,
+    scheme: "leanSPHINCS",
+  });
+  expect(await select(pq, validator)).toMatchObject({ validator, signer });
+  for (const bad of [
+    { signer },
+    { signer: padHex("0x00", { size: 36 }) },
+    { signer: `${key}ff` },
+    { scheme: undefined },
+    { scheme: "secp256k1" },
+    { scheme: "unknown", signer },
+  ]) {
+    for (const selected of [other, validator] as const)
+      await expect(
+        select({ ...pq, ...bad } as typeof pq, selected),
+      ).rejects.toThrow(/profile/);
+  }
+});

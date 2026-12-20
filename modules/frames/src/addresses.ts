@@ -28,6 +28,9 @@ import {
   frameAccountHegotaBytecode,
   frameSponsorBytecode,
   frameSponsorHegotaBytecode,
+  leanSphincsFrameValidatorBytecode,
+  leanSphincsFrameValidatorDeployedBytecode,
+  leanSphincsFrameValidatorImmutableReferences,
   secp256k1FrameValidatorBytecode,
   secp256k1FrameValidatorDeployedBytecode,
   secp256k1FrameValidatorImmutableReferences,
@@ -131,6 +134,9 @@ export const predictAccountAddress = TRACER.predictAccountAddress;
 export const secp256k1FrameValidatorAddress = created(
   secp256k1FrameValidatorBytecode,
 );
+export const leanSphincsFrameValidatorAddress = created(
+  leanSphincsFrameValidatorBytecode,
+);
 const referenceFactory = created(frameAccountFactory8286Bytecode);
 const referenceAccountId = "evmcrispr.frame-account-8286.1.0.0";
 
@@ -156,6 +162,11 @@ export const referenceValidatorHash = runtimeHash(
   secp256k1FrameValidatorDeployedBytecode,
   secp256k1FrameValidatorImmutableReferences,
 );
+export const leanSphincsValidatorHash = runtimeHash(
+  leanSphincsFrameValidatorAddress,
+  leanSphincsFrameValidatorDeployedBytecode,
+  leanSphincsFrameValidatorImmutableReferences,
+);
 export const referenceAccountHash = (address: Address) =>
   runtimeHash(
     address,
@@ -163,27 +174,61 @@ export const referenceAccountHash = (address: Address) =>
     frameAccount8286ImmutableReferences,
   );
 
-/** Build trusted pins before running EVML. No RPC or existing deployment required. */
-export function referenceFrameAccount({
-  chainId,
-  signer,
-  salt = 0n,
-  route = 0,
-}: {
+type ReferenceOptions = {
   chainId: number;
-  signer: Address;
   salt?: bigint;
   route?: 0 | 1;
-}) {
-  if (!Number.isSafeInteger(chainId) || chainId <= 0)
-    throw Error("Invalid chain ID");
+};
+
+/** Build trusted pins before running EVML. No RPC or existing deployment required. */
+export function referenceFrameAccount({
+  signer,
+  ...options
+}: ReferenceOptions & { signer: Address }) {
   if (!isAddress(signer) || signer === zeroAddress)
     throw Error("Expected a nonzero secp256k1 signer");
+  return referenceAccount(
+    options,
+    encodeAbiParameters([{ type: "address" }], [signer]),
+    {
+      address: secp256k1FrameValidatorAddress,
+      codeHash: referenceValidatorHash,
+      context: "0x",
+      signer: getAddress(signer),
+    },
+  );
+}
+
+export function referenceLeanSphincsAccount({
+  publicKey,
+  ...options
+}: ReferenceOptions & { publicKey: Hex }) {
+  if (
+    typeof publicKey !== "string" ||
+    !/^0x[0-9a-fA-F]{72}$/.test(publicKey) ||
+    /^0x0+$/.test(publicKey)
+  )
+    throw Error("Expected a nonzero 36-byte leanSPHINCS public key");
+  return referenceAccount(options, publicKey, {
+    address: leanSphincsFrameValidatorAddress,
+    codeHash: leanSphincsValidatorHash,
+    context: "0x",
+    scheme: "leanSPHINCS",
+    signer: publicKey,
+  });
+}
+
+function referenceAccount(
+  { chainId, salt = 0n, route = 0 }: ReferenceOptions,
+  initData: Hex,
+  pin: Erc8286Profile["validators"][number],
+) {
+  if (!Number.isSafeInteger(chainId) || chainId <= 0)
+    throw Error("Invalid chain ID");
   if (route !== 0 && route !== 1) throw Error("Expected route 0 or 1");
   if (typeof salt !== "bigint" || salt < 0n || salt >= 2n ** 256n)
     throw Error("Expected uint256 salt");
-  const validator = secp256k1FrameValidatorAddress;
-  const initData = encodeAbiParameters([{ type: "address" }], [signer]);
+  const validator = pin.address;
   const account = getContractAddress({
     opcode: "CREATE2",
     from: referenceFactory,
@@ -202,14 +247,7 @@ export function referenceFrameAccount({
     encoding: "abi",
     accountCodeHash: referenceAccountHash(account),
     defaultValidator: validator,
-    validators: [
-      {
-        address: validator,
-        codeHash: referenceValidatorHash,
-        context: "0x",
-        signer: getAddress(signer),
-      },
-    ],
+    validators: [pin],
   };
   return { account, validator, factory: referenceFactory, initData, profile };
 }

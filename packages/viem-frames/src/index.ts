@@ -53,9 +53,11 @@ export {
 } from "./proof-frames";
 export {
   jointDevnet0,
+  leanSphincs,
   type ProofFrameDeployment,
   type ProofFrameRpc,
   proofFrameCandidate,
+  verifyProofFrameDeployment,
   verifySecp256k1Deployment,
 } from "./proof-profile";
 export {
@@ -70,6 +72,8 @@ export {
   reviewProofFrameTransaction,
 } from "./proof-review";
 export {
+  type LeanSphincsSigner,
+  leanSphincsProvider,
   type ProofFrameHost,
   type ProofFrameResult,
   sendProofFrameTransaction,

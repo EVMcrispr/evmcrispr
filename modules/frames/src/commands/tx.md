@@ -44,7 +44,7 @@ with `withFrameAccounts`. No proof network is configured by default. For
 a configured account, both `@me` and `@sender` refer to that account in
 the block. It pays the total gas charge up to `--max-fee` wei plus any
 call values. The priority cap is in wei per gas. The host must review and
-rehearse the transaction before requesting a secp256k1 proof.
+rehearse the transaction before requesting a secp256k1 or leanSPHINCS proof.
 
 ```evml
 load frames
@@ -61,7 +61,9 @@ and to calls without their own limit. Sponsorship, manual verification,
 `post-verify`, `--max-fee-per-gas` and `--mempool` are unsupported.
 
 The draft public mempool budget of 100,000 execution gas includes 3,100
-for PROOF, leaving at most 96,900 for VERIFY. The reference account scans
+for secp256k1 PROOF, leaving at most 96,900 for VERIFY. A
+[leanSPHINCS PROOF](/guides/frame-transactions/#try-leansphincs-locally)
+uses 21,300, leaving at most 78,700 for VERIFY. The reference account scans
 the frames during verification, so larger batches can exceed the budget.
 Rehearse the exact calls. Public admission is never guaranteed. See the
 [host guide](/guides/frame-transactions/#erc-8286-accounts-in-a-custom-host)
