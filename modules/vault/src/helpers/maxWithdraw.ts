@@ -1,11 +1,8 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { connectedAccount, defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
-import { erc4626Abi, readVaultUint } from "../erc4626";
+import { erc4626Abi } from "../erc4626";
 
-export default defineHelper<Vault>({
+export default defineReadHelper<Vault>({
   name: "maxWithdraw",
   batchable: false,
   description:
@@ -24,23 +21,12 @@ export default defineHelper<Vault>({
       description: "Account to inspect (defaults to the connected account)",
     },
   ],
-  async run(module, { vault, account }) {
-    const owner = account ?? (await module.getConnectedAccount(true));
-    return (
-      await readVaultUint(module, vault, "maxWithdraw", [owner])
-    ).toString();
-  },
-  compile: async (ctx, node) => {
-    const vault = await readTarget(ctx, "maxWithdraw!", node.args[0]);
-    const owner = node.args[1] ?? {
-      value: await ctx.module.getConnectedAccount(true),
-    };
-    return callReadOperand(
-      ctx,
-      vault,
-      getAbiItem({ abi: erc4626Abi, name: "maxWithdraw" }) as AbiFunction,
-      [owner],
-      "Uint",
-    );
+  read: {
+    abi: erc4626Abi,
+    function: "maxWithdraw",
+    on: "vault",
+    expects: "an ERC-4626 vault",
+    args: ["account"],
+    defaults: { account: connectedAccount },
   },
 });

@@ -1,9 +1,6 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Governor from "..";
-import { governorAbi, toBigIntValue } from "../utils";
+import { governorAbi } from "../utils";
 
 const PROPOSAL_STATES = [
   "Pending",
@@ -16,7 +13,7 @@ const PROPOSAL_STATES = [
   "Executed",
 ] as const;
 
-export default defineHelper<Governor>({
+export default defineReadHelper<Governor>({
   name: "proposalState",
   batchable: false,
   description:
@@ -28,25 +25,11 @@ export default defineHelper<Governor>({
     { name: "governor", type: "address", description: "Governor address" },
     { name: "proposalId", type: "number", description: "Proposal id" },
   ],
-  async run(module, { governor, proposalId }) {
-    const client = await module.getClient();
-    const state = await client.readContract({
-      address: governor,
-      abi: governorAbi,
-      functionName: "state",
-      args: [toBigIntValue(proposalId)],
-    });
-    return PROPOSAL_STATES[state] ?? String(state);
-  },
-  compile: async (ctx, node) => {
-    const governor = await readTarget(ctx, "proposalState!", node.args[0]);
-    // The uint8 enum value; the string names stay off-chain.
-    return callReadOperand(
-      ctx,
-      governor,
-      getAbiItem({ abi: governorAbi, name: "state" }) as AbiFunction,
-      [node.args[1]],
-      "Uint",
-    );
+  read: {
+    abi: governorAbi,
+    function: "state",
+    on: "governor",
+    args: ["proposalId"],
+    show: (state: number) => PROPOSAL_STATES[state] ?? String(state),
   },
 });

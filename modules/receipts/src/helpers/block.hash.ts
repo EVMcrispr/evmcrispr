@@ -14,6 +14,7 @@ import { resolveBlock } from "../utils/blockContext";
 
 export default defineHelper<Receipts>({
   name: "block.hash",
+  countsOwnArgs: true,
   batchable: false,
   description:
     "Hash of a sealed block, addressed by number or tag (default: latest).",

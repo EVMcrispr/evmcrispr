@@ -210,8 +210,10 @@ function extractHelperMeta(dir: string, name: string): HelperMeta {
   // `(?<!\.)` keeps method calls in face bodies (e.g. `client.run(...)`)
   // from registering as face declarations.
   const faces = stripComments(topLevel);
-  const hasRun = /(?<!\.)\brun\s*[:(]/.test(faces);
-  const hasCompile = /(?<!\.)\bcompile\s*[:(]/.test(faces);
+  // One declared read is both faces.
+  const isRead = content.startsWith("defineReadHelper");
+  const hasRun = isRead || /(?<!\.)\brun\s*[:(]/.test(faces);
+  const hasCompile = isRead || /(?<!\.)\bcompile\s*[:(]/.test(faces);
   return {
     name: nameMatch?.[1] ?? null,
     returnType,

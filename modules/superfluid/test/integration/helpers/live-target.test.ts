@@ -14,6 +14,7 @@ import {
   getAddress,
   type Hex,
 } from "viem";
+import { XDAIX } from "../../fixtures";
 
 // A contract that is only known when the assertion runs: the address a
 // call returns. Each mock answers every call with the same data, so it
@@ -79,4 +80,28 @@ test("pool and SuperToken reads resolve against the address a call returns", asy
       address(underlying),
     ),
   ).to.equal(getAddress(underlying));
+});
+
+test("the forwarder takes a live SuperToken and a live rate", async () => {
+  const client = getPublicClient();
+  await installAssertionsCore(client);
+  const RATES = getAddress("0x00000000000000000000000000000000000d0903");
+  const rate = 10n ** 15n;
+  await installConstantMock(client, RATES, uint(rate));
+  await installConstantMock(client, REGISTRY, address(XDAIX));
+  const read = async (args: string) => {
+    const { operand, ctx } = await compileExpression(
+      `@superfluid:buffer!(${args})`,
+      { module: "superfluid" },
+    );
+    if (operand.kind !== "call") throw new Error("expected a call");
+    const { data } = await client.call({
+      to: ctx.core,
+      data: encodeResolve(operand.param),
+    });
+    return decodeAbiParameters([{ type: "uint256" }], data as Hex)[0];
+  };
+  const fixed = await read(`${XDAIX} ${rate}`);
+  expect(fixed > 0n).to.equal(true);
+  expect(await read(`${LIVE} ${RATES}::!{rate()(int96)}`)).to.equal(fixed);
 });

@@ -110,6 +110,10 @@ export interface HelperConfigShared<
    *  actions in the same batch. (Smart batches lift the gate: their
    *  compile-faced reads evaluate on-chain, in sequence.) */
   batchable?: boolean;
+  /** Whether the on-chain face checks the number of its arguments itself,
+   *  as it is not that of `args`: it takes none, or reads them all as one
+   *  expression (`$n - 1`). */
+  countsOwnArgs?: boolean;
   /** Whether evaluating it, on either face, points the script at another chain while it evaluates
    *  its arguments. The current chain is one for the whole script, so the
    *  values evaluated beside such a helper (array elements, a call's
@@ -410,6 +414,8 @@ export function defineHelper<
     // The on-chain face travels on the wrapper so the compilers (see
     // sdk/onchain/dispatch.ts) can pick it off the resolved helper.
     (fn as any).compile = compile;
+    (fn as any).args = argDefs;
+    (fn as any).countsOwnArgs = config.countsOwnArgs;
     (fn as any).onchain = true;
   }
 

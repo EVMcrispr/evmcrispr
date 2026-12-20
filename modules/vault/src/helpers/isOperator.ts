@@ -1,15 +1,8 @@
-import {
-  defineHelper,
-  ErrorException,
-  rethrowUnanswered,
-} from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { connectedAccount, defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { erc7540Abi } from "../erc7540";
 
-export default defineHelper<Vault>({
+export default defineReadHelper<Vault>({
   name: "isOperator",
   batchable: false,
   description:
@@ -34,35 +27,12 @@ export default defineHelper<Vault>({
         "Controller the operator would act for (defaults to the connected account)",
     },
   ],
-  async run(module, { vault, operator, controller }) {
-    const account = controller ?? (await module.getConnectedAccount(true));
-    const client = await module.getClient();
-    try {
-      const approved = (await client.readContract({
-        address: vault,
-        abi: erc7540Abi,
-        functionName: "isOperator",
-        args: [account, operator],
-      })) as boolean;
-      return approved.toString();
-    } catch (err) {
-      rethrowUnanswered(err);
-      throw new ErrorException(
-        `${vault} does not look like an ERC-7540 vault (isOperator() reverted or returned no data)`,
-      );
-    }
-  },
-  compile: async (ctx, node) => {
-    const vault = await readTarget(ctx, "isOperator!", node.args[0]);
-    const controller = node.args[2] ?? {
-      value: await ctx.module.getConnectedAccount(true),
-    };
-    return callReadOperand(
-      ctx,
-      vault,
-      getAbiItem({ abi: erc7540Abi, name: "isOperator" }) as AbiFunction,
-      [controller, node.args[1]],
-      "Bool",
-    );
+  read: {
+    abi: erc7540Abi,
+    function: "isOperator",
+    on: "vault",
+    expects: "an ERC-7540 vault",
+    args: ["controller", "operator"],
+    defaults: { controller: connectedAccount },
   },
 });

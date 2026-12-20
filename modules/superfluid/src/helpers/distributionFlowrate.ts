@@ -1,14 +1,10 @@
-import { defineHelper, Num } from "@evmcrispr/sdk";
-import { callReadOperand } from "@evmcrispr/sdk/onchain";
-import type { Abi, AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { gdaForwarderAbi } from "../abis";
 import { GDA_FORWARDER } from "../addresses";
-import { superTokenArg } from "../utils/onchain";
-import { resolveSuperToken } from "../utils/supertoken";
+import { superTokenAddress } from "../utils/onchain";
 
-export default defineHelper<Superfluid>({
+export default defineReadHelper<Superfluid>({
   name: "distributionFlowrate",
   batchable: false,
   description:
@@ -23,32 +19,11 @@ export default defineHelper<Superfluid>({
     { name: "from", type: "address", description: "Distributor account" },
     { name: "pool", type: "address", description: "GDA pool address" },
   ],
-  async run(module, { token, from, pool }) {
-    const superToken = await resolveSuperToken(module, token);
-    const client = await module.getClient();
-    const rate = (await client.readContract({
-      address: GDA_FORWARDER,
-      abi: gdaForwarderAbi as Abi,
-      functionName: "getFlowDistributionFlowRate",
-      args: [superToken, from, pool],
-    })) as bigint;
-    return Num.fromBigInt(rate);
-  },
-  compile: async (ctx, node) => {
-    const superToken = await superTokenArg(
-      ctx,
-      node.args[0],
-      "@distributionFlowrate!",
-    );
-    return callReadOperand(
-      ctx,
-      GDA_FORWARDER,
-      getAbiItem({
-        abi: gdaForwarderAbi,
-        name: "getFlowDistributionFlowRate",
-      }) as AbiFunction,
-      [superToken, node.args[1], node.args[2]],
-      "Int",
-    );
+  read: {
+    abi: gdaForwarderAbi,
+    function: "getFlowDistributionFlowRate",
+    on: () => GDA_FORWARDER,
+    args: ["token", "from", "pool"],
+    resolve: { token: superTokenAddress },
   },
 });

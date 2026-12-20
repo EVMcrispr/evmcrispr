@@ -6,6 +6,7 @@ import { resolveTxContext } from "../utils/txContext";
 
 export default defineHelper<Receipts>({
   name: "tx.from",
+  countsOwnArgs: true,
   batchable: false,
   description: "Sender of a transaction, addressed by hash.",
   compileDescription:

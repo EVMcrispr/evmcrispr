@@ -1,11 +1,8 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
-import { erc4626Abi, readVaultUint } from "../erc4626";
+import { erc4626Abi } from "../erc4626";
 
-export default defineHelper<Vault>({
+export default defineReadHelper<Vault>({
   name: "convertToAssets",
   batchable: false,
   description:
@@ -23,23 +20,11 @@ export default defineHelper<Vault>({
       description: "Share amount, in base units (wei)",
     },
   ],
-  async run(module, { vault, shares }) {
-    const amount = Num(shares).toBigInt();
-    if (amount < 0n) {
-      throw new ErrorException("<shares> must not be negative");
-    }
-    return (
-      await readVaultUint(module, vault, "convertToAssets", [amount])
-    ).toString();
-  },
-  compile: async (ctx, node) => {
-    const vault = await readTarget(ctx, "convertToAssets!", node.args[0]);
-    return callReadOperand(
-      ctx,
-      vault,
-      getAbiItem({ abi: erc4626Abi, name: "convertToAssets" }) as AbiFunction,
-      [node.args[1]],
-      "Uint",
-    );
+  read: {
+    abi: erc4626Abi,
+    function: "convertToAssets",
+    on: "vault",
+    expects: "an ERC-4626 vault",
+    args: ["shares"],
   },
 });

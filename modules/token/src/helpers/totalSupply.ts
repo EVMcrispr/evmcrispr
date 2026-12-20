@@ -1,10 +1,9 @@
-import { resolveToken } from "@evmcrispr/module-std";
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { readTarget, targetCallParam } from "@evmcrispr/sdk/onchain";
-import { parseAbiItem, toFunctionSelector, zeroAddress } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
+import { erc20Abi } from "viem";
 import type Token from "..";
+import { erc20 } from "../erc20";
 
-export default defineHelper<Token>({
+export default defineReadHelper<Token>({
   name: "totalSupply",
   batchable: false,
   description: "Total supply of a token, in base units.",
@@ -16,37 +15,10 @@ export default defineHelper<Token>({
       description: "Token symbol (e.g. `DAI`) or address",
     },
   ],
-  async run(module, { tokenSymbol }) {
-    const tokenAddr = await resolveToken(module, tokenSymbol);
-
-    if (tokenAddr === zeroAddress) {
-      throw new ErrorException("the native token has no total supply");
-    }
-
-    const client = await module.getClient();
-    const totalSupply = await client.readContract({
-      address: tokenAddr,
-      abi: [parseAbiItem("function totalSupply() view returns (uint256)")],
-      functionName: "totalSupply",
-    });
-
-    return totalSupply.toString();
-  },
-  compile: async (ctx, node) => {
-    const token = await readTarget(ctx, "totalSupply!", node.args[0], (value) =>
-      resolveToken(ctx.module, String(value)),
-    );
-    if (token === zeroAddress) {
-      throw new ErrorException("the native token has no total supply");
-    }
-    return {
-      kind: "call",
-      param: targetCallParam(
-        ctx,
-        token,
-        toFunctionSelector("function totalSupply()"),
-      ),
-      cat: "Uint",
-    };
+  read: {
+    abi: erc20Abi,
+    function: "totalSupply",
+    on: "tokenSymbol",
+    resolve: { tokenSymbol: erc20("the native token has no total supply") },
   },
 });

@@ -58,15 +58,6 @@ export const timelockAbi = parseAbi([
   "function isOperationDone(bytes32 id) view returns (bool)",
 ]);
 
-/** Integer bigint from a Num or numeric string. */
-export function toBigIntValue(value: unknown): bigint {
-  const num = value instanceof Num ? value : Num(String(value));
-  if (!num.isInteger()) {
-    throw new ErrorException(`expected an integer, got ${value}`);
-  }
-  return num.toBigInt();
-}
-
 /** keccak256 hash of a proposal description, as used by queue/execute/cancel. */
 export function hashDescription(description: string): Hex {
   return keccak256(toHex(description));

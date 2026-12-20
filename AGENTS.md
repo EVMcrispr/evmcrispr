@@ -175,6 +175,9 @@ after a migration, an upgrade or a rotation cannot satisfy.
   cases apart when they need different code. A fixed target with fixed
   arguments still compiles to the same direct staticcall as before.
 - **What may stay fixed:** an argument that decides WHAT is compiled, not a
+- **One function of one contract:** declare it with `defineReadHelper`
+  (`@evmcrispr/sdk/onchain`), whose `read` gives both faces, live arguments
+  included. See `modules/vault/src/helpers/claimableDeposit.ts`.
   value that is read. The ABI or system a name selects (`@acl:hasRole!`'s
   role), a signature or type list, a rounding mode or algorithm, a page
   size, a symbol looked up in an off-chain list, a name hashed off-chain

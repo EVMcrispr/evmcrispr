@@ -1,16 +1,12 @@
-import { defineHelper, Num } from "@evmcrispr/sdk";
-import { callReadOperand } from "@evmcrispr/sdk/onchain";
-import type { Abi, AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { cfaForwarderAbi } from "../abis";
 import { cfaForwarder } from "../addresses";
-import { superTokenArg } from "../utils/onchain";
+import { superTokenAddress } from "../utils/onchain";
 import { requireCore } from "../utils/protocol";
 import { parseFlowRate } from "../utils/rate";
-import { resolveSuperToken } from "../utils/supertoken";
 
-export default defineHelper<Superfluid>({
+export default defineReadHelper<Superfluid>({
   name: "buffer",
   batchable: false,
   description:
@@ -28,38 +24,14 @@ export default defineHelper<Superfluid>({
       description: "Flow rate in wei per second, e.g. 1000e18/mo",
     },
   ],
-  async run(module, { token, flowrate }) {
-    const chainId = await requireCore(module);
-    const superToken = await resolveSuperToken(module, token);
-    const rate = parseFlowRate(flowrate, "<flowrate>");
-    const client = await module.getClient();
-    const buffer = (await client.readContract({
-      address: cfaForwarder(chainId),
-      abi: cfaForwarderAbi as Abi,
-      functionName: "getBufferAmountByFlowrate",
-      args: [superToken, rate],
-    })) as bigint;
-    return Num.fromBigInt(buffer);
-  },
-  compile: async (ctx, node) => {
-    const chainId = await requireCore(ctx.module);
-    const superToken = await superTokenArg(ctx, node.args[0], "@buffer!");
-    // Rate literals (`1000e18/mo`) are exact rationals floored to
-    // wei/second by the parser, so the rate is a composition-time value
-    // even here; only the deposit computation defers to assertion time.
-    const rate = parseFlowRate(
-      await ctx.interpreters.interpretNode(node.args[1]),
-      "<flowrate>",
-    );
-    return callReadOperand(
-      ctx,
-      cfaForwarder(chainId),
-      getAbiItem({
-        abi: cfaForwarderAbi,
-        name: "getBufferAmountByFlowrate",
-      }) as AbiFunction,
-      [superToken, { value: rate }],
-      "Uint",
-    );
+  read: {
+    abi: cfaForwarderAbi,
+    function: "getBufferAmountByFlowrate",
+    on: async (module) => cfaForwarder(await requireCore(module)),
+    args: ["token", "flowrate"],
+    resolve: {
+      token: superTokenAddress,
+      flowrate: (rate) => parseFlowRate(rate, "<flowrate>"),
+    },
   },
 });

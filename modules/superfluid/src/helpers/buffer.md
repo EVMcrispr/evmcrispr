@@ -36,7 +36,7 @@ print "Buffer:" @superfluid:buffer(xDAIx 1000e18/mo)
 
 Read getBufferAmountByFlowrate(token, rate) at assertion time, so a
 governance change to the deposit parameters between build and execution
-is caught. The rate literal is still an exact rational floored to
-wei/second at composition time.
+is caught. A rate literal is an exact rational floored to wei/second at
+composition time; the rate and the SuperToken may also be live values.
 
 #

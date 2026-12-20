@@ -1,11 +1,8 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { connectedAccount, defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
-import { erc7540Abi, readVault7540Uint } from "../erc7540";
+import { erc7540Abi } from "../erc7540";
 
-export default defineHelper<Vault>({
+export default defineReadHelper<Vault>({
   name: "claimableRedeem",
   batchable: false,
   description:
@@ -32,30 +29,12 @@ export default defineHelper<Vault>({
         "Request id (defaults to 0, the controller-keyed convention)",
     },
   ],
-  async run(module, { vault, controller, requestId }) {
-    const account = controller ?? (await module.getConnectedAccount(true));
-    return (
-      await readVault7540Uint(module, vault, "claimableRedeemRequest", [
-        BigInt(requestId ?? 0),
-        account,
-      ])
-    ).toString();
-  },
-  compile: async (ctx, node) => {
-    const vault = await readTarget(ctx, "claimableRedeem!", node.args[0]);
-    const controller = node.args[1] ?? {
-      value: await ctx.module.getConnectedAccount(true),
-    };
-    const requestId = node.args[2] ?? { value: 0n };
-    return callReadOperand(
-      ctx,
-      vault,
-      getAbiItem({
-        abi: erc7540Abi,
-        name: "claimableRedeemRequest",
-      }) as AbiFunction,
-      [requestId, controller],
-      "Uint",
-    );
+  read: {
+    abi: erc7540Abi,
+    function: "claimableRedeemRequest",
+    on: "vault",
+    expects: "an ERC-7540 vault",
+    args: ["requestId", "controller"],
+    defaults: { requestId: 0n, controller: connectedAccount },
   },
 });

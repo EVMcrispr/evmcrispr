@@ -1,13 +1,9 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import { targetCallParam } from "@evmcrispr/sdk/onchain";
-import { encodeFunctionData } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { superTokenAbi } from "../abis";
-import { compileSuperToken } from "../utils/onchain";
-import { requireCore } from "../utils/protocol";
-import { getUnderlyingToken, resolveSuperToken } from "../utils/supertoken";
+import { superTokenAddress } from "../utils/onchain";
 
-export default defineHelper<Superfluid>({
+export default defineReadHelper<Superfluid>({
   name: "underlying",
   batchable: false,
   description:
@@ -20,31 +16,11 @@ export default defineHelper<Superfluid>({
       description: "SuperToken symbol or address",
     },
   ],
-  async run(module, { token }) {
-    await requireCore(module);
-    const superToken = await resolveSuperToken(module, token);
-    return getUnderlyingToken(module, superToken);
-  },
-  compile: async (ctx, node) => {
-    await requireCore(ctx.module);
-    // The argument may be a symbol/address literal or a nested
-    // composition-time face like @token! (which folds to a constant).
-    const superToken = await compileSuperToken(
-      ctx,
-      node.args[0],
-      "@underlying!",
-    );
-    return {
-      kind: "call",
-      param: targetCallParam(
-        ctx,
-        superToken,
-        encodeFunctionData({
-          abi: superTokenAbi,
-          functionName: "getUnderlyingToken",
-        }),
-      ),
-      cat: "Address",
-    };
+  read: {
+    abi: superTokenAbi,
+    function: "getUnderlyingToken",
+    on: "token",
+    expects: "a SuperToken",
+    resolve: { token: superTokenAddress },
   },
 });

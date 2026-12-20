@@ -1,4 +1,4 @@
-import { defineHelper, isNamedArgNode } from "@evmcrispr/sdk";
+import { defineHelper } from "@evmcrispr/sdk";
 import { encodePick, staticCallParam } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
@@ -41,16 +41,11 @@ export default defineHelper<Safe>({
     );
   },
   compile: async (ctx, node) => {
-    const [safeArg] = node.args.filter((arg) => !isNamedArgNode(arg));
-    const moduleArg = node.args.find(
-      (arg) => isNamedArgNode(arg) && arg.name === "module",
-    );
+    const [safeArg, moduleArg] = node.args;
     // Which slot to read is fixed when the script is built, like the Safe.
     const moduleGuard =
-      moduleArg && isNamedArgNode(moduleArg)
-        ? String(await ctx.interpreters.interpretNode(moduleArg.value)) ===
-          "true"
-        : false;
+      !!moduleArg &&
+      String(await ctx.interpreters.interpretNode(moduleArg)) === "true";
     const slot = moduleGuard ? MODULE_GUARD_STORAGE_SLOT : GUARD_STORAGE_SLOT;
     // getStorageAt(slot, 1) returns bytes [0x20][32][slot word]: the
     // guard address word is word 2 of the envelope.

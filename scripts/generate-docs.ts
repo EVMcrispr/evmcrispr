@@ -192,7 +192,7 @@ async function extractHelperMeta(
   const returnType = parseTypeValue(content, "returnType") ?? "any";
   const argDefs = extractArgs(content);
   // The declared registration name, ignoring `name:` keys inside args.
-  const defMatch = content.match(/defineHelper/);
+  const defMatch = content.match(/define\w*Helper\s*[<(]/);
   let declaredName = name;
   if (defMatch) {
     const configStart = content.indexOf("{", defMatch.index!);
@@ -204,8 +204,10 @@ async function extractHelperMeta(
     // `!` face name (`@min!`). Two-faced helpers keep the bare name and
     // document the `!` face in an "On-chain face" section.
     const faces = stripComments(stripped);
-    const hasRun = /(?<!\.)\brun\s*[:(]/.test(faces);
-    const hasCompile = /(?<!\.)\bcompile\s*[:(]/.test(faces);
+    // One declared read is both faces.
+    const isRead = defMatch[0].startsWith("defineReadHelper");
+    const hasRun = isRead || /(?<!\.)\brun\s*[:(]/.test(faces);
+    const hasCompile = isRead || /(?<!\.)\bcompile\s*[:(]/.test(faces);
     if (hasCompile && !hasRun) declaredName += "!";
   }
   return {

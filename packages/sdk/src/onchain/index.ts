@@ -63,6 +63,11 @@ export {
 } from "./erc8211";
 export { encodeOperator, OP_SELECTORS, opSelector } from "./operators";
 export {
+  connectedAccount,
+  defineReadHelper,
+  type ReadHelperConfig,
+} from "./read-helper";
+export {
   callReadOperand,
   isLiveArg,
   type ReadArg,

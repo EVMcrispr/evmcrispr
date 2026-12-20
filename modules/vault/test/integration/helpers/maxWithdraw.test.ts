@@ -8,12 +8,12 @@ describeHelper("@vault:maxWithdraw", {
     {
       name: "returns 0 for an account without shares",
       input: `@vault:maxWithdraw(${SDAI} ${SOME_ADDRESS})`,
-      expected: "0",
+      expected: 0n,
     },
     {
       name: "defaults to the connected account",
       input: `@vault:maxWithdraw(${SDAI})`,
-      expected: "0",
+      expected: 0n,
     },
   ],
   errorCases: [

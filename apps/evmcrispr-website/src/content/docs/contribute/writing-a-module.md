@@ -183,6 +183,7 @@ same way:
 | `pctToBps`, `applySlippageDown`, `applySlippageUp`, `defaultDeadline` | `@evmcrispr/sdk` | What `--slippage` and a missing `--deadline` mean for a trade |
 | `isContract(client, address)` | `@evmcrispr/sdk` | Whether an address is a contract; an account that delegates (EIP-7702) is not |
 | `sameAddress(a, b)` | `@evmcrispr/sdk` | Compares two addresses, however each is written |
+| `defineReadHelper({ …, read })` | `@evmcrispr/sdk/onchain` | A helper that returns what one function of a contract answers, with both its faces |
 
 ## What a command shows
 

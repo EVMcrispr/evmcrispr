@@ -17,10 +17,14 @@ import { ErrorException, ExperimentalDisabledError } from "../errors";
 import type { Module } from "../Module";
 import type { DefValue, HelperFunctionNode, ImportValue, Node } from "../types";
 import { BindingsSpace, NodeType, resolveHelper } from "../types";
+import { buildArgsLengthErrorMsg } from "../utils/args";
+import { computeCommandArity } from "../utils/arity";
 import {
   experimentalDisabledMessage,
   isExperimentalEnabled,
 } from "../utils/experimental";
+import { partitionHelperArgs } from "../utils/namedArgs";
+import type { ArgDef } from "../utils/schema";
 import { compileDefCall } from "./defs";
 import type { CompileCtx, HelperCompile, Operand } from "./types";
 
@@ -132,6 +136,38 @@ function resolveOwner(ctx: CompileCtx, node: HelperFunctionNode): Resolved {
   throw new ErrorException(`unknown on-chain helper @${name}`);
 }
 
+/** The call with its arguments where its definition has them, whatever names
+ *  it gives them: a face reads them by position. One that is left out before
+ *  another that is given is undefined. */
+function inOrder(
+  node: HelperFunctionNode,
+  defs: readonly ArgDef[],
+  countsOwnArgs = false,
+): HelperFunctionNode {
+  const { positional, named, issues } = partitionHelperArgs(node.args, defs);
+  if (issues.length > 0)
+    throw new ErrorException(`@${node.name}: ${issues[0].message}`);
+  const arity = computeCommandArity(defs, node.args);
+  if (arity.isError && !countsOwnArgs)
+    throw new ErrorException(
+      defs.length
+        ? `@${node.name}: ${buildArgsLengthErrorMsg(arity.effectiveArgCount, arity.comparison)}`
+        : `@${node.name} takes no arguments`,
+    );
+  if (named.size === 0) return node;
+  const rest = [...positional];
+  const args = defs.flatMap((def) =>
+    def.rest
+      ? rest.splice(0)
+      : [
+          named.get(def.name)?.value ??
+            (def.namedOnly ? undefined : rest.shift()),
+        ],
+  );
+  while (args.length && args.at(-1) === undefined) args.pop();
+  return { ...node, args: args as HelperFunctionNode["args"] };
+}
+
 /**
  * Compile a `!` helper node into an operand by dispatching to the owning
  * module's `compile` face through its helper registry — the definition and
@@ -179,8 +215,13 @@ export async function compileOnchainHelper(
       `@${node.name} does not support on-chain evaluation`,
     );
   }
+  const { args, countsOwnArgs } = helper as {
+    args?: readonly ArgDef[];
+    countsOwnArgs?: boolean;
+  };
+  const bound = args ? inOrder(node, args, countsOwnArgs) : node;
   const localNode =
-    localName === node.name ? node : { ...node, name: localName };
+    localName === bound.name ? bound : { ...bound, name: localName };
   return compile(
     owner === ctx.module ? ctx : { ...ctx, module: owner },
     localNode,

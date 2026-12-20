@@ -1,11 +1,8 @@
-import { defineHelper, Num } from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
 import { accessManagerAbi } from "../utils";
 
-export default defineHelper<AccessControl>({
+export default defineReadHelper<AccessControl>({
   name: "operationSchedule",
   batchable: false,
   description:
@@ -19,22 +16,10 @@ export default defineHelper<AccessControl>({
       description: "Operation id from @acl:operationId",
     },
   ],
-  async run(module, { manager, operationId }) {
-    const client = await module.getClient();
-    const timestamp = await client.readContract({
-      address: manager,
-      abi: accessManagerAbi,
-      functionName: "getSchedule",
-      args: [operationId],
-    });
-    return Num.fromBigInt(BigInt(timestamp));
+  read: {
+    abi: accessManagerAbi,
+    function: "getSchedule",
+    on: "manager",
+    args: ["operationId"],
   },
-  compile: async (ctx, node) =>
-    callReadOperand(
-      ctx,
-      await readTarget(ctx, "operationSchedule!", node.args[0]),
-      getAbiItem({ abi: accessManagerAbi, name: "getSchedule" }) as AbiFunction,
-      [node.args[1]],
-      "Uint",
-    ),
 });

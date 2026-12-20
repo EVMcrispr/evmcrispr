@@ -1,7 +1,18 @@
-import type { Node } from "@evmcrispr/sdk";
+import type { Module, Node } from "@evmcrispr/sdk";
 import type { CompileCtx, ReadArg, ReadTarget } from "@evmcrispr/sdk/onchain";
 import { readTarget } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
+import { requireCore } from "./protocol";
 import { resolveSuperToken } from "./supertoken";
+
+/** The `token` argument of a helper, as the SuperToken's address. */
+export async function superTokenAddress(
+  token: string,
+  module: Module,
+): Promise<Address> {
+  await requireCore(module);
+  return resolveSuperToken(module, String(token));
+}
 
 /**
  * The SuperToken of an on-chain face, as the contract it reads. A symbol
@@ -31,16 +42,4 @@ export async function superTokenArg(
 ): Promise<ReadArg> {
   const token = await compileSuperToken(ctx, node, face);
   return typeof token === "string" ? { value: token } : node;
-}
-
-/**
- * The contract an on-chain face reads (a GDA pool): an address fixed when
- * the script is built, or a `::!` call resolved when the assertion runs.
- */
-export async function compileTarget(
-  ctx: CompileCtx,
-  node: Node,
-  face = "pool",
-): Promise<ReadTarget> {
-  return readTarget(ctx, face, node);
 }

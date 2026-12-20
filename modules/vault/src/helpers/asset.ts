@@ -1,11 +1,8 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
-import { erc4626Abi, vaultAsset } from "../erc4626";
+import { erc4626Abi } from "../erc4626";
 
-export default defineHelper<Vault>({
+export default defineReadHelper<Vault>({
   name: "asset",
   batchable: false,
   description: "Underlying asset token address of an ERC-4626 vault.",
@@ -17,17 +14,10 @@ export default defineHelper<Vault>({
       description: "ERC-4626 vault address",
     },
   ],
-  async run(module, { vault }) {
-    return vaultAsset(module, vault);
-  },
-  compile: async (ctx, node) => {
-    const vault = await readTarget(ctx, "asset!", node.args[0]);
-    return callReadOperand(
-      ctx,
-      vault,
-      getAbiItem({ abi: erc4626Abi, name: "asset" }) as AbiFunction,
-      [],
-      "Address",
-    );
+  read: {
+    abi: erc4626Abi,
+    function: "asset",
+    on: "vault",
+    expects: "an ERC-4626 vault",
   },
 });

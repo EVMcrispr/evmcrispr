@@ -82,6 +82,23 @@ describe("codegen two-key helper emission", () => {
     expect(bangKey![1]).toContain('argDefs: [{ name: "value"');
   });
 
+  it("emits both keys for a helper declared as one read", () => {
+    const { exitCode, generated } = runCodegen({
+      "held.ts": helperSource(`
+  name: "held",
+  description: "A read.",
+  returnType: "number",
+  args: [{ name: "vault", type: "address", description: "The vault" }],
+  read: { abi, function: "held", on: "vault", expects: "a vault" },`).replaceAll(
+        "defineHelper",
+        "defineReadHelper",
+      ),
+    });
+    expect(exitCode).toBe(0);
+    expect(generated).toContain('"held": {');
+    expect(generated).toContain('"held!": {');
+  });
+
   it("emits only the bang key for a compile-only helper", () => {
     const { exitCode, generated } = runCodegen({
       "onchainonly.ts": helperSource(`

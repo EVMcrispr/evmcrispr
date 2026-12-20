@@ -16,7 +16,7 @@ describeHelper("@vault:convertToAssets", {
     {
       name: "converts zero shares to zero assets",
       input: `@vault:convertToAssets(${SDAI} 0)`,
-      expected: "0",
+      expected: 0n,
     },
   ],
   errorCases: [

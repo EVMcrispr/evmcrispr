@@ -33,8 +33,9 @@ function bothFacedHelpers(): { module: string; helper: string; md: string }[] {
       if (!entry.endsWith(".ts")) continue;
       const src = readFileSync(join(dir, entry), "utf8");
       // The same shape the codegen keys on: a face at config top level.
-      if (!/^ {2}compile:/m.test(src)) continue;
-      if (!/^ {2}(async )?run\(|^ {2}run:/m.test(src)) continue;
+      const isRead = /\bdefineReadHelper\s*[<(]/.test(src);
+      if (!isRead && !/^ {2}compile:/m.test(src)) continue;
+      if (!isRead && !/^ {2}(async )?run\(|^ {2}run:/m.test(src)) continue;
       out.push({
         module,
         helper: entry.slice(0, -3),

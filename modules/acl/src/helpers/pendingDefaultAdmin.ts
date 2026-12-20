@@ -1,11 +1,8 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
+import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
 import { defaultAdminRulesAbi } from "../utils";
 
-export default defineHelper<AccessControl>({
+export default defineReadHelper<AccessControl>({
   name: "pendingDefaultAdmin",
   batchable: false,
   description:
@@ -20,26 +17,11 @@ export default defineHelper<AccessControl>({
       description: "AccessControlDefaultAdminRules contract address",
     },
   ],
-  async run(module, { contract }) {
-    const client = await module.getClient();
-    const [newAdmin] = await client.readContract({
-      address: contract,
-      abi: defaultAdminRulesAbi,
-      functionName: "pendingDefaultAdmin",
-    });
-    return newAdmin;
+  read: {
+    abi: defaultAdminRulesAbi,
+    function: "pendingDefaultAdmin",
+    on: "contract",
+    // (newAdmin, acceptSchedule)
+    word: 0,
   },
-  compile: async (ctx, node) =>
-    callReadOperand(
-      ctx,
-      await readTarget(ctx, "pendingDefaultAdmin!", node.args[0]),
-      getAbiItem({
-        abi: defaultAdminRulesAbi,
-        name: "pendingDefaultAdmin",
-      }) as AbiFunction,
-      [],
-      "Address",
-      // (newAdmin, acceptSchedule): the address is word 0.
-      0n,
-    ),
 });

@@ -10,7 +10,7 @@ describeHelper(
       {
         name: "should return the allowance granted by an owner to a spender",
         input: "@token:allowance(DAI @token(DAI) @token(DAI))",
-        expected: "0",
+        expected: 0n,
       },
     ],
     docCases: [

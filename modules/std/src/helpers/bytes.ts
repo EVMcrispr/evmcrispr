@@ -137,7 +137,7 @@ export default defineHelper<Std>({
       }
       return { kind: "call", param: o.param, cat: "Uint" };
     }
-    if (node.args.length !== 3) {
+    if (node.args.length !== 3 || !node.args[1]) {
       throw new ErrorException(
         '@bytes! expects (value) or (a "op" b), e.g. @bytes!($token::!{flags()(uint256)} "&" 0xff)',
       );
