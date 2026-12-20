@@ -7,6 +7,7 @@ import {
   isAddressEqual,
   keccak256,
   parseAbi,
+  parseAbiParameters,
 } from "viem";
 import { ErrorException, rethrowUnanswered } from "../errors";
 import type { BatchedAction, TransactionAction } from "../types";
@@ -26,10 +27,24 @@ export const ERC7579_SINGLE_MODE = `0x${"00".repeat(32)}` as Hex;
 export const ERC7579_BATCH_MODE = `0x01${"00".repeat(31)}` as Hex;
 export const ERC7579_SMART_ABI = parseAbi([
   "function accountId() view returns (string)",
+  "function entryPoint() view returns (address)",
+  "function entrypoint() view returns (address)",
   "function isModuleInstalled(uint256 moduleTypeId,address module,bytes additionalContext) view returns (bool)",
   "function supportsExecutionMode(bytes32 mode) view returns (bool)",
   "function execute(bytes32 mode,bytes executionCalldata)",
 ]);
+
+/** Select the ABI for a reported ID. This is not deployment attestation. */
+export function erc7579Profile(id: string) {
+  switch (id) {
+    case "kernel.advanced.v0.3.1":
+      return { family: "Kernel", getter: "entrypoint" } as const;
+    case "biconomy.nexus.1.2.0":
+      return { family: "Nexus", getter: "entryPoint" } as const;
+    case "rhinestone.safe7579.v1.0.0":
+      return { family: "Safe7579", getter: "entryPoint" } as const;
+  }
+}
 
 /** Fail closed before a signature. Addresses alone do not establish compatibility. */
 export async function verifySmartDeployment(
@@ -165,65 +180,71 @@ export async function prepareSmartAccountSimulation(
     abi: ERC7579_SMART_ABI,
     functionName: "accountId",
   });
-  const getter = id.toLowerCase().includes("nexus")
-    ? "entryPoint"
-    : id.toLowerCase().includes("kernel")
-      ? "entrypoint"
-      : undefined;
-  if (!getter)
+  const profile = erc7579Profile(id);
+  if (!profile || profile.family === "Safe7579")
     throw new ErrorException(
       "this account requires a host smartBatch adapter to simulate its authenticated execution route",
     );
-  const entryPoint = (await client.readContract({
+  const entryPoint = await client.readContract({
     address: plan.account,
-    abi: parseAbi([`function ${getter}() view returns (address)`]),
-    functionName: getter,
-  })) as Address;
+    abi: ERC7579_SMART_ABI,
+    functionName: profile.getter,
+  });
   const code = await client.getCode({ address: entryPoint });
   if (!code || code === "0x")
     throw new ErrorException("the account's EntryPoint is not deployed");
-  const mode = actions.length === 1 ? ERC7579_SINGLE_MODE : ERC7579_BATCH_MODE;
-  const executionCalldata =
-    actions.length === 1
-      ? encodePacked(
-          ["address", "uint256", "bytes"],
-          [actions[0].to!, actions[0].value ?? 0n, actions[0].data ?? "0x"],
-        )
-      : encodeAbiParameters(
-          [
-            {
-              type: "tuple[]",
-              components: [
-                { name: "target", type: "address" },
-                { name: "value", type: "uint256" },
-                { name: "callData", type: "bytes" },
-              ],
-            },
-          ],
-          [
-            actions.map((a) => ({
-              target: a.to!,
-              value: a.value ?? 0n,
-              callData: a.data ?? "0x",
-            })),
-          ],
-        );
   return {
     to: plan.account,
     from: entryPoint,
     chainId: plan.chainId,
     value: 0n,
-    data: encodeFunctionData({
-      abi: ERC7579_SMART_ABI,
-      functionName: "execute",
-      args: [mode, executionCalldata],
-    }),
+    data: encodeErc7579Execution(actions),
   };
 }
 
-/** ERC-4337 bundles may succeed on-chain while the account's operation reverts. */
+/** Encode ordinary calls with ERC-7579's revert-on-failure execution mode. */
+export function encodeErc7579Execution(
+  actions: readonly TransactionAction[],
+): Hex {
+  if (!actions.length)
+    throw new ErrorException("cannot encode an empty ERC-7579 execution");
+  const calls = actions.map(
+    ({ to, value = 0n, data = "0x", operation, plannedCall }) => {
+      if (plannedCall)
+        throw new ErrorException("cannot encode an unlowered call");
+      if (!to) throw new ErrorException("ERC-7579 calls require a destination");
+      if (operation === 1)
+        throw new ErrorException(
+          "this ERC-7579 encoder does not support delegatecalls",
+        );
+      return { target: to, value, callData: data };
+    },
+  );
+  const single = calls.length === 1;
+  const payload = single
+    ? encodePacked(
+        ["address", "uint256", "bytes"],
+        [calls[0].target, calls[0].value, calls[0].callData],
+      )
+    : encodeAbiParameters(
+        parseAbiParameters("(address target,uint256 value,bytes callData)[]"),
+        [calls],
+      );
+  return encodeFunctionData({
+    abi: ERC7579_SMART_ABI,
+    functionName: "execute",
+    args: [single ? ERC7579_SINGLE_MODE : ERC7579_BATCH_MODE, payload],
+  });
+}
+
+const userOperationEvents = parseAbi([
+  "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
+]);
+
+/** Require the exact operation when known. A connected wallet can also return
+ * a direct transaction receipt without any EntryPoint events. */
 export function checkSmartAccountReceipt(
-  plan: SmartBatchPlan,
+  plan: SmartBatchPlan | Pick<SmartBatchPlan, "account">,
   entryPoint: Address,
   receipt: {
     logs?: readonly {
@@ -232,27 +253,37 @@ export function checkSmartAccountReceipt(
       data: string;
     }[];
   },
+  expectedUserOpHash?: Hex,
 ): void {
+  let matched = false;
   for (const log of receipt.logs ?? []) {
     if (log.address.toLowerCase() !== entryPoint.toLowerCase()) continue;
+    let event;
     try {
-      const event = decodeEventLog({
-        abi: parseAbi([
-          "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
-        ]),
+      event = decodeEventLog({
+        abi: userOperationEvents,
         data: log.data as Hex,
         topics: log.topics as [Hex, ...Hex[]],
       });
-      if (
-        event.args.sender.toLowerCase() === plan.account.toLowerCase() &&
-        !event.args.success
-      )
-        throw new ErrorException(
-          "the smart account's UserOperation reverted (the outer bundler transaction succeeded)",
-        );
-    } catch (error) {
-      if (error instanceof ErrorException) throw error;
-      // Other EntryPoint events have a different ABI.
+    } catch {
+      // Other EntryPoint logs do not establish this operation's outcome.
+      continue;
     }
+    const { sender, userOpHash, success } = event.args;
+    if (sender.toLowerCase() !== plan.account.toLowerCase()) continue;
+    if (
+      expectedUserOpHash !== undefined &&
+      userOpHash.toLowerCase() !== expectedUserOpHash.toLowerCase()
+    )
+      continue;
+    matched = true;
+    if (!success)
+      throw new ErrorException(
+        "the smart account's UserOperation reverted (the outer bundler transaction succeeded)",
+      );
   }
+  if (expectedUserOpHash !== undefined && !matched)
+    throw new ErrorException(
+      `missing UserOperationEvent for ${expectedUserOpHash}`,
+    );
 }

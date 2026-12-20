@@ -135,23 +135,26 @@ export default defineHelper<Safe>({
     // Each fact once: the typed data is the item (and what owners sign),
     // so the item, its signing bytes and the raw calldata are not repeated.
     const { finalHash: _, ...hashes } = report.hashes;
-    return stringifySafeTransaction({
-      kind: signable.kind,
-      ...(signable.kind === "message" && signable.content !== undefined
-        ? { content: signable.content }
-        : {}),
-      typedData: report.typedData,
-      hashes,
-      decodedCalls: report.decodedCalls.map(reportCall),
-      signatures: report.signatures,
-      packedSignatures: report.packedSignatures,
-      chain: report.chain,
-      readiness: report.readiness,
-      findings,
-      verdict: blocking.length ? "blocked" : "pass",
-      requires: requiredOptions(blocking),
-      competing,
-      skippedConfirmations: skipped,
-    });
+    return stringifySafeTransaction(
+      {
+        kind: signable.kind,
+        ...(signable.kind === "message" && signable.content !== undefined
+          ? { content: signable.content }
+          : {}),
+        typedData: report.typedData,
+        hashes,
+        decodedCalls: report.decodedCalls.map(reportCall),
+        signatures: report.signatures,
+        packedSignatures: report.packedSignatures,
+        chain: report.chain,
+        readiness: report.readiness,
+        findings,
+        verdict: blocking.length ? "blocked" : "pass",
+        requires: requiredOptions(blocking),
+        competing,
+        skippedConfirmations: skipped,
+      },
+      2,
+    );
   },
 });

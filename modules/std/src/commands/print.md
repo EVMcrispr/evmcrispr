@@ -49,6 +49,18 @@ print [[alice bob] [10 20]] --headers [Name Score]
 
 <!-- HAND-WRITTEN -->
 
+## Structured reports
+
+Print a report such as `@accounts:inspect` or `@safe:verify` by itself.
+The terminal lets you expand nested fields and copy the original JSON under
+**Raw JSON**. The CLI writes the report as JSON. You can also save a report
+in a variable and read individual fields with `@http:json`.
+
+```evml
+load accounts
+print @accounts:inspect(0x1111111111111111111111111111111111111111)
+```
+
 ## Export output
 
 The CLI sends printed text to stdout and status messages to stderr. Each

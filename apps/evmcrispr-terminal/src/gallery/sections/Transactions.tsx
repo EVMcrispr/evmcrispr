@@ -3,6 +3,7 @@ import {
   type ConsoleItem,
   EntryCard,
   EntryLine,
+  PrintedReport,
 } from "@evmcrispr/editor";
 import type { Step } from "@evmcrispr/sdk";
 import type { Entry, EntryState } from "@evmcrispr/sdk/host";
@@ -432,6 +433,23 @@ const FORK_FAILED = box(
   },
 );
 
+const REPORT = JSON.stringify(
+  {
+    address: SAFE,
+    verified: false,
+    family: "Safe7579",
+    modes: { single: true, batch: true },
+    safe: {
+      owners: ["0x1111111111111111111111111111111111111111"],
+      threshold: "1",
+      guard: null,
+    },
+    warnings: [],
+  },
+  null,
+  2,
+);
+
 /** What a simulated run printed, in order: lines, boxes, expectations. */
 const OUTPUT: ConsoleItem[] = [
   { kind: "output", text: "Balance before: 3,120.5 WXDAI" },
@@ -575,6 +593,11 @@ export function Transactions() {
                 />
               </div>
             </Card>
+          </div>
+        </Example>
+        <Example label="A printed account report with expandable fields and raw JSON">
+          <div className="w-full">
+            <PrintedReport text={REPORT} />
           </div>
         </Example>
         <Example label="said without a box: a note, a warning, a text to be read or copied to the letter">

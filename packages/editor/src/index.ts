@@ -40,6 +40,7 @@ export {
   reduceConsole,
   storedConsole,
 } from "./console/entries";
+export { PrintedReport } from "./console/PrintedReport";
 export {
   ProgressLine,
   ProgressSummary,

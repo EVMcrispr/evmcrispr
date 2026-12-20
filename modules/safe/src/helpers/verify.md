@@ -26,7 +26,11 @@ Verification report of a Safe transaction or Safe message as JSON: integrity-che
 
 <!-- HAND-WRITTEN -->
 
-The report is a JSON string. A nonce or hash is fetched from the Safe
+The report is a JSON string. Print it on its own to expand nested fields in
+the terminal or export indented JSON in the CLI. Use `@http:json` to read
+individual fields from a saved report.
+
+A nonce or hash is fetched from the Safe
 Transaction Service and rebuilt locally; it is refused unless it hashes back
 to the requested hash, so a compromised service cannot change what you review.
 Only trusted proposals (signed by an owner or delegate) are considered, and a

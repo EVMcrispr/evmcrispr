@@ -6,6 +6,7 @@
       "name": "evmcrispr-monorepo",
       "dependencies": {
         "@evmcrispr/core": "workspace:*",
+        "@evmcrispr/module-accounts": "workspace:*",
         "@evmcrispr/module-acl": "workspace:*",
         "@evmcrispr/module-aragonos": "workspace:*",
         "@evmcrispr/module-aragonosx": "workspace:*",
@@ -144,6 +145,20 @@
         "@types/react-dom": "^19.3.0",
         "typescript": "^6.0.3",
         "vite": "^8.3.0",
+      },
+    },
+    "modules/accounts": {
+      "name": "@evmcrispr/module-accounts",
+      "version": "0.11.1",
+      "dependencies": {
+        "@evmcrispr/module-safe": "workspace:^",
+        "@evmcrispr/sdk": "workspace:^",
+      },
+      "devDependencies": {
+        "@evmcrispr/test-utils": "workspace:*",
+      },
+      "peerDependencies": {
+        "viem": "^2.56.8",
       },
     },
     "modules/acl": {
@@ -663,6 +678,7 @@
       "version": "0.11.1",
       "dependencies": {
         "@evmcrispr/core": "workspace:^",
+        "@evmcrispr/module-accounts": "workspace:^",
         "@evmcrispr/module-acl": "workspace:^",
         "@evmcrispr/module-aragonos": "workspace:^",
         "@evmcrispr/module-aragonosx": "workspace:^",
@@ -1014,6 +1030,8 @@
     "@evmcrispr/dev-wallet": ["@evmcrispr/dev-wallet@workspace:packages/dev-wallet"],
 
     "@evmcrispr/editor": ["@evmcrispr/editor@workspace:packages/editor"],
+
+    "@evmcrispr/module-accounts": ["@evmcrispr/module-accounts@workspace:modules/accounts"],
 
     "@evmcrispr/module-acl": ["@evmcrispr/module-acl@workspace:modules/acl"],
 

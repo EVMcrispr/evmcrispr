@@ -4,6 +4,7 @@ import { PROSE } from "../ui/prose";
 import { EntryCard } from "./EntryCard";
 import { EntryLine, Line, LineText } from "./EntryLine";
 import { type ConsoleItem, isLine } from "./entries";
+import { PrintedReport } from "./PrintedReport";
 import { ProgressLine } from "./ProgressLine";
 
 export interface ConsoleProps {
@@ -114,7 +115,9 @@ export function Console({
         // Decided from the item itself: no caller can ask for more.
         const rich = markdown && !item.unverified;
         if (item.kind === "output")
-          return (
+          return rich && /^\{\s*["}]/.test(item.text) ? (
+            <PrintedReport key={index} text={item.text} />
+          ) : (
             <Line key={index}>
               <LineText markdown={rich}>{item.text}</LineText>
             </Line>

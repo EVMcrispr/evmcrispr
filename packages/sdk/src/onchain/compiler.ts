@@ -150,6 +150,8 @@ export {
   ERC7579_BATCH_MODE,
   ERC7579_SINGLE_MODE,
   ERC7579_SMART_ABI,
+  encodeErc7579Execution,
+  erc7579Profile,
   prepareSmartAccountSimulation,
   prepareSmartAccountTransaction,
 } from "./smart-execution";

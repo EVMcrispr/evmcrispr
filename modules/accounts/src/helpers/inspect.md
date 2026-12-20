@@ -1,0 +1,88 @@
+---
+title: "@accounts:inspect"
+---
+
+Read ERC-7579 capabilities and verify a supported account and its signing authority as JSON.
+
+⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
+
+**Returns**: `string`
+
+## Syntax
+
+```evml
+@accounts:inspect(address validator?)
+```
+
+## Arguments
+
+| Name | Type | Description |
+|------|------|-------------|
+| `address` | `address` | Account address |
+| `[validator]` | `address` | Require this validator instead of the default authority |
+
+<!-- HAND-WRITTEN -->
+
+## Example
+
+```evml
+load accounts
+load http
+
+set $account 0x1111111111111111111111111111111111111111
+set $report @accounts:inspect($account)
+print $report
+print @http:json($report verified)
+print @http:json($report family)
+print @http:json($report modes.batch)
+```
+
+Replace the example address with the account on the script’s chain. The helper
+returns a JSON string without logging, signing or sending a transaction. Print
+the report on its own to expand fields in the terminal or export JSON in the CLI.
+
+The report includes `address`, `chainId`, `deployed`, `accountId`, `family`,
+`implementation`, `entryPoint`, `entryPointDeployed`, reverting `modes.single`
+and `modes.batch`, and the composable executor’s `address` and `installed` flag.
+A `null` field means unknown or inapplicable. A `false` capability is a
+negative answer. Check `warnings` for incomplete reads.
+
+The exact identifiers `kernel.advanced.v0.3.1`, `biconomy.nexus.1.2.0` and
+`rhinestone.safe7579.v1.0.0` select the account reads. For a possible Safe,
+`safe` includes the singleton, owners, threshold as a decimal string, guards,
+fallback handler, handler code status, handler account ID and adapter module
+status. For Safe7579, `safe.adapterInitialized` reports whether the validator
+and executor lists have both been initialized. A native Safe may have Safe
+fields even if `family` is null.
+
+## What verification covers
+
+`verified` applies to the selected ERC-4337 authority at the block read from
+the script’s RPC. Check `verificationError` when it is false. Account names
+alone select which views to probe. A verified profile also requires matching
+proxy, implementation or singleton, validator and EntryPoint v0.7 runtime
+code, constructor values, both execution modes and a known signer set.
+For Safe7579 the adapter must be the fallback handler, enabled as a module
+and initialized. The adapter’s execution utility and the EntryPoint’s
+SenderCreator must match their pinned builds.
+
+`authority`, `signers`, numeric `threshold`, `validator` and `entryPointVersion`
+describe the verified route. The default is Kernel 0.3.1’s ECDSA root,
+Nexus 1.2.0’s built-in K1 validator, or the Safe owners. For a Safe,
+inspect a specific installed K1 validator separately.
+
+```evml
+set $validator 0x2222222222222222222222222222222222222222
+print @accounts:inspect($account $validator)
+```
+
+Replace both addresses before use. If `requestedValidator` is missing from
+the account or unsupported, verification fails. It never substitutes the
+owners. The pinned Safe builds include SafeL2 1.4.1 and Safe or SafeL2 1.5.0
+with the matching proxy. Safe 1.4.1 has no module guard feature. The module
+guard field reports its storage slot. Unknown builds, active execution or
+validation hooks and Safe guards are outside these profiles.
+
+Ordinary calls need no composable executor. Its installation flag alone
+does not verify its bytecode. The report does not establish wallet access,
+transaction success, other modules’ safety or Frames support.

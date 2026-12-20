@@ -9,8 +9,15 @@ import {
 } from "viem";
 import { hashSafeTx, type SafeTx } from "./safeTx";
 
-export const stringifySafeTransaction = (value: unknown): string =>
-  JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+export const stringifySafeTransaction = (
+  value: unknown,
+  indent?: number,
+): string =>
+  JSON.stringify(
+    value,
+    (_, v) => (typeof v === "bigint" ? v.toString() : v),
+    indent,
+  );
 
 /** Portable data, independent of the service and of any filesystem host. */
 export const exportSafeTransaction = (

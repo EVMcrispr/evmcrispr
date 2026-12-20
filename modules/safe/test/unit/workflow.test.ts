@@ -18,6 +18,28 @@ const transport = custom({
   },
 });
 describe("composable Safe EVML workflow", () => {
+  it("prints a readable verification report with reusable JSON fields", async () => {
+    const output: string[] = [];
+    await evml
+      .with({
+        chainId: 1,
+        transports: { 1: transport },
+        onOutput: (s) => output.push(s),
+      })
+      .script(`load safe
+load http
+set $tx ${JSON.stringify(signable)}
+set $report @safe:verify(${safe} $tx no-rpc:true)
+print $report
+print @http:json($report verdict)`)
+      .execute(undefined);
+    expect(output).toHaveLength(2);
+    const report = JSON.parse(output[0]);
+    expect(report.kind).toBe("transaction");
+    expect(report.typedData.message.to.toLowerCase()).toBe(safe);
+    expect(output[0]).toBe(JSON.stringify(report, null, 2));
+    expect(output[1]).toBe(report.verdict);
+  });
   it("verifies with no network access, signs via std, and merges offline", async () => {
     const account = privateKeyToAccount(toHex(1n, { size: 32 }));
     const logs: string[] = [];
