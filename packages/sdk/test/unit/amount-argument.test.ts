@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Module } from "../../src/Module";
 import { approvalsFor, skipsApproval } from "../../src/onchain/approvals";
 import { parseAmount, parseAmountOrMax } from "../../src/onchain/smart-amounts";
+import { Num } from "../../src/utils/Num";
 
 describe("an amount argument", () => {
   it("is base units, or everything there is where `max` is taken", () => {
@@ -48,4 +49,9 @@ describe("the approvals a command adds", () => {
     );
     expect(skipsApproval({ "no-approve": "false" })).toBe(false);
   });
+});
+
+it("drops decimals that hardly count, and refuses the rest", () => {
+  expect(parseAmount(Num("1000000.1"))).toBe(1000000n);
+  expect(() => parseAmount(Num("2.5"))).toThrow("@token:amount(<token> 2.5)");
 });

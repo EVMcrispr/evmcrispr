@@ -164,12 +164,13 @@ function amountOf(
       throw new ErrorException("runtime amount requires a compilation context");
     return positiveRuntimeAmount(module, value);
   }
-  let amount: bigint;
+  let number: Num;
   try {
-    amount = Num(value as string).toBigInt();
+    number = Num(value as string);
   } catch {
     throw new ErrorException(`${name} must be ${expected}, got ${value}`);
   }
+  const amount = number.toBigInt();
   if (amount <= 0n)
     throw new ErrorException(`${name} must be greater than zero`);
   return amount;

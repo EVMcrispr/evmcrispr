@@ -37,11 +37,16 @@ set $amount @token:amount(DAI 100)
 - [@token:format](format.md) — format base units as a human-readable string
 - [@num.parse](../../../lang/src/helpers/num.parse.md) — generic decimal parsing
 
+## Amounts that do not divide evenly
+
+What is smaller than a base unit is dropped, never rounded up:
+`@token:amount($usdc @num(2 / 3))` is 666666 base units.
+
 ## On-chain face (@amount!)
 
 Scale a human-readable amount into base units against the LIVE
-decimals() read: `mul(mantissa, exp(10, decimals - k))` where the
-amount is `mantissa / 10^k`. The native token's decimals are a chain
+decimals() read: `mul(amount, exp(10, decimals))`, or, for an amount with
+decimals, one exact `mulDiv` that drops what is smaller than a base unit. The native token's decimals are a chain
 constant, so a native @amount! folds at build time.
 
 The token may also be a `::!` call that returns its address: the read

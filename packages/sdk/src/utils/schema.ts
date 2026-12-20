@@ -1,6 +1,5 @@
 import type { AbiFunction } from "viem";
 import { isAddress, toFunctionSignature, toHex } from "viem";
-
 import { ErrorException } from "../errors";
 import type {
   Binding,
@@ -11,6 +10,7 @@ import type {
 import { BindingsSpace, NodeType } from "../types";
 import { abiBindingKey, fetchAbi } from "./abis";
 import { isBoolean, isHexString, isNum, isString } from "./args";
+import { checkedRange, roundExactInteger } from "./checkedArithmetic";
 import { Num } from "./Num";
 import {
   isFunctionSignature,
@@ -261,9 +261,9 @@ export function coerceArgType(value: any, type: ArgType): any {
   let big: bigint;
   if (value instanceof Num) {
     if (!value.isInteger()) return value;
-    big = value.toBigInt();
+    big = roundExactInteger(value, "trunc").toBigInt();
   } else if (typeof value === "bigint") {
-    big = value;
+    big = checkedRange(value, value < 0n);
   } else {
     return value;
   }

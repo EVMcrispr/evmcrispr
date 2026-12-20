@@ -7,12 +7,19 @@ import { helpers } from "../../../src/_generated";
 describeHelper(
   "@sort",
   {
-    module: "lang [@sort]",
+    module: "lang [@map @sort @str.split]",
     preamble: `
 def @cmpAsc "$a: number $b: number -> number" @num($a - $b)
 def @cmpDesc "$a: number $b: number -> number" @num($b - $a)
 `,
     cases: [
+      {
+        name: "should order numbers written as text once converted",
+        input: `@sort(@map(@str.split("10,1.9,1.2" ",") @num))`,
+        validate(result) {
+          expect(result.map(String)).to.deep.equal(["1.2", "1.9", "10"]);
+        },
+      },
       {
         name: "should sort numbers ascending with a comparator",
         input: `@sort([3 1 2] @cmpAsc)`,
@@ -45,6 +52,11 @@ def @cmpDesc "$a: number $b: number -> number" @num($b - $a)
       },
     ],
     docCases: [
+      {
+        description: "Sort numbers written as text",
+        code: `load lang [@map @sort @str.split]\nset $prices @sort(@map(@str.split("10,1.9,1.2" ",") @num))`,
+        preamble: "",
+      },
       {
         description: "Sort ascending",
         code: `load lang [@sort]\ndef @cmpAsc "$a: number $b: number -> number" @num($a - $b)\nset $nums [3 1 4 1 5]\nset $sorted @sort($nums @cmpAsc)`,

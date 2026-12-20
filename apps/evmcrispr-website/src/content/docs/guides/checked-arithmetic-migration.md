@@ -7,26 +7,28 @@ EVMcrispr separates exact off-chain calculations from checked integer calculatio
 
 | Helper | Intermediates | Final result |
 | --- | --- | --- |
-| `num` | Arbitrary-precision rational | Truncated integer |
+| `num` | Arbitrary-precision rational | The exact rational, never rounded |
 | `floor` | Arbitrary-precision rational | Integer rounded toward negative infinity |
 | `ceil` | Arbitrary-precision rational | Integer rounded toward positive infinity |
 | `calc`, `calc!` | Checked uint256/int256 | Integer; `//` truncates toward zero |
 | `calcFloor`, `calcFloor!` | Checked integer operands; explicit full-width quotient | Integer rounded toward negative infinity |
 | `calcCeil`, `calcCeil!` | Checked integer operands; explicit full-width quotient | Integer rounded toward positive infinity |
 
-The exact helpers check only their final rounded result: nonnegative values must fit
-uint256 and negative values must fit int256. Intermediate numerators and denominators
+`num` rounds nothing: `@num(5 / 2)` is 2.5, and decimals that
+hardly count are dropped when the number goes into a contract call. `floor` and `ceil` check only their final rounded
+result: nonnegative values must fit uint256 and negative values must fit int256. Intermediate numerators and denominators
 remain arbitrary precision. A nested helper call is a separate rounding boundary.
 The SDK's `Num` utility remains arbitrary precision.
 
 ```evml
 set $exact @num((1 / 2) * 2)
+set $half @num(5 / 2)
 set $integer @calc((1 // 2) * 2)
 set $down @floor(-7 / 3)
 set $up @calcCeil(7 * 3 / 2)
 ```
 
-These results are respectively `1`, `0`, `-3`, and `11`.
+These results are respectively `1`, `2.5`, `0`, `-3`, and `11`.
 
 ## Replacing num!
 
@@ -53,10 +55,11 @@ Live `ifElse!` and `orElse!` reject mixed signed/unsigned branches; use matching
 categories so selecting a fallback never silently reinterprets its bits.
 
 `num`, `floor`, and `ceil` remain off-chain only. Their constants may be embedded in
-on-chain expressions. Existing scripts that relied on `num` returning a fractional
-value should combine the calculation into one exact expression and round at its end.
-ABI integer arguments now reject fractions instead of silently truncating them,
-including fractions nested in tuples and arrays; destination widths are checked.
+on-chain expressions. Existing scripts that relied on `num` dropping the decimals
+between two calculations should use `floor` (or `calc` with `//`).
+ABI integer arguments drop the decimals of a number, also in tuples and arrays, while
+that changes it by less than one part in 100,000, and refuse it otherwise; destination
+widths are checked.
 
 ## Decimal conversion and ABI values
 

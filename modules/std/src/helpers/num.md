@@ -2,7 +2,7 @@
 title: "@num"
 ---
 
-Evaluate exact rational arithmetic, truncate the final result toward zero, and check its 256-bit integer range.
+Evaluate arithmetic exactly, as a rational number: nothing is rounded.
 
 **Returns**: `number`
 
@@ -16,13 +16,16 @@ Evaluate exact rational arithmetic, truncate the final result toward zero, and c
 
 | Name | Type | Description |
 |------|------|-------------|
-| `[...tokens]` | `any` | Arithmetic expression (e.g. `$a + $b * 2`) |
+| `[...tokens]` | `any` | Arithmetic expression (e.g. `$a / $b * 2`) |
 
 ## Examples
 
 ```evml
 # Basic arithmetic
 set $sum @num(1 + 2)
+
+# Division keeps the fraction
+set $half @num(5 / 2)
 
 # Exponentiation
 set $pow @num(2 ^ 10)
@@ -38,37 +41,78 @@ set $n @num("42")
 
 <!-- HAND-WRITTEN -->
 
+## An exact number
+
+`@num` keeps the value of an expression as a fraction, however long, so no
+step and no result loses anything:
+
+- `@num(5 / 2)` is 2.5, and `@num(1 / 3 * 3)` is exactly 1.
+- `@num($n)` is `$n`: a number passed from one `@num` to another is still exact.
+- A number has no size limit while it is being calculated.
+
+[@calc](calc.md) is the other half: whole numbers of 256 bits, as in Solidity,
+where `//` drops the remainder and an overflow is an error.
+
+| | `@num` | `@calc` |
+|---|---|---|
+| Values | Exact fractions of any size | Whole numbers of 256 bits |
+| Division | `5 / 2` is 2.5 | `5 // 2` is 2, and `/` is refused |
+| Overflow | None | An error, at every step |
+| On-chain | No | `@calc!` |
+
+## When it reaches a contract
+
+Contracts only take whole numbers, so decimals that hardly count are dropped at
+the last moment, when the number goes into a contract call:
+
+```evml
+set $balance 1000e6
+set $part @num($balance * 2 / 3)
+exec 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d transfer(address,uint256) @me $part
+```
+
+The call sends 666666666, as Solidity would, and `$part` is still exact for any
+other calculation. In the rare case where the direction matters, such as the
+most you are willing to pay, [@ceil](ceil.md) rounds up.
+
+Decimals that do count are an error, wherever the number comes from:
+`token:transfer 2.5 $usdc` and `token:transfer @num(5 / 2) $usdc` both stop,
+because 2 is not 2.5, and 2.5 tokens were most likely meant. Write
+`@token:amount($usdc 2.5)`, or round on purpose with [@floor](floor.md). The
+limit is one part in 100,000: 1000000.1 goes through as 1000000.
+
+A fraction that does not end, such as `1 / 3`, is written with 18 decimals when
+it is printed or turned into text. The value keeps all of it.
+
+## Converting text
+
+A text becomes the number it says: `@num("1.9")` is 1.9 and `@num("0xff")` is
+255. Expressions never convert text by themselves, so this is how a number from
+a web service is compared or calculated with. A boolean is not a number.
+
+## Operators
+
+`+ - * /`, `^` for powers, and `//` and `%`, which take whole numbers only.
+
+### Modular powers and inverses
+
+`a ^ e % m` (or `(a ^ e) % m`), with whole numbers, computes the modular power
+without writing out `a ^ e`. A negative exponent uses the modular inverse:
+`3 ^ -1 % 11` is 4, and `3 ^ -2 % 11` is 5. The inverse exists only when the
+base and the modulus are coprime; otherwise the expression fails. A modulus of
+zero fails, `1` or `-1` gives zero, and an exponent of zero gives `1 % m`, also
+for `0 ^ 0`.
+
+For a negative base, odd exponents (negative ones too) give a negative
+remainder: `-3 ^ -1 % 11` is -4. The sign of the modulus is ignored.
+
+Only a power right before the `%` is computed this way. Without a modulus,
+`3 ^ -1` is the fraction 1/3. [@floor](floor.md) and [@ceil](ceil.md) read
+expressions in the same way.
+
 ## See Also
 
-- [@num.format](../../../lang/src/helpers/num.format.md) — format with decimals (like `formatUnits`)
-- [@num.parse](../../../lang/src/helpers/num.parse.md) — parse a decimal string (like `parseUnits`)
-- [@bool](bool.md) — boolean expressions
-
-## Exact evaluation and final conversion
-
-`num` computes exact rational intermediates, then truncates the final result toward zero.
-The final nonnegative integer must fit uint256; negative integers must fit int256.
-Use `floor` or `ceil` to choose another final rounding direction.
-Use `calc` and `calc!` for checked integer arithmetic, with `//` for division.
-
-## Modular powers and inverses
-
-`a ^ e % m` (or `(a ^ e) % m`) computes an integer modular power without
-materializing the intermediate power. A negative exponent uses the modular
-inverse: `3 ^ -1 % 11` is `4`, and `3 ^ -2 % 11` is `5`.
-The inverse exists only when the base and modulus are coprime; otherwise the
-expression fails. Composite moduli are supported. Modulus zero fails, modulus
-`1` or `-1` returns zero, and exponent zero returns `1 % m`, including `0 ^ 0`.
-
-For a negative base, odd exponents (including negative odd exponents) return a
-negative remainder: `-3 ^ -1 % 11` is `-4`. The modulus's sign is ignored.
-This uses signed remainders, not a normalized nonnegative residue convention.
-
-Only a power immediately followed by `%` receives modular semantics; an
-intervening operation or nested helper establishes a separate evaluation boundary.
-
-These rules apply when the base, exponent, and modulus evaluate to integers.
-`num` still permits arbitrary-precision operands and checks only the final
-integer's range. Without a following modulus, `3 ^ -1` remains the exact
-rational `1/3` before final truncation; for example, `@num(3 ^ -1 * 3)` is `1`.
-`floor` and `ceil` share these expression rules.
+- [@calc](calc.md) — whole numbers, as in Solidity
+- [@floor](floor.md), [@ceil](ceil.md) — round to a whole number
+- [@num.parse](../../../lang/src/helpers/num.parse.md) — a decimal text into base units (like `parseUnits`)
+- [@num.format](../../../lang/src/helpers/num.format.md) — base units into a decimal text (like `formatUnits`)

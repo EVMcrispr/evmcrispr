@@ -1,4 +1,10 @@
-import { defineHelper, ErrorException, isHexString, Num } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  isHexString,
+  Num,
+  roundExactInteger,
+} from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { pad, toHex } from "viem";
 import type Std from "..";
@@ -8,7 +14,7 @@ function fromInteger(value: Num | bigint): string {
   if (value instanceof Num && !value.isInteger()) {
     throw new ErrorException("value must be an integer");
   }
-  const big = value instanceof Num ? value.toBigInt() : value;
+  const big = roundExactInteger(Num(value), "trunc").toBigInt();
   return toHex(BigInt.asUintN(256, big), { size: 32 });
 }
 

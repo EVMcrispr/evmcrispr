@@ -47,7 +47,7 @@ signed results keep their category. Ordinary powers require nonnegative exponent
 The same integer operations, overflow boundaries, and rounding rules execute
 on-chain against live values. Constants obey the same checks.
 
-See `num`, `floor`, and `ceil` for exact off-chain expressions rounded once at the end.
+See `num` for exact off-chain fractions, and `floor` and `ceil` to round them.
 
 ## Modular powers and inverses
 

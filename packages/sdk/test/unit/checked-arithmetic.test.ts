@@ -57,7 +57,7 @@ describe("checked arithmetic", () => {
             ? rational.floorBigInt()
             : mode === "ceil"
               ? rational.ceilBigInt()
-              : rational.toBigInt(),
+              : rational.truncBigInt(),
         );
       }
     }

@@ -12,14 +12,15 @@ export function parseAmountOrMax(
 ): bigint | "max" | RuntimeValue {
   if (isRuntimeValue(value)) return value;
   if (value === "max") return "max";
-  let amount: bigint;
+  let number: Num;
   try {
-    amount = Num(value as string).toBigInt();
+    number = Num(value as string);
   } catch {
     throw new ErrorException(
       `<amount> must be a number or the keyword \`max\`, got ${value}`,
     );
   }
+  const amount = number.toBigInt();
   if (amount < 0n) {
     throw new ErrorException("<amount> must not be negative");
   }

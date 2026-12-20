@@ -60,6 +60,7 @@ test("token reads resolve against the address a call returns", async () => {
     [`@token:allowance!(${LIVE} ${ACCOUNT} ${REGISTRY})`, 6n],
     // 2.5 tokens at 6 decimals.
     [`@token:amount!(${LIVE} 2.5)`, 2_500_000n],
+    [`@token:amount!(${LIVE} @num(2 / 3))`, 666_666n],
     // A live amount: the mock's own answer (6) whole tokens, at 6 decimals.
     [`@token:amount!(${LIVE} ${TOKEN}::!{count()(uint256)})`, 6_000_000n],
     [`@balance!(${LIVE} ${ACCOUNT})`, 6n],

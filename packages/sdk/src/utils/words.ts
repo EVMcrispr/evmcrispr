@@ -63,7 +63,7 @@ function tokenAmountText(
 ): () => Promise<string> {
   return async () => {
     if (!isToken(token)) return "tokens";
-    const units = amount instanceof Num ? amount.toBigInt() : amount;
+    const units = amount instanceof Num ? amount.truncBigInt() : amount;
     return typeof units === "bigint" && units !== maxUint256
       ? (await tokenAmountFormatter(module, token, { compact: true }))(units)
       : tokenLabel(module, token);

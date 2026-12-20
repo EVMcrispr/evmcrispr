@@ -201,7 +201,7 @@ export async function getFlowrate(
 export function parseFlowRateOrZero(value: unknown): bigint {
   let rate: bigint;
   try {
-    rate = Num(value as string).toBigInt();
+    rate = Num(value as string).truncBigInt();
   } catch {
     throw new ErrorException(
       `<rate> must be a flow rate in wei per second — use a rate literal like 100e18/mo, got ${value}`,

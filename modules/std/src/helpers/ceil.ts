@@ -9,7 +9,7 @@ import { evaluateArithmeticExpr, toNum, validateNoEmbeddedOps } from "./_expr";
 export default defineHelper<Std>({
   name: "ceil",
   description:
-    "Evaluate exact rational arithmetic, round the final result toward positive infinity, and check its 256-bit integer range.",
+    "Evaluate arithmetic exactly, like @num, and round the result toward positive infinity, to a 256-bit integer.",
   returnType: "number",
   args: [
     {

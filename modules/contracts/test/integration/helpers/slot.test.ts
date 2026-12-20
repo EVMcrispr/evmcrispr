@@ -76,6 +76,11 @@ describeHelper(
         input: "@contracts:slot.mapping(0 1.5)",
         error: "key must be an integer",
       },
+      {
+        name: "should reject a key of more than 256 bits",
+        input: "@contracts:slot.mapping(0 @num(2 ^ 256))",
+        error: "does not fit uint256",
+      },
     ],
     sampleArgs: ["0", "42"],
   },
@@ -111,6 +116,11 @@ describeHelper(
         name: "should reject a negative index",
         input: "@contracts:slot.array(2 @num(0 - 5))",
         error: "non-negative integer",
+      },
+      {
+        name: "should reject an index of more than 256 bits",
+        input: "@contracts:slot.array(2 @num(2 ^ 256))",
+        error: "does not fit uint256",
       },
       {
         name: "should reject a fractional index",

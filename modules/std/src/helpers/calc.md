@@ -2,7 +2,7 @@
 title: "@calc"
 ---
 
-Evaluate checked 256-bit integer arithmetic; use // for truncating division.
+Evaluate whole-number arithmetic as Solidity does: 256 bits, checked for overflow, with // for truncating division.
 
 **On-chain (`@calc!`)**: The same checked arithmetic evaluated on-chain.
 
@@ -21,6 +21,11 @@ Evaluate checked 256-bit integer arithmetic; use // for truncating division.
 | `[...tokens]` | `any` | Integer arithmetic expression |
 
 <!-- HAND-WRITTEN -->
+
+## Whole numbers, as in Solidity
+
+`@calc(5 // 2)` is 2, and the same expression gives the same result on-chain
+with `@calc!`. For exact fractions, use [@num](num.md), which rounds nothing.
 
 ## Arithmetic rules
 
@@ -48,7 +53,7 @@ signed results keep their category. Ordinary powers require nonnegative exponent
 The same integer operations, overflow boundaries, and rounding rules execute
 on-chain against live values. Constants obey the same checks.
 
-See `num`, `floor`, and `ceil` for exact off-chain expressions rounded once at the end.
+See `num` for exact off-chain fractions, and `floor` and `ceil` to round them.
 
 ## Modular powers and inverses
 

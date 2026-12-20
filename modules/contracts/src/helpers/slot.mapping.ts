@@ -23,11 +23,9 @@ import type Contracts from "..";
 function encodeKey(key: unknown): Hex {
   if (key instanceof Num) {
     if (!key.isInteger()) throw new ErrorException("key must be an integer");
-    return toHex(BigInt.asUintN(256, key.toBigInt()), { size: 32 });
+    return coerceArgType(key, "bytes32") as Hex;
   }
-  if (typeof key === "bigint") {
-    return toHex(BigInt.asUintN(256, key), { size: 32 });
-  }
+  if (typeof key === "bigint") return coerceArgType(key, "bytes32") as Hex;
   if (typeof key === "boolean") {
     return toHex(key ? 1n : 0n, { size: 32 });
   }

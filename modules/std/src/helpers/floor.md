@@ -2,7 +2,7 @@
 title: "@floor"
 ---
 
-Evaluate exact rational arithmetic, round the final result toward negative infinity, and check its 256-bit integer range.
+Evaluate arithmetic exactly, like @num, and round the result toward negative infinity, to a 256-bit integer.
 
 **Returns**: `number`
 

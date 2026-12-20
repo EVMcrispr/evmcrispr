@@ -57,10 +57,6 @@ export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
     if (typeof value === "boolean" || value === undefined || value === null)
       throw new ErrorInvalid("Invalid integer value");
     const number = Num(value);
-    if (!number.isInteger())
-      throw new ErrorInvalid(
-        "Integer ABI arguments require an exact integer; round explicitly",
-      );
     const result = number.toBigInt();
     const bits = BigInt(integer[2] || "256");
     const signed = integer[1] === "int";

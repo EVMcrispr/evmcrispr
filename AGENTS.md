@@ -152,6 +152,10 @@ general smart contract interaction. Scripts run in a web terminal
   `writing-a-module.md`: the SDK has one of each.
 - Helpers return values: a number as a `Num` and a boolean as a boolean,
   never as text (the SDK refuses it).
+- `@num` is exact and rounds nothing; `@calc` is Solidity's whole numbers.
+  When a number goes into a contract call, `Num.toBigInt()` drops decimals
+  that hardly count (1000000.1) and refuses the rest (2.5), by the value
+  alone and never by where it came from.
 - Expressions are typed like Solidity, the same with and without `!`: what
   compares with what is decided in `packages/sdk/src/onchain/composition.ts`,
   a condition is a boolean (`asCondition`), and text is converted only by

@@ -1,6 +1,7 @@
 import type { Hex } from "viem";
 import { encodeFunctionData, encodePacked, numberToHex, parseAbi } from "viem";
 import type { Address } from "../types";
+import { checkedRange } from "../utils/checkedArithmetic";
 
 /**
  * TypeScript mirror of the ERC-8211 (Smart Batching) wire format the v2
@@ -101,11 +102,12 @@ export const ASSERTIONS_ABI = parseAbi([
 //  Constructors
 // ---------------------------------------------------------------------------
 
-const WORD_MASK = (1n << 256n) - 1n;
-
-/** A value as its raw 32-byte word (negatives as two's complement). */
+/** A value as its raw 32-byte word (negatives as two's complement). One that
+ *  does not fit is refused: a number has no size limit before this point. */
 export function toWord(value: bigint): Hex {
-  return numberToHex(value & WORD_MASK, { size: 32 });
+  return numberToHex(BigInt.asUintN(256, checkedRange(value, value < 0n)), {
+    size: 32,
+  });
 }
 
 /** A CALL_DATA RAW_BYTES parameter carrying literal bytes. */

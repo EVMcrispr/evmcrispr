@@ -33,6 +33,18 @@ describeCommand("burn", {
         encodeAction(GNO, "burn(uint256)", [Num(100000000000000000000n)]),
       ],
     },
+    {
+      name: "should drop decimals that hardly count",
+      script: `set $part @num(1000e6 * 2 / 3)\ntoken:burn $part ${GNO}`,
+      expectedActions: [encodeAction(GNO, "burn(uint256)", [666666666n])],
+    },
+  ],
+  errorCases: [
+    ...["2.5", "@num(2.5)", '@num("2.5")', "@num(5 / 2)"].map((amount) => ({
+      name: `should refuse ${amount}, whose decimals count`,
+      script: `token:burn ${amount} ${GNO}`,
+      error: "@token:amount(<token> 2.5)",
+    })),
   ],
 });
 

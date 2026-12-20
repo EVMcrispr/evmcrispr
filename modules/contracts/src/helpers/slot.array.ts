@@ -4,6 +4,7 @@ import {
   ErrorException,
   NodeType,
   Num,
+  roundExactInteger,
 } from "@evmcrispr/sdk";
 import {
   compileOperand,
@@ -15,6 +16,13 @@ import {
 import type { Hex } from "viem";
 import { keccak256, pad, toHex } from "viem";
 import type Contracts from "..";
+
+const elementIndex = (index: unknown): bigint => {
+  const i = Num(index);
+  if (!i.isInteger() || i.num < 0n)
+    throw new ErrorException("index must be a non-negative integer");
+  return roundExactInteger(i, "trunc").num;
+};
 
 export default defineHelper<Contracts>({
   name: "slot.array",
@@ -32,12 +40,9 @@ export default defineHelper<Contracts>({
     { name: "index", type: "number", description: "Element index" },
   ],
   async run(_, { base, index }) {
-    const i = Num(index);
-    if (!i.isInteger() || i.toBigInt() < 0n) {
-      throw new ErrorException("index must be a non-negative integer");
-    }
+    const i = elementIndex(index);
     const start = BigInt(keccak256(base as Hex));
-    return toHex(BigInt.asUintN(256, start + i.toBigInt()), { size: 32 });
+    return toHex(BigInt.asUintN(256, start + i), { size: 32 });
   },
   // keccak256(base) folds at composition (the base is constant), so a
   // live index costs exactly one add. The plain face wraps mod 2^256
@@ -68,14 +73,11 @@ export default defineHelper<Contracts>({
       (indexNode.type !== NodeType.CallExpression &&
         !isBangHelperNode(indexNode))
     ) {
-      const i = Num(await ctx.interpreters.interpretNode(indexNode));
-      if (!i.isInteger() || i.toBigInt() < 0n) {
-        throw new ErrorException("index must be a non-negative integer");
-      }
+      const i = elementIndex(await ctx.interpreters.interpretNode(indexNode));
       return {
         kind: "const",
         cat: "Bytes32",
-        value: toHex(BigInt.asUintN(256, BigInt(start) + i.toBigInt()), {
+        value: toHex(BigInt.asUintN(256, BigInt(start) + i), {
           size: 32,
         }),
       };

@@ -188,6 +188,10 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - The two sides of a comparison are of one kind. Text beside a number, a boolean beside a number or its text, and an address beside a number are errors; they were silently `false`, or converted.
 - A condition is a boolean: write `$x > 0`, not `$x`. It holds for `and`, `or`, `not`, `@bool`, `@ifElse` (also `@ifElse!`), `if`, `loop until` and what the function given to `@all`, `@any`, `@filter`, `@find`, `@count` and `@unique` returns.
 - Text becomes a number or a boolean only when asked, with `@num("2")` and `@bool("true")`. Options and arguments that take a boolean refuse `"true"`, and `@sort` orders numbers written as text as text.
+- `@num` is exact: `@num(5 / 2)` is 2.5, where it was 2, and it no longer has a 256-bit limit. `@calc` is the arithmetic of Solidity. Decimals that hardly count are dropped when a number goes into a contract call, so `token:transfer @num($balance * 2 / 3) $usdc to $recipient` needs no rounding. A script that counted on `@num` dropping the decimals between two calculations writes `@floor`.
+- A number whose decimals do count (one part in 100,000 or more) is refused where a contract takes a whole number: `token:transfer 2.5 $usdc` sent 2 base units, and now says to write `@token:amount($usdc 2.5)`. It is the same for `@num(5 / 2)` or a variable: only the value matters.
+- `@token:amount` drops what is smaller than a base unit, on both faces. It rounded to the nearest one, which could be more than the amount given, and `@token:amount!` reverted.
+- `@bytes32` refuses a number of more than 256 bits, which it cut.
 - A boolean is not a number: `@num(true)` is an error, and so is arithmetic on a boolean read on-chain.
 - Addresses and bytes are compared by value: `0xAB` and `0xab` are equal, where capitals made two addresses different. Bytes of different length are different.
 - The variable of an error capture (`-?!> $e`, `-?/> $e`) holds a boolean, so `if $e` works and `$e == "true"` is an error. `@http:json` gives a boolean for a JSON boolean, `@keys` keeps numbers as numbers, and `@block` returns numbers.

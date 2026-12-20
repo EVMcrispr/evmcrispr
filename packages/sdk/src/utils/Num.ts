@@ -9,6 +9,10 @@ function gcd(a: bigint, b: bigint): bigint {
   return a;
 }
 
+/** Decimals are dropped only while that changes a number by less than one
+ *  part in this many. */
+const INSIGNIFICANT = 100_000n;
+
 class _Num {
   readonly num: bigint;
   readonly den: bigint;
@@ -98,10 +102,24 @@ class _Num {
     return this.den === 1n;
   }
 
-  /** Truncation TOWARD ZERO (bigint division), not a floor: -1.9 gives -1.
-   *  Use {@link floorBigInt}/{@link ceilBigInt} when the rounding direction
-   *  has to be exact for negatives. */
+  /** The whole number a contract gets. Decimals that hardly count are
+   *  dropped, as Solidity divides: 1000000.1 is 1000000. Where they do count
+   *  the number is refused: 2.5 is not 2, and is most likely an amount of
+   *  tokens where base units were expected. */
   toBigInt(): bigint {
+    const whole = this.truncBigInt();
+    const dropped = this.num - whole * this.den;
+    const size = (n: bigint) => (n < 0n ? -n : n);
+    if (size(dropped) * INSIGNIFICANT >= size(this.num) && dropped !== 0n) {
+      throw new Error(
+        `${this} has decimals, and contracts take whole numbers: for an amount of tokens write \`@token:amount(<token> ${this})\`, or round it with \`@floor\``,
+      );
+    }
+    return whole;
+  }
+
+  /** Truncation TOWARD ZERO (bigint division), not a floor: -1.9 gives -1. */
+  truncBigInt(): bigint {
     return this.num / this.den;
   }
 

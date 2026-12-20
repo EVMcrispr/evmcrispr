@@ -5,7 +5,7 @@ import type Std from "..";
 export default defineHelper<Std>({
   name: "calc",
   description:
-    "Evaluate checked 256-bit integer arithmetic; use // for truncating division.",
+    "Evaluate whole-number arithmetic as Solidity does: 256 bits, checked for overflow, with // for truncating division.",
   compileDescription: "The same checked arithmetic evaluated on-chain.",
   returnType: "number",
   args: [

@@ -2,7 +2,7 @@
 title: "@ceil"
 ---
 
-Evaluate exact rational arithmetic, round the final result toward positive infinity, and check its 256-bit integer range.
+Evaluate arithmetic exactly, like @num, and round the result toward positive infinity, to a 256-bit integer.
 
 **Returns**: `number`
 

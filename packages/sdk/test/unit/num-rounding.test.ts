@@ -9,7 +9,7 @@ const RATE_PER_MONTH = Num(10n ** 21n).div(Num(2592000n));
 describe("Num rounding", () => {
   it("leaves whole numbers alone in every direction", () => {
     const n = Num(-7n);
-    expect(n.toBigInt()).toBe(-7n);
+    expect(n.truncBigInt()).toBe(-7n);
     expect(n.floorBigInt()).toBe(-7n);
     expect(n.ceilBigInt()).toBe(-7n);
   });
@@ -24,10 +24,10 @@ describe("Num rounding", () => {
     expect(almostTwo.ceilBigInt()).toBe(2n);
   });
 
-  it("floors a negative fraction away from zero, unlike toBigInt", () => {
+  it("floors a negative fraction away from zero, unlike truncBigInt", () => {
     const n = Num("-1.9");
-    // toBigInt truncates toward zero — the reason floor/ceil exist.
-    expect(n.toBigInt()).toBe(-1n);
+    // truncBigInt truncates toward zero — the reason floor/ceil exist.
+    expect(n.truncBigInt()).toBe(-1n);
     expect(n.floorBigInt()).toBe(-2n);
     expect(n.ceilBigInt()).toBe(-1n);
   });

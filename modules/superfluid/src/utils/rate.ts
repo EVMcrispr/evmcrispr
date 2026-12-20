@@ -13,7 +13,7 @@ function toRate(value: unknown, name: string): bigint {
   try {
     // Rate literals like `1000e18/mo` arrive as exact rationals; flooring
     // to wei/second happens only here, at encode time.
-    rate = Num(value as string).toBigInt();
+    rate = Num(value as string).truncBigInt();
   } catch {
     throw new ErrorException(
       `${name} must be a flow rate in wei per second — use a rate literal like 1000e18/mo, got ${value}`,

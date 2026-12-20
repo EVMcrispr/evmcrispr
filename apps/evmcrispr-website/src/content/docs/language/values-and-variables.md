@@ -53,12 +53,21 @@ circom:prove $proof --wasm ipfs://QmWasm --zkey ipfs://QmZkey --inputs $inputs
 
 ## Arithmetic & Boolean Expressions
 
-Use `@num()` for arithmetic and `@bool()` for boolean logic:
+There are two kinds of arithmetic, and `@bool()` for boolean logic:
+
+- `@num()` is exact: `@num(5 / 2)` is 2.5, and nothing is rounded.
+- `@calc()` works as Solidity does, with whole numbers of 256 bits:
+  `@calc(5 // 2)` is 2.
+
+Contracts take whole numbers only, so decimals that hardly count are dropped when
+a number goes into a contract call, and not before. 1000000.1 is sent as 1000000,
+while 2.5 is an error, because 2 is a different amount:
 
 ```evml
 set $a 1
 set $b 2
 set $total @num($a + $b * 2)
+set $share @num($total * 2 / 3)
 
 set $x 5
 set $y 50

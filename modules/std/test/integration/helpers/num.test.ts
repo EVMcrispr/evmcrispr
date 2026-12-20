@@ -6,6 +6,25 @@ import { describeHelper } from "@evmcrispr/test-utils/evml";
 describeHelper("@num", {
   skipArgLengthCheck: true,
   cases: [
+    ...(
+      [
+        [`@num("1.9")`, "1.9"],
+        [`@num("-0.5")`, "-0.5"],
+        ["@num(1.9)", "1.9"],
+        [`@num("1.9" + 1)`, "2.9"],
+        ["@num(5 / 2)", "2.5"],
+        ["@num(-5 / 2)", "-2.5"],
+        ["@num(1 / 3 * 3)", "1"],
+        ["@num(@num(1 / 3) * 3)", "1"],
+        ["@num(2 ^ 300)", String(2n ** 300n)],
+      ] as const
+    ).map(([input, expected]) => ({
+      name: `should give ${expected} for ${input}`,
+      input,
+      validate: (result: Num) => {
+        expect(result.eq(Num(expected))).to.be.true;
+      },
+    })),
     {
       name: "should convert a string to a number",
       input: `@num("42")`,
@@ -94,6 +113,10 @@ describeHelper("@num", {
   ],
   docCases: [
     { description: "Basic arithmetic", code: `set $sum @num(1 + 2)` },
+    {
+      description: "Division keeps the fraction",
+      code: `set $half @num(5 / 2)`,
+    },
     { description: "Exponentiation", code: `set $pow @num(2 ^ 10)` },
     {
       description: "Expression with variables",

@@ -23,6 +23,16 @@ describeHelper(
         expected: 500000000000000000n,
       },
       {
+        name: "should drop what is smaller than a base unit",
+        input: "@token:amount(DAI @num(2 / 3))",
+        expected: 666666666666666666n,
+      },
+      {
+        name: "should drop it however small the amount",
+        input: "@token:amount(DAI @num(5 / 2 / 1e18))",
+        expected: 2n,
+      },
+      {
         name: "should convert native token amount to base units",
         input: "@token:amount(XDAI 1)",
         expected: 10n ** 18n,

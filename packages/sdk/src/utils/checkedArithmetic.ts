@@ -55,7 +55,7 @@ export function roundExactInteger(value: Num, mode: CheckedRounding): Num {
       ? value.floorBigInt()
       : mode === "ceil"
         ? value.ceilBigInt()
-        : value.toBigInt();
+        : value.truncBigInt();
   return checkedNum({ value: n, signed: n < 0n });
 }
 export function checkedBinary(

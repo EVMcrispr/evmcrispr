@@ -108,19 +108,19 @@ describeCommand("assert (token on-chain faces)", {
       },
     },
     {
-      name: "scales a fractional @amount! mantissa with decimals minus k",
+      name: "scales a fractional @amount! with one exact mulDiv",
       script: `assert @totalSupply!(DAI) >= @amount!(DAI 1.5)`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { b } = d.expectOpJudge(param, "ge(uint256,uint256)");
-        // mul(15, exp(10, sub(decimals(), 1)))
-        const mulArgs = d.opReadOf(b, "mul(uint256,uint256)");
-        d.expectRawWord(mulArgs[0], 15n);
-        const expArgs = d.opReadOf(mulArgs[1], "exp(uint256,uint256)");
+        // mulDiv(3, exp(10, decimals()), 2, trunc)
+        const args = d.opReadOf(b, "mulDiv(uint256,uint256,uint256,uint8)");
+        d.expectRawWord(args[0], 3n);
+        const expArgs = d.opReadOf(args[1], "exp(uint256,uint256)");
         d.expectRawWord(expArgs[0], 10n);
-        const subArgs = d.opReadOf(expArgs[1], "sub(uint256,uint256)");
-        expect(d.staticCallOf(subArgs[0]).target).to.equal(DAI);
-        d.expectRawWord(subArgs[1], 1n);
+        expect(d.staticCallOf(expArgs[1]).target).to.equal(DAI);
+        d.expectRawWord(args[2], 2n);
+        d.expectRawWord(args[3], 0n);
       },
     },
     {
@@ -139,6 +139,15 @@ describeCommand("assert (token on-chain faces)", {
       script: `assert @totalSupply!(XDAI) > 0`,
       error: "native token has no total supply",
     },
+    ...[
+      "@amount!(DAI @num(2 ^ 256))",
+      "@amount!(DAI @num(1 + 1 / 2 ^ 300))",
+      "@num(2 ^ 256 + 1)",
+    ].map((bound) => ({
+      name: `rejects ${bound}, which takes more than 256 bits`,
+      script: `assert @totalSupply!(DAI) >= ${bound}`,
+      error: "does not fit uint256",
+    })),
     {
       name: "rejects a negative @amount!",
       script: `assert @totalSupply!(DAI) >= @amount!(DAI -1)`,

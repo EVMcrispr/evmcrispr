@@ -1,9 +1,10 @@
 import { getChainNativeCurrency, resolveToken } from "@evmcrispr/module-std";
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, isNum, Num } from "@evmcrispr/sdk";
 import {
   compileOperand,
   isLiveArg,
   materializeWord,
+  OP_SELECTORS,
   opReadParam,
   opSelector,
   rawParam,
@@ -12,13 +13,12 @@ import {
   toWord,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
-import {
-  parseAbiItem,
-  parseUnits,
-  toFunctionSelector,
-  zeroAddress,
-} from "viem";
+import { parseAbiItem, toFunctionSelector, zeroAddress } from "viem";
 import type Token from "..";
+
+/** Base units are whole: what is left over after them is dropped. */
+const toBaseUnits = (amount: Num, decimals: number): Num =>
+  Num.fromBigInt(amount.mul(Num(10n ** BigInt(decimals))).truncBigInt());
 
 export default defineHelper<Token>({
   name: "amount",
@@ -41,7 +41,7 @@ export default defineHelper<Token>({
     if (tokenAddr === zeroAddress) {
       const chain = await module.getChain();
       const { decimals } = getChainNativeCurrency(chain);
-      return Num.fromBigInt(parseUnits(String(amount), decimals));
+      return toBaseUnits(Num(amount), decimals);
     }
 
     const client = await module.getClient();
@@ -50,7 +50,7 @@ export default defineHelper<Token>({
       abi: [parseAbiItem("function decimals() view returns (uint8)")],
       functionName: "decimals",
     });
-    return Num.fromBigInt(parseUnits(String(amount), decimals));
+    return toBaseUnits(Num(amount), decimals);
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {
@@ -105,14 +105,13 @@ export default defineHelper<Token>({
         };
       }
     }
-    const amount = String(
-      await ctx.interpreters.interpretNode(node.args[1]),
-    ).trim();
-    if (!/^\d+(\.\d+)?$/.test(amount)) {
+    const value = await ctx.interpreters.interpretNode(node.args[1]);
+    if (!isNum(value) || Num(value).lt(Num(0n))) {
       throw new ErrorException(
-        `@amount! amount must be a non-negative decimal number, got ${amount}`,
+        `@amount! amount must be a non-negative decimal number, got ${value}`,
       );
     }
+    const amount = Num(value);
     if (token === zeroAddress) {
       // The native token's decimals are a chain constant: fold fully.
       const chain = await ctx.module.getChain();
@@ -120,29 +119,25 @@ export default defineHelper<Token>({
       return {
         kind: "const",
         cat: "Uint",
-        value: Num.fromBigInt(parseUnits(amount, decimals)),
+        value: toBaseUnits(amount, decimals),
       };
     }
-    // amount = mantissa / 10^k: base units are
-    // mul(mantissa, exp(10, decimals - k)) against the LIVE decimals
-    // read — reverts at assertion time if the token has fewer than k
-    // decimals (no silent truncation).
-    const [whole, fraction = ""] = amount.split(".");
-    const trimmed = fraction.replace(/0+$/, "");
-    const mantissa = BigInt(whole + trimmed);
-    const k = BigInt(trimmed.length);
-    const decimalsParam = decimalsOf();
-    const exponent =
-      k === 0n
-        ? decimalsParam
-        : wordOpParam(ctx, "sub", false, decimalsParam, rawParam(toWord(k)));
+    // Base units are amount * 10^decimals against the LIVE decimals read;
+    // a fraction multiplies first and divides once, dropping the remainder.
     const scale = opReadParam(ctx, opSelector("exp"), [
       rawParam(toWord(10n)),
-      exponent,
+      decimalsOf(),
     ]);
     return {
       kind: "call",
-      param: wordOpParam(ctx, "mul", false, rawParam(toWord(mantissa)), scale),
+      param: amount.isInteger()
+        ? wordOpParam(ctx, "mul", false, rawParam(toWord(amount.num)), scale)
+        : opReadParam(ctx, OP_SELECTORS.mulDiv, [
+            rawParam(toWord(amount.num)),
+            scale,
+            rawParam(toWord(amount.den)),
+            rawParam(toWord(0n)),
+          ]),
       cat: "Uint",
     };
   },
