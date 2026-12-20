@@ -101,6 +101,13 @@ export class ModuleSchemaProvider {
     return true;
   }
 
+  /** The return type `moduleName` declares for helper `name`. Left out for a
+   *  module written in EVML: nothing checks what its `def`s return. */
+  helperReturnType(moduleName: string, name: string): unknown {
+    const mod = this.#modules.get(moduleName);
+    return mod?.synthetic ? undefined : mod?.helperReturnTypes?.[name];
+  }
+
   /** Declared config variables of `moduleName` (empty when none/unknown). */
   configDefs(moduleName: string): ConfigDef[] {
     return this.#modules.get(moduleName)?.configs ?? [];

@@ -12,6 +12,7 @@ export {
   NodeError,
 } from "./errors";
 export { IPFS_GATEWAY, IPFSResolver } from "./IPFSResolver";
+export type { Category } from "./onchain/composition";
 export type { SmartBatchAction } from "./onchain/smart-types";
 export {
   type AddressLiteralNode,
@@ -126,6 +127,7 @@ export {
   transportUrl,
 } from "./utils/chains";
 export { UINT256_MAX } from "./utils/checkedArithmetic";
+export { categoryOf, comparisonIssue } from "./utils/compare";
 export {
   clearContractSourceCache,
   fetchContractSource,

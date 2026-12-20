@@ -63,6 +63,24 @@ function hint(l: Category, r: Category): string {
   return "";
 }
 
+// A short hex literal is a number beside a word, as in Solidity.
+const asWord = (l: Category, r: Category): [Category, Category] => {
+  if (l === "Bytes" && r === "Bytes") return [l, r];
+  const word = (cat: Category) => (cat === "Bytes" ? "Uint" : cat);
+  return [word(l), word(r)];
+};
+
+/** Why two kinds cannot be compared with an operator as a script writes it,
+ *  or undefined when they can. */
+export function comparisonIssue(
+  symbol: string,
+  l: Category,
+  r: Category,
+): string | undefined {
+  const check = checkCmp(CMP_SYMBOL[symbol], ...asWord(l, r));
+  return check.ok ? undefined : check.reason + hint(l, r);
+}
+
 /** `left <op> right`. Two values that cannot be compared are refused. */
 export function compareValues(
   op: CmpOpName,
@@ -73,10 +91,8 @@ export function compareValues(
   const r = categoryOf(right);
   if (!l || !r)
     return refuse("an array has no comparison: compare its elements");
-  // A short hex literal is a number beside a word, as in Solidity.
   const both = l === "Bytes" && r === "Bytes";
-  const word = (cat: Category) => (cat === "Bytes" && !both ? "Uint" : cat);
-  const check = checkCmp(op, word(l), word(r));
+  const check = checkCmp(op, ...asWord(l, r));
   if (!check.ok) return refuse(check.reason + hint(l, r));
   if (l === "Bool" || l === "String") return (left === right) === (op === "Eq");
   if (both)

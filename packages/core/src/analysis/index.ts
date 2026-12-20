@@ -45,6 +45,16 @@ import { collectLineDeclaredErrors } from "../errors/declarations";
 import { parseScript } from "../parsers/script";
 import type { StaticImportRef } from "./declarations";
 import { staticDeclarationLookup } from "./declarations";
+import type { Kinds, TypeIssue } from "./expressionTypes";
+import {
+  booleanIssues,
+  conditionIssue,
+  isOperatorToken,
+  kindsOfCall,
+  kindsOfLiteral,
+  kindsOfReturn,
+  numberIssue,
+} from "./expressionTypes";
 import { ModuleSchemaProvider } from "./moduleSchemas";
 
 /** One enclosing batch context (batch / connect / forward) on the walk
@@ -375,6 +385,9 @@ interface AnalyzerMeta {
   defHelpers: Set<string>;
   /** every variable name defined anywhere in the script. */
   everDefined: Set<string>;
+  /** every value `set` gives a variable, or null when something else also
+   *  defines it and its type is unknown. */
+  assigned: Map<string, Node[] | null>;
   /** inline `module` names seen (for duplicate detection). */
   inlineModules: Set<string>;
   /** inline module names that collide with an already-loaded schema. */
@@ -393,6 +406,7 @@ class SemanticAnalyzer {
     defCommands: new Set(),
     defHelpers: new Set(),
     everDefined: new Set(),
+    assigned: new Map(),
     inlineModules: new Set(),
     collidingModules: new Set(),
   };
@@ -493,6 +507,7 @@ class SemanticAnalyzer {
         } else if (nameNode?.type === NodeType.HelperFunctionExpression) {
           this.#meta.defHelpers.add((nameNode as HelperFunctionNode).name);
         }
+        this.#collectUnknownVariables(c.args);
         continue; // don't descend into def bodies
       }
 
@@ -503,11 +518,51 @@ class SemanticAnalyzer {
       const cmd = await this.#resolveCommand(c);
       if (cmd) this.#collectVariableDefs(c, cmd, this.#meta.everDefined);
 
+      this.#collectAssignments(c, cmd);
+
       // Recurse into block bodies.
       for (const blk of this.#blocks(c)) {
         await this.#collectMeta(blk.body);
       }
     }
+  }
+
+  /** Note what `set` gives a variable, and the names anything else defines. */
+  #collectAssignments(
+    c: CommandExpressionNode,
+    cmd: ICommand | undefined,
+  ): void {
+    const { assigned } = this.#meta;
+    if (!cmd) this.#collectUnknownVariables(c.args);
+    const names = new Set<string>();
+    if (cmd) this.#collectVariableDefs(c, cmd, names);
+    const value = this.#isStd(c, "set") ? c.args[1] : undefined;
+    const single = c.args[0]?.type === NodeType.VariableIdentifier;
+    for (const name of names) {
+      const known = assigned.get(name);
+      if (!value || !single) assigned.set(name, null);
+      else if (known !== null) assigned.set(name, [...(known ?? []), value]);
+    }
+    const captured = new Set<string>();
+    this.#collectCaptureDefs(c, captured);
+    for (const name of captured) assigned.set(name, null);
+  }
+
+  /** Every variable named in a part of the script the analysis cannot read:
+   *  it may be given any value there. */
+  #collectUnknownVariables(node: unknown): void {
+    if (!node || typeof node !== "object") return;
+    const { type, value } = node as Node;
+    if (type === NodeType.VariableIdentifier)
+      this.#meta.assigned.set(String(value), null);
+    for (const [key, child] of Object.entries(node))
+      if (key !== "loc") this.#collectUnknownVariables(child);
+  }
+
+  #isStd(c: CommandExpressionNode, name: string): boolean {
+    if (c.name !== name || (c.module ?? "std") !== "std") return false;
+    const { importedCommands, defCommands } = this.#meta;
+    return !!c.module || !(importedCommands.has(name) || defCommands.has(name));
   }
 
   #runtimeNames = new Set<string>();
@@ -1066,6 +1121,8 @@ class SemanticAnalyzer {
     // 7. Helpers anywhere in the args (module-agnostic resolution).
     await this.#checkHelpers(c, batchStack);
 
+    this.#checkExpressionTypes(c, cmd);
+
     // 7a. Error captures, each family against its own source: refusals
     // against the union the command and its helpers declare, reverts
     // against what is legible offline. Runs after resolution and for every
@@ -1327,6 +1384,125 @@ class SemanticAnalyzer {
       } catch (e: any) {
         this.#diagnostics.push(diag(node, e.message, "literal-type-mismatch"));
       }
+    }
+  }
+
+  /** The kinds the value of `node` could have; undefined when unknown. */
+  #kindsOf = (node: Node): Kinds => {
+    if (node.type === NodeType.CallExpression)
+      return kindsOfCall(node as CallExpressionNode);
+    if (node.type === NodeType.HelperFunctionExpression) {
+      const owner = this.#helperOwner(node as HelperFunctionNode);
+      return (
+        owner &&
+        kindsOfReturn(this.#schemas.helperReturnType(owner.module, owner.name))
+      );
+    }
+    if (node.type !== NodeType.VariableIdentifier) return kindsOfLiteral(node);
+    // A variable is any of the values the script sets it to, through other
+    // variables too.
+    const kinds = new Set<NonNullable<Kinds>[number]>();
+    const names = new Set([String(node.value)]);
+    for (const name of names) {
+      const values = this.#meta.assigned.get(name);
+      if (!values) return undefined;
+      for (const value of values) {
+        if (value.type === NodeType.VariableIdentifier) {
+          names.add(String(value.value));
+          continue;
+        }
+        const known = this.#kindsOf(value);
+        if (!known) return undefined;
+        for (const kind of known) kinds.add(kind);
+      }
+    }
+    return [...kinds];
+  };
+
+  /** The module and local name a helper resolves to, when it is a module's. */
+  #helperOwner(
+    h: HelperFunctionNode,
+  ): { module: string; name: string } | undefined {
+    if (h.module) return { module: h.module, name: h.name };
+    if (this.#meta.defHelpers.has(h.name)) return undefined;
+    const imported = this.#meta.importedHelpers.get(h.name);
+    if (imported) return { module: imported.module, name: imported.sourceName };
+    return this.#schemas.hasHelper("std", h.name)
+      ? { module: "std", name: h.name }
+      : undefined;
+  }
+
+  /** Expressions and conditions that fail whatever their values are: text
+   *  compared with a number, a number used as a condition. */
+  #checkExpressionTypes(
+    c: CommandExpressionNode,
+    cmd: ICommand | undefined,
+  ): void {
+    const report = (issues: (TypeIssue | undefined)[]) => {
+      for (const issue of issues) {
+        if (!issue) continue;
+        const { from, to, message } = issue;
+        const loc = from.loc && to.loc && { ...from.loc, end: to.loc.end };
+        this.#diagnostics.push(
+          diag({ ...from, loc } as Node, capitalize(message), "type-mismatch"),
+        );
+      }
+    };
+    const condition = (node: Node, what: string) =>
+      conditionIssue(
+        { kinds: this.#kindsOf(node), from: node, to: node },
+        what,
+      );
+
+    for (const h of lineHelpers(c)) {
+      const owner = this.#helperOwner(h);
+      if (owner?.module !== "std") continue;
+      if (h.args.some((arg) => arg.type === NodeType.NamedArg)) continue;
+      const [only, ...rest] = h.args;
+      switch (owner.name.replace(/!$/, "")) {
+        case "bool": {
+          // On its own, text is converted: `@bool("true")`.
+          const converts =
+            !rest.length &&
+            !!only &&
+            (only.type === NodeType.StringLiteral
+              ? only.value === "true" || only.value === "false"
+              : this.#kindsOf(only)?.includes("String"));
+          if (!converts)
+            report(booleanIssues(h.args, this.#kindsOf, "@bool: the result"));
+          break;
+        }
+        case "ifElse": {
+          const end = h.args.findIndex((arg) => isOperatorToken(arg) === "?");
+          // A `?` inside parentheses belongs to a nested ternary.
+          const nodes = h.args.slice(0, Math.max(end, 0));
+          report(booleanIssues(nodes, this.#kindsOf, "the condition"));
+          break;
+        }
+        case "num":
+        case "calc":
+          report(h.args.map((arg) => numberIssue(arg, this.#kindsOf(arg))));
+      }
+    }
+
+    if (this.#isStd(c, "assert")) {
+      const [left, operator, right] = c.args;
+      if (left && operator && right)
+        report(booleanIssues([left, operator, right], this.#kindsOf, ""));
+    }
+    if (this.#isStd(c, "loop") && loopConnector(c) === "until" && c.args[1])
+      report([condition(c.args[1], "<condition>")]);
+
+    if (!cmd) return;
+    c.args.forEach((node, i) => {
+      const def = cmd.argDefs[resolveArgDefIndex(cmd.argDefs, c.args, i)];
+      // A literal is checked with the other literals.
+      if (def?.type === "bool" && !LITERAL_NODE_TYPES.has(node.type))
+        report([condition(node, `<${def.name}>`)]);
+    });
+    for (const opt of c.opts) {
+      const def = cmd.optDefs.find((o) => o.name === opt.name);
+      if (def?.type === "bool") report([condition(opt.value, `--${def.name}`)]);
     }
   }
 
