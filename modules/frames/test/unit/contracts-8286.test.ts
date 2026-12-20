@@ -33,6 +33,13 @@ for (const [name, abi, bytecode, deployedBytecode, immutableReferences] of [
     artifacts.leanSphincsFrameValidatorDeployedBytecode,
     artifacts.leanSphincsFrameValidatorImmutableReferences,
   ],
+  [
+    "validators/ThresholdFrameValidator",
+    artifacts.thresholdFrameValidatorAbi,
+    artifacts.thresholdFrameValidatorBytecode,
+    artifacts.thresholdFrameValidatorDeployedBytecode,
+    artifacts.thresholdFrameValidatorImmutableReferences,
+  ],
 ] as const) {
   it(`reproduces ${name}'s deployment and runtime from pinned sources`, () => {
     expect(bytecode).toMatch(/^0x[0-9a-f]+$/);

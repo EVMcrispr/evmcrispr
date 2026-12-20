@@ -135,7 +135,10 @@ export async function replay(plan: Fixtures) {
   return { result, final };
 }
 
-export async function transition(plan: Fixtures) {
+export type Setup = Pick<Fixtures, "owner" | "helper" | "setup">;
+export async function transition(
+  plan: Setup & { tests: { raw: `0x${string}` }[] },
+) {
   assert(
     process.env.NETHERMIND_ROOT,
     "Set NETHERMIND_ROOT to the built source tree",

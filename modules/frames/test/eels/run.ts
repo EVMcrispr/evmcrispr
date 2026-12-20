@@ -1,4 +1,4 @@
-// Raw type-6 frames intentionally bypass EVML and its account/policy checks.
+// Only the sponsored example uses EVML. Negative controls deliberately sign raw frames.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { encodeErc7579Execution } from "@evmcrispr/sdk/onchain/compiler";
@@ -176,6 +176,7 @@ type Expect = {
   transferred?: number;
   trace?: number;
   pqClaim?: boolean;
+  claimKeys?: readonly Hex[];
   claims?: number;
 } & (
   | { status: number[] }
@@ -205,6 +206,7 @@ const upstream = {
   ...rejected,
 };
 const builders = {
+  receiver,
   account,
   deploy,
   sign,
@@ -219,10 +221,15 @@ const builders = {
 };
 export type Builders = typeof builders;
 let pq: { validator: Address; key: Hex } | undefined;
-if (process.argv.includes("--pq")) {
+const runSponsored = process.argv.includes("--sponsored");
+if (runSponsored) assert.deepEqual(process.argv.slice(2), ["--sponsored"]);
+if (process.argv.includes("--threshold")) {
+  const { thresholdCases } = await import("./threshold");
+  await thresholdCases(builders, tests);
+} else if (process.argv.includes("--pq")) {
   const { pqCases } = await import("./pq");
   pq = await pqCases(builders, tests);
-} else {
+} else if (!runSponsored) {
   for (const [sender, makeCall, trace] of [
     [protocol, send, 0],
     [contract, dispatch, 1],
@@ -424,7 +431,10 @@ const fixtures = {
   receiver,
 };
 export type Fixtures = typeof fixtures;
-if (process.argv.includes("--fixtures")) {
+if (runSponsored) {
+  const { sponsored } = await import("../examples/sponsored");
+  await sponsored(builders, { owner: owner.address, helper, setup, upstream });
+} else if (process.argv.includes("--fixtures")) {
   console.log(JSON.stringify(fixtures));
 } else if (process.argv.includes("--compare")) {
   const { compare } = await import("./compare");

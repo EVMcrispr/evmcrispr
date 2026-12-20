@@ -888,3 +888,48 @@ test("offline proof verification binds bytes even when two proofs have the same 
   await expect(verify(raw)).rejects.toThrow(/cancel/i);
   expect(events).toEqual(["verify", "verify"]);
 });
+
+test("offline verification checks every canonical proof without expanding the send gate", async () => {
+  const payer = privateKeyToAccount(padHex("0x02"));
+  const payment = { ...proof, key: padHex(payer.address) };
+  const multi = (second: frames.ProofFrameRequest["frames"][number]) =>
+    frames.reviewProofFrameTransaction({
+      ...input,
+      frames: [proof, second, verify, call],
+    });
+  const request = multi(payment);
+  const a = await sign(request),
+    b = await sign(request, payer);
+  const raw = frames.finalizeProofFrameTransaction(request, [
+    a,
+    b,
+  ]).rawTransaction;
+  expect(
+    (await frames.verifyProofFrameSignatures(request, [a, b])).rawTransaction,
+  ).toBe(raw);
+  await expect(
+    frames.verifyProofFrameSignatures(request, [a, a]),
+  ).rejects.toThrow(/signer/);
+  await expect(frames.verifyProofFrameSignature(request, raw)).rejects.toThrow(
+    /self-paid/,
+  );
+  for (const changed of [
+    { ...payment, message: padHex("0x01") },
+    { ...payment, target: sender },
+  ] as const) {
+    const invalid = multi(changed);
+    await expect(
+      frames.verifyProofFrameSignatures(invalid, [
+        await sign(invalid),
+        await sign(invalid, payer),
+      ]),
+    ).rejects.toThrow(/unsupported/i);
+  }
+  const empty = frames.reviewProofFrameTransaction({
+    ...input,
+    frames: [verify, call],
+  });
+  await expect(frames.verifyProofFrameSignatures(empty, [])).rejects.toThrow(
+    /proof/i,
+  );
+});

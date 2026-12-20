@@ -139,3 +139,17 @@ export function withFrameAccounts(input: FrameAccountHost): typeof Frames {
     };
   };
 }
+
+export {
+  finalizeThresholdTransaction,
+  reviewThresholdTransaction,
+  type ThresholdDeployment,
+  type ThresholdIntent,
+  type ThresholdReview,
+} from "./policy";
+export {
+  encodeThresholdPolicy,
+  type ThresholdAccount,
+  type ThresholdPolicy,
+  thresholdAccount,
+} from "./policy-config";

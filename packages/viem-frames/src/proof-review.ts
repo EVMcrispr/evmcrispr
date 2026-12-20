@@ -68,9 +68,9 @@ function requireReview(review: ProofFrameReview) {
 export function requireSelfPaidReview(review: ProofFrameReview) {
   requireReview(review);
   const [proof, verify, ...body] = review.request.frames;
+  const identity = canonicalProof(proof);
   if (
-    proof?.mode !== 3 ||
-    !/^0x0{64}$/.test(proof.message) ||
+    !identity ||
     verify?.mode !== 1 ||
     verify.flags !== 3 ||
     !body.length ||
@@ -79,6 +79,13 @@ export function requireSelfPaidReview(review: ProofFrameReview) {
     )
   )
     throw new Error("Unsupported self-paid proof frame review");
+  return identity;
+}
+
+export function canonicalProof(
+  proof: ProofFrameReview["request"]["frames"][number],
+) {
+  if (proof?.mode !== 3 || !/^0x0{64}$/.test(proof.message)) return undefined;
   const { key, target, limits, proofLength } = proof;
   if (
     target?.toLowerCase() === leanSphincs.verifier &&
@@ -95,7 +102,7 @@ export function requireSelfPaidReview(review: ProofFrameReview) {
     proofLength === 65
   )
     return { key, scheme: "secp256k1" } as const;
-  throw new Error("Unsupported self-paid proof frame review");
+  return undefined;
 }
 
 function attachProofs(

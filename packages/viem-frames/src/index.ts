@@ -80,6 +80,7 @@ export {
   type ProofFrameResult,
   sendProofFrameTransaction,
   verifyProofFrameSignature,
+  verifyProofFrameSignatures,
 } from "./proof-send";
 export {
   describeFrameTransaction,

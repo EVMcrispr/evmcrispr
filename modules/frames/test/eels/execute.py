@@ -186,6 +186,12 @@ def run(env, output, case, upstream=False):
     receiver = address(plan["receiver"])
     cumulative = int(output.cumulative_gas_used)
     approvals, errors, claims, trace = [], [], [], []
+    sponsored = not upstream and plan.get("sponsored")
+    if sponsored:
+        verify = [ft.resolve_frame_target(tx, f) for f in tx.frames if f.mode == ft.FrameMode.VERIFY]
+        assert len(verify) == 2 and verify[0] == tx.sender
+        first, second = (ft.resolve_frame_target(tx, f) for f in tx.frames if f.mode == ft.FrameMode.SENDER)
+    attempts, validators, reverted = [], [], []
 
     if case.get("pqClaim"):
         verifier = 0x81A3
@@ -193,6 +199,15 @@ def run(env, output, case, upstream=False):
     else:
         verifier = 0x81A1
         claim = b"\x20\x20" + address(plan["owner"]).rjust(32, b"\0") + bytes(32)
+
+    def expected_claim(index):
+        if "claimKeys" not in case:
+            return verifier, claim
+        key = unhex(case["claimKeys"][index])
+        if len(key) == 20:
+            return 0x81A1, b"\x20\x20" + key.rjust(32, b"\0") + bytes(32)
+        assert len(key) == 36
+        return 0x81A3, b"\x24\x20" + key + bytes(32)
 
     def observe(evm, event):
         if not isinstance(event, OpStart):
@@ -202,14 +217,22 @@ def run(env, output, case, upstream=False):
             assert evm.is_static
             arg = evm.stack[-2] if op in CALLS else evm.stack[-1] if evm.stack else None
             trace.append((event.op, evm.current_target, arg))
+        if sponsored and op == 0xFA and to_address_masked(evm.stack[-2]) == address(plan["validator"]):
+            validators.append("0x" + evm.current_target.hex())
         if op == 0xAA:
-            assert evm.current_target == tx.sender
-            assert evm.code_address == compute_contract_address(tx.sender, Uint(1))
+            caller = evm.current_target
+            assert caller == (verify[len(approvals)] if sponsored else tx.sender)
+            assert evm.code_address == compute_contract_address(caller, Uint(1))
             approvals.append(int(evm.stack[-3]))
+            attempts.append({"account": "0x" + caller.hex(), "scope": approvals[-1]})
         if op == 0xB4:
-            assert list(map(int, evm.stack[-3:])) == [len(claim), 0, verifier]
-            claims.append(bytes(evm.memory[:len(claim)]))
+            target, query = expected_claim(len(claims))
+            assert evm.is_static
+            assert list(map(int, evm.stack[-3:])) == [len(query), 0, target]
+            assert bytes(evm.memory[:len(query)]) == query
+            claims.append(query)
         if op == 0xFD:
+            reverted.append("0x" + evm.current_target.hex())
             size, start = map(int, evm.stack[-2:])
             errors.append(bytes(evm.memory[start:start + size])[:4])
 
@@ -227,16 +250,17 @@ def run(env, output, case, upstream=False):
         assert status == case.get("status"), (status, errors)
         if "trace" in case:
             check_prefix(env.state, tx, frames, trace, case["trace"])
-        assert payer == tx.sender
-        assert accounts[payer].nonce == before[payer].nonce + Uint(1)
-        sent = case.get("transferred", 0)
         # One wei base fee and one wei tip. The receipt includes any refund.
         gas = int.from_bytes(cumulative_after) - cumulative
-        assert int(before[payer].balance) - int(accounts[payer].balance) == 2 * gas + sent
-        if plan.get("pq"):
-            print(f"  {case['hash']} payer 0x{payer.hex()} gas {gas} status {status}")
-        received = int(accounts.get(receiver, EMPTY_ACCOUNT).balance)
-        assert received - int(before.get(receiver, EMPTY_ACCOUNT).balance) == sent
+        if not sponsored:
+            assert payer == tx.sender
+            assert accounts[payer].nonce == before[payer].nonce + Uint(1)
+            sent = case.get("transferred", 0)
+            assert int(before[payer].balance) - int(accounts[payer].balance) == 2 * gas + sent
+            if plan.get("pq"):
+                print(f"  {case['hash']} payer 0x{payer.hex()} gas {gas} status {status}")
+            received = int(accounts.get(receiver, EMPTY_ACCOUNT).balance)
+            assert received - int(before.get(receiver, EMPTY_ACCOUNT).balance) == sent
         evidence = {
             "payer": "0x" + payer.hex(), "gas": gas,
             "frames": [
@@ -248,11 +272,33 @@ def run(env, output, case, upstream=False):
     assert approvals == case["approvals"], approvals
     expected = [keccak256((name + "()").encode())[:4] if name else b"" for name in case.get("errors", [])]
     assert errors == expected, errors
-    assert all(query == claim for query in claims)
+    if "claimKeys" in case:
+        assert len(claims) == len(case["claimKeys"])
     if upstream or "trace" in case:
         assert claims == [claim]
     if "claims" in case:
         assert len(claims) == case["claims"]
+    if sponsored:
+        def delta(addr):
+            previous = before.get(addr, EMPTY_ACCOUNT)
+            current = accounts.get(addr, EMPTY_ACCOUNT)
+            return {"address": "0x" + addr.hex(),
+                    "balanceWei": int(current.balance) - int(previous.balance),
+                    "nonce": int(current.nonce) - int(previous.nonce)}
+
+        if case.get("reject") == "VERIFY frame failed":
+            assert reverted == ["0x" + verify[len(approvals)].hex()]
+        assert validators == [a["account"] for a in attempts] + reverted
+        evidence = {
+            **(evidence or {"reject": case["reject"]}),
+            "hash": case["hash"], "approvals": attempts, "reverted": reverted,
+            "validator": plan["validator"], "validatorCallsFrom": validators,
+            "claimQueries": len(claims),
+            "deltas": {
+                "sender": delta(tx.sender), "payer": delta(verify[1]),
+                "first": delta(first), "second": delta(second),
+            },
+        }
     return evidence
 
 
@@ -267,6 +313,22 @@ env, output = block(plan), BlockOutput()
 for data in plan["setup"]:
     tx = transactions.decode_transaction(unhex(data))
     assert process(env, output, tx)[0] == b"\x01"
+# Check both direct deployments against the review before processing sponsored frames.
+for pin in plan.get("authorities", []):
+    for key in ("account", "validator"):
+        parent = address(pin[key])
+        helper = compute_contract_address(parent, Uint(1))
+        assert env.state.account_writes[parent].code_hash == unhex(pin[key + "CodeHash"])
+        assert env.state.account_writes[helper].code_hash == unhex(pin[key + "HelperCodeHash"])
+    account = address(pin["account"])
+    assert env.state.account_writes[account].nonce == 2
+    slots = env.state.storage_writes[account]
+    config = keccak256(address(pin["validator"]).rjust(32, b"\0") + (2).to_bytes(32))
+    expected = unhex(pin["config"])
+    assert slots[config] == len(expected) * 2 + 1
+    start = int.from_bytes(keccak256(config))
+    for i in range(0, len(expected), 32):
+        assert slots.get((start + i // 32).to_bytes(32), 0) == int.from_bytes(expected[i:i + 32])
 run(env, output, plan["upstream"], upstream=True)
 use_pinned_draft()
 check_vectors()

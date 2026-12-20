@@ -52,6 +52,123 @@ On each route a fresh PQ account and a secp256k1 account that installs the valid
 
 Both runs print accepted transaction IDs, payer, gas and status. Replays repeat an ID, so use the transaction index for rejections. EELS traces check the 70-byte `HASCLAIM` query at `0x81a3`, both key storage words and the 21,300 PROOF plus 78,700 VERIFY execution limit. Only the three EELS adjustments above apply. The pinned clients have different intrinsic gas and calldata floor schedules, so each payer balance is checked against that client's own gas usage.
 
+## Opt-in threshold replay
+
+Use the [leanSPHINCS setup](#opt-in-leansphincs-replay) for both commands.
+
+```sh
+bun --no-env-file test/eels/run.ts --threshold
+bun --no-env-file test/eels/run.ts --threshold --nethermind
+```
+
+These local controls deliberately sign raw candidate transactions, including
+denials. Both clients verify the proofs. EELS also checks the exact
+`HASCLAIM` operands for each configured key, including absent keys. A
+duplicate proof cannot add a vote. The successful cases transfer 7 and
+12 wei to the same recipient under a 19 wei aggregate cap. A valid sender
+approval alone must fail to fund a sponsored transfer.
+
+The host must pin chain 31337 in the signed request. The pinned Nethermind
+transition tool returns 1 for the EVM `CHAINID` instruction even with
+`--state.chainid 31337`. Use direct route 0 reference accounts, one shared
+threshold validator deployment and disjoint signer sets. The payer reads
+the configured sender's validator settings during VERIFY. Trust the account
+code, installed modules and configuration only after checking their deployment.
+Empty calldata still allows a recipient contract to run its receive or fallback
+function. These checks cover authorized native value and targets, without
+guaranteeing downstream effects, relay admission or public availability.
+
+### Offline threshold review
+
+Use `encodeThresholdPolicy(policy)` for installation. Build each trusted pin
+with `thresholdAccount(account, validator, policy)`. Check the expected code
+hashes, first-child helpers, route and installed type 11 configuration against
+the local deployment. Signatures cover the transaction bytes. The deployment
+and its current state remain host assumptions.
+
+Call `reviewThresholdTransaction(intent, { sender, payer }, { verifyLeanSphincs })`
+with those pins and a trusted local verifier for any leanSPHINCS keys. The
+intent supplies chain 31337, sender and payer addresses, nonce, fees, exactly
+the threshold of keys in each role and plain EVML send actions interpreted
+under that sender and chain. Discard the original actions. For self-payment
+set the intent's payer to the sender, `payerKeys` to `[]` and the payer pin
+to `null`.
+
+Inspect `JSON.stringify(review)` before requesting signatures in the listed
+order. `worstCaseFeeWei` is the signed ceiling. `maxCost` uses the candidate
+codec at a 1 wei base fee. Pass the original review and ordered proofs or
+signed bytes to `finalizeThresholdTransaction(review, answer, signal)`. This
+verifies proofs locally. Neither function signs or sends. Only execution
+establishes approvals, fee settlement and transfer outcomes. The expected
+Nethermind filter refusal is a prediction from the declared gas limits.
+
+## Sponsored EVML settlement
+
+Complete [the Nethermind build](#native-nethermind-replay) and
+[the EELS setup](#eels-traces) in the same shell. Keep the .NET 11 SDK
+on PATH and export `NETHERMIND_ROOT`, `EELS_PYTHON` and `PYTHONPATH` as
+above. Run from `modules/frames` in the installed workspace.
+
+```sh
+bun --no-env-file run example:sponsored > "$work/sponsored.json"
+```
+
+[The example](../examples/sponsored.ts) uses the offline review API above
+and public test identities. It runs both clients and a separate pool filter
+check. No Anvil, wallet, RPC or broadcast is involved. Keep these disposable
+keys away from real funds. The report omits signatures, seeds and signed
+bytes. Progress goes to stderr.
+
+1. Read `review.authorities` for the expected code, policy, selected signers
+   and scope of each direct route 0 account. A setup-only native transition
+   checks the account and validator runtimes, both kinds of opcode helper,
+   the installed type 11 module and configuration bytes before signing.
+   EELS checks the same runtimes and configuration against its own state.
+2. The host interprets two native `send` commands on chain 31337, with RPC
+   disabled. It signs the review with two of three sender keys (secp256k1
+   and leanSPHINCS) and a separate secp256k1 payer key. `verifiedKeys`
+   records the proofs checked locally. Neither original action is sent.
+3. Inspect `eels.validatorCallsFrom` and `eels.approvals` for both calls to
+   the same threshold validator and the actual approval operands. Scope 2
+   belongs to the sender and scope 1 to the payer. The EELS receipt gives
+   the payer and seven frame results. Native `t8n` gives one aggregate status.
+   The example identifies the native payer from the unique balance debit
+   matching the fee. Check `deltas` for 7 and 12 wei received, 19 wei spent
+   by the sender and only its nonce advancing from 2 to 3.
+4. The signed fee ceiling is 5,000,000,000,000 wei. The payer policy allows
+   up to 6,000,000,000,000 wei. The candidate estimate is 3,475,986 wei.
+   Each client settles at one wei base fee plus one wei tip per gas.
+
+| Client | Gas used | Payer debit in wei |
+| --- | ---: | ---: |
+| Adapted EELS | 796,800 | 1,593,600 |
+| Native Nethermind | 720,788 | 1,441,576 |
+
+`refusals` lists eight signed VERIFY denials and a stale replay.
+These negative controls bypass offline policy checks to reach the clients.
+The EELS trace locates each denial. Missing or wrong payer proofs, the wrong
+sponsored sender and an excessive payer fee can leave a sender APPROVE
+attempt in the trace. All state changes roll back. A missing sender vote,
+excessive sender fee, disallowed second target or aggregate spend of 20 wei
+fails before payment approval. Both clients reject reuse of the settled nonce.
+
+### Local pool filter
+
+The example builds [a small adapter](relay/Program.cs) under a temporary
+directory against the pinned Evm binaries. The project uses the client's
+test assembly name for internal access. It decodes the same signed bytes
+and calls the native
+[FrameTxVerifyGasFilter](https://github.com/NethermindEth/nethermind/blob/cd4c64c9fbc3f5056c0a5c9b5626baf581f3d2f9/src/Nethermind/Nethermind.TxPool/Filters/FrameTxVerifyGasFilter.cs)
+with a default `TxPoolConfig`. The two 500,000 gas VERIFY limits and the
+three PROOF limits of 3,100, 21,300 and 3,100 total 1,027,500. The default
+limit is 300,000. `relay.reason` must be `FrameTxVerifyGasTooHigh`.
+`control` reports a self-paid secp256k1 prefix passing this gate at 99,100.
+
+This is an isolated admission rule, separate from the state transition.
+No full pool insertion or public propagation was attempted. Passing one
+filter gives no assurance of acceptance elsewhere. The fixture uses no
+default account, vouching or proposed public propagation mechanism.
+
 ## Compare both local simulators
 
 Complete both client setups above in the same shell. Put Anvil on PATH.

@@ -1005,6 +1005,53 @@ For the 5,646-byte proofs that hit the calldata floor, EELS charges
 These local tests enable no public deployment. Pin a compatible fixture
 independently before using a signing provider.
 
+### Try a threshold sender with a separate payer
+
+On local chain 31337, a sender can authorize two native transfers while a
+second account authorizes only the fee. Follow the pinned client setup
+in `modules/frames/test/eels/README.md` under “Sponsored EVML settlement”.
+Run the example from `modules/frames` with its disposable test identities.
+
+```sh
+bun --no-env-file run example:sponsored > sponsored.json
+```
+
+The example interprets these commands offline under the sender account.
+Running the commands by themselves would omit the threshold review.
+
+```evml
+send 0x9999999999999999999999999999999999999999 --value 7
+send 0x2222222222222222222222222222222222222222 --value 12
+```
+
+The host passes the two actions to `reviewThresholdTransaction` along with
+trusted deployment details, nonce, fee limits and selected keys. Both direct
+ERC-8286 accounts use protocol dispatch (route 0) and the same type 11
+`ThresholdFrameValidator`. Both allow these targets and at most 19 wei
+in total. Empty calldata can still invoke a contract's receive or fallback
+function. The fixture uses two recipients without code.
+
+Read `review.authorities` in the JSON report. The sender selects one
+secp256k1 and one leanSPHINCS key from three configured keys. A separate
+secp256k1 key authorizes payment for this specific sender.
+`finalizeThresholdTransaction` checks the ordered signatures. The host
+must independently check deployed code and policy. The signed envelope
+binds chain 31337 because this pinned Nethermind transition tool returns
+1 from the EVM `CHAINID` instruction.
+
+Compare the proposed roles with `eels.approvals`. The sender approves
+execution (2) and the payer approves payment (1). Both clients move 19 wei
+from the sender and advance only its nonce. With a signed ceiling of
+5,000,000,000,000 wei, the payer spends 1,593,600 wei in adapted EELS
+and 1,441,576 wei in native Nethermind. EELS names the payer in the receipt.
+The native check identifies the account charged from its balance change.
+
+The same signed transaction fails Nethermind's local pool gas filter with
+`FrameTxVerifyGasTooHigh`. It requests 1,027,500 validation gas against
+a default limit of 300,000. A self-paid control passes this filter. The
+example exercises only these pinned local clients. It makes no public
+submission and relies on neither a default account nor vouching.
+
 ## Combining with
 
 - [Simulation](/guides/simulation): `sim:fork --using ethereumjs` (or `revm`)
