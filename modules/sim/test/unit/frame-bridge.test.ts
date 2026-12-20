@@ -207,6 +207,39 @@ for (const [prefix, create] of [
       }
     });
 
+    it("rejects a retired gas schedule before dispatch or value transfer", async () => {
+      const sim = await host("0xb000");
+      let dispatched = false;
+      const probe: SimOpcode = {
+        opcode: 0xb0,
+        name: "PROBE",
+        pops: 0,
+        run() {
+          dispatched = true;
+          return { push: 1n };
+        },
+      };
+      await expect(
+        sim.withOpcodes([probe], () =>
+          // @ts-expect-error A stale JavaScript caller can still pass this.
+          sim.call({ ...frame, schedule: "hegota", value: 1n }),
+        ),
+      ).rejects.toThrow(/schedule/i);
+      expect(dispatched).toBe(false);
+      expect(sim.isWarm(caller)).toBe(false);
+      expect(sim.isWarm(to)).toBe(false);
+      expect(await sim.getBalance(caller)).toBe(10n);
+      expect(await sim.getBalance(to)).toBe(0n);
+
+      // An ordinary call can still use the module opcode and trace its result.
+      const result = await sim.withOpcodes([probe], () =>
+        sim.call({ ...frame, schedule: undefined, observe: [0x00] }),
+      );
+      expect(result.steps).toEqual([
+        { index: 1, opcode: 0x00, address: to, stack: [1n] },
+      ]);
+    });
+
     it("undoes entry warming when a frame fails before dispatch", async () => {
       const sim = await host(`0x73${recipient.slice(2)}3100`);
       await sim.checkpoint();
@@ -346,25 +379,18 @@ for (const [prefix, create] of [
       expect((await sim.call(frame)).gasUsed).toBe(5105n);
     });
 
-    it("prices cold storage writes and clearing refunds independently of Hegota", async () => {
+    it("prices cold storage writes and clearing refunds under proof rules", async () => {
       const sim = await host("0x5f5f5500", 1n);
       const result = await sim.call(frame);
       expect(result.gasUsed).toBe(12104n);
       expect(result.gasRefund).toBe(11616n);
       await sim.revert();
-      const legacy = await host("0x60015f5500");
-      expect(
-        (await legacy.call({ ...frame, schedule: "hegota" })).gasUsed,
-      ).toBe(13005n);
     });
 
-    it("reuses a restored slot's state gas within a proof frame only", async () => {
+    it("reuses a restored slot's state gas within a proof frame", async () => {
       // SSTORE slot 0 to 1, 0, 2. At most one state charge is outstanding.
       const sim = await host("0x60015f555f5f5560025f5500");
       const limit = { ...frame, stateGas: 97_920n };
-      expect(await sim.call({ ...limit, schedule: "hegota" })).toMatchObject({
-        success: false,
-      });
       expect(await sim.call(limit)).toMatchObject({
         success: true,
         stateGasUsed: 97_920n,

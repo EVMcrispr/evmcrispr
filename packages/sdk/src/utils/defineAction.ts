@@ -34,11 +34,10 @@ export interface SimCallResult {
   returnData: Hex;
   /** Execution gas, without the intrinsic gas of a transaction. */
   gasUsed: bigint;
-  /** State gas (EIP-8037), under a schedule that has it; 0 when the call
-   *  failed (its state changes rolled back). */
+  /** State gas (EIP-8037) used by a proof frame, zero on failure. */
   stateGasUsed?: bigint;
-  /** Uncapped EIP-3529 refund for the call. Under "proof" this is a
-   *  signed change to the transaction's running refund counter. */
+  /** A proof frame's signed change to the transaction's uncapped
+   *  EIP-3529 refund counter. */
   gasRefund?: bigint;
   logs: { address: Hex; topics: Hex[]; data: Hex }[];
   /** The revert or halt, when not a success. */
@@ -133,25 +132,21 @@ export interface ModuleActionSimCtx {
      *  moves: from `0xff…fe`, topics Transfer(from, to), the amount as
      *  data. A reverted transfer's log goes with it. */
     transferLogs?: boolean;
-    /** "hegota": the Hegota devnet's gas schedule (Amsterdam with EIP-8038's
-     *  access costs; EIP-8037's state gas drawn from `stateGas` alone, a
-     *  charge it cannot cover halting the call as out of gas). Without it,
-     *  the forked chain's own rules. "proof" uses the proof-frame devnet's
-     *  EIP-8038 prices and state-gas pool. */
-    schedule?: "hegota" | "proof";
+    /** Use Amsterdam with the proof profile's EIP-8038 prices and a
+     *  separate EIP-8037 state-gas pool. Omit for the fork's own rules. */
+    schedule?: "proof";
     /** Transaction refund counter at proof-frame entry, default zero. */
     priorGasRefund?: bigint;
-    /** The call's state-gas pool under either frame schedule. */
+    /** A proof frame halts if its state-gas pool cannot cover a charge. */
     stateGas?: bigint;
-    /** Opcodes to report in `steps`, wherever they run in the call: what a
-     *  module checks a mempool's rules against. */
+    /** Opcodes to report in `steps`, wherever they run in the call. */
     observe?: readonly number[];
   }): Promise<SimCallResult>;
   checkpoint(): Promise<void>;
   commit(): Promise<void>;
   revert(): Promise<void>;
   /** The net changes since the first `checkpoint()` made through this
-   *  context (what a POST_TX frame's TXTRACE reads). */
+   *  context. */
   stateChanges(): Promise<SimStateChanges>;
   getNonce(address: Address): Promise<bigint>;
   setNonce(address: Address, nonce: bigint): Promise<void>;

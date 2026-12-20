@@ -22,7 +22,7 @@ import {
   pad,
 } from "viem";
 import {
-  checkFrameGasPrice,
+  checkFrameGas,
   checkTxGas,
   createBatchFetcher,
   type ForkBlock,
@@ -629,10 +629,10 @@ export async function createRevmBackend(
     // transaction's frames.
     let warmed = new Map<string, Set<string>>();
     // Unlike ethereumjs, revm has a fresh journal per call. Restore even
-    // explicit warming before dispatch, unless only legacy calls ran.
+    // explicit warming before dispatch, unless only ordinary calls ran.
     const warmCheckpoints: {
       before: typeof warmed;
-      dispatch?: "proof" | "legacy";
+      dispatch?: "proof" | "ordinary";
     }[] = [];
     const warmAddress = (a: string) => {
       const key = a.toLowerCase();
@@ -699,7 +699,7 @@ export async function createRevmBackend(
         stateGas,
         observe,
       }) {
-        checkFrameGasPrice(gasPrice);
+        checkFrameGas(gasPrice, schedule);
         await prefetchAccounts([caller, to]);
         const json = JSON.stringify({
           from: caller,
@@ -729,7 +729,7 @@ export async function createRevmBackend(
         const env = await execWithReplay(() => fork.frameCall(json, host));
         for (const checkpoint of warmCheckpoints) {
           if (schedule === "proof") checkpoint.dispatch = "proof";
-          else checkpoint.dispatch ??= "legacy";
+          else checkpoint.dispatch ??= "ordinary";
         }
         if (schedule !== "proof") warmAddress(caller);
         if (schedule !== "proof" || env.kind === "success") {
@@ -842,7 +842,7 @@ export async function createRevmBackend(
       async revert() {
         ok(fork.revertCheckpoint());
         const checkpoint = warmCheckpoints.pop();
-        if (checkpoint && checkpoint.dispatch !== "legacy")
+        if (checkpoint && checkpoint.dispatch !== "ordinary")
           warmed = checkpoint.before;
         closed();
       },

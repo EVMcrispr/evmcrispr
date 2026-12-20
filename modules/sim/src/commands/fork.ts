@@ -761,10 +761,8 @@ export default defineCommand<Sim>({
       if (module.context.signal?.aborted) {
         throw new ErrorException("Execution cancelled");
       }
-      // A module's action is simulated by its module, on an in-process
-      // backend's calls (frames: anvil, hardhat and tenderly do not know
-      // EIP-8141's transaction type). Left unhandled, it would end the
-      // fork as if it had succeeded, so anything else refuses it.
+      // A module simulates its own action through an in-process backend.
+      // Refuse an unsupported action so the fork cannot silently skip it.
       if (isModuleAction(action)) {
         const what = `"${action.description.title}" (a ${action.kind} action of the ${action.module} module)`;
         const def = moduleActionDef(action.module, action.kind);

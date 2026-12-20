@@ -1,31 +1,14 @@
-// The Hegota devnet's gas schedule for one call on the ethereumjs EVM
-// (ethrex `hegota-devnet`, whose frame transactions run after Amsterdam):
-// Amsterdam's rules (EIP-8037 state gas, EIP-2780, EIP-7708, EIP-8038), with
-// ethrex's EIP-8038 values (ethereumjs carries another revision of them), and
-// each frame's state gas drawn from its own pool (EIP-8141): a state charge
-// the pool cannot cover halts the call as out of gas rather than spilling
-// into execution gas. Everything is restored after the call.
+// A proof frame runs under Amsterdam with pinned EIP-8038 prices.
+// State charges must fit the frame's EIP-8037 pool and cannot spill into
+// execution gas. The fork's own rules are restored after the call.
 import { EVMError, type EVMResult, getOpcodesForHF } from "@ethereumjs/evm";
 import { hexToBytes } from "@ethereumjs/util";
 
-/** EIP-8037's cost per state byte there (ethrex's constant). */
-export const HEGOTA_COST_PER_STATE_BYTE = 1530n;
+export const PROOF_COST_PER_STATE_BYTE = 1530n;
 
-/** ethrex's EIP-8038 values, by ethereumjs's parameter names. */
-const EIP8038_PARAMS = {
-  coldaccountaccessGas: 3_000,
-  coldsloadGas: 3_000,
-  storageWriteGas: 10_000,
-  refundStorageClearGas: 12_480,
-  callValueTransferGas: 10_300,
-  accountWriteGas: 8_000,
-  createGas: 11_000,
-  create2Gas: 11_000,
-};
-
-/** The proof-frame devnet's revision of EIP-8038. */
 const PROOF_PARAMS = {
-  ...EIP8038_PARAMS,
+  coldaccountaccessGas: 3_000,
+  storageWriteGas: 10_000,
   coldsloadGas: 2_100,
   refundStorageClearGas: 11_616,
   callValueTransferGas: 11_300,
@@ -46,9 +29,8 @@ type OpEntry = {
 
 /** Runs `run` under the schedule, `stateGas` the call's state-gas pool;
  *  returns its result and the state gas it used. */
-export async function withFrameSchedule<T>(
+export async function withProofSchedule<T>(
   evm: any,
-  schedule: "hegota" | "proof",
   stateGas: bigint,
   run: () => Promise<T>,
   succeeded: (result: T) => boolean,
@@ -61,9 +43,7 @@ export async function withFrameSchedule<T>(
   common.setHardfork("amsterdam");
   // 8038 merges after 8037 (Amsterdam's order), so these values win; the
   // opcode table copies static fees from the parameters, so it is rebuilt.
-  common.updateParams({
-    8038: schedule === "proof" ? PROOF_PARAMS : EIP8038_PARAMS,
-  });
+  common.updateParams({ 8038: PROOF_PARAMS });
   evm.getActiveOpcodes();
 
   // Precompiles are warm from a transaction's start (runCall, unlike runTx,
@@ -81,16 +61,10 @@ export async function withFrameSchedule<T>(
     if (real && real.opcodeInfo.name !== "INVALID" && !isModuleOpcode(op))
       map[op] = real;
   }
-  // The proof schedule can reuse charges restored by EVM rollback or
-  // SSTORE. The native reservoir journals both. Legacy Hegota only spends.
-  const proof = schedule === "proof";
-  let left = stateGas;
+  // The native reservoir journals charges restored by EVM rollback or SSTORE.
   const charge = (amount: bigint) => {
-    const available = proof
-      ? stateGas - (UNBOUNDED - evm.stateGasReservoir)
-      : left;
+    const available = stateGas - (UNBOUNDED - evm.stateGasReservoir);
     if (amount > available) throw outOfGas();
-    if (!proof) left -= amount;
   };
   // Only slots charged by this frame can refill its pool. A charge
   // remains evidence of ownership until its enclosing call rolls back.
@@ -103,25 +77,23 @@ export async function withFrameSchedule<T>(
     const length = checkpoints.pop()!;
     if (execResult.exceptionError) slots.length = length;
   };
-  if (proof) {
-    const store = map[0x55]!;
-    map[0x55] = {
-      ...store,
-      opHandler: async (runState, c) => {
-        const key = `${runState.interpreter.getAddress()}:${runState.stack.peek(1)[0]}`;
-        const before = evm.stateGasReservoir;
-        await store.opHandler(runState, c);
-        const delta = evm.stateGasReservoir - before;
-        if (delta < 0n) slots.push(key);
-        else if (delta > 0n && !slots.includes(key)) {
-          evm.stateGasReservoir = before;
-          evm.executionStateGasUsed += delta;
-        }
-      },
-    };
-    evm.events.on("beforeMessage", enter);
-    evm.events.on("afterMessage", exit);
-  }
+  const store = map[0x55]!;
+  map[0x55] = {
+    ...store,
+    opHandler: async (runState, c) => {
+      const key = `${runState.interpreter.getAddress()}:${runState.stack.peek(1)[0]}`;
+      const before = evm.stateGasReservoir;
+      await store.opHandler(runState, c);
+      const delta = evm.stateGasReservoir - before;
+      if (delta < 0n) slots.push(key);
+      else if (delta > 0n && !slots.includes(key)) {
+        evm.stateGasReservoir = before;
+        evm.executionStateGasUsed += delta;
+      }
+    },
+  };
+  evm.events.on("beforeMessage", enter);
+  evm.events.on("afterMessage", exit);
   // RETURN from init code deposits the code: its state gas comes from the
   // pool, and a pool that cannot pay it halts the create.
   const ret = map[0xf3]!;
@@ -130,7 +102,7 @@ export async function withFrameSchedule<T>(
     opHandler: (runState, c) => {
       if (runState.interpreter._env.isCreate) {
         const [, length] = runState.stack.peek(2);
-        const deposit = length * HEGOTA_COST_PER_STATE_BYTE;
+        const deposit = length * PROOF_COST_PER_STATE_BYTE;
         charge(deposit);
       }
       return ret.opHandler(runState, c);
@@ -168,10 +140,8 @@ export async function withFrameSchedule<T>(
     return { result, stateGasUsed };
   } finally {
     evm.__framePool = undefined;
-    if (proof) {
-      evm.events.off("beforeMessage", enter);
-      evm.events.off("afterMessage", exit);
-    }
+    evm.events.off("beforeMessage", enter);
+    evm.events.off("afterMessage", exit);
     evm.blockLevelAccessList = accessList;
     evm.stateGasReservoir = reservoir;
     evm.executionStateGasUsed = used;

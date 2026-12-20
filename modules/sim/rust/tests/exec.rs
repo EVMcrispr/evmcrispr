@@ -42,6 +42,21 @@ fn seed_contract(f: &mut Fork, addr: &str, code: &str) {
 }
 
 #[test]
+fn rejects_retired_frame_schedule_before_transfer() {
+    let mut f = fork();
+    seed_eoa(&mut f, ALICE, ONE_ETH);
+    seed_eoa(&mut f, BOB, "0x0");
+    let call = serde_json::json!({
+        "from": ALICE, "to": BOB, "value": "0x1", "gas": "0x186a0",
+        "isStatic": false, "schedule": "hegota", "stateGas": "0x40000"
+    });
+    let env = parse(f.frame_call(&call.to_string(), &mut |_| unreachable!()));
+    assert_eq!(env["kind"], "error", "{env}");
+    assert_eq!(parse(f.get_balance(ALICE))["value"], ONE_ETH);
+    assert_eq!(parse(f.get_balance(BOB))["value"], "0x0");
+}
+
+#[test]
 fn transfer_commits_balance_and_nonce() {
     let mut f = fork();
     seed_eoa(&mut f, ALICE, ONE_ETH);

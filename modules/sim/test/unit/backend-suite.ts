@@ -1216,14 +1216,14 @@ export function describeBackendSuite(
         });
       });
 
-      describe("the Hegota devnet's gas schedule (schedule: hegota)", () => {
+      describe("the proof schedule and the fork's own rules", () => {
         // SSTORE(0, calldata word 0)
         const WRITER = "0x5f355f5500" as const;
         const store = (
           sim: Awaited<ReturnType<typeof host>>,
           n: number,
-          over: { stateGas?: bigint; schedule?: "hegota" } = {
-            schedule: "hegota",
+          over: { stateGas?: bigint; schedule?: "proof" } = {
+            schedule: "proof",
             stateGas: 400_000n,
           },
         ) =>
@@ -1237,13 +1237,13 @@ export function describeBackendSuite(
             ...over,
           });
 
-        it("prices a new slot as ethrex does: 3000 cold, 10000 to write, 64 x 1530 state gas", async () => {
+        it("charges 2100 cold, 10000 to write and 64 x 1530 state gas for a new slot", async () => {
           const sim = await host(WRITER);
           await sim.checkpoint();
           const result = await store(sim, 5);
           expect(result.success).toBe(true);
           // PUSH0 CALLDATALOAD PUSH0: 7.
-          expect(result.gasUsed).toBe(13_007n);
+          expect(result.gasUsed).toBe(12_107n);
           expect(result.stateGasUsed).toBe(97_920n);
         });
 
@@ -1268,7 +1268,7 @@ export function describeBackendSuite(
               gas: 100_000n,
               isStatic: false,
               transferLogs: true,
-              schedule: "hegota",
+              schedule: "proof",
               stateGas: 400_000n,
             }),
           ]);
@@ -1279,25 +1279,14 @@ export function describeBackendSuite(
           const sim = await host(WRITER);
           await sim.checkpoint();
           const result = await store(sim, 5, {
-            schedule: "hegota",
+            schedule: "proof",
             stateGas: 97_919n,
           });
           expect(result.success).toBe(false);
-          expect(result.stateGasUsed ?? 0n).toBe(0n);
+          expect(result.stateGasUsed).toBe(0n);
         });
 
-        it("never gives the pool back: a slot set, cleared, then another set, with the budget for one, fails", async () => {
-          // SSTORE(0, 1); SSTORE(0, 0); SSTORE(1, 1)
-          const sim = await host("0x60015f555f5f55600160015500");
-          await sim.checkpoint();
-          const result = await store(sim, 0, {
-            schedule: "hegota",
-            stateGas: 97_920n,
-          });
-          expect(result.success).toBe(false);
-        });
-
-        it("emits no Burn log: a contract created with value that destructs to itself logs only the transfers (as ethrex)", async () => {
+        it("emits no Burn log: a contract created with value that destructs to itself logs only the transfers", async () => {
           // CALLDATACOPY; CREATE(value 4, calldata); the init code is
           // SELFDESTRUCT(ADDRESS).
           const sim = await host("0x365f5f37365f6004f05000");
@@ -1310,7 +1299,7 @@ export function describeBackendSuite(
             gas: 400_000n,
             isStatic: false,
             transferLogs: true,
-            schedule: "hegota",
+            schedule: "proof",
             stateGas: 400_000n,
           });
           expect(result.success).toBe(true);

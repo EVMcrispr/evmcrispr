@@ -474,10 +474,8 @@ pub struct FrameInspector {
     /// Per open call or create: the SELFDESTRUCT it ended with that moved
     /// value to another account (logged once the frame returns).
     destructed: Vec<Option<(Address, Address, U256)>>,
-    /// Legacy Hegota decrements a separate pool for every charge. Proof
-    /// frames measure net spend against the engine's journaled reservoir.
+    /// Proof frames measure net spend against the journaled reservoir.
     state_pool: Option<u64>,
-    proof: bool,
     /// Slots charged in this proof frame, journaled across nested calls.
     charged_slots: Vec<(Address, U256)>,
     slot_checkpoints: Vec<usize>,
@@ -490,8 +488,8 @@ pub struct FrameInspector {
     creating: Vec<bool>,
     /// revm's reservoir before the current step.
     reservoir_before: u64,
-    /// Address revm warmed for its synthetic transaction that a frame
-    /// leaves cold (ethrex target or proof-frame entry point).
+    /// A proof frame leaves the entry point cold even though revm warmed
+    /// it for the synthetic transaction.
     cool: Option<Address>,
     /// Cost per state byte (EIP-8037), for a create's code deposit.
     cpsb: u64,
@@ -540,7 +538,6 @@ impl FrameInspector {
             logged: Vec::new(),
             destructed: Vec::new(),
             state_pool: None,
-            proof: false,
             charged_slots: Vec::new(),
             slot_checkpoints: Vec::new(),
             sstore: None,
@@ -580,10 +577,9 @@ impl FrameInspector {
         }
     }
 
-    /// Draws the frame's state charges from `pool` alone (EIP-8141), at
+    /// Draws the proof frame's state charges from `pool` alone, at
     /// `cpsb` gas per state byte.
-    pub fn with_state_pool(mut self, pool: u64, cpsb: u64, proof: bool) -> Self {
-        self.proof = proof;
+    pub fn with_state_pool(mut self, pool: u64, cpsb: u64) -> Self {
         self.state_pool = Some(pool);
         self.cpsb = cpsb;
         self
@@ -653,15 +649,10 @@ where
             return;
         };
         self.reservoir_before = interp.gas.reservoir();
-        let pool = if self.proof {
-            self.sstore = if interp.bytecode.opcode() == 0x55 {
-                interp.stack.data().last().map(|&key| (interp.input.target_address(), key))
-            } else {
-                None
-            };
-            pool.saturating_sub(UNBOUNDED_RESERVOIR.saturating_sub(self.reservoir_before))
+        self.sstore = if interp.bytecode.opcode() == 0x55 {
+            interp.stack.data().last().map(|&key| (interp.input.target_address(), key))
         } else {
-            pool
+            None
         };
         // RETURN from init code deposits the code, outside any step: its
         // state gas is charged to the pool here, and a pool that cannot pay
@@ -671,13 +662,9 @@ where
             if data.len() >= 2 {
                 let size = data[data.len() - 2];
                 let cost = size.saturating_mul(U256::from(self.cpsb));
-                match u64::try_from(cost) {
-                    Ok(cost) if cost <= pool => {
-                        if !self.proof {
-                            self.state_pool = Some(pool - cost);
-                        }
-                    }
-                    _ => interp.halt_oog(),
+                let available = pool.saturating_sub(UNBOUNDED_RESERVOIR.saturating_sub(self.reservoir_before));
+                if cost > U256::from(available) {
+                    interp.halt_oog();
                 }
             }
         }
@@ -688,26 +675,17 @@ where
             return;
         };
         let after = interp.gas.reservoir();
-        if self.proof {
-            if UNBOUNDED_RESERVOIR.saturating_sub(after) > pool {
-                interp.halt_oog();
-            } else if let Some(slot) = self.sstore {
-                if after < self.reservoir_before {
-                    self.charged_slots.push(slot);
-                } else if after > self.reservoir_before && !self.charged_slots.contains(&slot) {
-                    // A previous frame paid for this slot. Its refill cannot
-                    // fund this frame's writes or reduce this frame's bill.
-                    let credit = (after - self.reservoir_before) as i64;
-                    interp.gas.set_reservoir(self.reservoir_before);
-                    interp.gas.set_state_gas_spent(interp.gas.state_gas_spent() + credit);
-                }
-            }
-        } else if after < self.reservoir_before {
-            let charged = self.reservoir_before - after;
-            if charged > pool {
-                interp.halt_oog();
-            } else {
-                self.state_pool = Some(pool - charged);
+        if UNBOUNDED_RESERVOIR.saturating_sub(after) > pool {
+            interp.halt_oog();
+        } else if let Some(slot) = self.sstore {
+            if after < self.reservoir_before {
+                self.charged_slots.push(slot);
+            } else if after > self.reservoir_before && !self.charged_slots.contains(&slot) {
+                // A previous frame paid for this slot. Its refill cannot
+                // fund this frame's writes or reduce this frame's bill.
+                let credit = (after - self.reservoir_before) as i64;
+                interp.gas.set_reservoir(self.reservoir_before);
+                interp.gas.set_state_gas_spent(interp.gas.state_gas_spent() + credit);
             }
         }
     }
@@ -728,7 +706,7 @@ where
             }
             None => None,
         };
-        if self.proof {
+        if self.state_pool.is_some() {
             self.slot_checkpoints.push(self.charged_slots.len());
         }
         self.logged.push(logged);
@@ -748,7 +726,7 @@ where
             if outcome.result.result.is_ok() {
                 self.state_spent = outcome.result.gas.state_gas_spent().max(0) as u64;
                 let delta = outcome.result.gas.refunded();
-                self.refund = if self.proof { delta } else { delta.max(0) };
+                self.refund = if self.state_pool.is_some() { delta } else { delta.max(0) };
             }
         }
         self.frame_end(context, outcome.result.result.is_ok());
@@ -769,7 +747,7 @@ where
         } else {
             self.log_transfer(context, caller, created, inputs.value())
         };
-        if self.proof {
+        if self.state_pool.is_some() {
             self.slot_checkpoints.push(self.charged_slots.len());
         }
         self.logged.push(logged);

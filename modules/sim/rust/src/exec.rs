@@ -25,41 +25,31 @@ use crate::frame::{frame_ops, with_hook, FrameInspector, FrameOp, Hook};
 /// before `set_rules`.
 const BLOCK_GAS_LIMIT: u64 = 30_000_000;
 
-/// EIP-8037's cost per state byte on the Hegota devnet (ethrex's constant).
-const HEGOTA_COST_PER_STATE_BYTE: u64 = 1530;
+/// EIP-8037 cost per state byte in a proof frame.
+const PROOF_COST_PER_STATE_BYTE: u64 = 1530;
 
-/// Both frame schedules use Amsterdam, with different EIP-8038 prices.
-/// Start from ethrex's Hegota prices and override them for proof frames.
-fn frame_schedule(cfg: &mut CfgEnv, proof: bool) {
+/// Amsterdam with the proof profile's EIP-8038 prices.
+fn proof_schedule(cfg: &mut CfgEnv) {
     cfg.spec = SpecId::AMSTERDAM;
     // The spec setters would turn these on; the field alone does not.
     cfg.enable_amsterdam_eip8037 = true;
     cfg.enable_amsterdam_eip2780 = true;
     let mut params = GasParams::new_spec(SpecId::AMSTERDAM);
     params.override_gas([
-        // A cold access is 3000 in all (the warm 100 is charged as well).
-        (GasId::cold_storage_cost(), 2900),
-        (GasId::cold_storage_additional_cost(), 2900),
+        // A cold slot costs 2100 and a cold account 3000, including
+        // the warm read (100) charged separately.
+        (GasId::cold_storage_cost(), 2000),
+        (GasId::cold_storage_additional_cost(), 2000),
         (GasId::cold_account_additional_cost(), 2900),
         // The first change of a slot this transaction (STORAGE_WRITE).
         (GasId::sstore_set_without_load_cost(), 10_000),
         (GasId::sstore_reset_without_cold_load_cost(), 10_000),
-        (GasId::transfer_value_cost(), 10_300),
-        (GasId::create(), 11_000),
+        (GasId::sstore_clearing_slot_refund(), 11_616),
+        (GasId::transfer_value_cost(), 11_300),
+        (GasId::create(), 12_000),
         // Value to an empty account (ACCOUNT_WRITE), besides its state gas.
-        (GasId::new_account_cost_for_selfdestruct(), 8_000),
+        (GasId::new_account_cost_for_selfdestruct(), 9_000),
     ]);
-    if proof {
-        // Proof-frame devnet. The warm read (100) is charged separately.
-        params.override_gas([
-            (GasId::cold_storage_cost(), 2000),
-            (GasId::cold_storage_additional_cost(), 2000),
-            (GasId::transfer_value_cost(), 11_300),
-            (GasId::create(), 12_000),
-            (GasId::new_account_cost_for_selfdestruct(), 9_000),
-            (GasId::sstore_clearing_slot_refund(), 11_616),
-        ]);
-    }
     cfg.gas_params = params;
     // The transfer logs come from the frame inspector, as measured there.
     cfg.amsterdam_eip7708_disabled = true;
@@ -102,10 +92,10 @@ struct FrameCallJson {
     /// EIP-7708 transfer logs for this call.
     #[serde(default)]
     transfer_logs: bool,
-    /// "hegota" or "proof": Amsterdam with pinned EIP-8038 prices.
+    /// "proof" for proof frames, absent for the forked chain's rules.
     #[serde(default)]
     schedule: Option<String>,
-    /// The call's EIP-8037 state-gas pool under either schedule.
+    /// The proof frame's EIP-8037 state-gas pool.
     #[serde(default)]
     state_gas: Option<String>,
     #[serde(default)]
@@ -157,7 +147,7 @@ pub struct Fork {
     /// the first change made under it.
     checkpoints: Vec<HashMap<Address, Option<DbAccount>>>,
     /// What changed since `start_trace`, each value as it was before its
-    /// first change: what a transaction's POST_TX frames read (TXTRACE).
+    /// first change, for the action's net state changes.
     trace: Option<TraceRecord>,
 }
 
@@ -533,6 +523,11 @@ impl Fork {
             Ok(c) => c,
             Err(e) => return error_env(&format!("invalid frame call json: {e}")),
         };
+        let proof = match call.schedule.as_deref() {
+            None => false,
+            Some("proof") => true,
+            Some(_) => return error_env("unsupported frame gas schedule"),
+        };
         let (caller, to, gas) = match (parse_addr(&call.from), parse_addr(&call.to), parse_u256(&call.gas)) {
             (Ok(c), Ok(t), Ok(g)) => match u64::try_from(g) {
                 Ok(g) => (c, t, g),
@@ -571,8 +566,6 @@ impl Fork {
             },
             Err(e) => return error_env(&e),
         };
-        // Whether an earlier frame warmed this frame's target.
-        let target_warm = warm.iter().any(|item| item.address == to);
         let caller_warm = warm.iter().any(|item| item.address == caller);
         // The transaction's own limit covers any intrinsic cost; the call
         // itself gets the frame's gas (FrameInspector).
@@ -597,8 +590,6 @@ impl Fork {
         cfg.disable_balance_check = false;
         // The frame's own limit bounds it, not EIP-7825's (Osaka).
         cfg.tx_gas_limit_cap = Some(u64::MAX);
-        let proof = call.schedule.as_deref() == Some("proof");
-        let scheduled = proof || call.schedule.as_deref() == Some("hegota");
         let state_gas = match call.state_gas.as_deref().map(parse_u256).transpose() {
             Ok(g) => g.unwrap_or_default().saturating_to::<u64>(),
             Err(e) => return error_env(&e),
@@ -634,7 +625,7 @@ impl Fork {
                 Err(m) => return miss_env(&m),
             };
             if recipient.is_empty() {
-                transfer_cost = 120 * HEGOTA_COST_PER_STATE_BYTE;
+                transfer_cost = 120 * PROOF_COST_PER_STATE_BYTE;
                 if transfer_cost > state_gas {
                     return before_dispatch(json!({
                         "kind": "halt",
@@ -644,13 +635,11 @@ impl Fork {
                 }
             }
         }
-        if scheduled {
-            frame_schedule(&mut cfg, proof);
-            inspector = inspector.with_state_pool(state_gas - transfer_cost, HEGOTA_COST_PER_STATE_BYTE, proof);
-            if proof && !caller_warm && caller != to {
+        if proof {
+            proof_schedule(&mut cfg);
+            inspector = inspector.with_state_pool(state_gas - transfer_cost, PROOF_COST_PER_STATE_BYTE);
+            if !caller_warm && caller != to {
                 inspector = inspector.with_cold_address(caller);
-            } else if !proof && !target_warm {
-                inspector = inspector.with_cold_address(to);
             }
         }
         let db = std::mem::replace(&mut self.db, CacheDB::new(MissDb::default()));
@@ -664,7 +653,7 @@ impl Fork {
             evm.instruction
                 .insert_instruction(byte, Instruction::new(ops[byte as usize]), op.base_gas.unwrap_or(3));
         }
-        if scheduled {
+        if proof {
             // EIP-8038: EXTCODESIZE and EXTCODECOPY read the code as well as
             // the account, one more warm access (100) than their access cost.
             // Their static gas: the warm read (100) and EIP-8038's code
@@ -1159,7 +1148,7 @@ fn result_env(result: ExecutionResult, balance_changes: Vec<Value>) -> String {
 
 /// Every account a call loaded, with the slots it read or wrote.
 fn accessed_json(state: &revm::state::EvmState) -> Value {
-    // An account still cold (a frame's untouched target) was loaded, not
+    // An account still cold (a proof frame's untouched caller) was loaded, not
     // accessed: it stays out, unless its storage was.
     json!(state
         .iter()

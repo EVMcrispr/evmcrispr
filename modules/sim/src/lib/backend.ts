@@ -309,7 +309,10 @@ export function defaultGasFor(rules: ForkRules, blockGasLimit: bigint): bigint {
 
 /** revm's transaction environment represents GASPRICE as a u128.
  *  Check before dispatch so both frame backends accept the same inputs. */
-export function checkFrameGasPrice(price = 0n): void {
+export function checkFrameGas(price = 0n, schedule?: string): void {
+  // A stale JavaScript caller must not silently get the fork's prices.
+  if (schedule !== undefined && schedule !== "proof")
+    throw new ErrorException("Unsupported frame gas schedule");
   if (price < 0n || price >= 1n << 128n)
     throw new ErrorException(
       "Frame gas price must be an unsigned 128-bit integer",

@@ -29,7 +29,7 @@ import {
 import { custom, getAddress, type Hex, keccak256 } from "viem";
 import {
   type BalanceChange,
-  checkFrameGasPrice,
+  checkFrameGas,
   checkTxGas,
   type ForkRules,
   fetchForkBlock,
@@ -49,10 +49,7 @@ import {
   HARDFORKS,
   type OpcodeSlot,
 } from "./ethereumjs-opcodes";
-import {
-  HEGOTA_COST_PER_STATE_BYTE,
-  withFrameSchedule,
-} from "./hegota-schedule";
+import { PROOF_COST_PER_STATE_BYTE, withProofSchedule } from "./proof-schedule";
 
 /**
  * RPCStateManager fetches accounts via eth_getProof, which load-balanced
@@ -584,9 +581,8 @@ export async function createEthereumJSBackend(
       transactionHash: syntheticTxHash(action, txCounter++),
       report,
       call(request) {
-        // A call switches the EVM's shared rules (EIPs, and on the Hegota
-        // devnet its hardfork and parameters) until it ends: calls are run
-        // one at a time, or one would restore the other's.
+        // A proof frame changes the EVM's shared hardfork and parameters.
+        // Serialize calls so one cannot restore the other's rules.
         return oneAtATime(stateManager, () => runOne(request));
         async function runOne({
           caller,
@@ -602,8 +598,8 @@ export async function createEthereumJSBackend(
           stateGas,
           observe,
         }: Parameters<ModuleActionSimCtx["call"]>[0]) {
+          checkFrameGas(gasPrice, schedule);
           const journal = begin();
-          checkFrameGasPrice(gasPrice);
           opcodeSlot.failure = undefined;
           // EthereumJS charges top-level transfers directly against its
           // reservoir, bypassing the interpreter's frame-pool check.
@@ -632,15 +628,13 @@ export async function createEthereumJSBackend(
                 await stateManager.modifyAccountFields(target, {
                   codeHash: hexToBytes(keccak256(code)),
                 });
-              } else if ((stateGas ?? 0n) < 120n * HEGOTA_COST_PER_STATE_BYTE) {
+              } else if ((stateGas ?? 0n) < 120n * PROOF_COST_PER_STATE_BYTE) {
                 return failed(gas, "out of gas");
               }
             }
           }
-          // The steps asked for, of the last run (a schedule may run the
-          // call again).
           const watched = observe?.length ? new Set(observe) : undefined;
-          let steps: SimStep[] = [];
+          const steps: SimStep[] = [];
           let stepCount = 0;
           const onStep = (step: InterpreterStep, done?: () => void) => {
             const index = stepCount++;
@@ -664,8 +658,6 @@ export async function createEthereumJSBackend(
           let result: Awaited<ReturnType<typeof vm.evm.runCall>>;
           let stateGasUsed: bigint | undefined;
           const runCall = () => {
-            steps = [];
-            stepCount = 0;
             return vm.evm.runCall({
               caller: address(caller),
               to: address(to),
@@ -687,10 +679,9 @@ export async function createEthereumJSBackend(
           if (prior) vm.evm.events!.on("beforeMessage", seedRefund);
           if (watched) vm.evm.events!.on("step", onStep);
           try {
-            if (schedule) {
-              const run = await withFrameSchedule(
+            if (schedule === "proof") {
+              const run = await withProofSchedule(
                 vm.evm,
-                schedule,
                 stateGas ?? 0n,
                 runCall,
                 (r) => !r.execResult.exceptionError,
@@ -705,12 +696,11 @@ export async function createEthereumJSBackend(
             if (watched) vm.evm.events!.off("step", onStep);
           }
           const error = result.execResult.exceptionError;
-          // ethrex leaves the target cold. Under the proof schedule the
-          // entry point stays cold unless the contract accessed it.
+          // A proof frame leaves the entry point cold unless accessed.
           if (schedule === "proof") {
             if (!error) journal.addWarmedAddress(hexToBytes(to));
           } else {
-            if (schedule !== "hegota") journal.addWarmedAddress(hexToBytes(to));
+            journal.addWarmedAddress(hexToBytes(to));
             journal.addWarmedAddress(hexToBytes(caller));
           }
           return {
