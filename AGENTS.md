@@ -278,6 +278,13 @@ after a migration, an upgrade or a rotation cannot satisfy.
 - **Regenerate codegen**: `bun packages/sdk/scripts/codegen.ts` (from module dir)
 - **Regenerate docs**: `bun run scripts/generate-docs.ts`
 - **Run tests**: `bun test:unit` / `bun test:integration` (needs anvil)
+- **Change anything about EEZ** (`modules/eez`, how `sim:fork` composes its
+  calls, its testnets or their contracts): record the two testnets again, at
+  their latest block, in the same commit:
+  `EVMCRISPR_RPC_RECORD=1 bun scripts/run-integration-tests.ts --no-cache eez`.
+  A read the recording lacks goes to the live testnet, which answers only
+  until it prunes that block, so run the suite once more without the variable:
+  it must not print "not in its recording".
   The integration suites run several at a time, each on its own anvil
   (`--jobs N`, `--no-cache`, and filters: `bun test:integration std vault`)
 - **What the tests read of a chain** goes through a cache

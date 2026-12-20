@@ -27,6 +27,9 @@ interface Reply {
 export interface Recording {
   /** The block the chain is read at. */
   block: Hex;
+  /** Its hash, by which newer Anvils name it (EIP-1898). Recordings made
+   *  before it was kept have none. */
+  hash?: Hex;
   accounts: Record<string, Account>;
   /** By address, then slot. */
   storage: Record<string, Record<string, Hex>>;
@@ -60,6 +63,10 @@ const BLOCK_PARAM: Record<string, number> = {
   eth_getBlockByNumber: 0,
   eth_getBlockReceipts: 0,
 };
+/** The beacon roots contract (EIP-4788). Each block a fork mines writes the
+ *  two slots its own timestamp picks, so which ones are read changes with the
+ *  clock and no recording holds them all. */
+const BEACON_ROOTS = "0x000f3df6d732807ef1319fb7b8bb8522d0beac02";
 /** Asked mostly for what only exists on a fork (a transaction the test
  *  sent): the chain has none unless the recording says so. */
 const OF_THE_FORK = new Set([
@@ -101,12 +108,19 @@ export function serveRecordedRpc({
   };
 
   const recording: Promise<Recording> = record
-    ? value("eth_blockNumber", []).then((block) => ({
-        block,
-        accounts: {},
-        storage: {},
-        replies: {},
-      }))
+    ? ask("eth_getBlockByNumber", ["latest", false]).then(
+        ({ result, error }) => {
+          if (error) throw new Error(`eth_getBlockByNumber: ${error.message}`);
+          const { number, hash } = result as { number: Hex; hash: Hex };
+          return {
+            block: number,
+            hash,
+            accounts: {},
+            storage: {},
+            replies: {},
+          };
+        },
+      )
     : Promise.resolve(
         JSON.parse(
           new TextDecoder().decode(Bun.gunzipSync(readFileSync(file))),
@@ -143,6 +157,7 @@ export function serveRecordedRpc({
   const slot = async (address: string, at: string): Promise<Hex> => {
     const { storage, block } = await recording;
     const key = address.toLowerCase();
+    if (key === BEACON_ROOTS) return word("0x0");
     storage[key] ??= {};
     storage[key][word(at)] ??= await once(`slot ${key} ${word(at)}`, () =>
       value("eth_getStorageAt", [key, word(at), block]),
@@ -152,13 +167,21 @@ export function serveRecordedRpc({
 
   const answer = async (method: string, given: unknown[]): Promise<Reply> => {
     recorded ??= await recording;
-    const { block, replies } = recorded;
+    const { block, hash, replies } = recorded;
     if (method === "eth_blockNumber") return { result: block };
     const params = [...given];
     const at = BLOCK_PARAM[method];
     if (at !== undefined) {
       const tag = params[at] ?? "latest";
-      if (["latest", "pending", "safe", "finalized"].includes(tag as string))
+      const { blockHash, blockNumber } = tag as {
+        blockHash?: string;
+        blockNumber?: string;
+      };
+      if (
+        ["latest", "pending", "safe", "finalized"].includes(tag as string) ||
+        (blockHash && blockHash.toLowerCase() === hash) ||
+        blockNumber === block
+      )
         params[at] = block;
       // The chain ends at the recorded block.
       else if (
