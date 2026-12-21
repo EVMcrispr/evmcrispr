@@ -2,9 +2,19 @@ import { expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { padHex, zeroAddress, zeroHash } from "viem";
+import {
+  concatHex,
+  encodeAbiParameters,
+  padHex,
+  parseAbiParameters,
+  toFunctionSelector,
+  zeroAddress,
+  zeroHash,
+} from "viem";
 import { validate } from "../../scripts/session/review";
 import { openStore } from "../../scripts/session/store";
+import { walletRequest } from "../../scripts/session/wallet";
+import { loadFixture } from "../session/samples";
 
 const address = padHex("0x1234", { size: 20 });
 const receiver = padHex("0xbeef", { size: 20 });
@@ -164,4 +174,46 @@ it("requires the same qualified build, controls and observed deployment after ev
     ),
   ).toThrow();
   expect(() => validate(info, { ...intent, signers: [receiver] })).toThrow();
+});
+
+it("encodes verify(bytes) with the wallet's canonical selection for each local profile", async () => {
+  for (const profile of ["kernel", "nexus", "plain", "safe7579", "protected"]) {
+    const { seed } = await loadFixture(profile);
+    for (const validator of seed.validator
+      ? [undefined, seed.validator]
+      : [undefined]) {
+      const keys = validator
+        ? [seed.validatorSigner!]
+        : seed.owners.slice(0, seed.threshold);
+      const calls = [{ to: receiver, value: 7n }];
+      const request = walletRequest(
+        seed,
+        1n,
+        calls,
+        10n ** 16n,
+        keys,
+        validator,
+      );
+      const frame = request.frames[keys.length];
+      if (frame.mode !== 1) throw Error("Missing VERIFY");
+      const payload =
+        profile === "kernel"
+          ? encodeAbiParameters(parseAbiParameters("(address,uint256)[]"), [
+              [[receiver, 7n]],
+            ])
+          : profile === "nexus"
+            ? "0x"
+            : encodeAbiParameters(parseAbiParameters("address,address[]"), [
+                validator ?? zeroAddress,
+                keys,
+              ]);
+      expect(frame.target).toBe(seed.account);
+      expect(frame.data).toBe(
+        concatHex([
+          toFunctionSelector("verify(bytes)"),
+          encodeAbiParameters(parseAbiParameters("bytes"), [payload]),
+        ]),
+      );
+    }
+  }
 });

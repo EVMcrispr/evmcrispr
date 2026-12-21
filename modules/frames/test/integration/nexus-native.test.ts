@@ -22,8 +22,9 @@ import {
 import { fixtureOwner } from "../../../../packages/test-utils/src/onchain/smart-account";
 import {
   nexusAbi as abi,
-  nexusSelector as selector,
+  verifySelector as selector,
   setupFrames7579,
+  walletSelectors,
 } from "./frames7579";
 import {
   compareAtomicPayments,
@@ -32,7 +33,7 @@ import {
   second,
   transfers,
 } from "./native-fork";
-import { signers } from "./treasury-fork";
+import { context, draftOps, signed, signers } from "./treasury-fork";
 
 let node: LocalNode;
 let fixture: Awaited<ReturnType<typeof setupFrames7579>>["nexus"];
@@ -198,7 +199,14 @@ for (const kind of [2n, 3n]) {
     expect(await executor()).toBe(kind !== 2n);
     expect((await handler())[1] === zeroAddress).toBe(kind === 3n);
     await check(await request(), false);
-    expect((await submit([remove(kind === 2n ? 3n : 2n)])).success).toBe(true);
+    expect(
+      (
+        await submit([
+          remove(kind === 2n ? 3n : 2n),
+          ...walletSelectors.slice(1).map((id) => moduleAction(3n, id, true)),
+        ])
+      ).success,
+    ).toBe(true);
     expect(await executor()).toBe(false);
     expect((await handler())[1]).toBe(zeroAddress);
     await check(await request(), false);
@@ -292,3 +300,40 @@ if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
     );
     await exportSeed(seed);
   });
+
+it("refuses an empty, short or incorrect approval word from the Nexus executor", async () => {
+  const { wallet, request } = fixture;
+  const { proofs, request: snapshot } = await signed(await request(), [
+    fixtureOwner,
+  ]);
+  const frame = snapshot.frames[1];
+  if (frame.mode !== 1) throw Error();
+  for (const [offset, size] of [
+    [0n, 0n],
+    [0n, 31n],
+    [1n, 32n],
+  ] as const) {
+    const sim = await context(wallet, node.url);
+    const ops = draftOps(snapshot, proofs);
+    // Model an inner success with malformed returndata. The outer call must fail.
+    let reached = false;
+    const approval = ops.find((op) => op.opcode === 0xaa)!;
+    approval.run = () => {
+      reached = true;
+      return { return: { offset, size } };
+    };
+    const result = await sim.withOpcodes(ops, () =>
+      sim.call({
+        caller: padHex("0xaa", { size: 20 }),
+        to: wallet,
+        data: frame.data,
+        gas: frame.limits.execution - 100n,
+        value: 0n,
+        isStatic: true,
+        schedule: "proof",
+      }),
+    );
+    expect(reached).toBe(true);
+    expect(result.success).toBe(false);
+  }
+});

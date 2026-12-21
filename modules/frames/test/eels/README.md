@@ -53,6 +53,33 @@ applies a compact state change and checks the resulting allocation hash.
 A missing or mismatched fixture fails the test. Playback cannot qualify a
 new build or deployment. The live operator has no playback mode.
 
+### Common wallet interface
+
+Call the existing wallet address. `supportsApprovalMode(uint8)` returns true
+only for combined execution and payment (3). `executionRoute()` reports direct
+dispatch (0) or contract dispatch (1). During VERIFY the harness checks both
+a single scope-3 APPROVE in wallet context and the exact 32-byte ABI word
+for 3 returned by `verify(bytes)`. Empty fallback output fails this check.
+
+| Wallet | Bytes passed to verify | Route |
+| --- | --- | --- |
+| Kernel | ABI-encoded `(address,uint256)[]` in payment order | 1 |
+| Nexus | Empty bytes | 0 |
+| Plain Safe | `abi.encode(address(0), signers)` | 0 |
+| Unguarded Safe7579 | `abi.encode(selected, signers)` | 0 |
+| Protected Safe7579 | `abi.encode(selected, signers)` | 1 |
+
+Each [Safe deployment](../../../../docs/frames-safe7579-native.md) pins its
+route. The address `selected` is zero for owners or the installed K1 validator.
+The address array `signers` identifies the claims. A change to the guards
+cannot switch the deployment to a different route.
+
+Discovery describes the installation. It grants no authority or session
+eligibility. These tests cover the ERC-8286 wallet interface only. They
+leave the reference account's validator encoding and lifecycle separate.
+After changes to the deployment or signed bytes, repeat local qualification
+before replacing the recordings. Routine tests use fixtures.
+
 ### One Frames7579 deployment
 
 [Frames7579](../../contracts/Frames7579.sol) holds four immutable addresses
@@ -62,8 +89,8 @@ checks the proxy runtime and the ERC-1967 implementation slot on each use.
 
 | Wallet | Installation | Authorization and execution |
 | --- | --- | --- |
-| [Kernel 0.3.1](../../../../docs/frames-kernel-native.md) | Type 3 delegatecall fallback for `verifyKernel((address,uint256)[])` | Current ECDSA root owner and one exact `execute` batch |
-| [Nexus 1.2.0](../../../../docs/frames-nexus-native.md) | Type 3 static fallback for `verifyNexus()` and type 2 executor | Current default K1 owner and one atomic group of SENDER payments |
+| [Kernel 0.3.1](../../../../docs/frames-kernel-native.md) | Three type 3 delegatecall selectors | Current ECDSA root owner and one exact `execute` batch |
+| [Nexus 1.2.0](../../../../docs/frames-nexus-native.md) | Three type 3 static selectors and a type 2 executor | Current default K1 owner and one atomic group of SENDER payments |
 
 Both paths allow one to eight positive ETH transfers with empty calldata.
 The module has wallet privileges. Check the deployment and its validator
@@ -131,13 +158,13 @@ protected failure to a specific guard or hook.
 
 | Wallet and signer | Payment gas | Receiver rollback gas |
 | --- | ---: | ---: |
-| Kernel ECDSA root | 85,361 | 87,230 |
-| Nexus K1 | 83,637 | 89,695 |
-| Plain Safe 2-of-3 | 78,232 | 84,419 |
-| Safe7579 2-of-3 | 96,774 | 102,961 |
-| Safe7579 K1 | 95,390 | 101,577 |
-| Protected Safe7579 2-of-3 | 433,301 | 257,673 |
-| Protected Safe7579 K1 | 431,916 | 256,287 |
+| Kernel ECDSA root | 99,439 | 101,403 |
+| Nexus K1 | 93,638 | 99,698 |
+| Plain Safe 2-of-3 | 79,930 | 86,117 |
+| Safe7579 2-of-3 | 112,902 | 119,089 |
+| Safe7579 K1 | 111,495 | 117,682 |
+| Protected Safe7579 2-of-3 | 449,607 | 273,935 |
+| Protected Safe7579 K1 | 448,200 | 272,527 |
 
 These are total receipt gas figures. Each included batch consumes one native
 nonce and costs the wallet 2 wei per gas, including a 1 wei tip. The suite

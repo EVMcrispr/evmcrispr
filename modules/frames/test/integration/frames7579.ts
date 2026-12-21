@@ -32,8 +32,8 @@ import {
 import { compileFrames7579 } from "../../scripts/compile-treasury";
 import { first, maxFeeWei, nativeFork, second, transfers } from "./native-fork";
 
+const verifyAbi = parseAbi(["function verify(bytes) view returns (uint8)"]);
 export const kernelAbi = parseAbi([
-  "function verifyKernel((address target,uint256 value)[] payments)",
   "function installModule(uint256,address,bytes)",
   "function uninstallModule(uint256,address,bytes)",
   "function selectorConfig(bytes4) view returns ((address hook,address target,bytes1 callType))",
@@ -44,9 +44,12 @@ export const kernelAbi = parseAbi([
   "function onInstall(bytes)",
   "function changeRootValidator(bytes21,address,bytes,bytes)",
 ]);
-export const kernelSelector = toFunctionSelector(
-  "verifyKernel((address,uint256)[])",
-);
+export const walletSelectors = [
+  toFunctionSelector("verify(bytes)"),
+  toFunctionSelector("supportsApprovalMode(uint8)"),
+  toFunctionSelector("executionRoute()"),
+] as const;
+export const [verifySelector] = walletSelectors;
 export const hook = padHex("0x01", { size: 20 });
 export function installFallback(
   wallet: Address,
@@ -148,7 +151,7 @@ async function installKernel(
   expectedImplementation: Address,
 ) {
   const abi = kernelAbi,
-    selector = kernelSelector;
+    selector = verifySelector;
   const { account, check, client, submit, wallet } = fork;
   const implementation = async () =>
     sliceHex(
@@ -191,9 +194,14 @@ async function installKernel(
       fork,
       signer,
       encodeFunctionData({
-        abi,
-        functionName: "verifyKernel",
-        args: [payments],
+        abi: verifyAbi,
+        functionName: "verify",
+        args: [
+          encodeAbiParameters(
+            parseAbiParameters("(address target,uint256 value)[]"),
+            [payments],
+          ),
+        ],
       }),
       [
         {
@@ -222,37 +230,42 @@ async function installKernel(
   expect((await config()).target).toBe(zeroAddress);
   await check(await request(), false);
   expect(getAddress(original)).toBe(getAddress(expectedImplementation));
-  const install = installFallback(wallet, module, selector, "0xff");
+  const installs = walletSelectors.map((id) =>
+    installFallback(wallet, module, id, "0xff"),
+  );
   const installFrames = async (valid = true) => {
-    if ((await config()).target !== zeroAddress)
-      throw Error("Kernel verification selector occupied");
-    return submit([install], valid);
+    for (const id of walletSelectors) {
+      if ((await config(id)).target !== zeroAddress)
+        throw Error("Kernel selector occupied");
+    }
+    return submit(installs, valid);
   };
-  const remove = {
+  const removals = walletSelectors.map((id) => ({
     to: wallet,
     data: encodeFunctionData({
       abi,
       functionName: "uninstallModule",
-      args: [3n, module, selector],
+      args: [3n, module, id],
     }),
-  };
+  }));
   expect((await installFrames(false)).status).toBe("reverted");
   expect((await config()).target).toBe(zeroAddress);
   await assertUnchanged();
   expect((await installFrames()).success).toBe(true);
-  expect(await config()).toEqual({
-    hook,
-    target: getAddress(module),
-    callType: "0xff",
-  });
+  for (const id of walletSelectors)
+    expect(await config(id)).toEqual({
+      hook,
+      target: getAddress(module),
+      callType: "0xff",
+    });
   await assertUnchanged();
   return {
     ...fork,
     assertUnchanged,
     config,
-    install,
+    installs,
     installFrames,
-    remove,
+    removals,
     module,
     request,
     root,
@@ -269,14 +282,13 @@ export const nexusAbi = parseAbi([
   "function setRegistry(address,address[],uint8)",
   "function getRegistry() view returns (address)",
 ]);
-export const nexusSelector = toFunctionSelector("verifyNexus()");
+
 async function installNexus(
   fork: ReturnType<typeof nativeFork>,
   module: Address,
   implementation: Address,
 ) {
-  const abi = nexusAbi,
-    selector = nexusSelector;
+  const abi = nexusAbi;
 
   const { account, check, client, submit, wallet } = fork;
   const request = async (
@@ -286,7 +298,11 @@ async function installNexus(
     paymentRequest(
       fork,
       signer,
-      selector,
+      encodeFunctionData({
+        abi: verifyAbi,
+        functionName: "verify",
+        args: ["0x"],
+      }),
       actions.map(({ to, value }, i) => ({
         mode: 2 as const,
         flags: i === actions.length - 1 ? 0 : 4,
@@ -296,12 +312,12 @@ async function installNexus(
         limits: { execution: 100000n, state: 500000n },
       })),
     );
-  const handler = () =>
+  const handler = (id = verifySelector) =>
     client.readContract({
       address: wallet,
       abi,
       functionName: "getFallbackHandlerBySelector",
-      args: [selector],
+      args: [id],
     });
   expect((await handler())[1]).toBe(zeroAddress);
   await check(await request(), false);
@@ -339,23 +355,34 @@ async function installNexus(
       functionName: "isModuleInstalled",
       args: [2n, module, "0x"],
     });
-  const fallbackData = concatHex([selector, "0xfe"]);
-  const actions = [moduleAction(2n, "0x"), moduleAction(3n, fallbackData)];
-  expect((await submit(actions, false)).status).toBe("reverted");
-  // A failed second install must roll back the executor role as well.
+  const fallbacks = walletSelectors.map((id) =>
+    moduleAction(3n, concatHex([id, "0xfe"])),
+  );
+  const actions = [moduleAction(2n, "0x"), ...fallbacks];
+  const installFrames = async (valid = true) => {
+    for (const id of walletSelectors)
+      if ((await handler(id))[1] !== zeroAddress)
+        throw Error("Nexus selector occupied");
+    if (await executor()) throw Error("Nexus executor already installed");
+    return submit(actions, valid);
+  };
+  expect((await installFrames(false)).status).toBe("reverted");
+  // A failed last install must roll back both earlier selectors and the executor.
   expect(
     (
       await submit([
-        actions[0],
-        moduleAction(3n, concatHex([selector, "0xff"])),
+        ...actions.slice(0, -1),
+        moduleAction(3n, concatHex([walletSelectors[2], "0xff"])),
       ])
     ).success,
   ).toBe(false);
   expect(await executor()).toBe(false);
-  expect((await handler())[1]).toBe(zeroAddress);
+  for (const id of walletSelectors)
+    expect((await handler(id))[1]).toBe(zeroAddress);
   await assertUnchanged();
-  expect((await submit(actions)).success).toBe(true);
-  expect(await handler()).toEqual(["0xfe", getAddress(module)]);
+  expect((await installFrames()).success).toBe(true);
+  for (const id of walletSelectors)
+    expect(await handler(id)).toEqual(["0xfe", getAddress(module)]);
   expect(await executor()).toBe(true);
   await assertUnchanged();
   return {
@@ -365,6 +392,7 @@ async function installNexus(
     module,
     executor,
     moduleAction,
+    installFrames,
     assertUnchanged,
   };
 }
@@ -419,7 +447,7 @@ export async function setupFrames7579(node: LocalNode) {
     "0x37f47513090b87acd09e20f11f5536ac41e0a4403b6d782f4073e3cebfb263ab",
     "0x33b00d8d5054d8ab43bf892ce95fbf6e4a498254fa3e1698948e18ee677e00dc",
     "0x92e1a56640488abb13c1f7476453bed4dfb2e898a73c6e53d8640900b8e6fcfe",
-    "0x9ed0bbfa552d27ff832794b35db5ebf482d59fecd1a8753976a7970bb66ea2b6",
+    "0xa4dacd5500e1b8f3a6b8340c8276a5a8bfbf75e7a35f257a1131bfc38c03bb1e",
   ]);
   const initialized = (account: Address) =>
     client.readContract({

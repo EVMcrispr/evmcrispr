@@ -21,11 +21,11 @@ import {
   second,
   transfers,
 } from "./native-fork";
-import { setupSafe } from "./safe-fork";
+import { type SafeFixture, setupSafe } from "./safe-fork";
 import { hookAbi, installProtection } from "./safe-protected-policy";
 
 let node: LocalNode;
-let fixture: Awaited<ReturnType<typeof setupSafe>>;
+let fixture: SafeFixture;
 let hook: Address;
 beforeAll(async () => {
   const source = readFileSync(
@@ -35,7 +35,7 @@ beforeAll(async () => {
     policies.localHookSourceHash,
   );
   node = await startNode(["--chain-id", "31337"]);
-  fixture = await setupSafe(node);
+  fixture = (await setupSafe(node)).protectedSafe;
   ({ hook } = await installProtection(node, fixture));
 }, 60000);
 afterAll(() => node?.kill());

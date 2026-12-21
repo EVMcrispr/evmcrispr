@@ -21,11 +21,15 @@ import {
   keccak256,
   padHex,
   parseAbiParameters,
+  sliceHex,
   zeroAddress,
+  zeroHash,
 } from "viem";
 import { fixtureOwner } from "../../../../packages/test-utils/src/onchain/smart-account";
 import {
   checkAtomicPayments,
+  checkNoDiscovery,
+  checkWalletInterface,
   compareAtomicPayments,
   first,
   maxFeeWei,
@@ -33,7 +37,13 @@ import {
   second,
   transfers,
 } from "./native-fork";
-import { abi, type Route, selector, setupSafe } from "./safe-fork";
+import {
+  abi,
+  type Route,
+  safeVerification,
+  selectors,
+  setupSafe,
+} from "./safe-fork";
 import { context, proofSignatures, signers } from "./treasury-fork";
 
 let node: LocalNode;
@@ -105,6 +115,16 @@ it("Safe emits a module result log even on read-only delegation, which fails in 
   );
 });
 
+it("discovers protocol dispatch on active plain and adapted Safe proxies", async () => {
+  for (const account of [fixture.plain, fixture]) {
+    await checkNoDiscovery(node, account.wallet);
+    await account.activate();
+    await checkWalletInterface(node, account.wallet, 0);
+    await account.restore();
+    await checkNoDiscovery(node, account.wallet);
+  }
+});
+
 it("approves as the Safe using two distinct current owners", async () => {
   const { request, check, activate, restore } = fixture;
   await check(await request("owners"), false);
@@ -164,7 +184,7 @@ const bothDenied = async () => {
     await fixture.check(await fixture.request(route), false);
 };
 
-async function addHandler(callType: "0xfe" | "0x00") {
+async function addHandler(callType: "0xfe" | "0x00", selector: Hex) {
   // Return true for isModuleType(uint256), otherwise return ADDRESS.
   await fixture.anvil.setCode({
     address: control,
@@ -190,7 +210,8 @@ async function addHandler(callType: "0xfe" | "0x00") {
 for (const callType of ["0xfe", "0x00"] as const) {
   it(`exercises the installed Safe7579 fallback ${callType} through the original proxy`, async () => {
     const { wallet } = fixture;
-    await addHandler(callType);
+    const [selector] = selectors;
+    await addHandler(callType, selector);
     const sim = await context(wallet, node.url);
     const result = await sim.call({
       caller: padHex("0xaa", { size: 20 }),
@@ -217,23 +238,32 @@ for (const callType of ["0xfe", "0x00"] as const) {
   });
 }
 
-it("refuses to shadow an installed fallback selector", async () => {
-  const { client, target, swap, safe, singleton } = fixture;
-  await addHandler("0x00");
-  expect(
-    (
-      await client.readContract({
-        ...target,
-        functionName: "getFallbackHandlerBySelector",
-        args: [selector],
-      })
-    )[1],
-  ).toBe(getAddress(control));
-  await expect(safe.native(swap("activate"))).rejects.toThrow(
-    "Fixture transaction reverted",
-  );
-  expect(await singleton()).toBe(getAddress(safe.singleton));
-});
+for (const selector of selectors) {
+  it(`refuses to shadow installed fallback selector ${selector}`, async () => {
+    const { client, target, swap, safe, singleton } = fixture;
+    await addHandler("0x00", selector);
+    expect(
+      (
+        await client.readContract({
+          ...target,
+          functionName: "getFallbackHandlerBySelector",
+          args: [selector],
+        })
+      )[1],
+    ).toBe(getAddress(control));
+    await expect(safe.native(swap("activate"))).rejects.toThrow(
+      "Fixture transaction reverted",
+    );
+    expect(await singleton()).toBe(getAddress(safe.singleton));
+  });
+
+  it(`rejects a conflicting fallback selector ${selector} after activation`, async () => {
+    await fixture.activate();
+    await addHandler("0x00", selector);
+    await bothDenied();
+    await fixture.restore();
+  });
+}
 
 for (const kind of [4n, 8n, 9n]) {
   it(`refuses both routes with hook type ${kind}`, async () => {
@@ -336,11 +366,10 @@ it("keeps the threshold and installed K1 authorities separate", async () => {
         q,
         {
           ...verify,
-          data: encodeFunctionData({
-            abi,
-            functionName: "verifySafe",
-            args: [zeroAddress, [one.address, safe.owners[2].address]],
-          }),
+          data: safeVerification(zeroAddress, [
+            one.address,
+            safe.owners[2].address,
+          ]),
         },
         ...rest,
       ],
@@ -493,15 +522,32 @@ it("checks canonical verification, network, nonce and fee limits", async () => {
   await check(valid, false, wallet, fixtureOwner.address);
   const [proof, verify, ...body] = valid.frames;
   if (verify.mode !== 1) throw Error();
+  const payload = sliceHex(verify.data, 68);
+  const wrapped = (data: Hex) =>
+    encodeFunctionData({ abi, functionName: "verify", args: [data] });
   for (const change of [
     { data: concatHex([verify.data, "0x00"]) },
+    { data: concatHex(["0xffffffff", sliceHex(verify.data, 4)]) },
     {
-      data: encodeFunctionData({
-        abi,
-        functionName: "verifySafe",
-        args: [first, [fixture.safe.validatorSigner.address]],
-      }),
+      data: concatHex([
+        selectors[0],
+        padHex("0x40"),
+        zeroHash,
+        sliceHex(verify.data, 36),
+      ]),
     },
+    { data: wrapped(concatHex([payload, zeroHash])) },
+    {
+      data: wrapped(
+        concatHex([
+          sliceHex(payload, 0, 32),
+          padHex("0x60"),
+          zeroHash,
+          sliceHex(payload, 64),
+        ]),
+      ),
+    },
+    { data: safeVerification(first, [fixture.safe.validatorSigner.address]) },
     { flags: 1 as const },
   ]) {
     await check(
@@ -689,6 +735,15 @@ it("refuses a migration helper with replacement bytecode for another configurati
     ).rejects.toThrow();
   }
 });
+it("rechecks the replacement runtime at activation after binding the migration helper", async () => {
+  const { anvil, replacement, activate, safe, swap } = fixture;
+  await anvil.setCode({ address: replacement, bytecode: "0x00" });
+  await expect(activate()).rejects.toThrow("Incompatible Safe profile");
+  await expect(safe.native(swap("activate"))).rejects.toThrow(
+    "Fixture transaction reverted",
+  );
+});
+
 it("preflights the full migration from the proxy before signing", async () => {
   const { plain } = fixture;
   await plain.safe.native({
@@ -705,10 +760,12 @@ it("preflights the full migration from the proxy before signing", async () => {
 it("rejects partial or unpinned deployment configurations", async () => {
   const { safe, deploy, verifier } = fixture;
   for (const args of [
-    [safe.singleton, zeroAddress, safe.validator],
-    [safe.singleton, safe.adapter, zeroAddress],
-    [safe.singleton, safe.validator, safe.adapter],
-    [safe.address, zeroAddress, zeroAddress],
+    [safe.singleton, zeroAddress, safe.validator, 0],
+    [safe.singleton, safe.adapter, zeroAddress, 0],
+    [safe.singleton, safe.validator, safe.adapter, 0],
+    [safe.address, zeroAddress, zeroAddress, 0],
+    [safe.singleton, zeroAddress, zeroAddress, 1],
+    [safe.singleton, safe.adapter, safe.validator, 2],
   ]) {
     await expect(deploy(verifier, args)).rejects.toThrow();
   }

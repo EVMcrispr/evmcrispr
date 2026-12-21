@@ -27,8 +27,15 @@ import {
   zeroAddress,
 } from "viem";
 import { entryPoint07Abi } from "viem/account-abstraction";
-import { first, operationResult, second, transfers } from "./native-fork";
-import { type Route, setupSafe } from "./safe-fork";
+import {
+  checkNoDiscovery,
+  checkWalletInterface,
+  first,
+  operationResult,
+  second,
+  transfers,
+} from "./native-fork";
+import { type Route, type SafeFixture, setupSafe } from "./safe-fork";
 import { protectedData, protectedRequest } from "./safe-protected";
 import { hookAbi, installProtection } from "./safe-protected-policy";
 
@@ -36,14 +43,14 @@ type Protection = Awaited<ReturnType<typeof installProtection>>;
 const routes = ["owners", "validator"] as const;
 const denied = padHex("0x9992", { size: 20 });
 let node: LocalNode;
-let fixture: Awaited<ReturnType<typeof setupSafe>>;
+let fixture: SafeFixture;
 let checkpoint: Hex;
 beforeAll(async () => {
   node =
     process.env.EVMCRISPR_WALLET_REPLAY === "1"
       ? await (await import("./wallet-replay")).startReplay()
       : await startNode(["--chain-id", "31337"]);
-  fixture = await setupSafe(node);
+  fixture = (await setupSafe(node)).protectedSafe;
 });
 beforeEach(async () => {
   checkpoint = await fixture.anvil.snapshot();
@@ -124,6 +131,8 @@ it("preserves native and ERC-4337 enforcement before, during and after activatio
   const protection = await installProtection(node, fixture);
   const exercise = async (active: boolean) => {
     await controls(protection, active ? replacement : safe.singleton);
+    if (active) await checkWalletInterface(node, fixture.wallet, 1);
+    else await checkNoDiscovery(node, fixture.wallet);
     const balance = (address: Address) => client.getBalance({ address });
     const before = [await balance(first), await balance(second)];
     await safe.native(transfers()[0]);

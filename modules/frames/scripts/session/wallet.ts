@@ -38,11 +38,11 @@ export type ProofSigner = Pick<
 // Bind the entire installed state (all code, storage, balances and nonces)
 // and public authority descriptor. A fixture change requires requalification.
 const pins: Record<Seed["profile"], string> = {
-  kernel: "76c49207fea03f00587e9d4b8d105d4ecff8afe9525a9d9ae65091f4abfd7551",
-  nexus: "ead25399bb759b9a0476215c99fbf810c61a53ee6d092a484067623d9b8af4fe",
-  plain: "bd5cf0d7342dce885cad31f7cd549cf414155a18998d3d153f8f726cf992edde",
-  safe7579: "9244cae4534b59b88d3b2cf82e5a30ca548f1b19219390e13bb071e9bbe41bff",
-  protected: "b1cbe12e524f51d8dec3b62863896915834af3a104625e4af84df23ac21a93a3",
+  kernel: "6d662e54581886f4e9934c4fe1dab2fd88c95d81874c201a6025a517affa16e6",
+  nexus: "263911e00813251c0549c11c5352e58d8c48e1220844759760508a399e7a0d3e",
+  plain: "52967f05854cca1467cbc62f103d4db119215f3281b72e334978339a6ff63451",
+  safe7579: "a0f6d393d1263667d798c9e4e6160e7357f70028eafe3344bede8bcf5e414f4c",
+  protected: "8ead91cd5468717c49b50634235d19ac2ee7ce4733918d43c4b0f7cffe0ac83b",
 };
 export function assertSeed(seed: Seed) {
   const serialized = JSON.stringify(seed, (_, v) =>
@@ -75,9 +75,7 @@ export function fixtureSigners(seed: Seed): ProofSigner[] {
 }
 
 const abi = parseAbi([
-  "function verifyKernel((address target,uint256 value)[] payments)",
-  "function verifyNexus()",
-  "function verifySafe(address validator,address[] signers)",
+  "function verify(bytes) view returns (uint8)",
   "function execute(bytes32,bytes)",
 ]);
 export function walletRequest(
@@ -91,20 +89,23 @@ export function walletRequest(
   assertSeed(seed);
   const { profile, account: sender } = seed;
   const payments = calls.map(({ to: target, value }) => ({ target, value }));
-  const data =
+  const payload =
     profile === "kernel"
-      ? encodeFunctionData({
-          abi,
-          functionName: "verifyKernel",
-          args: [payments],
-        })
+      ? encodeAbiParameters(
+          parseAbiParameters("(address target,uint256 value)[]"),
+          [payments],
+        )
       : profile === "nexus"
-        ? encodeFunctionData({ abi, functionName: "verifyNexus" })
-        : encodeFunctionData({
-            abi,
-            functionName: "verifySafe",
-            args: [validator ?? zeroAddress, signers],
-          });
+        ? "0x"
+        : encodeAbiParameters(parseAbiParameters("address,address[]"), [
+            validator ?? zeroAddress,
+            signers,
+          ]);
+  const data = encodeFunctionData({
+    abi,
+    functionName: "verify",
+    args: [payload],
+  });
   const batch = profile === "kernel" || profile === "protected";
   return {
     chainId: 31337n,

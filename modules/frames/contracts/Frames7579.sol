@@ -66,28 +66,62 @@ contract Frames7579 {
 
     // Both approval paths run by delegatecall. Check the proxy's actual
     // ERC-1967 slot independently of any external discovery response.
-    function checkContext(bytes32 proxyHash, address expectedImplementation) private view {
+    function checkProxy(bytes32 proxyHash, address expectedImplementation) private view {
         require(block.chainid == 31337 && address(this).codehash == proxyHash, Denied());
         address implementation;
         assembly ("memory-safe") {
             implementation := sload(0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc)
         }
         require(implementation == expectedImplementation, Denied());
+    }
+
+    function checkContext(bytes32 proxyHash, address expectedImplementation) private view {
+        checkProxy(proxyHash, expectedImplementation);
         require(txParam(2) == uint160(address(this)) && txParam(10) == 1 && txParam(7) == 0, Denied());
         require(txParam(4) <= 0.01 ether && frameParam(0, 2) == 3, Denied());
         checkFrame(1, 1, 3);
     }
 
-    function verifyKernel(Payment[] calldata payments) external view {
+    function supportsApprovalMode(uint8 mode) external view returns (bool) {
+        installedRoute(36);
+        return mode == 3;
+    }
+
+    function executionRoute() external view returns (uint8) {
+        return installedRoute(4);
+    }
+
+    // Discovery describes an installation, never a particular owner's authority.
+    function installedRoute(uint256 length) private view returns (uint8) {
+        if (address(this) == module) {
+            require(msg.data.length == length + 20 && msg.sender.codehash == NEXUS_PROXY
+                && nexusInstalled(msg.sender), Denied());
+            return 0;
+        }
+        checkProxy(KERNEL_PROXY, kernelImplementation);
+        require(msg.data.length == length && kernelInstalled(address(this)), Denied());
+        return 1;
+    }
+
+    function verify(bytes calldata data) external view returns (uint8) {
+        if (address(this) == module) return verifyNexus(data);
         require(msg.sender == address(0xaa), Denied());
-        require(payments.length > 0 && payments.length <= 8, Denied());
-        require(keccak256(msg.data) == keccak256(abi.encodeCall(this.verifyKernel, (payments))), Denied());
         checkContext(KERNEL_PROXY, kernelImplementation);
-        require(txParam(9) == 3, Denied());
+        require(data.length <= 64 + 8 * 64, Denied());
+        Payment[] memory payments = abi.decode(data, (Payment[]));
+        require(payments.length > 0 && payments.length <= 8, Denied());
+        bytes memory expected = abi.encodeCall(this.verify, (abi.encode(payments)));
+        require(keccak256(msg.data) == keccak256(expected), Denied());
+        require(txParam(9) == 3 && frameParam(1, 4) == expected.length, Denied());
         checkFrame(2, 2, 0);
         checkKernelOwner();
         checkBatch(payments);
-        approve(0, 0, 3);
+        approveBoth();
+    }
+
+    function approveBoth() private pure {
+        assembly ("memory-safe") { mstore(0, 3) }
+        approve(0, 32, 3);
         revert MissingOpcodes();
     }
 
@@ -108,10 +142,10 @@ contract Frames7579 {
         checkClaim(owner);
     }
 
-    function checkBatch(Payment[] calldata payments) private view {
+    function checkBatch(Payment[] memory payments) private view {
         Execution[] memory calls = new Execution[](payments.length);
         for (uint256 i; i < payments.length; ++i) {
-            Payment calldata p = payments[i];
+            Payment memory p = payments[i];
             require(p.target != address(0) && p.target != address(this) && p.value != 0, Denied());
             calls[i] = Execution(p.target, p.value, "");
         }
@@ -150,33 +184,50 @@ contract Frames7579 {
     }
 
     function kernelInstalled(address account) private view returns (bool) {
-        return matches(account, abi.encodeCall(IKernel.selectorConfig, (this.verifyKernel.selector)),
-            abi.encode(address(1), module, bytes1(0xff)));
+        bytes memory expected = abi.encode(address(1), module, bytes1(0xff));
+        return kernelSelector(account, this.verify.selector, expected)
+            && kernelSelector(account, this.supportsApprovalMode.selector, expected)
+            && kernelSelector(account, this.executionRoute.selector, expected);
+    }
+
+    function kernelSelector(address account, bytes4 selector, bytes memory expected) private view returns (bool) {
+        return matches(account, abi.encodeCall(IKernel.selectorConfig, (selector)), expected);
     }
 
     function nexusInstalled(address account) private view returns (bool) {
         return matches(account, abi.encodeCall(INexus.getImplementation, ()), abi.encode(nexusImplementation))
-            && matches(account, abi.encodeCall(INexus.getFallbackHandlerBySelector, (this.verifyNexus.selector)),
-                abi.encode(bytes1(0xfe), module))
+            && nexusSelector(account, this.verify.selector)
+            && nexusSelector(account, this.supportsApprovalMode.selector)
+            && nexusSelector(account, this.executionRoute.selector)
             && matches(account, abi.encodeCall(INexus.isModuleInstalled, (2, module, "")), abi.encode(true));
     }
 
+    function nexusSelector(address account, bytes4 selector) private view returns (bool) {
+        return matches(account, abi.encodeCall(INexus.getFallbackHandlerBySelector, (selector)),
+            abi.encode(bytes1(0xfe), module));
+    }
+
     // Nexus appends the original caller to fallback calldata (ERC-2771).
-    // Only this module's fixed, argument-free verification code can be delegated.
-    function verifyNexus() external view {
-        require(address(this) == module && msg.sender.codehash == NEXUS_PROXY && msg.data.length == 24, Denied());
-        require(address(bytes20(msg.data[4:])) == address(0xaa), Denied());
+    // Only the fixed, argument-free callback can be delegated.
+    function verifyNexus(bytes calldata data) private view returns (uint8) {
+        require(msg.sender.codehash == NEXUS_PROXY && data.length == 0 && msg.data.length == 88, Denied());
+        require(keccak256(msg.data) == keccak256(abi.encodePacked(
+            abi.encodeCall(this.verify, (bytes(""))), address(0xaa))), Denied());
         require(nexusInstalled(msg.sender), Denied());
-        INexus(msg.sender).executeFromExecutor(
+        bytes[] memory result = INexus(msg.sender).executeFromExecutor(
             bytes32(bytes1(0xff)), abi.encodePacked(module, this.approveNexus.selector)
         );
+        require(result.length == 1 && result[0].length == 32, Denied());
+        uint8 mode = abi.decode(result[0], (uint8));
+        require(mode == 3, Denied());
+        return mode;
     }
 
     // Reached in the wallet's context through Nexus's installed-executor check.
     function approveNexus() external view {
         require(msg.sender == module && msg.data.length == 4, Denied());
         checkContext(NEXUS_PROXY, nexusImplementation);
-        require(frameParam(1, 4) == 4, Denied());
+        require(frameParam(1, 4) == 68, Denied());
         checkNexusOwner();
         uint256 count = txParam(9);
         require(count >= 3 && count <= 10, Denied());
@@ -186,8 +237,7 @@ contract Frames7579 {
             require(frameParam(i, 2) == 2 && frameParam(i, 4) == 0, Denied());
             require(frameParam(i, 3) == (i + 1 == count ? 0 : 4), Denied());
         }
-        approve(0, 0, 3);
-        revert MissingOpcodes();
+        approveBoth();
     }
 
     function checkNexusOwner() private view {

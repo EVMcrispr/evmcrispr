@@ -13,7 +13,7 @@ import {
 import { fixtureOwner } from "../../../../packages/test-utils/src/onchain/smart-account";
 import policies from "../fixtures/safe-policies.json";
 import { first, second } from "./native-fork";
-import { abi, primaryHelperHash, type setupSafe } from "./safe-fork";
+import { abi, type SafeFixture } from "./safe-fork";
 import { installSafePolicies, type PolicyRule } from "./safe-policies";
 
 export const hookAbi = parseAbi([
@@ -35,7 +35,7 @@ const hookHash =
 
 export async function installProtection(
   node: LocalNode,
-  { safe, helper }: Awaited<ReturnType<typeof setupSafe>>,
+  { safe, helper, helperHash }: SafeFixture,
   {
     activate = true,
     restore = true,
@@ -104,7 +104,7 @@ export async function installProtection(
             safe.address,
             safe.adapter,
             helper,
-            primaryHelperHash,
+            helperHash,
             hook,
             safe.validator,
           ],

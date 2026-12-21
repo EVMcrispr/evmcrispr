@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {SafeFramesProfile, ISafeProfile} from "./SafeFramesProfile.sol";
+import {SafeFramesProfile, ISafeProfile, ISafeFrames} from "./SafeFramesProfile.sol";
 
 interface ISafeK1 {
     function isInitialized(address account) external view returns (bool);
@@ -9,22 +9,25 @@ interface ISafeK1 {
 }
 
 /// One deployment per local profile, shared by compatible Safe proxies.
-contract SafeFrames is SafeFramesProfile {
+contract SafeFrames is SafeFramesProfile, ISafeFrames {
     address private immutable original;
     address private immutable adapter;
     address private immutable validator;
+    uint8 private immutable route;
     address private immutable self = address(this);
 
     error MissingOpcodes();
 
-    constructor(address singleton, address handler, address k1) {
+    constructor(address singleton, address handler, address k1, uint8 dispatch) {
         require(block.chainid == 31337 && singleton.codehash == SINGLETON_HASH, Denied());
         if (handler == address(0)) {
-            require(k1 == address(0), Denied());
+            require(k1 == address(0) && dispatch == 0, Denied());
         } else {
+            require(dispatch <= 1, Denied());
             require(handler.codehash == 0x2d8eab0dd28a7be859edd6f78d0f055a1d1fcaa43fad41ca47b4be588bbf3114, Denied());
             require(k1.codehash == 0x92e1a56640488abb13c1f7476453bed4dfb2e898a73c6e53d8640900b8e6fcfe, Denied());
         }
+        route = dispatch;
         original = singleton;
         adapter = handler;
         validator = k1;
@@ -43,13 +46,25 @@ contract SafeFrames is SafeFramesProfile {
         }
     }
 
-    function verifySafe(address selected, address[] calldata signers) external view {
+    function supportsApprovalMode(uint8 mode) external view returns (bool) {
+        require(msg.data.length == 36 && slot(0) == self, Denied());
+        return mode == 3;
+    }
+
+    function executionRoute() external view returns (uint8) {
+        require(msg.data.length == 4 && slot(0) == self, Denied());
+        return route;
+    }
+
+    function verify(bytes calldata data) external view returns (uint8) {
         require(msg.sender == address(0xaa), Denied());
+        require(keccak256(msg.data) == keccak256(abi.encodeCall(this.verify, (data))), Denied());
+        (address selected, address[] memory signers) = abi.decode(data, (address, address[]));
+        require(keccak256(data) == keccak256(abi.encode(selected, signers)), Denied());
         address wallet = address(this);
-        (uint256 threshold, bool guarded) = checkProfile(self, adapter);
+        uint256 threshold = checkProfile(self, adapter, route);
         uint256 index = selected == address(0) ? threshold : 1;
         require(signers.length == index, Denied());
-        require(keccak256(msg.data) == keccak256(abi.encodeCall(this.verifySafe, (selected, signers))), Denied());
         require(txParam(2) == uint160(wallet) && txParam(10) == index && txParam(7) == 0, Denied());
         require(txParam(4) <= 0.01 ether && frameParam(index, 0) == uint160(wallet), Denied());
         require(frameParam(index, 2) == 1 && frameParam(index, 3) == 3 && frameParam(index, 8) == 0, Denied());
@@ -62,13 +77,14 @@ contract SafeFrames is SafeFramesProfile {
             require(hasClaim(0x81a1, ptr, claim.length) == 1, Denied());
         }
         uint256 count = txParam(9);
-        if (guarded) {
+        if (route == 1) {
             require(count == index + 2, Denied());
             checkBatch(index + 1);
         } else {
             checkDirect(index, count);
         }
-        approve(0, 0, 3);
+        assembly ("memory-safe") { mstore(0, 3) }
+        approve(0, 32, 3);
         revert MissingOpcodes();
     }
 
@@ -116,7 +132,7 @@ contract SafeFrames is SafeFramesProfile {
         assembly ("memory-safe") { result := mload(add(add(data, 32), offset)) }
     }
 
-    function checkAuthority(address selected, address[] calldata signers) private view {
+    function checkAuthority(address selected, address[] memory signers) private view {
         address wallet = address(this);
         ISafeProfile safe = ISafeProfile(wallet);
         if (selected == address(0)) {

@@ -1,19 +1,20 @@
 # Reusable SafeFrames for Safe 1.5.0
 
-One [SafeFrames contract](../modules/frames/contracts/SafeFrames.sol) serves four local Safes through two deployments. Each proxy keeps its address, owners, funds and nonce. The owners sign a native Safe transaction to change the singleton, the implementation behind their proxy. They can restore the original without affecting another wallet. No changes to the upstream Safe or Safe7579 contracts are needed.
+One [SafeFrames contract](../modules/frames/contracts/SafeFrames.sol) has three reusable deployments, each with a fixed execution route. Each proxy keeps its address, owners, funds and nonce. The owners sign a native Safe transaction to change the singleton, the implementation behind their proxy. They can restore the original without affecting another wallet. No changes to the upstream Safe or Safe7579 contracts are needed.
 
 | Deployment | Required configuration | Signed selection |
 | --- | --- | --- |
-| Plain | No fallback handler or enabled Safe modules | Zero address for current owners |
-| Safe7579 | Pinned adapter as both the fallback handler and the only enabled Safe module | Zero address for current owners or the pinned K1 validator |
+| Plain, route 0 | No fallback handler or enabled Safe modules | Zero address for current owners |
+| Safe7579, route 0 | Pinned adapter as both the fallback handler and the only enabled Safe module, no guards or hooks | Zero address for current owners or the pinned K1 validator |
+| Protected Safe7579, route 1 | Same adapter with both policy guards and the pinned execution hook | Same owner or K1 choice |
 
-The [fixture](../modules/frames/test/integration/safe-fork.ts) runs a 1-of-1 and a 2-of-3 proxy on each deployment. A shared signer can authorize separate requests, but its proof for one wallet fails on another wallet’s digest. A plain Safe never queries adapter selectors. Removing either Safe7579 role disables both Frames routes. There is no automatic switch to the plain profile.
+The [fixture](../modules/frames/test/integration/safe-fork.ts) runs a 1-of-1 and a 2-of-3 proxy on each direct-payment deployment. The protected fixture covers 2-of-3 only. A shared signer can authorize separate requests, but its proof for one wallet fails on another wallet’s digest. A plain Safe never queries adapter selectors. Removing either Safe7579 role disables both Frames routes. There is no automatic switch to the plain profile.
 
 ## Activation and recovery
 
 1. Check runtime hashes and simulate the [wallet-specific migration helper](../modules/frames/test/fixtures/SafeFramesMigration.sol) through the proxy before signing. The helper pins the original singleton, handler and replacement code hash together. These pins are specific to the deterministic local deployments.
 2. The current owners sign a delegatecall to the helper. It checks the wallet, chain, starting pointer, [profile](../modules/frames/contracts/SafeFramesProfile.sol) and, on Safe7579, selector availability. The helper changes only slot zero. Ordinary Safe transactions still advance the Safe nonce.
-3. The extension handles `verifySafe(address,address[])` and delegates other calls to the original singleton. It has full implementation privileges and adds one delegatecall to ordinary operations. It introduces no new proxy storage fields.
+3. The extension handles `verify(bytes)`, `supportsApprovalMode(uint8)` and `executionRoute()`. Pass `abi.encode(selected, signers)` with an address and an address array to `verify`. Only mode 3 is supported. Other calls go to the original singleton. It has full implementation privileges and adds one delegatecall to ordinary operations. It introduces no new proxy storage fields.
 4. Sign another Safe transaction to restore the original pointer. Recovery checks the wallet and expected replacement independently of eligibility for Frames. The wallet’s normal authorization and guards still apply. The tests restore a Safe with three signatures after raising its threshold above the supported range.
 
 ## Approval rules and measured cost
@@ -26,11 +27,11 @@ Each request must produce a single combined APPROVE at the Safe address. One ato
 
 | Modeled verification gas for eight payments | 1-of-1 Safe | 2-of-3 Safe |
 | --- | ---: | ---: |
-| Plain, owners | 37,403 | 45,741 |
-| Safe7579, owners | 55,945 | 64,283 |
-| Safe7579, K1 | 65,044 | 65,070 |
-| Protected Safe7579, owners | Untested | 77,348 |
-| Protected Safe7579, K1 | Untested | 78,133 |
+| Plain, owners | 38,906 | 47,159 |
+| Safe7579, owners | 71,878 | 80,131 |
+| Safe7579, K1 | 80,869 | 80,895 |
+| Protected Safe7579, owners | Untested | 93,200 |
+| Protected Safe7579, K1 | Untested | 93,963 |
 
 The local 100,000 gas budget includes 3,100 per proof and 100 for warm entry. These figures cover verification only.
 
@@ -67,11 +68,11 @@ From the repository root with workspace dependencies, Bun and Anvil installed, r
 
 ```sh
 cd modules/frames
-bun --no-env-file test --timeout 60000 ./test/integration/safe-*.test.ts
+bun --no-env-file test --config ./test/eels/wallets.toml --timeout 60000 ./test/integration/safe-*.test.ts
 ```
 
-- [The tests](../modules/frames/test/integration/safe-native.test.ts) exercise native payments on both profiles before, during and after activation. Safe7579 also retains ERC-1271 owner signatures and both signed ERC-4337 paths. A restored plain Safe returns empty bytes for the unknown selector. The trace confirms it issues no APPROVE.
-- Both profiles deliver 7 + 12 wei with Safe as caller in the Frames model. A second call that rejects 13 wei rolls back the payment and logs and skips a trailing 17 wei payment. On Safe7579 the [comparison](../modules/frames/test/integration/native-fork.ts) also checks Anvil call traces for signed ERC-4337 batches, recipient balances, EntryPoint outcomes, wallet debit, deposit and gas charge.
+- [The tests](../modules/frames/test/integration/safe-native.test.ts) exercise native payments on both direct-payment profiles before, during and after activation. Safe7579 also retains ERC-1271 owner signatures and both signed ERC-4337 paths. A restored plain Safe returns empty bytes for the unknown selector. The trace confirms it issues no APPROVE.
+- Both direct-payment profiles deliver 7 + 12 wei with Safe as caller in the Frames model. A second call that rejects 13 wei rolls back the payment and logs and skips a trailing 17 wei payment. On Safe7579 the [comparison](../modules/frames/test/integration/native-fork.ts) also checks Anvil call traces for signed ERC-4337 batches, recipient balances, EntryPoint outcomes, wallet debit, deposit and gas charge.
 - The [test compiler](../modules/frames/scripts/compile-treasury.ts) emits draft instructions. The harness verifies proof signatures using the [repository codec](../packages/viem-frames/src/proof-profile.ts), checks the chain and nonce, and models the [Phase 12 draft](https://github.com/ethereum/EIPs/blob/fe87cdec84fe63ad65fe6976fb9268d81a1beb0c/EIPS/eip-8141.md) opcodes and atomic group in revm.
 
 The [local Nethermind replay](../modules/frames/test/eels/README.md#native-wallet-replay) covered plain Safe and Safe7579 with 2-of-3 owners, the separate Safe7579 K1 path, and both protected paths. The stock tool reports EVM chain ID 1. With a one-line CLI fix for chain 31337, Nethermind confirmed rollback, native nonce consumption, duplicate rejection, fees and aggregate receipts. Protected execution retained its hook and policy restrictions on both paths. The 1-of-1 cases remain modeled.

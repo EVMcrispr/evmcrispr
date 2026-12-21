@@ -37,8 +37,9 @@ import {
   checkKernelPayments,
   hook,
   installFallback,
-  kernelSelector as selector,
+  verifySelector as selector,
   setupFrames7579,
+  walletSelectors,
 } from "./frames7579";
 import {
   first,
@@ -91,7 +92,7 @@ it("fits eight payments in the modeled verification budget", async () => {
 });
 
 it("rejects extra frames, malformed encodings, changed calls and fees above the cap", async () => {
-  const { check, request, install, wallet } = fixture;
+  const { check, request, installs, wallet } = fixture;
   const valid = await request();
   const [proof, verify, dispatch] = valid.frames;
   if (verify.mode !== 1 || dispatch.mode !== 2) throw Error();
@@ -109,7 +110,7 @@ it("rejects extra frames, malformed encodings, changed calls and fees above the 
     [
       proof,
       verify,
-      { ...dispatch, data: accountExecution([...transfers(), install]) },
+      { ...dispatch, data: accountExecution([...transfers(), installs[0]]) },
     ],
     [
       proof,
@@ -217,11 +218,11 @@ it("refuses a different root validator even with the same owner", async () => {
 // Use a separate pinned ECDSA contract as a CALL handler. Its getter
 // gives the fallback an observable result from storage keyed by wallet.
 async function withExistingFallback(id: Hex) {
-  const { remove, submit, wallet } = fixture;
+  const { removals, submit, wallet } = fixture;
   const handler = await deployValidator();
   const data = concatHex(["0x00", signers[1].address]);
   expect(
-    (await submit([remove, installFallback(wallet, handler, id, data)]))
+    (await submit([...removals, installFallback(wallet, handler, id, data)]))
       .success,
   ).toBe(true);
   return getAddress(handler);
@@ -232,10 +233,10 @@ it("refuses a selector collision in the rehearsal even though Kernel allows repl
     assertUnchanged,
     check,
     config,
-    install,
+    installs,
     installFrames,
     module,
-    remove,
+    removals,
     request,
     submit,
   } = fixture;
@@ -247,14 +248,14 @@ it("refuses a selector collision in the rehearsal even though Kernel allows repl
   await check(await request(), false);
 
   // Characterize a direct signed install without the rehearsal's preflight.
-  expect((await submit([install])).success).toBe(true);
+  expect((await submit(installs)).success).toBe(true);
   expect(await config()).toEqual({
     hook,
     target: getAddress(module),
     callType: "0xff",
   });
   await check(await request(), true);
-  expect((await submit([remove])).success).toBe(true);
+  expect((await submit(removals)).success).toBe(true);
   expect((await config()).target).toBe(zeroAddress);
   await check(await request(), false);
   await assertUnchanged();
@@ -310,7 +311,7 @@ it("preserves an existing fallback and a secondary validator's selector permissi
     client,
     config,
     installFrames,
-    remove,
+    removals,
     request,
     submit,
     wallet,
@@ -380,26 +381,26 @@ it("preserves an existing fallback and a secondary validator's selector permissi
   await check(await request(), true);
   await check(await request(transfers(), delegate), false);
   await assertPreserved();
-  expect((await submit([remove])).success).toBe(true);
+  expect((await submit(removals)).success).toBe(true);
   expect((await config()).target).toBe(zeroAddress);
   await check(await request(), false);
   await assertPreserved();
 });
 
-it("removes the selector while preserving signed ERC-4337 operation", async () => {
+it("removes all selectors while preserving signed ERC-4337 operation", async () => {
   const {
     assertCalls,
     assertUnchanged,
     check,
     config,
-    remove,
+    removals,
     request,
     submit,
   } = fixture;
   await assertUnchanged();
   await check(await request(), true);
 
-  expect((await submit([remove])).success).toBe(true);
+  expect((await submit(removals)).success).toBe(true);
   expect((await config()).target).toBe(zeroAddress);
   await check(await request(), false);
   await assertUnchanged();
@@ -425,3 +426,12 @@ if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
     );
     await exportSeed(seed);
   });
+
+for (const id of walletSelectors.slice(1)) {
+  it(`preflights the occupied Kernel query selector ${id} before installing anything`, async () => {
+    const existing = await withExistingFallback(id);
+    await expect(fixture.installFrames()).rejects.toThrow("selector occupied");
+    expect((await fixture.config(id)).target).toBe(existing);
+    expect((await fixture.config()).target).toBe(zeroAddress);
+  });
+}

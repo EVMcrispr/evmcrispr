@@ -6,6 +6,7 @@ import {
   createPublicClient,
   createTestClient,
   createWalletClient,
+  encodeFunctionData,
   getAddress,
   type Hex,
   http,
@@ -30,6 +31,66 @@ const abi = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
 ]);
+const walletInterface = parseAbi([
+  "function supportsApprovalMode(uint8) view returns (bool)",
+  "function executionRoute() view returns (uint8)",
+]);
+
+export async function checkWalletInterface(
+  node: LocalNode,
+  wallet: Address,
+  route: 0 | 1,
+) {
+  const client = createPublicClient({ transport: http(node.url) });
+  const read = async (data: Hex) =>
+    (await client.call({ to: wallet, data })).data;
+  for (const mode of [0, 1, 2, 3, 4, 255]) {
+    expect(
+      await read(
+        encodeFunctionData({
+          abi: walletInterface,
+          functionName: "supportsApprovalMode",
+          args: [mode],
+        }),
+      ),
+    ).toBe(padHex(mode === 3 ? "0x01" : "0x00"));
+  }
+  expect(
+    await read(
+      encodeFunctionData({
+        abi: walletInterface,
+        functionName: "executionRoute",
+      }),
+    ),
+  ).toBe(padHex(route ? "0x01" : "0x00"));
+}
+
+// A plain Safe can accept an unknown selector and return empty bytes.
+export async function checkNoDiscovery(node: LocalNode, wallet: Address) {
+  const sim = await context(wallet, node.url);
+  for (const data of [
+    encodeFunctionData({
+      abi: walletInterface,
+      functionName: "executionRoute",
+    }),
+    encodeFunctionData({
+      abi: walletInterface,
+      functionName: "supportsApprovalMode",
+      args: [3],
+    }),
+  ]) {
+    const result = await sim.call({
+      caller: fixtureOwner.address,
+      to: wallet,
+      data,
+      value: 0n,
+      gas: 300000n,
+      isStatic: true,
+    });
+    expect(result.success && result.returnData !== "0x").toBe(false);
+  }
+}
+
 export const first = padHex("0xbeef", { size: 20 });
 export const second = padHex("0xdead", { size: 20 });
 export const transfers = (amount = 12n) => [
@@ -136,6 +197,7 @@ export function nativeVerification(
       ok === true ? [{ address: getAddress(wallet), scope: 3n }] : [],
     );
     if (ok === true) {
+      expect(result.returnData).toBe(padHex("0x03"));
       expect(
         result.steps?.map((step) => [step.opcode, getAddress(step.address)]),
       ).toEqual([

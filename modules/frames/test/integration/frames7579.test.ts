@@ -26,10 +26,16 @@ import {
   hook,
   kernelAbi,
   nexusAbi,
-  nexusSelector,
   setupFrames7579,
+  verifySelector,
+  walletSelectors,
 } from "./frames7579";
-import { checkAtomicPayments, transfers } from "./native-fork";
+import {
+  checkAtomicPayments,
+  checkNoDiscovery,
+  checkWalletInterface,
+  transfers,
+} from "./native-fork";
 import { signers } from "./treasury-fork";
 
 let node: LocalNode;
@@ -115,19 +121,19 @@ for (const role of [
     const changed = role === "Kernel fallback" ? kernel : nexus;
     const remove =
       role === "Kernel fallback"
-        ? kernel.remove
+        ? kernel.removals
         : role === "Nexus fallback"
-          ? nexus.moduleAction(3n, nexusSelector, true)
-          : removeExecutor();
+          ? [nexus.moduleAction(3n, verifySelector, true)]
+          : [removeExecutor()];
     const reinstall = () =>
       role === "Kernel fallback"
         ? kernel.installFrames()
         : nexus.submit([
             role === "Nexus fallback"
-              ? nexus.moduleAction(3n, concatHex([nexusSelector, "0xfe"]))
+              ? nexus.moduleAction(3n, concatHex([verifySelector, "0xfe"]))
               : nexus.moduleAction(2n, "0x"),
           ]);
-    expect((await changed.submit([remove])).success).toBe(true);
+    expect((await changed.submit(remove)).success).toBe(true);
     for (const w of wallets()) {
       expect(await initialized(w.wallet)).toBe(w !== changed);
       await w.check(await w.request(), w !== changed);
@@ -180,9 +186,12 @@ for (const family of ["kernel", "nexus"] as const) {
       await w.check(await w.request(), false);
       await extra[family].check(await extra[family].request(), true);
       const removals =
-        "remove" in w
-          ? [w.remove]
-          : [w.moduleAction(3n, nexusSelector, true), removeExecutor()];
+        "removals" in w
+          ? w.removals
+          : [
+              ...walletSelectors.map((id) => w.moduleAction(3n, id, true)),
+              removeExecutor(),
+            ];
       expect((await w.submit(removals)).success).toBe(true);
       await rpc.setStorageAt({ address, index, value: original });
       expect(await shared.initialized(address)).toBe(false);
@@ -190,3 +199,88 @@ for (const family of ["kernel", "nexus"] as const) {
     },
   );
 }
+
+it("exposes combined approval and the pinned route on every installed wallet", async () => {
+  for (const w of wallets())
+    await checkWalletInterface(node, w.wallet, "config" in w ? 1 : 0);
+});
+
+for (const [i, id] of walletSelectors.entries()) {
+  it(`requires selector ${id} independently on both wallets`, async () => {
+    const { kernel, nexus, initialized } = shared;
+    for (const w of [kernel, nexus]) {
+      const remove =
+        "removals" in w ? w.removals[i] : w.moduleAction(3n, id, true);
+      expect((await w.submit([remove])).success).toBe(true);
+      expect(await initialized(w.wallet)).toBe(false);
+      await w.check(await w.request(), false);
+      await checkNoDiscovery(node, w.wallet);
+      await expect(w.installFrames()).rejects.toThrow("selector occupied");
+      const peer = "removals" in w ? extra.kernel : extra.nexus;
+      await peer.check(await peer.request(), true);
+    }
+  });
+}
+it("rejects the other wallet's payload and noncanonical ABI even when signed", async () => {
+  const { kernel, nexus } = shared;
+  const k = await kernel.request();
+  const n = await nexus.request();
+  const a = k.frames[1],
+    b = n.frames[1];
+  if (a.mode !== 1 || b.mode !== 1) throw Error();
+  const payload = sliceHex(a.data, 68);
+  const encode = (inner: Hex) =>
+    concatHex([
+      verifySelector,
+      encodeAbiParameters(parseAbiParameters("bytes"), [inner]),
+    ]);
+  for (const [w, req, wrong] of [
+    [kernel, k, b.data],
+    [nexus, n, a.data],
+  ] as const) {
+    const [proof, verify, ...body] = req.frames;
+    if (verify.mode !== 1) throw Error();
+    const badOffset = concatHex([
+      verifySelector,
+      padHex("0x40"),
+      padHex("0x00"),
+      sliceHex(verify.data, 36),
+    ]);
+    const malformed = [wrong, badOffset, concatHex([verify.data, "0x00"])];
+    if (w === kernel)
+      malformed.push(
+        encode(concatHex([payload, "0x00"])),
+        encode(
+          concatHex([padHex("0x40"), padHex("0x00"), sliceHex(payload, 32)]),
+        ),
+      );
+    for (const data of malformed)
+      await w.check(
+        { ...req, frames: [proof, { ...verify, data }, ...body] },
+        false,
+      );
+  }
+});
+
+it("checks the last Nexus selector before installing the executor", async () => {
+  const { nexus } = shared;
+  const [verify, supports, route] = walletSelectors;
+  expect(
+    (
+      await nexus.submit([
+        nexus.moduleAction(3n, verify, true),
+        nexus.moduleAction(3n, supports, true),
+        removeExecutor(),
+      ])
+    ).success,
+  ).toBe(true);
+  expect(await nexus.executor()).toBe(false);
+  await expect(nexus.installFrames()).rejects.toThrow(
+    "Nexus selector occupied",
+  );
+  expect(await nexus.executor()).toBe(false);
+  expect((await nexus.handler(verify))[1]).toBe(zeroAddress);
+  expect((await nexus.handler(supports))[1]).toBe(zeroAddress);
+  expect((await nexus.handler(route))[1]).toBe(getAddress(shared.module));
+  await checkNoDiscovery(node, nexus.wallet);
+});

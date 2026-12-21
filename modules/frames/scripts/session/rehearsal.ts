@@ -171,6 +171,11 @@ export async function rehearse(
   );
   assert(verified.success, "Unsigned verification failed");
   assert.deepEqual(approvals, [3n]);
+  assert.equal(
+    verified.returnData,
+    padHex("0x03"),
+    "Unexpected wallet approval result",
+  );
   for (const frame of request.frames.slice(proofs.length + 1)) {
     assert(frame.mode === 2 && frame.target);
     const outcome = await sim.call({

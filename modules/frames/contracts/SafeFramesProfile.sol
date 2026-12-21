@@ -11,6 +11,12 @@ interface ISafeProfile {
     function isModuleInstalled(uint256 kind, address module, bytes calldata context) external view returns (bool);
 }
 
+interface ISafeFrames {
+    function verify(bytes calldata data) external view returns (uint8);
+    function supportsApprovalMode(uint8 mode) external view returns (bool);
+    function executionRoute() external view returns (uint8);
+}
+
 /// Shared by the local verifier and its owner-signed migration fixture.
 /// Only Safe 1.5.0. All state belongs to the calling proxy.
 abstract contract SafeFramesProfile {
@@ -26,12 +32,18 @@ abstract contract SafeFramesProfile {
         assembly ("memory-safe") { result := sload(key) }
     }
 
-    function checkProfile(address singleton, address adapter) internal view returns (uint256 threshold, bool guarded) {
+    function checkSelector(ISafeProfile safe, bytes4 selector) private view {
+        (, address handler) = safe.getFallbackHandlerBySelector(selector);
+        require(handler == address(0), Denied());
+    }
+
+    function checkProfile(address singleton, address adapter, uint8 route) internal view returns (uint256 threshold) {
         require(block.chainid == 31337 && address(this).codehash == PROXY_HASH && slot(0) == singleton, Denied());
         require(slot(keccak256("fallback_manager.handler.address")) == adapter, Denied());
         address guard = slot(keccak256("guard_manager.guard.address"));
         require(slot(keccak256("module_manager.module_guard.address")) == guard, Denied());
-        guarded = guard != address(0);
+        bool guarded = guard != address(0);
+        require(guarded == (route == 1), Denied());
         ISafeProfile safe = ISafeProfile(address(this));
         threshold = safe.getThreshold();
         require(threshold == 1 || threshold == 2, Denied());
@@ -42,6 +54,9 @@ abstract contract SafeFramesProfile {
             require(!guarded && modules.length == 0, Denied());
         } else {
             require(modules.length == 1 && modules[0] == adapter, Denied());
+            checkSelector(safe, ISafeFrames.verify.selector);
+            checkSelector(safe, ISafeFrames.supportsApprovalMode.selector);
+            checkSelector(safe, ISafeFrames.executionRoute.selector);
             address hook = safe.getActiveHook();
             if (guarded) {
                 require(guard.codehash == GUARD_HASH && hook.codehash == HOOK_HASH, Denied());

@@ -18,16 +18,18 @@ import {
   sliceHex,
   zeroAddress,
 } from "viem";
-import { first, transfers } from "./native-fork";
-import { setupSafe } from "./safe-fork";
+import { checkWalletInterface, first, transfers } from "./native-fork";
+import { type SafeFixture, setupSafe } from "./safe-fork";
 import { protectedData, protectedRequest } from "./safe-protected";
 import { installProtection } from "./safe-protected-policy";
 
 let node: LocalNode;
-let fixture: Awaited<ReturnType<typeof setupSafe>>;
+let unguarded: Awaited<ReturnType<typeof setupSafe>>;
+let fixture: SafeFixture;
 beforeAll(async () => {
   node = await startNode(["--chain-id", "31337"]);
-  fixture = await setupSafe(node);
+  unguarded = await setupSafe(node);
+  fixture = unguarded.protectedSafe;
 });
 afterAll(() => node?.kill());
 
@@ -45,8 +47,30 @@ it("matches ERC-4337 batches and retains batch mode for one payment", () => {
 });
 
 it("requires the protected profile for a signed Safe7579 self-call", async () => {
-  await fixture.activate();
-  await fixture.check(await protectedRequest(fixture, "owners"), false);
+  await expect(fixture.activate()).rejects.toThrow("Incompatible Safe profile");
+  await unguarded.activate();
+  await unguarded.check(await protectedRequest(unguarded, "owners"), false);
+});
+
+it("refuses an unguarded replacement for a protected Safe", async () => {
+  await installProtection(node, unguarded);
+  await expect(unguarded.activate()).rejects.toThrow(
+    "Incompatible Safe profile",
+  );
+  await expect(
+    unguarded.safe.native(unguarded.swap("activate")),
+  ).rejects.toThrow("Fixture transaction reverted");
+});
+
+it("never switches dispatch when a direct Safe acquires the supported guards and hook", async () => {
+  await unguarded.activate();
+  await installProtection(node, unguarded);
+  await checkWalletInterface(node, unguarded.wallet, 0);
+  for (const route of ["owners", "validator"] as const) {
+    await unguarded.check(await protectedRequest(unguarded, route), false);
+    await unguarded.check(await unguarded.request(route), false);
+  }
+  await unguarded.restore();
 });
 
 it("refuses an unrecognized guard runtime before migration and at verification", async () => {
@@ -72,6 +96,7 @@ it("refuses an unrecognized guard runtime before migration and at verification",
 it("approves only the protected batch for either authority within the prefix budget", async () => {
   await installProtection(node, fixture);
   await fixture.activate();
+  await checkWalletInterface(node, fixture.wallet, 1);
   for (const route of ["owners", "validator"] as const) {
     await fixture.check(await fixture.request(route), false);
     for (let n = 1; n <= 8; n++) {

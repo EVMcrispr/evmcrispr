@@ -38,6 +38,7 @@ import {
 import { capture, fixtureReplay, recording, sample } from "../session/samples";
 import {
   assertNativeCalls,
+  checkWalletInterface,
   first,
   maxFeeWei,
   second,
@@ -357,6 +358,11 @@ export async function checkSeed(
     alloc: await allocation(node),
   };
   assertSeed(seed);
+  await checkWalletInterface(
+    node,
+    seed.account,
+    seed.profile === "kernel" || seed.profile === "protected" ? 1 : 0,
+  );
   expect(() => assertSeed({ ...seed, genesisHash: zeroHash })).toThrow();
   expect(() =>
     assertSeed({ ...seed, threshold: seed.threshold + 1 }),

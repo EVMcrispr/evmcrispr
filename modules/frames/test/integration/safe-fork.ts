@@ -10,6 +10,7 @@ import {
   createPublicClient,
   createTestClient,
   createWalletClient,
+  encodeAbiParameters,
   encodeFunctionData,
   getAddress,
   type Hex,
@@ -17,6 +18,7 @@ import {
   keccak256,
   padHex,
   parseAbi,
+  parseAbiParameters,
   stringToHex,
   toFunctionSelector,
   zeroAddress,
@@ -57,13 +59,34 @@ export const abi = parseAbi([
   "function isModuleEnabled(address) view returns (bool)",
   "function isModuleInstalled(uint256,address,bytes) view returns (bool)",
   "function getFallbackHandlerBySelector(bytes4) view returns (bytes1,address)",
-  "function verifySafe(address validator,address[] signers)",
+  "function verify(bytes) view returns (uint8)",
   "function execTransactionFromModuleReturnData(address,uint256,bytes,uint8) returns (bool,bytes)",
   "function simulateAndRevert(address,bytes)",
 ]);
-export const primaryHelperHash =
-  "0x11f18291cd435dd74ed240173dc4752df45be067d54b5ea05c69b3ad445c9809";
-export const selector = toFunctionSelector("verifySafe(address,address[])");
+const primaryHelperHash: Hex =
+  "0x9d6fe32bcf0d905bacb41370c4697d612a747fbe34d68f2a6e47702675517683";
+const protectedHelperHash: Hex =
+  "0xf50876d73b815bcfa19f37d8d4efd2388e8d101d0003ee7f62962097584b93fd";
+export const selectors = [
+  toFunctionSelector("verify(bytes)"),
+  toFunctionSelector("supportsApprovalMode(uint8)"),
+  toFunctionSelector("executionRoute()"),
+];
+export function safeVerification(selected: Address, signers: Address[]) {
+  return encodeFunctionData({
+    abi,
+    functionName: "verify",
+    args: [
+      encodeAbiParameters(parseAbiParameters("address,address[]"), [
+        selected,
+        signers,
+      ]),
+    ],
+  });
+}
+export type SafeFixture = Awaited<
+  ReturnType<typeof setupSafe>
+>["protectedSafe"];
 export type Route = "owners" | "validator";
 export async function setupSafe(node: LocalNode) {
   const transport = http(node.url);
@@ -76,7 +99,10 @@ export async function setupSafe(node: LocalNode) {
       bytecode: "0x34600d1415600b575f5ffd5b335f5fa100",
     });
   const { verifier, migration } = compileSafeFrames();
-  const deploy = async (contract: typeof verifier, args: Address[]) => {
+  const deploy = async (
+    contract: typeof verifier,
+    args: (Address | number)[],
+  ) => {
     const hash = await owner.deployContract({
       ...contract,
       account: fixtureOwner,
@@ -93,6 +119,19 @@ export async function setupSafe(node: LocalNode) {
     shared.singleton,
     shared.adapter,
     shared.validator,
+    0,
+  ]);
+  const plainSingleton = await deploy(verifier, [
+    shared.singleton,
+    zeroAddress,
+    zeroAddress,
+    0,
+  ]);
+  const protectedSingleton = await deploy(verifier, [
+    shared.singleton,
+    shared.adapter,
+    shared.validator,
+    1,
   ]);
   const single = { shared, ownerIndices: [0], threshold: 1, validatorIndex: 4 };
   const allKeys: ProofSigner[] = [...signers];
@@ -150,14 +189,10 @@ export async function setupSafe(node: LocalNode) {
             execution: 100000n - 3100n * BigInt(keys.length),
             state: 0n,
           },
-          data: encodeFunctionData({
-            abi,
-            functionName: "verifySafe",
-            args: [
-              route === "owners" ? zeroAddress : validator,
-              keys.map((k) => k.address),
-            ],
-          }),
+          data: safeVerification(
+            route === "owners" ? zeroAddress : validator,
+            keys.map((k) => k.address),
+          ),
         },
         ...actions.map(({ to, value }, i) => ({
           mode: 2 as const,
@@ -204,15 +239,16 @@ export async function setupSafe(node: LocalNode) {
     await profile();
     expect(await singleton()).toBe(getAddress(safe.singleton));
     if (!plain)
-      expect(
-        (
-          await client.readContract({
-            ...target,
-            functionName: "getFallbackHandlerBySelector",
-            args: [selector],
-          })
-        )[1],
-      ).toBe(zeroAddress);
+      for (const selector of selectors)
+        expect(
+          (
+            await client.readContract({
+              ...target,
+              functionName: "getFallbackHandlerBySelector",
+              args: [selector],
+            })
+          )[1],
+        ).toBe(zeroAddress);
     const swap = (functionName: "activate" | "restore") => ({
       to: helper,
       operation: 1 as const,
@@ -275,11 +311,7 @@ export async function setupSafe(node: LocalNode) {
   };
 
   const primary = await bind(shared, adapted, false, 2);
-  const plainSingleton = await deploy(verifier, [
-    shared.singleton,
-    zeroAddress,
-    zeroAddress,
-  ]);
+  const protectedSafe = await bind(shared, protectedSingleton, false, 2);
   const plain = await bind(
     await deploySafe7579(client, owner, { shared, missing: "plain" }),
     plainSingleton,
@@ -310,6 +342,8 @@ export async function setupSafe(node: LocalNode) {
         shared.validator,
         adapted,
         primary.helper,
+        protectedSingleton,
+        protectedSafe.helper,
         plainSingleton,
         plain.helper,
         plainPeer.helper,
@@ -321,16 +355,20 @@ export async function setupSafe(node: LocalNode) {
     "0xdda019cbd7c867a533a2a86e5c53434fdc50b13122b5a5ddb4a8df61b31c20f2",
     "0x2d8eab0dd28a7be859edd6f78d0f055a1d1fcaa43fad41ca47b4be588bbf3114",
     "0x92e1a56640488abb13c1f7476453bed4dfb2e898a73c6e53d8640900b8e6fcfe",
-    "0x4a0db7fa8a08ce17d24fa34a83cf7c13e6e184b8e27baaf5a5bbe31f071780f8",
+    "0xe4d8beb5aeb9754d343db78c457cfcd82ef08eebff02726a9bdf9aea9600655c",
     primaryHelperHash,
-    "0x4dd8b3cc342c599118b8e5af74d39eefa4fdbe4057baf30d233030ab56c3fa3c",
-    "0x122de02cbd6e81f25d350b6b8e5b4f1688dbaa9422b25e1c834b25ab0182de73",
-    "0x35d2cb0ac6b8d9d5e79e76fd83607c21a3ac74b5d7f12a315ff1a2aea13db60c",
-    "0xb87985dc73d2c6b2317f6ea64bc224c9def18aff0dbc96fe508c6251cc8f4438",
+    "0x49d8d86b3ddce78150dec5a47ee08fd8f2ff5902cade52c5e22666b9434b51ad",
+    protectedHelperHash,
+    "0xf0cf2c18cdb2b6603900e74043c54f91c09acaa26f607eb5d1d7e76d0cff52cc",
+    "0x498079a9ab485dbcee27c0a62136cfcbaa7fe3fe56b2f7bee8b42bc541253780",
+    "0x62ef64ab74931717bb29c66c3214af718b0042a2013720f44827af1cde65bed9",
+    "0xb9f30d7c26ef6b73d111b6e925e0c21ac6e2f0682ce0d6c15b4055780a1bf5cd",
   ]);
 
   return {
     ...primary,
+    helperHash: primaryHelperHash,
+    protectedSafe: { ...protectedSafe, helperHash: protectedHelperHash },
     plain,
     plainPeer,
     adaptedPeer,

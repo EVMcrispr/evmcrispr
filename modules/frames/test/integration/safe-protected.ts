@@ -9,7 +9,7 @@ import {
   parseAbiParameters,
 } from "viem";
 import { transfers } from "./native-fork";
-import type { Route, setupSafe } from "./safe-fork";
+import type { Route, SafeFixture } from "./safe-fork";
 import type { ProofSigner } from "./treasury-fork";
 
 // The normal SDK selects single mode for one payment. This profile always
@@ -32,7 +32,7 @@ export function protectedData(actions = transfers()) {
 }
 
 export async function protectedRequest(
-  f: Awaited<ReturnType<typeof setupSafe>>,
+  f: SafeFixture,
   route: Route,
   actions = transfers(),
   keys?: ProofSigner[],
