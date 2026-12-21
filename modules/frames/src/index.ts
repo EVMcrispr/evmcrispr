@@ -171,3 +171,14 @@ export {
   thresholdAccount,
 } from "./policy-config";
 export { simulateDevnet0Transaction } from "./simulate/proof";
+export {
+  checkTreasuryBatch,
+  finalizeTreasuryBatch,
+  type RecipientGrant,
+  type RecipientReview,
+  reviewTreasuryBatch,
+  type TreasuryGrant,
+  type TreasuryIntent,
+  type TreasuryReview,
+  treasuryModuleAction,
+} from "./treasury";

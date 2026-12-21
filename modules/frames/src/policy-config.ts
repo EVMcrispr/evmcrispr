@@ -195,3 +195,15 @@ export function checkedAccount(
     throw Error("Wrong sponsored sender or account role");
   return expected;
 }
+type Frozen<T> = T extends () => unknown
+  ? T
+  : T extends object
+    ? { readonly [K in keyof T]: Frozen<T[K]> }
+    : T;
+export function freeze<T>(value: T): Frozen<T> {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) freeze(child);
+  }
+  return value as Frozen<T>;
+}

@@ -22,6 +22,7 @@ import {
   address,
   checkedAccount,
   fields,
+  freeze,
   keyBytes,
   list,
   type ThresholdAccount,
@@ -126,19 +127,6 @@ function verify({ account, validator, scope }: ReturnType<typeof authority>) {
       args: [selection],
     }),
   };
-}
-
-type Frozen<T> = T extends () => unknown
-  ? T
-  : T extends object
-    ? { readonly [K in keyof T]: Frozen<T[K]> }
-    : T;
-function freeze<T>(value: T): Frozen<T> {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) freeze(child);
-  }
-  return value as Frozen<T>;
 }
 
 type Verification = { verifyLeanSphincs?: LeanSphincsSigner["verify"] };
