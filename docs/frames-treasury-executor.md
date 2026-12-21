@@ -2,6 +2,8 @@
 
 This experiment gives an existing wallet a second, limited way to pay up to three approved addresses. It uses the proposed account-local policy option for ERC-8286 and the [EIP-8141 draft at fe87cdec](https://github.com/ethereum/EIPs/blob/fe87cdec84fe63ad65fe6976fb9268d81a1beb0c/EIPS/eip-8141.md). It leaves the wallet implementation, existing ERC-4337 path and Devnet 0 host unchanged.
 
+For same-address verification using Kernel’s existing ECDSA root, see the [Kernel native approval experiment](frames-kernel-native.md).
+
 ## Run locally
 
 With the workspace dependencies, Bun and Anvil installed, run the following from the repository root.

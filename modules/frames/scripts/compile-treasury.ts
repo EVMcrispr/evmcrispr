@@ -3,10 +3,10 @@ import { createRequire } from "node:module";
 import type { Abi, Hex } from "viem";
 
 // solc 0.8.28 doesn't expose the draft opcodes in inline assembly. Use Yul's
-// verbatim intrinsic so VERIFY never calls a helper or delegates execution.
+// verbatim intrinsic to emit the instructions directly in the verifying code.
 const solc = createRequire(import.meta.url)("solc");
-const file = "TreasuryExecutor.sol";
 function compile(
+  file: string,
   language: "Solidity" | "Yul",
   content: string,
   outputs: string[],
@@ -32,15 +32,21 @@ function compile(
 }
 
 export function compileTreasuryExecutor() {
+  return compileVerifier("TreasuryExecutor");
+}
+
+export function compileKernelFrames() {
+  return compileVerifier("KernelFrames");
+}
+
+function compileVerifier(name: "TreasuryExecutor" | "KernelFrames") {
+  const file = `${name}.sol`;
   if (!solc.version().startsWith("0.8.28+")) throw Error("Unexpected solc");
   const source = readFileSync(
     new URL(`../contracts/${file}`, import.meta.url),
     "utf8",
   );
-  const { ir, abi } = compile("Solidity", source, [
-    "ir",
-    "abi",
-  ]).TreasuryExecutor;
+  const { ir, abi } = compile(file, "Solidity", source, ["ir", "abi"])[name];
   let yul: string = ir;
   for (const [name, opcode, args, outputs] of [
     ["txParam", "b0", "id", 1],
@@ -72,7 +78,9 @@ export function compileTreasuryExecutor() {
       `${indent}${signature} ${assignment}${intrinsic} }`,
     );
   }
-  const artifacts = Object.values(compile("Yul", yul, ["evm.bytecode.object"]));
+  const artifacts = Object.values(
+    compile(file, "Yul", yul, ["evm.bytecode.object"]),
+  );
   if (artifacts.length !== 1) throw Error("Expected one Yul artifact");
   const [artifact] = artifacts as { evm: { bytecode: { object: string } } }[];
   return {

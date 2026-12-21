@@ -23,11 +23,11 @@ const chainId = 31337;
 export const signers = ["0x01", "0x02", "0x03"].map((k) =>
   privateKeyToAccount(padHex(k as Hex)),
 );
-async function signed(request: ProofFrameRequest) {
+export async function signed(request: ProofFrameRequest, keys = signers) {
   const review = reviewProofFrameTransaction(request);
   const signatures = await Promise.all(
     review.proofs.map(async (p) => {
-      const signer = signers.find((s) => BigInt(s.address) === BigInt(p.key))!;
+      const signer = keys.find((s) => BigInt(s.address) === BigInt(p.key))!;
       const { yParity, r, s } = parseSignature(
         await signer.sign({ hash: review.sigHash }),
       );
@@ -74,15 +74,13 @@ export function estimateHybridVerify(
   return simulateVerify(sim, request, proofFrameSigningInput(request).proofs);
 }
 
-async function simulateVerify(
-  sim: Awaited<ReturnType<typeof context>>,
+export function draftOps(
   request: ProofFrameRequest,
   proofs: Readonly<ReturnType<typeof proofFrameSigningInput>["proofs"]>,
+  observeApproval?: (address: Address, scope: bigint) => void,
 ) {
   const { sender, frames, fees } = request;
   const index = proofs.length;
-  const frame = frames[index];
-  if (frame.mode !== 1) throw Error();
   const ops: SimOpcode[] = [
     {
       opcode: 0xb0,
@@ -153,12 +151,27 @@ async function simulateVerify(
       name: "APPROVE",
       pops: 3,
       baseGas: 0,
-      run: ({ operands: [offset, size, scope] }) =>
-        scope === 3n
+      run: ({ address, operands: [offset, size, scope] }) => {
+        observeApproval?.(address, scope);
+        return scope === 3n && BigInt(address) === BigInt(sender)
           ? { return: { offset, size } }
-          : { fail: "Unexpected scope" },
+          : { fail: "Unexpected approval" };
+      },
     },
   ];
+  return ops;
+}
+
+async function simulateVerify(
+  sim: Awaited<ReturnType<typeof context>>,
+  request: ProofFrameRequest,
+  proofs: Readonly<ReturnType<typeof proofFrameSigningInput>["proofs"]>,
+) {
+  const { sender, frames } = request;
+  const index = proofs.length;
+  const frame = frames[index];
+  if (frame.mode !== 1) throw Error();
+  const ops = draftOps(request, proofs);
   const forbidden = [
     0x31, 0x3a, 0x3b, 0x3c, 0x3f, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x47,
     0x48, 0x4a, 0x4b, 0x5a, 0xf1, 0xf2, 0xf4, 0xfa,
