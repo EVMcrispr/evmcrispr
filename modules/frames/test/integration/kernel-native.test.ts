@@ -8,8 +8,6 @@ import {
 } from "bun:test";
 import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
-  type ProofFrameRequest,
-  proofFrameCandidate,
   reviewProofFrameTransaction,
   verifyProofFrameSignatures,
 } from "@evmcrispr/viem-frames";
@@ -22,14 +20,10 @@ import {
   getAddress,
   type Hex,
   http,
-  keccak256,
   padHex,
-  parseAbi,
   parseAbiParameters,
-  sliceHex,
   toFunctionSelector,
   zeroAddress,
-  zeroHash,
 } from "viem";
 import { entryPoint07Abi } from "viem/account-abstraction";
 import kernel from "../../../../packages/test-utils/src/onchain/fixtures/kernel.json";
@@ -38,40 +32,32 @@ import {
   fixtureOperation,
   fixtureOwner,
 } from "../../../../packages/test-utils/src/onchain/smart-account";
-import { compileKernelFrames } from "../../scripts/compile-treasury";
+import {
+  kernelAbi as abi,
+  checkKernelPayments,
+  hook,
+  installFallback,
+  kernelSelector as selector,
+  setupFrames7579,
+} from "./frames7579";
 import {
   first,
   maxFeeWei,
-  nativeFork,
   operationResult,
   second,
   transfers,
 } from "./native-fork";
 import { signers } from "./treasury-fork";
 
-const abi = parseAbi([
-  "function verifyKernel((address target,uint256 value)[] payments)",
-  "function installModule(uint256,address,bytes)",
-  "function uninstallModule(uint256,address,bytes)",
-  "function selectorConfig(bytes4) view returns ((address hook,address target,bytes1 callType))",
-  "function ecdsaValidatorStorage(address) view returns (address)",
-  "function isAllowedSelector(bytes21,bytes4) view returns (bool)",
-  "function rootValidator() view returns (bytes21)",
-  "function execute(bytes32,bytes)",
-  "function onInstall(bytes)",
-  "function changeRootValidator(bytes21,address,bytes,bytes)",
-]);
-const selector = toFunctionSelector("verifyKernel((address,uint256)[])");
-const hook = padHex("0x01", { size: 20 });
 let node: LocalNode;
-let fixture: Awaited<ReturnType<typeof installKernel>>;
+let fixture: Awaited<ReturnType<typeof setupFrames7579>>["kernel"];
 let checkpoint: Hex;
 beforeAll(async () => {
   node =
     process.env.EVMCRISPR_WALLET_REPLAY === "1"
       ? await (await import("./wallet-replay")).startReplay()
       : await startNode();
-  fixture = await installKernel();
+  fixture = (await setupFrames7579(node)).kernel;
 });
 beforeEach(async () => {
   checkpoint = await fixture.anvil.snapshot();
@@ -80,166 +66,6 @@ afterEach(async () => {
   await fixture.anvil.revert({ id: checkpoint });
 });
 afterAll(() => node?.kill());
-
-async function installKernel() {
-  const { account, anvil, assertCalls, check, client, owner, submit, wallet } =
-    await nativeFork(node, "kernel");
-  const implementation = async () =>
-    sliceHex(
-      (await client.getStorageAt({
-        address: wallet,
-        slot: "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc",
-      }))!,
-      12,
-    );
-  const original = await implementation();
-  const root = () =>
-    client.readContract({
-      address: wallet,
-      abi,
-      functionName: "rootValidator",
-    });
-  const assertUnchanged = async () => {
-    expect(await implementation()).toBe(original);
-    expect(await root()).toBe(
-      concatHex(["0x01", account.validator]).toLowerCase() as Hex,
-    );
-    expect(await account.owner()).toBe(fixtureOwner.address);
-  };
-  const config = (id = selector) =>
-    client.readContract({
-      address: wallet,
-      abi,
-      functionName: "selectorConfig",
-      args: [id],
-    });
-  const request = async (
-    actions = transfers(),
-    signer: { address: Address } = fixtureOwner,
-  ): Promise<ProofFrameRequest> => {
-    const payments = actions.map(({ to: target, value }) => ({
-      target,
-      value,
-    }));
-    return {
-      chainId: 31337n,
-      nonce: BigInt(await client.getTransactionCount({ address: wallet })),
-      nonceKeys: [],
-      sender: wallet,
-      fees: { maxFeeWei, maxPriorityFeePerGasWei: 1n },
-      blobVersionedHashes: [],
-      frames: [
-        {
-          mode: 3,
-          flags: 0,
-          target: proofFrameCandidate.provisionalVerifiers.secp256k1,
-          key: padHex(signer.address),
-          message: zeroHash,
-          proofLength: 65,
-          valueWei: 0n,
-          limits: { execution: 3100n, state: 0n },
-        },
-        {
-          mode: 1,
-          flags: 3,
-          target: wallet,
-          valueWei: 0n,
-          limits: { execution: 96900n, state: 0n },
-          data: encodeFunctionData({
-            abi,
-            functionName: "verifyKernel",
-            args: [payments],
-          }),
-        },
-        {
-          mode: 2,
-          flags: 0,
-          target: wallet,
-          valueWei: 0n,
-          limits: { execution: 1000000n, state: 500000n },
-          data: encodeFunctionData({
-            abi,
-            functionName: "execute",
-            args: [
-              padHex("0x01", { dir: "right" }),
-              encodeAbiParameters(
-                parseAbiParameters(
-                  "(address target,uint256 value,bytes callData)[]",
-                ),
-                [payments.map((p) => ({ ...p, callData: "0x" as const }))],
-              ),
-            ],
-          }),
-        },
-      ],
-    };
-  };
-  expect((await config()).target).toBe(zeroAddress);
-  await check(await request(), false);
-  const compiled = compileKernelFrames();
-  const hash = await owner.deployContract({
-    ...compiled,
-    chain: null,
-    args: [wallet, account.validator],
-  });
-  const module = (await client.waitForTransactionReceipt({ hash }))
-    .contractAddress!;
-  const codeHash = async (address: Address) =>
-    keccak256((await client.getCode({ address }))!);
-  // Runtime hashes for this deterministic deployment, including immutables.
-  expect(
-    await Promise.all(
-      [wallet, original, account.validator, module].map(codeHash),
-    ),
-  ).toEqual([
-    "0xaaa52c8cc8a0e3fd27ce756cc6b4e70c51423e9b597b11f32d3e49f8b1fc890d",
-    "0x7770bd5335267c24607101b49c3f10efd2a9f282cab5fd426648687d85f49a90",
-    "0x9e654c05abcc5e6580469aaf7245ca54ce0f0ac9f6fe77f1d9ad782ca10e4b19",
-    "0x861264e33f8725af9b2aa48bc3b7b70ea2978c1f3648b6657ff1a88e95707812",
-  ]);
-  const install = installFallback(wallet, module, selector, "0xff");
-  const installFrames = async (valid = true) => {
-    if ((await config()).target !== zeroAddress)
-      throw Error("Kernel verification selector occupied");
-    return submit([install], valid);
-  };
-  const remove = {
-    to: wallet,
-    data: encodeFunctionData({
-      abi,
-      functionName: "uninstallModule",
-      args: [3n, module, selector],
-    }),
-  };
-  expect((await installFrames(false)).status).toBe("reverted");
-  expect((await config()).target).toBe(zeroAddress);
-  await assertUnchanged();
-  expect((await installFrames()).success).toBe(true);
-  expect(await config()).toEqual({
-    hook,
-    target: getAddress(module),
-    callType: "0xff",
-  });
-  await assertUnchanged();
-  return {
-    account,
-    anvil,
-    assertCalls,
-    assertUnchanged,
-    check,
-    client,
-    config,
-    install,
-    installFrames,
-    remove,
-    module,
-    owner,
-    request,
-    root,
-    submit,
-    wallet,
-  };
-}
 
 it("only approves the canonical ETH batch in Kernel context", async () => {
   const { check, request, module } = fixture;
@@ -317,32 +143,16 @@ it("checks signature bytes, chain and native nonce before exposing a claim", asy
 });
 
 it("Kernel and EntryPoint execute the same atomic batch and roll back the same effects", async () => {
-  const { request, check, wallet, client, submit, assertCalls } = fixture;
+  const { client, submit, assertCalls } = fixture;
   for (const value of [12n, 13n]) {
     const actions = transfers(value);
     const ok = value === 12n;
-    const { sim, snapshot } = await check(await request(actions), true);
-    const body = snapshot.frames[2];
-    if (body.mode !== 2) throw Error();
-    expect(body.data).toBe(accountExecution(actions));
-    const before = await Promise.all(
-      [first, second, wallet].map((address) => sim.getBalance(address)),
+    const before = await checkKernelPayments(
+      fixture,
+      actions,
+      fixtureOwner,
+      ok,
     );
-    const executed = await sim.call({
-      caller: wallet,
-      to: wallet,
-      data: body.data,
-      gas: body.limits.execution,
-      stateGas: body.limits.state,
-      value: body.valueWei,
-      isStatic: false,
-      schedule: "proof",
-    });
-    expect(executed.success).toBe(ok);
-    assertCalls(executed.logs, ok);
-    expect((await sim.getBalance(first)) - before[0]).toBe(ok ? 7n : 0n);
-    expect((await sim.getBalance(second)) - before[1]).toBe(ok ? 12n : 0n);
-    expect(before[2] - (await sim.getBalance(wallet))).toBe(ok ? 19n : 0n);
     const receipt = await submit(actions);
     expect(receipt.status).toBe("success");
     expect(receipt.success).toBe(ok);
@@ -403,22 +213,6 @@ it("refuses a different root validator even with the same owner", async () => {
   expect(await root()).toBe(concatHex(["0x01", replacement]));
   await check(await request(), false);
 });
-
-function installFallback(wallet: Address, target: Address, id: Hex, data: Hex) {
-  const init = concatHex([
-    id,
-    hook,
-    encodeAbiParameters(parseAbiParameters("bytes,bytes"), [data, "0x"]),
-  ]);
-  return {
-    to: wallet,
-    data: encodeFunctionData({
-      abi,
-      functionName: "installModule",
-      args: [3n, target, init],
-    }),
-  };
-}
 
 // Use a separate pinned ECDSA contract as a CALL handler. Its getter
 // gives the fallback an observable result from storage keyed by wallet.

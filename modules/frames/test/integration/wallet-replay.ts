@@ -194,6 +194,22 @@ export async function replayBatch(
           execute,
         )
       : await execute();
+  // Both Frames7579 profiles start with the other wallet installed. No
+  // payment may change its balance, nonce, roles or the shared module.
+  if (seed.profile === "kernel" || seed.profile === "nexus") {
+    for (const [address, before] of Object.entries(initial)) {
+      if (
+        !before.code ||
+        before.code === "0x" ||
+        [wallet, first, second].includes(address)
+      )
+        continue;
+      const after = final[address];
+      expect(BigInt(after.balance)).toBe(BigInt(before.balance));
+      expect(BigInt(after.nonce ?? 0)).toBe(BigInt(before.nonce ?? 0));
+      expect(storage(after)).toEqual(storage(before));
+    }
+  }
   expect(storage(final[ep])).toEqual(storage(initial[ep]));
   expect(BigInt(final[ep].balance)).toBe(BigInt(initial[ep].balance));
   expect(storage(final[wallet])).toEqual(storage(initial[wallet]));
@@ -243,7 +259,7 @@ export async function replayBatch(
     expect(
       BigInt(final[address].balance) - BigInt(initial[address].balance),
     ).toBe(success ? value : 0n);
-  // Recognize the two branches of the receiver bytecode in native-fork.ts.
+  // Recognize the two branches of the receiver bytecode in the wallet fixtures.
   // A reverted receipt alone cannot show that the first payment ran.
   const attempts = trace.flatMap(({ pc, opName }, i) => {
     if (pc !== 0 || opName !== "CALLVALUE") return [];

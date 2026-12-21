@@ -15,7 +15,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import {
-  deploySmartAccount,
+  type deploySmartAccount,
   fixtureOwner,
 } from "../../../../packages/test-utils/src/onchain/smart-account";
 import {
@@ -37,7 +37,10 @@ export const transfers = (amount = 12n) => [
   { to: second, value: amount },
 ];
 export const maxFeeWei = 10n ** 16n;
-export async function nativeFork(node: LocalNode, kind: "kernel" | "nexus") {
+export function nativeFork(
+  node: LocalNode,
+  account: Awaited<ReturnType<typeof deploySmartAccount>>,
+) {
   const transport = http(node.url);
   const client = createPublicClient({
     transport,
@@ -45,13 +48,6 @@ export async function nativeFork(node: LocalNode, kind: "kernel" | "nexus") {
   });
   const owner = createWalletClient({ transport, account: fixtureOwner });
   const anvil = createTestClient({ transport, mode: "anvil" });
-  // Reject 13 wei, otherwise log CALLER as the sole topic.
-  for (const address of [first, second])
-    await anvil.setCode({
-      address,
-      bytecode: "0x34600d1415600b575f5ffd5b335f5fa100",
-    });
-  const account = await deploySmartAccount(client, owner, kind, false);
   const wallet = account.address;
   const check = nativeVerification(node, wallet, [fixtureOwner, ...signers]);
   const submit = async (

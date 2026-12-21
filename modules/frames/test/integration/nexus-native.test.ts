@@ -8,57 +8,41 @@ import {
 } from "bun:test";
 import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
-  type ProofFrameRequest,
-  proofFrameCandidate,
-} from "@evmcrispr/viem-frames";
-import {
   type Address,
   concatHex,
   encodeAbiParameters,
   encodeFunctionData,
   getAddress,
   type Hex,
-  keccak256,
   padHex,
-  parseAbi,
   parseAbiParameters,
-  sliceHex,
   toFunctionSelector,
   zeroAddress,
-  zeroHash,
 } from "viem";
 import { fixtureOwner } from "../../../../packages/test-utils/src/onchain/smart-account";
-import { compileNexusFrames } from "../../scripts/compile-treasury";
+import {
+  nexusAbi as abi,
+  nexusSelector as selector,
+  setupFrames7579,
+} from "./frames7579";
 import {
   compareAtomicPayments,
   first,
   maxFeeWei,
-  nativeFork,
   second,
   transfers,
 } from "./native-fork";
 import { signers } from "./treasury-fork";
 
-const abi = parseAbi([
-  "function installModule(uint256,address,bytes)",
-  "function uninstallModule(uint256,address,bytes)",
-  "function isModuleInstalled(uint256,address,bytes) view returns (bool)",
-  "function getFallbackHandlerBySelector(bytes4) view returns (bytes1,address)",
-  "function transferOwnership(address)",
-  "function onUninstall(bytes)",
-  "function setRegistry(address,address[],uint8)",
-  "function getRegistry() view returns (address)",
-]);
-const selector = toFunctionSelector("verifyNexus()");
 let node: LocalNode;
-let fixture: Awaited<ReturnType<typeof installNexus>>;
+let fixture: Awaited<ReturnType<typeof setupFrames7579>>["nexus"];
 let checkpoint: Hex;
 beforeAll(async () => {
   node =
     process.env.EVMCRISPR_WALLET_REPLAY === "1"
       ? await (await import("./wallet-replay")).startReplay()
       : await startNode();
-  fixture = await installNexus();
+  fixture = (await setupFrames7579(node)).nexus;
 });
 beforeEach(async () => {
   checkpoint = await fixture.anvil.snapshot();
@@ -67,141 +51,6 @@ afterEach(async () => {
   await fixture.anvil.revert({ id: checkpoint });
 });
 afterAll(() => node?.kill());
-
-async function installNexus() {
-  const fork = await nativeFork(node, "nexus");
-  const { account, check, client, owner, submit, wallet } = fork;
-  const request = async (
-    actions = transfers(),
-    signer: { address: Address } = fixtureOwner,
-  ): Promise<ProofFrameRequest> => ({
-    chainId: 31337n,
-    nonce: BigInt(await client.getTransactionCount({ address: wallet })),
-    nonceKeys: [],
-    sender: wallet,
-    fees: { maxFeeWei, maxPriorityFeePerGasWei: 1n },
-    blobVersionedHashes: [],
-    frames: [
-      {
-        mode: 3,
-        flags: 0,
-        target: proofFrameCandidate.provisionalVerifiers.secp256k1,
-        key: padHex(signer.address),
-        message: zeroHash,
-        proofLength: 65,
-        valueWei: 0n,
-        limits: { execution: 3100n, state: 0n },
-      },
-      {
-        mode: 1,
-        flags: 3,
-        target: wallet,
-        valueWei: 0n,
-        limits: { execution: 96900n, state: 0n },
-        data: selector,
-      },
-      ...actions.map(({ to, value }, i) => ({
-        mode: 2 as const,
-        flags: i === actions.length - 1 ? 0 : 4,
-        target: to,
-        valueWei: value,
-        data: "0x" as const,
-        limits: { execution: 100000n, state: 500000n },
-      })),
-    ],
-  });
-  const handler = () =>
-    client.readContract({
-      address: wallet,
-      abi,
-      functionName: "getFallbackHandlerBySelector",
-      args: [selector],
-    });
-  expect((await handler())[1]).toBe(zeroAddress);
-  await check(await request(), false);
-  const slots = () =>
-    Promise.all(
-      [
-        "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc" as Hex,
-        padHex(wallet),
-      ].map((slot) => client.getStorageAt({ address: wallet, slot })),
-    );
-  const before = await slots();
-  const original = sliceHex(before[0]!, 12);
-  const assertUnchanged = async () => {
-    expect(await slots()).toEqual(before);
-    expect(await account.owner()).toBe(fixtureOwner.address);
-  };
-  const compiled = compileNexusFrames();
-  const hash = await owner.deployContract({
-    ...compiled,
-    chain: null,
-    args: [wallet, account.validator],
-  });
-  const module = (await client.waitForTransactionReceipt({ hash }))
-    .contractAddress!;
-  const codeHash = async (address: Address) =>
-    keccak256((await client.getCode({ address }))!);
-  // Runtime hashes include the fixture's deployment-specific immutables.
-  expect(
-    await Promise.all(
-      [wallet, original, account.validator, module].map(codeHash),
-    ),
-  ).toEqual([
-    "0x37f47513090b87acd09e20f11f5536ac41e0a4403b6d782f4073e3cebfb263ab",
-    "0x3752942e9f22697cb69b48b5f4264d054e5c35d5ac94122e20508455ea37712e",
-    "0x92e1a56640488abb13c1f7476453bed4dfb2e898a73c6e53d8640900b8e6fcfe",
-    "0xe0b4e8c370edcc15931ae70bb7b376d45e4c17a128b43ff654fe14124d165672",
-  ]);
-  const moduleAction = (
-    kind: bigint,
-    data: Hex,
-    remove = false,
-    target = module,
-  ) => ({
-    to: wallet,
-    data: encodeFunctionData({
-      abi,
-      functionName: remove ? "uninstallModule" : "installModule",
-      args: [kind, target, data],
-    }),
-  });
-  const executor = () =>
-    client.readContract({
-      address: wallet,
-      abi,
-      functionName: "isModuleInstalled",
-      args: [2n, module, "0x"],
-    });
-  const fallbackData = concatHex([selector, "0xfe"]);
-  const actions = [moduleAction(2n, "0x"), moduleAction(3n, fallbackData)];
-  expect((await submit(actions, false)).status).toBe("reverted");
-  // A failed second install must roll back the executor role as well.
-  expect(
-    (
-      await submit([
-        actions[0],
-        moduleAction(3n, concatHex([selector, "0xff"])),
-      ])
-    ).success,
-  ).toBe(false);
-  expect(await executor()).toBe(false);
-  expect((await handler())[1]).toBe(zeroAddress);
-  await assertUnchanged();
-  expect((await submit(actions)).success).toBe(true);
-  expect(await handler()).toEqual(["0xfe", getAddress(module)]);
-  expect(await executor()).toBe(true);
-  await assertUnchanged();
-  return {
-    ...fork,
-    request,
-    handler,
-    module,
-    executor,
-    moduleAction,
-    assertUnchanged,
-  };
-}
 
 it("approves as Nexus through the static fallback and fixed executor delegation", async () => {
   const { check, request } = fixture;

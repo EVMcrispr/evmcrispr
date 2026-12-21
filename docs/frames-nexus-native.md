@@ -1,6 +1,8 @@
 # Native Frames approval on Nexus 1.2.0
 
-A signed ERC-4337 operation installs [NexusFrames](../modules/frames/contracts/NexusFrames.sol) once as an executor (type 2) and once as a static fallback handler (type 3). The [local tests](../modules/frames/test/integration/nexus-native.test.ts) demonstrate approval in the existing Nexus wallet’s address context. Both implementation slots and the existing K1 owner stay unchanged during installation. No ERC-8286 validator or account upgrade is required for this fixture.
+A signed ERC-4337 operation installs [Frames7579](../modules/frames/contracts/Frames7579.sol) once as an executor (type 2) and once as a static fallback handler (type 3). The [local tests](../modules/frames/test/integration/nexus-native.test.ts) demonstrate approval in the existing Nexus wallet’s address context. Both implementation slots and the existing K1 owner stay unchanged during installation. No ERC-8286 validator or account upgrade is required for this fixture.
+
+The [shared deployment](../modules/frames/test/eels/README.md#one-frames7579-deployment) also serves Kernel 0.3.1. Each wallet controls its own installation and signing authority.
 
 ## How Nexus approves
 
@@ -17,13 +19,13 @@ With workspace dependencies, Bun and Anvil installed, run the following from the
 
 ```sh
 cd modules/frames
-bun --no-env-file test --timeout 60000 ./test/integration/nexus-native.test.ts
+bun --no-env-file test --config ./test/eels/wallets.toml --timeout 60000 ./test/integration/nexus-native.test.ts
 ```
 
 - A bad UserOperation signature fails. An invalid second installation rolls back the first. Removing either role disables approval. After both are removed, an owner-signed ERC-4337 payment still succeeds.
 - After K1 rotation the previous owner fails and the new owner succeeds. A cleared owner, malformed frame, split group, wrong chain or stale nonce fails.
 - Both paths deliver 7 + 12 wei with Nexus as the caller. A revert on 13 wei rolls back the first payment and logs. A trailing payment is skipped. The ERC-4337 comparison checks the matching EntryPoint operation event and reconciles the wallet balance and EntryPoint deposit with the reported gas charge and payment debit.
-- The eight-payment prefix used **52,105 gas** in the simulator, including 3,100 reserved for proof verification and 100 for warm entry.
+- The eight-payment prefix used **53,559 gas** in the simulator, including 3,100 reserved for proof verification and 100 for warm entry.
 
 ## Client replay and limits
 

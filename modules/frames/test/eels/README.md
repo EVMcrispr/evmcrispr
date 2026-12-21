@@ -53,6 +53,40 @@ applies a compact state change and checks the resulting allocation hash.
 A missing or mismatched fixture fails the test. Playback cannot qualify a
 new build or deployment. The live operator has no playback mode.
 
+### One Frames7579 deployment
+
+[Frames7579](../../contracts/Frames7579.sol) holds four immutable addresses
+for the two implementations and their validators. Each wallet installs the
+same module address and keeps its owner and installation state. Verification
+checks the proxy runtime and the ERC-1967 implementation slot on each use.
+
+| Wallet | Installation | Authorization and execution |
+| --- | --- | --- |
+| [Kernel 0.3.1](../../../../docs/frames-kernel-native.md) | Type 3 delegatecall fallback for `verifyKernel((address,uint256)[])` | Current ECDSA root owner and one exact `execute` batch |
+| [Nexus 1.2.0](../../../../docs/frames-nexus-native.md) | Type 3 static fallback for `verifyNexus()` and type 2 executor | Current default K1 owner and one atomic group of SENDER payments |
+
+Both paths allow one to eight positive ETH transfers with empty calldata.
+The module has wallet privileges. Check the deployment and its validator
+bindings before installation. In particular, Nexus's default validator is
+pinned by the fixture. `isInitialized` reports installed roles only. Kernel
+has no external implementation getter. A positive result cannot establish
+that verification will succeed or that a local session is qualified.
+
+The [reuse test](../integration/frames7579.test.ts) installs one module on
+two wallets of each family. Anvil handles signed lifecycle operations and
+Revm models the draft instructions. The test checks four distinct owners
+against all four wallets, rollback, removal, reinstallation and changes to
+the proxy or implementation. Run it from `modules/frames`.
+
+```sh
+bun --no-env-file test --config ./test/eels/wallets.toml --timeout 60000 ./test/integration/frames7579.test.ts
+```
+
+The client recordings use one wallet of each family in the same initial
+allocation. Each profile starts a separate session for its selected wallet.
+The four-wallet exercise does not qualify additional profiles. Safe uses
+its own singleton, and the ERC-8286 reference route remains separate.
+
 ### Qualify with a real client
 
 For new client evidence, use the .NET setup above and Anvil. The stock
@@ -97,8 +131,8 @@ protected failure to a specific guard or hook.
 
 | Wallet and signer | Payment gas | Receiver rollback gas |
 | --- | ---: | ---: |
-| Kernel ECDSA root | 84,891 | 86,760 |
-| Nexus K1 | 82,147 | 88,211 |
+| Kernel ECDSA root | 85,361 | 87,230 |
+| Nexus K1 | 83,637 | 89,695 |
 | Plain Safe 2-of-3 | 78,232 | 84,419 |
 | Safe7579 2-of-3 | 96,774 | 102,961 |
 | Safe7579 K1 | 95,390 | 101,577 |

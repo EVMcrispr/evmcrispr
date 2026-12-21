@@ -24,7 +24,7 @@ import nexus from "./fixtures/nexus.json";
 export const fixtureOwner = privateKeyToAccount(
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
 );
-const salt = toHex(1n, { size: 32 });
+const defaultSalt = toHex(1n, { size: 32 });
 const moduleAbi = parseAbi(["function installModule(uint256,address,bytes)"]);
 
 export { encodeErc7579Execution as accountExecution };
@@ -59,6 +59,22 @@ export async function deploySmartAccount(
   wallet: WalletClient,
   kind: "nexus" | "kernel",
   installed = true,
+  entryPointOverride?: Address,
+) {
+  const factory = await deploySmartAccountFactory(
+    client,
+    wallet,
+    kind,
+    entryPointOverride,
+  );
+  return factory.create(defaultSalt, installed);
+}
+
+/** Deploy the shared contracts once, then create one proxy per salt. */
+export async function deploySmartAccountFactory(
+  client: PublicClient,
+  wallet: WalletClient,
+  kind: "nexus" | "kernel",
   entryPointOverride?: Address,
 ) {
   const deploy = async (
@@ -100,11 +116,12 @@ export async function deploySmartAccount(
   };
   const entryPoint =
     entryPointOverride ?? (await deploy(nexus.contracts.EntryPoint));
-  let address: Address;
   let validator: Address;
+  let implementation: Address;
+  let createProxy: (salt: Hex, installed: boolean) => Promise<Address>;
   if (kind === "kernel") {
     validator = await deploy(kernel.contracts.ECDSAValidator);
-    const implementation = await deploy(kernel.contracts.Kernel, [entryPoint]);
+    implementation = await deploy(kernel.contracts.Kernel, [entryPoint]);
     const factory = await deploy(kernel.contracts.KernelFactory, [
       implementation,
     ]);
@@ -119,36 +136,41 @@ export async function deploySmartAccount(
         [],
       ],
     });
-    address = (await client.readContract({
-      address: factory,
-      abi: kernel.contracts.KernelFactory.abi as Abi,
-      functionName: "getAddress",
-      args: [initData, salt],
-    })) as Address;
-    await write(factory, kernel.contracts.KernelFactory.abi, "createAccount", [
-      initData,
-      salt,
-    ]);
-    if (installed) {
-      const init = encodePacked(
-        ["address", "bytes"],
-        [
-          zeroAddress,
-          encodeAbiParameters(
-            [{ type: "bytes" }, { type: "bytes" }],
-            ["0x", "0x"],
-          ),
-        ],
+    createProxy = async (salt, installed) => {
+      const address = (await client.readContract({
+        address: factory,
+        abi: kernel.contracts.KernelFactory.abi as Abi,
+        functionName: "getAddress",
+        args: [initData, salt],
+      })) as Address;
+      await write(
+        factory,
+        kernel.contracts.KernelFactory.abi,
+        "createAccount",
+        [initData, salt],
       );
-      await write(address, moduleAbi, "installModule", [
-        2n,
-        COMPOSABLE_EXECUTOR_ADDRESS,
-        init,
-      ]);
-    }
+      if (installed) {
+        const init = encodePacked(
+          ["address", "bytes"],
+          [
+            zeroAddress,
+            encodeAbiParameters(
+              [{ type: "bytes" }, { type: "bytes" }],
+              ["0x", "0x"],
+            ),
+          ],
+        );
+        await write(address, moduleAbi, "installModule", [
+          2n,
+          COMPOSABLE_EXECUTOR_ADDRESS,
+          init,
+        ]);
+      }
+      return address;
+    };
   } else {
     validator = await deploy(nexus.contracts.K1Validator);
-    const implementation = await deploy(nexus.contracts.Nexus, [
+    implementation = await deploy(nexus.contracts.Nexus, [
       entryPoint,
       validator,
       fixtureOwner.address,
@@ -161,35 +183,62 @@ export async function deploySmartAccount(
       implementation,
       fixtureOwner.address,
     ]);
-    const bootstrapData = encodeFunctionData({
-      abi: nexus.contracts.NexusBootstrap.abi as Abi,
-      functionName: "initNexusWithDefaultValidatorAndOtherModulesNoRegistry",
-      args: [
-        fixtureOwner.address,
-        [],
-        installed ? [{ module: COMPOSABLE_EXECUTOR_ADDRESS, data: "0x" }] : [],
-        { module: zeroAddress, data: "0x" },
-        [],
-        [],
-      ],
-    });
-    const initData = encodeAbiParameters(
-      [{ type: "address" }, { type: "bytes" }],
-      [bootstrap, bootstrapData],
-    );
-    address = (await client.readContract({
-      address: factory,
-      abi: nexus.contracts.NexusAccountFactory.abi as Abi,
-      functionName: "computeAccountAddress",
-      args: [initData, salt],
-    })) as Address;
-    await write(
-      factory,
-      nexus.contracts.NexusAccountFactory.abi,
-      "createAccount",
-      [initData, salt],
-    );
+    createProxy = async (salt, installed) => {
+      const bootstrapData = encodeFunctionData({
+        abi: nexus.contracts.NexusBootstrap.abi as Abi,
+        functionName: "initNexusWithDefaultValidatorAndOtherModulesNoRegistry",
+        args: [
+          fixtureOwner.address,
+          [],
+          installed
+            ? [{ module: COMPOSABLE_EXECUTOR_ADDRESS, data: "0x" }]
+            : [],
+          { module: zeroAddress, data: "0x" },
+          [],
+          [],
+        ],
+      });
+      const initData = encodeAbiParameters(
+        [{ type: "address" }, { type: "bytes" }],
+        [bootstrap, bootstrapData],
+      );
+      const address = (await client.readContract({
+        address: factory,
+        abi: nexus.contracts.NexusAccountFactory.abi as Abi,
+        functionName: "computeAccountAddress",
+        args: [initData, salt],
+      })) as Address;
+      await write(
+        factory,
+        nexus.contracts.NexusAccountFactory.abi,
+        "createAccount",
+        [initData, salt],
+      );
+      return address;
+    };
   }
+  const create = async (salt: Hex, installed = true) => {
+    const address = await createProxy(salt, installed);
+    return fundSmartAccount(
+      client,
+      wallet,
+      kind,
+      entryPoint,
+      validator,
+      address,
+    );
+  };
+  return { implementation, validator, entryPoint, create };
+}
+
+async function fundSmartAccount(
+  client: PublicClient,
+  wallet: WalletClient,
+  kind: "nexus" | "kernel",
+  entryPoint: Address,
+  validator: Address,
+  address: Address,
+) {
   await client.waitForTransactionReceipt({
     hash: await wallet.sendTransaction({
       account: fixtureOwner,
@@ -212,7 +261,7 @@ export async function deploySmartAccount(
       args: [op],
     })) as Hex;
     op.signature = await fixtureOwner.signMessage({
-      message: { raw: validSignature ? userOpHash : salt },
+      message: { raw: validSignature ? userOpHash : defaultSalt },
     });
     return { op, userOpHash };
   };

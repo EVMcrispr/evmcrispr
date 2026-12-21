@@ -105,6 +105,11 @@ to the inspected account.
 | Safe 1.5.0 with Safe7579 1.0.0 | Owners changed and restored the singleton. The example tested 1-of-1 and 2-of-3 owners and a separate installed K1 signer. |
 | SafeL2 1.4.1 or 1.5.0, published Ethereum Kernel and both published Nexus builds | Untested for native Frames. These builds cannot inherit another implementation’s results. |
 
+Kernel and Nexus used the same local `Frames7579` deployment. Each wallet
+installed its own roles and kept its existing signing authority. Removing
+a role disabled Frames for that wallet alone. The shared module is pinned
+to the tested implementations and validators.
+
 A `modeled` result describes the local rehearsal. Separate Nethermind
 tests replayed payments and rollback for the Kernel, Nexus and 2-of-3
 Safe fixtures. The stock tool reported chain ID 1 and refused verification.

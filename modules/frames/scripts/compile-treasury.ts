@@ -50,12 +50,8 @@ export function compileTreasuryExecutor() {
   return compileVerifier("TreasuryExecutor");
 }
 
-export function compileKernelFrames() {
-  return compileVerifier("KernelFrames");
-}
-
-export function compileNexusFrames() {
-  return compileVerifier("NexusFrames");
+export function compileFrames7579() {
+  return compileVerifier("Frames7579");
 }
 
 export function compileSafeFrames() {
@@ -73,7 +69,7 @@ export function compileSafeFrames() {
 }
 
 function compileVerifier(
-  name: "TreasuryExecutor" | "KernelFrames" | "NexusFrames" | "SafeFrames",
+  name: "TreasuryExecutor" | "Frames7579" | "SafeFrames",
 ) {
   const file = `${name}.sol`;
   if (!solc.version().startsWith("0.8.28+")) throw Error("Unexpected solc");
@@ -83,10 +79,6 @@ function compileVerifier(
   );
   const { ir, abi } = compile(file, "Solidity", source, ["ir", "abi"])[name];
   let yul: string = ir;
-  const copiesFrameData =
-    name === "TreasuryExecutor" ||
-    name === "KernelFrames" ||
-    name === "SafeFrames";
   for (const [name, opcode, args, outputs] of [
     ["txParam", "b0", "id", 1],
     ["frameParam", "b3", "i,id", 1],
@@ -94,7 +86,6 @@ function compileVerifier(
     ["hasClaim", "b4", "verifier,ptr,len", 1],
     ["approve", "aa", "ptr,len,scope", 0],
   ] as const) {
-    if (!copiesFrameData && name === "frameCopy") continue;
     const pattern = new RegExp(
       String.raw`^( +)(function fun_${name}_\d+\(([^)]*)\)(?: -> (\w+))? \{)([\s\S]*?)^\1\}`,
       "gm",

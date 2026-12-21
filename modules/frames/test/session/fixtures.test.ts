@@ -35,3 +35,12 @@ it("a known scenario with different signed inputs cannot fall back to execution"
     ),
   ).rejects.toThrow(/Changed input for fixture/);
 });
+
+it("qualifies Kernel and Nexus from the same installed Frames7579 allocation", async () => {
+  const { seed: kernel } = await loadFixture("kernel");
+  const { seed: nexus } = await loadFixture("nexus");
+  expect(kernel.account).not.toBe(nexus.account);
+  expect(kernel.entryPoint).toBe(nexus.entryPoint);
+  expect(kernel.genesisHash).toBe(nexus.genesisHash);
+  expect(kernel.alloc).toEqual(nexus.alloc);
+});

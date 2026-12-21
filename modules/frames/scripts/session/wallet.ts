@@ -38,8 +38,8 @@ export type ProofSigner = Pick<
 // Bind the entire installed state (all code, storage, balances and nonces)
 // and public authority descriptor. A fixture change requires requalification.
 const pins: Record<Seed["profile"], string> = {
-  kernel: "1269ca0aecf5d0f8e8c3f9c9bdf94081cc583683cb4f8b2bcba32f6c738252b4",
-  nexus: "70e790505ad0e2adcdc36f8626f0e4ee68fcc6790cb3d56dceed6f03f12d5c65",
+  kernel: "76c49207fea03f00587e9d4b8d105d4ecff8afe9525a9d9ae65091f4abfd7551",
+  nexus: "ead25399bb759b9a0476215c99fbf810c61a53ee6d092a484067623d9b8af4fe",
   plain: "bd5cf0d7342dce885cad31f7cd549cf414155a18998d3d153f8f726cf992edde",
   safe7579: "9244cae4534b59b88d3b2cf82e5a30ca548f1b19219390e13bb071e9bbe41bff",
   protected: "b1cbe12e524f51d8dec3b62863896915834af3a104625e4af84df23ac21a93a3",
