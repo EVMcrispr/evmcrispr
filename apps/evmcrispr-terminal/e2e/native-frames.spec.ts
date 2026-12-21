@@ -5,19 +5,41 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import type { NativeAdapter, NativeInfo } from "@evmcrispr/module-accounts";
 import { expect, test } from "@playwright/test";
+import {
+  type Authority,
+  authorities,
+  payment,
+  profiles,
+} from "../../../modules/frames/test/session/host-cases";
 
 // Playwright runs independently of Turbo. Only the test process reads the adapter.
-// biome-ignore lint/suspicious/noUndeclaredEnvVars: private Playwright option
-const file = process.env.FRAMES_NATIVE_ADAPTER;
-// biome-ignore lint/suspicious/noUndeclaredEnvVars: private Playwright option
+const kernel = process.env.FRAMES_NATIVE_ADAPTER;
 const mode = process.env.FRAMES_NATIVE_CASE;
 test.describe.configure({ mode: "serial" });
-const scenarios =
-  mode === "shared" ? ["reverted", "cancel", "success"] : [mode];
-test.skip(!file, "Requires a running, disposable Kernel session");
+const shared = mode === "shared" || mode === "matrix";
+test.skip(!kernel, "Requires a running, disposable Frames session");
 
-for (const scenario of scenarios)
-  test(`native Kernel session · ${scenario}`, async ({ page, baseURL }) => {
+const cases: {
+  profile: string;
+  authority: Authority;
+  scenario: string | undefined;
+}[] = [];
+for (const scenario of shared ? ["reverted", "cancel", "success"] : [mode])
+  cases.push({ profile: "kernel", authority: "owners", scenario });
+if (mode === "matrix")
+  for (const profile of profiles)
+    for (const authority of authorities(profile))
+      for (const scenario of ["success", "reverted"])
+        cases.push({ profile, authority, scenario });
+
+for (const { profile, authority, scenario } of cases) {
+  const file =
+    kernel && profile !== "kernel"
+      ? join(dirname(kernel), profile, "adapter.mjs")
+      : kernel;
+  const denial = profile === "protected" && scenario === "reverted";
+  const title = `native ${profile} · ${authority} · ${denial ? "policy denial" : scenario}`;
+  test(title, async ({ page, baseURL }) => {
     test.setTimeout(90_000);
     if (
       !file ||
@@ -32,7 +54,7 @@ for (const scenario of scenarios)
       !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(rpcUrl) ||
       !/^0x[0-9a-f]{40}$/i.test(account)
     )
-      throw Error("Expected a local Kernel fixture");
+      throw Error("Expected a local Frames fixture");
     async function info(): Promise<NativeInfo> {
       const response = await fetch(rpcUrl, {
         method: "POST",
@@ -50,6 +72,8 @@ for (const scenario of scenarios)
     }
     const before = await info();
     expect(before.sessionId).toBe(sessionId);
+    expect(before.profile).toBe(profile);
+    expect(before.account).toBe(account);
     let commits = 0;
     const methods = new Set<string>();
     let approved = false;
@@ -81,13 +105,9 @@ for (const scenario of scenarios)
     await expect(lines).toContainText("Untitled");
     await lines.click();
     await page.keyboard.press("ControlOrMeta+A");
-    await page.keyboard.insertText(`load accounts
-set $nonce @nonce(${account})
-set $balance @balance(ETH ${account})
-accounts:tx ${account} --via frames --max-fee 10000000000000000 (
-  send 0x000000000000000000000000000000000000beef --value 7
-  send 0x000000000000000000000000000000000000dead --value ${scenario === "reverted" ? 13 : 12}
-)`);
+    await page.keyboard.insertText(
+      payment(before, authority, scenario === "reverted"),
+    );
     await page.getByRole("button", { name: "Run", exact: true }).click();
     await connect();
     const held = page.getByRole("group", { name: "Held action" });
@@ -97,8 +117,24 @@ accounts:tx ${account} --via frames --max-fee 10000000000000000 (
     expect(methods.has("eth_getBalance")).toBe(true);
     await expect(held).toContainText("Review digest");
     await expect(held).toContainText("7 wei");
+    if (denial) {
+      await expect(held).toContainText(
+        "0x0000000000000000000000000000000000009992",
+      );
+      await expect(held).toContainText("12 wei");
+    }
     await expect(held).toContainText("fee cap");
-    await expect(held).toContainText("Signer");
+    const signers =
+      authority === "K1"
+        ? [before.validatorSigner]
+        : before.owners.slice(0, before.threshold);
+    for (const signer of signers)
+      await expect(held).toContainText(`Signer ${signer}`);
+    if (authority === "K1")
+      await expect(held).toContainText(`Validator ${before.validator}`);
+    await expect(held).toContainText(
+      `Unsigned rehearsal · ${scenario === "reverted" ? "reverted" : "success"}`,
+    );
     await expect(held).toContainText(
       `nonce ${before.nonce} · revision ${before.revision}`,
     );
@@ -139,7 +175,7 @@ accounts:tx ${account} --via frames --max-fee 10000000000000000 (
     ]);
     expect(contexts[0].sessionId).toBe(sessionId);
     expect(contexts[0].revision).toBe(before.revision);
-    if (mode === "shared") {
+    if (shared) {
       const saved = test.info().outputPath("context.json");
       await writeFile(saved, JSON.stringify(contexts[0]));
       const { stderr } = await promisify(execFile)(process.execPath, [
@@ -151,7 +187,9 @@ accounts:tx ${account} --via frames --max-fee 10000000000000000 (
         file,
       ]);
       expect(stderr).toContain(`included ${contexts[0].txHash}`);
-      expect(stderr).toContain(`Client receipt · ${scenario}`);
+      const clientReceipt = stderr.match(/Client receipt · .+/)?.[0];
+      expect(clientReceipt).toContain(`Client receipt · ${scenario}`);
+      expect(receipt).toContain(clientReceipt);
     }
     const after = await info();
     const charged = BigInt(receipt.match(/charged (\d+) wei/)![1]);
@@ -171,3 +209,4 @@ accounts:tx ${account} --via frames --max-fee 10000000000000000 (
       adapter.token,
     );
   });
+}

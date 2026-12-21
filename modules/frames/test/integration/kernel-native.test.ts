@@ -16,10 +16,12 @@ import {
 import {
   type Address,
   concatHex,
+  createWalletClient,
   encodeAbiParameters,
   encodeFunctionData,
   getAddress,
   type Hex,
+  http,
   keccak256,
   padHex,
   parseAbi,
@@ -29,13 +31,22 @@ import {
   zeroAddress,
   zeroHash,
 } from "viem";
+import { entryPoint07Abi } from "viem/account-abstraction";
 import kernel from "../../../../packages/test-utils/src/onchain/fixtures/kernel.json";
 import {
   accountExecution,
+  fixtureOperation,
   fixtureOwner,
 } from "../../../../packages/test-utils/src/onchain/smart-account";
 import { compileKernelFrames } from "../../scripts/compile-treasury";
-import { first, maxFeeWei, nativeFork, second, transfers } from "./native-fork";
+import {
+  first,
+  maxFeeWei,
+  nativeFork,
+  operationResult,
+  second,
+  transfers,
+} from "./native-fork";
 import { signers } from "./treasury-fork";
 
 const abi = parseAbi([
@@ -43,12 +54,15 @@ const abi = parseAbi([
   "function installModule(uint256,address,bytes)",
   "function uninstallModule(uint256,address,bytes)",
   "function selectorConfig(bytes4) view returns ((address hook,address target,bytes1 callType))",
+  "function ecdsaValidatorStorage(address) view returns (address)",
+  "function isAllowedSelector(bytes21,bytes4) view returns (bool)",
   "function rootValidator() view returns (bytes21)",
   "function execute(bytes32,bytes)",
   "function onInstall(bytes)",
   "function changeRootValidator(bytes21,address,bytes,bytes)",
 ]);
 const selector = toFunctionSelector("verifyKernel((address,uint256)[])");
+const hook = padHex("0x01", { size: 20 });
 let node: LocalNode;
 let fixture: Awaited<ReturnType<typeof installKernel>>;
 let checkpoint: Hex;
@@ -92,12 +106,12 @@ async function installKernel() {
     );
     expect(await account.owner()).toBe(fixtureOwner.address);
   };
-  const config = () =>
+  const config = (id = selector) =>
     client.readContract({
       address: wallet,
       abi,
       functionName: "selectorConfig",
-      args: [selector],
+      args: [id],
     });
   const request = async (
     actions = transfers(),
@@ -183,24 +197,24 @@ async function installKernel() {
     "0x9e654c05abcc5e6580469aaf7245ca54ce0f0ac9f6fe77f1d9ad782ca10e4b19",
     "0x861264e33f8725af9b2aa48bc3b7b70ea2978c1f3648b6657ff1a88e95707812",
   ]);
-  const hook = padHex("0x01", { size: 20 });
-  const init = concatHex([
-    selector,
-    hook,
-    encodeAbiParameters(parseAbiParameters("bytes,bytes"), ["0xff", "0x"]),
-  ]);
-  const install = {
+  const install = installFallback(wallet, module, selector, "0xff");
+  const installFrames = async (valid = true) => {
+    if ((await config()).target !== zeroAddress)
+      throw Error("Kernel verification selector occupied");
+    return submit([install], valid);
+  };
+  const remove = {
     to: wallet,
     data: encodeFunctionData({
       abi,
-      functionName: "installModule",
-      args: [3n, module, init],
+      functionName: "uninstallModule",
+      args: [3n, module, selector],
     }),
   };
-  expect((await submit([install], false)).status).toBe("reverted");
+  expect((await installFrames(false)).status).toBe("reverted");
   expect((await config()).target).toBe(zeroAddress);
   await assertUnchanged();
-  expect((await submit([install])).success).toBe(true);
+  expect((await installFrames()).success).toBe(true);
   expect(await config()).toEqual({
     hook,
     target: getAddress(module),
@@ -216,6 +230,8 @@ async function installKernel() {
     client,
     config,
     install,
+    installFrames,
+    remove,
     module,
     owner,
     request,
@@ -357,16 +373,19 @@ it("uses the current ECDSA owner after an authorized key rotation", async () => 
   await check(await request(transfers(), newOwner), true);
 });
 
-it("refuses a different root validator even with the same owner", async () => {
-  const { check, client, owner, request, root, submit, wallet } = fixture;
-  const replacementHash = await owner.deployContract({
+async function deployValidator() {
+  const hash = await fixture.owner.deployContract({
     chain: null,
     abi: [],
     bytecode: kernel.contracts.ECDSAValidator.bytecode as Hex,
   });
-  const replacement = (
-    await client.waitForTransactionReceipt({ hash: replacementHash })
-  ).contractAddress!;
+  return (await fixture.client.waitForTransactionReceipt({ hash }))
+    .contractAddress!;
+}
+
+it("refuses a different root validator even with the same owner", async () => {
+  const { check, request, root, submit, wallet } = fixture;
+  const replacement = await deployValidator();
   const change = {
     to: wallet,
     data: encodeFunctionData({
@@ -385,28 +404,207 @@ it("refuses a different root validator even with the same owner", async () => {
   await check(await request(), false);
 });
 
+function installFallback(wallet: Address, target: Address, id: Hex, data: Hex) {
+  const init = concatHex([
+    id,
+    hook,
+    encodeAbiParameters(parseAbiParameters("bytes,bytes"), [data, "0x"]),
+  ]);
+  return {
+    to: wallet,
+    data: encodeFunctionData({
+      abi,
+      functionName: "installModule",
+      args: [3n, target, init],
+    }),
+  };
+}
+
+// Use a separate pinned ECDSA contract as a CALL handler. Its getter
+// gives the fallback an observable result from storage keyed by wallet.
+async function withExistingFallback(id: Hex) {
+  const { remove, submit, wallet } = fixture;
+  const handler = await deployValidator();
+  const data = concatHex(["0x00", signers[1].address]);
+  expect(
+    (await submit([remove, installFallback(wallet, handler, id, data)]))
+      .success,
+  ).toBe(true);
+  return getAddress(handler);
+}
+
+it("refuses a selector collision in the rehearsal even though Kernel allows replacement", async () => {
+  const {
+    assertUnchanged,
+    check,
+    config,
+    install,
+    installFrames,
+    module,
+    remove,
+    request,
+    submit,
+  } = fixture;
+  const handler = await withExistingFallback(selector);
+  const occupied = { hook, target: handler, callType: "0x00" } as const;
+  expect(await config()).toEqual(occupied);
+  await expect(installFrames()).rejects.toThrow("selector occupied");
+  expect(await config()).toEqual(occupied);
+  await check(await request(), false);
+
+  // Characterize a direct signed install without the rehearsal's preflight.
+  expect((await submit([install])).success).toBe(true);
+  expect(await config()).toEqual({
+    hook,
+    target: getAddress(module),
+    callType: "0xff",
+  });
+  await check(await request(), true);
+  expect((await submit([remove])).success).toBe(true);
+  expect((await config()).target).toBe(zeroAddress);
+  await check(await request(), false);
+  await assertUnchanged();
+});
+
+const delegate = signers[0];
+async function submitAsDelegate(
+  validator: Address,
+  callData: Hex,
+  valid: boolean,
+) {
+  const { account, client, wallet } = fixture;
+  const endpoint = { address: account.entryPoint, abi: entryPoint07Abi };
+  // Kernel default mode, validator ID and two-byte nonce key.
+  const key = BigInt(concatHex(["0x0001", validator, "0x0000"]));
+  const nonce = await client.readContract({
+    ...endpoint,
+    functionName: "getNonce",
+    args: [wallet, key],
+  });
+  const op = { ...fixtureOperation(wallet, transfers(), nonce), callData };
+  const userOpHash = await client.readContract({
+    ...endpoint,
+    functionName: "getUserOpHash",
+    args: [op],
+  });
+  op.signature = await delegate.signMessage({ message: { raw: userOpHash } });
+  const bundler = createWalletClient({
+    transport: http(node.url),
+    account: fixtureOwner,
+  });
+  const hash = await bundler.writeContract({
+    ...endpoint,
+    chain: null,
+    functionName: "handleOps",
+    args: [[op], fixtureOwner.address],
+    gas: 15_000_000n,
+  });
+  const receipt = await client.waitForTransactionReceipt({ hash });
+  return operationResult(
+    receipt,
+    account.entryPoint,
+    wallet,
+    userOpHash,
+    valid,
+  );
+}
+
+it("preserves an existing fallback and a secondary validator's selector permissions", async () => {
+  const {
+    assertUnchanged,
+    check,
+    client,
+    config,
+    installFrames,
+    remove,
+    request,
+    submit,
+    wallet,
+  } = fixture;
+  const other = toFunctionSelector("ecdsaValidatorStorage(address)");
+  const handler = await withExistingFallback(other);
+  const validator = await deployValidator();
+  const validation = concatHex([
+    hook,
+    encodeAbiParameters(parseAbiParameters("bytes,bytes,bytes"), [
+      delegate.address,
+      "0x",
+      other,
+    ]),
+  ]);
+  const grant = {
+    to: wallet,
+    data: encodeFunctionData({
+      abi,
+      functionName: "installModule",
+      args: [1n, validator, validation],
+    }),
+  };
+  expect((await submit([grant])).success).toBe(true);
+  const allowed = (id: Hex) =>
+    client.readContract({
+      address: wallet,
+      abi,
+      functionName: "isAllowedSelector",
+      args: [concatHex(["0x01", validator]), id],
+    });
+  const getter = {
+    abi,
+    functionName: "ecdsaValidatorStorage",
+    args: [wallet],
+  } as const;
+  const assertPreserved = async () => {
+    await assertUnchanged();
+    expect(await config(other)).toEqual({
+      hook,
+      target: handler,
+      callType: "0x00",
+    });
+    expect(await client.readContract({ address: wallet, ...getter })).toBe(
+      signers[1].address,
+    );
+    expect(await client.readContract({ address: validator, ...getter })).toBe(
+      delegate.address,
+    );
+    expect(await allowed(other)).toBe(true);
+    expect(await allowed(selector)).toBe(false);
+    expect(await allowed(toFunctionSelector("execute(bytes32,bytes)"))).toBe(
+      false,
+    );
+    const execute = accountExecution(transfers());
+    expect((await submitAsDelegate(validator, execute, false)).status).toBe(
+      "reverted",
+    );
+    expect(
+      (await submitAsDelegate(validator, encodeFunctionData(getter), true))
+        .success,
+    ).toBe(true);
+  };
+  await assertPreserved();
+  await check(await request(), false);
+  expect((await installFrames()).success).toBe(true);
+  await check(await request(), true);
+  await check(await request(transfers(), delegate), false);
+  await assertPreserved();
+  expect((await submit([remove])).success).toBe(true);
+  expect((await config()).target).toBe(zeroAddress);
+  await check(await request(), false);
+  await assertPreserved();
+});
+
 it("removes the selector while preserving signed ERC-4337 operation", async () => {
   const {
     assertCalls,
     assertUnchanged,
     check,
     config,
-    module,
+    remove,
     request,
     submit,
-    wallet,
   } = fixture;
   await assertUnchanged();
   await check(await request(), true);
 
-  const remove = {
-    to: wallet,
-    data: encodeFunctionData({
-      abi,
-      functionName: "uninstallModule",
-      args: [3n, module, selector],
-    }),
-  };
   expect((await submit([remove])).success).toBe(true);
   expect((await config()).target).toBe(zeroAddress);
   await check(await request(), false);

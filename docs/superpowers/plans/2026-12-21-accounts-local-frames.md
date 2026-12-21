@@ -79,6 +79,7 @@ Files under `packages/cli` and `apps/evmcrispr-terminal`. Reuse existing experim
 Use [fixture playback](../../../modules/frames/test/eels/README.md#rerun-from-fixtures)
 for routine tests. `test:session` and `test:session:hosts` need no .NET or
 Nethermind. The first covers seven signer paths and the second exercises
-the shared Kernel session in both hosts. Live qualification, fixture refresh
+the shared Kernel session and compares all other qualified profiles across
+both hosts, including protected Safe7579 denials. Live qualification, fixture refresh
 and operator sessions use the configured transition tool. Public submission
 and public relay eligibility remain outside this work.

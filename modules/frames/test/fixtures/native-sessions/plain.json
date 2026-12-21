@@ -295,10 +295,7 @@
   },
   "evidence": {
     "client": "0xe22844f079d3424495ba1d59c18ee266be22f817de1f30492dafa916b60c2479",
-    "checks": [
-      "owners:allowed",
-      "owners:recipient"
-    ],
+    "checks": ["owners:allowed", "owners:recipient"],
     "seedHash": "0x6e6490cbb00daefb9f74d0fb46485070c228607aeb1aa9091c65b0261b603202"
   }
 }

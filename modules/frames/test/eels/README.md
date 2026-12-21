@@ -31,9 +31,20 @@ bun --no-env-file run test:session:hosts
 
 The first runs `test:nethermind:wallets` (22 recorded scenarios across seven
 signer paths) and the session tests. The second requires built workspace
-packages, including the CLI, and Playwright Chromium. It runs the packaged
-CLI and terminal against one disposable Kernel session on loopback. Keep
-port 4174 free. Both use Anvil for local setup or reads.
+packages, including the CLI, and Playwright Chromium. Keep port 4174 free.
+Both commands use Anvil for local setup or reads.
+
+The host tests alternate between the packaged CLI and the browser on one
+Kernel session, including a cancellation. For Nexus, plain Safe, Safe7579
+and protected Safe7579 the two hosts each start from a fresh copy of the
+same recording. This lets both submit the same signed transactions at the
+same nonces. The suite compares receipts, fees and final balances, and
+recovers each browser receipt in the CLI after approval.
+
+Both Safe7579 profiles cover two owners and the installed K1 signer
+separately. The protected case sends the same amounts to an unlisted
+second recipient. The policy denies the batch, leaving both payments
+rolled back while the wallet pays gas and advances its native nonce.
 
 The [recordings](../fixtures/native-sessions) contain five qualified wallet
 states, system contracts, 22 controls and 16 payment transitions. Each lookup

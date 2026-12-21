@@ -8,7 +8,7 @@ With the workspace dependencies, Bun and Anvil installed, run the following from
 
 ```sh
 cd modules/frames
-bun --no-env-file test --timeout 60000 ./test/integration/kernel-native.test.ts
+bun --no-env-file test --config ./test/eels/wallets.toml --timeout 60000 ./test/integration/kernel-native.test.ts
 ```
 
 The test deploys the [pinned wallet](../packages/test-utils/src/onchain/fixtures/kernel.json) to a fresh loopback node on chain 31337. It checks the proxy, implementation, ECDSA validator and module runtime hashes, including deployment-specific immutables. The [test compiler](../modules/frames/scripts/compile-treasury.ts) uses solc 0.8.28 and replaces five reverting Yul stubs with draft instructions. Plain Solidity compilation leaves the verifier disabled.
@@ -17,8 +17,16 @@ The test deploys the [pinned wallet](../packages/test-utils/src/onchain/fixtures
 
 1. An invalid UserOperation signature leaves the selector empty. A valid operation installs `verifyKernel((address,uint256)[])` using Kernel’s [delegatecall extension](https://github.com/zerodevapp/kernel/blob/03f7f5cf5871cda0070e4223f196f5b577f6cde2/src/core/SelectorManager.sol#L44-L60). The extension runs with wallet privileges. Only the pinned no-hook ECDSA root is supported.
 2. The harness verifies a secp256k1 proof over the signed request. The simulated VERIFY trace shows one `HASCLAIM` for verifier `0x81a1` and one `APPROVE` with scope 3 in Kernel’s context. The module reads the current owner. After rotation the previous owner fails and the new one succeeds. Replacing the root validator disables approval even with the same owner.
-3. One SENDER self-call invokes Kernel’s existing `execute` with an exact reverting batch of one to eight positive ETH transfers. Recipient calldata is empty. Recipient contracts can still run code. The local fee ceiling is 0.01 ETH. The experiment adds no spending allowance, recovery path or secondary key.
+3. One SENDER self-call invokes Kernel’s existing `execute` with an exact reverting batch of one to eight positive ETH transfers. Recipient calldata is empty. Recipient contracts can still run code. The local fee ceiling is 0.01 ETH. Installing KernelFrames adds no spending allowance, recovery path or secondary key.
 4. Both Frames simulation and signed ERC-4337 execution deliver 7 + 12 wei with Kernel as the caller. A second payment of 13 wei triggers the test receiver’s revert and leaves no payments or recipient logs. The test checks the matching EntryPoint operation outcome independently of the outer receipt.
+
+## Existing selectors and permissions
+
+**An occupied verification selector blocks the rehearsal.** The test reads `selectorConfig` before submitting the installation. This check is off-chain and cannot prevent a change before execution. In a separate control, Kernel 0.3.1 accepted a direct owner-signed install over an occupied selector. Removing Frames then left the slot empty. Kernel did not restore the previous handler.
+
+For a different selector, the test installs a CALL fallback for `ecdsaValidatorStorage(address)` using another deployment of the pinned ECDSA contract. A separate type 1 ECDSA validator grants its signer access to that getter. Before installing Frames, while installed and after removal, the test checks the fallback target, hook, call type, wallet-specific return value and validator permissions. At each stage the secondary signer’s ERC-4337 operation succeeds for the getter. Its ETH batch reverts without a matching UserOperation event. Neither `execute` nor `verifyKernel` appears in its selector grants.
+
+While both selectors are present, the root owner’s proof approves the modeled batch and the secondary signer’s proof fails. The experiment covers this specific no-hook configuration only. It adds no session-key or policy support and does not qualify the additional configuration for the shared local session.
 
 ## Limits of this evidence
 

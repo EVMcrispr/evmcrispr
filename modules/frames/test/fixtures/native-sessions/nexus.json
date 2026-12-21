@@ -3,9 +3,7 @@
     "profile": "nexus",
     "account": "0x2D125a21fc969707DE82eFa5dbDD212f515665c6",
     "entryPoint": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
-    "owners": [
-      "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
-    ],
+    "owners": ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"],
     "threshold": 1,
     "genesisHash": "0xbf48bc3c82308c9f095294b82fb69a9d32425e21de16ef725a531fd6ff2d8c9c",
     "alloc": {
@@ -188,10 +186,7 @@
   },
   "evidence": {
     "client": "0xe22844f079d3424495ba1d59c18ee266be22f817de1f30492dafa916b60c2479",
-    "checks": [
-      "owners:allowed",
-      "owners:recipient"
-    ],
+    "checks": ["owners:allowed", "owners:recipient"],
     "seedHash": "0x878289f704bd6e2b251ef0b2c0b7985e11da8145426ee8c605d86b17b44cce05"
   }
 }
