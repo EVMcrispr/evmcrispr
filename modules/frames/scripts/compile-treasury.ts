@@ -24,6 +24,21 @@ function compile(
           outputSelection: { "*": { "*": outputs } },
         },
       }),
+      {
+        import: (path: string) => {
+          if (
+            path !== "SafeFramesProfile.sol" &&
+            path !== "contracts/SafeFramesProfile.sol"
+          )
+            return { error: `Unexpected import: ${path}` };
+          return {
+            contents: readFileSync(
+              new URL("../contracts/SafeFramesProfile.sol", import.meta.url),
+              "utf8",
+            ),
+          };
+        },
+      },
     ),
   );
   for (const e of out.errors ?? [])
@@ -43,8 +58,22 @@ export function compileNexusFrames() {
   return compileVerifier("NexusFrames");
 }
 
+export function compileSafeFrames() {
+  const verifier = compileVerifier("SafeFrames");
+  const file = "test/fixtures/SafeFramesMigration.sol";
+  const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+  const { abi, evm } = compile(file, "Solidity", source, [
+    "abi",
+    "evm.bytecode.object",
+  ]).SafeFramesMigration;
+  return {
+    verifier,
+    migration: { abi: abi as Abi, bytecode: `0x${evm.bytecode.object}` as Hex },
+  };
+}
+
 function compileVerifier(
-  name: "TreasuryExecutor" | "KernelFrames" | "NexusFrames",
+  name: "TreasuryExecutor" | "KernelFrames" | "NexusFrames" | "SafeFrames",
 ) {
   const file = `${name}.sol`;
   if (!solc.version().startsWith("0.8.28+")) throw Error("Unexpected solc");
@@ -54,7 +83,8 @@ function compileVerifier(
   );
   const { ir, abi } = compile(file, "Solidity", source, ["ir", "abi"])[name];
   let yul: string = ir;
-  const copiesFrameData = name !== "NexusFrames";
+  const copiesFrameData =
+    name === "TreasuryExecutor" || name === "KernelFrames";
   for (const [name, opcode, args, outputs] of [
     ["txParam", "b0", "id", 1],
     ["frameParam", "b3", "i,id", 1],

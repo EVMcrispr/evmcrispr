@@ -29,7 +29,14 @@ import {
 } from "viem";
 import { fixtureOwner } from "../../../../packages/test-utils/src/onchain/smart-account";
 import { compileNexusFrames } from "../../scripts/compile-treasury";
-import { first, maxFeeWei, nativeFork, second, transfers } from "./native-fork";
+import {
+  compareAtomicPayments,
+  first,
+  maxFeeWei,
+  nativeFork,
+  second,
+  transfers,
+} from "./native-fork";
 import { signers } from "./treasury-fork";
 
 const abi = parseAbi([
@@ -41,7 +48,6 @@ const abi = parseAbi([
   "function onUninstall(bytes)",
   "function setRegistry(address,address[],uint8)",
   "function getRegistry() view returns (address)",
-  "function balanceOf(address) view returns (uint256)",
 ]);
 const selector = toFunctionSelector("verifyNexus()");
 let node: LocalNode;
@@ -401,67 +407,18 @@ for (const [amount, tail] of [
   [13n, true],
 ] as const) {
   it(`compares atomic 7 + ${amount} wei from Nexus with signed ERC-4337${tail ? " and skips the third call" : ""}`, async () => {
-    const { wallet, client, submit, assertCalls, check, request } = fixture;
+    const { client, submit, check, request } = fixture;
     const actions = transfers(amount);
     const ok = amount === 12n;
     // A successful third call would reveal a failure to skip after rollback.
     if (tail) actions.push({ to: first, value: 17n });
-    const { sim, snapshot } = await check(await request(actions), true);
-    const before = await Promise.all(
-      [first, second, wallet].map((a) => sim.getBalance(a)),
-    );
-    // Model one signed atomic group. Revm executes each body frame as an
-    // individual call, so the harness must journal the group and its logs.
-    await sim.checkpoint();
-    const attempts = [];
-    for (const frame of snapshot.frames.slice(2)) {
-      if (frame.mode !== 2 || !frame.target) throw Error();
-      const result = await sim.call({
-        caller: snapshot.sender,
-        to: frame.target,
-        value: frame.valueWei,
-        data: frame.data,
-        gas: frame.limits.execution,
-        stateGas: frame.limits.state,
-        isStatic: false,
-        schedule: "proof",
-      });
-      attempts.push(result);
-      if (!result.success || !(frame.flags & 4)) break;
-    }
-    const failed = attempts.some((r) => !r.success);
-    if (failed) await sim.revert();
-    else await sim.commit();
-    const committed = failed ? [] : attempts.flatMap((r) => r.logs);
-    assertCalls(committed, ok);
-    expect(attempts.map((r) => r.success)).toEqual([true, ok]);
-    expect(BigInt(attempts[0].logs[0].topics[0])).toBe(BigInt(wallet));
-    expect((await sim.getBalance(first)) - before[0]).toBe(ok ? 7n : 0n);
-    expect((await sim.getBalance(second)) - before[1]).toBe(ok ? 12n : 0n);
-    expect(before[2] - (await sim.getBalance(wallet))).toBe(ok ? 19n : 0n);
-    // EntryPoint retains unused prefunding as a deposit. Include it when
-    // separating the transfer debit from the actual ERC-4337 gas charge.
-    const deposit = () =>
-      client.readContract({
-        address: fixture.account.entryPoint,
-        abi,
-        functionName: "balanceOf",
-        args: [wallet],
-      });
-    const funds = before[2] + (await deposit());
-    const receipt = await submit(actions);
-    expect(receipt.success).toBe(ok);
-    const spent =
-      funds -
-      (await client.getBalance({ address: wallet })) -
-      (await deposit());
-    expect(spent - receipt.actualGasCost).toBe(ok ? 19n : 0n);
-    assertCalls(receipt.logs, ok);
-    expect((await client.getBalance({ address: first })) - before[0]).toBe(
-      ok ? 7n : 0n,
-    );
-    expect((await client.getBalance({ address: second })) - before[1]).toBe(
-      ok ? 12n : 0n,
+    const verified = await check(await request(actions), true);
+    await compareAtomicPayments(
+      verified,
+      client,
+      fixture.account.entryPoint,
+      () => submit(actions),
+      ok,
     );
   });
 }

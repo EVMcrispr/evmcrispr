@@ -2,7 +2,7 @@
 
 This experiment gives an existing wallet a second, limited way to pay up to three approved addresses. It uses the proposed account-local policy option for ERC-8286 and the [EIP-8141 draft at fe87cdec](https://github.com/ethereum/EIPs/blob/fe87cdec84fe63ad65fe6976fb9268d81a1beb0c/EIPS/eip-8141.md). It leaves the wallet implementation, existing ERC-4337 path and Devnet 0 host unchanged.
 
-For same-address approval using the existing owner, see the [Kernel](frames-kernel-native.md) and [Nexus](frames-nexus-native.md) experiments.
+For same-address approval, see the [Kernel](frames-kernel-native.md), [Nexus](frames-nexus-native.md) and [plain Safe and Safe7579](frames-safe7579-native.md) experiments.
 
 ## Run locally
 

@@ -23,9 +23,21 @@ const chainId = 31337;
 export const signers = ["0x01", "0x02", "0x03"].map((k) =>
   privateKeyToAccount(padHex(k as Hex)),
 );
-export async function signed(request: ProofFrameRequest, keys = signers) {
+export type ProofSigner = Pick<(typeof signers)[number], "address" | "sign">;
+export async function signed(
+  request: ProofFrameRequest,
+  keys: readonly ProofSigner[] = signers,
+) {
   const review = reviewProofFrameTransaction(request);
-  const signatures = await Promise.all(
+  await verifyProofFrameSignatures(review, await proofSignatures(review, keys));
+  return review;
+}
+
+export async function proofSignatures(
+  review: ReturnType<typeof reviewProofFrameTransaction>,
+  keys: readonly ProofSigner[],
+) {
+  return Promise.all(
     review.proofs.map(async (p) => {
       const signer = keys.find((s) => BigInt(s.address) === BigInt(p.key))!;
       const { yParity, r, s } = parseSignature(
@@ -34,8 +46,6 @@ export async function signed(request: ProofFrameRequest, keys = signers) {
       return concatHex([numberToHex(yParity!, { size: 1 }), r, s]);
     }),
   );
-  await verifyProofFrameSignatures(review, signatures);
-  return review;
 }
 
 export async function context(from: Address, url: string) {

@@ -9,6 +9,7 @@ import type { TransactionAction } from "@evmcrispr/sdk";
 import { ERC7579_SMART_ABI } from "@evmcrispr/sdk/onchain/compiler";
 import {
   type Abi,
+  type Address,
   concatHex,
   encodeFunctionData,
   encodePacked,
@@ -28,6 +29,8 @@ import { fixtureOperation, fixtureOwner } from "./smart-account";
 const { contracts } = fixture;
 const safeAbi = parseAbi([
   "function setup(address[],uint256,address,bytes,address,address,uint256,address)",
+  "function getOwners() view returns (address[])",
+  "function getThreshold() view returns (uint256)",
   "function nonce() view returns (uint256)",
   "function enableModule(address)",
   "function disableModule(address,address)",
@@ -71,9 +74,17 @@ export async function deploySafe7579(
   {
     missing,
     validator: installValidator = true,
+    shared,
+    ownerIndices = [0, 1, 2],
+    threshold = 2,
+    validatorIndex = 3,
   }: {
     missing?: "module" | "handler" | "initialization" | "plain";
     validator?: boolean;
+    shared?: { singleton: Address; adapter: Address; validator: Address };
+    ownerIndices?: readonly number[];
+    threshold?: number;
+    validatorIndex?: number;
   } = {},
 ) {
   const deploy = async (artifact: { bytecode: string }, args: Hex = "0x") => {
@@ -89,30 +100,46 @@ export async function deploySafe7579(
   };
   const entryPoint = await deployEntryPoint07(client, wallet);
   const chainId = await client.getChainId();
-  const singleton = await deploy(contracts.Safe);
-  const adapter = await deploy(contracts.Safe7579);
-  const validator = await deploy(nexus.contracts.K1Validator);
+  const singleton = shared?.singleton ?? (await deploy(contracts.Safe));
+  const adapter = shared?.adapter ?? (await deploy(contracts.Safe7579));
+  const validator =
+    shared?.validator ?? (await deploy(nexus.contracts.K1Validator));
   const address = await deploy(
     contracts.SafeProxy,
     encodePacked(["uint256"], [BigInt(singleton)]),
   );
-  const [owner1, owner2, owner3, validatorSigner] = [0, 1, 2, 3].map(
-    (addressIndex) =>
-      mnemonicToAccount(
-        "test test test test test test test test test test test junk",
-        { addressIndex },
-      ),
-  );
-  const owners = [owner1, owner2, owner3];
-  const signatures = async (hash: Hex, enough = true) =>
-    concatHex(
+  const signer = (addressIndex: number) =>
+    mnemonicToAccount(
+      "test test test test test test test test test test test junk",
+      { addressIndex },
+    );
+  const owners = ownerIndices.map(signer);
+  const validatorSigner = signer(validatorIndex);
+  const signatures = async (hash: Hex, enough = true) => {
+    const required = Number(
+      await client.readContract({
+        address,
+        abi: safeAbi,
+        functionName: "getThreshold",
+      }),
+    );
+    const current = await client.readContract({
+      address,
+      abi: safeAbi,
+      functionName: "getOwners",
+    });
+    const available = owners.filter((key) => current.includes(key.address));
+    if (available.length < required)
+      throw Error("Insufficient current fixture keys");
+    return concatHex(
       await Promise.all(
-        owners
-          .slice(0, enough ? 2 : 1)
+        available
+          .slice(0, enough ? required : required - 1)
           .sort((a, b) => (BigInt(a.address) < BigInt(b.address) ? -1 : 1))
           .map((owner) => owner.sign({ hash })),
       ),
     );
+  };
   const send = async (data: Hex, value = 0n) =>
     mined(
       client,
@@ -124,7 +151,7 @@ export async function deploySafe7579(
       functionName: "setup",
       args: [
         owners.map((o) => o.address),
-        2n,
+        BigInt(threshold),
         zeroAddress,
         "0x",
         missing === "plain" ? zeroAddress : adapter,
@@ -135,7 +162,7 @@ export async function deploySafe7579(
     }),
   );
   await send("0x", 10n ** 18n);
-  async function native(action: TransactionAction) {
+  async function native(action: TransactionAction, enough = true) {
     const nonce = await client.readContract({
       address,
       abi: safeAbi,
@@ -148,7 +175,7 @@ export async function deploySafe7579(
     const { data } = encodeExecTransaction(
       address,
       tx,
-      await signatures(finalHash),
+      await signatures(finalHash, enough),
     );
     return send(data!);
   }
@@ -233,7 +260,10 @@ export async function deploySafe7579(
           args: [op],
         });
         if (selected) {
-          op.signature = await (valid ? validatorSigner : owner1).signMessage({
+          op.signature = await (valid
+            ? validatorSigner
+            : signer(validatorIndex === 0 ? 1 : 0)
+          ).signMessage({
             message: { raw: userOpHash },
           });
         } else {
