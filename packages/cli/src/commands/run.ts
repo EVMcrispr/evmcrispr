@@ -19,11 +19,12 @@ const USAGE = `Usage: evmcrispr run <file|-> [--wallet-rpc URL --account ADDRESS
   [--experimental --frames-host /absolute/adapter.mjs [--approve-frame DIGEST]]
 
 --frames-host executes trusted local code. Its default factory supplies the
-local draft or Devnet 0 fixture adapter. Approve once per Frames review. Save the
+local draft, Devnet 0 or native session adapter. Approve once per review. Save the
 Frame context JSON printed before submission. If interrupted, acceptance
 may be unknown. Use evmcrispr frame-status for read-only lookup. Do not retry.
 Check the estimated fee, fee cap and predicted reverts before approving.
-A simulated inclusion only describes the local fork.
+Local Frames commits to the configured native session. An included rollback
+charges gas and advances the nonce. Simulated inclusion describes a local fork.
 
 Pipe data to @fetch(stdin:) with a script file; run - reads EVML source instead.
 Approve each accounts:tx review interactively or supply its printed digest.
@@ -71,6 +72,9 @@ export async function runScript(args: string[]) {
       )
     : undefined;
   if (!frames) registerAllModules();
+  const native = frames && "sessionId" in frames.host.config;
+  if (native && opts["--wallet-rpc"])
+    throw Error("Local Frames uses only the session wallet");
   const source = await readScriptSource(file);
   // The shell supplies data. `run -` reserves stdin for EVML source instead.
   const stdin =
@@ -128,6 +132,9 @@ export async function runScript(args: string[]) {
       terminal.close();
     }
   }
+  async function refuseOtherSend(): Promise<never> {
+    throw Error("Local Frames accepts only native payments");
+  }
   process.once("SIGINT", onInterrupt);
   let finished = false;
   const notice = followNotice(status);
@@ -138,7 +145,7 @@ export async function runScript(args: string[]) {
         stdin,
         account,
         transports,
-        bundlerTransports,
+        bundlerTransports: native ? {} : bundlerTransports,
         onLog: status,
         onOutput: (line) =>
           progress.print(() => process.stdout.write(`${line}\n`)),
@@ -152,31 +159,56 @@ export async function runScript(args: string[]) {
       .execute(wallet, {
         prepareChains: false,
         handlers: {
+          ...(native && {
+            wallet: refuseOtherSend,
+            transaction: refuseOtherSend,
+            batched: refuseOtherSend,
+            smartBatch: refuseOtherSend,
+            rpc: refuseOtherSend,
+          }),
           async module(action, ctx) {
-            if (action.module === "frames") {
-              if (!frames || !ctx.approveReviewed)
-                throw Error("Frames requires --frames-host");
+            const payment =
+              action.module === "accounts" && action.kind === "nativeFrames";
+            if (native && !payment) return refuseOtherSend();
+            if (action.module === "frames" || payment) {
+              if (!frames || payment !== native || !ctx.approveReviewed)
+                throw Error("Frames requires a matching --frames-host");
               const { host } = frames;
-              const { description, review, estimate, digest } =
-                await host.prepare(action, ctx.signal);
+              const prepared = await host.prepare(action, ctx.signal);
               ctx.signal?.throwIfAborted();
-              status(
-                "Simulated · Unsigned Frames rehearsal (does not establish authorization)",
-              );
-              status(
-                JSON.stringify(
-                  {
-                    genesisHash: host.config.deployment.genesisHash,
-                    description,
-                    review,
-                    estimate,
-                  },
-                  (_, v) => (typeof v === "bigint" ? String(v) : v),
-                  2,
-                ),
-              );
-              if (estimate.execution === "reverted")
-                status("Revert expected. Gas charges may apply.");
+              const { digest } = prepared;
+              if ("intent" in prepared) {
+                status(
+                  `Local Frames ${prepared.info.sessionId.slice(0, 10)} · Unsigned rehearsal · ${prepared.execution}`,
+                );
+                status(JSON.stringify(prepared, null, 2));
+                status(
+                  `Base fee 1 wei/gas + priority fee ${prepared.priorityFee} wei/gas · fee cap ${prepared.intent.maxFeeWei} wei`,
+                );
+                if (prepared.execution === "reverted")
+                  status(
+                    "Predicted rollback. No payments transfer, but the session charges gas and advances the nonce.",
+                  );
+              } else {
+                const { description, review, estimate } = prepared;
+                status(
+                  "Simulated · Unsigned Frames rehearsal (does not establish authorization)",
+                );
+                status(
+                  JSON.stringify(
+                    {
+                      genesisHash: host.config.deployment.genesisHash,
+                      description,
+                      review,
+                      estimate,
+                    },
+                    (_, v) => (typeof v === "bigint" ? String(v) : v),
+                    2,
+                  ),
+                );
+                if (estimate.execution === "reverted")
+                  status("Revert expected. Gas charges may apply.");
+              }
               status(`Review digest for --approve-frame ${digest}`);
               if (frameApproval) {
                 if (frameApproval !== digest) {

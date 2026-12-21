@@ -161,3 +161,61 @@ async function checkWorker(chainId: number) {
     else process.env.VITE_PUBLIC_EXPERIMENTAL = before;
   }
 }
+
+test("native sessions install a separate accounts reader and send no token or bundler to the worker", async () => {
+  const config = {
+    format: "native-local",
+    rpcUrl: "http://127.0.0.1:9876",
+    sessionId: padHex("0xab"),
+    deployment: { chainId: 31337, genesisHash: padHex("0x11") },
+  } as const;
+  const before = process.env.VITE_PUBLIC_EXPERIMENTAL;
+  process.env.VITE_PUBLIC_EXPERIMENTAL = "true";
+  try {
+    const tag = await workerTag(config);
+    const reader = await tag.registry.get("accounts")!();
+    const accounts = await import("@evmcrispr/module-accounts");
+    expect(reader.default).not.toBe(accounts.default);
+    const host = accounts.createNativeHost({ config, token: "SECRET" });
+    expect(reader.default).not.toBe(host.module);
+    const messages: unknown[] = [];
+    const client = worker.createRunWorker(
+      host,
+      () => ({
+        postMessage(message: unknown) {
+          messages.push(structuredClone(message));
+        },
+        addEventListener(
+          type: string,
+          dispatch: (event: { data: { kind: string } }) => void,
+        ) {
+          if (type === "message") dispatch({ data: { kind: "ready" } });
+        },
+        terminate() {},
+      }),
+      { 31337: "http://localhost:9090" },
+    );
+    const done = client
+      .script("print 1")
+      .simulate()
+      .catch(() => {});
+    await Promise.resolve();
+    client.terminate();
+    await done;
+    const workerConfig = (messages[0] as { frames: unknown }).frames;
+    expect(workerConfig).not.toHaveProperty("token");
+    expect(workerConfig).toEqual(config);
+    expect(JSON.stringify(messages)).not.toContain("SECRET");
+    expect(messages[1]).toMatchObject({
+      config: {
+        chainId: 31337,
+        rpcUrls: { 31337: config.rpcUrl },
+        rpcResponseHeaders: { 31337: { "X-Frames-Session": config.sessionId } },
+      },
+    });
+    expect(JSON.stringify(messages)).not.toContain("9090");
+  } finally {
+    if (before === undefined) delete process.env.VITE_PUBLIC_EXPERIMENTAL;
+    else process.env.VITE_PUBLIC_EXPERIMENTAL = before;
+  }
+});

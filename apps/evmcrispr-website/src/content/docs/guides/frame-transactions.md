@@ -397,16 +397,15 @@ and [removal](/reference/frames/commands/uninstall-validator/) separate
 Keep the account address and update the host's validator pins. Predicting
 an address with a different initial key would create a different account.
 
-For **Kernel, Nexus or Safe7579**, start with
+For **Kernel, Nexus or Safe**, start with
 [`print @accounts:inspect($account)`](/reference/accounts/helpers/inspect/).
-Check `verified` for ERC-4337 and `migration.profile` for the matched
-build. A `modeled` local rehearsal describes a disposable wallet.
-Separate Nethermind tests replayed signed batches on local fixtures with
-a chain-ID fix in the transition tool. They leave the inspected deployment
-unverified. These accounts use
-[`accounts:tx --via 4337`](/reference/accounts/commands/tx/) only.
-The ERC-8286 example above cannot upgrade them. See the
-[wallet-specific checks](/guides/smart-accounts/#assess-a-frames-migration).
+Check `verified` for ERC-4337. A matching build or a modeled rehearsal
+alone cannot authorize Frames. In a [qualified local session](/guides/smart-accounts/#pay-from-a-local-frames-session),
+check `migration.framesAvailable` and `migration.native` before using
+[`accounts:tx --via frames`](/reference/accounts/commands/tx/).
+The CLI and terminal share one wallet state on chain 31337. Public
+submission stays disabled. The ERC-8286 example above cannot upgrade these
+wallets. See the [migration checks](/guides/smart-accounts/#assess-a-frames-migration).
 
 ## Try a threshold sender with a separate payer
 

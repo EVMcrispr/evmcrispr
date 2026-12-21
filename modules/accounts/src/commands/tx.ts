@@ -4,8 +4,10 @@ import {
   ControlFlowSignal,
   defineCommand,
   isBatchedAction,
+  isNum,
   isSmartBatchAction,
   isTransactionAction,
+  NodeType,
   type TransactionAction,
   withSender,
   words,
@@ -14,8 +16,14 @@ import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import { prepareSmartAccountTransaction } from "@evmcrispr/sdk/onchain/compiler";
 import { type Address, type Hex, isAddress, isAddressEqual } from "viem";
 import type Accounts from "..";
-import { clients, userOperation } from "../actions";
+import {
+  clients,
+  nativeFrames,
+  stageNativePreview,
+  userOperation,
+} from "../actions";
 import { verifyAccount } from "../inspect";
+import { payments } from "../native";
 import {
   execution,
   prepareUserOperation,
@@ -26,11 +34,11 @@ export default defineCommand<Accounts>({
   smartSupport: {
     kind: "incompatible",
     reason:
-      "A UserOperation needs independent review and cannot run inside a smart batch.",
+      "Account transactions need independent review and cannot run inside a smart batch.",
   },
   name: "tx",
   description:
-    "Sign and submit one atomic ERC-4337 operation from a deployed Kernel, Nexus or Safe7579 account.",
+    "Submit an atomic ERC-4337 operation or review local Frames payments from a qualified session wallet.",
   args: [
     {
       name: "account",
@@ -46,8 +54,8 @@ export default defineCommand<Accounts>({
   opts: [
     {
       name: "via",
-      type: "number",
-      description: "Explicit submission route, 4337",
+      type: "string",
+      description: "Explicit route, numeric 4337 or literal frames",
     },
     {
       name: "validator",
@@ -86,13 +94,25 @@ export default defineCommand<Accounts>({
   async run(module, { account, block }, { opts, interpreters, report, node }) {
     if (new Set(node.opts.map((o) => o.name)).size !== node.opts.length)
       throw Error("Duplicate accounts:tx option");
-    if (String(opts.via) !== "4337")
-      throw Error("accounts:tx requires --via 4337");
+    const frames =
+      opts.via === "frames" &&
+      node.opts.find((o) => o.name === "via")?.value.type === NodeType.Bareword;
+    if (!frames && !(isNum(opts.via) && String(opts.via) === "4337"))
+      throw Error("accounts:tx requires --via 4337 or --via frames");
+    if (frames && !module.native)
+      throw Error("--via frames requires a local Frames host");
+    if (!frames && module.native)
+      throw Error("ERC-4337 requires a separate host from local Frames");
+    if (
+      frames &&
+      node.opts.some((o) =>
+        ["quote", "sign-only", "signatures"].includes(o.name),
+      )
+    )
+      throw Error("Local Frames cannot use ERC-4337 signing or quote options");
     const signOnly = opts["sign-only"] === true;
     if (node.eventCaptures?.length)
-      throw Error(
-        "Event captures on a shared UserOperation bundle are unsupported",
-      );
+      throw Error("Event captures on accounts:tx are unsupported");
     if (signOnly && node.txCaptures?.length)
       throw Error("Signing alone cannot produce a transaction hash");
     const signatures: Hex[] = opts.signatures ?? [];
@@ -103,6 +123,8 @@ export default defineCommand<Accounts>({
     if (opts.signatures && (!opts.quote || signOnly || !signatures.length))
       throw Error("--signatures requires --quote and submission");
     const chainId = await module.getChainId();
+    if (frames && chainId !== 31337)
+      throw Error("Local Frames requires chain 31337");
     const lines = new WeakMap<Action, number>();
     // The block restores @me even on throw. withSender separately restores
     // an enclosing @sender override. No action callback runs while collecting.
@@ -122,6 +144,31 @@ export default defineCommand<Accounts>({
         throw Error("Control flow cannot leave accounts:tx");
       throw error;
     });
+    if (frames) {
+      const action = nativeFrames.create({
+        chainId,
+        from: account,
+        data: {
+          sessionId: module.native!.sessionId,
+          account,
+          calls: payments(inner, account),
+          maxFeeWei: String(opts["max-fee"] ?? ""),
+          ...(opts.signers !== undefined ? { signers: opts.signers } : {}),
+          ...(opts.validator !== undefined
+            ? { validator: opts.validator }
+            : {}),
+        },
+      });
+      if (interpreters.simulation) {
+        stageNativePreview(action, module.native!, module.context.signal);
+        return report
+          .task(words`Preview local Frames payments from ${account}`)
+          .send("preview payments", action);
+      }
+      return report
+        .task(words`Pay from ${account} via local Frames`)
+        .send("submit payments", action);
+    }
     const calls: TransactionAction[] = [];
     const labels: string[] = [];
     const plans: SmartBatchPlan[] = [];

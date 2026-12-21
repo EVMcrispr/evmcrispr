@@ -54,7 +54,10 @@ let node: LocalNode;
 let fixture: Awaited<ReturnType<typeof installNexus>>;
 let checkpoint: Hex;
 beforeAll(async () => {
-  node = await startNode();
+  node =
+    process.env.EVMCRISPR_WALLET_REPLAY === "1"
+      ? await (await import("./wallet-replay")).startReplay()
+      : await startNode();
   fixture = await installNexus();
 });
 beforeEach(async () => {
@@ -425,12 +428,18 @@ for (const [amount, tail] of [
 
 if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
   it("Nethermind wallet replay for Nexus", async () => {
-    const { replayWallet } = await import("./wallet-replay");
-    await replayWallet(
-      node,
-      "Nexus",
-      fixture.account.entryPoint,
-      (actions, [key]) => fixture.request(actions, key),
-      [fixtureOwner],
+    const { replayWallet, checkSeed, exportSeed } = await import(
+      "./wallet-replay"
     );
+    const seed = await checkSeed(node, {
+      profile: "nexus",
+      account: fixture.wallet,
+      entryPoint: fixture.account.entryPoint,
+      owners: [(await fixture.account.owner()) as Address],
+      threshold: 1,
+    });
+    await replayWallet(seed, "Nexus", (actions, [key]) =>
+      fixture.request(actions, key),
+    );
+    await exportSeed(seed);
   });

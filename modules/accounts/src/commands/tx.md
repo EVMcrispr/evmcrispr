@@ -2,11 +2,11 @@
 title: "accounts:tx"
 ---
 
-Sign and submit one atomic ERC-4337 operation from a deployed Kernel, Nexus or Safe7579 account.
+Submit an atomic ERC-4337 operation or review local Frames payments from a qualified session wallet.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
-Smart blocks: cannot be nested. A UserOperation needs independent review and cannot run inside a smart batch.
+Smart blocks: cannot be nested. Account transactions need independent review and cannot run inside a smart batch.
 
 ## Syntax
 
@@ -25,7 +25,7 @@ accounts:tx <account> <block>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `--via` | `number` | Build time | Explicit submission route, 4337 |
+| `--via` | `string` | Build time | Explicit route, numeric 4337 or literal frames |
 | `--validator` | `address` | Build time | Require this installed validator instead of the default authority |
 | `--signers` | `array` | Build time | Exactly the threshold of selected signer addresses |
 | `--quote` | `bytes` | Build time | Frozen terms from a previous review, requires --max-fee |
@@ -35,9 +35,53 @@ accounts:tx <account> <block>
 
 <!-- HAND-WRITTEN -->
 
-## Run a batch
+## Choose a route
 
-Always specify `--via 4337`. Replace the addresses below with your deployed
+Specify exactly one route. Use `--via 4337` with the ERC-4337 host or
+`--via frames` with a configured local session. An unavailable route stops
+the command before review. No automatic fallback occurs.
+
+### Local Frames payments
+
+Use a qualified fixture on chain 31337. Replace the first address with the
+session wallet. This example uses the Kernel root or Nexus K1 owner.
+
+```evml
+load accounts
+set $wallet 0x1111111111111111111111111111111111111111
+print @accounts:inspect($wallet)
+accounts:tx $wallet --via frames --max-fee 10000000 (
+  send 0x2222222222222222222222222222222222222222 --value 7
+  send 0x3333333333333333333333333333333333333333 --value 12
+)
+```
+
+For a Safe, select two distinct current owners with `--signers [$alice $bob]`.
+On the qualified Safe7579 and protected fixtures, you can select the installed
+K1 signer with `--validator $validator` instead. The local operator holds
+the disposable signers. Omit `--quote`, `--sign-only` and `--signatures`.
+
+Send one to eight positive ETH payments, including ordinary same-wallet
+batches. Each recipient must be nonzero and different from the wallet,
+EntryPoint and reserved system contracts.
+Calldata, deployments, smart batches, per-call gas or nonce overrides and
+event captures are unsupported. Set a positive total fee cap in wei up to
+10,000,000,000,000,000. Fund the sum of all payments plus that cap.
+
+Review the session, wallet, authority, nonce, ordered payments, gas limits,
+fee, digest and predicted outcome. Approval applies once at that revision.
+An included rollback still charges the fee and consumes a nonce. Check the
+aggregate client receipt by its original session context after a lost
+response. This route updates only the persistent local allocation.
+
+**Simulate** previews each payment group independently against the session
+revision. The unsigned rehearsal reports the predicted outcome, fee cap and
+digest. It ignores fork edits and leaves both the fork and session unchanged.
+A predicted rollback stops the preview without a charge.
+
+### ERC-4337 batch
+
+Specify `--via 4337`. Replace the addresses below with your deployed
 account and intended recipients on the selected chain. The account must hold
 enough native currency or EntryPoint deposit to pay for gas, in addition to
 any value it sends.
@@ -67,7 +111,7 @@ contexts include changing chains inside the block, overriding per-call gas
 or nonce, and nesting commands that need an immediate wallet action or
 receipt. Keep these steps separate.
 
-## Review and sign
+## Review and sign an ERC-4337 operation
 
 Check every destination, value in wei and calldata, including the final
 account calldata. For a smart batch, review the underlying steps and their
@@ -107,7 +151,7 @@ selected addresses. It is unsigned. Changed calls, nonce or authority can
 invalidate it. The SafeOp itself does not restrict which threshold of owners
 can sign it.
 
-## Configure the host
+## Configure the ERC-4337 host
 
 Use a trusted chain RPC with EIP-1559 fee estimates and receipts. It can
 also serve as the bundler if it supports the ERC-4337 methods. Otherwise
@@ -140,7 +184,7 @@ outside EVML.
   `ctx.next(action)` cannot authorize a signature. Refuse signing if
   the host lacks explicit approval support.
 
-## Check the result
+## Check the ERC-4337 result
 
 An in-process `sim:fork` with EthereumJS or revm previews execution from
 the EntryPoint without signing, charging gas or testing account validation

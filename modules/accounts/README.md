@@ -12,7 +12,7 @@ load accounts
 
 | Command | Description |
 |---------|-------------|
-| [accounts:tx](src/commands/tx.md) | Sign and submit one atomic ERC-4337 operation from a deployed Kernel, Nexus or Safe7579 account. |
+| [accounts:tx](src/commands/tx.md) | Submit an atomic ERC-4337 operation or review local Frames payments from a qualified session wallet. |
 
 ## Helpers
 

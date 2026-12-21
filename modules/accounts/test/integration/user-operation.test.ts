@@ -548,7 +548,7 @@ print @sender`;
     ).rejects.toThrow(/quote mismatch/i);
     expect(await rpc.getBalance({ address: recipient })).toBe(99n);
   });
-  it("refuses Frames and mixed routes before review, signing, bundling or sending", async () => {
+  it("refuses unconfigured Frames and mixed routes before review, signing, bundling or sending", async () => {
     const attempts: string[] = [];
     const refuse = (name: string): never => {
       attempts.push(name);
@@ -597,9 +597,7 @@ accounts:tx ${account} ${options} (
               prepareChains: false,
               handlers: { module: () => refuse("review") },
             }),
-        ).rejects.toThrow(
-          /--via must be a number, got frames|Duplicate accounts:tx option/i,
-        );
+        ).rejects.toThrow(/local Frames host|Duplicate accounts:tx option/i);
         expect(attempts).toEqual([]);
       }
     }

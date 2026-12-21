@@ -326,6 +326,7 @@ function makeWorkerEvml(
     account: config.account ?? account,
     chainId: config.chainId,
     rpcUrls: config.rpcUrls,
+    rpcResponseHeaders: config.rpcResponseHeaders,
     bundlerUrls: config.bundlerUrls,
     follow: config.follow,
   });
@@ -370,7 +371,7 @@ function makeWorkerEvml(
         stdin: config.stdin,
         account: config.account,
         chainId: config.chainId,
-        transports: toTransports(config.rpcUrls),
+        transports: toTransports(config.rpcUrls, config.rpcResponseHeaders),
         bundlerTransports: toTransports(config.bundlerUrls),
         onLog: config.onLog,
         onEntry: config.onEntry,

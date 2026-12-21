@@ -18,7 +18,34 @@ This runs the unchanged `Evm t8n` tool with `Eip8141Prototype` and the client's 
 
 ## Native wallet replay
 
-Run the stock build above first. Install Anvil on PATH (tested with 1.7.1).
+### Rerun from fixtures
+
+From `modules/frames`, install workspace dependencies and put Anvil on PATH
+(tested with 1.7.1). **No Nethermind checkout, .NET or running session is
+needed for either test command.**
+
+```sh
+bun --no-env-file run test:session
+bun --no-env-file run test:session:hosts
+```
+
+The first runs `test:nethermind:wallets` (22 recorded scenarios across seven
+signer paths) and the session tests. The second requires built workspace
+packages, including the CLI, and Playwright Chromium. It runs the packaged
+CLI and terminal against one disposable Kernel session on loopback. Keep
+port 4174 free. Both use Anvil for local setup or reads.
+
+The [recordings](../fixtures/native-sessions) contain five qualified wallet
+states, system contracts, 22 controls and 16 payment transitions. Each lookup
+checks the initial allocation, revision and hashes of the signed bytes. It
+applies a compact state change and checks the resulting allocation hash.
+A missing or mismatched fixture fails the test. Playback cannot qualify a
+new build or deployment. The live operator has no playback mode.
+
+### Qualify with a real client
+
+For new client evidence, use the .NET setup above and Anvil. The stock
+diagnostic and the configured run are separate from routine tests.
 The wallet tests start fresh loopback nodes without the workspace fork preload.
 Anvil installs the wallets and controls. The [runner](../integration/wallet-replay.ts)
 loads the resulting code, balances, nonces and storage into Nethermind. Only
@@ -30,7 +57,7 @@ Every wallet refuses VERIFY. The following diagnostic passes only when it
 reproduces that mismatch and observes no receipts or wallet charges.
 
 ```sh
-EVMCRISPR_T8N_STOCK=1 bun --no-env-file run test:nethermind:wallets
+EVMCRISPR_T8N_STOCK=1 bun --no-env-file run qualify:nethermind:wallets
 ```
 
 **Configured result.** Use a second tree at the same revision. The
@@ -45,7 +72,7 @@ rev=cd4c64c9fbc3f5056c0a5c9b5626baf581f3d2f9
 curl -fsSL "https://codeload.github.com/NethermindEth/nethermind/tar.gz/$rev" | tar -xz --strip-components=1 -C "$configured"
 git -C "$configured" apply "$PWD/test/eels/t8n-chain-id.patch"
 dotnet build -c Release "$configured/tools/Evm/Evm/Evm.csproj"
-NETHERMIND_ROOT="$configured" bun --no-env-file run test:nethermind:wallets
+NETHERMIND_ROOT="$configured" bun --no-env-file run qualify:nethermind:wallets
 ```
 
 Each of 22 scenarios starts from a fresh snapshot. A valid proof from an
@@ -78,6 +105,70 @@ hook. All four consume gas and a nonce with status zero. Transfers, logs and
 hook counters roll back. The same signed bytes can produce different outcomes
 when hook state changes. These local results establish neither eligibility
 for a specific deployment nor public relay admission.
+
+### Shared local session
+
+To try your own ETH batches, use the configured build above. These commands
+run real Nethermind transitions locally. The first run writes five fresh
+qualification files. Each contains the installed state and evidence bound
+to that state and client build. Use a new directory for each qualification.
+
+```sh
+export NETHERMIND_ROOT="$configured"
+work="$(mktemp -d)"
+EVMCRISPR_SEED_DIR="$work/seeds" bun --no-env-file run qualify:nethermind:wallets
+bun --no-env-file run session "$work/seeds/kernel.json" "$work/state" 18743 http://127.0.0.1:4174
+```
+
+Choose `kernel`, `nexus`, `plain`, `safe7579` or `protected` at startup.
+Use a separate state directory per wallet. Save the absolute path to
+`$work`. Restart with the same seed and directory to reopen SQLite, retain
+the session ID, nonce and receipts, and rotate the operator token. Keep
+`operator.json` private. Use only disposable keys and local funds.
+
+In a second shell, set `work` to that path. From the repository root, save
+the [payment example](../../../accounts/src/commands/tx.md#local-frames-payments)
+as `payment.evml` with the wallet address printed at startup. Review the
+session ID, authority, nonce, amounts, fee and predicted outcome.
+
+```sh
+node packages/cli/dist/bin.js run payment.evml --experimental --frames-host "$work/state/adapter.mjs"
+```
+
+A noninteractive review exits without committing. To approve, repeat the
+command with `--approve-frame` and that exact digest. An intervening payment
+requires a new review. An included rollback costs gas and one native nonce.
+If the response is lost, save the JSON after `Frame context` as `context.json`
+and check the receipt before doing anything else.
+
+```sh
+node packages/cli/dist/bin.js frame-status context.json --experimental --frames-host "$work/state/adapter.mjs"
+```
+
+For the terminal, build from the repository root with the public file picker.
+Pass the adapter path in the build process environment. Never bundle the
+operator file or pass its contents to the worker.
+
+```sh
+export EVMCRISPR_FRAMES_HOST="$PWD/modules/frames/scripts/session/terminal.mjs"
+cd apps/evmcrispr-terminal
+VITE_PUBLIC_EXPERIMENTAL=true bunx vite build
+bunx vite preview --host 127.0.0.1 --port 4174 --strictPort
+```
+
+Open `http://127.0.0.1:4174`, run the same script and select
+`$work/state/operator.json` when prompted. Select it again after reload.
+The CLI and terminal share one revision. Only a reviewed approval advances it.
+This service does not produce blocks or forward transactions to a network.
+
+### Refresh the recorded tests
+
+Only when intentionally updating the fixtures, run
+`NETHERMIND_ROOT="$configured" bun --no-env-file run record:session` from
+`modules/frames`. This replaces the recorded controls and payments using
+the real configured client. Review the diff and rerun both fixture commands.
+The separate reference-account Nethermind and EELS commands still run their
+respective clients.
 
 ## EELS traces
 

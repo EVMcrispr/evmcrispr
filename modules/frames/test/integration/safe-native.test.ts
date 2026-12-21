@@ -40,7 +40,10 @@ let node: LocalNode;
 let fixture: Awaited<ReturnType<typeof setupSafe>>;
 let checkpoint: Hex;
 beforeAll(async () => {
-  node = await startNode(["--chain-id", "31337"]);
+  node =
+    process.env.EVMCRISPR_WALLET_REPLAY === "1"
+      ? await (await import("./wallet-replay")).startReplay()
+      : await startNode(["--chain-id", "31337"]);
   fixture = await setupSafe(node);
 });
 beforeEach(async () => {
@@ -868,28 +871,30 @@ for (const functionName of [
 }
 
 if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
-  for (const [name, select] of [
-    ["Safe7579", () => fixture],
-    ["plain Safe", () => fixture.plain],
-  ] as const)
-    it(`Nethermind wallet replay for ${name}`, async () => {
-      const { replayWallet } = await import("./wallet-replay");
-      const account = select();
+  it("Nethermind wallet replay for Safe7579 and plain Safe", async () => {
+    const { replayWallet, checkSafeSeed, exportSeed } = await import(
+      "./wallet-replay"
+    );
+    for (const [name, account] of [
+      ["safe7579", fixture],
+      ["plain", fixture.plain],
+    ] as const) {
+      const checkpoint = await account.anvil.snapshot();
       await account.activate();
-      const { safe } = account;
+      const seed = await checkSafeSeed(node, account, name);
       await replayWallet(
-        node,
-        `${name} owners`,
-        safe.entryPoint,
+        seed,
+        name === "plain" ? "plain Safe owners" : "Safe7579 owners",
         (actions, keys) => account.request("owners", actions, keys),
-        safe.owners.slice(0, 2),
       );
-      if (name === "Safe7579")
+      if (name === "safe7579")
         await replayWallet(
-          node,
-          `${name} validator`,
-          safe.entryPoint,
+          seed,
+          "Safe7579 validator",
           (actions, keys) => account.request("validator", actions, keys),
-          [safe.validatorSigner],
+          seed.validator,
         );
-    });
+      await exportSeed(seed);
+      await account.anvil.revert({ id: checkpoint });
+    }
+  });

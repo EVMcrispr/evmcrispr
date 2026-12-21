@@ -372,3 +372,152 @@ ${source}`,
     node.kill();
   }
 }, 30000);
+
+it("reviews a native payment only under --approve-frame and recovers the aggregate receipt without dispatch", async () => {
+  const sessionId = `0x${"ab".repeat(32)}`;
+  const digest = padHex("0x02");
+  const txHash = padHex("0x03");
+  const deployment = { chainId: 31337, genesisHash };
+  const info = {
+    sessionId,
+    genesisHash,
+    account,
+    profile: "kernel",
+    revision: 4,
+    nonce: "5",
+    balance: "1000000000000000000",
+    owners: [signer],
+    threshold: 1,
+  };
+  const context = {
+    ...deployment,
+    format: "native-local",
+    sessionId,
+    payer: account,
+    revision: 4,
+    txHash,
+  };
+  const receipt = {
+    context,
+    status: "reverted",
+    gasUsed: "40000",
+    fee: "80000",
+    revision: 5,
+  };
+  let commits = 0;
+  let responseSession = sessionId;
+  const service = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { method, params, id } = (await request.json()) as {
+        method: string;
+        params: unknown[];
+        id: number;
+      };
+      const token = request.headers.get("authorization");
+      if (token !== (method === "native_commit" ? "Bearer SECRET" : null))
+        return new Response(null, { status: 403 });
+      function result() {
+        switch (method) {
+          case "eth_getTransactionCount":
+            return "0x5";
+          case "eth_chainId":
+            return "0x7a69";
+          case "eth_getBlockByNumber":
+            return { number: "0x0", timestamp: "0x1", hash: genesisHash };
+          case "native_info":
+            return info;
+          case "native_prepare":
+            return {
+              info,
+              intent: params[0],
+              digest,
+              txHash,
+              signers: [signer],
+              gasLimits: [
+                { execution: "3100", state: "0" },
+                { execution: "96900", state: "0" },
+                { execution: "1000000", state: "500000" },
+              ],
+              execution: "reverted",
+              priorityFee: "1",
+            };
+          case "native_commit":
+            commits++;
+            return receipt;
+          case "native_receipt":
+            return commits ? receipt : null;
+        }
+      }
+      return Response.json(
+        { jsonrpc: "2.0", id, result: result() },
+        { headers: { "X-Frames-Session": responseSession } },
+      );
+    },
+  });
+  try {
+    const file = join(dir, "native.mjs");
+    const config = {
+      rpcUrl: service.url.origin,
+      deployment,
+      format: "native-local",
+      sessionId,
+    };
+    writeFileSync(
+      file,
+      `export default () => ({config:${JSON.stringify(config)},token:"SECRET"})`,
+    );
+    const args = [...run.slice(0, -1), file];
+    const script = `load accounts
+accounts:tx ${account} --via frames --max-fee 100000000 (
+ send ${signer} --value 7
+)`;
+    const read = () => cli(args, false, `set $n @nonce(${account})`);
+    const firstRead = await read();
+    expect(firstRead.code, firstRead.err).toBe(0);
+    responseSession = txHash;
+    expect((await read()).code).toBe(1);
+    responseSession = sessionId;
+    const raw = await cli(args, false, `send ${signer} --value 7`);
+    expect(raw.code).toBe(1);
+    expect(raw.err).toContain("Local Frames accepts only native payments");
+    const review = await cli(args, false, script);
+    expect(review.code).toBe(1);
+    expect(review.err).toContain(`Local Frames ${sessionId.slice(0, 10)}`);
+    expect(review.err).toContain("rollback");
+    expect(review.err).toContain(
+      "Base fee 1 wei/gas + priority fee 1 wei/gas · fee cap 100000000 wei",
+    );
+    expect(review.err).toContain(`--approve-frame ${digest}`);
+    expect(review.err).not.toContain("UserOperation");
+    for (const flags of [
+      ["--approve-user-op", digest],
+      ["--approve-frame", txHash],
+    ]) {
+      const refused = await cli([...args, ...flags], false, script);
+      expect(refused.code).toBe(1);
+    }
+    expect(commits).toBe(0);
+    const approved = await cli(
+      [...args, "--approve-frame", digest],
+      false,
+      script,
+    );
+    expect(approved.err).toContain("included");
+    expect(approved.code).toBe(1);
+    expect(approved.err).toContain("reverted");
+    expect(approved.err).toContain("80000 wei");
+    const saved = approved.err.match(/Frame context (.+)/)?.[1];
+    expect(JSON.parse(saved!)).toEqual(context);
+    const path = join(dir, "native.json");
+    writeFileSync(path, saved!);
+    const recovered = await cli(["frame-status", path, ...args.slice(2)]);
+    expect(recovered.code).toBe(0);
+    expect(recovered.err).toContain(txHash);
+    expect(recovered.err).toContain("80000 wei");
+    expect(commits).toBe(1);
+  } finally {
+    service.stop(true);
+  }
+}, 30000);

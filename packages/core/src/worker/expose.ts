@@ -57,7 +57,7 @@ export function exposeEvmlWorker(tag: EvmlTag): void {
       sender: config.sender,
       chainId: config.chainId,
       follow: config.follow,
-      transports: toTransports(config.rpcUrls),
+      transports: toTransports(config.rpcUrls, config.rpcResponseHeaders),
       bundlerTransports: toTransports(config.bundlerUrls),
       onEntry: (entry) => post({ kind: "entry", id, entry }),
       onOutput: (message) => post({ kind: "output", id, message }),

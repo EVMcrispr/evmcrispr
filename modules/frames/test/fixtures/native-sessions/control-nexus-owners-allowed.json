@@ -1,0 +1,271 @@
+{
+  "input": "0x9df0b2cceed73aa1a0426cdd01d68db926e3e05944b8952bf84d7712003998fd",
+  "result": {
+    "receipts": [
+      {
+        "transactionHash": "0xb474170abe9b3bdc34215429a9fcde281cd42fa5aa274c4cfdc3a46e5f1fb760",
+        "gasUsed": "0x140e3",
+        "status": "0x1",
+        "logs": [
+          {
+            "address": "0xfffffffffffffffffffffffffffffffffffffffe",
+            "topics": [
+              "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+              "0x0000000000000000000000002d125a21fc969707de82efa5dbdd212f515665c6",
+              "0x000000000000000000000000000000000000000000000000000000000000beef"
+            ],
+            "data": "0x0000000000000000000000000000000000000000000000000000000000000007"
+          },
+          {
+            "address": "0x000000000000000000000000000000000000beef",
+            "topics": [
+              "0x0000000000000000000000002d125a21fc969707de82efa5dbdd212f515665c6"
+            ],
+            "data": "0x"
+          },
+          {
+            "address": "0xfffffffffffffffffffffffffffffffffffffffe",
+            "topics": [
+              "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+              "0x0000000000000000000000002d125a21fc969707de82efa5dbdd212f515665c6",
+              "0x000000000000000000000000000000000000000000000000000000000000dead"
+            ],
+            "data": "0x000000000000000000000000000000000000000000000000000000000000000c"
+          },
+          {
+            "address": "0x000000000000000000000000000000000000dead",
+            "topics": [
+              "0x0000000000000000000000002d125a21fc969707de82efa5dbdd212f515665c6"
+            ],
+            "data": "0x"
+          }
+        ]
+      }
+    ],
+    "rejected": [
+      {
+        "index": 0,
+        "error": "VERIFY frame reverted"
+      },
+      {
+        "index": 2,
+        "error": "frame transaction nonce too low"
+      }
+    ]
+  },
+  "changes": {
+    "0x0000000000000000000000000000000000000000": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x0000000000000000000000000000000000000001": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x000000000000000000000000000000000000beef": {
+      "balance": "0x7",
+      "nonce": null,
+      "storage": null
+    },
+    "0x000000000000000000000000000000000000dead": {
+      "balance": "0xc",
+      "nonce": null,
+      "storage": null
+    },
+    "0x0000f90827f1c53a10cb7a02335b175320002935": {
+      "nonce": null
+    },
+    "0x14dc79964da2c08b23698b3d3cc7ca32193d9955": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x2d125a21fc969707de82efa5dbdd212f515665c6": {
+      "balance": "0xd84dcde1fa15a9b",
+      "nonce": "0x2",
+      "storage": {
+        "0x015af45e8b3151cdd1201770783b7e39b1e9f4de96d9c7c3866bcf7b15d888c7": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc": "0x0000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        "0x6438f7c864dbf0cf421c5e5a6d4afe0c19d21fdebfcd76f4e53837006d62cc7e": "0x0000000000000000000000fea513e6e4b8f2a923d98304ec87f64353c4d5c853",
+        "0xbdfeb076d903611fa58576955630d640569633049bcf40ad9c22db9251b54a13": "0x000000000000000000000000a513e6e4b8f2a923d98304ec87f64353c4d5c853",
+        "0xfe44ceacbf4f03c6ac19f86826dd265fa9ec25125e8b1766c207f24cd3bc73c7": "0x0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    },
+    "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x4e59b44847b379578588920ca78fbf26c0b4956c": {
+      "nonce": null,
+      "storage": null
+    },
+    "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x90f79bf6eb2c4f870365e785982e1f101e93b906": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x976ea74026e726554db657fa54763abd0c3a0aa9": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0": {
+      "storage": null
+    },
+    "0xa0ee7a142d267c1f36714e4a8f75612f20a79720": {
+      "nonce": null,
+      "code": null,
+      "storage": null
+    },
+    "0xa16e02e87b7454126e5e10d957a927a7f5b5d2be": {
+      "storage": null
+    },
+    "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853": {
+      "storage": null
+    },
+    "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9": {
+      "storage": null
+    },
+    "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": {
+      "code": null,
+      "storage": null
+    },
+    "0x000064d678505ad48f8ccb093bc65613800e8282": {
+      "balance": "0x0",
+      "nonce": "0x1",
+      "code": "0x3373fffffffffffffffffffffffffffffffffffffffe1460e1575f54807fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff146101c65760015460028111605157506057565b60029003015b601190600182026001905f5b5f821115607e57810190830284830290049160010191906063565b909390049250505036603014609e57366101c657346101c6575f5260205ff35b34106101c657600154600101600155600354806003026004013381556001015f35815560010160203590553360601b5f5260305f60143760445fa0600101600355005b6003546002548082038060101160f5575060105b5f5b81811461012d5782810160030260040181604402815460601b8152601401816001015481526020019060020154905260010160f7565b910180921461013f579060025561014a565b90505f6002555f6003555b36610198575f54600154817fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff146101865760028282011161018e575b50505f6101ba565b01600290036101ba565b7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff5b5f555f6001556044025ff35b5f5ffd"
+    },
+    "0x0000bff46984e3725691fa540a8c7589300d8282": {
+      "balance": "0x0",
+      "nonce": "0x1",
+      "code": "0x3373fffffffffffffffffffffffffffffffffffffffe1461011c575f54807fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff146102705760015460088111605257506058565b60089003015b601190600182026001905f5b5f821115607f57810190830284830290049160010191906064565b90939004925050503660b814609f57366102705734610270575f5260205ff35b8034106102705760383567ffffffffffffffff1680633b9aca001161027057633b9aca00029034031061027057600154600101600155600354806006026004015f358155600101602035815560010160403581556001016060358155600101608035815560010160a035905560b85f5f3760b85fa0600101600355005b60035460025480820380604011610131575060405b5f5b8181146101d7578281016006026004018160b8028154815260200181600101548152602001816002015480825260401c67ffffffffffffffff16816010018160381c81600701538160301c81600601538160281c81600501538160201c81600401538160181c81600301538160101c81600201538160081c816001015353602001816003015481526020018160040154815260200190600501549052600101610133565b91018092146101e957906002556101f4565b90505f6002555f6003555b36610242575f54600154817fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1461023057600882820111610238575b50505f610264565b0160089003610264565b7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff5b5f555f60015560b8025ff35b5f5ffd"
+    },
+    "0x0000bbddc7ce488642fb579f8b00f3a590007251": {
+      "balance": "0x0",
+      "nonce": "0x1",
+      "code": "0x3373fffffffffffffffffffffffffffffffffffffffe1460d35760115f54807fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1461019a57600182026001905f5b5f82111560685781019083028483029004916001019190604d565b9093900492505050366060146088573661019a573461019a575f5260205ff35b341061019a57600154600101600155600354806004026004013381556001015f358155600101602035815560010160403590553360601b5f5260605f60143760745fa0600101600355005b6003546002548082038060021160e7575060025b5f5b8181146101295782810160040260040181607402815460601b815260140181600101548152602001816002015481526020019060030154905260010160e9565b910180921461013b5790600255610146565b90505f6002555f6003555b5f54807fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff141561017357505f5b6001546001828201116101885750505f61018e565b01600190035b5f555f6001556074025ff35b5f5ffd"
+    },
+    "0x00000961ef480eb55e80d19ad83579a64c007002": {
+      "balance": "0x0",
+      "nonce": "0x1",
+      "code": "0x3373fffffffffffffffffffffffffffffffffffffffe1460cb5760115f54807fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff146101f457600182026001905f5b5f82111560685781019083028483029004916001019190604d565b909390049250505036603814608857366101f457346101f4575f5260205ff35b34106101f457600154600101600155600354806003026004013381556001015f35815560010160203590553360601b5f5260385f601437604c5fa0600101600355005b6003546002548082038060101160df575060105b5f5b8181146101835782810160030260040181604c02815460601b8152601401816001015481526020019060020154807fffffffffffffffffffffffffffffffff00000000000000000000000000000000168252906010019060401c908160381c81600701538160301c81600601538160281c81600501538160201c81600401538160181c81600301538160101c81600201538160081c81600101535360010160e1565b910180921461019557906002556101a0565b90505f6002555f6003555b5f54807fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff14156101cd57505f5b6001546002828201116101e25750505f6101e8565b01600290035b5f555f600155604c025ff35b5f5ffd"
+    },
+    "0x4444444444444444444444444444444444444444": {
+      "balance": "0x140e3"
+    }
+  },
+  "trace": [
+    {
+      "pc": 0,
+      "opName": "CALLVALUE"
+    },
+    {
+      "pc": 1,
+      "opName": "PUSH1"
+    },
+    {
+      "pc": 3,
+      "opName": "EQ"
+    },
+    {
+      "pc": 4,
+      "opName": "ISZERO"
+    },
+    {
+      "pc": 5,
+      "opName": "PUSH1"
+    },
+    {
+      "pc": 7,
+      "opName": "JUMPI"
+    },
+    {
+      "pc": 11,
+      "opName": "JUMPDEST"
+    },
+    {
+      "pc": 12,
+      "opName": "CALLER"
+    },
+    {
+      "pc": 13,
+      "opName": "PUSH0"
+    },
+    {
+      "pc": 14,
+      "opName": "PUSH0"
+    },
+    {
+      "pc": 15,
+      "opName": "LOG1"
+    },
+    {
+      "pc": 0,
+      "opName": "CALLVALUE"
+    },
+    {
+      "pc": 1,
+      "opName": "PUSH1"
+    },
+    {
+      "pc": 3,
+      "opName": "EQ"
+    },
+    {
+      "pc": 4,
+      "opName": "ISZERO"
+    },
+    {
+      "pc": 5,
+      "opName": "PUSH1"
+    },
+    {
+      "pc": 7,
+      "opName": "JUMPI"
+    },
+    {
+      "pc": 11,
+      "opName": "JUMPDEST"
+    },
+    {
+      "pc": 12,
+      "opName": "CALLER"
+    },
+    {
+      "pc": 13,
+      "opName": "PUSH0"
+    },
+    {
+      "pc": 14,
+      "opName": "PUSH0"
+    },
+    {
+      "pc": 15,
+      "opName": "LOG1"
+    }
+  ],
+  "output": "0x86ce8824346a8cf09eb3585be470a02306ca424bfd64c937b68eb0e949cb8dfe"
+}

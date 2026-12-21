@@ -1,6 +1,8 @@
 import { expect } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import type { LocalNode } from "@evmcrispr/test-utils";
+import { type LocalNode, startNode } from "@evmcrispr/test-utils";
 import {
   finalizeProofFrameTransaction,
   type ProofFrameRequest,
@@ -9,20 +11,39 @@ import {
 } from "@evmcrispr/viem-frames";
 import {
   type Address,
+  createPublicClient,
   createTestClient,
   type Hex,
   http,
   numberToHex,
   zeroAddress,
+  zeroHash,
 } from "viem";
 import { fixtureOwner } from "../../../../packages/test-utils/src/onchain/smart-account";
+import { checkEvidence } from "../../scripts/session/qualification";
+import { hash } from "../../scripts/session/store";
+import { predeploys, probeClient } from "../../scripts/session/transition";
+import {
+  assertSeed,
+  fixtureSigners,
+  type Seed,
+  walletRequest,
+} from "../../scripts/session/wallet";
 import {
   type Accounts,
   coinbase,
   transition,
   transitionFromState,
 } from "../eels/nethermind";
-import { assertNativeCalls, first, second, transfers } from "./native-fork";
+import { capture, fixtureReplay, recording, sample } from "../session/samples";
+import {
+  assertNativeCalls,
+  first,
+  maxFeeWei,
+  second,
+  transfers,
+} from "./native-fork";
+import type { setupSafe } from "./safe-fork";
 import { type ProofSigner, proofSignatures, signers } from "./treasury-fork";
 
 // A signed contract creation logs CHAINID. The stock CLI applies the
@@ -38,6 +59,11 @@ async function probeChainId() {
     maxPriorityFeePerGas: 1n,
     data: "0x465f5fa100",
   });
+  if (fixtureReplay) {
+    assertFixturesOnly();
+    console.log("Recorded wallet fixtures · no Nethermind process");
+    return;
+  }
   const { result } = await transition({
     owner: fixtureOwner.address,
     helper: zeroAddress,
@@ -51,6 +77,11 @@ async function probeChainId() {
   console.log("Nethermind EVM CHAINID", chainId);
   expect(chainId).toBe(stock ? 1n : 31337n);
 }
+function assertFixturesOnly() {
+  if (recording || stock || process.env.EVMCRISPR_SEED_DIR)
+    throw Error("Fixture playback cannot qualify a deployment");
+}
+const checks = new WeakMap<Seed, string[]>();
 let checked: Promise<void> | undefined;
 function storage(account: Accounts[string]) {
   return new Map(
@@ -89,14 +120,13 @@ async function transaction(request: ProofFrameRequest, keys: ProofSigner[]) {
 
 type Actions = ReturnType<typeof transfers>;
 export async function replayWallet(
-  node: LocalNode,
+  seed: Seed,
   label: string,
-  entryPoint: Address,
   request: (
     actions: Actions,
     keys: ProofSigner[],
   ) => Promise<ProofFrameRequest>,
-  keys: ProofSigner[],
+  validator?: Address,
 ) {
   for (const outcome of ["allowed", "recipient"] as const) {
     const actions =
@@ -104,11 +134,10 @@ export async function replayWallet(
         ? transfers()
         : [...transfers(13n), { to: first, value: 17n }];
     await replayBatch(
-      node,
+      seed,
       label,
-      entryPoint,
       (signers) => request(actions, signers),
-      keys,
+      validator,
       outcome,
       actions,
     );
@@ -116,31 +145,55 @@ export async function replayWallet(
   }
 }
 export async function replayBatch(
-  node: LocalNode,
+  seed: Seed,
   label: string,
-  entryPoint: Address,
   request: (keys: ProofSigner[]) => Promise<ProofFrameRequest>,
-  keys: ProofSigner[],
+  validator: Address | undefined,
   outcome: "allowed" | "recipient" | "pre" | "post" | "caller" | "policy",
   actions: Readonly<Actions>,
   hook?: Address,
+  control?: LocalNode,
 ) {
   await (checked ??= probeChainId());
-  const initial = await allocation(node);
-  const ep = entryPoint.toLowerCase();
+  // Only deliberate negative hook controls use a modified installation.
+  const initial = control ? await allocation(control) : seed.alloc;
+  const ep = seed.entryPoint.toLowerCase();
   expect(initial[ep].code?.length).toBeGreaterThan(2);
   const success = outcome === "allowed";
-  const payment = await request(keys);
+  const available = fixtureSigners(seed);
+  const keys = validator
+    ? available.filter((k) => k.address === seed.validatorSigner)
+    : available.slice(0, seed.threshold);
+  const nonce = BigInt(initial[seed.account.toLowerCase()].nonce!);
+  const payment = walletRequest(
+    seed,
+    nonce,
+    [...actions],
+    maxFeeWei,
+    keys.map((k) => k.address),
+    validator,
+  );
+  // Keep the original, independently built fixture request as an oracle.
+  expect(payment).toEqual(await request(keys));
   const wallet = payment.sender.toLowerCase();
   // Rebuild the Safe verifier arguments as well as PROOF for a different signer.
   const unauthorized = [signers[0], ...keys.slice(1)];
   const bad = await transaction(await request(unauthorized), unauthorized);
   const good = await transaction(payment, keys);
-  const { result, final, trace } = await transitionFromState(
-    initial,
-    [bad.raw, good.raw, good.raw],
-    stock ? undefined : good.hash,
-  );
+  const raw = [bad.raw, good.raw, good.raw];
+  const execute = () =>
+    transitionFromState(initial, raw, stock ? undefined : good.hash);
+  const id = `${validator ? "validator" : "owners"}:${outcome}`;
+  const { result, final, trace } =
+    fixtureReplay || recording
+      ? await sample(
+          `control-${seed.profile}-${id.replace(":", "-")}`,
+          initial,
+          raw,
+          0,
+          execute,
+        )
+      : await execute();
   expect(storage(final[ep])).toEqual(storage(initial[ep]));
   expect(BigInt(final[ep].balance)).toBe(BigInt(initial[ep].balance));
   expect(storage(final[wallet])).toEqual(storage(initial[wallet]));
@@ -238,5 +291,96 @@ export async function replayBatch(
     "fee",
     fee,
   );
+  checks.set(seed, [...(checks.get(seed) ?? []), id]);
   return receipt.logs;
+}
+
+export async function startReplay() {
+  const node = await startNode([
+    "--chain-id",
+    "31337",
+    "--timestamp",
+    "1800000000",
+  ]);
+  const client = createTestClient({ mode: "anvil", transport: http(node.url) });
+  await client.setBlockTimestampInterval({ interval: 1 });
+  return node;
+}
+
+export async function checkSafeSeed(
+  node: LocalNode,
+  fixture: Awaited<ReturnType<typeof setupSafe>>["plain"],
+  profile: "plain" | "safe7579" | "protected",
+) {
+  await fixture.profile();
+  const { safe } = fixture;
+  return checkSeed(node, {
+    profile,
+    account: fixture.wallet,
+    entryPoint: safe.entryPoint,
+    owners: safe.owners.map((o) => o.address),
+    threshold: 2,
+    ...(profile === "plain"
+      ? {}
+      : {
+          validator: safe.validator,
+          validatorSigner: safe.validatorSigner.address,
+        }),
+  });
+}
+
+export async function checkSeed(
+  node: LocalNode,
+  meta: Omit<Seed, "alloc" | "genesisHash">,
+) {
+  const client = createPublicClient({ transport: http(node.url) });
+  expect(await client.getChainId()).toBe(31337);
+  const seed: Seed = {
+    ...meta,
+    genesisHash: (await client.getBlock({ blockNumber: 0n })).hash!,
+    alloc: await allocation(node),
+  };
+  assertSeed(seed);
+  expect(() => assertSeed({ ...seed, genesisHash: zeroHash })).toThrow();
+  expect(() =>
+    assertSeed({ ...seed, threshold: seed.threshold + 1 }),
+  ).toThrow();
+  const changed = structuredClone(seed);
+  changed.alloc[seed.account.toLowerCase()].storage = {};
+  expect(() => fixtureSigners(changed)).toThrow();
+  const owners = seed.owners.slice(0, seed.threshold);
+  expect(fixtureSigners(seed).map((k) => k.address)).toEqual([
+    ...seed.owners,
+    ...(seed.validatorSigner ? [seed.validatorSigner] : []),
+  ]);
+  expect(walletRequest(seed, 2n, transfers(), maxFeeWei, owners).nonce).toBe(
+    2n,
+  );
+  return seed;
+}
+
+let qualifiedClient: Promise<Hex> | undefined;
+export async function exportSeed(seed: Seed) {
+  const dir = process.env.EVMCRISPR_SEED_DIR;
+  if (stock || fixtureReplay || (!dir && !recording)) return;
+  const client = await (qualifiedClient ??= probeClient());
+  assertSeed(seed);
+  const evidence = {
+    client,
+    checks: (checks.get(seed) ?? []).sort(),
+    seedHash: hash(seed),
+  };
+  checkEvidence(seed, evidence, client);
+  if (recording) {
+    capture(seed.profile, { seed, evidence });
+    capture("system", await predeploys());
+  }
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const path = join(dir, `${seed.profile}.json`);
+  writeFileSync(path, JSON.stringify({ seed, evidence }), {
+    mode: 0o600,
+    flag: "wx",
+  });
+  expect(await Bun.file(path).json()).toEqual({ seed, evidence });
 }

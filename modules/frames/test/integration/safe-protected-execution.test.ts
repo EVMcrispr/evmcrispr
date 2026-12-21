@@ -39,7 +39,10 @@ let node: LocalNode;
 let fixture: Awaited<ReturnType<typeof setupSafe>>;
 let checkpoint: Hex;
 beforeAll(async () => {
-  node = await startNode(["--chain-id", "31337"]);
+  node =
+    process.env.EVMCRISPR_WALLET_REPLAY === "1"
+      ? await (await import("./wallet-replay")).startReplay()
+      : await startNode(["--chain-id", "31337"]);
   fixture = await setupSafe(node);
 });
 beforeEach(async () => {
@@ -409,26 +412,41 @@ for (const route of routes) {
 }
 
 if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
-  for (const route of routes)
-    it(`Nethermind wallet replay for protected Safe7579 ${route}`, async () => {
-      const { replayBatch, stock } = await import("./wallet-replay");
-      const { safe, wallet } = fixture;
-      const { hook, setMode } = await installProtection(node, fixture);
-      await fixture.activate();
-      for (const [outcome, mode, actions] of cases) {
-        await setMode(mode);
-        const success = outcome === "allowed";
+  it("Nethermind wallet replay for protected Safe7579 owners and validator", async () => {
+    const { replayBatch, stock, checkSafeSeed, exportSeed } = await import(
+      "./wallet-replay"
+    );
+    const { wallet } = fixture;
+    const protection = await installProtection(node, fixture);
+    const { hook, setMode } = protection;
+    await fixture.activate();
+    await controls(protection, fixture.replacement);
+    const seed = await checkSafeSeed(node, fixture, "protected");
+    for (const [outcome, mode, actions] of cases) {
+      const checkpoint = await fixture.anvil.snapshot();
+      if (mode) await setMode(mode);
+      for (const route of routes) {
         const logs = await replayBatch(
-          node,
+          seed,
           `protected Safe7579 ${route}`,
-          safe.entryPoint,
           (keys) => protectedRequest(fixture, route, [...actions], keys),
-          route === "owners" ? safe.owners.slice(0, 2) : [safe.validatorSigner],
+          route === "validator" ? seed.validator : undefined,
           outcome,
           actions,
           hook,
+          mode ? node : undefined,
         );
-        if (stock) break;
-        expectLogs(logs, hook, wallet, protectedData([...actions]), success);
+        if (!stock)
+          expectLogs(
+            logs,
+            hook,
+            wallet,
+            protectedData([...actions]),
+            outcome === "allowed",
+          );
       }
-    });
+      await fixture.anvil.revert({ id: checkpoint });
+      if (stock) break;
+    }
+    await exportSeed(seed);
+  });

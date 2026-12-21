@@ -109,7 +109,18 @@ checked directly even then. The top-level `verified` flag only covers
 ERC-4337. Frame execution needs independent deployment pins and a successful
 rehearsal of the transaction.
 
-## Migration inventory
+## Local Frames sessions
+
+In a configured local session the helper reads the current allocation on
+chain 31337. Check `migration.framesAvailable` and `migration.blockers`
+for the selected wallet and authority. A qualified wallet has classification
+`native-local` and session-scoped replay evidence. `migration.native`
+includes the session ID, revision, profile, authority, nonce, balance in wei,
+owners, threshold and any installed Safe K1 validator and signer. Supply
+the validator as the second argument to inspect that path. The top-level
+`verified` field still describes ERC-4337 only.
+
+## Migration inventory outside a local session
 
 Read `migration.classification` at the same block as `erc8286.blockNumber`.
 

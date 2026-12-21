@@ -71,6 +71,7 @@
         "@evmcrispr/core": "*",
         "@evmcrispr/dev-wallet": "*",
         "@evmcrispr/editor": "*",
+        "@evmcrispr/module-accounts": "*",
         "@evmcrispr/module-frames": "*",
         "@evmcrispr/modules": "*",
         "@evmcrispr/sdk": "*",
@@ -599,6 +600,7 @@
       },
       "dependencies": {
         "@evmcrispr/core": "workspace:^",
+        "@evmcrispr/module-accounts": "workspace:^",
         "@evmcrispr/module-frames": "workspace:^",
         "@evmcrispr/modules": "workspace:^",
         "@evmcrispr/sdk": "workspace:^",

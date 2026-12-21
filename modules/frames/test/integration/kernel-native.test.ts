@@ -53,7 +53,10 @@ let node: LocalNode;
 let fixture: Awaited<ReturnType<typeof installKernel>>;
 let checkpoint: Hex;
 beforeAll(async () => {
-  node = await startNode();
+  node =
+    process.env.EVMCRISPR_WALLET_REPLAY === "1"
+      ? await (await import("./wallet-replay")).startReplay()
+      : await startNode();
   fixture = await installKernel();
 });
 beforeEach(async () => {
@@ -415,12 +418,18 @@ it("removes the selector while preserving signed ERC-4337 operation", async () =
 
 if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
   it("Nethermind wallet replay for Kernel", async () => {
-    const { replayWallet } = await import("./wallet-replay");
-    await replayWallet(
-      node,
-      "Kernel",
-      fixture.account.entryPoint,
-      (actions, [key]) => fixture.request(actions, key),
-      [fixtureOwner],
+    const { replayWallet, checkSeed, exportSeed } = await import(
+      "./wallet-replay"
     );
+    const seed = await checkSeed(node, {
+      profile: "kernel",
+      account: fixture.wallet,
+      entryPoint: fixture.account.entryPoint,
+      owners: [(await fixture.account.owner()) as Address],
+      threshold: 1,
+    });
+    await replayWallet(seed, "Kernel", (actions, [key]) =>
+      fixture.request(actions, key),
+    );
+    await exportSeed(seed);
   });

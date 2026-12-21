@@ -47,6 +47,51 @@ afterAll(() => {
 });
 
 describe("evml > worker", () => {
+  it("rejects a read after another session takes the same loopback port", async () => {
+    let session = "initial";
+    const rpc = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const { id, method } = (await request.json()) as {
+          id: number;
+          method: string;
+        };
+        return Response.json(
+          {
+            id,
+            jsonrpc: "2.0",
+            result: method === "eth_chainId" ? "0x7a69" : "0x07",
+          },
+          { headers: { "X-Session": session } },
+        );
+      },
+    });
+    const output: string[] = [];
+    const read = () =>
+      workerEvml
+        .with({
+          chainId: 31337,
+          rpcUrls: { 31337: rpc.url.origin },
+          rpcResponseHeaders: { 31337: { "X-Session": "initial" } },
+          onOutput: (line) => output.push(line),
+        })
+        .script(`print @nonce(${TEST_ACCOUNT_ADDRESS})`)
+        .execute(stubWallet, { prepareChains: false });
+    try {
+      await read();
+      expect(output.splice(0)).to.deep.equal(["7"]);
+      session = "other";
+      const outcome = await read().then(
+        () => "ok",
+        () => "refused",
+      );
+      expect(outcome).to.equal("refused");
+      expect(output).to.deep.equal([]);
+    } finally {
+      rpc.stop(true);
+    }
+  });
   it("what a line is busy with reaches the page, and its end", async () => {
     const seen: unknown[] = [];
     await workerEvml

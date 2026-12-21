@@ -26,11 +26,6 @@ import {
   emptyConsole,
   reduceConsole,
 } from "@evmcrispr/editor";
-import type {
-  FrameContext,
-  FrameHost,
-  FrameStatus,
-} from "@evmcrispr/module-frames";
 import type { Action, ChainDef } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import {
@@ -56,7 +51,15 @@ import {
 } from "../wallet/shared-chain";
 import { normaliseAction } from "./action-summary";
 import { appendOutput, boundErrors } from "./bounds";
-import { chainReader, frameDisplay, frameHistory } from "./frames";
+import {
+  chainReader,
+  frameDisplay,
+  frameHistory,
+  isNativeHost,
+  type SessionContext,
+  type SessionHost,
+  type SessionStatus,
+} from "./frames";
 import { createGate, type Gate, type Held } from "./gate";
 import { makeSafeBatchedHandler, reachesWallet } from "./handlers";
 import { guardWallet, type WalletGuard } from "./wallet-guard";
@@ -141,9 +144,9 @@ export interface RunDeps {
   changes: Changes;
   now(): number;
   me(): Author;
-  frames?(notify: (status: FrameStatus) => void): Promise<FrameHost>;
-  recoverFrame?(context: FrameContext): Promise<FrameStatus>;
-  createWorker(host?: FrameHost): WorkerEvml;
+  frames?(notify: (status: SessionStatus) => void): Promise<SessionHost>;
+  recoverFrame?(context: SessionContext): Promise<SessionStatus>;
+  createWorker(host?: SessionHost): WorkerEvml;
   wallet(): Promise<Wallet>;
   /** How long a cancelled run may take to stop before it is ended anyway
    *  (default 3 s: past the worker's own kill grace). */
@@ -476,7 +479,7 @@ export function createRunManager(deps: RunDeps): RunManager {
     const execute = async (
       evml: WorkerEvml,
       wallet: Wallet,
-      frames?: FrameHost,
+      frames?: SessionHost,
     ) => {
       guard =
         wallet.client &&
@@ -568,10 +571,16 @@ export function createRunManager(deps: RunDeps): RunManager {
         // An operation whose wallet prompt may show only a hash needs
         // explicit review even when the run is already on screen.
         module: async (action, ctx) => {
+          const payment =
+            action.module === "accounts" && action.kind === "nativeFrames";
+          if (isNativeHost(frames) !== payment)
+            throw Error(
+              "Local Frames requires a native payment and matching host",
+            );
           if (
             frames &&
-            action.module === "frames" &&
-            action.kind === "erc8286"
+            (payment ||
+              (action.module === "frames" && action.kind === "erc8286"))
           ) {
             const prepared = await frames.prepare(action, abort.signal);
             const displayed = frameDisplay(action, prepared);
@@ -594,6 +603,16 @@ export function createRunManager(deps: RunDeps): RunManager {
         rpc: pass,
         terminal: pass,
       };
+      if (isNativeHost(frames)) {
+        const refuseOtherSend = async () => {
+          throw Error("Local Frames accepts only native payments");
+        };
+        handlers.wallet = refuseOtherSend;
+        handlers.transaction = refuseOtherSend;
+        handlers.batched = refuseOtherSend;
+        handlers.smartBatch = refuseOtherSend;
+        handlers.rpc = refuseOtherSend;
+      }
       return evml
         .with({ account: wallet.address, ...listeners })
         .script(text)
@@ -638,13 +657,16 @@ export function createRunManager(deps: RunDeps): RunManager {
 
     const ended = (async (): Promise<RunStatus> => {
       try {
-        const wallet = await deps.wallet();
         const frames = deps.frames
           ? await Promise.race([
               deps.frames((status) => history.record(runId, status)),
               stopped,
             ])
           : undefined;
+        // Native sessions never inherit a connected wallet or Safe connector.
+        const wallet = isNativeHost(frames)
+          ? { client: undefined, address: undefined }
+          : await deps.wallet();
         if (cancelled) return finish("cancelled");
         evml = deps.createWorker(frames);
         if (!real) {

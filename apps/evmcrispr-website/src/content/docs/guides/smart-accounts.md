@@ -87,11 +87,11 @@ print @http:json($report verified)
 print @http:json($report migration)
 ```
 
-If `verified` is false, stop and read `verificationError` in the full
+For ERC-4337, if `verified` is false, stop and read `verificationError` in the full
 report. A recognized family can still be `unverified`. An unknown family
 has classification `unknown`. Only `erc4337-only` confirms the selected
-ERC-4337 path. `--via frames` is refused before signing and never falls
-back to ERC-4337.
+ERC-4337 path. Outside a qualified local session, `--via frames` stops
+before signing. Neither route falls back to the other.
 
 Read `migration.profile` alongside `migration.account.authority`.
 `migration.evidence.localRehearsal` describes the closest tested build.
@@ -109,12 +109,43 @@ A `modeled` result describes the local rehearsal. Separate Nethermind
 tests replayed payments and rollback for the Kernel, Nexus and 2-of-3
 Safe fixtures. The stock tool reported chain ID 1 and refused verification.
 The passing run used a CLI fix to supply chain ID 31337. Your deployment
-still needs its own client replay and relay checks. All profiles report `framesAvailable: false`. Read
+still needs its own client replay and relay checks. Outside a local session,
+`migration.framesAvailable` remains false. Read
 `blockers` and `nextStep`. For example, a protected Safe rehearsal kept
 both Safe{Policies} guards and an execution hook installed. A hook that
 checked the original caller accepted the EntryPoint but rejected the
 Safe’s own Frames call. The protected example remains outside the
 supported ERC-4337 profiles in this module.
+
+### Pay from a local Frames session
+
+Connect the experimental CLI or terminal to the same qualified session on
+chain 31337. The operator instructions in
+`modules/frames/test/eels/README.md`
+cover setup, test fixtures and receipt recovery. For Kernel or Nexus, replace
+the first address with the session wallet and inspect it before paying.
+
+```evml
+load accounts
+set $wallet 0x1111111111111111111111111111111111111111
+print @accounts:inspect($wallet)
+accounts:tx $wallet --via frames --max-fee 10000000000000000 (
+  send 0x000000000000000000000000000000000000beef --value 7
+  send 0x000000000000000000000000000000000000dead --value 12
+)
+```
+
+Check `migration.framesAvailable` and compare `migration.native` with the
+session and signer you selected. For a qualified Safe, add
+`--signers [$alice $bob]` before the payment block with two current owners.
+For Safe7579 you can instead select the installed K1 path with
+`--validator $validator` and inspect it with
+`@accounts:inspect($wallet $validator)`.
+
+Simulation leaves the session unchanged. Approval applies to the reviewed
+revision only. An included rollback consumes a nonce and charges gas.
+Both hosts see the same updated balances and aggregate receipt. These
+payments stay on the local machine.
 
 ### If the account address changes
 

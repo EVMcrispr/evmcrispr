@@ -1,4 +1,6 @@
 import type { WorkerEvml } from "@evmcrispr/core/worker-client";
+import type { NativeAdapter } from "@evmcrispr/module-accounts";
+import type { FrameAdapter } from "@evmcrispr/module-frames";
 import type { Author } from "@evmcrispr/space";
 import { getConnection, getWalletClient } from "@wagmi/core";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -37,6 +39,12 @@ export interface App {
 function me(): Author {
   const { address } = getConnection(wagmiConfig);
   return address ? { kind: "user", address } : { kind: "user" };
+}
+
+function nativeAdapter(
+  adapter: FrameAdapter | NativeAdapter,
+): adapter is NativeAdapter {
+  return "format" in adapter.config && adapter.config.format === "native-local";
 }
 
 export async function boot(): Promise<App> {
@@ -89,8 +97,15 @@ export async function boot(): Promise<App> {
       factory &&
       (async (notify) => {
         try {
+          const adapter = await factory();
+          if (nativeAdapter(adapter)) {
+            const { createNativeHost } = await import(
+              "@evmcrispr/module-accounts"
+            );
+            return createNativeHost(adapter, notify);
+          }
           const { createFrameHost } = await import("@evmcrispr/module-frames");
-          return createFrameHost(await factory(), notify);
+          return createFrameHost(adapter, notify);
         } catch {
           throw Error("Unable to configure local Frames");
         }
@@ -98,8 +113,16 @@ export async function boot(): Promise<App> {
     recoverFrame:
       factory &&
       (async (context) => {
+        const adapter = await factory();
+        if ("sessionId" in context) {
+          if (!nativeAdapter(adapter))
+            throw Error("Native session unavailable");
+          const { recoverNative } = await import("@evmcrispr/module-accounts");
+          return recoverNative(adapter, context);
+        }
+        if (nativeAdapter(adapter)) throw Error("Wrong session");
         const { recoverFrame } = await import("@evmcrispr/module-frames");
-        return recoverFrame(await factory(), context);
+        return recoverFrame(adapter, context);
       }),
     wallet: async () => {
       const { address, connector } = getConnection(wagmiConfig);

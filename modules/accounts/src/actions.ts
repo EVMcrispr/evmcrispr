@@ -2,6 +2,7 @@ import {
   defineAction,
   extractRevertData,
   isChainFailure,
+  type ModuleAction,
   type ModuleActionDescription,
   RevertError,
   words,
@@ -26,6 +27,9 @@ import {
 } from "viem";
 import { authorization } from "./authorization";
 import type { VerifiedAccount } from "./inspect";
+import { checkIntent } from "./native";
+import { rehearse, same } from "./native-client";
+import type { NativeConfig, NativeIntent } from "./native-types";
 import {
   assertReviewed,
   type PreparedUserOperation,
@@ -312,4 +316,88 @@ export const userOperation = defineAction<OperationData>(
     },
   },
 );
-export const actions = { userOperation };
+
+// sim:fork dispatches through the global action definition. Only an action
+// collected inside this reader's simulation may query its pinned session.
+type NativeAction = ModuleAction<NativeIntent>;
+const previews = new WeakMap<
+  NativeAction,
+  { action: NativeAction; config: NativeConfig; signal?: AbortSignal }
+>();
+export function stageNativePreview(
+  action: NativeAction,
+  config: NativeConfig,
+  signal?: AbortSignal,
+) {
+  previews.set(action, { action: structuredClone(action), config, signal });
+}
+
+export const nativeFrames = defineAction<NativeIntent>(
+  "accounts",
+  "nativeFrames",
+  {
+    describe({ chainId, from, data }) {
+      checkIntent(data);
+      if (chainId !== 31337 || from !== data.account)
+        throw Error("Wrong local Frames account or chain");
+      return {
+        requireReview: true,
+        title: `Pay from ${from} via local Frames`,
+        detail: `Chain 31337 · session ${data.sessionId}`,
+        meta: `Fee cap ${data.maxFeeWei} wei`,
+        steps: data.calls.map(({ to, value }, i) => ({
+          label: `Payment ${i + 1}`,
+          call: { to, value: BigInt(value), data: "0x" as const },
+        })),
+        notes: [
+          data.validator
+            ? `Validator ${data.validator}`
+            : data.signers
+              ? `Owners ${data.signers.join(", ")}`
+              : "Installed single signer",
+        ],
+      };
+    },
+    async simulate(action, ctx) {
+      const staged = previews.get(action);
+      previews.delete(action);
+      if (!staged || ctx.chainId !== 31337 || !same(staged.action, action))
+        throw Error("Missing or stale local Frames preview");
+      const { config, signal } = staged;
+      signal?.throwIfAborted();
+      const { info, execution, digest, signers, intent, gasLimits } =
+        await rehearse(config, staged.action.data, signal);
+      signal?.throwIfAborted();
+      if (BigInt(info.revision) !== ctx.blockNumber)
+        throw Error("Local Frames session revision differs from the fork");
+      ctx.report.warn(
+        "Unsigned preview against the current local Frames session. Fork edits are ignored. The fork and session remain unchanged.",
+      );
+      ctx.report.note(
+        words`Session ${info.sessionId}, revision ${info.revision}, wallet ${info.account}, nonce ${info.nonce}`,
+      );
+      ctx.report.note(
+        words`Signers ${signers.join(", ")} · fee cap ${intent.maxFeeWei} wei`,
+      );
+      for (const call of intent.calls)
+        ctx.report.note(words`Pay ${call.value} wei to ${call.to}`);
+      ctx.report.note(
+        words`Frame gas limits (execution/state) ${gasLimits.map((g) => `${g.execution}/${g.state}`).join(", ")}`,
+      );
+      ctx.report.note(words`Predicted outcome ${execution} · digest ${digest}`);
+      if (execution === "reverted")
+        throw new RevertError(
+          "Predicted rollback. Inclusion would still charge the fee and consume the nonce.",
+        );
+      return {
+        status: "success",
+        transactionHash: ctx.transactionHash,
+        logs: [],
+      };
+    },
+    async send() {
+      throw Error("Trusted local Frames host approval required");
+    },
+  },
+);
+export const actions = { userOperation, nativeFrames };

@@ -193,3 +193,189 @@ test("the Devnet 0 fixture blocks dispatch if the lookup context cannot be saved
     );
   }
 });
+
+test("native recovery records public context and displays only the aggregate client receipt", async () => {
+  const context = {
+    format: "native-local",
+    chainId: 31337,
+    sessionId: "0xabababab44",
+    genesisHash: "0x11",
+    txHash: "0x22",
+    payer: "0x33",
+    revision: 5,
+  } as const;
+  const history = frames.frameHistory();
+  history.record("native", { context, state: "submitting" });
+  expect(history.store.getState().native.join(" ")).toContain(
+    "Local Frames 0xabababab",
+  );
+  const receipt = {
+    context,
+    status: "reverted",
+    fee: "12346",
+    gasUsed: "6173",
+    revision: 6,
+  } as const;
+  history.record("native", { context, state: "included", receipt });
+  expect(JSON.parse(localStorage.getItem("evmcrispr.frames.native")!)).toEqual([
+    context,
+  ]);
+  const restored = frames.frameHistory();
+  await restored.recover("native", async (input) => {
+    expect(input).toEqual(context);
+    return { context, state: "included", receipt };
+  });
+  const result = restored.store.getState().native.join(" ");
+  for (const field of ["0x22", "included", "reverted", "12346 wei", "6173"])
+    expect(result).toContain(field);
+  expect(result).not.toContain("Frame 1");
+});
+
+test("native sessions refuse raw RPC and transaction dispatch before the wallet gate", async () => {
+  const { createNativeHost } = await import("@evmcrispr/module-accounts");
+  const { padHex } = await import("viem");
+  const host = createNativeHost({
+    config: {
+      format: "native-local",
+      rpcUrl: "http://127.0.0.1:9876",
+      sessionId: padHex("0x01"),
+      deployment: { chainId: 31337, genesisHash: padHex("0x11") },
+    },
+    token: "SECRET",
+  });
+  for (const action of [
+    { type: "rpc", method: "evm_mine", params: [] } as const,
+    { to: padHex("0x12", { size: 20 }), value: 7n },
+  ]) {
+    const evml = fakeEvml([{ action }], async () => {});
+    const app = testBrowser().tab({
+      frames: async () => host,
+      evml: () => evml,
+    });
+    const id = await app.spaces.create({ text: "print 1", source: "user" });
+    app.spaces.show(id);
+    const started = await app.runs.start(id, { mode: "real" });
+    if (!started.ok) throw Error(started.reason);
+    expect(await started.ended).toBe("error");
+    expect(
+      app.runs.store.getState()[started.runId].record.errors.join(" "),
+    ).toContain("Local Frames accepts only native payments");
+    expect(evml.statuses).toEqual([]);
+  }
+});
+
+test("returning to a session refreshes a pending transaction until it has a receipt", async () => {
+  const context = {
+    format: "native-local",
+    chainId: 31337,
+    sessionId: "0xabababab44",
+    genesisHash: "0x11",
+    txHash: "0x88",
+    payer: "0x55",
+    revision: 8,
+  } as const;
+  const history = frames.frameHistory();
+  history.record("retry", { context, state: "pending" });
+  const receipt = {
+    context,
+    status: "success",
+    fee: "20",
+    gasUsed: "10",
+    revision: 9,
+  } as const;
+  const lookup = async () => ({ context, state: "included" as const, receipt });
+  await history.recover("retry", lookup);
+  expect(history.store.getState().retry.join(" ")).toContain("20 wei");
+  const restored = frames.frameHistory();
+  await restored.recover("retry", async () => ({ context, state: "pending" }));
+  expect(restored.store.getState().retry.join(" ")).toContain("pending");
+  await restored.recover("retry", lookup);
+  expect(restored.store.getState().retry.join(" ")).toContain("20 wei");
+  await restored.recover("retry", async () => ({ context, state: "pending" }));
+  expect(restored.store.getState().retry.join(" ")).toContain("20 wei");
+});
+
+test("definitive refusal ends submission without a pending lookup after reload", async () => {
+  const context = {
+    format: "native-local",
+    chainId: 31337,
+    sessionId: "0xabababab44",
+    genesisHash: "0x11",
+    txHash: "0x89",
+    payer: "0x55",
+    revision: 8,
+  } as const;
+  const history = frames.frameHistory();
+  history.record("refused", { context, state: "submitting" });
+  history.record("refused", { context, state: "refused" });
+  expect(history.store.getState().refused.join(" ")).toContain("refused");
+  const restored = frames.frameHistory();
+  await restored.recover("refused", async () => ({
+    context,
+    state: "pending",
+  }));
+  expect(restored.store.getState().refused).toBeUndefined();
+});
+
+test("native review uses checked payments, fixed pricing and a distinct rollback warning", () => {
+  const account = "0x1111111111111111111111111111111111111111";
+  const to = "0x2222222222222222222222222222222222222222";
+  const signer = "0x3333333333333333333333333333333333333333";
+  const sessionId = "0xaaaa";
+  const intent = {
+    account,
+    sessionId,
+    calls: [{ to, value: "7" }],
+    maxFeeWei: "8000000",
+  } as const;
+  const action: ModuleAction = {
+    type: "module",
+    module: "accounts",
+    kind: "nativeFrames",
+    chainId: 31337,
+    from: account,
+    data: intent,
+    description: {
+      title: "worker label",
+      meta: "",
+      detail: "",
+      steps: [],
+      notes: [],
+    },
+  };
+  const display = frames.frameDisplay(action, {
+    intent: { ...intent, calls: [...intent.calls] },
+    info: {
+      sessionId,
+      account,
+      profile: "kernel",
+      owners: [signer],
+      threshold: 1,
+      nonce: "3",
+      revision: 2,
+      balance: "9000000",
+      genesisHash: "0x11",
+    },
+    signers: [signer],
+    digest: "0x12",
+    txHash: "0x33",
+    execution: "reverted",
+    priorityFee: "1",
+    gasLimits: [
+      { execution: "3100", state: "0" },
+      { execution: "96900", state: "0" },
+      { execution: "1000000", state: "500000" },
+    ],
+  });
+  expect(display.description.title).toContain("Local Frames");
+  expect(display.description.steps[0].call).toEqual({
+    to,
+    value: 7n,
+    data: "0x",
+  });
+  expect(display.description.warning).toMatch(/rollback.*charges gas/i);
+  const notes = display.description.notes.join(" ");
+  expect(notes).toContain("8000000 wei");
+  expect(notes).toMatch(/base fee 1.*priority fee 1 wei\/gas/i);
+  expect(notes).toContain(signer);
+});
