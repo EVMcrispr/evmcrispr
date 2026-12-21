@@ -46,7 +46,7 @@ contract SafeFrames is SafeFramesProfile {
     function verifySafe(address selected, address[] calldata signers) external view {
         require(msg.sender == address(0xaa), Denied());
         address wallet = address(this);
-        uint256 threshold = checkProfile(self, adapter);
+        (uint256 threshold, bool guarded) = checkProfile(self, adapter);
         uint256 index = selected == address(0) ? threshold : 1;
         require(signers.length == index, Denied());
         require(keccak256(msg.data) == keccak256(abi.encodeCall(this.verifySafe, (selected, signers))), Denied());
@@ -62,6 +62,18 @@ contract SafeFrames is SafeFramesProfile {
             require(hasClaim(0x81a1, ptr, claim.length) == 1, Denied());
         }
         uint256 count = txParam(9);
+        if (guarded) {
+            require(count == index + 2, Denied());
+            checkBatch(index + 1);
+        } else {
+            checkDirect(index, count);
+        }
+        approve(0, 0, 3);
+        revert MissingOpcodes();
+    }
+
+    function checkDirect(uint256 index, uint256 count) private view {
+        address wallet = address(this);
         require(count >= index + 2 && count <= index + 9, Denied());
         for (uint256 i = index + 1; i < count; ++i) {
             uint256 target = frameParam(i, 0);
@@ -69,8 +81,39 @@ contract SafeFrames is SafeFramesProfile {
             require(frameParam(i, 2) == 2 && frameParam(i, 4) == 0, Denied());
             require(frameParam(i, 3) == (i + 1 == count ? 0 : 4), Denied());
         }
-        approve(0, 0, 3);
-        revert MissingOpcodes();
+    }
+
+    // Only canonical execute(BATCH_DEFAULT, abi.encode(Execution[])).
+    // Each payment adds one array offset and four words (empty callData).
+    function checkBatch(uint256 i) private view {
+        require(frameParam(i, 0) == uint160(address(this)) && frameParam(i, 8) == 0, Denied());
+        require(frameParam(i, 2) == 2 && frameParam(i, 3) == 0, Denied());
+        uint256 length = frameParam(i, 4);
+        require(length >= 164 + 160 && length <= 164 + 8 * 160, Denied());
+        bytes memory data = new bytes(length);
+        uint256 dest;
+        assembly ("memory-safe") { dest := add(data, 32) }
+        frameCopy(dest, 0, length, i);
+
+        require(bytes4(data) == bytes4(keccak256("execute(bytes32,bytes)")), Denied());
+        require(word(data, 4) == 1 << 248 && word(data, 36) == 64, Denied());
+        require(word(data, 68) == length - 100 && word(data, 100) == 32, Denied());
+        uint256 n = word(data, 132);
+        require(n <= 8 && length == 164 + n * 160, Denied());
+        for (uint256 j; j < n; ++j) {
+            uint256 offset = n * 32 + j * 128;
+            require(word(data, 164 + j * 32) == offset, Denied());
+            uint256 start = 164 + offset;
+            uint256 target = word(data, start);
+            require(target != 0 && target <= type(uint160).max && target != uint160(address(this)), Denied());
+            require(word(data, start + 32) > 0, Denied());
+            require(word(data, start + 64) == 96 && word(data, start + 96) == 0, Denied());
+        }
+    }
+
+    // Offsets are computed from the checked length and count above.
+    function word(bytes memory data, uint256 offset) private pure returns (uint256 result) {
+        assembly ("memory-safe") { result := mload(add(add(data, 32), offset)) }
     }
 
     function checkAuthority(address selected, address[] calldata signers) private view {
@@ -91,6 +134,7 @@ contract SafeFrames is SafeFramesProfile {
     // Replaced in unoptimized Yul. Plain Solidity compilation fails closed.
     function txParam(uint256 id) private pure returns (uint256 result) { revert MissingOpcodes(); }
     function frameParam(uint256 i, uint256 id) private pure returns (uint256 result) { revert MissingOpcodes(); }
+    function frameCopy(uint256 dest, uint256 src, uint256 len, uint256 i) private pure { revert MissingOpcodes(); }
     function hasClaim(uint256 verifier, uint256 ptr, uint256 len) private pure returns (uint256 result) { revert MissingOpcodes(); }
     function approve(uint256 ptr, uint256 len, uint256 scope) private pure { revert MissingOpcodes(); }
 }

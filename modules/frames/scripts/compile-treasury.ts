@@ -84,7 +84,9 @@ function compileVerifier(
   const { ir, abi } = compile(file, "Solidity", source, ["ir", "abi"])[name];
   let yul: string = ir;
   const copiesFrameData =
-    name === "TreasuryExecutor" || name === "KernelFrames";
+    name === "TreasuryExecutor" ||
+    name === "KernelFrames" ||
+    name === "SafeFrames";
   for (const [name, opcode, args, outputs] of [
     ["txParam", "b0", "id", 1],
     ["frameParam", "b3", "i,id", 1],

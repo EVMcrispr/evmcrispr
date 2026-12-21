@@ -8,8 +8,8 @@ import {SafeFramesProfile, ISafeProfile} from "../../contracts/SafeFramesProfile
 contract SafeFramesMigration is SafeFramesProfile {
     // Pins for the two deterministic deployments in safe-fork.ts. The runtime
     // includes the verifier's own address, singleton, adapter and K1 immutables.
-    bytes32 private constant PLAIN = 0xb302488522d33d1fa585e2af3b7a91a969ad1669a47d7acfa3c12e18d66ac6e7;
-    bytes32 private constant ADAPTED = 0x1646c8d71ec83bc7e22144a6392b9be6174eae8cbe1c4b09291cadf2095582c4;
+    bytes32 private constant PLAIN = 0x14f3cfcc7632d1fed262154711610e5dc5ac3bd0cd5f78fa1c43c9ea21a073af;
+    bytes32 private constant ADAPTED = 0x911f6cbfdd2f778cae406741f473cf70398006e44085d0a6e10f4bb05cd805d6;
     address private immutable adapter;
     address private immutable wallet;
     address private immutable original;

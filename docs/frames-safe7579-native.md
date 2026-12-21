@@ -20,17 +20,37 @@ The [fixture](../modules/frames/test/integration/safe-fork.ts) runs a 1-of-1 and
 
 The owner route requires exactly the current threshold of distinct secp256k1 owner claims. Thresholds of one and two are supported. Any higher threshold suspends both Frames routes. Explicit K1 selection requires one proof from the current owner of the installed, initialized validator on that Safe. K1 is an independent authority. Removing K1 leaves the owner route available.
 
-The verifier rejects active transaction or module guards, including Safe{Policies}, and execution or pre-validation hooks. Direct SENDER payments would skip those controls. SafeL2, other Safe versions and compatibility fallback handlers are outside this fixture.
+Direct SENDER payments require both guard slots and all hooks to be empty. A protected Safe7579 wallet must use the single self-call described below. SafeL2, other Safe versions and compatibility fallback handlers are outside this fixture.
 
 Each request must produce a single combined APPROVE at the Safe address. One atomic group may contain one to eight positive ETH transfers with empty calldata. Zero and self destinations are rejected. Recipient code can run. The fee ceiling is 0.01 ETH.
 
 | Modeled verification gas for eight payments | 1-of-1 Safe | 2-of-3 Safe |
 | --- | ---: | ---: |
-| Plain, owners | 37,288 | 45,626 |
-| Safe7579, owners | 55,822 | 64,160 |
-| Safe7579, K1 | 64,921 | 64,947 |
+| Plain, owners | 37,403 | 45,741 |
+| Safe7579, owners | 55,945 | 64,283 |
+| Safe7579, K1 | 65,044 | 65,070 |
+| Protected Safe7579, owners | Untested | 77,348 |
+| Protected Safe7579, K1 | Untested | 78,133 |
 
 The local 100,000 gas budget includes 3,100 per proof and 100 for warm entry. These figures cover verification only.
+
+## Safe{Policies} and a Safe7579 execution hook
+
+The [protected fixture](../modules/frames/test/integration/safe-protected-policy.ts) starts with a 2-of-3 Safe, K1, the same [SafePolicyGuard](https://github.com/safe-research/policy-engine/tree/cc90e15a6579703923ccd3c3b432863cb4f56d3a) in both guard slots and a [local execution hook](../modules/frames/test/fixtures/Safe7579TestHook.sol). They stay installed through activation and restoration. The verifier checks the guard and hook runtimes at activation and on each request. Pre-validation hooks, partial configurations and unknown runtimes remain unsupported.
+
+| Action | Who enforces it |
+| --- | --- |
+| Activate or restore | The transaction guard checks a separate permission for each owner-signed delegatecall. Only the pinned wallet helper, exact selector, zero value and no arguments are allowed. |
+| Pay through Frames | Owners or K1 authorize one zero-value SENDER call to the Safe. Safe7579 runs its hook around one reverting `execute` batch, even for one payment. |
+| Check each recipient | The module guard sees the adapter calling a batch helper. The [local batch policy](../modules/frames/test/fixtures/Safe7579BatchPolicy.sol) checks the wrapper and submits every child payment to the same guard. The [treasury executor](frames-treasury-executor.md#safepolicies-compatibility) uses a separate `executeReturn` rule. |
+
+With either authority, 7 + 12 wei reached the two recipients in order. An unlisted second recipient stopped the batch before either payment. A veto before or after execution left no payment, hook counter change or batch log. When the second recipient rejected 13 wei, the first payment rolled back and the third was skipped. The revm trace shows call destinations, logs and reverts. Anvil’s ERC-4337 trace also records attempted values and calldata.
+
+The owners needed separate guard permissions for activation and restoration. In an isolated recovery test, changing the local hook’s runtime hash disabled Frames while the owners could still restore the original Safe. Changing the local guard’s runtime hash also blocked activation and verification. These tests changed only the external test contracts.
+
+**The caller matters.** Recipients see the Safe on both routes. The hook sees the Safe as original caller for Frames and the EntryPoint for ERC-4337. In the [comparison](../modules/frames/test/integration/safe-protected-execution.test.ts), a hook configured to reject the Safe blocked Frames while accepting the signed UserOperation. This rules out assuming compatibility for arbitrary hooks.
+
+The [verification tests](../modules/frames/test/integration/safe-protected.test.ts) check the actual signed bytes, including mode, lengths and offsets. Recipient permissions and hook decisions run during execution, after approval. A veto can still cost fees. The local fixture prefunds the EntryPoint deposit. Real Frames fees remain unmeasured.
 
 ## Why the existing module paths failed
 
@@ -47,7 +67,7 @@ From the repository root with workspace dependencies, Bun and Anvil installed, r
 
 ```sh
 cd modules/frames
-bun --no-env-file test --timeout 60000 ./test/integration/safe-native.test.ts
+bun --no-env-file test --timeout 60000 ./test/integration/safe-*.test.ts
 ```
 
 - [The tests](../modules/frames/test/integration/safe-native.test.ts) exercise native payments on both profiles before, during and after activation. Safe7579 also retains ERC-1271 owner signatures and both signed ERC-4337 paths. A restored plain Safe returns empty bytes for the unknown selector. The trace confirms it issues no APPROVE.

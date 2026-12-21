@@ -16,6 +16,9 @@ interface ISafeProfile {
 abstract contract SafeFramesProfile {
     bytes32 internal constant PROXY_HASH = 0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f;
     bytes32 internal constant SINGLETON_HASH = 0xdda019cbd7c867a533a2a86e5c53434fdc50b13122b5a5ddb4a8df61b31c20f2;
+    // Runtime hashes for the local SafePolicyGuard and Safe7579TestHook.
+    bytes32 private constant GUARD_HASH = 0x7d74c54fec0c07abe122b052fb0e32425561505c915e0b957451d4b9775f455f;
+    bytes32 private constant HOOK_HASH = 0xd200d92dadaaf64668877848121ec5a6efb5e359db450dc37ac89aaea4188801;
     address private constant SENTINEL = address(1);
     error Denied();
 
@@ -23,12 +26,12 @@ abstract contract SafeFramesProfile {
         assembly ("memory-safe") { result := sload(key) }
     }
 
-    function checkProfile(address singleton, address adapter) internal view returns (uint256 threshold) {
+    function checkProfile(address singleton, address adapter) internal view returns (uint256 threshold, bool guarded) {
         require(block.chainid == 31337 && address(this).codehash == PROXY_HASH && slot(0) == singleton, Denied());
         require(slot(keccak256("fallback_manager.handler.address")) == adapter, Denied());
-        // Direct SENDER payments skip guards and hooks.
-        require(slot(keccak256("guard_manager.guard.address")) == address(0), Denied());
-        require(slot(keccak256("module_manager.module_guard.address")) == address(0), Denied());
+        address guard = slot(keccak256("guard_manager.guard.address"));
+        require(slot(keccak256("module_manager.module_guard.address")) == guard, Denied());
+        guarded = guard != address(0);
         ISafeProfile safe = ISafeProfile(address(this));
         threshold = safe.getThreshold();
         require(threshold == 1 || threshold == 2, Denied());
@@ -36,11 +39,16 @@ abstract contract SafeFramesProfile {
         (address[] memory modules, address next) = safe.getModulesPaginated(SENTINEL, 1);
         require(next == SENTINEL, Denied());
         if (adapter == address(0)) {
-            require(modules.length == 0, Denied());
+            require(!guarded && modules.length == 0, Denied());
         } else {
             require(modules.length == 1 && modules[0] == adapter, Denied());
-            require(safe.getActiveHook() == address(0) && safe.getPrevalidationHook(8) == address(0)
-                && safe.getPrevalidationHook(9) == address(0), Denied());
+            address hook = safe.getActiveHook();
+            if (guarded) {
+                require(guard.codehash == GUARD_HASH && hook.codehash == HOOK_HASH, Denied());
+            } else {
+                require(hook == address(0), Denied());
+            }
+            require(safe.getPrevalidationHook(8) == address(0) && safe.getPrevalidationHook(9) == address(0), Denied());
         }
     }
 }

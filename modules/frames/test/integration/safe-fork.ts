@@ -61,6 +61,8 @@ export const abi = parseAbi([
   "function execTransactionFromModuleReturnData(address,uint256,bytes,uint8) returns (bool,bytes)",
   "function simulateAndRevert(address,bytes)",
 ]);
+export const primaryHelperHash =
+  "0x11f18291cd435dd74ed240173dc4752df45be067d54b5ea05c69b3ad445c9809";
 export const selector = toFunctionSelector("verifySafe(address,address[])");
 export type Route = "owners" | "validator";
 export async function setupSafe(node: LocalNode) {
@@ -319,12 +321,12 @@ export async function setupSafe(node: LocalNode) {
     "0xdda019cbd7c867a533a2a86e5c53434fdc50b13122b5a5ddb4a8df61b31c20f2",
     "0x2d8eab0dd28a7be859edd6f78d0f055a1d1fcaa43fad41ca47b4be588bbf3114",
     "0x92e1a56640488abb13c1f7476453bed4dfb2e898a73c6e53d8640900b8e6fcfe",
-    "0xe95f4e44e50ab5d6015033b21743e198bcf7944d4c8f04223c2436e96c7da4f7",
-    "0x33d4f9075aceec5a341d7c9022d8b2c82cc6893ba63366f7a916dfdc66dd4a6c",
-    "0x924e310b38c81ed56e00de941a5a125b5a8f1fe11bfa52677f2dc00cd40118d0",
-    "0xf1a61fd4451310c4e0698be56f653f3bfd6fee1988ca45003e981153f8dee124",
-    "0x0f2bd88b5b5b2cc471475026e3af53437e4de7bdf209de953fc6c7221d1421a6",
-    "0x68f5bd5987531f0659ba0a9c928c9db10f34e7b475cd657f54db60cb137715d7",
+    "0x4a0db7fa8a08ce17d24fa34a83cf7c13e6e184b8e27baaf5a5bbe31f071780f8",
+    primaryHelperHash,
+    "0x4dd8b3cc342c599118b8e5af74d39eefa4fdbe4057baf30d233030ab56c3fa3c",
+    "0x122de02cbd6e81f25d350b6b8e5b4f1688dbaa9422b25e1c834b25ab0182de73",
+    "0x35d2cb0ac6b8d9d5e79e76fd83607c21a3ac74b5d7f12a315ff1a2aea13db60c",
+    "0xb87985dc73d2c6b2317f6ea64bc224c9def18aff0dbc96fe508c6251cc8f4438",
   ]);
 
   return {

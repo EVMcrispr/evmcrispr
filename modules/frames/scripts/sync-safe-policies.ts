@@ -46,6 +46,8 @@ if (
 const dir = new URL("../test/fixtures/", import.meta.url);
 const batch = readFileSync(new URL("Safe7579BatchPolicy.sol", dir), "utf8");
 sources["Safe7579BatchPolicy.sol"] = { content: batch };
+const hook = readFileSync(new URL("Safe7579TestHook.sol", dir), "utf8");
+sources["Safe7579TestHook.sol"] = { content: hook };
 const settings = {
   evmVersion: "cancun",
   optimizer: { enabled: true, runs: 200 },
@@ -75,7 +77,10 @@ const fixture = {
     sourceHashes,
   },
   localBatchSourceHash: sha256(batch),
+  localHookSourceHash: sha256(hook),
+  hook: `0x${output.contracts["Safe7579TestHook.sol"].Safe7579TestHook.evm.bytecode.object}`,
   batch: `0x${output.contracts["Safe7579BatchPolicy.sol"].Safe7579BatchPolicy.evm.bytecode.object}`,
+  control: `0x${output.contracts["Safe7579BatchPolicy.sol"].Safe7579ControlPolicy.evm.bytecode.object}`,
   guard: `0x${output.contracts["contracts/SafePolicyGuard.sol"].SafePolicyGuard.evm.bytecode.object}`,
   native: `0x${output.contracts["contracts/policies/NativeTransferPolicy.sol"].NativeTransferPolicy.evm.bytecode.object}`,
 };

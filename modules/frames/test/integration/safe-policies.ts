@@ -22,14 +22,26 @@ const abi = parseAbi([
   "function setGuard(address)",
 ]);
 
+export type PolicyRule = {
+  target: Address;
+  selector: Hex;
+  operation: number;
+  policy: Address;
+  data: Hex;
+};
+
 /** Fresh local Safe only. The guard defaults to deny, including future admin calls.
  * Configure before enabling either guard. The two calls run on isolated Anvil. */
 export async function installSafePolicies(
   client: PublicClient,
   owner: WalletClient,
   safe: Awaited<ReturnType<typeof deploySafe7579>>,
-  recipient: Address,
-  batches = false,
+  recipient: Address | Address[],
+  batches:
+    | boolean
+    | {
+        controls: (guard: Address) => Promise<PolicyRule[]>;
+      } = false,
 ) {
   const deploy = async (guard: boolean) => {
     const from = { chain: null, account: fixtureOwner };
@@ -54,30 +66,29 @@ export async function installSafePolicies(
   };
   const guard = await deploy(true);
   const policy = await deploy(false);
-  const rules: {
-    target: Address;
-    selector: Hex;
-    operation: number;
-    policy: Address;
-    data: Hex;
-  }[] = [
-    {
-      target: recipient,
-      selector: "0x00000000",
-      operation: 0,
-      policy,
-      data: "0x",
-    },
-  ];
+  const recipients = Array.isArray(recipient) ? recipient : [recipient];
+  const rules: PolicyRule[] = recipients.map((target) => ({
+    target,
+    selector: "0x00000000",
+    operation: 0,
+    policy,
+    data: "0x",
+  }));
   let batchPolicy: Address | undefined;
   if (batches) {
+    // The treasury executor uses executeReturn. The protected Safe uses execute.
+    const selector = toFunctionSelector(
+      batches === true
+        ? "executeReturn((address,uint256,bytes)[])"
+        : "execute((address,uint256,bytes)[])",
+    );
     const helper = getContractAddress({ from: safe.adapter, nonce: 1n });
     const hash = await owner.deployContract({
       chain: null,
       account: fixtureOwner,
-      abi: parseAbi(["constructor(address,address,address,address)"]),
+      abi: parseAbi(["constructor(address,address,address,address,bytes4)"]),
       bytecode: fixture.batch as Hex,
-      args: [guard, safe.address, safe.adapter, helper],
+      args: [guard, safe.address, safe.adapter, helper, selector],
     });
     const receipt = await client.waitForTransactionReceipt({ hash });
     if (!receipt.contractAddress || receipt.status !== "success")
@@ -85,11 +96,12 @@ export async function installSafePolicies(
     batchPolicy = receipt.contractAddress;
     rules.push({
       target: helper,
-      selector: toFunctionSelector("executeReturn((address,uint256,bytes)[])"),
+      selector,
       operation: 1,
       policy: batchPolicy,
       data: "0x",
     });
+    if (batches !== true) rules.push(...(await batches.controls(guard)));
   }
   await safe.native({
     to: guard,
