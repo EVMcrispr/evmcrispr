@@ -1,5 +1,7 @@
 # Native Frames approval on Kernel 0.3.1
 
+See [wallet-stored validator grants](frames-native-grants.md) for the separate Phase 12.8 experiment. The payment path below keeps its original signing rules.
+
 The [local experiment](../modules/frames/test/integration/kernel-native.test.ts) keeps the existing Kernel address, implementation and ECDSA validator. A signed ERC-4337 operation installs [Frames7579](../modules/frames/contracts/Frames7579.sol) as a type 3 fallback for three selectors. Kernel itself approves the transaction and sends the ETH. Removing any one of the three selectors disables this path and leaves ERC-4337 usable.
 
 The [shared deployment](../modules/frames/test/eels/README.md#one-frames7579-deployment) also serves Nexus 1.2.0. Each wallet controls its own installation and signing authority.

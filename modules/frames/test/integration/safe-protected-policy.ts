@@ -39,7 +39,12 @@ export async function installProtection(
   {
     activate = true,
     restore = true,
-  }: { activate?: boolean; restore?: boolean } = {},
+    extraRules,
+  }: {
+    activate?: boolean;
+    restore?: boolean;
+    extraRules?: (guard: Address) => Promise<PolicyRule[]>;
+  } = {},
 ) {
   const transport = http(node.url);
   const client = createPublicClient({ transport, pollingInterval: 10 });
@@ -132,6 +137,7 @@ export async function installProtection(
     ];
     if (activate) rules.push(rule(helper, "activate()", 1));
     if (restore) rules.push(rule(helper, "restore()", 1));
+    if (extraRules) rules.push(...(await extraRules(guard)));
     return rules;
   };
   const { guard, batchPolicy } = await installSafePolicies(

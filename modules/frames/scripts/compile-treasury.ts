@@ -78,6 +78,10 @@ function compileVerifier(
     "utf8",
   );
   const { ir, abi } = compile(file, "Solidity", source, ["ir", "abi"])[name];
+  return assembleVerifier(file, ir, abi);
+}
+
+export function assembleVerifier(file: string, ir: string, abi: Abi) {
   let yul: string = ir;
   for (const [name, opcode, args, outputs] of [
     ["txParam", "b0", "id", 1],

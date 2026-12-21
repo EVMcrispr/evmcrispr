@@ -145,10 +145,11 @@ async function paymentRequest(
   };
 }
 
-async function installKernel(
+export async function installKernel(
   fork: ReturnType<typeof nativeFork>,
   module: Address,
   expectedImplementation: Address,
+  selectors: readonly Hex[] = walletSelectors,
 ) {
   const abi = kernelAbi,
     selector = verifySelector;
@@ -230,17 +231,17 @@ async function installKernel(
   expect((await config()).target).toBe(zeroAddress);
   await check(await request(), false);
   expect(getAddress(original)).toBe(getAddress(expectedImplementation));
-  const installs = walletSelectors.map((id) =>
+  const installs = selectors.map((id) =>
     installFallback(wallet, module, id, "0xff"),
   );
   const installFrames = async (valid = true) => {
-    for (const id of walletSelectors) {
+    for (const id of selectors) {
       if ((await config(id)).target !== zeroAddress)
         throw Error("Kernel selector occupied");
     }
     return submit(installs, valid);
   };
-  const removals = walletSelectors.map((id) => ({
+  const removals = selectors.map((id) => ({
     to: wallet,
     data: encodeFunctionData({
       abi,
@@ -252,7 +253,7 @@ async function installKernel(
   expect((await config()).target).toBe(zeroAddress);
   await assertUnchanged();
   expect((await installFrames()).success).toBe(true);
-  for (const id of walletSelectors)
+  for (const id of selectors)
     expect(await config(id)).toEqual({
       hook,
       target: getAddress(module),
@@ -283,10 +284,11 @@ export const nexusAbi = parseAbi([
   "function getRegistry() view returns (address)",
 ]);
 
-async function installNexus(
+export async function installNexus(
   fork: ReturnType<typeof nativeFork>,
   module: Address,
   implementation: Address,
+  selectors: readonly Hex[] = walletSelectors,
 ) {
   const abi = nexusAbi;
 
@@ -355,12 +357,12 @@ async function installNexus(
       functionName: "isModuleInstalled",
       args: [2n, module, "0x"],
     });
-  const fallbacks = walletSelectors.map((id) =>
+  const fallbacks = selectors.map((id) =>
     moduleAction(3n, concatHex([id, "0xfe"])),
   );
   const actions = [moduleAction(2n, "0x"), ...fallbacks];
   const installFrames = async (valid = true) => {
-    for (const id of walletSelectors)
+    for (const id of selectors)
       if ((await handler(id))[1] !== zeroAddress)
         throw Error("Nexus selector occupied");
     if (await executor()) throw Error("Nexus executor already installed");
@@ -372,16 +374,15 @@ async function installNexus(
     (
       await submit([
         ...actions.slice(0, -1),
-        moduleAction(3n, concatHex([walletSelectors[2], "0xff"])),
+        moduleAction(3n, concatHex([selectors.at(-1)!, "0xff"])),
       ])
     ).success,
   ).toBe(false);
   expect(await executor()).toBe(false);
-  for (const id of walletSelectors)
-    expect((await handler(id))[1]).toBe(zeroAddress);
+  for (const id of selectors) expect((await handler(id))[1]).toBe(zeroAddress);
   await assertUnchanged();
   expect((await installFrames()).success).toBe(true);
-  for (const id of walletSelectors)
+  for (const id of selectors)
     expect(await handler(id)).toEqual(["0xfe", getAddress(module)]);
   expect(await executor()).toBe(true);
   await assertUnchanged();

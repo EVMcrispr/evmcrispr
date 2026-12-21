@@ -16,11 +16,13 @@ import {
   type Hex,
   http,
   keccak256,
+  type PublicClient,
   padHex,
   parseAbi,
   parseAbiParameters,
   stringToHex,
   toFunctionSelector,
+  type WalletClient,
   zeroAddress,
   zeroHash,
 } from "viem";
@@ -88,19 +90,34 @@ export type SafeFixture = Awaited<
   ReturnType<typeof setupSafe>
 >["protectedSafe"];
 export type Route = "owners" | "validator";
-export async function setupSafe(node: LocalNode) {
+export function safeClients(node: LocalNode): {
+  client: PublicClient<ReturnType<typeof http>>;
+  owner: WalletClient;
+} {
   const transport = http(node.url);
-  const client = createPublicClient({ transport, pollingInterval: 10 });
-  const owner = createWalletClient({ transport, account: fixtureOwner });
-  const anvil = createTestClient({ transport, mode: "anvil" });
+  const client: PublicClient<ReturnType<typeof http>> = createPublicClient({
+    transport,
+    pollingInterval: 10,
+  });
+  const owner: WalletClient = createWalletClient({
+    transport,
+    account: fixtureOwner,
+  });
+  return { client, owner };
+}
+export async function safeEnvironment(
+  node: LocalNode,
+  client: PublicClient<ReturnType<typeof http>>,
+  owner: WalletClient,
+) {
+  const anvil = createTestClient({ transport: http(node.url), mode: "anvil" });
   for (const address of [first, second])
     await anvil.setCode({
       address,
       bytecode: "0x34600d1415600b575f5ffd5b335f5fa100",
     });
-  const { verifier, migration } = compileSafeFrames();
   const deploy = async (
-    contract: typeof verifier,
+    contract: ReturnType<typeof compileSafeFrames>["verifier"],
     args: (Address | number)[],
   ) => {
     const hash = await owner.deployContract({
@@ -114,40 +131,15 @@ export async function setupSafe(node: LocalNode) {
     return receipt.contractAddress!;
   };
 
-  const shared = await deploySafe7579(client, owner);
-  const adapted = await deploy(verifier, [
-    shared.singleton,
-    shared.adapter,
-    shared.validator,
-    0,
-  ]);
-  const plainSingleton = await deploy(verifier, [
-    shared.singleton,
-    zeroAddress,
-    zeroAddress,
-    0,
-  ]);
-  const protectedSingleton = await deploy(verifier, [
-    shared.singleton,
-    shared.adapter,
-    shared.validator,
-    1,
-  ]);
-  const single = { shared, ownerIndices: [0], threshold: 1, validatorIndex: 4 };
   const allKeys: ProofSigner[] = [...signers];
   const bind = async (
-    safe: typeof shared,
+    safe: Awaited<ReturnType<typeof deploySafe7579>>,
+    helper: Address,
     replacement: Address,
     plain: boolean,
     threshold: number,
   ) => {
     allKeys.push(...safe.owners, safe.validatorSigner);
-    const helper = await deploy(migration, [
-      safe.address,
-      safe.singleton,
-      replacement,
-      plain ? zeroAddress : safe.adapter,
-    ]);
     const {
       address: wallet,
       owners,
@@ -310,6 +302,51 @@ export async function setupSafe(node: LocalNode) {
     };
   };
 
+  return { deploy, bind };
+}
+
+export async function setupSafe(node: LocalNode) {
+  const { client, owner } = safeClients(node);
+  const { deploy, bind: bindWallet } = await safeEnvironment(
+    node,
+    client,
+    owner,
+  );
+  const { verifier, migration } = compileSafeFrames();
+  const shared = await deploySafe7579(client, owner);
+  const adapted = await deploy(verifier, [
+    shared.singleton,
+    shared.adapter,
+    shared.validator,
+    0,
+  ]);
+  const plainSingleton = await deploy(verifier, [
+    shared.singleton,
+    zeroAddress,
+    zeroAddress,
+    0,
+  ]);
+  const protectedSingleton = await deploy(verifier, [
+    shared.singleton,
+    shared.adapter,
+    shared.validator,
+    1,
+  ]);
+  const single = { shared, ownerIndices: [0], threshold: 1, validatorIndex: 4 };
+  const bind = async (
+    safe: typeof shared,
+    replacement: Address,
+    plain: boolean,
+    threshold: number,
+  ) => {
+    const helper = await deploy(migration, [
+      safe.address,
+      safe.singleton,
+      replacement,
+      plain ? zeroAddress : safe.adapter,
+    ]);
+    return bindWallet(safe, helper, replacement, plain, threshold);
+  };
   const primary = await bind(shared, adapted, false, 2);
   const protectedSafe = await bind(shared, protectedSingleton, false, 2);
   const plain = await bind(

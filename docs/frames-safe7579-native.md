@@ -1,5 +1,7 @@
 # Reusable SafeFrames for Safe 1.5.0
 
+See [wallet-stored validator grants](frames-native-grants.md) for the separate Phase 12.8 experiment. The payment path below keeps its original signing rules.
+
 One [SafeFrames contract](../modules/frames/contracts/SafeFrames.sol) has three reusable deployments, each with a fixed execution route. Each proxy keeps its address, owners, funds and nonce. The owners sign a native Safe transaction to change the singleton, the implementation behind their proxy. They can restore the original without affecting another wallet. No changes to the upstream Safe or Safe7579 contracts are needed.
 
 | Deployment | Required configuration | Signed selection |

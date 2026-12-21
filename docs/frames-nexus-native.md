@@ -1,5 +1,7 @@
 # Native Frames approval on Nexus 1.2.0
 
+See [wallet-stored validator grants](frames-native-grants.md) for the separate Phase 12.8 experiment. The payment path below keeps its original signing rules.
+
 A signed ERC-4337 operation installs [Frames7579](../modules/frames/contracts/Frames7579.sol) once as an executor (type 2) and as the static fallback handler (type 3) for three selectors. The [local tests](../modules/frames/test/integration/nexus-native.test.ts) demonstrate approval in the existing Nexus wallet’s address context. Both implementation slots and the existing K1 owner stay unchanged during installation. No ERC-8286 validator or account upgrade is required for this fixture.
 
 The [shared deployment](../modules/frames/test/eels/README.md#one-frames7579-deployment) also serves Kernel 0.3.1. Each wallet controls its own installation and signing authority.
