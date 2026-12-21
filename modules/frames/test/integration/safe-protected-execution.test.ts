@@ -29,7 +29,7 @@ import {
 import { entryPoint07Abi } from "viem/account-abstraction";
 import { first, operationResult, second, transfers } from "./native-fork";
 import { type Route, setupSafe } from "./safe-fork";
-import { protectedRequest } from "./safe-protected";
+import { protectedData, protectedRequest } from "./safe-protected";
 import { hookAbi, installProtection } from "./safe-protected-policy";
 
 type Protection = Awaited<ReturnType<typeof installProtection>>;
@@ -407,3 +407,28 @@ for (const route of routes) {
     });
   }
 }
+
+if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
+  for (const route of routes)
+    it(`Nethermind wallet replay for protected Safe7579 ${route}`, async () => {
+      const { replayBatch, stock } = await import("./wallet-replay");
+      const { safe, wallet } = fixture;
+      const { hook, setMode } = await installProtection(node, fixture);
+      await fixture.activate();
+      for (const [outcome, mode, actions] of cases) {
+        await setMode(mode);
+        const success = outcome === "allowed";
+        const logs = await replayBatch(
+          node,
+          `protected Safe7579 ${route}`,
+          safe.entryPoint,
+          (keys) => protectedRequest(fixture, route, [...actions], keys),
+          route === "owners" ? safe.owners.slice(0, 2) : [safe.validatorSigner],
+          outcome,
+          actions,
+          hook,
+        );
+        if (stock) break;
+        expectLogs(logs, hook, wallet, protectedData([...actions]), success);
+      }
+    });

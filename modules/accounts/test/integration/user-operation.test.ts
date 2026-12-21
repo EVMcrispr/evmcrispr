@@ -548,6 +548,63 @@ print @sender`;
     ).rejects.toThrow(/quote mismatch/i);
     expect(await rpc.getBalance({ address: recipient })).toBe(99n);
   });
+  it("refuses Frames and mixed routes before review, signing, bundling or sending", async () => {
+    const attempts: string[] = [];
+    const refuse = (name: string): never => {
+      attempts.push(name);
+      throw Error("Unexpected route side effect");
+    };
+    const signing = wallet();
+    signing.signMessage = async () => refuse("signMessage");
+    signing.signTypedData = async () => refuse("signTypedData");
+    signing.sendTransaction = async () => refuse("sendTransaction");
+    const host = createEvml()
+      .use(Accounts)
+      .with({
+        chainId,
+        transports: {
+          [chainId]: custom(
+            {
+              request: async ({ method, params }) => {
+                if (method.startsWith("eth_send")) return refuse(method);
+                return rpc.transport.request({ method, params });
+              },
+            },
+            { retryCount: 0 },
+          ),
+        },
+        bundlerTransports: {
+          [chainId]: custom(
+            { request: async ({ method }) => refuse(method) },
+            { retryCount: 0 },
+          ),
+        },
+      });
+    for (const account of [kernel, nexus, safe.address]) {
+      for (const options of [
+        "--via frames",
+        "--via frames --quote 0x12 --max-fee 42 --signatures [0x12]",
+        "--via 4337 --via frames",
+        "--via frames --via 4337",
+      ]) {
+        await expect(
+          host
+            .script(`load accounts
+accounts:tx ${account} ${options} (
+  send ${recipient} --value 17
+)`)
+            .execute(signing, {
+              prepareChains: false,
+              handlers: { module: () => refuse("review") },
+            }),
+        ).rejects.toThrow(
+          /--via must be a number, got frames|Duplicate accounts:tx option/i,
+        );
+        expect(attempts).toEqual([]);
+      }
+    }
+  });
+
   it("accounts:tx rejects unreviewable contexts before signing", async () => {
     for (const [command, error] of [
       [`accounts:tx ${kernel} (\n send ${recipient} \n)`, /via 4337/],

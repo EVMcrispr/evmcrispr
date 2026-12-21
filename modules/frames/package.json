@@ -54,6 +54,7 @@
     "example:sponsored": "bun --no-env-file test/eels/run.ts --sponsored",
     "example:migration": "bun --no-env-file test/examples/migration.ts",
     "test:eels": "bun test/eels/run.ts",
+    "test:nethermind:wallets": "EVMCRISPR_WALLET_REPLAY=1 bun --no-env-file test --config ./test/eels/wallets.toml --timeout 120000 -t 'Nethermind wallet replay' ./test/integration/kernel-native.test.ts ./test/integration/nexus-native.test.ts ./test/integration/safe-native.test.ts ./test/integration/safe-protected-execution.test.ts",
     "test:nethermind": "bun test/eels/run.ts --nethermind",
     "test:unit": "bun test --timeout 30000 ./test/unit",
     "test:integration": "bun test ./test/integration",

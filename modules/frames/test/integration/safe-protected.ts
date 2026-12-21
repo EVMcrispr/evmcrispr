@@ -10,6 +10,7 @@ import {
 } from "viem";
 import { transfers } from "./native-fork";
 import type { Route, setupSafe } from "./safe-fork";
+import type { ProofSigner } from "./treasury-fork";
 
 // The normal SDK selects single mode for one payment. This profile always
 // uses the guarded batch helper, including for a single recipient.
@@ -34,8 +35,9 @@ export async function protectedRequest(
   f: Awaited<ReturnType<typeof setupSafe>>,
   route: Route,
   actions = transfers(),
+  keys?: ProofSigner[],
 ): Promise<ProofFrameRequest> {
-  const request = await f.request(route, []);
+  const request = await f.request(route, [], keys);
   return {
     ...request,
     frames: [

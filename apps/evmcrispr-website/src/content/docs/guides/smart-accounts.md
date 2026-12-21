@@ -9,7 +9,7 @@ experimental: true
 Use a deployed, funded account and a trusted RPC and bundler for the same
 chain. The account pays for gas from its native balance or EntryPoint
 deposit. Account deployment, paymasters, session permissions, other EntryPoint
-versions and Frames are outside this guide.
+versions and Frames submission are outside this guide.
 
 Run `load accounts` and `print @accounts:inspect($account)` with your
 address first. For an explicit validator, use
@@ -72,6 +72,62 @@ no executor. A composable `batch !(...)` requires the existing verified
 type-2 executor. The separate connected smart account flow still uses
 the account's wallet provider. A plain Safe can continue with
 [native Safe proposals and execution](/guides/safe/).
+
+## Assess a Frames migration
+
+Inspect the authority you intend to use. For example, to check the default
+authority and print the available evidence, replace the address below.
+
+```evml
+load accounts
+load http
+set $account 0x1111111111111111111111111111111111111111
+set $report @accounts:inspect($account)
+print @http:json($report verified)
+print @http:json($report migration)
+```
+
+If `verified` is false, stop and read `verificationError` in the full
+report. A recognized family can still be `unverified`. An unknown family
+has classification `unknown`. Only `erc4337-only` confirms the selected
+ERC-4337 path. `--via frames` is refused before signing and never falls
+back to ERC-4337.
+
+Read `migration.profile` alongside `migration.account.authority`.
+`migration.evidence.localRehearsal` describes the closest tested build.
+The following examples ran on disposable wallets. They make no changes
+to the inspected account.
+
+| Matched build | What the local example covered |
+| --- | --- |
+| Kernel 0.3.1 fixture | An ECDSA root authorized one batch through a fallback selector. Check the root nonce and hooks. |
+| Nexus 1.2.0 fixture | The built-in K1 owner used a module installed as both fallback and executor. The example excluded hooks and a registry. |
+| Safe 1.5.0 with Safe7579 1.0.0 | Owners changed and restored the singleton. The example tested 1-of-1 and 2-of-3 owners and a separate installed K1 signer. |
+| SafeL2 1.4.1 or 1.5.0, published Ethereum Kernel and both published Nexus builds | Untested for native Frames. These builds cannot inherit another implementation’s results. |
+
+A `modeled` result describes the local rehearsal. Separate Nethermind
+tests replayed payments and rollback for the Kernel, Nexus and 2-of-3
+Safe fixtures. The stock tool reported chain ID 1 and refused verification.
+The passing run used a CLI fix to supply chain ID 31337. Your deployment
+still needs its own client replay and relay checks. All profiles report `framesAvailable: false`. Read
+`blockers` and `nextStep`. For example, a protected Safe rehearsal kept
+both Safe{Policies} guards and an execution hook installed. A hook that
+checked the original caller accepted the EntryPoint but rejected the
+Safe’s own Frames call. The protected example remains outside the
+supported ERC-4337 profiles in this module.
+
+### If the account address changes
+
+Record the starting block and chain. For each item, identify who controls
+it and confirm the result on-chain before retiring the old authority.
+
+| Inventory | Action and check |
+| --- | --- |
+| ETH, tokens, NFTs and EntryPoint deposits | The current account transfers assets and withdraws available deposits. Check balances, token IDs and the new deposit separately. Reserve gas for the last operation. |
+| Allowances and operators | The old account revokes outgoing approvals. Each external grantor must replace incoming approvals. Read allowance and operator state in both directions. |
+| Application roles and contract ownership | Ask each administrator to regrant roles or start ownership transfers. Accept with the new account where required. Check permissions and test a restricted call. |
+| Permits and pending operations | Track signed messages, deadlines and nonces. Cancel or invalidate where supported and check receipts or expiry. Old signatures cannot be moved to a new address. |
+| Recovery and upgrade authority | Owners and guardians configure the new account and rehearse recovery. Keep access to the original for any nontransferable rights or unresolved claims. |
 
 ## Optional Safe7579 setup
 

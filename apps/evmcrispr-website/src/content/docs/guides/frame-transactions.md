@@ -399,8 +399,14 @@ an address with a different initial key would create a different account.
 
 For **Kernel, Nexus or Safe7579**, start with
 [`print @accounts:inspect($account)`](/reference/accounts/helpers/inspect/).
-Those adapters use [ERC-4337](/reference/accounts/commands/tx/).
-The direct ERC-8286 rehearsal cannot upgrade those deployments.
+Check `verified` for ERC-4337 and `migration.profile` for the matched
+build. A `modeled` local rehearsal describes a disposable wallet.
+Separate Nethermind tests replayed signed batches on local fixtures with
+a chain-ID fix in the transition tool. They leave the inspected deployment
+unverified. These accounts use
+[`accounts:tx --via 4337`](/reference/accounts/commands/tx/) only.
+The ERC-8286 example above cannot upgrade them. See the
+[wallet-specific checks](/guides/smart-accounts/#assess-a-frames-migration).
 
 ## Try a threshold sender with a separate payer
 

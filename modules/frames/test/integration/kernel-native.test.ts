@@ -98,7 +98,7 @@ async function installKernel() {
     });
   const request = async (
     actions = transfers(),
-    signer = fixtureOwner,
+    signer: { address: Address } = fixtureOwner,
   ): Promise<ProofFrameRequest> => {
     const payments = actions.map(({ to: target, value }) => ({
       target,
@@ -412,3 +412,15 @@ it("removes the selector while preserving signed ERC-4337 operation", async () =
   expect(receipt.success).toBe(true);
   assertCalls(receipt.logs, true);
 });
+
+if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
+  it("Nethermind wallet replay for Kernel", async () => {
+    const { replayWallet } = await import("./wallet-replay");
+    await replayWallet(
+      node,
+      "Kernel",
+      fixture.account.entryPoint,
+      (actions, [key]) => fixture.request(actions, key),
+      [fixtureOwner],
+    );
+  });

@@ -38,6 +38,7 @@ function read({
   missingGuard = false,
   initialized = true,
   offchain = "",
+  validator = false,
 } = {}) {
   const slots: Record<string, Hex> = {
     "0x0000": singleton,
@@ -94,6 +95,17 @@ function read({
             data.startsWith(
               toFunctionSelector("supportsExecutionMode(bytes32)"),
             )
+          )
+            return flag(true);
+          if (
+            claimsFrames &&
+            (data ===
+              toFunctionSelector("supportsModule(uint256)") +
+                padHex("0x0b").slice(2) ||
+              data.startsWith(
+                toFunctionSelector("isModuleInstalled(uint256,address,bytes)") +
+                  padHex("0x0b").slice(2),
+              ))
           )
             return flag(true);
           if (to !== safe || !safeViews) return "0x";
@@ -155,6 +167,7 @@ function read({
       },
       { retryCount: 0 },
     ),
+    validator ? owner : undefined,
   );
 }
 
@@ -317,10 +330,26 @@ for (const [adapterId, family] of [
   ["biconomy.nexus.1.2.0", "Nexus"],
 ]) {
   it(`never promotes ${family} by its own frame claims`, async () => {
-    const report = await read({ adapterId, claimsFrames: true });
+    const report = await read({
+      adapterId,
+      claimsFrames: true,
+      validator: true,
+    });
+    expect(report.erc8286.supportsModule11).toBe(true);
+    expect(report.erc8286.validators).toContainEqual(
+      expect.objectContaining({ address: owner, installed: true }),
+    );
     expect(report.erc8286.modes.single).toBe(true);
     expect(report.migration).toMatchObject({
-      classification: "erc4337-only",
+      classification: "unverified",
+      profile: null,
+      framesAvailable: false,
+      evidence: {
+        version: 1,
+        localRehearsal: "unknown",
+        clientReplay: "unverified",
+      },
+      nextStep: expect.stringMatching(/verification/i),
       account: {
         family,
         verified: false,
@@ -333,7 +362,7 @@ for (const [adapterId, family] of [
       automaticRetry: false,
       relay: "unknown",
     });
-    expect(report.migration.blockers.join(" ")).toMatch(/storage/i);
+    expect(report.migration.blockers).toContain(report.verificationError);
     if (family === "Safe7579") {
       expect(report.migration.account).toMatchObject({
         owners: report.safe.owners,
@@ -350,6 +379,9 @@ it("distinguishes no code from a verified deployment", async () => {
   const report = await read({ missingCode: safe });
   expect(report.migration).toMatchObject({
     classification: "unknown",
+    profile: null,
+    framesAvailable: false,
+    evidence: { localRehearsal: "unknown" },
     protocol: { kind: "eoa", originalKey: "unknown" },
   });
 });

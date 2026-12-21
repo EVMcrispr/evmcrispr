@@ -29,6 +29,15 @@ for (const [kind, id] of [
     expect(report).toMatchObject({
       migration: {
         classification: "erc4337-only",
+        evidence: {
+          version: 1,
+          scope: "build",
+          localRehearsal: "modeled",
+          clientReplay: "unverified",
+        },
+        framesAvailable: false,
+        profile:
+          kind === "kernel" ? "kernel-0.3.1-fixture" : "nexus-1.2.0-fixture",
         account: {
           verified: true,
           validator: getAddress(account.validator),

@@ -31,7 +31,9 @@ import {
   zeroAddress,
 } from "viem";
 
+import { migrationEvidence } from "./migration";
 import {
+  type AccountBuild,
   checkEntryPoint,
   checkProxy,
   checkSafe,
@@ -358,7 +360,7 @@ async function attest(
   controls: ObservedControls,
   code: Hex | undefined,
   requested?: Address,
-): Promise<VerifiedAccount> {
+): Promise<{ profile: VerifiedAccount; build: AccountBuild }> {
   const { address, chainId, family, accountId, entryPoint, safe, modes } =
     report;
   if (!family || !accountId || !code)
@@ -400,6 +402,7 @@ async function attest(
   }
   let validator: Address;
   let validatorHash: Hex;
+  let build: AccountBuild;
   let authority: VerifiedAccount["authority"];
   if (family === "Safe7579") {
     if (
@@ -409,7 +412,12 @@ async function attest(
       !safe.adapterInitialized
     )
       throw new Unsupported("Missing Safe7579 adapter role or initialization");
-    await checkSafe(client, implementation, safe.fallbackHandler, proxyHash);
+    build = await checkSafe(
+      client,
+      implementation,
+      safe.fallbackHandler,
+      proxyHash,
+    );
     if (safe.guard !== zeroAddress || safe.moduleGuard !== zeroAddress)
       throw new Unsupported("Unsupported or unreadable Safe guard");
     controls.hooks.validation = await client.readContract({
@@ -431,11 +439,14 @@ async function attest(
       throw new Unsupported("Invalid Safe owner configuration");
     if (requested === undefined)
       return {
-        ...common,
-        authority: "safe-owners",
-        validator: null,
-        signers: safe.owners,
-        threshold,
+        build,
+        profile: {
+          ...common,
+          authority: "safe-owners",
+          validator: null,
+          signers: safe.owners,
+          threshold,
+        },
       };
     validator = getAddress(requested);
     if (
@@ -454,6 +465,7 @@ async function attest(
       implementation,
       entryPoint,
     );
+    build = expected.build;
     validatorHash = expected.validatorHash;
     if (family === "Kernel") {
       const root = await client.readContract({
@@ -520,7 +532,16 @@ async function attest(
   ]);
   if (!initialized || owner === zeroAddress)
     throw new Unsupported("Uninitialized validator or missing signer");
-  return { ...common, authority, validator, signers: [owner], threshold: 1 };
+  return {
+    build,
+    profile: {
+      ...common,
+      authority,
+      validator,
+      signers: [owner],
+      threshold: 1,
+    },
+  };
 }
 
 async function readProfile(
@@ -544,7 +565,7 @@ async function readProfile(
       controls,
       snapshot,
       code,
-      profile: await attest(client, report, controls, code, requested),
+      ...(await attest(client, report, controls, code, requested)),
       error: null,
     };
   } catch (error) {
@@ -555,6 +576,7 @@ async function readProfile(
       snapshot,
       code,
       profile: null,
+      build: null,
       error:
         error instanceof Unsupported
           ? error.message
@@ -571,7 +593,7 @@ export async function inspectAccount(
   requestedValidator?: Address,
   signal?: AbortSignal,
 ) {
-  const { report, controls, profile, error, snapshot, code } =
+  const { report, controls, profile, build, error, snapshot, code } =
     await readProfile(rpc, chainId, address, requestedValidator, signal);
   signal?.throwIfAborted();
   const erc8286 = await inspectErc8286(snapshot, address, requestedValidator, {
@@ -614,7 +636,13 @@ export async function inspectAccount(
         ? "possible"
         : "present",
   };
+  const { blocker, ...evidence } = migrationEvidence(
+    build,
+    safe?.threshold ?? null,
+    safe?.owners?.length,
+  );
   if (error) migration.blockers.push(error);
+  if (blocker) migration.blockers.push(blocker);
   if (safe)
     migration.blockers.push(
       "Review native Safe owners, guards, enabled modules and fallback signatures separately from the adapter.",
@@ -628,7 +656,6 @@ export async function inspectAccount(
       "Review the built-in Nexus K1 validator, execution hook and other installed modules.",
     );
   migration.blockers.push(
-    "No authorized storage-compatible Frames upgrade and paired permission tests exist for this deployment.",
     "Audit remaining classical signers, upgrade controllers and recovery paths.",
     "For a new address, plan separate migration of assets, roles and approvals.",
   );
@@ -638,7 +665,12 @@ export async function inspectAccount(
     migration: {
       ...migration,
       account,
-      classification: report.family ? "erc4337-only" : "unknown",
+      ...evidence,
+      classification: profile
+        ? "erc4337-only"
+        : report.family
+          ? "unverified"
+          : "unknown",
     },
     verified: !!profile,
     verificationError: error,

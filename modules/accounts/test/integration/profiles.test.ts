@@ -67,12 +67,17 @@ async function rejectTamper(
     await expect(
       verifyAccount(client, chainId, account, validator),
     ).rejects.toThrow(reason);
-    if (!validator) {
-      const report = await inspectAccount(client, chainId, account);
-      expect(report.family).toBeTruthy();
-      expect(report.verified).toBe(false);
-      expect(report.verificationError).toMatch(reason);
-    }
+    const report = await inspectAccount(client, chainId, account, validator);
+    expect(report.migration).toMatchObject({
+      classification: "unverified",
+      profile: null,
+      framesAvailable: false,
+      evidence: { localRehearsal: "unknown" },
+    });
+    expect(report.migration.blockers).toContain(report.verificationError!);
+    expect(report.family).toBeTruthy();
+    expect(report.verified).toBe(false);
+    expect(report.verificationError).toMatch(reason);
   } finally {
     await local.setCode({ address, bytecode: original });
   }
@@ -89,6 +94,29 @@ for (const kind of ["kernel", "nexus"] as const) {
       entryPoint,
     );
     const profile = await verifyAccount(client, chainId, address, validator);
+    const { migration } = await inspectAccount(
+      client,
+      chainId,
+      address,
+      validator,
+    );
+    expect(migration).toMatchObject({
+      classification: "erc4337-only",
+      profile:
+        kind === "kernel" ? "kernel-0.3.1-fixture" : "nexus-1.2.0-fixture",
+      evidence: {
+        version: 1,
+        localRehearsal: "modeled",
+        method:
+          kind === "kernel" ? "kernel-fallback" : "nexus-fallback-executor",
+        clientReplay: "unverified",
+      },
+      framesAvailable: false,
+      automaticRetry: false,
+      relay: "unknown",
+      nextStep: expect.stringMatching(/replay/i),
+    });
+    expect(migration.blockers.join(" ")).toMatch(/independent client replay/i);
     expect(profile.entryPoint).toBe(entryPoint);
     expect(profile.signers).toEqual([fixtureOwner.address]);
   });
@@ -156,6 +184,22 @@ it("checks both Safe authorities independently and rejects substitute modules", 
     hooks: { execution: zeroAddress, validation: zeroAddress },
     modules: { adapterEnabled: true },
   });
+  for (const [report, authority] of [
+    [migration, "safe-k1"],
+    [(await inspectAccount(client, chainId, address)).migration, "safe-owners"],
+  ] as const) {
+    expect(report).toMatchObject({
+      profile: "safe-1.5.0-safe7579-1.0.0",
+      classification: "erc4337-only",
+      framesAvailable: false,
+      account: { authority },
+      evidence: {
+        localRehearsal: "modeled",
+        method: "safe-singleton",
+        clientReplay: "unverified",
+      },
+    });
+  }
   expect(migration.account.owners).not.toEqual(migration.account.signers);
   for (const missing of [zeroAddress, fixtureOwner.address])
     await expect(
@@ -415,4 +459,22 @@ it("rejects an otherwise supported Kernel ECDSA root bound to a hook", async () 
   await expect(
     verifyAccount(client, chainId, address, validator),
   ).rejects.toThrow(/unsupported hook/i);
+});
+
+it("does not claim the Safe threshold rehearsal covers three signatures, even with separate K1", async () => {
+  const { address, validator } = await deploySafe7579(client, wallet(), {
+    threshold: 3,
+  });
+  for (const selected of [undefined, validator]) {
+    const { verified, migration } = await inspectAccount(
+      client,
+      chainId,
+      address,
+      selected,
+    );
+    expect(verified).toBe(true);
+    expect(migration.evidence.localRehearsal).toBe("untested");
+    expect(migration.blockers.join(" ")).toMatch(/threshold/i);
+    expect(migration.framesAvailable).toBe(false);
+  }
 });

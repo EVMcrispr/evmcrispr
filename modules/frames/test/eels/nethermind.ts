@@ -1,4 +1,4 @@
-// Replay the same signed transactions in the unmodified Nethermind transition tool.
+// Replay the same signed transactions with the pinned Nethermind transition tool.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -14,7 +14,7 @@ type Result = {
     transactionHash: string;
     gasUsed: string;
     status: string;
-    logs: { address: string; topics: string[]; data: string }[];
+    logs: { address: `0x${string}`; topics: string[]; data: `0x${string}` }[];
   }[];
 };
 export type Accounts = Record<
@@ -139,33 +139,39 @@ export type Setup = Pick<Fixtures, "owner" | "helper" | "setup">;
 export async function transition(
   plan: Setup & { tests: { raw: `0x${string}` }[] },
 ) {
-  assert(
-    process.env.NETHERMIND_ROOT,
-    "Set NETHERMIND_ROOT to the built source tree",
-  );
-  const root = resolve(process.env.NETHERMIND_ROOT);
-  const funded = {
+  const funded: Accounts[string] = {
     balance: numberToHex(10n ** 22n),
     nonce: "0x0",
     code: "0x",
     storage: {},
   };
-  const alloc = {
-    ...(await predeploys(root)),
-    [plan.owner]: funded,
-    [plan.helper]: funded,
-  };
+  return transitionFromState({ [plan.owner]: funded, [plan.helper]: funded }, [
+    ...plan.setup,
+    ...plan.tests.map((t) => t.raw),
+  ]);
+}
+
+export const coinbase = `0x${"44".repeat(20)}`;
+
+export async function transitionFromState(
+  initial: Accounts,
+  transactions: readonly `0x${string}`[],
+  traceHash?: `0x${string}`,
+) {
+  assert(
+    process.env.NETHERMIND_ROOT,
+    "Set NETHERMIND_ROOT to the built source tree",
+  );
+  const root = resolve(process.env.NETHERMIND_ROOT);
+  const alloc = { ...(await predeploys(root)), ...initial };
   const cwd = mkdtempSync(join(tmpdir(), "frames-"));
   try {
     await Bun.write(join(cwd, "alloc.json"), JSON.stringify(alloc));
-    await Bun.write(
-      join(cwd, "txs.rlp"),
-      toRlp([...plan.setup, ...plan.tests.map((t) => t.raw)]),
-    );
+    await Bun.write(join(cwd, "txs.rlp"), toRlp([...transactions]));
     await Bun.write(
       join(cwd, "env.json"),
       JSON.stringify({
-        currentCoinbase: `0x${"44".repeat(20)}`,
+        currentCoinbase: coinbase,
         currentDifficulty: "0x0",
         currentGasLimit: numberToHex(200_000_000),
         currentNumber: "0x1",
@@ -184,6 +190,7 @@ export async function transition(
       [
         join(root, "tools/artifacts/bin/Evm/release/Evm.dll"),
         "t8n",
+        ...(traceHash ? ["--trace", "--trace.nostack"] : []),
         "--state.fork",
         "Eip8141Prototype",
         "--state.chainid",
@@ -205,7 +212,14 @@ export async function transition(
     );
     const result: Result = await Bun.file(join(cwd, "result.json")).json();
     const final: Accounts = await Bun.file(join(cwd, "final.json")).json();
-    return { result, final };
+    const trace: { pc: number; opName: string }[] = traceHash
+      ? (await Bun.file(join(cwd, `trace-0-${traceHash}.jsonl`)).text())
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+      : [];
+    result.rejected ??= [];
+    return { result, final, trace };
   } finally {
     rmSync(cwd, { recursive: true });
   }

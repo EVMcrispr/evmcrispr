@@ -92,23 +92,39 @@ export async function checkEntryPoint(
   }
 }
 
+// The two 1.5.0 singletons share a proxy but have different execution evidence.
+export function safeBuild(proxyHash: Hex, hash: Hex) {
+  if (
+    proxyHash === safeL2Proxy141 &&
+    hash ===
+      "0xb1f926978a0f44a2c0ec8fe822418ae969bd8c3f18d61e5103100339894f81ff"
+  )
+    return "safel2-1.4.1-safe7579-1.0.0" as const;
+  if (proxyHash === proxyHashes.Safe7579) {
+    if (
+      hash ===
+      "0xdda019cbd7c867a533a2a86e5c53434fdc50b13122b5a5ddb4a8df61b31c20f2"
+    )
+      return "safe-1.5.0-safe7579-1.0.0" as const;
+    if (
+      hash ===
+      "0x180193227186ccb85316c94db1f0d156ed932b14712cfaac78901899178572dc"
+    )
+      return "safel2-1.5.0-safe7579-1.0.0" as const;
+  }
+  throw new Unsupported("Unknown Safe singleton or proxy mismatch");
+}
+
 export async function checkSafe(
   client: PublicClient,
   singleton: Address,
   adapter: Address,
   proxyHash: Hex,
 ) {
-  // SafeL2 1.4.1 or Safe/SafeL2 1.5.0, each paired with its own proxy.
-  const hash = keccak256(await codeAt(client, singleton, "Safe singleton"));
-  const hashes =
-    proxyHash === safeL2Proxy141
-      ? ["0xb1f926978a0f44a2c0ec8fe822418ae969bd8c3f18d61e5103100339894f81ff"]
-      : [
-          "0xdda019cbd7c867a533a2a86e5c53434fdc50b13122b5a5ddb4a8df61b31c20f2",
-          "0x180193227186ccb85316c94db1f0d156ed932b14712cfaac78901899178572dc",
-        ];
-  if (!hashes.includes(hash))
-    throw new Unsupported("Unknown Safe singleton or proxy mismatch");
+  const build = safeBuild(
+    proxyHash,
+    keccak256(await codeAt(client, singleton, "Safe singleton")),
+  );
   const util = firstChild(adapter);
   check(
     "Safe7579 adapter",
@@ -121,6 +137,7 @@ export async function checkSafe(
     await codeAt(client, util, "Safe7579DCUtil"),
     "0x82fdfe9fa24df2d8444d9b7b10151a89bb4625f88206d1b20aa0796f68577237",
   );
+  return build;
 }
 
 export const k1Hash: Hex =
@@ -136,6 +153,7 @@ const ecdsaHash: Hex =
 const mainnet = [
   {
     family: "Kernel",
+    build: "kernel-0.3.1-ethereum",
     implementation: "0xBAC849bB641841b44E965fB01A4Bf5F074f84b4D",
     hash: "0xad2237352b42b060ace06bf6b31d14409c4daadfe5e0e60a89221ab314849d41",
     validator: "0x845ADb2C711129d4f3966735eD98a9F09fC4cE57",
@@ -144,6 +162,7 @@ const mainnet = [
   },
   {
     family: "Nexus",
+    build: "nexus-1.2.0-ethereum-4f43",
     implementation: "0x000000004F43C49e93C970E84001853a70923B03",
     hash: "0xffca8a39c88af47fddef82c33d9fbfeb0898291da8882bce806e3734c7676e2d",
     validator: "0x00000000d12897DDAdC2044614A9677B191A2d95",
@@ -152,6 +171,7 @@ const mainnet = [
   },
   {
     family: "Nexus",
+    build: "nexus-1.2.0-ethereum-383e",
     implementation: "0x00000000383e8cBe298514674Ea60Ee1d1de50ac",
     hash: "0xc16c7e8fd8807629851899288cdddab9889a967724dc2a48ba615a96c142252a",
     validator: "0x0000000031ef4155C978d48a8A7d4EDba03b04fE",
@@ -223,7 +243,11 @@ export async function implementationValidator(
       [implementation, 17571],
       [chain, 17594],
     );
-    return { validator: null, validatorHash: ecdsaHash };
+    return {
+      build: "kernel-0.3.1-fixture" as const,
+      validator: null,
+      validatorHash: ecdsaHash,
+    };
   }
   // Nexus's built-in default validator is not in the optional module list.
   // Read its first occurrence, require every copy, then attest the module itself.
@@ -252,7 +276,11 @@ export async function implementationValidator(
     [separator, 21230],
     [chain, 21298],
   );
-  return { validator, validatorHash: k1Hash };
+  return {
+    build: "nexus-1.2.0-fixture" as const,
+    validator,
+    validatorHash: k1Hash,
+  };
 }
 
 export async function checkValidator(
@@ -262,3 +290,7 @@ export async function checkValidator(
 ) {
   check("validator", await codeAt(client, address, "validator"), expected);
 }
+
+export type AccountBuild =
+  | ReturnType<typeof safeBuild>
+  | Awaited<ReturnType<typeof implementationValidator>>["build"];

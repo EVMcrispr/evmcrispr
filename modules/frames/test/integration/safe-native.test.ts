@@ -866,3 +866,30 @@ for (const functionName of [
     await a.check(await a.request("validator"), false);
   });
 }
+
+if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
+  for (const [name, select] of [
+    ["Safe7579", () => fixture],
+    ["plain Safe", () => fixture.plain],
+  ] as const)
+    it(`Nethermind wallet replay for ${name}`, async () => {
+      const { replayWallet } = await import("./wallet-replay");
+      const account = select();
+      await account.activate();
+      const { safe } = account;
+      await replayWallet(
+        node,
+        `${name} owners`,
+        safe.entryPoint,
+        (actions, keys) => account.request("owners", actions, keys),
+        safe.owners.slice(0, 2),
+      );
+      if (name === "Safe7579")
+        await replayWallet(
+          node,
+          `${name} validator`,
+          safe.entryPoint,
+          (actions, keys) => account.request("validator", actions, keys),
+          [safe.validatorSigner],
+        );
+    });

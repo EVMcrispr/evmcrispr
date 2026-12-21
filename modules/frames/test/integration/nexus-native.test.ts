@@ -70,7 +70,7 @@ async function installNexus() {
   const { account, check, client, owner, submit, wallet } = fork;
   const request = async (
     actions = transfers(),
-    signer = fixtureOwner,
+    signer: { address: Address } = fixtureOwner,
   ): Promise<ProofFrameRequest> => ({
     chainId: 31337n,
     nonce: BigInt(await client.getTransactionCount({ address: wallet })),
@@ -422,3 +422,15 @@ for (const [amount, tail] of [
     );
   });
 }
+
+if (process.env.EVMCRISPR_WALLET_REPLAY === "1")
+  it("Nethermind wallet replay for Nexus", async () => {
+    const { replayWallet } = await import("./wallet-replay");
+    await replayWallet(
+      node,
+      "Nexus",
+      fixture.account.entryPoint,
+      (actions, [key]) => fixture.request(actions, key),
+      [fixtureOwner],
+    );
+  });

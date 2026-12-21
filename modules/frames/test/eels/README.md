@@ -16,6 +16,69 @@ bun run test:nethermind
 
 This runs the unchanged `Evm t8n` tool with `Eip8141Prototype` and the client's request predeploys. It checks rejection indices and reasons, transaction hashes, aggregate receipt status, fees, balances and nonces. A reverted frame gives aggregate status zero even when other frames commit. The transition tool does not exercise RPC, block propagation or mempool admission.
 
+## Native wallet replay
+
+Run the stock build above first. Install Anvil on PATH (tested with 1.7.1).
+The wallet tests start fresh loopback nodes without the workspace fork preload.
+Anvil installs the wallets and controls. The [runner](../integration/wallet-replay.ts)
+loads the resulting code, balances, nonces and storage into Nethermind. Only
+the signed Frames transactions run in the client under test.
+
+**Stock result.** The pinned transition tool applies `--state.chainid 31337`
+to transaction validation, but a signed probe logs EVM `CHAINID` **1**.
+Every wallet refuses VERIFY. The following diagnostic passes only when it
+reproduces that mismatch and observes no receipts or wallet charges.
+
+```sh
+EVMCRISPR_T8N_STOCK=1 bun --no-env-file run test:nethermind:wallets
+```
+
+**Configured result.** Use a second tree at the same revision. The
+[one-line CLI patch](t8n-chain-id.patch) passes the requested network and
+chain IDs to `CustomSpecProvider`. It leaves the EVM, transaction processor,
+fee rules, wallet bytecode and signatures unchanged. The positive suite
+requires the probe to return 31337.
+
+```sh
+configured="$(mktemp -d)"
+rev=cd4c64c9fbc3f5056c0a5c9b5626baf581f3d2f9
+curl -fsSL "https://codeload.github.com/NethermindEth/nethermind/tar.gz/$rev" | tar -xz --strip-components=1 -C "$configured"
+git -C "$configured" apply "$PWD/test/eels/t8n-chain-id.patch"
+dotnet build -c Release "$configured/tools/Evm/Evm/Evm.csproj"
+NETHERMIND_ROOT="$configured" bun --no-env-file run test:nethermind:wallets
+```
+
+Each of 22 scenarios starts from a fresh snapshot. A valid proof from an
+unauthorized signer fails VERIFY. The intended batch produces one aggregate
+receipt with the expected hash. Resubmitting identical bytes in the same
+transition fails with a stale nonce. Success pays 7 and 12 wei. A second
+receiver reverting on 13 wei rolls back the first payment and skips a trailing
+17 wei payment. Stackless traces identify the receiver branches even when logs disappear.
+They cannot independently recover reverted call arguments or attribute each
+protected failure to a specific guard or hook.
+
+| Wallet and signer | Payment gas | Receiver rollback gas |
+| --- | ---: | ---: |
+| Kernel ECDSA root | 84,891 | 86,760 |
+| Nexus K1 | 82,147 | 88,211 |
+| Plain Safe 2-of-3 | 78,232 | 84,419 |
+| Safe7579 2-of-3 | 96,774 | 102,961 |
+| Safe7579 K1 | 95,390 | 101,577 |
+| Protected Safe7579 2-of-3 | 433,301 | 257,673 |
+| Protected Safe7579 K1 | 431,916 | 256,287 |
+
+These are total receipt gas figures. Each included batch consumes one native
+nonce and costs the wallet 2 wei per gas, including a 1 wei tip. The suite
+checks the fee ceiling, beneficiary credit, wallet debit and unchanged
+EntryPoint balance and storage, including keyed nonces and deposits.
+
+For each protected signer, four additional cases cover an unlisted recipient,
+pre-hook refusal, post-hook refusal after both calls, and a caller-sensitive
+hook. All four consume gas and a nonce with status zero. Transfers, logs and
+hook counters roll back. The same signed bytes can produce different outcomes
+when hook state changes. These local results establish neither eligibility
+for a specific deployment nor public relay admission.
+
 ## EELS traces
 
 With uv and Python 3.12, use the [execution-specs Bogota PR #4209](https://github.com/ethereum/execution-specs/pull/4209) checkout as a source tree.

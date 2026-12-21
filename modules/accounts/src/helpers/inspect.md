@@ -111,11 +111,27 @@ rehearsal of the transaction.
 
 ## Migration inventory
 
-`migration` uses the same block as `erc8286.blockNumber`. The current Kernel,
-Nexus and Safe7579 profiles have `classification` set to `erc4337-only`,
-even when the account claims all four frame modes. This limits the available
-route. Check `verified` separately before relying on any ERC-4337 authority.
-Unrecognized families have classification `unknown`.
+Read `migration.classification` at the same block as `erc8286.blockNumber`.
+
+| Classification | Meaning |
+| --- | --- |
+| `unknown` | No recognized ERC-7579 family. A native Safe may still have readable owners. |
+| `unverified` | A family was recognized but the selected ERC-4337 path failed verification. Check `verificationError`. |
+| `erc4337-only` | The selected authority passed the ERC-4337 checks. Use `accounts:tx --via 4337`. |
+
+`migration.profile` names the pinned build on success and is otherwise null.
+Read it alongside `migration.account.authority`. Evidence version 1 has
+`scope` set to `build`. The field
+`migration.evidence.localRehearsal` is `modeled` for a build and signer
+configuration covered by a local example, `untested` for a verified profile
+outside those examples, or `unknown` when verification failed.
+`method` names the example or is null. A match does not establish that
+this wallet has the required modules, permissions or policy settings.
+
+`migration.evidence.clientReplay` remains `unverified`. All profiles have
+`migration.framesAvailable` set to false, even if a type-11 module is
+installed or all four SENDER modes answer true. Read `migration.blockers`
+and `migration.nextStep` before planning changes.
 
 - `migration.account` identifies the observed family, address, implementation
   or singleton, and the selected authority, validator, signers and numeric
@@ -139,9 +155,7 @@ Unrecognized families have classification `unknown`.
   or EIP-8151 enforcement. `balanceWei` is a decimal string or null when
   unavailable. Token balances need separate reads.
 
-Review `migration.blockers` before planning any change. An authorized upgrade
-needs a documented storage layout and paired tests of allowed and denied
-calls. No such plan is registered. For a new address, review assets, roles
-and approvals individually. Inspection leaves application success, relay
-eligibility, ERC-1271 and permit behavior unknown. A rejected frame operation
-never triggers an automatic ERC-4337 retry.
+Inspection leaves application success, relay eligibility, ERC-1271 and
+permit behavior unknown. There is no automatic retry through ERC-4337.
+See the [migration checklist](/guides/smart-accounts/#assess-a-frames-migration)
+before changing the implementation or moving to a new address.
