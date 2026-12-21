@@ -251,3 +251,39 @@ export function sharedChain(
   if (!experimental) return undefined;
   return moduleExtraChains.find((def) => def.id === chainId && def.sharedId);
 }
+
+/** Public relay URLs only. Operators keep upstream credentials at the relay. */
+export function parseBundlers(setting?: string): Record<number, string> {
+  if (!setting) return {};
+  try {
+    const endpoints = JSON.parse(setting);
+    if (!endpoints || Array.isArray(endpoints) || typeof endpoints !== "object")
+      throw Error();
+    for (const [id, value] of Object.entries(endpoints)) {
+      if (
+        !/^[1-9]\d*$/.test(id) ||
+        !Number.isSafeInteger(Number(id)) ||
+        typeof value !== "string"
+      )
+        throw Error();
+      const url = new URL(value);
+      if (
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        !(
+          url.protocol === "https:" ||
+          (url.protocol === "http:" &&
+            browserSafeUrl(value) === value &&
+            value.startsWith("http://"))
+        )
+      )
+        throw Error();
+    }
+    return endpoints;
+  } catch {
+    throw Error("Invalid VITE_BUNDLER_URLS");
+  }
+}
+export const bundlerUrls = parseBundlers(import.meta.env.VITE_BUNDLER_URLS);

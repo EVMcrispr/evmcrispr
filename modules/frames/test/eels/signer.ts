@@ -11,7 +11,7 @@ export async function leanSphincsTestSigner(
   const request = (op: string, inputs = {}, signal?: AbortSignal) => {
     signal?.throwIfAborted();
     return JSON.parse(
-      execFileSync(python, [`${import.meta.dir}/signer.py`], {
+      execFileSync(python, [`${import.meta.dirname}/signer.py`], {
         encoding: "utf8",
         input: JSON.stringify({ fixture, op, ...inputs }),
       }),

@@ -44,9 +44,19 @@ function validBytes(value: unknown, length?: number) {
   );
 }
 
+/** Public inputs needed to interpret an accepted receipt. No signing authority. */
+export interface ProofReceiptContext {
+  txHash: Hex;
+  payer: Address;
+  operations: readonly Pick<
+    ProofFrameReview["operations"][number],
+    "operation" | "flags" | "executionGas" | "stateGas" | "target" | "valueWei"
+  >[];
+}
+
 function checkEntry(
   entry: Entry,
-  operation: ProofFrameReview["operations"][number],
+  operation: ProofReceiptContext["operations"][number],
 ) {
   fields(entry, "status", "gasUsed", "logs");
   const { status, gasUsed, logs } = entry;
@@ -96,9 +106,9 @@ function checkEntry(
 }
 
 // EIP-7708 emits the frame's ETH transfer before executing the callee.
-function checkTransfer(review: ProofFrameReview, frame: ProofFrameOutcome) {
+function checkTransfer(review: ProofReceiptContext, frame: ProofFrameOutcome) {
   const { target, valueWei } = review.operations[frame.index];
-  const sender = review.request.sender.toLowerCase();
+  const sender = review.payer.toLowerCase();
   if (valueWei === 0n || target.toLowerCase() === sender) return;
   const event = frame.logs[0];
   requireValid(
@@ -107,8 +117,7 @@ function checkTransfer(review: ProofFrameReview, frame: ProofFrameOutcome) {
       event.topics.length === 3 &&
       event.topics[0].toLowerCase() ===
         "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef" &&
-      event.topics[1].toLowerCase() ===
-        padHex(review.request.sender).toLowerCase() &&
+      event.topics[1].toLowerCase() === padHex(review.payer).toLowerCase() &&
       event.topics[2].toLowerCase() === padHex(target).toLowerCase() &&
       event.data.toLowerCase() === numberToHex(valueWei, { size: 32 }),
   );
@@ -120,6 +129,22 @@ export function decodeProofFrameReceipt(
   input: unknown,
 ) {
   requireSelfPaidReview(review);
+  return decodeAcceptedProofReceipt(
+    {
+      payer: review.request.sender,
+      txHash: review.txHash,
+      operations: review.operations,
+    },
+    input,
+  );
+}
+
+/** For read-only status lookup. The caller must supply the original public
+ * context. This cannot authenticate a review or authorize a transaction. */
+export function decodeAcceptedProofReceipt(
+  review: ProofReceiptContext,
+  input: unknown,
+) {
   let receipt: ProofFrameReceipt;
   try {
     receipt = structuredClone(input) as ProofFrameReceipt;
@@ -132,7 +157,7 @@ export function decodeProofFrameReceipt(
     validBytes(transactionHash, 32) &&
       transactionHash.toLowerCase() === review.txHash.toLowerCase() &&
       validBytes(payer, 20) &&
-      payer.toLowerCase() === review.request.sender.toLowerCase() &&
+      payer.toLowerCase() === review.payer.toLowerCase() &&
       Array.isArray(frames) &&
       frames.length === review.operations.length,
   );

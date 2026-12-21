@@ -10,6 +10,7 @@ import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { type Alias, defineConfig, type Plugin } from "vite";
+import { operatorFile } from "./src/config/frames-build.ts";
 
 // ---------------------------------------------------------------------------
 // EVMcrispr module auto-discovery plugin
@@ -287,6 +288,22 @@ export default defineConfig({
     include: baseUiModules(path.resolve(APP_DIR, "../../packages/ui/src")),
   },
   plugins: [
+    {
+      name: "frames-operator",
+      load(id) {
+        if (id !== path.resolve(APP_DIR, "src/config/frames-operator.ts"))
+          return;
+        const file = operatorFile(
+          ["true", "1"].includes(
+            this.environment.config.env.VITE_PUBLIC_EXPERIMENTAL,
+          ),
+          process.env.EVMCRISPR_FRAMES_HOST,
+        );
+        if (!file) return;
+        if (!statSync(file).isFile()) throw Error("Invalid Frames adapter");
+        return `export const frameFactory = async () => (await import(${JSON.stringify(file)})).default()`;
+      },
+    },
     evmcrisprModules(path.resolve(APP_DIR, "../../modules")),
     fixNoirWasmInfinityTdz(),
     monacoAssets(),

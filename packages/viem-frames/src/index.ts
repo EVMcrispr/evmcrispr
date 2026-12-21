@@ -15,14 +15,17 @@ export {
   leanSphincs,
   type ProofFrameDeployment,
   type ProofFrameRpc,
+  pinRequirements as pinProofFrameDeployment,
   proofFrameCandidate,
   verifyProofFrameDeployment,
   verifySecp256k1Deployment,
 } from "./proof-profile";
 export {
+  decodeAcceptedProofReceipt,
   decodeProofFrameReceipt,
   type ProofFrameOutcome,
   type ProofFrameReceipt,
+  type ProofReceiptContext,
 } from "./proof-receipt";
 export {
   finalizeProofFrameTransaction,

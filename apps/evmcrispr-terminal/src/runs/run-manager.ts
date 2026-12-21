@@ -26,6 +26,11 @@ import {
   emptyConsole,
   reduceConsole,
 } from "@evmcrispr/editor";
+import type {
+  LocalFrameContext,
+  LocalFrameHost,
+  LocalFrameStatus,
+} from "@evmcrispr/module-frames";
 import type { Action, ChainDef } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import {
@@ -51,6 +56,7 @@ import {
 } from "../wallet/shared-chain";
 import { normaliseAction } from "./action-summary";
 import { appendOutput, boundErrors } from "./bounds";
+import { chainReader, frameDisplay, frameHistory } from "./frames";
 import { createGate, type Gate, type Held } from "./gate";
 import { makeSafeBatchedHandler, reachesWallet } from "./handlers";
 import { guardWallet, type WalletGuard } from "./wallet-guard";
@@ -110,6 +116,7 @@ export interface Wallet {
 }
 
 export interface RunManager {
+  readonly frameStatus: ReturnType<typeof frameHistory>["store"];
   /** Runs of this tab, by run id. Written only by the manager. */
   readonly store: StoreApi<Record<string, LiveRun>>;
   /** Starts a run of the space's script as it is now. A real run needs the
@@ -134,7 +141,9 @@ export interface RunDeps {
   changes: Changes;
   now(): number;
   me(): Author;
-  createWorker(): WorkerEvml;
+  frames?(notify: (status: LocalFrameStatus) => void): Promise<LocalFrameHost>;
+  recoverFrame?(context: LocalFrameContext): Promise<LocalFrameStatus>;
+  createWorker(host?: LocalFrameHost): WorkerEvml;
   wallet(): Promise<Wallet>;
   /** How long a cancelled run may take to stop before it is ended anyway
    *  (default 3 s: past the worker's own kill grace). */
@@ -171,6 +180,7 @@ const switchTo = (chainId: number): Action => ({
 export function createRunManager(deps: RunDeps): RunManager {
   const { spaces, locks, records, changes, now, me } = deps;
   const store = createStore<Record<string, LiveRun>>(() => ({}));
+  const history = frameHistory();
   /** What only the manager needs to drive a run it started. */
   const controls = new Map<
     string,
@@ -273,7 +283,7 @@ export function createRunManager(deps: RunDeps): RunManager {
       return refuse("missing");
     if (real) starting.delete(spaceId);
 
-    const evml = deps.createWorker();
+    let evml: WorkerEvml | undefined;
     const abort = new AbortController();
     const startedAt = now();
     const by = me();
@@ -456,14 +466,18 @@ export function createRunManager(deps: RunDeps): RunManager {
         pausedBy: undefined,
       });
       over = true;
-      evml.terminate();
+      evml?.terminate();
       alive();
       spaceLock?.();
       spaces.release(spaceId);
       return status;
     };
 
-    const execute = async (wallet: Wallet) => {
+    const execute = async (
+      evml: WorkerEvml,
+      wallet: Wallet,
+      frames?: LocalFrameHost,
+    ) => {
       guard =
         wallet.client &&
         guardWallet(wallet.client, {
@@ -553,7 +567,22 @@ export function createRunManager(deps: RunDeps): RunManager {
         ),
         // An operation whose wallet prompt may show only a hash needs
         // explicit review even when the run is already on screen.
-        module: (action, ctx) => {
+        module: async (action, ctx) => {
+          if (
+            frames &&
+            action.module === "frames" &&
+            action.kind === "erc8286"
+          ) {
+            const prepared = await frames.prepare(action, abort.signal);
+            const displayed = frameDisplay(action, prepared);
+            return gated<typeof action>(async (_, host) => {
+              if (!host.approveReviewed)
+                throw Error("This host cannot approve a module action");
+              const { approve: approveFrame } = frames;
+              approveFrame(action, prepared.digest);
+              return host.approveReviewed(action);
+            }, true)(displayed, ctx);
+          }
           if (!action.description.requireReview)
             return gated(pass)(action, ctx);
           return gated<typeof action>(async (reviewed, host) => {
@@ -569,6 +598,9 @@ export function createRunManager(deps: RunDeps): RunManager {
         .with({ account: wallet.address, ...listeners })
         .script(text)
         .execute(guard?.client, {
+          // Core otherwise tries to align a script without a leading
+          // switch to mainnet. The configured host starts on 31337.
+          prepareChains: !frames,
           signal: abort.signal,
           handlers,
           // The change of chain asked before the script starts is a wallet
@@ -607,6 +639,14 @@ export function createRunManager(deps: RunDeps): RunManager {
     const ended = (async (): Promise<RunStatus> => {
       try {
         const wallet = await deps.wallet();
+        const frames = deps.frames
+          ? await Promise.race([
+              deps.frames((status) => history.record(runId, status)),
+              stopped,
+            ])
+          : undefined;
+        if (cancelled) return finish("cancelled");
+        evml = deps.createWorker(frames);
         if (!real) {
           const result = await Promise.race([
             evml
@@ -623,7 +663,16 @@ export function createRunManager(deps: RunDeps): RunManager {
           if (cancelled) return finish("cancelled");
           return finish(success ? "success" : "error", error ? [error] : []);
         }
-        const { executed } = await Promise.race([execute(wallet), stopped]);
+        const { executed } = await Promise.race([
+          execute(
+            evml,
+            frames && !wallet.client && !wallet.address
+              ? { ...wallet, client: chainReader(frames.config) }
+              : wallet,
+            frames,
+          ),
+          stopped,
+        ]);
         update(runId, (r) => ({
           ...r,
           executed,
@@ -708,6 +757,8 @@ export function createRunManager(deps: RunDeps): RunManager {
     const free: string[] = [];
     const all = space.timeline.getState().runs as ReadonlyMap<string, Run>;
     for (const record of all.values()) {
+      if (deps.recoverFrame && !controls.has(record.id) && !record.unverified)
+        void history.recover(record.id, deps.recoverFrame);
       if (!isUnfinished(record) || controls.has(record.id)) continue;
       const lock = lockNames.running(record.id);
       const release = await locks.tryHold(lock);
@@ -732,6 +783,7 @@ export function createRunManager(deps: RunDeps): RunManager {
 
   return {
     store,
+    frameStatus: history.store,
     start,
     resume: (runId, shown) => controls.get(runId)?.resume(shown),
     cancel: (runId) => controls.get(runId)?.cancel(),

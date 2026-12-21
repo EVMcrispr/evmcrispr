@@ -120,7 +120,7 @@ export async function verifySecp256k1Deployment(
   );
 }
 
-function pinRequirements(
+export function pinRequirements(
   trusted: ProofFrameDeployment,
   expectedChain: bigint,
   requiredVerifiers: readonly Address[],

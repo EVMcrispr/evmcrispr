@@ -1,21 +1,40 @@
 import {
   createWorkerEvml,
   type WorkerEvml,
+  type WorkerLike,
 } from "@evmcrispr/core/worker-client";
+import type { LocalFrameHost } from "@evmcrispr/module-frames";
 import { moduleEntries } from "@evmcrispr/modules";
-import { rpcUrls } from "../config/rpc";
+import { isExperimentalEnabled } from "@evmcrispr/sdk/host";
+import { bundlerUrls, rpcUrls } from "../config/rpc";
 
-/** A worker-backed `evml` of its own, spawned when first used. Each run
- *  gets one: cancelling a run that will not stop ends by killing its
- *  worker, and a shared one would take every other run with it. */
-export function createRunWorker(): WorkerEvml {
+function spawnWorker() {
+  return new Worker(new URL("../workers/evml.worker.ts", import.meta.url), {
+    type: "module",
+  });
+}
+
+/** One worker per run. Only main-thread core receives the sender class. */
+export function createRunWorker(
+  host?: LocalFrameHost,
+  spawn: () => WorkerLike = spawnWorker,
+  bundlers = bundlerUrls,
+): WorkerEvml {
+  if (host && !isExperimentalEnabled())
+    throw Error("Experimental Frames disabled");
   return createWorkerEvml(
-    () =>
-      new Worker(new URL("../workers/evml.worker.ts", import.meta.url), {
-        type: "module",
-      }),
-    // A module's actions are sent here, on the main thread, by the module:
-    // it is loaded on the first one.
-    { rpcUrls, modules: moduleEntries },
+    () => {
+      const worker = spawn();
+      worker.postMessage({ frames: host?.config });
+      return worker;
+    },
+    {
+      bundlerUrls: bundlers,
+      rpcUrls: host ? { ...rpcUrls, 31337: host.config.rpcUrl } : rpcUrls,
+      chainId: host ? 31337 : undefined,
+      modules: moduleEntries.map((entry) =>
+        host && entry.name === "frames" ? host.module : entry,
+      ),
+    },
   );
 }

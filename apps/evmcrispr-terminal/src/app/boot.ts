@@ -3,6 +3,7 @@ import type { Author } from "@evmcrispr/space";
 import { getConnection, getWalletClient } from "@wagmi/core";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createIdbChatStore, type IdbChatStore } from "../assistant/chat-store";
+import { frameFactory } from "../config/frames-operator";
 import { config as wagmiConfig } from "../config/wagmi";
 import { createRunManager, type RunManager } from "../runs/run-manager";
 import { createRunWorker } from "../runs/worker";
@@ -75,6 +76,7 @@ export async function boot(): Promise<App> {
   await chats.ready;
   if (storage.persistent && navigator.storage?.persist)
     askToPersist(spaces, () => navigator.storage.persist());
+  const factory = frameFactory;
   const runs = createRunManager({
     spaces,
     locks,
@@ -83,6 +85,24 @@ export async function boot(): Promise<App> {
     now: Date.now,
     me,
     createWorker: createRunWorker,
+    frames:
+      factory &&
+      (async (notify) => {
+        try {
+          const { createLocalFrameHost } = await import(
+            "@evmcrispr/module-frames"
+          );
+          return createLocalFrameHost(await factory(), notify);
+        } catch {
+          throw Error("Unable to configure local Frames");
+        }
+      }),
+    recoverFrame:
+      factory &&
+      (async (context) => {
+        const { recoverLocalFrame } = await import("@evmcrispr/module-frames");
+        return recoverLocalFrame(await factory(), context);
+      }),
     wallet: async () => {
       const { address, connector } = getConnection(wagmiConfig);
       return {

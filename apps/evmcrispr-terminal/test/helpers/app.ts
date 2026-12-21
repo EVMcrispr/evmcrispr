@@ -3,7 +3,11 @@ import type { Transport } from "viem";
 import { createStore } from "zustand/vanilla";
 import type { App } from "../../src/app/boot";
 import { createIdbChatStore } from "../../src/assistant/chat-store";
-import { createRunManager, type Wallet } from "../../src/runs/run-manager";
+import {
+  createRunManager,
+  type RunDeps,
+  type Wallet,
+} from "../../src/runs/run-manager";
 import { createSpaces } from "../../src/space/spaces";
 import { tabTransport } from "../../src/space/tab-transport";
 import { createChanges } from "../../src/storage/changes";
@@ -29,6 +33,7 @@ export function testBrowser() {
     storage,
     tab(
       options: {
+        frames?: RunDeps["frames"];
         evml?: () => WorkerEvml;
         wallet?: () => Promise<Wallet>;
         sharedChainTransports?: Record<number, Transport>;
@@ -68,6 +73,7 @@ export function testBrowser() {
         now,
         me,
         createWorker,
+        frames: options.frames,
         cancelGraceMs: 20,
         sharedChainTransports: options.sharedChainTransports,
         wallet:

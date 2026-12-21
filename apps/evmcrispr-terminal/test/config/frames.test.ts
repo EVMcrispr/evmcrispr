@@ -1,0 +1,130 @@
+import { expect, test } from "bun:test";
+import {
+  createLocalFrameHost,
+  type LocalFrameAdapter,
+  referenceFrameAccount,
+} from "@evmcrispr/module-frames";
+import { proofFrameCandidate as candidate } from "@evmcrispr/viem-frames";
+import { padHex } from "viem";
+import * as adapter from "../../src/config/frames-build";
+import * as networks from "../../src/config/rpc";
+import * as worker from "../../src/runs/worker";
+import { workerTag } from "../../src/workers/worker-tag";
+
+test("a disabled build never resolves an operator module and a relative path cannot select one", () => {
+  expect(adapter.operatorFile(false, "/tmp/example.ts")).toBeUndefined();
+  for (const path of ["./host", "//server/share", "https://example.org"])
+    expect(() => adapter.operatorFile(true, path)).toThrow();
+  expect(adapter.operatorFile(true, "/tmp/example.ts")).toBe("/tmp/example.ts");
+});
+
+test("bundler settings are public per-chain URLs, with no default endpoint", () => {
+  expect(networks.parseBundlers()).toEqual({});
+  expect(
+    networks.parseBundlers(
+      '{"1":"https://relay.example/rpc","31337":"http://localhost:3003"}',
+    ),
+  ).toEqual({ 1: "https://relay.example/rpc", 31337: "http://localhost:3003" });
+  for (const input of [
+    '{"01":"https://relay"}',
+    '{"1":"http://relay"}',
+    '{"1":"https://secret@relay"}',
+    '{"1":"https://relay/?token=x"}',
+    "[]",
+  ])
+    expect(() => networks.parseBundlers(input)).toThrow();
+});
+
+test("a configured run starts with public pins alone and routes script reads to its own node", async () => {
+  const publicKey = padHex("0x01", { size: 20 });
+  const { profile } = referenceFrameAccount({
+    signer: publicKey,
+    chainId: 31337,
+  });
+  const config = {
+    publicKey,
+    profiles: [profile],
+    rpcUrl: "http://localhost:9876",
+    credential: "SECRET",
+    deployment: {
+      profileId: candidate.id,
+      specCommit: candidate.specCommit,
+      chainId: 31337n,
+      genesisHash: padHex("0x01"),
+      fixtureRelease: "local",
+      fork: { name: "local", timestamp: 0n },
+      verifiers: [candidate.provisionalVerifiers.secp256k1],
+      rpcMethods: ["eth_chainId", "eth_getBlockByNumber"],
+    },
+  };
+  const fail = async () => {
+    throw Error("SECRET");
+  };
+  const host = createLocalFrameHost({
+    config,
+    send: fail,
+    wait: fail,
+    openFork: fail,
+    provider: fail,
+  } as LocalFrameAdapter);
+  const messages: unknown[] = [];
+  const spawn = () => ({
+    postMessage(message: unknown) {
+      messages.push(structuredClone(message));
+    },
+    addEventListener(
+      type: string,
+      dispatch: (event: { data: { kind: string } }) => void,
+    ) {
+      if (type === "message") dispatch({ data: { kind: "ready" } });
+    },
+    terminate() {},
+  });
+  const before = process.env.VITE_PUBLIC_EXPERIMENTAL;
+  try {
+    process.env.VITE_PUBLIC_EXPERIMENTAL = "true";
+    const client = worker.createRunWorker(host, spawn, {
+      31337: "http://localhost:9090",
+    });
+    const done = client
+      .script("print 1")
+      .simulate()
+      .catch(() => {});
+    await Promise.resolve();
+    expect(messages[0]).toEqual({ frames: host.config });
+    expect(messages[0]).not.toHaveProperty("frames.credential");
+    expect(messages[1]).toMatchObject({
+      config: {
+        chainId: 31337,
+        rpcUrls: { 31337: "http://localhost:9876" },
+        bundlerUrls: { 31337: "http://localhost:9090" },
+      },
+    });
+    client.terminate();
+    await done;
+    const tag = await workerTag(host.config);
+    const reader = await tag.registry.get("frames")!();
+    expect(reader.default).not.toBe(host.module);
+    expect((await workerTag(host.config)).registry).not.toBe(tag.registry);
+    const ordinary = worker.createRunWorker(undefined, spawn);
+    const end = ordinary
+      .script("print 2")
+      .simulate()
+      .catch(() => {});
+    await Promise.resolve();
+    expect(messages[2]).toEqual({ frames: undefined });
+    expect(messages[3]).not.toHaveProperty(
+      "config.rpcUrls.31337",
+      "http://localhost:9876",
+    );
+    ordinary.terminate();
+    await end;
+    process.env.VITE_PUBLIC_EXPERIMENTAL = "false";
+    await expect(workerTag(host.config)).rejects.toThrow();
+    expect(() => worker.createRunWorker(host, spawn)).toThrow();
+    expect((await workerTag()).registry.has("frames")).toBe(false);
+  } finally {
+    if (before === undefined) delete process.env.VITE_PUBLIC_EXPERIMENTAL;
+    else process.env.VITE_PUBLIC_EXPERIMENTAL = before;
+  }
+});

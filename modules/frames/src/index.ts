@@ -116,6 +116,19 @@ export function withFrameAccounts(input: FrameAccountHost): typeof Frames {
   };
 }
 
+export type { LocalFrameConfig } from "./local-config";
+export {
+  createLocalFrameHost,
+  type LocalFrameAdapter,
+  type LocalFrameHost,
+  type LocalFramePreparation,
+  localFrameReader,
+} from "./local-host";
+export {
+  type LocalFrameContext,
+  type LocalFrameStatus,
+  recoverLocalFrame,
+} from "./local-status";
 export {
   finalizeThresholdTransaction,
   reviewThresholdTransaction,

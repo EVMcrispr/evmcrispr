@@ -17,6 +17,7 @@ installed validator whether to approve execution, payment or both.
 | What you want to test | Run from `modules/frames` | What to look for |
 |---|---|---|
 | [Atomic transfers](#simulate-a-self-paid-reference-account) | `bun run example:proof` | An approved batch can still roll back |
+| [CLI and browser approval](#review-the-batch-in-the-cli-and-terminal) | `bun run example:cli` and `bun run example:terminal` | Check simulated receipts again after reload |
 | [Changing keys](#rehearse-a-validator-change-at-the-same-address) | `bun run example:migration` | The old signature verifies but loses authority |
 | [Separate fee payment](#try-a-threshold-sender-with-a-separate-payer) | `bun run example:sponsored` | The sender spends 19 wei and the payer covers gas |
 
@@ -129,6 +130,95 @@ this fixture. Rehearse again if you change the calls.
 `--max-fee` caps the **total gas charge in wei**. The account also needs
 funds for the values it sends. `--max-priority-fee-per-gas` caps the tip
 in wei per gas. Raising the fee cap cannot fix a frame that runs out of gas.
+
+## Review the batch in the CLI and terminal
+
+Keep `EELS_PYTHON` from [the local setup](#try-leansphincs-locally).
+Start in `modules/frames` with Node.js 24 or later on your path. Build
+the CLI and install Playwright's Chromium if it isn't already available.
+
+```sh
+(cd ../../packages/cli && bun run build)
+(cd ../../apps/evmcrispr-terminal && bunx playwright install chromium)
+bun --no-env-file run example:cli
+bun --no-env-file run example:terminal
+```
+
+Each runner starts a fresh loopback Anvil on chain 31337, pins its genesis,
+deploys the account and funds it with one test ETH. The CLI uses protocol
+dispatch (route 0). Chromium runs the built experimental terminal on
+`127.0.0.1:4174` with contract dispatch (route 1). Leave that port free.
+The examples approve two fixed test scripts automatically, including
+the deliberate revert.
+
+| Signed simulation | Frame 3 | Frame 4 | Recipient gains |
+|---|---|---|---|
+| Send 7 then 12 wei | committed | committed | 19 wei |
+| Send 7 wei then call an unknown method | rolled-back | reverted | 0 wei |
+
+In both cases the adapter verifies the proof locally and checks the balance
+change on a fresh revm fork. The transport fixture converts that execution
+into a **simulated receipt**. The second CLI run exits with a failure even
+though the receipt says included. Neither acceptance nor an aggregate
+success tells you which transfers took effect. Public inclusion still
+requires a separately verified network deployment that accepts this format
+and returns usable frame receipts.
+
+### Choose a trusted operator
+
+The examples in `test/examples/hosts/` need the disposable runner. For your
+own local setup supply a trusted file whose default export is a factory
+returning a fresh `LocalFrameAdapter` or a promise of one. Its `config`
+pins the loopback RPC, deployment, profiles and public signer identity.
+Keep signing, independent proof verification, disposable fork creation,
+submission to your local simulator and receipt lookup in the host.
+The worker only gets public configuration for reads and unsigned simulation.
+Keep the factory free of signing and submission side effects because
+recovery can also instantiate it.
+
+* **CLI.** The adapter runs with your process permissions. Use an absolute
+  path to code you have reviewed. Run
+  `evmcrispr run batch.evml --experimental --frames-host /absolute/adapter.mjs`.
+  Inspect the review on stderr and type `yes` at the interactive prompt.
+  For a noninteractive run, review the printed digest and repeat the
+  command with `--approve-frame DIGEST` for one action. Keep
+  `--approve-user-op` for ERC-4337.
+* **Terminal.** In `apps/evmcrispr-terminal`, build with
+  `VITE_PUBLIC_EXPERIMENTAL=true EVMCRISPR_FRAMES_HOST=/absolute/adapter.ts bun run build`.
+  Treat every bundled value as public. Keep keys and credentials outside
+  the browser. The example uses a one-use Playwright binding on the test
+  page to reach the Python signer without opening a signing endpoint.
+  Select **Run** and check the held action before choosing **Approve**.
+
+Check the network and genesis, account, route, validator, public signer,
+payer, nonce and transaction hash. Review the call data, values and atomic
+groups. Compare estimated gas and fees with the explicit limits and fee
+cap. Unsigned rehearsal predicts outcomes without proving authorization.
+Cancel if a prediction surprises you. A changed review needs fresh approval.
+
+Configure ERC-4337 separately. For example, set
+`VITE_BUNDLER_URLS='{"31337":"http://127.0.0.1:9090"}'` at terminal build
+time to select a local bundler by chain ID. These URLs are public. Put
+any upstream credentials behind your own relay. A missing bundler
+leaves that chain without ERC-4337 submission. Frames never uses the
+bundler as a fallback.
+
+### Recover a receipt
+
+At `Frames submitting`, the CLI prints the public recovery context and
+the terminal saves it locally before contacting the transport. Save only
+the JSON after `Frame context` from CLI stderr in `context.json`. Run
+`evmcrispr frame-status context.json --experimental --frames-host /absolute/adapter.mjs`.
+In the terminal reload the space and open **previous entries**. The browser
+uses local storage for public receipt context. Recovery looks up status
+without signing or resubmitting. The examples discard their simulated
+receipts on teardown, so they check recovery before stopping Anvil.
+
+`Frames accepted` means the transport returned the expected hash. If you
+interrupt or reload before acknowledgement, acceptance is unknown. Use
+read-only recovery and do not resubmit. A receipt timeout means
+pending. Only a confirmed drop allows a bounded retry with identical bytes
+during the live run. Drop and timeout tests use synthetic transport events.
 
 ## Rehearse a validator change at the same address
 
