@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  createLocalFrameHost,
+  createFrameHost,
   type LocalFrameAdapter,
   referenceFrameAccount,
 } from "@evmcrispr/module-frames";
@@ -35,7 +35,12 @@ test("bundler settings are public per-chain URLs, with no default endpoint", () 
     expect(() => networks.parseBundlers(input)).toThrow();
 });
 
-test("a configured run starts with public pins alone and routes script reads to its own node", async () => {
+for (const chainId of [31337, 705632405])
+  test(`a configured run exposes only public pins and routes script reads to its own node on ${chainId}`, () =>
+    checkWorker(chainId));
+
+async function checkWorker(chainId: number) {
+  const devnet = chainId === 705632405;
   const publicKey = padHex("0x01", { size: 20 });
   const { profile } = referenceFrameAccount({
     signer: publicKey,
@@ -60,13 +65,34 @@ test("a configured run starts with public pins alone and routes script reads to 
   const fail = async () => {
     throw Error("SECRET");
   };
-  const host = createLocalFrameHost({
-    config,
-    send: fail,
-    wait: fail,
-    openFork: fail,
-    provider: fail,
-  } as LocalFrameAdapter);
+  const key = padHex("0x01", { size: 36 });
+  const fixture = {
+    format: "devnet0-local",
+    publicKey: key,
+    rpcUrl: config.rpcUrl,
+    credential: "SECRET",
+    deployment: {
+      chainId: 705632405n,
+      genesisHash: config.deployment.genesisHash,
+    },
+  } as const;
+  const host = createFrameHost(
+    devnet
+      ? {
+          config: fixture,
+          signer: { publicKey: key, sign: fail, verify: fail },
+          openFork: fail,
+          send: fail,
+          wait: fail,
+        }
+      : ({
+          config,
+          send: fail,
+          wait: fail,
+          openFork: fail,
+          provider: fail,
+        } as LocalFrameAdapter),
+  );
   const messages: unknown[] = [];
   const spawn = () => ({
     postMessage(message: unknown) {
@@ -93,10 +119,17 @@ test("a configured run starts with public pins alone and routes script reads to 
     await Promise.resolve();
     expect(messages[0]).toEqual({ frames: host.config });
     expect(messages[0]).not.toHaveProperty("frames.credential");
+    if (devnet)
+      expect(Object.keys(host.config).sort()).toEqual([
+        "deployment",
+        "format",
+        "publicKey",
+        "rpcUrl",
+      ]);
     expect(messages[1]).toMatchObject({
       config: {
-        chainId: 31337,
-        rpcUrls: { 31337: "http://localhost:9876" },
+        chainId,
+        rpcUrls: { [chainId]: "http://localhost:9876" },
         bundlerUrls: { 31337: "http://localhost:9090" },
       },
     });
@@ -114,7 +147,7 @@ test("a configured run starts with public pins alone and routes script reads to 
     await Promise.resolve();
     expect(messages[2]).toEqual({ frames: undefined });
     expect(messages[3]).not.toHaveProperty(
-      "config.rpcUrls.31337",
+      `config.rpcUrls.${chainId}`,
       "http://localhost:9876",
     );
     ordinary.terminate();
@@ -127,4 +160,4 @@ test("a configured run starts with public pins alone and routes script reads to 
     if (before === undefined) delete process.env.VITE_PUBLIC_EXPERIMENTAL;
     else process.env.VITE_PUBLIC_EXPERIMENTAL = before;
   }
-});
+}

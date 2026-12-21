@@ -2,7 +2,10 @@ import { afterAll, beforeAll, expect, it } from "bun:test";
 import type { SimOpcode } from "@evmcrispr/sdk";
 import { silentReport } from "@evmcrispr/sdk/host";
 import { type LocalNode, startNode } from "@evmcrispr/test-utils";
-import { jointDevnet0 } from "@evmcrispr/viem-frames";
+import {
+  finalizeDevnet0Transaction,
+  jointDevnet0,
+} from "@evmcrispr/viem-frames";
 import {
   type Address,
   concatHex,
@@ -29,6 +32,8 @@ import {
 } from "../../src/contracts/artifacts";
 import { devnet0AccountReview } from "../../src/devnet0-account";
 import { devnet0FrameAccount } from "../../src/devnet0-validator";
+import { simulateDevnet0Transaction } from "../../src/simulate/proof";
+import { leanSphincsTestSigner } from "../eels/signer";
 
 let node: LocalNode;
 const chainId = Number(jointDevnet0.chainId);
@@ -47,64 +52,95 @@ it("rejects ambiguous or invalid validator identities", () => {
   expect(() => devnet0FrameAccount(ambiguous)).toThrow();
 });
 
-for (const pq of [false, true]) {
-  const scheme = pq ? "leanSPHINCS" : "secp256k1";
-  it(`deploys a pinned Devnet 0 ${scheme} account, and approves only a matching stack claim`, async () => {
-    const client = createTestClient({
-      mode: "anvil",
-      transport: http(node.url),
-      pollingInterval: 10,
-    })
-      .extend(publicActions)
-      .extend(walletActions);
-    const owner = (await client.getAddresses())[0]!;
-    const route = pq ? 1 : 0;
-    const ref = devnet0FrameAccount(
-      pq ? { publicKey, route } : { signer, route },
+async function deploy(ref: ReturnType<typeof devnet0FrameAccount>) {
+  const client = createTestClient({
+    mode: "anvil",
+    transport: http(node.url),
+    pollingInterval: 10,
+  })
+    .extend(publicActions)
+    .extend(walletActions);
+  const owner = (await client.getAddresses())[0]!;
+  const { validator, account, profile, factory, initData } = ref;
+  expect(profile.chainId).toBe(chainId);
+  expect([
+    leanSphincsFrameValidatorAddress,
+    secp256k1FrameValidatorAddress,
+  ]).not.toContain(validator);
+  async function send(to: Address, data: Hex) {
+    const hash = await client.sendTransaction({
+      chain: null,
+      account: owner,
+      to,
+      data,
+      gas: 8000000n,
+    });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe(
+      "success",
     );
-    const { validator, account, profile, factory, initData } = ref;
-    expect(profile.chainId).toBe(chainId);
-    expect([
-      leanSphincsFrameValidatorAddress,
-      secp256k1FrameValidatorAddress,
-    ]).not.toContain(validator);
-    async function send(to: Address, data: Hex) {
-      const hash = await client.sendTransaction({
-        chain: null,
-        account: owner,
-        to,
-        data,
-        gas: 8000000n,
-      });
-      expect((await client.waitForTransactionReceipt({ hash })).status).toBe(
-        "success",
-      );
-    }
-    if (!(await client.getCode({ address: factory })))
-      await send(
-        DETERMINISTIC_DEPLOYER,
-        concatHex([zeroHash, frameAccountFactory8286Bytecode]),
-      );
+  }
+  if (!(await client.getCode({ address: factory })))
+    await send(
+      DETERMINISTIC_DEPLOYER,
+      concatHex([zeroHash, frameAccountFactory8286Bytecode]),
+    );
+  if (!(await client.getCode({ address: validator })))
     await send(
       DETERMINISTIC_DEPLOYER,
       concatHex([zeroHash, ref.validatorBytecode]),
     );
-    await send(
-      factory,
-      encodeFunctionData({
-        abi: frameAccountFactory8286Abi,
-        functionName: "createAccount",
-        args: [route, validator, initData, 0n],
-      }),
-    );
-    for (const [address, hash] of [
-      [account, profile.accountCodeHash],
-      [validator, profile.validators[0].codeHash],
-      [ref.validatorHelper, ref.validatorHelperHash],
-    ] as const) {
-      expect(keccak256((await client.getCode({ address }))!)).toBe(hash);
-    }
+  await send(
+    factory,
+    encodeFunctionData({
+      abi: frameAccountFactory8286Abi,
+      functionName: "createAccount",
+      args: [profile.route, validator, initData, 0n],
+    }),
+  );
+  for (const [address, hash] of [
+    [account, profile.accountCodeHash],
+    [validator, profile.validators[0].codeHash],
+    [ref.validatorHelper, ref.validatorHelperHash],
+  ] as const) {
+    expect(keccak256((await client.getCode({ address }))!)).toBe(hash);
+  }
 
+  return client;
+}
+
+function context(
+  backend: Awaited<ReturnType<typeof createRevmBackend>>,
+  account: Address,
+) {
+  return backend.simContext!(
+    {
+      type: "module",
+      module: "frames",
+      kind: "frame",
+      chainId,
+      from: account,
+      data: {},
+      description: {
+        title: "",
+        detail: "",
+        meta: "",
+        steps: [],
+        notes: [],
+      },
+    },
+    { report: silentReport },
+  );
+}
+
+for (const pq of [false, true]) {
+  const scheme = pq ? "leanSPHINCS" : "secp256k1";
+  it(`deploys a pinned Devnet 0 ${scheme} account, and approves only a matching stack claim`, async () => {
+    const route = pq ? 1 : 0;
+    const ref = devnet0FrameAccount(
+      pq ? { publicKey, route } : { signer, route },
+    );
+    const { account } = ref;
+    await deploy(ref);
     // Exercise the real account and both helper programs. Only the Devnet 0
     // opcodes are supplied by the test. The protocol proof is presumed valid.
     const backend = await createRevmBackend({
@@ -135,24 +171,7 @@ for (const pq of [false, true]) {
       [verifier, key + 1n, digest, false],
       [verifier ^ 2n, key, digest, false],
     ] as const) {
-      const sim = backend.simContext!(
-        {
-          type: "module",
-          module: "frames",
-          kind: "frame",
-          chainId,
-          from: account,
-          data: {},
-          description: {
-            title: "",
-            detail: "",
-            meta: "",
-            steps: [],
-            notes: [],
-          },
-        },
-        { report: silentReport },
-      );
+      const sim = context(backend, account);
       const opcodes: SimOpcode[] = [
         {
           opcode: 0xb0,
@@ -220,3 +239,128 @@ for (const pq of [false, true]) {
     }
   }, 30000);
 }
+
+it.skipIf(!process.env.EELS_PYTHON)(
+  "verifies a route 0 leanSPHINCS envelope and settles its atomic batch on revm",
+  async () => {
+    const identity = await leanSphincsTestSigner();
+    const options = { publicKey: identity.publicKey, route: 0 } as const;
+    const ref = devnet0FrameAccount(options);
+    const { account } = ref;
+    const client = await deploy(ref);
+    const funded = 10n ** 18n;
+    await client.setBalance({ address: account, value: funded });
+    await client.mine({ blocks: 1 });
+    const fresh = async () =>
+      context(
+        await createRevmBackend({ chainId, upstreamRpcUrl: node.url }),
+        account,
+      );
+    const nonce = BigInt(
+      await client.getTransactionCount({ address: account }),
+    );
+    const recipient = padHex("0x1234", { size: 20 });
+    const transfer = {
+      mode: "sender",
+      target: recipient,
+      value: 7n,
+      data: "0x",
+      gas: 30000n,
+      stateGas: 200_000n,
+    } as const;
+    const batch = {
+      nonce,
+      fees: { maxFeeWei: 10n ** 16n, maxPriorityFeePerGasWei: 1n },
+      verifyGas: 78000n,
+      body: [
+        { ...transfer, atomic: true },
+        { ...transfer, value: 12n },
+      ],
+    };
+    const review = devnet0AccountReview(options, batch);
+    await expect(
+      simulateDevnet0Transaction(structuredClone(review), await fresh()),
+    ).rejects.toThrow(/original Devnet 0 review/);
+    const preview = await simulateDevnet0Transaction(review, await fresh());
+    expect(preview.authorization).toBe("unknown");
+    expect(preview.txHash).toBeUndefined();
+    async function sign(request: typeof review, digest = request.sigHash) {
+      const signature = await identity.sign(concatHex([digest, "0x00000000"]));
+      return finalizeDevnet0Transaction(request, [
+        concatHex([identity.publicKey, signature]),
+      ]);
+    }
+    const signed = await sign(review);
+    const sim = await fresh();
+    const before = await sim.getBalance(recipient);
+    const verifyLeanSphincs = identity.verify;
+    const bad = await sign(review, zeroHash);
+    await expect(
+      simulateDevnet0Transaction(review, sim, {
+        rawTransaction: bad.serialized,
+        verifyLeanSphincs,
+      }),
+    ).rejects.toThrow(/proof/i);
+    expect(await sim.getNonce(account)).toBe(nonce);
+    const verifiedBytes = {
+      rawTransaction: signed.serialized,
+      verifyLeanSphincs,
+    };
+    // A successful return without the observed digest lookup cannot authorize.
+    const incomplete = await fresh();
+    const call = incomplete.call.bind(incomplete);
+    incomplete.call = async (input) => {
+      const result = await call(input);
+      return {
+        ...result,
+        steps: result.steps?.filter(
+          (s) => s.opcode !== 0xb0 || s.stack[0] !== 8n,
+        ),
+      };
+    };
+    await expect(
+      simulateDevnet0Transaction(review, incomplete, verifiedBytes),
+    ).rejects.toThrow(/HASCLAIM/);
+    expect(await incomplete.getNonce(account)).toBe(nonce);
+    const result = await simulateDevnet0Transaction(review, sim, verifiedBytes);
+    expect(result.authorization).toBe("verified");
+    expect(result.validation).toMatchObject({
+      scheme: "leanSPHINCS",
+      hasClaim: true,
+      approve: 3,
+    });
+    expect(result.txHash).toBe(signed.txHash);
+    expect(result.execution).toBe("success");
+    expect(result.frameReceipts.map((f) => f.status)).toEqual([
+      "success",
+      "success",
+      "success",
+      "success",
+    ]);
+    expect((await sim.getBalance(recipient)) - before).toBe(19n);
+    expect(await sim.getBalance(account)).toBe(funded - 19n - result.fee);
+    expect(await sim.getNonce(account)).toBe(nonce + 1n);
+    const failing = devnet0AccountReview(options, {
+      ...batch,
+      body: [
+        batch.body[0],
+        { ...transfer, target: account, value: 0n, data: "0xdeadbeef" },
+      ],
+    });
+    await expect(
+      simulateDevnet0Transaction(failing, await fresh(), verifiedBytes),
+    ).rejects.toThrow(/differs/);
+    const fork = await fresh();
+    const rolledBack = await simulateDevnet0Transaction(failing, fork, {
+      rawTransaction: (await sign(failing)).serialized,
+      verifyLeanSphincs,
+    });
+    expect(rolledBack.execution).toBe("reverted");
+    expect(rolledBack.frameReceipts[2].rolledBack).toBe(true);
+    expect(rolledBack.frameReceipts[3].status).toBe("reverted");
+    expect(await fork.getBalance(recipient)).toBe(before);
+    expect(await fork.getBalance(account)).toBe(funded - rolledBack.fee);
+    expect(await fork.getNonce(account)).toBe(nonce + 1n);
+  },
+  30000,
+);

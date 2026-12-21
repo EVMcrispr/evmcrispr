@@ -5,20 +5,22 @@ import {
   words,
 } from "@evmcrispr/sdk";
 import {
+  type Devnet0Review,
+  decodeDevnet0Transaction,
+  devnet0Budget,
+  finalizeDevnet0Transaction,
+  leanSphincs,
   type ProofFrameHost,
   type ProofFrameReview,
   proofFrameBudget,
   proofFrameCandidate,
+  requireDevnet0Review,
   requireSelfPaidReview,
+  verifyDevnet0Signatures,
   verifyProofFrameSignature,
 } from "@evmcrispr/viem-frames";
-import { type Hex, numberToHex, padHex, zeroAddress } from "viem";
-import {
-  APPROVE,
-  proofOpcodes,
-  referenceValidation,
-  validationOpcodes,
-} from "./proof-opcodes";
+import { type Hex, numberToHex, padHex, zeroAddress, zeroHash } from "viem";
+import { APPROVE, proofOpcodes, referenceValidation } from "./proof-opcodes";
 
 const ENTRY_POINT = padHex("0xaa", { size: 20 });
 const SELFDESTRUCT = 0xff;
@@ -60,6 +62,23 @@ function frame(
   };
 }
 
+function simulationInput(
+  review: ProofFrameReview | Devnet0Review,
+  sim: ModuleActionSimCtx,
+  options: ProofSimulationOptions,
+) {
+  const { chainId, blobVersionedHashes } = review.request;
+  const { signal, rawTransaction, verifyLeanSphincs } = options;
+  signal?.throwIfAborted();
+  if (chainId !== BigInt(sim.chainId))
+    throw Error("Proof review chain differs from fork");
+  if (blobVersionedHashes.length)
+    throw Error("Unsupported blobs in proof simulation");
+  if ("rawTransaction" in options && typeof rawTransaction !== "string")
+    throw Error("Expected raw transaction for signed simulation");
+  return { signal, rawTransaction, verifyLeanSphincs };
+}
+
 /** Run a self-paid reference transaction on a fresh action context. Without
  * bytes, budget the full validation limits and impersonate the sender. */
 export async function simulateProofFrameTransaction(
@@ -68,24 +87,90 @@ export async function simulateProofFrameTransaction(
   options: ProofSimulationOptions = {},
 ) {
   const { scheme } = requireSelfPaidReview(review);
-  const { sender, frames, chainId, nonce, blobVersionedHashes } =
-    review.request;
-  const { signal, rawTransaction, verifyLeanSphincs } = options;
-  signal?.throwIfAborted();
-  if (chainId !== BigInt(sim.chainId))
-    throw Error("Proof review chain differs from fork");
-  if (blobVersionedHashes.length)
-    throw Error("Unsupported blobs in proof simulation");
+  const { signal, rawTransaction, verifyLeanSphincs } = simulationInput(
+    review,
+    sim,
+    options,
+  );
   const budget = proofFrameBudget(review.request, sim.baseFee);
-  const signed = "rawTransaction" in options;
-  if (signed) {
-    if (typeof rawTransaction !== "string")
-      throw Error("Expected raw transaction for signed simulation");
+  if (rawTransaction !== undefined)
     await verifyProofFrameSignature(review, rawTransaction, {
+      signal,
+      verifyLeanSphincs,
+    });
+  return execute(review, sim, {
+    scheme,
+    budget,
+    txHash: review.txHash,
+    signed: rawTransaction !== undefined,
+    signal,
+  });
+}
+
+/** Devnet 0 commits to the witness in its transaction ID. An unsigned
+ * rehearsal therefore has no txHash, even though its signing hash is final. */
+export async function simulateDevnet0Transaction(
+  review: Devnet0Review,
+  sim: ModuleActionSimCtx,
+  options: ProofSimulationOptions = {},
+) {
+  requireDevnet0Review(review);
+  const [proof, verify, ...calls] = review.request.frames;
+  if (
+    proof?.mode !== 3 ||
+    proof.target?.toLowerCase() !== leanSphincs.verifier ||
+    proof.proofLength !==
+      leanSphincs.publicKeyBytes + leanSphincs.signatureBytes ||
+    proof.limits.execution !== leanSphincs.executionGas ||
+    proof.message !== zeroHash ||
+    verify?.mode !== 1 ||
+    verify.flags !== 3 ||
+    !calls.length ||
+    calls.some((f) => f.mode !== 2 || (f.flags !== 0 && f.flags !== 4))
+  )
+    throw Error("Expected self-paid Devnet 0 leanSPHINCS SENDER calls");
+  const { signal, rawTransaction, verifyLeanSphincs } = simulationInput(
+    review,
+    sim,
+    options,
+  );
+  const budget = devnet0Budget(review.request, sim.baseFee);
+  let txHash: Hex | undefined;
+  if (rawTransaction !== undefined) {
+    txHash = finalizeDevnet0Transaction(review, rawTransaction).txHash;
+    await verifyDevnet0Signatures(
+      decodeDevnet0Transaction(rawTransaction),
       verifyLeanSphincs,
       signal,
-    });
+    );
   }
+  return execute(review, sim, {
+    scheme: "leanSPHINCS",
+    budget,
+    txHash,
+    signed: rawTransaction !== undefined,
+    signal,
+  });
+}
+
+async function execute<Hash extends Hex | undefined>(
+  review: ProofFrameReview | Devnet0Review,
+  sim: ModuleActionSimCtx,
+  {
+    scheme,
+    budget,
+    txHash,
+    signed,
+    signal,
+  }: {
+    scheme: "leanSPHINCS" | "secp256k1";
+    budget: ReturnType<typeof proofFrameBudget>;
+    txHash: Hash;
+    signed: boolean;
+    signal?: AbortSignal;
+  },
+) {
+  const { sender, frames, nonce } = review.request;
   if ((await sim.getNonce(sender)) !== nonce)
     throw Error("Stale proof review nonce on fork");
   const { validator, validatorHelper } = await referenceValidation(
@@ -132,7 +217,7 @@ export async function simulateProofFrameTransaction(
       priorGasRefund: refundCounter,
       transferLogs: true,
       isStatic: f.mode === 1,
-      observe: i === 1 ? validationOpcodes : BODY_OPCODES,
+      observe: i === 1 ? context.validationOpcodes : BODY_OPCODES,
     });
     if (i > 1)
       for (const { opcode, stack } of result.steps ?? []) {
@@ -239,7 +324,7 @@ export async function simulateProofFrameTransaction(
       const receipt = {
         status: "success",
         transactionHash: sim.transactionHash,
-        txHash: review.txHash,
+        txHash,
         execution,
         authorization: signed ? "verified" : "unknown",
         relayEligibility: "unknown",

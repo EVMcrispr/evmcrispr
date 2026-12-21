@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { type Hex, keccak256, zeroHash } from "viem";
+import * as api from "../../src";
 import {
   decodeDevnet0Transaction,
   devnet0Budget,
@@ -86,6 +87,8 @@ test("review binds the network, full signing input and exact proof lengths", () 
   tx.chainId = jointDevnet0.chainId;
   const req = request(tx);
   const review = reviewDevnet0Transaction(req);
+  api.requireDevnet0Review(review);
+  expect(() => api.requireDevnet0Review(structuredClone(review))).toThrow();
   req.nonce++;
   expect(review.request.nonce).toBe(tx.nonce);
   expect(Object.isFrozen(review.request.frames[0])).toBe(true);

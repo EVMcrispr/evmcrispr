@@ -16,6 +16,7 @@ import { lowerSmartBatch } from "@evmcrispr/sdk/onchain";
 import { type Address, isAddressEqual } from "viem";
 import type Frames from "..";
 import { proofAction } from "../actions";
+import { checkDevnet0Action, requireDevnet0Account } from "../devnet0-fixture";
 import type { ProofIntent } from "../frame-action";
 import { gasOption, layoutFrames } from "../layout";
 import { checkProofAccount, requireProfile } from "../proof-account";
@@ -139,8 +140,10 @@ const command = defineCommand<Frames>({
       );
     const chainId = await module.getChainId();
     const host = module.frameAccounts;
-    if (!host) throw Error("ERC-8286 requires a configured account profile");
-    requireProfile(host, account, chainId);
+    const fixture = module.devnet0Fixture;
+    if (fixture) requireDevnet0Account(fixture, account, chainId);
+    else if (host) requireProfile(host, account, chainId);
+    else throw Error("ERC-8286 requires a configured account profile");
     if (module.depth > 0)
       throw new ErrorException(
         "frames:tx cannot be nested in another frames:tx",
@@ -204,15 +207,14 @@ const command = defineCommand<Frames>({
       gas,
       stateGas,
     });
-    const data = await checkProofAccount(
-      host,
-      {
-        from: account,
-        chainId,
-        data: { body, plans, validator: opts.validator, verifyGas: gas, fees },
-      },
-      module.context.signal,
-    );
+    const intent = {
+      from: account,
+      chainId,
+      data: { body, plans, validator: opts.validator, verifyGas: gas, fees },
+    };
+    const data = fixture
+      ? await checkDevnet0Action(fixture, intent, module.context.signal)
+      : await checkProofAccount(host!, intent, module.context.signal);
     const action = proofAction.create({ from: account, chainId, data });
     if (interpreters.simulation) module.stageSimulation?.(action);
     return report

@@ -3,7 +3,7 @@ import {
   type WorkerEvml,
   type WorkerLike,
 } from "@evmcrispr/core/worker-client";
-import type { LocalFrameHost } from "@evmcrispr/module-frames";
+import type { FrameHost } from "@evmcrispr/module-frames";
 import { moduleEntries } from "@evmcrispr/modules";
 import { isExperimentalEnabled } from "@evmcrispr/sdk/host";
 import { bundlerUrls, rpcUrls } from "../config/rpc";
@@ -16,12 +16,13 @@ function spawnWorker() {
 
 /** One worker per run. Only main-thread core receives the sender class. */
 export function createRunWorker(
-  host?: LocalFrameHost,
+  host?: FrameHost,
   spawn: () => WorkerLike = spawnWorker,
   bundlers = bundlerUrls,
 ): WorkerEvml {
   if (host && !isExperimentalEnabled())
     throw Error("Experimental Frames disabled");
+  const chainId = host ? Number(host.config.deployment.chainId) : undefined;
   return createWorkerEvml(
     () => {
       const worker = spawn();
@@ -30,8 +31,11 @@ export function createRunWorker(
     },
     {
       bundlerUrls: bundlers,
-      rpcUrls: host ? { ...rpcUrls, 31337: host.config.rpcUrl } : rpcUrls,
-      chainId: host ? 31337 : undefined,
+      rpcUrls:
+        host && chainId
+          ? { ...rpcUrls, [chainId]: host.config.rpcUrl }
+          : rpcUrls,
+      chainId,
       modules: moduleEntries.map((entry) =>
         host && entry.name === "frames" ? host.module : entry,
       ),

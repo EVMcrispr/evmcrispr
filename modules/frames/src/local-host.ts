@@ -9,11 +9,16 @@ import {
   type ProofFrameReceipt,
   type ProofFrameReview,
 } from "@evmcrispr/viem-frames";
-import { type Hex, keccak256, stringToHex } from "viem";
+import type { Hex } from "viem";
 import { actions, stageProofSimulation } from "./actions";
-import { describeProofAction } from "./describe";
 import type { ProofActionData } from "./frame-action";
 import Frames from "./index";
+import {
+  approvalGate,
+  bodyOutcomes,
+  digest,
+  estimateFor,
+} from "./local-approval";
 import {
   type LocalFrameConfig,
   localReads,
@@ -54,22 +59,6 @@ export function localFrameReader(config: LocalFrameConfig): typeof Frames {
   };
 }
 
-function digest(value: unknown) {
-  return keccak256(
-    stringToHex(
-      JSON.stringify(value, (_, v) =>
-        typeof v === "bigint" ? { bigint: String(v) } : v,
-      ),
-    ),
-  );
-}
-
-function bodyOutcomes(frames: { status: string; rolledBack: boolean }[]) {
-  return digest(
-    frames.slice(2).map(({ status, rolledBack }) => [status, rolledBack]),
-  );
-}
-
 async function preview(
   adapter: LocalFrameAdapter,
   action: Action,
@@ -78,25 +67,9 @@ async function preview(
 ) {
   signal?.throwIfAborted();
   const sim = await adapter.openFork(signal, structuredClone(action));
-  const { gasUsed, fee, gasPrice, maxCost, execution, frameReceipts } =
-    await simulateProofFrameTransaction(review, sim, { signal });
+  const result = await simulateProofFrameTransaction(review, sim, { signal });
   signal?.throwIfAborted();
-  return {
-    baseFee: sim.baseFee,
-    gasUsed,
-    fee,
-    gasPrice,
-    maxCost,
-    execution,
-    frames: frameReceipts.map(
-      ({ status, rolledBack, gasUsed, stateGasUsed }) => ({
-        status,
-        rolledBack,
-        gasUsed,
-        stateGasUsed,
-      }),
-    ),
-  };
+  return estimateFor(sim.baseFee, result);
 }
 
 export interface LocalFramePreparation {
@@ -105,16 +78,6 @@ export interface LocalFramePreparation {
   estimate: Awaited<ReturnType<typeof preview>>;
   digest: Hex;
 }
-type Prepared = {
-  input: ModuleAction;
-  fingerprint: Hex;
-  digest: Hex;
-  signal?: AbortSignal;
-  approved: boolean;
-  baseFee: bigint;
-  outcomes: Hex;
-};
-
 /** One registry per run. After prepare, call approve with the original action
  * and displayed digest, then pass that action to core's approveReviewed. */
 export function createLocalFrameHost(
@@ -131,77 +94,15 @@ export function createLocalFrameHost(
   )
     throw Error("Invalid local Frames adapter");
   const reads = localReads(config);
-  let prepared: Prepared | undefined;
-  let generation = 0;
-
-  async function prepare(
-    input: ModuleAction,
-    signal?: AbortSignal,
-  ): Promise<LocalFramePreparation> {
-    const current = ++generation;
-    prepared = undefined;
-    try {
-      signal?.throwIfAborted();
-      const action = structuredClone(input) as Action;
-      if (
-        action.type !== "module" ||
-        action.module !== "frames" ||
-        action.kind !== "erc8286" ||
-        action.chainId !== 31337
-      )
-        throw Error();
-      const fingerprint = digest(action);
-      const data = await checkProofAccount(reads, action, signal);
-      const description = describeProofAction({ ...action, data });
-      if (digest({ ...action, data, description }) !== fingerprint)
-        throw Error();
-      const review = proofReview(data);
-      const estimate = await preview(adapter, action, review, signal);
-      if (current !== generation || digest(input) !== fingerprint)
-        throw Error();
-      const hash = digest({ config, fingerprint, review, estimate });
-      prepared = {
-        input,
-        fingerprint,
-        digest: hash,
-        signal,
-        approved: false,
-        baseFee: estimate.baseFee,
-        outcomes: bodyOutcomes(estimate.frames),
-      };
-      return { description, review, estimate, digest: hash };
-    } catch {
-      throw Error("Local Frames validation or rehearsal failed");
-    }
-  }
-  function approve(action: ModuleAction, hash: Hex) {
-    if (
-      !prepared ||
-      prepared.approved ||
-      prepared.input !== action ||
-      prepared.signal?.aborted ||
-      prepared.digest !== hash ||
-      prepared.fingerprint !== digest(action)
-    ) {
-      prepared = undefined;
-      throw Error("Missing or stale local Frames approval");
-    }
-    prepared.approved = true;
-  }
-
+  const { prepare, approve, consume } = approvalGate(
+    config,
+    (action, signal) => checkProofAccount(reads, action, signal),
+    proofReview,
+    (action, review, signal) => preview(adapter, action, review, signal),
+  );
   async function send(input: Action, ctx: ModuleActionSendCtx) {
-    const pending = prepared;
-    prepared = undefined;
-    if (
-      !pending?.approved ||
-      ctx.reviewedAction !== input ||
-      digest(input) !== pending.fingerprint
-    )
-      throw Error("Local Frames approval required");
-    const signal =
-      pending.signal && ctx.signal
-        ? AbortSignal.any([pending.signal, ctx.signal])
-        : (pending.signal ?? ctx.signal);
+    const pending = consume(input, ctx);
+    const { signal } = pending;
     const { fingerprint, digest: approvedDigest, baseFee, outcomes } = pending;
     const action = structuredClone(input);
     const review = proofReview(action.data);

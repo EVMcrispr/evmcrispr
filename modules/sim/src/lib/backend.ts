@@ -74,6 +74,15 @@ export interface SimBackend {
  *  would otherwise hang the simulation forever. */
 export const RPC_TIMEOUT_MS = 30_000;
 
+// An operator can pin a loopback node for rehearsal. A redirect during a
+// later fork read must not silently switch the upstream or send credentials.
+function loopbackOptions(url: string): RequestInit | undefined {
+  if (!URL.canParse(url)) return;
+  const host = new URL(url).hostname;
+  if (host === "localhost" || host === "127.0.0.1" || host === "[::1]")
+    return { redirect: "error", credentials: "omit" };
+}
+
 /**
  * JSON-RPC fetch that surfaces `error` responses — @ethereumjs/util's
  * fetchFromProvider returns `json.result` without checking `json.error`,
@@ -93,6 +102,7 @@ export async function rpcFetch(
   let res: Response;
   try {
     res = await fetch(url, {
+      ...loopbackOptions(url),
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -162,6 +172,7 @@ export function createBatchFetcher(
     let answers: unknown;
     try {
       const res = await fetch(url, {
+        ...loopbackOptions(url),
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(

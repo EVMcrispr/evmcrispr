@@ -101,8 +101,8 @@ test("the held review shows the checked calls and predictions, then tracks accep
     await run.ended;
     report({ state: "accepted", context });
   });
-  expect(screen.getByText("Frames accepted 0x4321")).toBeTruthy();
+  expect(screen.getByText("Simulated Frames accepted 0x4321")).toBeTruthy();
   await act(async () => report({ state: "pending", context }));
-  expect(screen.getByText("Frames pending 0x4321")).toBeTruthy();
+  expect(screen.getByText("Simulated Frames pending 0x4321")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
 });

@@ -20,14 +20,15 @@ installed validator whether to approve execution, payment or both.
 | [Verify the live ERC-8286 batch](#check-the-live-erc-8286-batch) | `bun run example:devnet0-live --status TX_HASH` | Check all four frames without a key |
 | [Atomic transfers](#simulate-a-self-paid-reference-account) | `bun run example:proof` | An approved batch can still roll back |
 | [CLI and browser approval](#review-the-batch-in-the-cli-and-terminal) | `bun run example:cli` and `bun run example:terminal` | Check simulated receipts again after reload |
+| [Devnet 0 format on loopback](#try-the-devnet-0-format-locally) | `bun run example:cli-devnet0` and `bun run example:terminal-devnet0` | Rehearse, sign, retry and recover locally |
 | [Changing keys](#rehearse-a-validator-change-at-the-same-address) | `bun run example:migration` | The old signature verifies but loses authority |
 | [Separate fee payment](#try-a-threshold-sender-with-a-separate-payer) | `bun run example:sponsored` | The sender spends 19 wei and the payer covers gas |
 
 :::caution
-The local execution examples use disposable accounts on chain **31337** and a pinned
-EIP-8141 draft. Keep real keys and funds out of the examples. The
-workspace supplies local test hosts. It has no verified public deployment
-for this proof format.
+Use disposable keys and local test funds. The draft examples run on
+chain **31337**. The Devnet 0 simulations use chain **705632405** with
+a separate local genesis. The packaged CLI and terminal accept loopback
+hosts only. The standalone public test below has a separate entry point.
 :::
 
 ## Try leanSPHINCS locally
@@ -81,7 +82,10 @@ bun --no-env-file run example:devnet0
 The example verifies the leanSPHINCS signature of a [recorded transfer](https://dora.hegota-devnet-0.ethpandaops.io/tx/0x07bca45e7307f34a83d773454dc785b63dd924cfd8d74891c34e4300fe92c9da)
 on chain 705632405. It reconstructs the transaction ID and checks a
 three-frame receipt with 385,184 gas used. Changing the nonce invalidates
-the proof.
+the proof. The same command also verifies the signature, ID and four
+committed frames of the recorded ERC-8286 batch from block 50,341.
+These files capture the original RPC replies. Checking current canonical
+inclusion requires a live read.
 
 The second half interprets an EVML batch of two transfers for each ERC-8286
 dispatch route. It signs both with a public test identity and fixture RPC
@@ -220,7 +224,7 @@ bun --no-env-file run example:cli
 bun --no-env-file run example:terminal
 ```
 
-Each runner starts a fresh loopback Anvil on chain 31337, pins its genesis,
+Each draft runner starts a fresh loopback Anvil on chain 31337, pins its genesis,
 deploys the account and funds it with one test ETH. The CLI uses protocol
 dispatch (route 0). Chromium runs the built experimental terminal on
 `127.0.0.1:4174` with contract dispatch (route 1). Leave that port free.
@@ -232,20 +236,52 @@ the deliberate revert.
 | Send 7 then 12 wei | committed | committed | 19 wei |
 | Send 7 wei then call an unknown method | rolled-back | reverted | 0 wei |
 
-In both cases the adapter verifies the proof locally and checks the balance
-change on a fresh revm fork. The transport fixture converts that execution
-into a **simulated receipt**. The second CLI run exits with a failure even
-though the receipt says included. Neither acceptance nor an aggregate
-success tells you which transfers took effect. Public inclusion still
-requires a separately verified network deployment that accepts this format
-and returns usable frame receipts.
+The adapter checks the signature, account approval, nonce increment,
+fee and both balances on a fresh revm fork. It produces a **simulated
+receipt**. A CLI run with a reverted call exits with a failure even
+though the receipt says included. Read the individual outcomes to see
+which effects survived.
+
+### Try the Devnet 0 format locally
+
+After the same CLI and Chromium setup, run the following in `modules/frames`.
+
+```sh
+bun --no-env-file run example:cli-devnet0
+bun --no-env-file run example:terminal-devnet0
+```
+
+Both examples deploy a disposable self-paid ERC-8286 account and a
+leanSPHINCS validator on loopback Anvil. They use the Devnet 0 envelope,
+gas rules and validator bytecode with direct SENDER calls on route 0.
+The fixture pins its own genesis and rejects the public Devnet 0 genesis.
+It needs no faucet funds. Each case starts from the same funded state.
+
+Check the signing hash and review digest before approval. The unsigned
+preview impersonates validation. After signing, the host derives the
+transaction ID from the proof, verifies the proof and runs the validator
+before dispatching to the local simulator.
+
+Each interface exercises the two batches above and three transport cases.
+
+| Case | Expected result |
+|---|---|
+| Cancel before signing | No signature or dispatch |
+| Lose the acknowledgement | A new CLI process or a browser reload recovers the receipt without a second signature or dispatch |
+| Confirm a simulated drop | Exactly one retry uses the original signed bytes |
+
+These checks exercise the local transport. Only the separate
+[recorded batch](#check-the-live-erc-8286-batch) has a public receipt.
 
 ### Choose a trusted operator
 
 The examples in `test/examples/hosts/` need the disposable runner. For your
 own local setup supply a trusted file whose default export is a factory
-returning a fresh `LocalFrameAdapter` or a promise of one. Its `config`
-pins the loopback RPC, deployment, profiles and public signer identity.
+returning a fresh `FrameAdapter` or a promise of one. Use
+`LocalFrameAdapter` for the draft or `Devnet0FixtureAdapter` for the
+Devnet 0 fixture. The latter uses `format: "devnet0-local"`, a loopback
+`rpcUrl`, a 36-byte public key and the local chain ID and genesis hash.
+The host derives the expected account and validator from the key.
 Keep signing, independent proof verification, disposable fork creation,
 submission to your local simulator and receipt lookup in the host.
 The worker only gets public configuration for reads and unsigned simulation.
@@ -267,7 +303,7 @@ recovery can also instantiate it.
   Select **Run** and check the held action before choosing **Approve**.
 
 Check the network and genesis, account, route, validator, public signer,
-payer, nonce and transaction hash. Review the call data, values and atomic
+payer, nonce and signing hash. Review the call data, values and atomic
 groups. Compare estimated gas and fees with the explicit limits and fee
 cap. Unsigned rehearsal predicts outcomes without proving authorization.
 Cancel if a prediction surprises you. A changed review needs fresh approval.
@@ -281,7 +317,7 @@ bundler as a fallback.
 
 ### Recover a receipt
 
-At `Frames submitting`, the CLI prints the public recovery context and
+At `Simulated Frames submitting`, the CLI prints the public recovery context and
 the terminal saves it locally before contacting the transport. Save only
 the JSON after `Frame context` from CLI stderr in `context.json`. Run
 `evmcrispr frame-status context.json --experimental --frames-host /absolute/adapter.mjs`.
@@ -290,11 +326,15 @@ uses local storage for public receipt context. Recovery looks up status
 without signing or resubmitting. The examples discard their simulated
 receipts on teardown, so they check recovery before stopping Anvil.
 
-`Frames accepted` means the transport returned the expected hash. If you
+`Simulated Frames accepted` means the transport returned the expected hash. If you
 interrupt or reload before acknowledgement, acceptance is unknown. Use
 read-only recovery and do not resubmit. A receipt timeout means
 pending. Only a confirmed drop allows a bounded retry with identical bytes
-during the live run. Drop and timeout tests use synthetic transport events.
+during the same run. Drop and timeout tests use synthetic transport events.
+The Devnet 0 fixture saves only its format, chain ID, local genesis, payer
+and transaction ID. If browser storage is unavailable, the fixture stops
+before dispatch. Keep the receipt and operation metadata together in the
+local transport so a reload can recover the atomic groups.
 
 ## Rehearse a validator change at the same address
 

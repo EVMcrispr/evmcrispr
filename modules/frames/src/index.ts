@@ -6,6 +6,7 @@ import {
 } from "@evmcrispr/sdk";
 import { commands, configs, helpers } from "./_generated";
 import { actions, stageProofSimulation } from "./actions";
+import type { Devnet0FixtureConfig } from "./devnet0-fixture";
 import type {
   FrameAccountHost,
   FrameAccountReads,
@@ -31,6 +32,7 @@ export default class Frames extends defineModule({
   /** Only the sole top-level statement of a configured proof transaction may change validators. */
   validatorContext?: { node: CommandExpressionNode; account: Address };
   readonly frameAccounts?: FrameAccountReads;
+  readonly devnet0Fixture?: Devnet0FixtureConfig;
   rehearseMigration?(account: Address): Promise<FrameMigrationReport>;
   stageSimulation?(action: ModuleAction<ProofActionData>): void;
 }
@@ -117,7 +119,31 @@ export function withFrameAccounts(input: FrameAccountHost): typeof Frames {
 }
 
 export { devnet0AccountReview } from "./devnet0-account";
+export {
+  checkDevnet0Action,
+  type Devnet0FixtureConfig,
+  fixtureReview,
+  snapshotDevnet0Fixture,
+  verifyFixtureNetwork,
+} from "./devnet0-fixture";
 export { devnet0FrameAccount } from "./devnet0-validator";
+export {
+  type Devnet0FixtureContext,
+  fixtureOperations,
+} from "./fixture-delivery";
+export {
+  createFrameHost,
+  type Devnet0FixtureAdapter,
+  devnet0FixtureReader,
+  type FrameAdapter,
+  type FrameConfig,
+  type FrameContext,
+  type FrameHost,
+  type FramePreparation,
+  type FrameStatus,
+  frameReader,
+  recoverFrame,
+} from "./fixture-host";
 export type { LocalFrameConfig } from "./local-config";
 export {
   createLocalFrameHost,
@@ -144,3 +170,4 @@ export {
   type ThresholdPolicy,
   thresholdAccount,
 } from "./policy-config";
+export { simulateDevnet0Transaction } from "./simulate/proof";

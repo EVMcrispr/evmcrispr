@@ -3,11 +3,11 @@ import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createEvml } from "@evmcrispr/core";
 import {
-  createLocalFrameHost,
-  type LocalFrameAdapter,
-  type LocalFrameHost,
-  type LocalFrameStatus,
-  recoverLocalFrame,
+  createFrameHost,
+  type FrameAdapter,
+  type FrameHost,
+  type FrameStatus,
+  recoverFrame,
 } from "@evmcrispr/module-frames";
 import { moduleEntries } from "@evmcrispr/modules";
 import { isExperimentalEnabled } from "@evmcrispr/sdk/host";
@@ -19,7 +19,7 @@ import {
   type WalletClient,
 } from "viem";
 
-async function loadAdapter(path: string): Promise<LocalFrameAdapter> {
+async function loadAdapter(path: string): Promise<FrameAdapter> {
   if (!isExperimentalEnabled())
     throw Error("--frames-host requires --experimental");
   // Reject UNC and device namespaces before stat, including mixed separators.
@@ -38,9 +38,9 @@ async function loadAdapter(path: string): Promise<LocalFrameAdapter> {
   }
 }
 
-function display(status: LocalFrameStatus, print: (line: string) => void) {
+function display(status: FrameStatus, print: (line: string) => void) {
   const { state, context, frames } = status;
-  print(`Frames ${state} ${context.txHash}`);
+  print(`Simulated Frames ${state} ${context.txHash}`);
   if (state === "submitting") print(`Frame context ${JSON.stringify(context)}`);
   for (const frame of frames ?? [])
     print(`Frame ${frame.index + 1} - ${frame.outcome}`);
@@ -56,7 +56,7 @@ export async function frameStatus(args: string[]) {
   const adapter = await loadAdapter(path);
   try {
     const input = JSON.parse(await readFile(file, "utf8"));
-    display(await recoverLocalFrame(adapter, input), console.error);
+    display(await recoverFrame(adapter, input), console.error);
   } catch {
     throw Error("Local Frames status unavailable");
   }
@@ -66,16 +66,14 @@ export async function configureFrames(
   path: string,
   print: (line: string) => void,
 ): Promise<{
-  host: LocalFrameHost;
+  host: FrameHost;
   tag: ReturnType<typeof createEvml>;
   transport: Transport;
   wallet: WalletClient;
 }> {
   const adapter = await loadAdapter(path);
   try {
-    const host = createLocalFrameHost(adapter, (status) =>
-      display(status, print),
-    );
+    const host = createFrameHost(adapter, (status) => display(status, print));
     const tag = createEvml().use(
       ...moduleEntries.map((entry) =>
         entry.name === "frames" ? host.module : entry,

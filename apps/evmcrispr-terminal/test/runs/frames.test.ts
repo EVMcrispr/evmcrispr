@@ -97,9 +97,13 @@ test("reload queries only saved receipt context and shows individual rollback ou
   const accepted: LocalFrameStatus = { context, state: "accepted" };
   const history = frames.frameHistory();
   history.record("one", accepted);
-  expect(history.store.getState().one).toEqual(["Frames accepted 0x1234"]);
+  expect(history.store.getState().one).toEqual([
+    "Simulated Frames accepted 0x1234",
+  ]);
   history.record("one", { ...accepted, state: "pending" });
-  expect(history.store.getState().one).toEqual(["Frames pending 0x1234"]);
+  expect(history.store.getState().one).toEqual([
+    "Simulated Frames pending 0x1234",
+  ]);
   const restored = frames.frameHistory();
   const queried: unknown[] = [];
   await restored.recover("one", async (input) => {
@@ -115,7 +119,7 @@ test("reload queries only saved receipt context and shows individual rollback ou
   });
   expect(queried).toEqual([context]);
   expect(restored.store.getState().one).toEqual([
-    "Frames included 0x1234",
+    "Simulated Frames included 0x1234",
     "Frame 3 · rolled-back",
     "Frame 4 · reverted",
   ]);
@@ -134,18 +138,58 @@ for (const failed of [0, 1])
       });
     const restored = frames.frameHistory();
     await restored.recover(id, async (context) => {
-      if (context.txHash === hashes[failed]) throw Error("SECRET");
+      if ("format" in context || context.txHash === hashes[failed])
+        throw Error("SECRET");
       return { context, state: "pending" };
     });
     expect(restored.store.getState()[id]).toEqual(
       failed === 0
         ? [
             "Local Frames status unavailable (transaction 1)",
-            "Frames pending 0x22",
+            "Simulated Frames pending 0x22",
           ]
         : [
-            "Frames pending 0x11",
+            "Simulated Frames pending 0x11",
             "Local Frames status unavailable (transaction 2)",
           ],
     );
   });
+
+test("the Devnet 0 fixture blocks dispatch if the lookup context cannot be saved", () => {
+  const storage = globalThis.localStorage;
+  const descriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "localStorage",
+  );
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      setItem() {
+        throw Error("quota");
+      },
+    },
+  });
+  try {
+    const history = frames.frameHistory();
+    const context = {
+      format: "devnet0-local",
+      chainId: 705632405,
+      genesisHash: "0x11",
+      txHash: "0x22",
+      payer: "0x33",
+    } as const;
+    expect(() =>
+      history.record("full", { context, state: "submitting" }),
+    ).toThrow(/save/i);
+    expect(history.store.getState().full.join(" ")).toContain("Unable to save");
+    expect(() =>
+      history.record("accepted", { context, state: "accepted" }),
+    ).not.toThrow();
+  } finally {
+    Object.defineProperty(
+      globalThis,
+      "localStorage",
+      descriptor ?? { configurable: true, value: storage },
+    );
+  }
+});

@@ -37,6 +37,7 @@ export interface ProofIntent {
 }
 
 export interface ProofActionData extends ProofIntent {
+  format?: "devnet0-local";
   selection: Erc8286Selection;
   lifecycle?: {
     kind: "install" | "uninstall";

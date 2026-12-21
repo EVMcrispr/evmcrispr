@@ -3,7 +3,11 @@ import type {
   SimCallResult,
   SimOpcode,
 } from "@evmcrispr/sdk";
-import type { ProofFrameReview } from "@evmcrispr/viem-frames";
+import {
+  type Devnet0Review,
+  jointDevnet0,
+  type ProofFrameReview,
+} from "@evmcrispr/viem-frames";
 import {
   type Address,
   encodeAbiParameters,
@@ -19,6 +23,9 @@ import {
 } from "viem";
 import { referenceAccountHash, runtimeHash } from "../addresses";
 import {
+  devnet0LeanSphincsFrameValidatorDeployedBytecode,
+  devnet0LeanSphincsFrameValidatorHelperRuntime,
+  devnet0LeanSphincsFrameValidatorImmutableReferences,
   frameAccount8286Abi,
   frameAccount8286HelperRuntime,
   leanSphincsFrameValidatorDeployedBytecode,
@@ -32,14 +39,14 @@ import {
 /** Exact revert of a pinned account for a missing canonical validator. */
 export class InvalidSelection extends Error {}
 
+const TXPARAM = 0xb0;
 const HASCLAIM = 0xb4;
 export const APPROVE = 0xaa;
-export const validationOpcodes = [HASCLAIM, APPROVE];
 
 /** Only the direct reference contracts have the control flow needed to
  * bind a successful verify return to the validator and its opcode helper. */
 export async function referenceValidation(
-  review: ProofFrameReview,
+  review: ProofFrameReview | Devnet0Review,
   sim: ModuleActionSimCtx,
   pq: boolean,
 ) {
@@ -76,6 +83,18 @@ export async function referenceValidation(
     referenceAccountHash(sender),
     frameAccount8286HelperRuntime,
   );
+  if (review.profileId === jointDevnet0.id) {
+    const validatorHelper = await pin(
+      validator,
+      runtimeHash(
+        validator,
+        devnet0LeanSphincsFrameValidatorDeployedBytecode,
+        devnet0LeanSphincsFrameValidatorImmutableReferences,
+      ),
+      devnet0LeanSphincsFrameValidatorHelperRuntime,
+    );
+    return { validator, validatorHelper };
+  }
   const validatorHelper = await pin(
     validator,
     runtimeHash(
@@ -94,15 +113,17 @@ export async function referenceValidation(
   return { validator, validatorHelper };
 }
 
-/** One self-paid proof over the 32-byte digest. Equal-length claims can
- * match only the reviewed zero-message form or its exact resolution. */
+/** Devnet 0 passes the key and literal digest on the stack. The draft
+ * reads memory and accepts either a zero message or its resolution. */
 export function proofOpcodes(
-  review: ProofFrameReview,
+  review: ProofFrameReview | Devnet0Review,
   validatorHelper: Address,
   signed: boolean,
 ) {
   const { sender, frames } = review.request;
   const proof = review.proofs[0];
+  const devnet = review.profileId === jointDevnet0.id;
+  const claimOperand = devnet ? BigInt(proof.key) : 0n;
   let index = 1;
   let matched = false;
   let approved = false;
@@ -113,7 +134,7 @@ export function proofOpcodes(
   }
   const opcodes: SimOpcode[] = [
     {
-      opcode: 0xb0,
+      opcode: TXPARAM,
       name: "TXPARAM",
       pops: 1,
       baseGas: 2,
@@ -121,6 +142,10 @@ export function proofOpcodes(
         switch (id) {
           case 2n:
             return { push: BigInt(sender) };
+          case 8n:
+            return devnet
+              ? { push: BigInt(review.sigHash) }
+              : unavailable("TXPARAM");
           case 9n:
             return { push: BigInt(frames.length) };
           case 10n:
@@ -170,25 +195,31 @@ export function proofOpcodes(
       opcode: HASCLAIM,
       name: "HASCLAIM",
       pops: 3,
-      memory: {
-        offsetOperand: 1,
-        lengthOperand: 2,
-        minLength: 66,
-        maxLength: 130,
-      },
-      run({ memory, address, operands: [verifier, offset, length] }) {
+      memory: devnet
+        ? undefined
+        : {
+            offsetOperand: 1,
+            lengthOperand: 2,
+            minLength: 66,
+            maxLength: 130,
+          },
+      run({ memory, address, operands: [verifier, second, third] }) {
         const query = memory?.toLowerCase();
         const valid =
           signed &&
-          length === BigInt(size(proof.claim)) &&
           verifier === BigInt(proof.verifier) &&
-          (query === proof.claim.toLowerCase() ||
-            query === proof.resolvedClaim.toLowerCase());
+          (devnet
+            ? second === claimOperand && third === BigInt(review.sigHash)
+            : third === BigInt(size(proof.claim)) &&
+              (query === proof.claim.toLowerCase() ||
+                query === proof.resolvedClaim.toLowerCase()));
         if (index === 1) {
           // A cold read may replay the whole call. Only the last attempt and
           // the backend's final observed steps may contribute evidence.
           matched =
-            valid && isAddressEqual(address, validatorHelper) && offset === 0n;
+            valid &&
+            isAddressEqual(address, validatorHelper) &&
+            second === claimOperand;
           approved = false;
         }
         return { push: valid ? 1n : 0n };
@@ -215,6 +246,9 @@ export function proofOpcodes(
   ];
   return {
     opcodes,
+    validationOpcodes: devnet
+      ? [TXPARAM, HASCLAIM, APPROVE]
+      : [HASCLAIM, APPROVE],
     enter(i: number) {
       index = i;
     },
@@ -230,7 +264,13 @@ export function proofOpcodes(
         throw new InvalidSelection(
           "Reference validation failed to confirm HASCLAIM and APPROVE (InvalidSelection)",
         );
-      const [claim, approval, ...extra] = result.steps ?? [];
+      // Both helpers read context fields. Only the Devnet 0 validator
+      // must request the signing hash (TXPARAM 8) before its claim.
+      const steps = (result.steps ?? []).filter(
+        (step) => !devnet || step.opcode !== TXPARAM || step.stack[0] === 8n,
+      );
+      const digest = devnet ? steps.shift() : undefined;
+      const [claim, approval, ...extra] = steps;
       if (
         !result.success ||
         result.returnData !== padHex("0x03") ||
@@ -239,7 +279,11 @@ export function proofOpcodes(
         claim?.opcode !== HASCLAIM ||
         !isAddressEqual(claim.address, validatorHelper) ||
         claim.stack[0] !== BigInt(proof.verifier) ||
-        claim.stack[1] !== 0n ||
+        claim.stack[1] !== claimOperand ||
+        (devnet &&
+          (digest?.opcode !== TXPARAM ||
+            !isAddressEqual(digest.address, validatorHelper) ||
+            digest.index >= claim.index)) ||
         approval?.opcode !== APPROVE ||
         !isAddressEqual(approval.address, sender) ||
         approval.stack[0] !== 0n ||

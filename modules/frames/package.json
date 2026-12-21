@@ -49,6 +49,8 @@
     "example:devnet0-live": "bun --no-env-file test/examples/devnet0-live/run.ts",
     "example:cli": "bun --no-env-file test/examples/hosts/run.ts cli",
     "example:terminal": "bun --no-env-file test/examples/hosts/run.ts terminal",
+    "example:cli-devnet0": "bun --no-env-file test/examples/hosts/run.ts cli --devnet0",
+    "example:terminal-devnet0": "bun --no-env-file test/examples/hosts/run.ts terminal --devnet0",
     "example:sponsored": "bun --no-env-file test/eels/run.ts --sponsored",
     "example:migration": "bun --no-env-file test/examples/migration.ts",
     "test:eels": "bun test/eels/run.ts",

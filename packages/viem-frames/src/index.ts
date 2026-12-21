@@ -7,6 +7,7 @@ export {
   encodeDevnet0Transaction,
   finalizeDevnet0Transaction,
   hashDevnet0Transaction,
+  requireDevnet0Review,
   reviewDevnet0Transaction,
 } from "./devnet0";
 export { decodeDevnet0Receipt, parseDevnet0Transaction } from "./devnet0-rpc";

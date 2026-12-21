@@ -1,6 +1,7 @@
 import type { ModuleAction, ModuleActionDescription } from "@evmcrispr/sdk";
 import { FETCHER_TYPE, PARAM_TYPE } from "@evmcrispr/sdk/onchain";
 import { getAddress } from "viem";
+import { fixtureReview } from "./devnet0-fixture";
 import type { ProofActionData } from "./frame-action";
 import { proofReview } from "./proof-account";
 
@@ -101,28 +102,35 @@ export function describeProofAction({
   "description"
 >): ModuleActionDescription {
   const { selection: s, fees } = data;
-  const { operations, txHash, sigHash, profileId } = proofReview(data);
+  const fixture = data.format === "devnet0-local";
+  const review = fixture ? fixtureReview(data) : proofReview(data);
+  const { request, sigHash, profileId } = review;
   const labels = proofLabels(data);
   const route =
     s.route === 0 ? "protocol dispatch (0x00)" : "contract dispatch (0x01)";
   return {
     requireReview: true,
-    title: `ERC-8286 frame transaction from ${from}`,
+    title: fixture
+      ? `Simulated Devnet 0 ERC-8286 frame transaction from ${from}`
+      : `ERC-8286 frame transaction from ${from}`,
     detail: `${s.accountId} · ${route} · chain ${chainId} · signer ${s.signer}`,
     meta: `Fee cap ${fees.maxFeeWei} wei`,
-    steps: operations.map((op, i) => {
+    steps: request.frames.map((op, i) => {
       const f = data.body[i - 2];
-      const label = `${labels[i]} · gas ${op.executionGas}, state gas ${op.stateGas}`;
+      const label = `${labels[i]} · gas ${op.limits.execution}, state gas ${op.limits.state}`;
       if (f)
         return {
           label,
           call: { to: f.target ?? from, data: f.data, value: f.value },
         };
-      if (op.operation === "PROOF")
-        return { label: `${label} · verifier ${op.target}` };
+      if (op.mode === 3) return { label: `${label} · verifier ${op.target}` };
       return {
         label,
-        call: { to: op.target, data: op.data, value: op.valueWei },
+        call: {
+          to: op.target ?? request.sender,
+          data: op.data,
+          value: op.valueWei,
+        },
       };
     }),
     notes: [
@@ -130,8 +138,12 @@ export function describeProofAction({
       `Account code hash ${s.accountCodeHash} · validator ${s.validator} (${s.encoding}), code hash ${s.validatorCodeHash}, context ${s.context}`,
       `SENDER modes ${s.modes.join(", ")}`,
       `Payer ${from} · nonce ${data.nonce} · total fee cap ${fees.maxFeeWei} wei plus call values · priority cap ${fees.maxPriorityFeePerGasWei} wei/gas`,
-      `Transaction hash ${txHash} · ${s.scheme ?? "secp256k1"} signing hash ${sigHash}`,
-      "Capabilities checked. The host must successfully rehearse validation before requesting a proof.",
+      "txHash" in review
+        ? `Transaction hash ${review.txHash} · ${s.scheme ?? "secp256k1"} signing hash ${sigHash}`
+        : `Devnet 0 leanSPHINCS signing hash ${sigHash} · Transaction ID available after proof finalization`,
+      fixture
+        ? "The unsigned preview impersonates the account and skips PROOF and VERIFY. After signing, the host checks the proof and runs VERIFY before local submission."
+        : "Capabilities checked. The host must successfully rehearse validation before requesting a proof.",
       ...(s.route === 1
         ? [
             "Each SENDER call shown is the inner call of a separate ERC-7579 execute on the account.",

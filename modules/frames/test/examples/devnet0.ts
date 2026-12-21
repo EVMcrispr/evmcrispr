@@ -14,6 +14,8 @@ import {
   verifyDevnet0Signatures,
 } from "@evmcrispr/viem-frames";
 import { custom, numberToHex } from "viem";
+import batchReceipt from "../../../../packages/viem-frames/test/fixtures/devnet0/evmcrispr-receipt.json";
+import batchTx from "../../../../packages/viem-frames/test/fixtures/devnet0/evmcrispr-transaction.json";
 import receipt from "../../../../packages/viem-frames/test/fixtures/devnet0/receipt.json";
 import rpcTx from "../../../../packages/viem-frames/test/fixtures/devnet0/transaction.json";
 import { devnet0AccountReview, devnet0FrameAccount } from "../../src";
@@ -34,6 +36,30 @@ console.log(
 const modified = structuredClone(mined);
 modified.nonce++;
 await assert.rejects(verifyDevnet0Signatures(modified, signer.verify));
+
+// Verify the previously mined ERC-8286 transaction with public data only.
+// This is an offline replay. Current canonical inclusion needs a live node.
+const batch = parseDevnet0Transaction(batchTx);
+await verifyDevnet0Signatures(batch, signer.verify);
+const included = decodeDevnet0Receipt(batch, batchReceipt);
+assert.equal(included.blockNumber, 50341n);
+assert.equal(included.gasUsed, 397344n);
+assert.deepEqual(
+  included.frames.map((f) => f.outcome),
+  Array(4).fill("committed"),
+);
+assert.deepEqual(
+  included.frames.slice(2).map((f) => BigInt(f.logs[0].data)),
+  [7n, 12n],
+);
+console.log(
+  "Verified recorded ERC-8286 batch offline",
+  included.txHash,
+  "block",
+  included.blockNumber,
+  "gas",
+  included.gasUsed,
+);
 
 // These reads stand in for chain identity checks in this offline example.
 const request: ProofFrameRpc = async (q) => {

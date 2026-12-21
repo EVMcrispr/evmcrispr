@@ -89,10 +89,8 @@ export async function boot(): Promise<App> {
       factory &&
       (async (notify) => {
         try {
-          const { createLocalFrameHost } = await import(
-            "@evmcrispr/module-frames"
-          );
-          return createLocalFrameHost(await factory(), notify);
+          const { createFrameHost } = await import("@evmcrispr/module-frames");
+          return createFrameHost(await factory(), notify);
         } catch {
           throw Error("Unable to configure local Frames");
         }
@@ -100,8 +98,8 @@ export async function boot(): Promise<App> {
     recoverFrame:
       factory &&
       (async (context) => {
-        const { recoverLocalFrame } = await import("@evmcrispr/module-frames");
-        return recoverLocalFrame(await factory(), context);
+        const { recoverFrame } = await import("@evmcrispr/module-frames");
+        return recoverFrame(await factory(), context);
       }),
     wallet: async () => {
       const { address, connector } = getConnection(wagmiConfig);

@@ -1,15 +1,15 @@
 import type {
-  LocalFrameConfig,
-  LocalFrameContext,
-  LocalFramePreparation,
-  LocalFrameStatus,
+  FrameConfig,
+  FrameContext,
+  FramePreparation,
+  FrameStatus,
 } from "@evmcrispr/module-frames";
 import type { ModuleAction } from "@evmcrispr/sdk";
 import { createWalletClient, custom, http, type WalletClient } from "viem";
 import { createStore } from "zustand/vanilla";
 
 /** Disconnected runs can check the local chain, even if the RPC has unlocked accounts. */
-export function chainReader({ rpcUrl }: LocalFrameConfig): WalletClient {
+export function chainReader({ rpcUrl }: FrameConfig): WalletClient {
   const rpc = http(rpcUrl, {
     retryCount: 0,
     fetchOptions: { redirect: "error", credentials: "omit", cache: "no-store" },
@@ -29,7 +29,7 @@ export function chainReader({ rpcUrl }: LocalFrameConfig): WalletClient {
 
 export function frameDisplay(
   action: ModuleAction,
-  { description, estimate: e, digest }: LocalFramePreparation,
+  { description, estimate: e, digest }: FramePreparation,
 ): ModuleAction {
   // Only the display copy enters the gate. Its calls and estimate must
   // remain the same for the lifetime of the button that resumes it.
@@ -50,7 +50,7 @@ export function frameDisplay(
       ),
       ...description.notes,
       `Review digest ${digest}`,
-      `Unsigned rehearsal · ${e.execution}`,
+      `Simulated · Unsigned rehearsal · ${e.execution}`,
       ...(e.execution === "reverted"
         ? ["Revert expected. Gas charges may apply."]
         : e.execution === "partial"
@@ -63,13 +63,13 @@ export function frameDisplay(
   return Object.freeze(display);
 }
 
-type Lookup = (context: LocalFrameContext) => Promise<LocalFrameStatus>;
+type Lookup = (context: FrameContext) => Promise<FrameStatus>;
 
 /** Keep the receipt lookup separate from shareable space records. Never
  * restore a gate or persist any part of the approval or receipt logs. */
 export function frameHistory() {
   const store = createStore<Record<string, string[]>>(() => ({}));
-  const history = new Map<string, Map<string, LocalFrameContext>>();
+  const history = new Map<string, Map<string, FrameContext>>();
   const key = (id: string) => `evmcrispr.frames.${id}`;
   const lines = new Map<string, Map<string, string[]>>();
   function setLines(id: string, entry: string, text: string[]) {
@@ -78,17 +78,17 @@ export function frameHistory() {
     lines.set(id, run);
     store.setState({ [id]: [...run.values()].flat() });
   }
-  function show(id: string, { state, context, frames }: LocalFrameStatus) {
+  function show(id: string, { state, context, frames }: FrameStatus) {
     setLines(id, context.txHash, [
-      `Frames ${state} ${context.txHash}`,
+      `Simulated Frames ${state} ${context.txHash}`,
       ...(frames ?? []).map((f) => `Frame ${f.index + 1} · ${f.outcome}`),
     ]);
   }
   return {
     store,
-    record(id: string, status: LocalFrameStatus) {
+    record(id: string, status: FrameStatus) {
       show(id, status);
-      const run = history.get(id) ?? new Map<string, LocalFrameContext>();
+      const run = history.get(id) ?? new Map<string, FrameContext>();
       run.set(status.context.txHash, status.context);
       history.set(id, run);
       try {
@@ -100,6 +100,10 @@ export function frameHistory() {
             "Unable to save Frames status for reload",
           ],
         });
+        if (status.state === "submitting" && "format" in status.context)
+          throw Error(
+            "Unable to save Devnet 0 receipt context before dispatch",
+          );
       }
     },
     async recover(id: string, lookup: Lookup) {

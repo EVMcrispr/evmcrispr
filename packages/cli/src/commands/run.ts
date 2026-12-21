@@ -19,7 +19,7 @@ const USAGE = `Usage: evmcrispr run <file|-> [--wallet-rpc URL --account ADDRESS
   [--experimental --frames-host /absolute/adapter.mjs [--approve-frame DIGEST]]
 
 --frames-host executes trusted local code. Its default factory supplies the
-local chain 31337 adapter. Approve once per Frames review. Save the
+local draft or Devnet 0 fixture adapter. Approve once per Frames review. Save the
 Frame context JSON printed before submission. If interrupted, acceptance
 may be unknown. Use evmcrispr frame-status for read-only lookup. Do not retry.
 Check the estimated fee, fee cap and predicted reverts before approving.
@@ -75,7 +75,9 @@ export async function runScript(args: string[]) {
   // The shell supplies data. `run -` reserves stdin for EVML source instead.
   const stdin =
     file !== "-" && !process.stdin.isTTY ? await readStdin() : undefined;
-  const chainId = frames ? 31337 : getDefaultChainId();
+  const chainId = frames
+    ? Number(frames.host.config.deployment.chainId)
+    : getDefaultChainId();
   const bundlerTransports: Record<number, Transport> = {};
   for (const [key, url] of Object.entries(process.env)) {
     const match = /^EVMCRISPR_BUNDLER_URL_(\d+)$/.exec(key);
@@ -96,7 +98,7 @@ export async function runScript(args: string[]) {
       /* Core uses the chain's default RPC when available. */
     }
   }
-  if (frames) transports[31337] = frames.transport;
+  if (frames) transports[chainId] = frames.transport;
   const account = opts["--account"] as Address | undefined;
   const wallet = account
     ? createWalletClient({ account, transport: http(opts["--wallet-rpc"]) })
@@ -159,7 +161,7 @@ export async function runScript(args: string[]) {
                 await host.prepare(action, ctx.signal);
               ctx.signal?.throwIfAborted();
               status(
-                "Unsigned Frames rehearsal (does not establish authorization)",
+                "Simulated · Unsigned Frames rehearsal (does not establish authorization)",
               );
               status(
                 JSON.stringify(
@@ -173,6 +175,8 @@ export async function runScript(args: string[]) {
                   2,
                 ),
               );
+              if (estimate.execution === "reverted")
+                status("Revert expected. Gas charges may apply.");
               status(`Review digest for --approve-frame ${digest}`);
               if (frameApproval) {
                 if (frameApproval !== digest) {

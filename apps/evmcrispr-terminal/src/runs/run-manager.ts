@@ -27,9 +27,9 @@ import {
   reduceConsole,
 } from "@evmcrispr/editor";
 import type {
-  LocalFrameContext,
-  LocalFrameHost,
-  LocalFrameStatus,
+  FrameContext,
+  FrameHost,
+  FrameStatus,
 } from "@evmcrispr/module-frames";
 import type { Action, ChainDef } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
@@ -141,9 +141,9 @@ export interface RunDeps {
   changes: Changes;
   now(): number;
   me(): Author;
-  frames?(notify: (status: LocalFrameStatus) => void): Promise<LocalFrameHost>;
-  recoverFrame?(context: LocalFrameContext): Promise<LocalFrameStatus>;
-  createWorker(host?: LocalFrameHost): WorkerEvml;
+  frames?(notify: (status: FrameStatus) => void): Promise<FrameHost>;
+  recoverFrame?(context: FrameContext): Promise<FrameStatus>;
+  createWorker(host?: FrameHost): WorkerEvml;
   wallet(): Promise<Wallet>;
   /** How long a cancelled run may take to stop before it is ended anyway
    *  (default 3 s: past the worker's own kill grace). */
@@ -476,7 +476,7 @@ export function createRunManager(deps: RunDeps): RunManager {
     const execute = async (
       evml: WorkerEvml,
       wallet: Wallet,
-      frames?: LocalFrameHost,
+      frames?: FrameHost,
     ) => {
       guard =
         wallet.client &&
@@ -599,7 +599,7 @@ export function createRunManager(deps: RunDeps): RunManager {
         .script(text)
         .execute(guard?.client, {
           // Core otherwise tries to align a script without a leading
-          // switch to mainnet. The configured host starts on 31337.
+          // switch to mainnet. The host selects its own local chain.
           prepareChains: !frames,
           signal: abort.signal,
           handlers,

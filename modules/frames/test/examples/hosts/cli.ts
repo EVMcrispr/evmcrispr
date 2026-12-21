@@ -5,8 +5,12 @@ export default async function () {
   const dir = process.env.FRAMES_RECEIPTS!;
   const signer = await leanSphincsTestSigner();
   const record = (event: string) => appendFile(`${dir}/events`, `${event}\n`);
-  return localAdapter(
-    process.env.FRAMES_EXAMPLE!,
+  const scenario = process.env.FRAMES_SCENARIO;
+  const adapter = localAdapter(
+    JSON.stringify({
+      ...JSON.parse(process.env.FRAMES_EXAMPLE!),
+      retry: scenario === "confirmed drop",
+    }),
     {
       ...signer,
       async sign(message, signal) {
@@ -17,7 +21,7 @@ export default async function () {
     async (hash, receipt) => {
       await record("submit");
       await Bun.write(`${dir}/${hash}`, receipt);
-      if (process.env.FRAMES_INTERRUPT === "1") {
+      if (scenario === "lost acknowledgement") {
         process.kill(process.pid, "SIGINT");
         await Bun.sleep(5000);
       }
@@ -27,4 +31,18 @@ export default async function () {
       return Bun.file(`${dir}/${hash}`).text();
     },
   );
+  if (scenario === "cancel") {
+    // Interrupt the approved run during its pre-signing recheck.
+    let rehearsed = false;
+    const { openFork } = adapter;
+    adapter.openFork = async (signal, action) => {
+      if (rehearsed) {
+        process.kill(process.pid, "SIGINT");
+        await Bun.sleep(100);
+      }
+      rehearsed = true;
+      return openFork(signal, action);
+    };
+  }
+  return adapter;
 }
