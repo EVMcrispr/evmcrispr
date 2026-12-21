@@ -2,7 +2,64 @@
 
 Experimental EIP-8141 proof frames for viem. Prepare and review transactions
 offline or use a host that independently verifies the deployment and supplies
-the proof provider. No compatible network is bundled.
+the proof provider. Select the [Hegotá Devnet 0 format](#hegotá-devnet-0)
+explicitly for chain 705632405. The default codec uses a later draft.
+
+## Hegotá Devnet 0
+
+The [frozen revision](https://github.com/ethereum/EIPs/blob/2a8d5a46622e01fe04eb602965c33fdd1cc6d57f/EIPS/eip-8141.md)
+encodes a 32-byte key and a 32-byte message followed by proof bytes.
+For leanSPHINCS the key is `keccak256(publicKey)` and the proof is the
+36-byte public key followed by a 5,646-byte signature. The message to the
+signer is the 32-byte digest with four trailing zero bytes. For secp256k1
+the key is the left-padded signer address and the proof is `yParity || r || s`.
+
+Use the RPC results directly, without a standard Ethereum transaction
+formatter that might drop the frames. Here `rpcTx` and `receipt` are the
+results of `eth_getTransactionByHash` and `eth_getTransactionReceipt` for
+the same included, self-paid transaction. Supply an independent local
+leanSPHINCS verifier for PQ signatures.
+
+```ts
+import {
+  parseDevnet0Transaction, hashDevnet0Transaction,
+  verifyDevnet0Signatures, decodeDevnet0Receipt,
+} from "@evmcrispr/viem-frames"
+
+const tx = parseDevnet0Transaction(rpcTx)
+const { serialized, sigHash, txHash } = hashDevnet0Transaction(tx)
+await verifyDevnet0Signatures(tx, verifyLeanSphincs)
+const { frames, gasUsed } = decodeDevnet0Receipt(tx, receipt)
+```
+
+- `encodeDevnet0Transaction` and `decodeDevnet0Transaction` handle full
+  type-0x06 bytes. `devnet0Request(tx)` replaces each proof with its length.
+  `devnet0SigningInput(request)` hashes the typed RLP with Keccak-256,
+  replacing proof data with the pair `[claim, proofLength]`.
+- `reviewDevnet0Transaction(request)` freezes a chain-bound request.
+  `devnet0Budget(request, baseFee, blobBaseFee?)` uses the 12,000 base
+  and a floor of 64 gas per encoded frame byte.
+- After approval, `signDevnet0Transaction(review, { request, signer })`
+  accepts one self-paid protocol signature. Here `request` is a trusted,
+  uncached RPC callback. The helper checks the chain, genesis and fork
+  before signing and again before returning the verified bytes. The host
+  must check account code, signer policy, nonce, funds and rehearsal.
+- For external proofs, `finalizeDevnet0Transaction(review, proofs)` checks
+  the signing input against the original review. Verify signatures separately.
+  The transaction ID includes ordered proof digests and can only be computed
+  after proofs arrive. Use `txHash` for receipt lookup. No helper broadcasts.
+
+The [five upstream vectors](https://github.com/ethereum/EIPs/blob/2a8d5a46622e01fe04eb602965c33fdd1cc6d57f/assets/eip-8141/transaction-hash-vectors.json)
+are copied unchanged under [CC0](https://github.com/ethereum/EIPs/blob/2a8d5a46622e01fe04eb602965c33fdd1cc6d57f/LICENSE.md)
+in `test/fixtures/devnet0/vectors.json`. The adjacent `transaction.json` and `receipt.json` capture the
+recorded [Devnet 0 transaction and receipt](https://dora.hegota-devnet-0.ethpandaops.io/tx/0x07bca45e7307f34a83d773454dc785b63dd924cfd8d74891c34e4300fe92c9da)
+from block 8510.
+
+The public RPC results in `evmcrispr-transaction.json` and
+`evmcrispr-receipt.json` record [EVMcrispr's ERC-8286 batch](https://dora.hegota-devnet-0.ethpandaops.io/tx/0x6c2b725b41f2b12ee3a56fa054c31527b1ae43eed1f8d134d4e058c8bc2a6cb2)
+in block 50,341. All four frames committed. The transaction parser uses
+`from` and requires the optional `sender` field to agree when present.
+It recomputes the transaction ID in both cases.
 
 ## Offline proof frames
 
@@ -137,7 +194,7 @@ default endpoint or Devnet 1 assignment.
 and [network metadata](https://github.com/ethpandaops/hegota-devnets/tree/932e19dda3e72d6db196b9fec68432c4b2d73ff0/network-configs/devnet-0/metadata)
 for chain 705632405. The Bogota fork timestamp is 1797254880 and Heze
 activates at epoch 20. The older [leanSPHINCS key and proof layout](https://pq.ethereum.org/briefs/acdt107/)
-is incompatible. The deployment guard rejects this genesis and the historical
+is incompatible. The default deployment guard rejects this genesis and the historical
 chain IDs 705632405, 1337, 3151908, 81411, 81412 and 81413.
 
 For a **separately verified deployment**, a host can call

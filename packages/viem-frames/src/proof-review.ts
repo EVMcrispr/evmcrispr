@@ -22,7 +22,7 @@ type Frozen<T> = T extends object
   ? { readonly [K in keyof T]: Frozen<T[K]> }
   : T;
 
-function freeze<T>(value: T): Frozen<T> {
+export function freeze<T>(value: T): Frozen<T> {
   if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
     Object.freeze(value);
     for (const child of Object.values(value)) freeze(child);
@@ -105,8 +105,11 @@ export function canonicalProof(
   return undefined;
 }
 
-function attachProofs(
-  { request, proofs }: ProofFrameReview,
+export function attachProofs(
+  {
+    request,
+    proofs,
+  }: Pick<ProofFrameReview, "request"> & { proofs: readonly unknown[] },
   answer: readonly Hex[],
 ) {
   if (!Array.isArray(answer) || answer.length !== proofs.length)

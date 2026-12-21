@@ -128,7 +128,7 @@ export function referenceLeanSphincsAccount({
   });
 }
 
-function referenceAccount(
+export function referenceAccount(
   { chainId, salt = 0n, route = 0 }: ReferenceOptions,
   initData: Hex,
   pin: Erc8286Profile["validators"][number],

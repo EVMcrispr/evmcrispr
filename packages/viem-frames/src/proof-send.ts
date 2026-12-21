@@ -50,7 +50,7 @@ export type ProofFrameResult = ReturnType<typeof decodeProofFrameReceipt> & {
 const ORDER =
   0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
-async function verifySecp256k1(proof: Hex, hash: Hex, key: Hex) {
+export async function verifySecp256k1(proof: Hex, hash: Hex, key: Hex) {
   const yParity = Number(sliceHex(proof, 0, 1));
   const r = sliceHex(proof, 1, 33);
   const s = sliceHex(proof, 33);
@@ -72,7 +72,7 @@ function cancelled() {
 }
 
 // Callback errors can include credentials, full request bodies and endpoints.
-async function invoke<T>(
+export async function invoke<T>(
   signal: AbortSignal | undefined,
   stage: string,
   fn: () => Promise<T> | T,

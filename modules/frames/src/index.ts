@@ -116,6 +116,8 @@ export function withFrameAccounts(input: FrameAccountHost): typeof Frames {
   };
 }
 
+export { devnet0AccountReview } from "./devnet0-account";
+export { devnet0FrameAccount } from "./devnet0-validator";
 export type { LocalFrameConfig } from "./local-config";
 export {
   createLocalFrameHost,

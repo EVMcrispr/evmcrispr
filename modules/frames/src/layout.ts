@@ -34,7 +34,8 @@ export function gasOption(
 
 interface LayoutInput {
   actions: Action[];
-  lines: WeakMap<Action, number>;
+  /** Offline interpreter output may omit source positions. */
+  lines: WeakMap<Action, number> | undefined;
   sender: Address;
   chainId: number;
   stateGas?: bigint;
@@ -75,8 +76,9 @@ export function layoutFrames(input: LayoutInput): FrameSpec[] {
       throw new ErrorException(
         `Action ${pos} has no recipient: deployments are not supported in a frame transaction, so deploy outside the block.`,
       );
-    const line = input.lines.get(action);
-    if (!line) throw Error("Missing script line for ERC-8286 call");
+    const line = input.lines?.get(action);
+    if (input.lines && !line)
+      throw Error("Missing script line for ERC-8286 call");
     return {
       mode: defaultCalls.has(action) ? "default" : "sender",
       target: same(action.to, sender) ? null : action.to,

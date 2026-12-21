@@ -30,10 +30,15 @@ export const leanSphincs = Object.freeze({
   executionGas: leanVerifierGas + 100n, // Warm entry access
 } as const);
 
-/** Historical, incompatible release. See the pinned network sources in README. */
+const devnet0Commit = "2a8d5a46622e01fe04eb602965c33fdd1cc6d57f";
+
+/** Frozen Devnet 0 release. Only the dedicated Devnet 0 codec accepts this deployment. */
 export const jointDevnet0 = Object.freeze({
   id: "hegota-devnet-0",
-  specCommit: "2a8d5a46622e01fe04eb602965c33fdd1cc6d57f",
+  specCommit: devnet0Commit,
+  vectors: `https://github.com/ethereum/EIPs/blob/${devnet0Commit}/assets/eip-8141/transaction-hash-vectors.json`,
+  vectorsSha256:
+    "3a5360d7a05b1139e922e84ea5a9d1f4efe0c6f032a3a99df54b395c5316200d",
   fixtureRelease: "tests-hegota-devnet@v0.1.0",
   fixtureCommit: "58942c65b3f1e13b4fc513d5a0b0ab22455ae252",
   chainId: 705632405n,
@@ -44,7 +49,12 @@ export const jointDevnet0 = Object.freeze({
     timestamp: 1797254880n,
     hezeEpoch: 20,
   }),
-  rpcMethods: null,
+  rpcMethods: Object.freeze([
+    "eth_chainId",
+    "eth_getBlockByNumber",
+    "eth_getTransactionByHash",
+    "eth_getTransactionReceipt",
+  ] as const),
 } as const);
 
 /** Trusted host configuration, established out of band for this exact revision. */
@@ -217,7 +227,7 @@ async function read(request: ProofFrameRpc, input: Read) {
 
 /** Use raw, uncached reads. A timestamp checks activation under the trusted schedule. */
 export async function checkDeployment(
-  pin: ProofFrameDeployment,
+  pin: Pick<ProofFrameDeployment, "chainId" | "genesisHash" | "fork">,
   request: ProofFrameRpc,
 ) {
   const chainId = await read(request, { method: "eth_chainId", params: [] });

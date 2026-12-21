@@ -67,7 +67,12 @@ export type ProofFrameRequest = Envelope<
   Call | (Claim & { proofLength: number })
 >;
 
-type WireFrame = Fields & { mode: 0 | 1 | 2 | 3; data: Hex };
+type WireFrame = Fields & {
+  mode: 0 | 1 | 2 | 3;
+  data: Hex;
+  proofLength?: number;
+};
+type Format = "candidate" | "devnet0";
 type Wire = Envelope<WireFrame>;
 
 function integer(n: bigint): Hex {
@@ -87,7 +92,8 @@ function frameFields(f: WireFrame) {
   ];
 }
 
-function encode(tx: Wire): Hex {
+// Devnet 0 replaces proof data with a nested RLP pair only in the signing input.
+export function encode(tx: Wire, elide?: readonly ProofInfo[]): Hex {
   return concatHex([
     "0x06",
     toRlp([
@@ -95,7 +101,12 @@ function encode(tx: Wire): Hex {
       tx.nonceKeys,
       integer(tx.nonce),
       tx.sender,
-      tx.frames.map(frameFields),
+      tx.frames.map((f, i) => {
+        const fields = frameFields(f);
+        const info = elide?.[i];
+        if (info) fields[5] = [info.claim, integer(BigInt(info.proofLength))];
+        return fields;
+      }),
       [integer(tx.fees.maxFeeWei), integer(tx.fees.maxPriorityFeePerGasWei)],
       tx.blobVersionedHashes,
     ]),
@@ -155,9 +166,10 @@ function decode(raw: Hex): Wire {
   return tx;
 }
 
-function wire(
+export function wire(
   input: ProofFrameTransaction | ProofFrameRequest,
   request: boolean,
+  format: Format = "candidate",
 ): Wire {
   // Read nested accessors once so validation, signing and encoding agree.
   const tx = structuredClone(input);
@@ -184,12 +196,20 @@ function wire(
       check(f.flags === 0, "proof flags");
       const keyLength = size(bytes(f.key)),
         messageLength = size(bytes(f.message));
-      const claim = concatHex([
-        numberToHex(keyLength, { size: 1 }),
-        numberToHex(messageLength, { size: 1 }),
-        f.key,
-        f.message,
-      ]);
+      if (format === "devnet0")
+        check(
+          keyLength === 32 && messageLength === 32,
+          "Devnet 0 claim lengths",
+        );
+      const claim =
+        format === "devnet0"
+          ? concatHex([f.key, f.message])
+          : concatHex([
+              numberToHex(keyLength, { size: 1 }),
+              numberToHex(messageLength, { size: 1 }),
+              f.key,
+              f.message,
+            ]);
       if (request && "proofLength" in f) {
         check(
           Number.isInteger(f.proofLength) &&
@@ -197,6 +217,7 @@ function wire(
             f.proofLength < 2 ** 32,
           "proof length",
         );
+        if (format === "devnet0") return { ...f, data: claim };
         return {
           ...f,
           flags: ELIDED,
@@ -210,8 +231,26 @@ function wire(
   };
 }
 
-function split(frame: WireFrame, sender: Address, allowElided: boolean) {
+function split(
+  frame: WireFrame,
+  sender: Address,
+  allowElided: boolean,
+  format: Format,
+) {
   const { data, flags } = frame;
+  if (format === "devnet0") {
+    check(flags === 0, "proof flags");
+    check(size(data) >= 64, "truncated Devnet 0 claim");
+    const key = sliceHex(data, 0, 32);
+    check(!/^0x0+$/.test(key), "all-zero key");
+    return {
+      key,
+      message: sliceHex(data, 32, 64),
+      claim: sliceHex(data, 0, 64),
+      proofLength: frame.proofLength ?? size(data) - 64,
+      verifier: frame.target ?? sender,
+    };
+  }
   const elided = flags === ELIDED;
   if (elided && !allowElided)
     throw new Error("Elided proof is invalid in a transaction");
@@ -231,13 +270,11 @@ function split(frame: WireFrame, sender: Address, allowElided: boolean) {
   if (elided && suffix !== 4)
     throw new Error("Expected four elided length bytes");
   const proofLength = elided ? Number(sliceHex(data, end)) : suffix;
-  const elidedData = concatHex([claim, numberToHex(proofLength, { size: 4 })]);
   return {
     key,
     message,
     claim,
     proofLength,
-    elidedData,
     verifier: frame.target ?? sender,
   };
 }
@@ -261,7 +298,11 @@ function proofFrameSize(f: WireFrame, proof: ProofInfo) {
   );
 }
 
-function validate(tx: Wire, allowElided: boolean) {
+export function validate(
+  tx: Wire,
+  allowElided: boolean,
+  format: Format = "candidate",
+) {
   unsigned(tx.chainId);
   unsigned(tx.nonce, U64 - 1n);
   list(tx.nonceKeys, 0);
@@ -286,7 +327,8 @@ function validate(tx: Wire, allowElided: boolean) {
   let dataCost = 0;
   let proofBytes = 0;
   let proofFloor = 0;
-  let floor = 9000;
+  const base = format === "devnet0" ? 12000 : 9000;
+  let floor = base;
   for (const [i, f] of tx.frames.entries()) {
     const { mode, flags, target, valueWei, limits } = f;
     check([0, 1, 2, 3].includes(mode), "mode");
@@ -304,7 +346,7 @@ function validate(tx: Wire, allowElided: boolean) {
     if (mode === 3) {
       check(i === claims.length, "proofs must lead");
       check(limits.state === 0n, "proof state gas");
-      claims.push(split(f, tx.sender, allowElided));
+      claims.push(split(f, tx.sender, allowElided, format));
     } else {
       check(Number.isInteger(flags) && flags >= 0 && flags <= 7, "flags");
       if (flags & 2) check(self, "execution approval target");
@@ -340,7 +382,7 @@ function validate(tx: Wire, allowElided: boolean) {
       : size(toRlp(frameFields(f)));
     const protocol =
       proof && target && PROTOCOL_VERIFIERS.has(target.toLowerCase());
-    const proofFloorCost = (protocol ? 48 : 64) * n;
+    const proofFloorCost = (format === "candidate" && protocol ? 48 : 64) * n;
     proofBytes += n;
     proofFloor += proofFloorCost;
     floor += 64 * (length - n) + proofFloorCost;
@@ -352,7 +394,7 @@ function validate(tx: Wire, allowElided: boolean) {
   const proofCost = 16 * proofBytes;
   dataCost += proofCost;
   const intrinsic =
-    BigInt(9000 + 475 * tx.frames.length + dataCost) + valueCost;
+    BigInt(base + 475 * tx.frames.length + dataCost) + valueCost;
   check(intrinsic + executionLimit <= GAS_CAP, "execution gas cap");
   return {
     claims,
@@ -373,7 +415,10 @@ function validate(tx: Wire, allowElided: boolean) {
 }
 
 function signingInput(tx: Wire, allowElided: boolean) {
-  const { claims } = validate(tx, allowElided);
+  const claims = validate(tx, allowElided).claims.map((c) => ({
+    ...c,
+    elidedData: concatHex([c.claim, numberToHex(c.proofLength, { size: 4 })]),
+  }));
   const signingPreimage = encode({
     ...tx,
     frames: tx.frames.map((f, i) =>
@@ -407,8 +452,15 @@ export function encodeProofFrameTransaction(
 }
 
 export function decodeProofFrameTransaction(raw: Hex): ProofFrameTransaction {
+  return decodeTransaction(raw, "candidate");
+}
+
+export function decodeTransaction(
+  raw: Hex,
+  format: Format,
+): ProofFrameTransaction {
   const tx = decode(raw);
-  const { claims } = validate(tx, false);
+  const { claims } = validate(tx, false, format);
   return {
     ...tx,
     frames: tx.frames.map((f, i) => {
@@ -452,8 +504,17 @@ export function proofFrameBudget(
   baseFee: bigint,
   blobBaseFee?: bigint,
 ) {
-  const tx = wire(request, true);
-  const { gas } = validate(tx, true);
+  return frameBudget("candidate", request, baseFee, blobBaseFee);
+}
+
+export function frameBudget(
+  format: Format,
+  request: ProofFrameRequest,
+  baseFee: bigint,
+  blobBaseFee?: bigint,
+) {
+  const tx = wire(request, true, format);
+  const { gas } = validate(tx, true, format);
   unsigned(baseFee);
   if (blobBaseFee !== undefined) unsigned(blobBaseFee);
   const blobGas = BigInt(tx.blobVersionedHashes.length) * 131072n;

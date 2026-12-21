@@ -9,6 +9,7 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import {
   leanSphincs,
+  type ProofFrameRequest,
   reviewProofFrameTransaction,
 } from "@evmcrispr/viem-frames";
 import {
@@ -57,13 +58,6 @@ export function proofReview({
   nonce,
 }: ProofActionData) {
   const pq = s.scheme === "leanSPHINCS";
-  const data =
-    s.encoding === "abi"
-      ? encodeAbiParameters(
-          [{ type: "address" }, { type: "bytes" }],
-          [s.validator, s.validatorData],
-        )
-      : encodePacked(["address", "bytes"], [s.validator, s.validatorData]);
   return reviewProofFrameTransaction({
     chainId: BigInt(s.chainId),
     nonce,
@@ -81,34 +75,56 @@ export function proofReview({
         message: zeroHash,
         proofLength: pq ? leanSphincs.signatureBytes : 65,
       },
-      {
-        ...prefix[1],
-        target: null,
-        limits: { execution: verifyGas, state: 0n },
-        valueWei: 0n,
-        data: encodeFunctionData({
-          abi: parseAbi(["function verify(bytes)"]),
-          functionName: "verify",
-          args: [data],
-        }),
-      },
-      ...body.map((frame) => {
-        const to = frame.target ?? s.account;
-        const wrapped = frame.mode === "sender" && s.route === 1;
-        return {
-          ...mode(frame),
-          limits: { execution: frame.gas!, state: frame.stateGas! },
-          target: wrapped ? s.account : to,
-          valueWei: wrapped ? 0n : frame.value,
-          data: wrapped
-            ? encodeErc7579Execution([
-                { to, value: frame.value, data: frame.data },
-              ])
-            : frame.data,
-        };
-      }),
+      ...accountCalls(s, verifyGas, body),
     ],
   });
+}
+
+// The VERIFY and dispatch ABI is identical on Devnet 0 and the local draft.
+// Proof layout, validator deployment and signing stay revision-specific.
+export function accountCalls(
+  s: Pick<
+    ProofActionData["selection"],
+    "account" | "validator" | "validatorData" | "encoding" | "route"
+  >,
+  verifyGas: bigint,
+  body: readonly FrameSpec[],
+): ProofFrameRequest["frames"] {
+  const data =
+    s.encoding === "abi"
+      ? encodeAbiParameters(
+          [{ type: "address" }, { type: "bytes" }],
+          [s.validator, s.validatorData],
+        )
+      : encodePacked(["address", "bytes"], [s.validator, s.validatorData]);
+  return [
+    {
+      ...prefix[1],
+      target: null,
+      limits: { execution: verifyGas, state: 0n },
+      valueWei: 0n,
+      data: encodeFunctionData({
+        abi: parseAbi(["function verify(bytes)"]),
+        functionName: "verify",
+        args: [data],
+      }),
+    },
+    ...body.map((frame) => {
+      const to = frame.target ?? s.account;
+      const wrapped = frame.mode === "sender" && s.route === 1;
+      return {
+        ...mode(frame),
+        limits: { execution: frame.gas!, state: frame.stateGas! },
+        target: wrapped ? s.account : to,
+        valueWei: wrapped ? 0n : frame.value,
+        data: wrapped
+          ? encodeErc7579Execution([
+              { to, value: frame.value, data: frame.data },
+            ])
+          : frame.data,
+      };
+    }),
+  ];
 }
 
 export function requireProfile(

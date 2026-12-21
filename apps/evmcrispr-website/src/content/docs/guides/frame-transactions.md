@@ -16,13 +16,15 @@ installed validator whether to approve execution, payment or both.
 
 | What you want to test | Run from `modules/frames` | What to look for |
 |---|---|---|
+| [Check a recorded Devnet 0 transfer](#verify-a-hegotá-devnet-0-transaction) | `bun run example:devnet0` | Proof, transaction ID and gas from an included transaction |
+| [Verify the live ERC-8286 batch](#check-the-live-erc-8286-batch) | `bun run example:devnet0-live --status TX_HASH` | Check all four frames without a key |
 | [Atomic transfers](#simulate-a-self-paid-reference-account) | `bun run example:proof` | An approved batch can still roll back |
 | [CLI and browser approval](#review-the-batch-in-the-cli-and-terminal) | `bun run example:cli` and `bun run example:terminal` | Check simulated receipts again after reload |
 | [Changing keys](#rehearse-a-validator-change-at-the-same-address) | `bun run example:migration` | The old signature verifies but loses authority |
 | [Separate fee payment](#try-a-threshold-sender-with-a-separate-payer) | `bun run example:sponsored` | The sender spends 19 wei and the payer covers gas |
 
 :::caution
-These examples use disposable accounts on chain **31337** and a pinned
+The local execution examples use disposable accounts on chain **31337** and a pinned
 EIP-8141 draft. Keep real keys and funds out of the examples. The
 workspace supplies local test hosts. It has no verified public deployment
 for this proof format.
@@ -66,6 +68,80 @@ The first example uses a self-paying account. Read its review in order.
 
 A valid proof establishes who signed. The account decides whether that
 signer has authority. The receipt tells you which calls took effect.
+
+## Verify a Hegotá Devnet 0 transaction
+
+Keep `EELS_PYTHON` from [the local setup](#try-leansphincs-locally).
+Run this offline in `modules/frames`.
+
+```sh
+bun --no-env-file run example:devnet0
+```
+
+The example verifies the leanSPHINCS signature of a [recorded transfer](https://dora.hegota-devnet-0.ethpandaops.io/tx/0x07bca45e7307f34a83d773454dc785b63dd924cfd8d74891c34e4300fe92c9da)
+on chain 705632405. It reconstructs the transaction ID and checks a
+three-frame receipt with 385,184 gas used. Changing the nonce invalidates
+the proof.
+
+The second half interprets an EVML batch of two transfers for each ERC-8286
+dispatch route. It signs both with a public test identity and fixture RPC
+reads. No bytes leave the example. The printed IDs for these two batches
+have no corresponding network receipt.
+
+For a custom TypeScript host, use `devnet0FrameAccount` to predict the
+account, validator and opcode helper. Bind your interpreter to that account
+and chain. Pass its actions to `devnet0AccountReview` and review the calls,
+limits and fee cap. Devnet 0 uses a [different proof format](https://notes.ethereum.org/@ethpandaops/hegota-devnet-0)
+and validator bytecode. The CLI and terminal hosts below remain local.
+
+### Check the live ERC-8286 batch
+
+EVMcrispr sent [this leanSPHINCS batch](https://dora.hegota-devnet-0.ethpandaops.io/tx/0x6c2b725b41f2b12ee3a56fa054c31527b1ae43eed1f8d134d4e058c8bc2a6cb2)
+on Hegotá Devnet 0. With `EELS_PYTHON` still set, run this read-only check
+from `modules/frames`. It needs public RPC access and no private keys.
+
+```sh
+bun --no-env-file run example:devnet0-live --status 0x6c2b725b41f2b12ee3a56fa054c31527b1ae43eed1f8d134d4e058c8bc2a6cb2
+```
+
+The check verifies the network, transaction ID, signature, receipt and
+position in the canonical block. Expect block **50,341**, **397,344 gas**
+and four `committed` outcomes. The route 0 account
+`0xeb0E34d495DDF64c2152206207212c6199963789` paid 0.000397344002781408
+test ETH in gas. Its nonce advanced from 2 to 3. The two SENDER calls
+returned 7 and 12 wei to the disposable funding address
+`0x3036cCeDD1e11A885e62eAECC70b45A2E3bcc5bc`. Its balance increased by
+19 wei across the block.
+
+A missing receipt gives exit code 2. A failed check or an uncommitted frame
+gives exit code 1. If the gateway fails, repeat the read-only check.
+A missing receipt alone cannot establish that a transaction was dropped.
+
+#### Run a fresh public test
+
+Only this example has a live transport. The packaged CLI and browser
+terminal still use local simulations. For a separate run, use faucet funds
+only. Keep the private directory and all its files outside the checkout.
+
+1. Choose a new absolute directory path `DIR` under an existing private
+   parent. Run `bun --no-env-file run example:devnet0-live --init DIR`.
+   It generates disposable funding and leanSPHINCS keys.
+2. Fund the printed address from the [Devnet 0 faucet](https://faucet.hegota-devnet-0.ethpandaops.io/).
+3. Run `bun --no-env-file run example:devnet0-live --preview DIR` offline.
+   Check the account, validator, two transfers and maximum spend. The
+   review hash binds the Frame request. Setup uses separate transactions
+   for deployment and funding. The combined upper bound on the funder's
+   outlay is 0.182130000000000019 test ETH, including the account's
+   0.003 test ETH fee budget and 19 wei.
+4. Only to authorize a live run, pass the exact preview digest to
+   `bun --no-env-file run example:devnet0-live --send DIR REVIEW_HASH`.
+   This deploys missing contracts, funds the account and submits one batch.
+   RPC acceptance is followed by a separate check for inclusion.
+
+The runner saves a `.hash` file before dispatching each transaction.
+Preserve those files even if the RPC times out. Inspect setup hashes in
+the explorer. For a recorded `frames.hash`, use `--status` with its contents.
+The runner never redispatches a recorded step.
 
 ## Simulate a self-paid reference account
 
