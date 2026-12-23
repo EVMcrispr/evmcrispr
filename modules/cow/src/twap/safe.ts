@@ -6,6 +6,7 @@ import {
   tokenLabel,
   words,
 } from "@evmcrispr/sdk";
+import { approvalNeedsReset } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   ContractFunctionExecutionError,
@@ -167,7 +168,11 @@ export async function prepareOwnSafe(
   let replaced: Words | undefined;
   if (!covered) {
     // USDT-style tokens refuse to change one nonzero allowance to another.
-    if (planned.allowance > 0n) calls.push(approveCall(token, 0n));
+    if (
+      planned.allowance > 0n &&
+      (await approvalNeedsReset(client, token, COW_VAULT_RELAYER))
+    )
+      calls.push(approveCall(token, 0n));
     calls.push(approveCall(token, needed));
     // What the chain allowed beyond this run's orders, which may belong to
     // an order of the Safe this script does not know.

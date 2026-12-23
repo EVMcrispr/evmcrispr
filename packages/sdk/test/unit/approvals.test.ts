@@ -1,0 +1,86 @@
+import { describe, expect, it } from "bun:test";
+import type { Address, PublicClient } from "viem";
+import { decodeFunctionData, erc20Abi } from "viem";
+import type { Module } from "../../src/Module";
+import { buildApprovalActions } from "../../src/onchain/approvals";
+import { withSmartCompileContext } from "../../src/onchain/smart";
+import type { CompileCtx } from "../../src/onchain/types";
+import type { TransactionAction } from "../../src/types";
+
+const TOKEN: Address = "0x1111111111111111111111111111111111111111";
+const OWNER: Address = "0x2222222222222222222222222222222222222222";
+const SPENDER: Address = "0x3333333333333333333333333333333333333333";
+
+type Result = { status: "success"; result: boolean } | { status: "failure" };
+const accepted: Result = { status: "success", result: true };
+const returnedFalse: Result = { status: "success", result: false };
+const refused: Result = { status: "failure" };
+
+/** The amounts approved for 100 units over `allowance`, on a token that
+ *  answers the probe with `probe`; `smart` builds them for a smart batch. */
+async function approved(
+  allowance: bigint,
+  probe: () => Promise<Result[]>,
+  smart = false,
+) {
+  let probes = 0;
+  const client = {
+    readContract: async () => allowance,
+    multicall: () => {
+      probes++;
+      return probe();
+    },
+  } as unknown as PublicClient;
+  const module = { getClient: async () => client } as unknown as Module;
+  const build = () => buildApprovalActions(module, TOKEN, OWNER, SPENDER, 100n);
+  const actions = smart
+    ? await withSmartCompileContext(module, {} as CompileCtx, build)
+    : await build();
+  const amounts = (actions as TransactionAction[]).map((action) => {
+    const { args } = decodeFunctionData({ abi: erc20Abi, data: action.data! });
+    return args![1] as bigint;
+  });
+  return { amounts, probes };
+}
+
+describe("SDK > buildApprovalActions", () => {
+  it("replaces a leftover allowance with one approve when the token allows it", async () => {
+    expect(
+      (await approved(64n, async () => [accepted, accepted])).amounts,
+    ).toEqual([100n]);
+  });
+
+  it("resets first when the token refuses to change a nonzero allowance", async () => {
+    for (const second of [refused, returnedFalse])
+      expect(
+        (await approved(64n, async () => [accepted, second])).amounts,
+      ).toEqual([0n, 100n]);
+  });
+
+  it("resets first when the token could not be asked", async () => {
+    const { amounts } = await approved(64n, async () => {
+      throw new Error("no multicall on this chain");
+    });
+    expect(amounts).toEqual([0n, 100n]);
+  });
+
+  it("asks nothing when there is no allowance to replace, or it suffices", async () => {
+    const probe = async () => [accepted, accepted];
+    expect(await approved(0n, probe)).toEqual({ amounts: [100n], probes: 0 });
+    expect(await approved(100n, probe)).toEqual({ amounts: [], probes: 0 });
+  });
+
+  it("approves once in a smart batch, and resets first only for a token that needs it", async () => {
+    // The allowance the batch will find is not known: 0 now says nothing.
+    for (const allowance of [0n, 64n, 100n]) {
+      expect(
+        (await approved(allowance, async () => [accepted, accepted], true))
+          .amounts,
+      ).toEqual([100n]);
+      expect(
+        (await approved(allowance, async () => [accepted, refused], true))
+          .amounts,
+      ).toEqual([0n, 100n]);
+    }
+  });
+});

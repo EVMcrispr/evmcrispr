@@ -117,8 +117,9 @@ transaction then approves CoW's vault relayer for exactly the order's total
 the allowance already covers it, and registers the order. As in CoW Swap, the
 approve sets the allowance rather than adding to it: when it replaces an
 allowance the script's orders did not account for, the run logs it, since
-another CoW order of the Safe may have relied on it. Bought tokens go to
-`--to` or the Safe.
+another CoW order of the Safe may have relied on it. An approve of zero comes
+first only for a token that refuses to replace an allowance, like USDT. Bought
+tokens go to `--to` or the Safe.
 
 The order sells and buys ERC-20s. The native token (the zero address) is sold
 as its wrapped token: the Safe deposits the amount in the same transaction

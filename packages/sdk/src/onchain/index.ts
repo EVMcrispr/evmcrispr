@@ -7,6 +7,7 @@ export { guardAbiInteger } from "./abi-guards";
 export { CORE_ADDRESS } from "./addresses";
 export {
   type Approval,
+  approvalNeedsReset,
   approvalsFor,
   buildApprovalActions,
   skipsApproval,

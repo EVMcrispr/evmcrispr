@@ -580,11 +580,29 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     // allowance it replaces is named.
     await approveFromSafe(1n);
     const short: string[] = [];
-    await run(
+    const { actions } = await run(
       `load safe\nsafe:execute ${outer} (\n${script("$second")}\n)`,
       true,
       short,
     );
+    // WXDAI changes a nonzero allowance directly: one approve, no reset.
+    const { args } = decodeFunctionData({
+      abi: parseAbi([
+        "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) payable returns (bool)",
+      ]),
+      data: (actions[0] as TransactionAction).data!,
+    });
+    expect(
+      safeCalls(args[0], args[2], args[3])
+        .filter((call) => call.to === WXDAI)
+        .map((call) => call.data),
+    ).toEqual([
+      encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [COW_VAULT_RELAYER, total],
+      }),
+    ]);
     expect(await allowance(outer)).toBe(total);
     expect(replaced(short)).toEqual([
       `Warning: ${outer} allowed CoW's vault relayer 0.000000000000000001 WXDAI; this TWAP sets that allowance to 12 WXDAI, so another CoW order of the Safe selling WXDAI may no longer fill.`,
