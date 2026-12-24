@@ -164,6 +164,8 @@ sim:fork --using anvil (
 
 Bridge transfers arrive the way the real ones do. When a bridge transaction executes, the fork scans its receipt for the source event. A transfer that has to be claimed waits for [`bridges:claim`](../../../bridges/src/commands/claim.md) on the destination chain, where the simulation stands in for what only the real chains can give: a mocked Circle attestation drives the real `receiveMessage` mint for CCTP, and a withdrawal to Ethereum is finalized as its portal does once it accepts the proof. The others are delivered when the script switches to the destination chain: an impersonated relayer fill for Across, an impersonated endpoint calling `lzReceive` for LayerZero, a replayed deposit for the canonical bridges. When the block ends on another chain than the one the fork started on, the fork returns to its starting chain, as any block puts its chain back, and transfers bound for it are delivered then. What is left to claim, and a transfer whose destination chain the fork is never on, are reported when the block ends.
 
+On a fork of Arbitrum, `ArbSys` (`0x64`) is a stand-in: the real one is part of Arbitrum's node, not a contract that can be forked. It sends messages to Ethereum, which is what withdrawals use, and answers `arbBlockNumber`, `arbBlockHash` and `arbChainID`. Arbitrum's other built-in contracts (`ArbGasInfo`, `ArbRetryableTx`…) are not there. The `rpc` and Tenderly backends run on nodes of their own, and get no stand-in.
+
 Each backend hosts the extra chains differently:
 
 | Backend | How it goes multichain |

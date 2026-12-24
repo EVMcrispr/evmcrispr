@@ -7,7 +7,7 @@ import {
   words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
-import type { Address, Hex } from "viem";
+import type { Address, Hex, Log } from "viem";
 import {
   decodeAbiParameters,
   decodeEventLog,
@@ -42,6 +42,7 @@ import {
   ARB_SYS,
   arbWithdrawalStage,
   buildArbWithdrawalClaim,
+  claimUnconfirmed,
   getArbWithdrawalStatus,
   L2_TO_L1_TX_TOPIC,
 } from "./lib/arbWithdrawal";
@@ -522,11 +523,12 @@ const native: BridgeAdapter = {
       return [];
     },
 
-    // Not `L2ToL1Tx`: ArbSys is part of Arbitrum's node, which a fork does
-    // not have, so no withdrawal from Arbitrum starts on one.
     async parse(log) {
       const topic = log.topics[0]?.toLowerCase();
-      if (topic === MESSAGE_PASSED_TOPIC.toLowerCase())
+      if (
+        topic === MESSAGE_PASSED_TOPIC.toLowerCase() ||
+        topic === L2_TO_L1_TX_TOPIC.toLowerCase()
+      )
         return { dstChainId: mainnet.id, note: "withdrawal", claim: true };
       if (topic === TRANSACTION_DEPOSITED_TOPIC.toLowerCase()) {
         const l2ChainId = OP_L2_CHAINS.find(
@@ -551,6 +553,8 @@ const native: BridgeAdapter = {
 
       if (topic === MESSAGE_PASSED_TOPIC.toLowerCase())
         return finalizeUnproven(module, ctx.srcChainId, log);
+      if (topic === L2_TO_L1_TX_TOPIC.toLowerCase())
+        return claimUnconfirmed([log as Log]);
 
       if (topic === TRANSACTION_DEPOSITED_TOPIC.toLowerCase()) {
         // TransactionDeposited(address indexed from, address indexed to,

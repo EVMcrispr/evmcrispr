@@ -83,11 +83,9 @@ sim:fork --using anvil (
 )
 ```
 
-The claim is a transaction of yours on the destination chain, so you need gas there, as you will for the real one. An OP Stack withdrawal takes one `claim` in a simulation, which finalizes it: it has no proof to make first.
+The claim is a transaction of yours on the destination chain, so you need gas there, as you will for the real one. An OP Stack withdrawal takes one `claim` in a simulation, which finalizes it: it has no proof to make first. One from Arbitrum is executed on the real Outbox contract, as it will be.
 
 A transfer that was really sent can be claimed inside `sim:fork` too, to see what its claim does before you sign it. That one uses its real attestation or proof, and takes only the step that is due now: a claim before its time, or with an expired attestation, fails with the reason.
-
-A withdrawal from Arbitrum cannot be made inside a simulation: it goes through a part of Arbitrum's node that a fork does not have.
 
 ## See Also
 

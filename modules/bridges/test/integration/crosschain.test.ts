@@ -3,9 +3,15 @@ import { afterAll, describe, it } from "bun:test";
 import { expect, getTransports, resetAnvil } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { mainnet } from "viem/chains";
-import { DAI_MAINNET, USDC_MAINNET, USDC_WHALE } from "../fixtures";
+import {
+  DAI_MAINNET,
+  USDC_MAINNET,
+  USDC_WHALE,
+  WETH_MAINNET,
+} from "../fixtures";
 
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const WETH_ARBITRUM = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1";
 const DAI_BASE = "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb";
 const L2_BRIDGE = "0x4200000000000000000000000000000000000010";
 const AMOUNT = 100_000_000n; // 100 USDC
@@ -101,6 +107,45 @@ sim:fork --using ${mode} (
 )`);
       expect(logs.join("\n")).to.not.include("left to claim");
     }, 180_000);
+
+  for (const mode of ["anvil", "revm", "ethereumjs"])
+    it(`withdraws ether and a token from Arbitrum, claimed on Ethereum (${mode})`, async () => {
+      const recipient = "0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9";
+      const weth = (token: string) =>
+        `@get(${token} "balanceOf(address)(uint256)" ${recipient})`;
+      const { evm, logs } = createRunner();
+
+      await evm.interpret(`load sim
+load bridges
+switch arbitrum
+sim:fork --using ${mode} (
+  sim:set-balance @me 10e18
+  exec ${WETH_ARBITRUM} "deposit()" --value 2e18
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} $> $ether
+  bridges:bridge 2e18 ${WETH_MAINNET} to mainnet --using NativeBridge --receiver ${recipient} $> $token
+  switch mainnet
+  sim:set-balance @me 1e18
+  sim:expect @bool(@bridges:status($ether) == "claimable")
+  set $expected @num(@balance(ETH ${recipient}) + 1e18)
+  bridges:claim $ether
+  sim:expect @bool(@balance(ETH ${recipient}) == $expected)
+  set $expectedWeth @num(${weth(WETH_MAINNET)} + 2e18)
+  bridges:claim $token $> $claim
+  sim:expect @bool(${weth(WETH_MAINNET)} == $expectedWeth)
+  sim:expect @bool(@bridges:status($token) == "done")
+)`);
+      expect(logs.join("\n")).to.not.include("left to claim");
+    }, 180_000);
+
+  it("has an ArbSys on a fork of Arbitrum it switches to", async () => {
+    const { evm } = createRunner();
+    await evm.interpret(`load sim
+sim:fork --using revm (
+  switch arbitrum
+  sim:expect @bool(@get(0x0000000000000000000000000000000000000064 "arbChainID()(uint256)") == 42161)
+  sim:expect @bool(@get(0x0000000000000000000000000000000000000064 "arbBlockNumber()(uint256)") > 0)
+)`);
+  }, 180_000);
 
   it("claims a withdrawal in a batch", async () => {
     const recipient = "0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9";

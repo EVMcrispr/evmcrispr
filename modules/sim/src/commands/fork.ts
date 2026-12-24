@@ -36,6 +36,7 @@ import {
 import type Sim from "..";
 import type { SimMode } from "..";
 import { SIMULATION_MODES } from "../argTypes";
+import { ARB_SYS, ARB_SYS_BYTECODE, needsArbSys } from "../lib/arb-sys";
 import type { BalanceChange } from "../lib/backend";
 import {
   foldBalanceChanges,
@@ -380,6 +381,22 @@ export default defineCommand<Sim>({
       }
     };
 
+    /** Gives the fork of a chain what its real node has built in. */
+    const prepared = new Set<number>();
+    const prepareFork = async (forkId: number): Promise<void> => {
+      if (prepared.has(forkId)) return;
+      prepared.add(forkId);
+      if (needsArbSys(forkId, mode))
+        await execAction(
+          {
+            type: "rpc",
+            method: `${prefix}_setCode`,
+            params: [ARB_SYS, ARB_SYS_BYTECODE],
+          },
+          { relayScan: false },
+        );
+    };
+
     const activateFork = async (dstChainId: number): Promise<void> => {
       const handle = await forkManager.activate(dstChainId);
       // `switch` already rebuilt the interpreter client against the real
@@ -387,6 +404,7 @@ export default defineCommand<Sim>({
       module.context.setClient(handle.publicClient);
       module.activeChainId = dstChainId;
       entry.running(dstChainId, forkManager.tenderlyLinks);
+      await prepareFork(dstChainId);
       await drainDeliveries(dstChainId);
       entry.running(dstChainId, forkManager.tenderlyLinks);
     };
@@ -1189,6 +1207,7 @@ export default defineCommand<Sim>({
     setNonces({});
 
     try {
+      await prepareFork(chainId);
       await interpretNode(blockExpressionNode, {
         actionCallback: simulateAction,
         simulation: true,

@@ -96,7 +96,7 @@ async function claimSimulated(
     await task.work("finalize it", async () => {});
     return;
   }
-  return adapter.name === "NativeBridge"
+  return "from" in actions[0] && actions[0].from
     ? task.send("finalize it", actions, { noun: "finalization" })
     : task.send("receive it", actions, { noun: "claim" });
 }

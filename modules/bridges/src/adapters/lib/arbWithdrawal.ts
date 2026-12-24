@@ -1,4 +1,4 @@
-import type { Module } from "@evmcrispr/sdk";
+import type { Action, Module } from "@evmcrispr/sdk";
 import {
   chainLabel,
   clientFor,
@@ -11,13 +11,17 @@ import {
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import {
+  concatHex,
   decodeEventLog,
   encodeFunctionData,
   formatEther,
   getAddress,
   hexToBigInt,
+  keccak256,
+  pad,
   parseAbi,
   toEventSelector,
+  toHex,
 } from "viem";
 import { arbitrum, mainnet } from "viem/chains";
 import { ARB_NODE_INTERFACE, ARB_OUTBOX } from "../../addresses";
@@ -81,6 +85,8 @@ const LOG_CHUNK = 5_000n;
 export interface ArbWithdrawal {
   caller: Address;
   destination: Address;
+  /** The leaf of the send tree it is. */
+  hash: bigint;
   position: bigint;
   arbBlockNum: bigint;
   ethBlockNum: bigint;
@@ -105,6 +111,7 @@ export function findL2ToL1Tx(logs: Log[]): ArbWithdrawal | undefined {
   return {
     caller: args.caller,
     destination: args.destination,
+    hash: args.hash,
     position: args.position,
     arbBlockNum: args.arbBlockNum,
     ethBlockNum: args.ethBlockNum,
@@ -112,6 +119,65 @@ export function findL2ToL1Tx(logs: Log[]): ArbWithdrawal | undefined {
     callvalue: args.callvalue,
     data: args.data,
   };
+}
+
+const executeOnOutbox = (
+  withdrawal: ArbWithdrawal,
+  proof: readonly Hex[],
+): Action => ({
+  to: ARB_OUTBOX,
+  data: encodeFunctionData({
+    abi: outboxAbi,
+    functionName: "executeTransaction",
+    args: [
+      [...proof],
+      withdrawal.position,
+      withdrawal.caller,
+      withdrawal.destination,
+      withdrawal.arbBlockNum,
+      withdrawal.ethBlockNum,
+      withdrawal.timestamp,
+      withdrawal.callvalue,
+      withdrawal.data,
+    ],
+  }),
+});
+
+/** Where the outbox keeps `roots`: the send roots the rollup confirmed. */
+const OUTBOX_ROOTS_SLOT = 3n;
+
+/**
+ * Claims a withdrawal made on a fork, whose send root no assertion holds:
+ * the outbox of the fork is told that the root of a tree with it, and
+ * nothing else, was confirmed. The rest is the real outbox's.
+ */
+export function claimUnconfirmed(logs: Log[]): Action[] {
+  const withdrawal = findL2ToL1Tx(logs)!;
+  const { position } = withdrawal;
+  // The outbox takes a proof only as long as the position needs.
+  const proof = Array.from({ length: position.toString(2).length }, () =>
+    toHex(0, { size: 32 }),
+  );
+  const root = proof.reduce(
+    (node, sibling, i) =>
+      keccak256(
+        concatHex(
+          (position >> BigInt(i)) & 1n ? [sibling, node] : [node, sibling],
+        ),
+      ),
+    keccak256(pad(toHex(withdrawal.hash), { size: 32 })),
+  );
+  const slot = keccak256(
+    concatHex([root, toHex(OUTBOX_ROOTS_SLOT, { size: 32 })]),
+  );
+  return [
+    {
+      type: "rpc",
+      method: "sim_setStorageAt",
+      params: [ARB_OUTBOX, slot, toHex(1, { size: 32 })],
+    },
+    executeOnOutbox(withdrawal, proof),
+  ];
 }
 
 /** What an Arbitrum block says about the messages sent up to it. */
@@ -410,26 +476,7 @@ export async function buildArbWithdrawalClaim(
     step: { does: "receive it", noun: "claim" },
     before: 2,
     amount: nativeValue(withdrawal.callvalue),
-    actions: [
-      {
-        to: ARB_OUTBOX,
-        data: encodeFunctionData({
-          abi: outboxAbi,
-          functionName: "executeTransaction",
-          args: [
-            [...proof],
-            withdrawal.position,
-            withdrawal.caller,
-            withdrawal.destination,
-            withdrawal.arbBlockNum,
-            withdrawal.ethBlockNum,
-            withdrawal.timestamp,
-            withdrawal.callvalue,
-            withdrawal.data,
-          ],
-        }),
-      },
-    ],
+    actions: [executeOnOutbox(withdrawal, proof)],
   };
 }
 
