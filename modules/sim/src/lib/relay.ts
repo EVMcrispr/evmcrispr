@@ -10,6 +10,10 @@ export interface PendingDelivery {
   /** Monotonic per-fork-block sequence; deliveries drain in source order. */
   seq: number;
   note?: string;
+  /** The transaction that sent it. */
+  txHash?: string;
+  /** Waits for the script to claim it. */
+  claim?: boolean;
 }
 
 export function matchesSourceEvent(

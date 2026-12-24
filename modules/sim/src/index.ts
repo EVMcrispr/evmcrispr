@@ -1,5 +1,6 @@
-import type { RelayHandler } from "@evmcrispr/sdk";
+import type { RelayHandler, SimulatedTransfer } from "@evmcrispr/sdk";
 import { defineModule } from "@evmcrispr/sdk";
+import type { Hex } from "viem";
 import { commands } from "./_generated";
 import { type SIMULATION_MODES, types } from "./argTypes";
 import type { PendingDelivery } from "./lib/relay";
@@ -56,6 +57,10 @@ export default class Sim extends defineModule({
 
   /** In-flight cross-chain transfers awaiting their destination leg. */
   readonly pendingDeliveries: PendingDelivery[] = [];
+
+  /** The transfer a transaction of the fork sent, for `simulatedTransfer`.
+   *  Null outside forks. */
+  transferOf: ((txHash: Hex) => SimulatedTransfer | undefined) | null = null;
 
   /**
    * Does something on the fork of another chain, then comes back: what a

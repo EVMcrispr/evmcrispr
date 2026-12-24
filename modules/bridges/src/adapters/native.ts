@@ -1,4 +1,4 @@
-import type { Action } from "@evmcrispr/sdk";
+import type { Action, Module, ReceiptLog } from "@evmcrispr/sdk";
 import {
   chainLabel,
   clientFor,
@@ -10,8 +10,10 @@ import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
   decodeAbiParameters,
+  decodeEventLog,
   encodeAbiParameters,
   encodeFunctionData,
+  pad,
   parseAbi,
   toEventSelector,
   toHex,
@@ -25,6 +27,7 @@ import {
   ARB_L2_ERC20_GATEWAY,
   ARB_L2_GATEWAY_ROUTER,
   arbAliasL1Address,
+  OP_L2_MESSAGE_PASSER,
   OP_L2_STANDARD_BRIDGE,
   OP_ROUTES,
   OP_TOKEN_PAIRS,
@@ -36,9 +39,11 @@ import {
   getArbDepositPhase,
 } from "./lib/arbDeposit";
 import {
+  ARB_SYS,
   arbWithdrawalStage,
   buildArbWithdrawalClaim,
   getArbWithdrawalStatus,
+  L2_TO_L1_TX_TOPIC,
 } from "./lib/arbWithdrawal";
 import {
   decodeOpaqueData,
@@ -87,6 +92,70 @@ export const DEPOSIT_INITIATED_TOPIC = toEventSelector(
 export const INBOX_MESSAGE_DELIVERED_TOPIC = toEventSelector(
   "InboxMessageDelivered(uint256,bytes)",
 );
+
+const MESSAGE_PASSED_TOPIC = toEventSelector(
+  "MessagePassed(uint256,address,address,uint256,uint256,bytes,bytes32)",
+);
+
+const messagePassedAbi = parseAbi([
+  "event MessagePassed(uint256 indexed nonce, address indexed sender, address indexed target, uint256 value, uint256 gasLimit, bytes data, bytes32 withdrawalHash)",
+]);
+
+/** Where the portal keeps `l2Sender`: who the withdrawal it is finalizing
+ *  comes from, and a placeholder the rest of the time. */
+const PORTAL_L2_SENDER_SLOT = toHex(50, { size: 32 });
+const PORTAL_NO_SENDER = "0x000000000000000000000000000000000000dEaD";
+
+/**
+ * What the portal does once it accepts a withdrawal's proof, for one made
+ * on a fork, which no real proof covers: the portal calls its target, and
+ * names its sender meanwhile.
+ */
+async function finalizeUnproven(
+  module: Module,
+  l2ChainId: number,
+  log: ReceiptLog,
+): Promise<Action[]> {
+  const { portal } = OP_ROUTES[l2ChainId];
+  const { args } = decodeEventLog({
+    abi: messagePassedAbi,
+    data: log.data,
+    topics: log.topics as [Hex, ...Hex[]],
+  });
+  const client = await module.getClient();
+  const slot = await client.getStorageAt({
+    address: portal,
+    slot: PORTAL_L2_SENDER_SLOT,
+  });
+  if (!slot || BigInt(slot) !== BigInt(PORTAL_NO_SENDER))
+    throw new ErrorException(
+      `the simulation does not know this version of the portal of ${chainLabel(l2ChainId)}, so it cannot finalize the withdrawal`,
+    );
+  const setSender = (sender: Address): Action => ({
+    type: "rpc",
+    method: "sim_setStorageAt",
+    params: [portal, PORTAL_L2_SENDER_SLOT, pad(sender, { size: 32 })],
+  });
+  return [
+    // What it pays out may be kept elsewhere (a lockbox), and its gas.
+    {
+      type: "rpc",
+      method: "sim_addNativeBalance",
+      params: [portal, toHex(args.value + 10n ** 18n)],
+    },
+    setSender(args.sender),
+    {
+      from: portal,
+      to: args.target,
+      value: args.value,
+      data: args.data,
+      // Said, as the portal does: the messenger it calls takes a message
+      // that ran out of gas for one to retry, which an estimate accepts.
+      gas: args.gasLimit + 200_000n,
+    },
+    setSender(PORTAL_NO_SENDER),
+  ];
+}
 
 const ARB_RETRYABLE_MAX_GAS = 300_000n;
 
@@ -446,11 +515,19 @@ const native: BridgeAdapter = {
           { topic: INBOX_MESSAGE_DELIVERED_TOPIC, address: ARB_INBOX },
         ];
       }
+      if (OP_L2_CHAINS.includes(srcChainId))
+        return [{ topic: MESSAGE_PASSED_TOPIC, address: OP_L2_MESSAGE_PASSER }];
+      if (srcChainId === arbitrum.id)
+        return [{ topic: L2_TO_L1_TX_TOPIC, address: ARB_SYS }];
       return [];
     },
 
+    // Not `L2ToL1Tx`: ArbSys is part of Arbitrum's node, which a fork does
+    // not have, so no withdrawal from Arbitrum starts on one.
     async parse(log) {
       const topic = log.topics[0]?.toLowerCase();
+      if (topic === MESSAGE_PASSED_TOPIC.toLowerCase())
+        return { dstChainId: mainnet.id, note: "withdrawal", claim: true };
       if (topic === TRANSACTION_DEPOSITED_TOPIC.toLowerCase()) {
         const l2ChainId = OP_L2_CHAINS.find(
           (id) =>
@@ -469,8 +546,11 @@ const native: BridgeAdapter = {
     },
 
     /** Replay the derived destination transaction the sequencer would run. */
-    async buildDelivery(_module, log, ctx): Promise<Action[]> {
+    async buildDelivery(module, log, ctx): Promise<Action[]> {
       const topic = log.topics[0]?.toLowerCase();
+
+      if (topic === MESSAGE_PASSED_TOPIC.toLowerCase())
+        return finalizeUnproven(module, ctx.srcChainId, log);
 
       if (topic === TRANSACTION_DEPOSITED_TOPIC.toLowerCase()) {
         // TransactionDeposited(address indexed from, address indexed to,

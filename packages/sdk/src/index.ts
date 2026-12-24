@@ -255,6 +255,8 @@ export {
   type RelayHandler,
   type RelaySourceEvent,
   registerRelayHandler,
+  type SimulatedTransfer,
+  simulatedTransfer,
 } from "./utils/simulation";
 export {
   collectSources,

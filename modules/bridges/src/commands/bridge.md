@@ -85,21 +85,29 @@ print @bridges:status($transferId)
 
 ## Simulating a cross-chain script
 
-Inside `sim:fork`, `switch` moves between per-chain forks and bridge transfers are **auto-relayed**: when the script switches to the destination chain, the simulation executes the destination leg (a mocked Circle attestation for CCTP, an impersonated relayer fill for Across, and so on). No `claim` is needed — and the whole round trip is verifiable with `sim:expect`:
+Inside `sim:fork`, `switch` moves between per-chain forks, and each transfer arrives the way the real one does:
+
+- **One that has to be claimed** (CCTP, or a canonical withdrawal to Ethereum) waits for `bridges:claim` on the destination chain. The simulation makes the attestation or stands in for the proof.
+- **The others** (Across, LayerZero, CCIP, and canonical deposits) are delivered when the script switches to the destination chain.
+
+The whole trip is verifiable with `sim:expect`:
 
 ```evml
 load bridges
 load sim
 
+switch mainnet
 sim:fork --using anvil (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 $> $tx
   switch base
+  sim:set-balance @me 1e18
+  bridges:claim $tx
   set $balance @get(0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 "balanceOf(address)(uint256)" @me)
   sim:expect @bool($balance > 0)
 )
 ```
 
-A transfer whose destination chain the script never switches to is reported at the end of the fork, so a forgotten `switch` doesn't pass silently. The one exception is the chain the fork started on: the fork returns to it when its block ends, like any block does, so a transfer bridged back to it is delivered then.
+What is left to claim is said when the fork ends. A transfer that needs no claim, and whose destination chain the script never switches to, is reported as never delivered, so a forgotten `switch` doesn't pass silently. The one exception is the chain the fork started on: the fork returns to it when its block ends, like any block does, so such a transfer bridged back to it is delivered then.
 
 ## See Also
 

@@ -69,7 +69,7 @@ export const ATTESTED_MESSAGE = patchCctpMessage(MESSAGE, {
 /** Whether the burn was received on Base: `usedNonces` of its nonce. */
 type UsedNonce = bigint | (() => bigint);
 
-function claimTransports(usedNonce: UsedNonce) {
+export function claimTransports(usedNonce: UsedNonce) {
   const sourceReceipt = {
     transactionHash: BURN_HASH,
     status: "0x1",

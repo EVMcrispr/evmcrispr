@@ -1,39 +1,22 @@
-import type { Reading } from "@evmcrispr/sdk";
+import type { CommandReport, Reading } from "@evmcrispr/sdk";
 import {
   activeSimMode,
+  chainLabel,
   defineCommand,
   ErrorException,
   isNear,
   resolveChainId,
+  type SimulatedTransfer,
+  simulatedTransfer,
   words,
 } from "@evmcrispr/sdk";
 import type Bridges from "..";
-import { ADAPTERS, resolveAdapter } from "../adapters/registry";
-import type { BridgeAdapter, ClaimPlan } from "../adapters/types";
+import { resolveAdapter } from "../adapters/registry";
+import type { ClaimPlan } from "../adapters/types";
+import { adapterOfRelay, detectAdapter } from "../utils/detect";
 import { transferReading, transferTitle } from "../utils/follow";
-import {
-  assertTxHash,
-  findSourceReceipt,
-  type SourceTx,
-} from "../utils/receipts";
+import { assertTxHash, findSourceReceipt } from "../utils/receipts";
 import { NotClaimableYet } from "../utils/wait";
-
-/** Match the source receipt's logs against each adapter's watched topics. */
-function detectAdapter(src: SourceTx): BridgeAdapter | undefined {
-  const topics = new Set(
-    src.logs.flatMap((l) => (l.topics?.[0] ? [l.topics[0].toLowerCase()] : [])),
-  );
-  const addresses = new Set(src.logs.map((l) => l.address.toLowerCase()));
-
-  return Object.values(ADAPTERS).find((adapter) => {
-    const events = adapter.relayHandler?.sourceEvents(src.chainId) ?? [];
-    return events.some(
-      (event) =>
-        topics.has(event.topic.toLowerCase()) &&
-        (!event.address || addresses.has(event.address.toLowerCase())),
-    );
-  });
-}
 
 /** Mutable so tests can shorten it: how often a claim that is due soon is
  *  tried, and how often once its date has passed. */
@@ -68,6 +51,56 @@ const isSoon = (err: unknown): err is NotClaimableYet =>
   err.wait?.eta !== undefined &&
   isNear(err.wait.eta.until);
 
+/** Claims a transfer the running simulation made, which has no attestation
+ *  or proof outside it: the simulation stands in for those. */
+async function claimSimulated(
+  transfer: SimulatedTransfer,
+  {
+    dstChainId,
+    using,
+    collected,
+    report,
+  }: {
+    dstChainId: number;
+    using?: string;
+    /** The claim is not sent by itself: a batch or a proposal takes it. */
+    collected: boolean;
+    report: CommandReport;
+  },
+) {
+  const { srcChainId } = transfer;
+  const adapter = adapterOfRelay(transfer.handlerId);
+  if (!adapter)
+    throw new ErrorException("the transaction is not a bridge transfer");
+  if (using && using.toLowerCase() !== adapter.name.toLowerCase())
+    throw new ErrorException(
+      `the transfer was made with ${adapter.name}, not ${using}`,
+    );
+  if (!adapter.buildClaim)
+    throw new ErrorException(
+      `${adapter.name} transfers don't need a claim step`,
+    );
+  if (transfer.dstChainId !== dstChainId)
+    throw new ErrorException(
+      `this transfer goes to ${chainLabel(transfer.dstChainId)}; switch to it before claiming`,
+    );
+  if (transfer.state !== "claimable")
+    throw new ErrorException("this transfer has already arrived");
+
+  const actions = await transfer.claim(report, { collected });
+  const task = report.task(
+    transferTitle("Claim", adapter, srcChainId, dstChainId),
+    { before: 1 },
+  );
+  if (!actions.length) {
+    await task.work("finalize it", async () => {});
+    return;
+  }
+  return adapter.name === "NativeBridge"
+    ? task.send("finalize it", actions, { noun: "finalization" })
+    : task.send("receive it", actions, { noun: "claim" });
+}
+
 export default defineCommand<Bridges>({
   smartSupport: {
     kind: "static",
@@ -100,20 +133,26 @@ export default defineCommand<Bridges>({
   ],
   batchable: true,
   async run(module, { transferId }, { opts, interpreters, report }) {
-    if (activeSimMode(module)) {
-      throw new ErrorException(
-        "the simulation auto-relays bridge transfers when you switch to the destination chain, so claim is unnecessary inside sim:fork",
-      );
-    }
-
+    const simulated = activeSimMode(module) !== null;
     const hash = assertTxHash(String(transferId));
     const fromChain = opts["from-chain"]
       ? resolveChainId(opts["from-chain"])
       : undefined;
-    const src = await findSourceReceipt(module, hash, fromChain);
     const dstChainId = await module.getChainId();
-
     const using = opts.using as string | undefined;
+
+    const own = simulatedTransfer(module, hash);
+    if (own)
+      return claimSimulated(own, {
+        dstChainId,
+        using,
+        collected:
+          !interpreters.actionCallback ||
+          interpreters.batchContext !== undefined,
+        report,
+      });
+
+    const src = await findSourceReceipt(module, hash, fromChain);
     const adapter = using
       ? await resolveAdapter(module, using, {
           srcChainId: src.chainId,
@@ -139,9 +178,11 @@ export default defineCommand<Bridges>({
       plan = await build();
     } catch (err) {
       // One that is due within the hour is waited for, by a run that sends:
-      // not by one that collects actions (a batch).
+      // not by one that collects actions (a batch), nor by a simulation,
+      // whose fork does not see what the chain does meanwhile.
       if (
         !isSoon(err) ||
+        simulated ||
         !interpreters.actionCallback ||
         interpreters.batchContext
       )

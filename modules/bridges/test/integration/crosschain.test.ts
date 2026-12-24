@@ -3,16 +3,18 @@ import { afterAll, describe, it } from "bun:test";
 import { expect, getTransports, resetAnvil } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { mainnet } from "viem/chains";
-import { USDC_MAINNET, USDC_WHALE } from "../fixtures";
+import { DAI_MAINNET, USDC_MAINNET, USDC_WHALE } from "../fixtures";
 
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const DAI_BASE = "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb";
+const L2_BRIDGE = "0x4200000000000000000000000000000000000010";
 const AMOUNT = 100_000_000n; // 100 USDC
 
 /**
  * The end-to-end cross-chain story: bridge on the source fork, `switch` to
- * the destination chain, and sim auto-relays the destination leg (a mocked
- * Circle attestation driving the real receiveMessage → mint path), so the
- * recipient's balance on the destination fork can simply be asserted.
+ * the destination chain, and claim there where the real transfer has to be
+ * claimed (a mocked Circle attestation drives the real receiveMessage →
+ * mint path). The others sim delivers on the switch.
  *
  * Runs against DRPC upstreams through the in-memory ethereumjs backend, so
  * it needs a VITE_DRPC_API_KEY.
@@ -44,8 +46,13 @@ describe("Bridges > cross-chain simulation", () => {
     await evm.interpret(`load sim
 load bridges
 sim:fork --using anvil --as ${USDC_WHALE} (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient}
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} $> $tx
   switch base
+  sim:set-balance @me 1e18
+  sim:expect @bool(@get(${USDC_BASE} "balanceOf(address)(uint256)" ${recipient}) == 0)
+  sim:expect @bool(@bridges:status($tx) == "claimable")
+  bridges:claim $tx
+  sim:expect @bool(@bridges:status($tx) == "done")
   set $balance @get(${USDC_BASE} "balanceOf(address)(uint256)" ${recipient})
   sim:expect @bool($balance == ${AMOUNT})
 )`);
@@ -57,11 +64,91 @@ sim:fork --using anvil --as ${USDC_WHALE} (
       "the burn was detected on the source fork",
     ).to.be.true;
     expect(
-      logs.some((l) =>
-        l.includes("Delivering the CCTP transfer from Ethereum to Base"),
-      ),
-      "the destination leg was delivered on switch",
-    ).to.be.true;
+      logs.some((l) => l.includes("left to claim")),
+      "nothing is left to claim",
+    ).to.be.false;
+  }, 180_000);
+
+  for (const mode of ["anvil", "revm"])
+    it(`withdraws ether and a token from Base, claimed on Ethereum (${mode})`, async () => {
+      const recipient = "0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9";
+      const { evm, logs } = createRunner();
+
+      await evm.interpret(`load sim
+load bridges
+switch base
+sim:fork --using ${mode} (
+  sim:set-balance @me 10e18
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} $> $tx
+  switch base --as ${L2_BRIDGE} (
+    sim:set-balance @me 1e18
+    exec ${DAI_BASE} "mint(address,uint256)" ${USDC_WHALE} 5e18
+  )
+  bridges:bridge 5e18 ${DAI_BASE} to mainnet --using NativeBridge --remote-token ${DAI_MAINNET} --receiver ${recipient} $> $token
+  switch mainnet
+  sim:set-balance @me 1e18
+  set $before @balance(ETH ${recipient})
+  sim:expect @bool(@bridges:status($tx) == "claimable")
+  bridges:claim $tx
+  sim:expect @bool(@bridges:status($tx) == "done")
+  set $expected @num($before + 1e18)
+  sim:expect @bool(@balance(ETH ${recipient}) == $expected)
+  set $dai @get(${DAI_MAINNET} "balanceOf(address)(uint256)" ${recipient})
+  bridges:claim $token $> $claim
+  sim:expect @bool($claim != $token)
+  set $expectedDai @num($dai + 5e18)
+  sim:expect @bool(@get(${DAI_MAINNET} "balanceOf(address)(uint256)" ${recipient}) == $expectedDai)
+)`);
+      expect(logs.join("\n")).to.not.include("left to claim");
+    }, 180_000);
+
+  it("claims a withdrawal in a batch", async () => {
+    const recipient = "0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9";
+    const { evm } = createRunner();
+    await evm.interpret(`load sim
+load bridges
+switch base
+sim:fork --using revm (
+  sim:set-balance @me 10e18
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} $> $tx
+  switch mainnet
+  sim:set-balance @me 1e18
+  set $expected @num(@balance(ETH ${recipient}) + 1e18)
+  batch (
+    bridges:claim $tx
+    send ${recipient} --value 1
+  )
+  sim:expect @bool(@balance(ETH ${recipient}) == @num($expected + 1))
+)`);
+  }, 180_000);
+
+  it("refuses to claim one twice, on another chain, or as another bridge's", async () => {
+    const claims: [string, string][] = [
+      ["bridges:claim $tx", "goes to Base; switch to it"],
+      [
+        "switch base\n  bridges:claim $tx --using Across",
+        "was made with CCTPv2, not Across",
+      ],
+      [
+        "switch base\n  sim:set-balance @me 1e18\n  bridges:claim $tx\n  bridges:claim $tx",
+        "has already arrived",
+      ],
+    ];
+    for (const [claim, reason] of claims) {
+      const { evm } = createRunner();
+      const err: Error = await evm
+        .interpret(`load sim
+load bridges
+sim:fork --using revm --as ${USDC_WHALE} (
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 $> $tx
+  ${claim}
+)`)
+        .then(
+          () => new Error("it did not fail"),
+          (e) => e,
+        );
+      expect(err.message).to.include(reason);
+    }
   }, 180_000);
 
   it("bridges USDC to Arbitrum over CCIP 2.0 and credits it on the destination fork", async () => {
@@ -113,17 +200,20 @@ sim:fork --using ethereumjs --as ${broke} (
     expect(error!.message).to.not.include("Transaction reverted");
   }, 180_000);
 
-  it("warns when the script never switches to the destination chain", async () => {
-    const { evm, logs } = createRunner();
-
-    await evm.interpret(`load sim
+  it("says what is left to claim, or was never delivered", async () => {
+    for (const [bridge, said] of [
+      ["CCTPv2", "1 bridge transfer is left to claim on Base"],
+      ["CCIP", "never delivered"],
+    ]) {
+      const { evm, logs } = createRunner();
+      await evm.interpret(
+        `load sim
 load bridges
 sim:fork --using anvil --as ${USDC_WHALE} (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2
-)`);
-
-    expect(
-      logs.some((l) => l.includes("never delivered") && l.includes("Base")),
-    ).to.be.true;
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to arbitrum --using ${bridge}
+)`.replace("arbitrum", bridge === "CCIP" ? "arbitrum" : "base"),
+      );
+      expect(logs.join("\n")).to.include(said);
+    }
   }, 180_000);
 });

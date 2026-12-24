@@ -6,6 +6,8 @@ import type {
   ComposeFork,
   ComposeTx,
   ReceiptLog,
+  RelayHandler,
+  Report,
   TransactionAction,
 } from "@evmcrispr/sdk";
 import {
@@ -60,7 +62,7 @@ import {
   type TenderlyAuth,
 } from "../lib/forks";
 import { rpcPrefix } from "../lib/modes";
-import { matchesSourceEvent } from "../lib/relay";
+import { matchesSourceEvent, type PendingDelivery } from "../lib/relay";
 import { buildWaitActions } from "../lib/wait";
 
 const BALANCE_OF_ABI = [
@@ -267,7 +269,16 @@ export default defineCommand<Sim>({
 
     // ── Cross-chain relay ────────────────────────────────────────────────
 
-    const scanAndQueue = async (logs: ReceiptLog[]): Promise<void> => {
+    /** Transfers that reached their destination, for `transferOf`. */
+    const delivered: PendingDelivery[] = [];
+    /** What the simulation undoes once the script sent a claim. */
+    const afterClaim = new Map<Action, Action[]>();
+
+    const scanAndQueue = async (receipt: {
+      logs: readonly unknown[];
+      transactionHash?: string;
+    }): Promise<void> => {
+      const logs = receipt.logs as ReceiptLog[];
       if (module.relayHandlers.length === 0 || logs.length === 0) return;
       const srcChainId = forkManager.active.chainId;
       for (const log of logs) {
@@ -286,11 +297,14 @@ export default defineCommand<Sim>({
             txLogs: logs,
             seq: relaySeq++,
             note: parsed.note,
+            txHash: receipt.transactionHash?.toLowerCase(),
+            claim: parsed.claim,
           });
           if (parsed.dstChainId !== srcChainId)
             entry.say(
               `The ${handler.name ?? handler.id} transfer from ${chainLabel(srcChainId)} to ${chainLabel(parsed.dstChainId)} is on its way` +
-                (parsed.note ? ` (${parsed.note})` : ""),
+                (parsed.note ? ` (${parsed.note})` : "") +
+                (parsed.claim ? ", where it has to be claimed" : ""),
             );
         }
       }
@@ -299,13 +313,56 @@ export default defineCommand<Sim>({
       await drainDeliveries(srcChainId);
     };
 
+    const deliveryActions = (
+      handler: RelayHandler,
+      { log, srcChainId, dstChainId, txLogs }: PendingDelivery,
+      to: Report,
+    ): Promise<Action[]> =>
+      handler.buildDelivery(module, log, {
+        srcChainId,
+        dstChainId,
+        txLogs,
+        report: to,
+      });
+
+    module.transferOf = (txHash) => {
+      const sent = (d: PendingDelivery) => d.txHash === txHash.toLowerCase();
+      const waiting = module.pendingDeliveries.find(sent);
+      const found = waiting ?? delivered.find(sent);
+      if (!found) return undefined;
+      const { handlerId, srcChainId, dstChainId } = found;
+      return {
+        handlerId,
+        srcChainId,
+        dstChainId,
+        state: !waiting ? "done" : found.claim ? "claimable" : "pending",
+        claim: async (to, { collected }) => {
+          const handler = module.relayHandlers.find((h) => h.id === handlerId)!;
+          const actions = await deliveryActions(handler, found, to);
+          const at = actions.findLastIndex(isTransactionAction);
+          const claim = actions[at] as TransactionAction;
+          const own = collected && claim.from ? [] : [claim];
+          for (const action of own.length ? actions.slice(0, at) : actions)
+            await execAction(action, { relayScan: false });
+          if (own.length) afterClaim.set(claim, actions.slice(at + 1));
+          module.pendingDeliveries.splice(
+            module.pendingDeliveries.indexOf(found),
+            1,
+          );
+          delivered.push(found);
+          return own;
+        },
+      };
+    };
+
     const drainDeliveries = async (dstChainId: number): Promise<void> => {
       for (;;) {
         const idx = module.pendingDeliveries.findIndex(
-          (d) => d.dstChainId === dstChainId,
+          (d) => d.dstChainId === dstChainId && !d.claim,
         );
         if (idx === -1) return;
         const [delivery] = module.pendingDeliveries.splice(idx, 1);
+        delivered.push(delivery);
         const handler = module.relayHandlers.find(
           (h) => h.id === delivery.handlerId,
         );
@@ -314,12 +371,7 @@ export default defineCommand<Sim>({
           entry.say(
             `Delivering the ${handler.name ?? handler.id} transfer from ${chainLabel(delivery.srcChainId)} to ${chainLabel(dstChainId)}`,
           );
-        const actions = await handler.buildDelivery(module, delivery.log, {
-          srcChainId: delivery.srcChainId,
-          dstChainId,
-          txLogs: delivery.txLogs,
-          report,
-        });
+        const actions = await deliveryActions(handler, delivery, report);
         // Delivery receipts are deliberately not relay-scanned: a mocked
         // destination leg that emits a watched event must not chain-relay.
         for (const action of actions) {
@@ -696,8 +748,7 @@ export default defineCommand<Sim>({
         ])) as CallFrame;
         throw new RevertError("Transaction failed.", frame.output);
       }
-      if (relayScan && receipt.logs.length > 0)
-        await scanAndQueue(receipt.logs as unknown as ReceiptLog[]);
+      if (relayScan && receipt.logs.length > 0) await scanAndQueue(receipt);
       return receipt;
     };
 
@@ -914,7 +965,7 @@ export default defineCommand<Sim>({
           throw composerReason(err) ?? err;
         });
         if (relayScan && receipt?.logs?.length) {
-          await scanAndQueue(receipt.logs);
+          await scanAndQueue(receipt);
         }
         return receipt;
       }
@@ -1008,7 +1059,7 @@ export default defineCommand<Sim>({
             throw new RevertError(`Transaction failed.`, revertData);
           }
           if (relayScan && receipt.logs.length > 0) {
-            await scanAndQueue(receipt.logs as unknown as ReceiptLog[]);
+            await scanAndQueue(receipt);
           }
           return receipt;
         });
@@ -1064,7 +1115,14 @@ export default defineCommand<Sim>({
     };
 
     const simulateAction = async (action: Action) => {
-      const receipt = await execAction(action, { relayScan: true });
+      const after = afterClaim.get(action);
+      afterClaim.delete(action);
+      const receipt = await execAction(action, {
+        relayScan: true,
+      }).finally(async () => {
+        for (const undo of after ?? [])
+          await execAction(undo, { relayScan: false });
+      });
       if (
         suggest &&
         executor &&
@@ -1175,6 +1233,7 @@ export default defineCommand<Sim>({
       module.mode = null;
       module.activeChainId = null;
       module.visitFork = null;
+      module.transferOf = null;
       module.relayHandlers.length = 0;
       // Simulated off-chain effects (recorded by commands that skipped a
       // real API write) must not outlive the fork.

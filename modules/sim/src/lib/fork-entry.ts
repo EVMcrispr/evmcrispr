@@ -85,13 +85,23 @@ export class ForkEntry {
 
   /** The block ended well. A transfer whose chain it never was on is what
    *  the script forgot. */
-  ended(undelivered: PendingDelivery[]): void {
+  ended(pending: PendingDelivery[]): void {
+    // One that is claimed often is in a later script, days after.
+    const unclaimed = pending.filter((d) => d.claim);
+    const undelivered = pending.filter((d) => !d.claim);
     const missing = [...new Set(undelivered.map((d) => d.dstChainId))];
     // Chains only a branch not taken would have gone to leave no step.
     this.#chains = [...this.#visited, ...missing];
     this.#draw(true);
     if (!missing.length) {
-      this.#entry.done(`All transactions succeeded ${RAN_ON[this.#mode]}`);
+      const n = unclaimed.length;
+      const on = [...new Set(unclaimed.map((d) => chainLabel(d.dstChainId)))];
+      this.#entry.done(
+        `All transactions succeeded ${RAN_ON[this.#mode]}` +
+          (n
+            ? `. ${n} bridge transfer${n === 1 ? " is" : "s are"} left to claim on ${list(on, "and")}`
+            : ""),
+      );
       return;
     }
     const n = undelivered.length;

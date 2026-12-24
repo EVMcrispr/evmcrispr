@@ -66,7 +66,28 @@ bridges:claim $transferId
 
 A withdrawal that can be proven or finalized within the hour is waited for: `claim` shows the time left and goes on when it is over. Claiming earlier than that, or inside a batch, fails with the reason, and with a date when the chain gives one (attestation pending; no dispute game covering the withdrawal yet; proven, and finalizable from a given time). Claim again then, or poll `@bridges:status` until it reports `claimable`.
 
-Inside a `sim:fork`, claims are unnecessary: the simulation auto-relays the destination leg when you switch chains.
+## In a simulation
+
+A transfer made inside `sim:fork` is claimed there as the real one is, so the same script works in both. The simulation stands in for what only the real chains can give, Circle's attestation or the proof of a withdrawal, and waits for nothing: `@bridges:status` is `claimable` at once.
+
+```evml
+load bridges
+load sim
+
+switch mainnet
+sim:fork --using anvil (
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 $> $tx
+  switch base
+  sim:set-balance @me 1e18
+  bridges:claim $tx
+)
+```
+
+The claim is a transaction of yours on the destination chain, so you need gas there, as you will for the real one. An OP Stack withdrawal takes one `claim` in a simulation, which finalizes it: it has no proof to make first.
+
+A transfer that was really sent can be claimed inside `sim:fork` too, to see what its claim does before you sign it. That one uses its real attestation or proof, and takes only the step that is due now: a claim before its time, or with an expired attestation, fails with the reason.
+
+A withdrawal from Arbitrum cannot be made inside a simulation: it goes through a part of Arbitrum's node that a fork does not have.
 
 ## See Also
 

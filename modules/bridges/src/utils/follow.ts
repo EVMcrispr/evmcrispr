@@ -1,18 +1,13 @@
 import type { Reading, Stage, Words } from "@evmcrispr/sdk";
 import { stageTiming, words } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
-import { toEventSelector } from "viem";
 import type Bridges from "..";
-import { L2_TO_L1_TX_TOPIC } from "../adapters/lib/arbWithdrawal";
 import type { BridgeAdapter, SentTransfer } from "../adapters/types";
+import { transferEvents } from "./detect";
 import { findSourceReceipt, type SourceTx } from "./receipts";
 
 /** Mutable so tests can shorten it. */
 export const transferTiming = { every: stageTiming.every };
-
-const MESSAGE_PASSED_TOPIC = toEventSelector(
-  "MessagePassed(uint256,address,address,uint256,uint256,bytes,bytes32)",
-);
 
 /** "Bridge 100 USDC Ethereum → Base (CCTP)". */
 export function transferTitle(
@@ -40,13 +35,9 @@ export function sentHash(receipt: unknown): Hex | undefined {
  *  transfer is found by its transaction, so they cannot be told apart. */
 export function holdsSeveral(adapter: BridgeAdapter, src: SourceTx): boolean {
   const topics = new Set(
-    [
-      ...(adapter.relayHandler?.sourceEvents(src.chainId) ?? []).map(
-        (event) => event.topic,
-      ),
-      MESSAGE_PASSED_TOPIC,
-      L2_TO_L1_TX_TOPIC,
-    ].map((topic) => topic.toLowerCase()),
+    transferEvents(adapter, src.chainId).map(({ topic }) =>
+      topic.toLowerCase(),
+    ),
   );
   const seen = new Set<string>();
   return src.logs.some((log) => {

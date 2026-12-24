@@ -12,6 +12,7 @@ const simOf = (module: Module) =>
     | (Module & {
         mode?: string | null;
         registerRelayHandler?(handler: RelayHandler): void;
+        transferOf?: ((txHash: Hex) => SimulatedTransfer | undefined) | null;
       })
     | undefined;
 
@@ -28,6 +29,29 @@ export function registerRelayHandler(
 ): void {
   if (activeSimMode(module)) simOf(module)?.registerRelayHandler?.(handler);
 }
+
+/** A transfer a transaction of the running simulation sent. */
+export interface SimulatedTransfer {
+  /** The {@link RelayHandler} that carries it. */
+  handlerId: string;
+  srcChainId: number;
+  dstChainId: number;
+  /** `pending`: delivered when the script switches to its destination;
+   *  `claimable`: waits for the script to claim it; `done`: arrived. */
+  state: "pending" | "claimable" | "done";
+  /** Claims it on the active fork, its destination, and gives the claim
+   *  itself for the script to send. One that does not come from the account
+   *  cannot go in a batch: with `collected` it is made here, and nothing is
+   *  left to send. */
+  claim(report: Report, options: { collected: boolean }): Promise<Action[]>;
+}
+
+/** The transfer that `txHash` sent inside the running simulation, or
+ *  undefined when it was not sent there. */
+export const simulatedTransfer = (
+  module: Module,
+  txHash: Hex,
+): SimulatedTransfer | undefined => simOf(module)?.transferOf?.(txHash);
 
 /**
  * Log shape shared by real receipts (viem) and the synthetic receipts the
@@ -70,14 +94,18 @@ export interface RelayHandler {
    * state). Return null to ignore the log. A destination equal to the
    * source is delivered right after the transaction that emitted the log
    * (what happens off-chain on the same chain, such as a solver's fill).
+   * With `claim`, it is not delivered by itself: it waits for the script to
+   * claim it, as the real one does ({@link simulatedTransfer}).
    */
   parse(
     log: ReceiptLog,
     ctx: { srcChainId: number; txLogs: ReceiptLog[] },
-  ): Promise<{ dstChainId: number; note?: string } | null>;
+  ): Promise<{ dstChainId: number; note?: string; claim?: boolean } | null>;
   /**
    * Build the destination-leg actions. Runs while the DESTINATION fork is
-   * active (`module.getClient()` reads destination state).
+   * active (`module.getClient()` reads destination state). For a transfer
+   * that is claimed, the last transaction is the claim itself, which the
+   * script sends; the simulation does what is before and after it.
    */
   buildDelivery(
     module: Module,

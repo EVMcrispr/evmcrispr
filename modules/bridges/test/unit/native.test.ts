@@ -287,7 +287,7 @@ describe("Bridges > canonical deposits delivered on a simulated chain", () => {
     expect(
       await relay.parse({ ...inbox, topics: [pad("0x01")] } as Log, {} as any),
     ).toBeNull();
-    expect(relay.sourceEvents(base.id)).toEqual([]);
+    expect(relay.sourceEvents(gnosis.id)).toEqual([]);
     expect(relay.sourceEvents(mainnet.id).map((e) => e.address)).toEqual([
       ...Object.values(OP_ROUTES).map((r) => r.portal),
       ARB_L1_ERC20_GATEWAY,

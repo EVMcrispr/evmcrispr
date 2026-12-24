@@ -3,31 +3,13 @@ import {
   ErrorException,
   ErrorNotFound,
   resolveChainId,
+  simulatedTransfer,
 } from "@evmcrispr/sdk";
 import type Bridges from "..";
 import { ADAPTERS } from "../adapters/registry";
 import type { BridgeAdapter } from "../adapters/types";
-import {
-  assertTxHash,
-  findSourceReceipt,
-  type SourceTx,
-} from "../utils/receipts";
-
-function detectAdapter(src: SourceTx): BridgeAdapter | undefined {
-  const topics = new Set(
-    src.logs.flatMap((l) => (l.topics?.[0] ? [l.topics[0].toLowerCase()] : [])),
-  );
-  const addresses = new Set(src.logs.map((l) => l.address.toLowerCase()));
-
-  return Object.values(ADAPTERS).find((adapter) => {
-    const events = adapter.relayHandler?.sourceEvents(src.chainId) ?? [];
-    return events.some(
-      (event) =>
-        topics.has(event.topic.toLowerCase()) &&
-        (!event.address || addresses.has(event.address.toLowerCase())),
-    );
-  });
-}
+import { detectAdapter } from "../utils/detect";
+import { assertTxHash, findSourceReceipt } from "../utils/receipts";
 
 export default defineHelper<Bridges>({
   name: "status",
@@ -58,6 +40,9 @@ export default defineHelper<Bridges>({
   ],
   async run(module, { transferId, adapter, fromChain }) {
     const hash = assertTxHash(String(transferId));
+    const simulated = simulatedTransfer(module, hash);
+    if (simulated) return simulated.state;
+
     const src = await findSourceReceipt(
       module,
       hash,

@@ -1,5 +1,6 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
+  activeSimMode,
   chainLabel,
   compactAmount,
   ErrorException,
@@ -9,6 +10,7 @@ import {
 import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
+  concatHex,
   encodeFunctionData,
   formatUnits,
   keccak256,
@@ -52,19 +54,10 @@ const transmitterAbi = parseAbi([
   "function attesterManager() view returns (address)",
   "function signatureThreshold() view returns (uint256)",
   "function enableAttester(address attester)",
-  "function setSignatureThreshold(uint256 newSignatureThreshold)",
+  "function isEnabledAttester(address attester) view returns (bool)",
   "function receiveMessage(bytes message, bytes attestation) returns (bool)",
   "function usedNonces(bytes32 nonce) view returns (uint256)",
 ]);
-
-/**
- * Local attester used to mock Circle attestations inside simulations
- * (anvil's second well-known dev key — never holds real funds).
- */
-const MOCK_ATTESTER_KEY =
-  "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
-export const MOCK_ATTESTER_ADDRESS: Address =
-  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 const GAS_STIPEND = toHex(10n ** 18n);
 
@@ -319,6 +312,11 @@ const cctp: BridgeAdapter = {
       );
     }
     if (transfer.expired) {
+      // Asking Circle to sign is a real request: not made by a simulation.
+      if (activeSimMode(module))
+        throw new ErrorException(
+          "Circle's attestation for this transfer expired before it was received. Claim it outside the simulation: that asks Circle to sign it again.",
+        );
       await requestReattestation(transfer.nonce);
       throw new ErrorException(
         "Circle's attestation for this transfer expired before it was received, so Circle was asked to sign it again. Claim again once @bridges:status reports claimable.",
@@ -358,12 +356,13 @@ const cctp: BridgeAdapter = {
       return {
         dstChainId,
         note: `${burn.amount} USDC to ${bytes32ToAddress(burn.mintRecipient)}`,
+        claim: true,
       };
     },
 
     /**
-     * Mock Circle's attestation on the destination fork: enable a local
-     * attester (impersonating the attester manager), fill the fields the
+     * Mock Circle's attestation on the destination fork: enable local
+     * attesters (impersonating the attester manager), fill the fields the
      * off-chain attester would (nonce, executed finality), sign the message
      * locally, and drive the REAL receiveMessage verify → mint path.
      */
@@ -393,45 +392,45 @@ const cctp: BridgeAdapter = {
         functionName: "signatureThreshold",
       })) as bigint;
 
-      const attester = privateKeyToAccount(MOCK_ATTESTER_KEY);
-      const attestation = await attester.sign({ hash: keccak256(message) });
+      // As many as the transmitter asks for, in the order it wants them:
+      // its threshold stays, so a real attestation still works on the fork.
+      const attesters = Array.from({ length: Number(threshold) }, (_, i) =>
+        privateKeyToAccount(keccak256(toHex(`mock attester ${i}`))),
+      ).sort((a, b) => (BigInt(a.address) < BigInt(b.address) ? -1 : 1));
+      const hash = keccak256(message);
+      const attestation = concatHex(
+        await Promise.all(attesters.map((a) => a.sign({ hash }))),
+      );
 
       const actions: Action[] = [
-        // Gas for the impersonated senders.
+        // Gas for the impersonated sender.
         {
           type: "rpc",
           method: "sim_addNativeBalance",
           params: [attesterManager, GAS_STIPEND],
         },
-        {
-          type: "rpc",
-          method: "sim_addNativeBalance",
-          params: [MOCK_ATTESTER_ADDRESS, GAS_STIPEND],
-        },
-        {
-          to: CCTP_MESSAGE_TRANSMITTER_V2,
-          from: attesterManager,
-          data: encodeFunctionData({
-            abi: transmitterAbi,
-            functionName: "enableAttester",
-            args: [MOCK_ATTESTER_ADDRESS],
-          }),
-        },
       ];
-      if (threshold !== 1n) {
+      for (const { address } of attesters) {
+        const enabled = await client.readContract({
+          address: CCTP_MESSAGE_TRANSMITTER_V2,
+          abi: transmitterAbi,
+          functionName: "isEnabledAttester",
+          args: [address],
+        });
+        if (enabled) continue;
         actions.push({
           to: CCTP_MESSAGE_TRANSMITTER_V2,
           from: attesterManager,
           data: encodeFunctionData({
             abi: transmitterAbi,
-            functionName: "setSignatureThreshold",
-            args: [1n],
+            functionName: "enableAttester",
+            args: [address],
           }),
         });
       }
+      // The claim itself, which the script sends.
       actions.push({
         to: CCTP_MESSAGE_TRANSMITTER_V2,
-        from: MOCK_ATTESTER_ADDRESS,
         data: encodeFunctionData({
           abi: transmitterAbi,
           functionName: "receiveMessage",

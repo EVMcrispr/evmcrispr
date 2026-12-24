@@ -153,14 +153,16 @@ load sim
 load bridges
 
 sim:fork --using anvil (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 $> $tx
   switch base
+  sim:set-balance @me 1e18
+  bridges:claim $tx
   set $balance @get(0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 "balanceOf(address)(uint256)" @me)
   sim:expect @bool($balance > 0)
 )
 ```
 
-Bridge transfers are **auto-relayed**. When a bridge transaction executes, the fork scans its receipt for the source event; switching to the destination chain then executes the destination leg there — a mocked Circle attestation driving the real `receiveMessage` mint for CCTP, an impersonated relayer fill for Across, an impersonated endpoint calling `lzReceive` for LayerZero, a replayed deposit for the canonical bridges. `bridges:claim` is therefore unnecessary inside a fork. When the block ends on another chain than the one the fork started on, the fork returns to its starting chain, as any block puts its chain back, and transfers bound for it are delivered then. Transfers whose destination chain the fork is never on are reported when the block ends.
+Bridge transfers arrive the way the real ones do. When a bridge transaction executes, the fork scans its receipt for the source event. A transfer that has to be claimed waits for [`bridges:claim`](../../../bridges/src/commands/claim.md) on the destination chain, where the simulation stands in for what only the real chains can give: a mocked Circle attestation drives the real `receiveMessage` mint for CCTP, and a withdrawal to Ethereum is finalized as its portal does once it accepts the proof. The others are delivered when the script switches to the destination chain: an impersonated relayer fill for Across, an impersonated endpoint calling `lzReceive` for LayerZero, a replayed deposit for the canonical bridges. When the block ends on another chain than the one the fork started on, the fork returns to its starting chain, as any block puts its chain back, and transfers bound for it are delivered then. What is left to claim, and a transfer whose destination chain the fork is never on, are reported when the block ends.
 
 Each backend hosts the extra chains differently:
 

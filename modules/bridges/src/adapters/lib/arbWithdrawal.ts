@@ -35,7 +35,7 @@ import type { ClaimPlan, SentTransfer, TransferStage } from "../types";
  * first assertion that covers it, or of the next one to be made.
  */
 
-const ARB_SYS: Address = "0x0000000000000000000000000000000000000064";
+export const ARB_SYS: Address = "0x0000000000000000000000000000000000000064";
 
 const l2ToL1TxAbi = parseAbi([
   "event L2ToL1Tx(address caller, address indexed destination, uint256 indexed hash, uint256 indexed position, uint256 arbBlockNum, uint256 ethBlockNum, uint256 timestamp, uint256 callvalue, bytes data)",
