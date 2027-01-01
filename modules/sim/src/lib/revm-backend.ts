@@ -1,5 +1,6 @@
 import {
   type Action,
+  type CallFrame,
   chargedFees,
   describeRevertData,
   ErrorException,
@@ -24,6 +25,7 @@ import {
   type ForkBlock,
   type ForkCall,
   fetchForkBlock,
+  type IncludedTransaction,
   rawTransactionAction,
   rpcFetch,
   rulesOverTime,
@@ -36,6 +38,7 @@ import {
 } from "./backend";
 import {
   checkSender,
+  type Executed,
   forkHistory,
   type Header,
   IncludedRevert,
@@ -48,7 +51,12 @@ type Miss =
   | { type: "blockhash"; number: number }
   | { type: "codehash"; hash: `0x${string}` };
 
-interface Failed {
+interface Traced {
+  /** The calls it made, when they were asked for. */
+  trace?: CallFrame;
+}
+
+interface Failed extends Traced {
   gasUsed?: number;
   balanceChanges?: {
     address: `0x${string}`;
@@ -60,7 +68,7 @@ interface Failed {
 type Envelope =
   | { kind: "ok" }
   | { kind: "value"; value: `0x${string}` }
-  | {
+  | ({
       kind: "success";
       /** The contract a deployment created. */
       contractAddress?: `0x${string}` | null;
@@ -79,7 +87,7 @@ type Envelope =
         before: `0x${string}`;
         after: `0x${string}`;
       }[];
-    }
+    } & Traced)
   /** With what it leaves, when it is a transaction or one of its calls. */
   | ({ kind: "revert"; revertData: `0x${string}` } & Failed)
   | ({ kind: "halt"; reason: string } & Failed)
@@ -100,6 +108,9 @@ const MAX_PREFETCH_SLOTS = 5000;
 
 /** A balance no simulated sender runs out of, for the node's access list. */
 const AMPLE_BALANCE = "0xffffffffffffffffffffffffffffffff";
+
+/** What a run of a transaction or a call gives. */
+type Ran = Extract<Envelope, { kind: "success" | "revert" | "halt" }>;
 
 const slotKey = (address: string, slot: string) =>
   `${address.toLowerCase()}:${BigInt(slot).toString(16)}`;
@@ -175,6 +186,17 @@ export async function createRevmBackend(
     return entry;
   };
 
+  /** What was fetched at the pinned block, which does not change: a fork
+   *  put back to before it was fetched does not ask for it again. An account
+   *  is its balance, nonce and code. */
+  const pinnedAccounts = new Map<string, [string, string, string]>();
+  const pinnedSlots = new Map<string, string>();
+  const isPinned = (miss: Miss) =>
+    miss.type === "account"
+      ? pinnedAccounts.has(miss.address.toLowerCase())
+      : miss.type === "storage" &&
+        pinnedSlots.has(slotKey(miss.address, miss.slot));
+
   function assertOk(env: Envelope): void {
     if (env.kind === "error") throw new ErrorException(env.message);
   }
@@ -185,36 +207,49 @@ export async function createRevmBackend(
     accounts: readonly `0x${string}`[],
     slots: readonly { address: `0x${string}`; slot: `0x${string}` }[],
   ): Promise<void> {
+    const newAccounts = accounts.filter(
+      (address) => !isPinned({ type: "account", address }),
+    );
+    const newSlots = slots.filter(
+      (slot) => !isPinned({ type: "storage", ...slot }),
+    );
     const results = await fetchMany([
-      ...accounts.flatMap((address) => [
+      ...newAccounts.flatMap((address) => [
         { method: "eth_getBalance", params: [address, blockTag] },
         { method: "eth_getTransactionCount", params: [address, blockTag] },
         { method: "eth_getCode", params: [address, blockTag] },
       ]),
-      ...slots.map(({ address, slot }) => ({
+      ...newSlots.map(({ address, slot }) => ({
         method: "eth_getStorageAt",
         params: [address, slot, blockTag],
       })),
     ]);
-    // What another read brought meanwhile stays: the run may have changed it.
-    accounts.forEach((address, i) => {
-      if (seededAccounts.has(address.toLowerCase())) return;
+    newAccounts.forEach((address, i) => {
       const [balance, nonce, code] = results.slice(i * 3, i * 3 + 3);
+      pinnedAccounts.set(address.toLowerCase(), [balance, nonce, code]);
+    });
+    newSlots.forEach(({ address, slot }, i) => {
+      pinnedSlots.set(
+        slotKey(address, slot),
+        results[newAccounts.length * 3 + i],
+      );
+    });
+    // What another read brought meanwhile stays: the run may have changed it.
+    for (const address of accounts) {
+      if (seededAccounts.has(address.toLowerCase())) continue;
+      const [balance, nonce, code] = pinnedAccounts.get(address.toLowerCase())!;
       assertOk(
         JSON.parse(fork.insertAccount(address, balance, BigInt(nonce), code)),
       );
       seededAccounts.add(address.toLowerCase());
-    });
-    slots.forEach(({ address, slot }, i) => {
+    }
+    for (const { address, slot } of slots) {
       if (seededSlots.has(slotKey(address, slot)) || cached(address, slot))
-        return;
-      assertOk(
-        JSON.parse(
-          fork.insertStorage(address, slot, results[accounts.length * 3 + i]),
-        ),
-      );
+        continue;
+      const value = pinnedSlots.get(slotKey(address, slot))!;
+      assertOk(JSON.parse(fork.insertStorage(address, slot, value)));
       seededSlots.add(slotKey(address, slot));
-    });
+    }
   }
 
   async function fetchAndInsertAccount(address: `0x${string}`): Promise<void> {
@@ -287,7 +322,7 @@ export async function createRevmBackend(
         assertOk(env);
         return env;
       }
-      reads?.ask();
+      if (!env.misses.every(isPinned)) reads?.ask();
       // A pass's accounts and slots are fetched together, in batches;
       // anything else (a block hash) on its own.
       const accounts: `0x${string}`[] = [];
@@ -434,7 +469,8 @@ export async function createRevmBackend(
       call.to &&
       call.data &&
       call.data !== "0x" &&
-      !seededAccounts.has(call.to.toLowerCase())
+      !seededAccounts.has(call.to.toLowerCase()) &&
+      !isPinned({ type: "account", address: call.to as Hex })
     )
       reads.ask();
     return reads;
@@ -514,10 +550,12 @@ export async function createRevmBackend(
 
   let txCounter = 0;
 
-  async function handleTransactionAction(
+  /** Runs a transaction in the block the fork is at, which is still to take
+   *  it. Throws when it is refused: nothing of it is kept. */
+  async function execute(
     action: TransactionAction,
-    hash?: Hex,
-  ): Promise<SyntheticReceipt> {
+    { hash, trace = false }: { hash?: Hex; trace?: boolean } = {},
+  ): Promise<{ ran: Ran; executed: Executed }> {
     // Checked here, so both backends refuse it the same way.
     checkTxGas(rules, action.gas);
 
@@ -546,51 +584,78 @@ export async function createRevmBackend(
       gas: action.gas !== undefined ? numberToHex(action.gas) : undefined,
       maxFeePerGas: fees && numberToHex(fees.maxFeePerGas),
       maxPriorityFeePerGas: fees && numberToHex(fees.maxPriorityFeePerGas),
+      trace,
     });
 
+    const env = await execWithReplay(() => fork.transact(tx), reads);
+    if (env.kind === "unpaidFee")
+      throw unpaidFeeError(chainId, from, BigInt(env.fee), BigInt(env.balance));
+    const ran = asRan(env);
+    const done = ran.kind === "success";
+    return {
+      ran,
+      executed: {
+        action,
+        from,
+        nonce,
+        gasLimit: action.gas ?? defaultGas,
+        receipt: {
+          status: done ? "success" : "reverted",
+          transactionHash:
+            hash ?? syntheticTxHash(action, chainId, txCounter++),
+          contractAddress: (done && ran.contractAddress) || undefined,
+          gasUsed: BigInt(ran.gasUsed ?? 0),
+          effectiveGasPrice: fees?.gasPrice ?? 0n,
+          logs: done
+            ? ran.logs.map((log, logIndex) => ({ ...log, logIndex }))
+            : [],
+          balanceChanges: (ran.balanceChanges ?? []).map((c) => ({
+            address: c.address,
+            before: BigInt(c.before),
+            after: BigInt(c.after),
+          })),
+        },
+      },
+    };
+  }
+
+  function asRan(env: Envelope): Ran {
+    if (env.kind === "success" || env.kind === "revert" || env.kind === "halt")
+      return env;
+    throw new ErrorException(`unexpected revm result: ${JSON.stringify(env)}`);
+  }
+
+  async function runBlock(
+    actions: TransactionAction[],
+  ): Promise<IncludedTransaction[]> {
+    const undo = await snapshot();
     goTo(history.next());
     try {
-      const env = await execWithReplay(() => fork.transact(tx), reads);
-      if (env.kind === "unpaidFee")
-        throw unpaidFeeError(
-          chainId,
-          from,
-          BigInt(env.fee),
-          BigInt(env.balance),
-        );
-      if (
-        env.kind !== "success" &&
-        env.kind !== "revert" &&
-        env.kind !== "halt"
-      )
-        throw new ErrorException(
-          `unexpected revm result: ${JSON.stringify(env)}`,
-        );
-      const done = env.kind === "success";
-      const [receipt] = history.include([
-        {
-          action,
-          from,
-          nonce,
-          gasLimit: action.gas ?? defaultGas,
-          receipt: {
-            status: done ? "success" : "reverted",
-            transactionHash:
-              hash ?? syntheticTxHash(action, chainId, txCounter++),
-            contractAddress: (done && env.contractAddress) || undefined,
-            gasUsed: BigInt(env.gasUsed ?? 0),
-            effectiveGasPrice: fees?.gasPrice ?? 0n,
-            logs: done
-              ? env.logs.map((log, logIndex) => ({ ...log, logIndex }))
-              : [],
-            balanceChanges: (env.balanceChanges ?? []).map((c) => ({
-              address: c.address,
-              before: BigInt(c.before),
-              after: BigInt(c.after),
-            })),
-          },
-        },
-      ]);
+      // One by one: what a later one has to fetch runs only itself again.
+      const made: { ran: Ran; executed: Executed }[] = [];
+      for (const action of actions)
+        made.push(await execute(action, { trace: true }));
+      const receipts = history.include(made.map(({ executed }) => executed));
+      return made.map(({ ran }, i) => ({
+        receipt: receipts[i],
+        trace: ran.trace!,
+      }));
+    } catch (err) {
+      await undo();
+      throw err;
+    } finally {
+      goTo(history.head);
+    }
+  }
+
+  async function handleTransactionAction(
+    action: TransactionAction,
+    hash?: Hex,
+  ): Promise<SyntheticReceipt> {
+    goTo(history.next());
+    try {
+      const { ran: env, executed } = await execute(action, { hash });
+      const [receipt] = history.include([executed]);
       // The decoded on-chain reason is self-descriptive; the generic prefix
       // is only a fallback for reverts that carry no data.
       if (env.kind === "revert")
@@ -639,6 +704,26 @@ export async function createRevmBackend(
     return env;
   }
 
+  /** A node's `debug_traceCall` with its `callTracer`, on this fork. */
+  async function traceCall(
+    callObj: ForkCall,
+    overrides: Record<string, { balance?: Hex; code?: Hex }> = {},
+  ): Promise<CallFrame> {
+    const from = callObj.from ?? zeroAddress;
+    await prefetchAccounts([
+      from,
+      callObj.to,
+      ...(Object.keys(overrides) as Hex[]),
+    ]);
+    const { to, data, value, gas } = callObj;
+    const tx = JSON.stringify({
+      ...{ from, to, data, value, gas },
+      trace: true,
+      overrides,
+    });
+    return asRan(await execWithReplay(() => fork.call(tx))).trace!;
+  }
+
   async function readValue(run: () => string): Promise<`0x${string}`> {
     const env = await execWithReplay(run);
     if (env.kind !== "value") {
@@ -655,6 +740,13 @@ export async function createRevmBackend(
       switch (method) {
         case "eth_call":
           return (await readCall(p[0] ?? {})).returnData;
+        case "debug_traceCall":
+          // The chain's node would trace the chain, which is not this fork.
+          if (p[2]?.tracer !== "callTracer")
+            throw new ErrorException(
+              "a revm fork traces a call with the callTracer only",
+            );
+          return traceCall(p[0] ?? {}, p[2].stateOverrides);
         case "eth_estimateGas":
           return estimateForkGas(
             BigInt(p[0]?.gas ?? defaultGas),
@@ -809,5 +901,5 @@ export async function createRevmBackend(
     });
   }
 
-  return { transport, handleAction, snapshot, simContext };
+  return { transport, handleAction, snapshot, runBlock, simContext };
 }

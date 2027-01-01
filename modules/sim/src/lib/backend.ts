@@ -1,6 +1,7 @@
 import {
   type Action,
   blobFeeFromHistory,
+  type CallFrame,
   ErrorException,
   RevertError,
   type TransactionAction,
@@ -92,9 +93,23 @@ export interface SimBackend {
    * failed or was cancelled.
    */
   snapshot(): Promise<() => Promise<void>>;
+  /**
+   * Runs transactions in one block, in their order, each with the calls it
+   * made. One that reverts is in the block all the same. When one is refused
+   * (its nonce, its funds), none of them is kept. Only in the backends whose
+   * blocks hold several.
+   */
+  runBlock?(actions: TransactionAction[]): Promise<IncludedTransaction[]>;
   /** One transaction whose calls are made one at a time, in the backends
    *  that run them in process. `to` is what the transaction itself calls. */
   simContext?(transaction: { from?: Address; to?: Address }): SimContext;
+}
+
+/** A transaction of a block made with `runBlock`. */
+export interface IncludedTransaction {
+  receipt: SyntheticReceipt;
+  /** Its `error` says whether it failed. */
+  trace: CallFrame;
 }
 
 export interface SimCall {
