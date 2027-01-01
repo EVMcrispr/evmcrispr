@@ -123,7 +123,7 @@ export interface RunRecord<Console = unknown> {
   errors: string[];
   output: string;
   executedCount: number;
-  pausedBy?: "left" | "declined";
+  pausedBy?: "left" | "declined" | "review";
   updatedAt: number;
   /** As on an entry: the record arrived from outside this browser. */
   unverified?: true;

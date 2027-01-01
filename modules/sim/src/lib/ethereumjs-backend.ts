@@ -1,4 +1,5 @@
-import { createCustomCommon, Hardfork, Mainnet } from "@ethereumjs/common";
+import { createCustomCommon, Mainnet } from "@ethereumjs/common";
+import type { EVM, InterpreterStep, Message } from "@ethereumjs/evm";
 import { RPCBlockChain, RPCStateManager } from "@ethereumjs/statemanager";
 import type { Account, Address as EthjsAddress } from "@ethereumjs/util";
 import {
@@ -8,6 +9,7 @@ import {
   createAddressFromString,
   createZeroAddress,
   hexToBytes,
+  unpadBytes,
 } from "@ethereumjs/util";
 import type { VM } from "@ethereumjs/vm";
 import { createVM } from "@ethereumjs/vm";
@@ -18,12 +20,16 @@ import {
   ErrorException,
   isRpcAction,
   isTransactionAction,
+  type ModuleActionSimCtx,
   RevertError,
+  type SimStateChanges,
+  type SimStep,
   unpaidFeeError,
 } from "@evmcrispr/sdk";
-import { custom, getAddress, keccak256 } from "viem";
+import { custom, getAddress, type Hex, keccak256 } from "viem";
 import {
   type BalanceChange,
+  checkFrameGas,
   checkTxGas,
   type ForkRules,
   fetchForkBlock,
@@ -37,6 +43,13 @@ import {
   type SyntheticReceipt,
   syntheticTxHash,
 } from "./backend";
+import {
+  customOpcodes,
+  freeOpcodes,
+  HARDFORKS,
+  type OpcodeSlot,
+} from "./ethereumjs-opcodes";
+import { PROOF_COST_PER_STATE_BYTE, withProofSchedule } from "./proof-schedule";
 
 /**
  * RPCStateManager fetches accounts via eth_getProof, which load-balanced
@@ -60,17 +73,66 @@ class ProofFreeStateManager extends RPCStateManager {
     this.recording.set(key, { address, before });
   }
 
+  /** Since a module action's first checkpoint: each account's balance and
+   *  code hash, and each slot's value, before their first write
+   *  (`stateChanges`). */
+  trace?: {
+    accounts: Map<
+      string,
+      { address: EthjsAddress; balance: bigint; code: Hex }
+    >;
+    slots: Map<string, { address: EthjsAddress; key: Uint8Array; before: Hex }>;
+  };
+
+  async #traceAccount(address: EthjsAddress) {
+    const key = address.toString();
+    if (!this.trace || this.trace.accounts.has(key)) return;
+    const account = await this.getAccount(address);
+    // The code itself, hashed: putCode caches code without updating the
+    // account's codeHash (a CREATE goes through putCode alone).
+    this.trace.accounts.set(key, {
+      address,
+      balance: account?.balance ?? 0n,
+      code: keccak256(await this.getCode(address)),
+    });
+  }
+
   override async putAccount(
     address: EthjsAddress,
     account?: Account,
   ): Promise<void> {
     await this.#record(address);
+    await this.#traceAccount(address);
     return super.putAccount(address, account);
   }
 
   override async deleteAccount(address: EthjsAddress): Promise<void> {
     await this.#record(address);
+    await this.#traceAccount(address);
     return super.deleteAccount(address);
+  }
+
+  override async putCode(
+    address: EthjsAddress,
+    value: Uint8Array,
+  ): Promise<void> {
+    await this.#traceAccount(address);
+    return super.putCode(address, value);
+  }
+
+  override async putStorage(
+    address: EthjsAddress,
+    key: Uint8Array,
+    value: Uint8Array,
+  ): Promise<void> {
+    const id = `${address.toString()}:${bytesToHex(key)}`;
+    if (this.trace && !this.trace.slots.has(id)) {
+      const before = bytesToHex(
+        padToBytes32(await this.getStorage(address, key)),
+      ) as Hex;
+      this.trace.slots.set(id, { address, key, before });
+    }
+    return super.putStorage(address, key, value);
   }
 
   /** RPCStateManager's commit (ethereumjs 10.1.3) commits only the account
@@ -112,18 +174,22 @@ class ProofFreeStateManager extends RPCStateManager {
     return code;
   }
 
+  /** A slot as ethereumjs's own state managers return it: leading zeros
+   *  stripped, an empty slot empty. EIP-8037's SSTORE state gas sees a slot
+   *  as empty (charging the new slot) only when it is. */
   override async getStorage(
     address: EthjsAddress,
     key: Uint8Array,
   ): Promise<Uint8Array> {
-    if (this._caches.storage?.get(address, key) !== undefined)
-      return super.getStorage(address, key);
+    const cached = this._caches.storage?.get(address, key);
+    if (cached !== undefined) return unpadBytes(cached);
     const params = [address.toString(), bytesToHex(key), this._blockTag];
     const value = hexToBytes(
       await rpcFetch(this._provider, "eth_getStorageAt", params, this.signal),
     );
-    await this.putStorage(address, key, value);
-    return value;
+    // Kept as read: it is no write for the trace.
+    await super.putStorage(address, key, value);
+    return unpadBytes(value);
   }
 }
 
@@ -139,13 +205,6 @@ function oneAtATime<T>(state: object, run: () => Promise<T>): Promise<T> {
   );
   return result;
 }
-
-/** The hardfork ethereumjs runs each of a fork's rules as. */
-const HARDFORKS: Record<ForkRules, Hardfork> = {
-  prague: Hardfork.Prague,
-  osaka: Hardfork.Osaka,
-  amsterdam: Hardfork.Amsterdam,
-};
 
 /** What a transaction pays before it runs, its calldata aside: 21,000
  *  until Amsterdam, then the base cost of EIP-2780 (12,000), with the
@@ -218,7 +277,16 @@ export async function createEthereumJSBackend(
     },
   };
 
-  let vm = await createVM({ common, stateManager, blockchain });
+  // A module action's simulation adds opcodes for the calls it runs.
+  const opcodeSlot: OpcodeSlot = {};
+  const newVM = () =>
+    createVM({
+      common,
+      stateManager,
+      blockchain,
+      evmOpts: { customOpcodes: customOpcodes(common, opcodeSlot) },
+    });
+  let vm = await newVM();
 
   function getCurrentTimestamp(): bigint {
     return baseTimestamp + timestampOffset;
@@ -255,7 +323,7 @@ export async function createEthereumJSBackend(
         // a hardfork needs (Amsterdam's access list) only when created.
         await oneAtATime(stateManager, async () => {
           common.setHardfork(HARDFORKS[now.rules]);
-          vm = await createVM({ common, stateManager, blockchain });
+          vm = await newVM();
           ({ rules, defaultGas } = now);
         });
       return;
@@ -473,7 +541,296 @@ export async function createEthereumJSBackend(
     },
   });
 
-  return { transport, handleAction };
+  const address = (a: string) => createAddressFromString(a);
+
+  function simContext(
+    action: Action,
+    { report }: Pick<ModuleActionSimCtx, "report">,
+  ): ModuleActionSimCtx {
+    // Restore any enclosing trace when this context's last checkpoint
+    // closes. Its transaction still owns the journal and original slots.
+    let enclosingTrace: typeof stateManager.trace;
+    let depth = 0;
+    const closed = () => {
+      if (--depth === 0) stateManager.trace = enclosingTrace;
+    };
+    // Creating a context can overlap another run. Start the action only
+    // inside oneAtATime, keeping any explicit pre-warming local until then.
+    const pendingWarm = new Map<string, Uint8Array>();
+    let journal: EVM["journal"] | undefined;
+    function begin() {
+      if (journal) return journal;
+      journal = vm.evm.journal as EVM["journal"];
+      // runCall keeps both caches across calls. Reset them once at the
+      // transaction boundary, never inside another open checkpoint.
+      if (!stateManager.trace) {
+        journal.cleanJournal();
+        stateManager.originalStorageCache.clear();
+      }
+      for (const bytes of pendingWarm.values()) journal.addWarmedAddress(bytes);
+      pendingWarm.clear();
+      return journal;
+    }
+    return {
+      chainId,
+      blockNumber: currentBlockNumber,
+      timestamp: getCurrentTimestamp(),
+      baseFee,
+      blockHash:
+        currentBlockNumber === blockTag ? forkBlock.blockHash : undefined,
+      transactionHash: syntheticTxHash(action, txCounter++),
+      report,
+      call(request) {
+        // A proof frame changes the EVM's shared hardfork and parameters.
+        // Serialize calls so one cannot restore the other's rules.
+        return oneAtATime(stateManager, () => runOne(request));
+        async function runOne({
+          caller,
+          to,
+          data,
+          value,
+          gas,
+          gasPrice,
+          isStatic,
+          transferLogs,
+          schedule,
+          priorGasRefund,
+          stateGas,
+          observe,
+        }: Parameters<ModuleActionSimCtx["call"]>[0]) {
+          checkFrameGas(gasPrice, schedule);
+          const journal = begin();
+          opcodeSlot.failure = undefined;
+          // EthereumJS charges top-level transfers directly against its
+          // reservoir, bypassing the interpreter's frame-pool check.
+          if (schedule === "proof" && value > 0n) {
+            const failed = (gasUsed: bigint, error: string) => ({
+              success: false,
+              gasUsed,
+              stateGasUsed: 0n,
+              gasRefund: 0n,
+              logs: [],
+              returnData: "0x" as const,
+              error,
+              ...(observe?.length && { steps: [] }),
+            });
+            // The caller has paid the frame entry charge. Insufficient
+            // balance reverts before any new-account gas can be charged.
+            const sender = await stateManager.getAccount(address(caller));
+            if ((sender?.balance ?? 0n) < value) return failed(0n, "reverted");
+            const target = address(to);
+            const recipient = await stateManager.getAccount(target);
+            if (!recipient || recipient.isEmpty()) {
+              const code = await stateManager.getCode(target);
+              if (code.length) {
+                // RPCStateManager.putCode (including setCode) caches code
+                // separately. Ensure the EVM sees this account as alive.
+                await stateManager.modifyAccountFields(target, {
+                  codeHash: hexToBytes(keccak256(code)),
+                });
+              } else if ((stateGas ?? 0n) < 120n * PROOF_COST_PER_STATE_BYTE) {
+                return failed(gas, "out of gas");
+              }
+            }
+          }
+          const watched = observe?.length ? new Set(observe) : undefined;
+          const steps: SimStep[] = [];
+          let stepCount = 0;
+          const onStep = (step: InterpreterStep, done?: () => void) => {
+            const index = stepCount++;
+            if (watched?.has(step.opcode.code)) {
+              const stack = step.stack;
+              steps.push({
+                index,
+                opcode: step.opcode.code,
+                address: getAddress(step.address.toString()),
+                stack: stack.slice(-2).reverse(),
+              });
+            }
+            done?.();
+          };
+          // EIP-7708 for this call only: the fork's own transactions keep the
+          // forked chain's rules.
+          const common = vm.evm.common;
+          const eips = common.eips();
+          const addLogs = transferLogs && !common.isActivatedEIP(7708);
+          if (addLogs) common.setEIPs([...eips, 7708]);
+          let result: Awaited<ReturnType<typeof vm.evm.runCall>>;
+          let stateGasUsed: bigint | undefined;
+          const runCall = () => {
+            return vm.evm.runCall({
+              caller: address(caller),
+              to: address(to),
+              data: hexToBytes(data),
+              value,
+              gasLimit: gas,
+              gasPrice,
+              isStatic,
+              skipNonceIncrement: true,
+              block: makeBlockContext(),
+            });
+          };
+          // runCall builds its own Message with a zero refund. Seed only
+          // the outer call, as nested calls inherit the live counter.
+          const prior = schedule === "proof" ? (priorGasRefund ?? 0n) : 0n;
+          const seedRefund = (message: Message) => {
+            if (message.depth === 0) message.gasRefund = prior;
+          };
+          if (prior) vm.evm.events!.on("beforeMessage", seedRefund);
+          if (watched) vm.evm.events!.on("step", onStep);
+          try {
+            if (schedule === "proof") {
+              const run = await withProofSchedule(
+                vm.evm,
+                stateGas ?? 0n,
+                runCall,
+                (r) => !r.execResult.exceptionError,
+                (byte) => opcodeSlot.table?.has(byte) ?? false,
+              );
+              result = run.result;
+              stateGasUsed = run.stateGasUsed;
+            } else result = await runCall();
+          } finally {
+            if (addLogs) common.setEIPs(eips);
+            if (prior) vm.evm.events!.off("beforeMessage", seedRefund);
+            if (watched) vm.evm.events!.off("step", onStep);
+          }
+          const error = result.execResult.exceptionError;
+          // A proof frame leaves the entry point cold unless accessed.
+          if (schedule === "proof") {
+            if (!error) journal.addWarmedAddress(hexToBytes(to));
+          } else {
+            journal.addWarmedAddress(hexToBytes(to));
+            journal.addWarmedAddress(hexToBytes(caller));
+          }
+          return {
+            ...(stateGasUsed !== undefined && {
+              stateGasUsed,
+              gasRefund: error
+                ? 0n
+                : (result.execResult.gasRefund ?? prior) - prior,
+            }),
+            success: !error,
+            returnData: bytesToHex(result.execResult.returnValue) as Hex,
+            gasUsed: result.execResult.executionGasUsed,
+            logs: (result.execResult.logs ?? []).map(
+              ([address, topics, data]) => ({
+                address: bytesToHex(address) as Hex,
+                topics: topics.map((t) => bytesToHex(t) as Hex),
+                data: bytesToHex(data) as Hex,
+              }),
+            ),
+            error: error ? (opcodeSlot.failure ?? error.error) : undefined,
+            ...(watched && { steps }),
+          };
+        }
+      },
+      checkpoint: () =>
+        oneAtATime(stateManager, () => {
+          const journal = begin();
+          // The first checkpoint is the transaction's start: what changes
+          // from here is what stateChanges() reports.
+          if (depth === 0) {
+            enclosingTrace = stateManager.trace;
+            stateManager.trace = { accounts: new Map(), slots: new Map() };
+          }
+          depth++;
+          return journal.checkpoint();
+        }),
+      async stateChanges() {
+        const trace = stateManager.trace ?? {
+          accounts: new Map(),
+          slots: new Map(),
+        };
+        const order = (x: bigint, y: bigint) => (x < y ? -1 : x > y ? 1 : 0);
+        const byAddress = (a: { address: Hex }, b: { address: Hex }) =>
+          order(BigInt(a.address), BigInt(b.address));
+        const balances: SimStateChanges["balances"] = [];
+        const codes: SimStateChanges["codes"] = [];
+        for (const before of trace.accounts.values()) {
+          const now = await stateManager.getAccount(before.address);
+          const address = getAddress(before.address.toString());
+          const balance = now?.balance ?? 0n;
+          const code = keccak256(await stateManager.getCode(before.address));
+          if (balance !== before.balance)
+            balances.push({ address, before: before.balance, after: balance });
+          if (code !== before.code)
+            codes.push({ address, before: before.code, after: code });
+        }
+        const slots: SimStateChanges["slots"] = [];
+        for (const before of trace.slots.values()) {
+          const after = bytesToHex(
+            padToBytes32(
+              await stateManager.getStorage(before.address, before.key),
+            ),
+          ) as Hex;
+          if (after !== before.before)
+            slots.push({
+              address: getAddress(before.address.toString()),
+              slot: bytesToHex(padToBytes32(before.key)) as Hex,
+              before: before.before,
+              after,
+            });
+        }
+        balances.sort(byAddress);
+        codes.sort(byAddress);
+        slots.sort(
+          (a, b) => byAddress(a, b) || order(BigInt(a.slot), BigInt(b.slot)),
+        );
+        return { balances, slots, codes };
+      },
+      commit: () =>
+        oneAtATime(stateManager, async () => {
+          await vm.evm.journal.commit();
+          closed();
+        }),
+      revert: () =>
+        oneAtATime(stateManager, async () => {
+          await vm.evm.journal.revert();
+          closed();
+        }),
+      async getNonce(a) {
+        return (await stateManager.getAccount(address(a)))?.nonce ?? 0n;
+      },
+      async setNonce(a, nonce) {
+        await stateManager.modifyAccountFields(address(a), { nonce });
+      },
+      async getBalance(a) {
+        return (await stateManager.getAccount(address(a)))?.balance ?? 0n;
+      },
+      async setBalance(a, balance) {
+        await stateManager.modifyAccountFields(address(a), { balance });
+      },
+      async getCode(a) {
+        return bytesToHex(await stateManager.getCode(address(a))) as Hex;
+      },
+      isWarm: (a) =>
+        journal
+          ? journal.isWarmedAddress(hexToBytes(a))
+          : pendingWarm.has(a.toLowerCase()),
+      warm(a) {
+        if (journal) journal.addWarmedAddress(hexToBytes(a));
+        else pendingWarm.set(a.toLowerCase(), hexToBytes(a));
+      },
+      async withOpcodes(opcodes, run) {
+        const free = freeOpcodes(common);
+        for (const op of opcodes)
+          if (!free.has(op.opcode))
+            throw new ErrorException(
+              `${op.name} (0x${op.opcode.toString(16)}) is an opcode this backend already defines`,
+            );
+        const previous = opcodeSlot.table;
+        opcodeSlot.table = new Map(opcodes.map((op) => [op.opcode, op]));
+        try {
+          return await run();
+        } finally {
+          opcodeSlot.table = previous;
+        }
+      },
+    };
+  }
+
+  return { transport, handleAction, simContext };
 }
 
 async function handleEthCall(
@@ -540,6 +897,8 @@ async function handleGetStorageAt(
 ): Promise<string> {
   const addr = createAddressFromString(params[0]);
   const key = padToBytes32(hexToBytes(params[1]));
+  // A 32-byte word, as eth_getStorageAt answers (the state manager's
+  // storage has its leading zeros stripped).
   const value = await stateManager.getStorage(addr, key);
-  return bytesToHex(value);
+  return bytesToHex(padToBytes32(value));
 }

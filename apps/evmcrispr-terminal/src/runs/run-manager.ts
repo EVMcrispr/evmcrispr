@@ -26,7 +26,7 @@ import {
   emptyConsole,
   reduceConsole,
 } from "@evmcrispr/editor";
-import type { Action } from "@evmcrispr/sdk";
+import type { Action, ChainDef } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import {
   type Author,
@@ -36,7 +36,7 @@ import {
   type RunStatus,
   UNFINISHED,
 } from "@evmcrispr/space";
-import type { WalletClient } from "viem";
+import type { Transport, WalletClient } from "viem";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { browserSafeUrl } from "../config/browserSafeUrl";
 import type { LiveSpace } from "../space/live-space";
@@ -44,8 +44,22 @@ import type { Spaces } from "../space/spaces";
 import type { Changes } from "../storage/changes";
 import { type Locks, lockNames, type Release } from "../storage/locks";
 import type { Records } from "../storage/records";
+import {
+  ensureSharedChain,
+  sharedChainOf,
+  switchTarget,
+} from "../wallet/shared-chain";
 import { normaliseAction } from "./action-summary";
 import { appendOutput, boundErrors } from "./bounds";
+import {
+  chainReader,
+  frameDisplay,
+  frameHistory,
+  isNativeHost,
+  type SessionContext,
+  type SessionHost,
+  type SessionStatus,
+} from "./frames";
 import { createGate, type Gate, type Held } from "./gate";
 import { makeSafeBatchedHandler, reachesWallet } from "./handlers";
 import { guardWallet, type WalletGuard } from "./wallet-guard";
@@ -105,6 +119,7 @@ export interface Wallet {
 }
 
 export interface RunManager {
+  readonly frameStatus: ReturnType<typeof frameHistory>["store"];
   /** Runs of this tab, by run id. Written only by the manager. */
   readonly store: StoreApi<Record<string, LiveRun>>;
   /** Starts a run of the space's script as it is now. A real run needs the
@@ -114,7 +129,7 @@ export interface RunManager {
   start(spaceId: string, options: StartOptions): Promise<StartResult>;
   /** Passes a paused run's held action to the wallet. Only ever called
    *  from something the user just did. */
-  resume(runId: string): void;
+  resume(runId: string, shown?: Action): void;
   /** Ends the run. Nothing of it reaches the wallet afterwards. */
   cancel(runId: string): void;
   /** Marks as interrupted the runs of `space` that nobody is running, now
@@ -129,11 +144,17 @@ export interface RunDeps {
   changes: Changes;
   now(): number;
   me(): Author;
-  createWorker(): WorkerEvml;
+  frames?(notify: (status: SessionStatus) => void): Promise<SessionHost>;
+  recoverFrame?(context: SessionContext): Promise<SessionStatus>;
+  createWorker(host?: SessionHost): WorkerEvml;
   wallet(): Promise<Wallet>;
   /** How long a cancelled run may take to stop before it is ended anyway
    *  (default 3 s: past the worker's own kill grace). */
   cancelGraceMs?: number;
+  /** How a shared-id chain's declared RPC is read when a script switches
+   *  to it, by chain id: the declared RPC unless a test stands in for it.
+   *  (The frames module sends through the run's transport for that chain.) */
+  sharedChainTransports?: Record<number, Transport>;
 }
 
 const FLUSH_EVERY = 2_000;
@@ -162,10 +183,11 @@ const switchTo = (chainId: number): Action => ({
 export function createRunManager(deps: RunDeps): RunManager {
   const { spaces, locks, records, changes, now, me } = deps;
   const store = createStore<Record<string, LiveRun>>(() => ({}));
+  const history = frameHistory();
   /** What only the manager needs to drive a run it started. */
   const controls = new Map<
     string,
-    { spaceId: string; resume(): void; cancel(): void }
+    { spaceId: string; resume(shown?: Action): void; cancel(): void }
   >();
 
   const update = (runId: string, change: (run: LiveRun) => LiveRun) =>
@@ -264,7 +286,7 @@ export function createRunManager(deps: RunDeps): RunManager {
       return refuse("missing");
     if (real) starting.delete(spaceId);
 
-    const evml = deps.createWorker();
+    let evml: WorkerEvml | undefined;
     const abort = new AbortController();
     const startedAt = now();
     const by = me();
@@ -336,7 +358,7 @@ export function createRunManager(deps: RunDeps): RunManager {
     });
     controls.set(runId, {
       spaceId,
-      resume: () => gate.resume(),
+      resume: (shown) => gate.resume(shown),
       cancel() {
         if (cancelled) return;
         cancelled = true;
@@ -447,14 +469,18 @@ export function createRunManager(deps: RunDeps): RunManager {
         pausedBy: undefined,
       });
       over = true;
-      evml.terminate();
+      evml?.terminate();
       alive();
       spaceLock?.();
       spaces.release(spaceId);
       return status;
     };
 
-    const execute = async (wallet: Wallet) => {
+    const execute = async (
+      evml: WorkerEvml,
+      wallet: Wallet,
+      frames?: SessionHost,
+    ) => {
       guard =
         wallet.client &&
         guardWallet(wallet.client, {
@@ -471,6 +497,7 @@ export function createRunManager(deps: RunDeps): RunManager {
       const gated =
         <A extends Action>(
           send: (action: A, ctx: ActionHandlerCtx) => Promise<unknown>,
+          requireReview = false,
         ) =>
         (action: A, ctx: ActionHandlerCtx) =>
           gate.pass(
@@ -487,8 +514,13 @@ export function createRunManager(deps: RunDeps): RunManager {
               }
             },
             (state) => ctx.onStatus?.(state),
+            requireReview,
           );
       const pass = (action: Action, ctx: ActionHandlerCtx) => ctx.next(action);
+      const toSharedChain = (client: WalletClient, chain: ChainDef) =>
+        ensureSharedChain(client, chain, {
+          transport: deps.sharedChainTransports?.[chain.id],
+        });
       // Every kind of action the core knows, so a kind added there does
       // not compile until it is placed here. Each goes through the gate
       // unless it never asks the wallet for anything; and should one of
@@ -496,7 +528,22 @@ export function createRunManager(deps: RunDeps): RunManager {
       const handlers: ActionHandlers = {
         // A wallet request is sent in the form it is described in: what
         // the held action shows is the very value the wallet receives.
-        wallet: (action, ctx) => gated(pass)(normaliseAction(action), ctx),
+        //
+        // A change to a chain whose id other networks share offers the wallet
+        // its declared RPC and checks the wallet's chain is that one before
+        // the script goes on.
+        wallet: (action, ctx) => {
+          const normalised = normaliseAction(action);
+          const target = switchTarget(normalised);
+          const shared =
+            target === undefined ? undefined : sharedChainOf(target);
+          return shared
+            ? gated(() => toSharedChain(ctx.walletClient, shared))(
+                normalised,
+                ctx,
+              )
+            : gated(pass)(normalised, ctx);
+        },
         // Endpoints a module asks to submit through are declared as the
         // module sees them; the browser can only use https.
         transaction: (action, ctx) => {
@@ -521,13 +568,58 @@ export function createRunManager(deps: RunDeps): RunManager {
               }
             : pass,
         ),
+        // An operation whose wallet prompt may show only a hash needs
+        // explicit review even when the run is already on screen.
+        module: async (action, ctx) => {
+          const payment =
+            action.module === "accounts" && action.kind === "nativeFrames";
+          if (isNativeHost(frames) !== payment)
+            throw Error(
+              "Local Frames requires a native payment and matching host",
+            );
+          if (
+            frames &&
+            (payment ||
+              (action.module === "frames" && action.kind === "erc8286"))
+          ) {
+            const prepared = await frames.prepare(action, abort.signal);
+            const displayed = frameDisplay(action, prepared);
+            return gated<typeof action>(async (_, host) => {
+              if (!host.approveReviewed)
+                throw Error("This host cannot approve a module action");
+              const { approve: approveFrame } = frames;
+              approveFrame(action, prepared.digest);
+              return host.approveReviewed(action);
+            }, true)(displayed, ctx);
+          }
+          if (!action.description.requireReview)
+            return gated(pass)(action, ctx);
+          return gated<typeof action>(async (reviewed, host) => {
+            if (!host.approveReviewed)
+              throw Error("This host cannot approve a module action");
+            return host.approveReviewed(reviewed);
+          }, true)(action, ctx);
+        },
         rpc: pass,
         terminal: pass,
       };
+      if (isNativeHost(frames)) {
+        const refuseOtherSend = async () => {
+          throw Error("Local Frames accepts only native payments");
+        };
+        handlers.wallet = refuseOtherSend;
+        handlers.transaction = refuseOtherSend;
+        handlers.batched = refuseOtherSend;
+        handlers.smartBatch = refuseOtherSend;
+        handlers.rpc = refuseOtherSend;
+      }
       return evml
         .with({ account: wallet.address, ...listeners })
         .script(text)
         .execute(guard?.client, {
+          // Core otherwise tries to align a script without a leading
+          // switch to mainnet. The host selects its own local chain.
+          prepareChains: !frames,
           signal: abort.signal,
           handlers,
           // The change of chain asked before the script starts is a wallet
@@ -538,7 +630,10 @@ export function createRunManager(deps: RunDeps): RunManager {
               async (reportSent) => {
                 sent = reportSent;
                 try {
-                  return await align();
+                  const shared = guard ? sharedChainOf(chainId) : undefined;
+                  return await (guard && shared
+                    ? toSharedChain(guard.client, shared)
+                    : align());
                 } finally {
                   sent = undefined;
                 }
@@ -562,7 +657,18 @@ export function createRunManager(deps: RunDeps): RunManager {
 
     const ended = (async (): Promise<RunStatus> => {
       try {
-        const wallet = await deps.wallet();
+        const frames = deps.frames
+          ? await Promise.race([
+              deps.frames((status) => history.record(runId, status)),
+              stopped,
+            ])
+          : undefined;
+        // Native sessions never inherit a connected wallet or Safe connector.
+        const wallet = isNativeHost(frames)
+          ? { client: undefined, address: undefined }
+          : await deps.wallet();
+        if (cancelled) return finish("cancelled");
+        evml = deps.createWorker(frames);
         if (!real) {
           const result = await Promise.race([
             evml
@@ -579,7 +685,16 @@ export function createRunManager(deps: RunDeps): RunManager {
           if (cancelled) return finish("cancelled");
           return finish(success ? "success" : "error", error ? [error] : []);
         }
-        const { executed } = await Promise.race([execute(wallet), stopped]);
+        const { executed } = await Promise.race([
+          execute(
+            evml,
+            frames && !wallet.client && !wallet.address
+              ? { ...wallet, client: chainReader(frames.config) }
+              : wallet,
+            frames,
+          ),
+          stopped,
+        ]);
         update(runId, (r) => ({
           ...r,
           executed,
@@ -664,6 +779,8 @@ export function createRunManager(deps: RunDeps): RunManager {
     const free: string[] = [];
     const all = space.timeline.getState().runs as ReadonlyMap<string, Run>;
     for (const record of all.values()) {
+      if (deps.recoverFrame && !controls.has(record.id) && !record.unverified)
+        void history.recover(record.id, deps.recoverFrame);
       if (!isUnfinished(record) || controls.has(record.id)) continue;
       const lock = lockNames.running(record.id);
       const release = await locks.tryHold(lock);
@@ -688,8 +805,9 @@ export function createRunManager(deps: RunDeps): RunManager {
 
   return {
     store,
+    frameStatus: history.store,
     start,
-    resume: (runId) => controls.get(runId)?.resume(),
+    resume: (runId, shown) => controls.get(runId)?.resume(shown),
     cancel: (runId) => controls.get(runId)?.cancel(),
     adopt,
   };

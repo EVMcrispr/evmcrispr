@@ -1,9 +1,7 @@
 import type { Action } from "@evmcrispr/sdk";
 import type { ActionHoldState, ActionReport, Entry } from "@evmcrispr/sdk/host";
 import { endEntry } from "@evmcrispr/sdk/host";
-import type { Transport, WalletClient } from "viem";
-import { http } from "viem";
-
+import type { WalletClient } from "viem";
 import {
   type ExecuteOptions,
   type ExecutionResult,
@@ -11,7 +9,8 @@ import {
 } from "../evml/execute";
 import { ModuleRegistry } from "../evml/registry";
 import type { SimulateOptions, SimulationResult } from "../evml/simulate";
-import type { EvmlConfig } from "../evml/types";
+import { registerModule } from "../evml/tag";
+import type { EvmlConfig, ModuleInput } from "../evml/types";
 import { EntryLines } from "../interpreter/entry-lines";
 import {
   deserializeError,
@@ -23,6 +22,7 @@ import {
   type WorkerLike,
   type WorkerToMainMessage,
 } from "./protocol";
+import { toTransports } from "./transports";
 
 export type {
   SerializedError,
@@ -38,6 +38,10 @@ export interface WorkerEvmlClientConfig extends WorkerEvmlConfig {
   onEntry?: (entry: Entry) => void;
   onOutput?: (message: string) => void;
   onLine?: (line: number | null) => void;
+  /** The modules this thread sends module actions with (their `send`
+   *  runs here, with the wallet). Lazy entries load on the first action
+   *  that needs them. Never sent to the worker. */
+  modules?: ModuleInput[];
 }
 
 export interface WorkerEvmlScript {
@@ -286,16 +290,6 @@ class WorkerManager {
   }
 }
 
-function toTransports(
-  rpcUrls: Record<number, string> | undefined,
-): Record<number, Transport> {
-  const transports: Record<number, Transport> = {};
-  for (const [chainId, url] of Object.entries(rpcUrls ?? {})) {
-    transports[Number(chainId)] = http(url);
-  }
-  return transports;
-}
-
 /**
  * Worker-backed `evml` mirror. Interpretation (and the whole `sim:fork`
  * VM) runs inside the worker created by `workerFactory`; wallet signing
@@ -332,6 +326,8 @@ function makeWorkerEvml(
     account: config.account ?? account,
     chainId: config.chainId,
     rpcUrls: config.rpcUrls,
+    rpcResponseHeaders: config.rpcResponseHeaders,
+    bundlerUrls: config.bundlerUrls,
     follow: config.follow,
   });
 
@@ -375,55 +371,52 @@ function makeWorkerEvml(
         stdin: config.stdin,
         account: config.account,
         chainId: config.chainId,
-        transports: toTransports(config.rpcUrls),
+        transports: toTransports(config.rpcUrls, config.rpcResponseHeaders),
+        bundlerTransports: toTransports(config.bundlerUrls),
         onLog: config.onLog,
         onEntry: config.onEntry,
         onOutput: config.onOutput,
         onLine: config.onLine,
       };
-      return executeScript(
-        source,
-        // Modules live in the worker; the main-thread interpreter this
-        // registry feeds is only the log/status plumbing.
-        new ModuleRegistry(),
-        mainConfig,
-        walletClient,
-        {
-          ...options,
-          interpretRunner: (src, dispatch, hooks) => {
-            const { id, result } = manager.run(
-              {
-                kind: "interpret",
-                source: src,
-                config: workerConfig(hooks.account),
+      // Modules interpret in the worker; here they only send their own
+      // actions, and the interpreter this registry feeds is only the
+      // log/status plumbing.
+      const registry = new ModuleRegistry();
+      for (const input of config.modules ?? []) registerModule(registry, input);
+      return executeScript(source, registry, mainConfig, walletClient, {
+        ...options,
+        interpretRunner: (src, dispatch, hooks) => {
+          const { id, result } = manager.run(
+            {
+              kind: "interpret",
+              source: src,
+              config: workerConfig(hooks.account),
+            },
+            {
+              signal: hooks.signal,
+              onEntry: hooks.onEntry,
+              onOutput: hooks.onOutput,
+              onLine: hooks.onLine,
+              onAction: (actionId, action) => {
+                const report: ActionReport = {
+                  sent: (hash) => manager.reportSent(id, actionId, hash),
+                  status: (state) => manager.reportStatus(id, actionId, state),
+                };
+                dispatch(action, report).then(
+                  (value) =>
+                    manager.replyAction(id, actionId, { ok: true, value }),
+                  (err) =>
+                    manager.replyAction(id, actionId, {
+                      ok: false,
+                      error: serializeError(err),
+                    }),
+                );
               },
-              {
-                signal: hooks.signal,
-                onEntry: hooks.onEntry,
-                onOutput: hooks.onOutput,
-                onLine: hooks.onLine,
-                onAction: (actionId, action) => {
-                  const report: ActionReport = {
-                    sent: (hash) => manager.reportSent(id, actionId, hash),
-                    status: (state) =>
-                      manager.reportStatus(id, actionId, state),
-                  };
-                  dispatch(action, report).then(
-                    (value) =>
-                      manager.replyAction(id, actionId, { ok: true, value }),
-                    (err) =>
-                      manager.replyAction(id, actionId, {
-                        ok: false,
-                        error: serializeError(err),
-                      }),
-                  );
-                },
-              },
-            );
-            return result.then(() => undefined);
-          },
+            },
+          );
+          return result.then(() => undefined);
         },
-      );
+      });
     },
   });
 

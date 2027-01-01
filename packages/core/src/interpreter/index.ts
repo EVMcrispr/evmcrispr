@@ -798,6 +798,10 @@ export function makeExecutionResolveCommand(
     const trackBatchActions = (res: Action[] | void): Action[] | void => {
       if (batchContext && Array.isArray(res) && res.length > 0) {
         batchContext.hasActions = true;
+        const { lines } = batchContext;
+        if (lines && c.loc)
+          for (const action of res)
+            if (!lines.has(action)) lines.set(action, c.loc.start.line);
       }
       return res;
     };
@@ -1381,7 +1385,9 @@ export function makeExecuteWithCaptures(
       if (
         !isTransactionAction(action) &&
         !isBatchedAction(action) &&
-        !("type" in action && action.type === "smartBatch")
+        !("type" in action && action.type === "smartBatch") &&
+        // A module's action is sent by its module, which returns a receipt.
+        !("type" in action && action.type === "module")
       ) {
         throw new ErrorException(
           "captures require transaction actions (not RPC, wallet, or terminal actions)",

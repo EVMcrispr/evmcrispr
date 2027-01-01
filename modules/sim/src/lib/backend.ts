@@ -1,6 +1,7 @@
 import {
   type Action,
   ErrorException,
+  type ModuleActionSimCtx,
   type TransactionAction,
 } from "@evmcrispr/sdk";
 import type { Hex, Transport } from "viem";
@@ -61,11 +62,26 @@ export interface BalanceChange {
 export interface SimBackend {
   transport: Transport;
   handleAction(action: Action): Promise<SyntheticReceipt | undefined>;
+  /** What a module action's `simulate` runs on (its calls, checkpoints and
+   *  added opcodes). */
+  simContext?(
+    action: Action,
+    host: Pick<ModuleActionSimCtx, "report">,
+  ): ModuleActionSimCtx;
 }
 
 /** A stalled upstream (rate limiter that never responds, dead connection)
  *  would otherwise hang the simulation forever. */
 export const RPC_TIMEOUT_MS = 30_000;
+
+// An operator can pin a loopback node for rehearsal. A redirect during a
+// later fork read must not silently switch the upstream or send credentials.
+function loopbackOptions(url: string): RequestInit | undefined {
+  if (!URL.canParse(url)) return;
+  const host = new URL(url).hostname;
+  if (host === "localhost" || host === "127.0.0.1" || host === "[::1]")
+    return { redirect: "error", credentials: "omit" };
+}
 
 /**
  * JSON-RPC fetch that surfaces `error` responses — @ethereumjs/util's
@@ -86,6 +102,7 @@ export async function rpcFetch(
   let res: Response;
   try {
     res = await fetch(url, {
+      ...loopbackOptions(url),
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -155,6 +172,7 @@ export function createBatchFetcher(
     let answers: unknown;
     try {
       const res = await fetch(url, {
+        ...loopbackOptions(url),
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(
@@ -241,6 +259,7 @@ const PRE_OSAKA_DEFAULT_GAS = 30_000_000n;
 
 /** What a fork's block environment takes from the forked block. */
 export interface ForkBlock {
+  blockHash?: `0x${string}`;
   timestamp: bigint;
   /** 0 before London: what a transaction that gives fees pays at least. */
   baseFee: bigint;
@@ -297,6 +316,18 @@ export function defaultGasFor(rules: ForkRules, blockGasLimit: bigint): bigint {
   if (rules === "amsterdam") return blockGasLimit;
   if (rules === "osaka") return TX_GAS_LIMIT_CAP;
   return PRE_OSAKA_DEFAULT_GAS;
+}
+
+/** revm's transaction environment represents GASPRICE as a u128.
+ *  Check before dispatch so both frame backends accept the same inputs. */
+export function checkFrameGas(price = 0n, schedule?: string): void {
+  // A stale JavaScript caller must not silently get the fork's prices.
+  if (schedule !== undefined && schedule !== "proof")
+    throw new ErrorException("Unsupported frame gas schedule");
+  if (price < 0n || price >= 1n << 128n)
+    throw new ErrorException(
+      "Frame gas price must be an unsigned 128-bit integer",
+    );
 }
 
 /** Refuses a transaction that asks for more gas than the rules let one have,
@@ -398,6 +429,10 @@ export async function fetchForkBlock(
       const blobFee = history?.baseFeePerBlobGas?.[0];
       const gasLimit = BigInt(block.gasLimit ?? 30_000_000);
       return {
+        blockHash:
+          typeof block.hash === "string" && /^0x[0-9a-f]{64}$/i.test(block.hash)
+            ? block.hash.toLowerCase()
+            : undefined,
         timestamp: BigInt(block.timestamp),
         baseFee: block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n,
         gasLimit,
@@ -437,13 +472,21 @@ export function syntheticTxHash(
   };
   return keccak256(
     toHex(
-      JSON.stringify({
-        from: a.from,
-        to: a.to,
-        data: a.data,
-        value: a.value !== undefined ? String(a.value) : undefined,
-        counter,
-      }),
+      JSON.stringify(
+        {
+          from: a.from,
+          to: a.to,
+          data: a.data,
+          value: a.value !== undefined ? String(a.value) : undefined,
+          // A module action's own fields (bigints included).
+          data_:
+            (a as { type?: string }).type === "module"
+              ? (action as { data?: unknown }).data
+              : undefined,
+          counter,
+        },
+        (_, v) => (typeof v === "bigint" ? v.toString() : v),
+      ),
     ),
   );
 }

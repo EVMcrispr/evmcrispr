@@ -13,5 +13,6 @@ export * from "./entries";
 export * from "./evml";
 export * from "./expects";
 export { registerAllModules } from "./modules";
+export * from "./report";
 export * from "./std";
 export * from "./testing";

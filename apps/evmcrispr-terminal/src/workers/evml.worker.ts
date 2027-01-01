@@ -1,12 +1,18 @@
-// Dedicated-worker entry: register the same modules the app sees, then
-// serve EVML runs over the worker protocol. Must not import anything that
-// touches `window` (wagmi.ts, UI code).
-import "virtual:evmcrispr-modules";
-import { evml } from "@evmcrispr/core";
 import { exposeEvmlWorker } from "@evmcrispr/core/worker";
-
 import { applyBrowserUrlPolicy } from "../config/browserSafeUrl";
+import { workerTag } from "./worker-tag";
 
-// Module fetches (verify's explorer API, declared RPCs) run in here too.
 applyBrowserUrlPolicy();
-exposeEvmlWorker(evml);
+// Core waits for exposeEvmlWorker's ready message before posting any request.
+self.onmessage = ({
+  data,
+}: MessageEvent<{ frames?: Parameters<typeof workerTag>[0] }>) => {
+  self.onmessage = null;
+  workerTag(data.frames)
+    .then(exposeEvmlWorker)
+    .catch(() => {
+      setTimeout(() => {
+        throw Error("Worker configuration failed");
+      });
+    });
+};

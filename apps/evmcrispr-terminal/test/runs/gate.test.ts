@@ -244,3 +244,22 @@ test("any other wallet error ends the action", async () => {
   ).rejects.toThrow("insufficient funds");
   expect(t.gate.held()).toBeNull();
 });
+
+test("a required review holds on screen and stays held on refocus or stale approval", async () => {
+  const t = setup();
+  let asked = 0;
+  const result = t.gate.pass("sign", async () => ++asked, t.status, true);
+  await tick();
+  expect(asked).toBe(0);
+  expect(t.gate.held()?.reason).toBe("review");
+  t.screen.on = false;
+  t.gate.resume("sign");
+  await tick();
+  t.screen.on = true;
+  t.gate.resume("different");
+  t.gate.resume();
+  await tick();
+  expect(asked).toBe(0);
+  t.gate.resume("sign");
+  expect(await result).toBe(1);
+});

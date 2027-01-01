@@ -21,6 +21,8 @@ export interface EvmlConfig {
   /** Per-chain viem transports. Chains without an entry fall back to
    *  viem's default `http()` transport. */
   transports?: Record<number, Transport>;
+  /** Optional ERC-4337 transport distinct from the host's chain RPC. */
+  bundlerTransports?: Record<number, Transport>;
   /** The lines of a run, for hosts that only print: each entry as text,
    *  once for every time it says something new. */
   onLog?: (line: string) => void;

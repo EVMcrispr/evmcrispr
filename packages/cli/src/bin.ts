@@ -5,6 +5,7 @@ const USAGE = `Usage: evmcrispr <command> [options]
 
 Commands:
   run <file>                            Execute EVML (piped input/output; optional external wallet)
+  frame-status <file>                    Check a local Frames transaction (see --help)
   simulate <file>                        Simulate an EVML script
   validate <file>                        Validate an EVML script (offline, no RPC)
   create-link <title> <file> [base-url]  Pin script to IPFS and print a shareable link
@@ -21,6 +22,7 @@ Environment:
   EVMCRISPR_DEFAULT_CHAIN_ID Default chain ID (default: 1)
   EVMCRISPR_RPC_URL          Global RPC URL override
   EVMCRISPR_RPC_URL_<ID>     Per-chain RPC URL override
+  EVMCRISPR_BUNDLER_URL_<ID> Optional ERC-4337 bundler for accounts:tx
 `;
 
 /* Strip --experimental before dispatch: gating is read at import time by the
@@ -42,10 +44,14 @@ switch (command) {
   case "-v":
     console.log(pkg.version);
     break;
+  case "frame-status":
   case "run": {
     const { runScript } = await import("./commands/run.js");
     try {
-      await runScript(args);
+      if (command === "frame-status") {
+        const { frameStatus } = await import("./lib/frames.js");
+        await frameStatus(args);
+      } else await runScript(args);
     } catch (error) {
       console.error((error as Error).message);
       process.exitCode = 1;

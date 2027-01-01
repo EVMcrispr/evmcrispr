@@ -38,6 +38,7 @@ export async function collectBlock(
 ): Promise<TransactionAction[]> {
   const batchContext: BatchContext = {
     name,
+    lines: interpreters.batchContext?.lines,
     hasActions: interpreters.batchContext?.hasActions ?? false,
   };
   onContext?.(batchContext);

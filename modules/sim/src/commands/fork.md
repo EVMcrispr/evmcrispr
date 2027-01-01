@@ -144,6 +144,28 @@ sim:fork --using revm (
 )
 ```
 
+## Frame transactions
+
+To simulate a self-paying ERC-8286 reference account, register its profile
+through `withFrameAccounts` and use `--using ethereumjs` or `--using revm`.
+Give [`frames:tx`](/reference/frames/commands/tx/) an explicit account,
+execution gas, total fee cap and priority fee cap. The
+[local walkthrough](/guides/frame-transactions/#simulate-a-self-paid-reference-account)
+runs both dispatch routes on a disposable chain.
+
+An unsigned preview impersonates validation and estimates the fee using
+the full PROOF and VERIFY budgets. Authorization remains unknown.
+For a signed simulation, the host supplies matching signed bytes through
+`simulation.rawTransaction`. The fork checks the proof and runs the account's
+verification. A leanSPHINCS proof also needs the host's local verifier.
+Neither mode requests a signature or broadcasts a transaction. Relay
+eligibility remains unknown.
+
+A failed call inside a `batch` rolls back that group's writes and logs.
+Other groups can still execute. After successful authorization, the account
+pays for execution and consumes one nonce even when a group rolls back.
+Use `sim:expect` or assertions after the transaction to check the effects.
+
 ## Cross-chain simulation
 
 A fork is **multichain**: `switch` inside a fork block moves between one fork per chain instead of failing, and each chain keeps its own state, so switching back and forth is safe.

@@ -96,3 +96,39 @@ test("a run that holds nothing offers no Resume", async () => {
   renderInSpace(<HeldRun run={{ ...t.run(), held: null }} />, t);
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
 });
+
+test("foreground signing waits for approval of the displayed operation", async () => {
+  const action: Action = {
+    type: "module",
+    module: "accounts",
+    kind: "userOperation",
+    chainId: 1,
+    from: to,
+    data: {},
+    description: {
+      requireReview: true,
+      title: "Sign only",
+      detail: "Signer Alice",
+      meta: "Fee cap",
+      steps: [{ label: "line 3", call: { to, value: 5n, data: "0xff" } }],
+      notes: ["Payer cap 100 wei"],
+      warning: "Keep the signature private",
+    },
+  };
+  const t = await paused([{ action }]);
+  expect(t.run().held?.reason).toBe("review");
+  renderInSpace(<HeldRun run={t.run()} />, t);
+  const text = screen.getByRole("group", { name: "Held action" }).textContent;
+  expect(text).toContain("Payer cap 100 wei");
+  expect(text).toContain("Keep the signature private");
+  expect(text).toContain(to);
+  t.app.runs.resume(t.run().record.id, structuredClone(action));
+  await settle();
+  expect(t.run().held?.reason).toBe("review");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await settle();
+  });
+  expect(t.evml.attempts).toBe(1);
+  expect(t.run().held?.reason).toBe("declined");
+});

@@ -4,7 +4,7 @@ import type { Address, Hex } from "viem";
 export const ARACHNID_DEPLOYER: Address =
   "0x4e59b44847b379578588920cA78FbF26c0B4956C";
 
-/** keccak256 of its runtime, the same on mainnet and the Hegota devnet. */
+/** keccak256 of the deployer runtime on mainnet. */
 export const ARACHNID_RUNTIME_HASH: Hex =
   "0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989";
 

@@ -2,11 +2,7 @@
 
 import type { TransactionAction } from "@evmcrispr/sdk";
 import { COMPOSABLE_EXECUTOR_ADDRESS } from "@evmcrispr/sdk/onchain";
-import {
-  ERC7579_BATCH_MODE,
-  ERC7579_SINGLE_MODE,
-  ERC7579_SMART_ABI,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { encodeErc7579Execution } from "@evmcrispr/sdk/onchain/compiler";
 import {
   type Abi,
   type Address,
@@ -30,44 +26,40 @@ export const fixtureOwner = privateKeyToAccount(
 );
 const salt = toHex(1n, { size: 32 });
 const moduleAbi = parseAbi(["function installModule(uint256,address,bytes)"]);
-export function accountExecution(calls: TransactionAction[]): Hex {
-  const mode = calls.length === 1 ? ERC7579_SINGLE_MODE : ERC7579_BATCH_MODE;
-  const payload =
-    calls.length === 1
-      ? encodePacked(
-          ["address", "uint256", "bytes"],
-          [calls[0].to!, calls[0].value ?? 0n, calls[0].data ?? "0x"],
-        )
-      : encodeAbiParameters(
-          [
-            {
-              type: "tuple[]",
-              components: [
-                { name: "target", type: "address" },
-                { name: "value", type: "uint256" },
-                { name: "callData", type: "bytes" },
-              ],
-            },
-          ],
-          [
-            calls.map((call) => ({
-              target: call.to!,
-              value: call.value ?? 0n,
-              callData: call.data ?? "0x",
-            })),
-          ],
-        );
-  return encodeFunctionData({
-    abi: ERC7579_SMART_ABI,
-    functionName: "execute",
-    args: [mode, payload],
-  });
+
+export { encodeErc7579Execution as accountExecution };
+
+export function fixtureOperation(
+  address: Address,
+  calls: readonly TransactionAction[],
+  nonce: bigint,
+) {
+  const callData = encodeErc7579Execution(calls);
+  return {
+    sender: address,
+    nonce,
+    initCode: "0x" as Hex,
+    callData,
+    accountGasLimits: encodePacked(
+      ["uint128", "uint128"],
+      [2_000_000n, 10_000_000n],
+    ),
+    preVerificationGas: 100_000n,
+    gasFees: encodePacked(
+      ["uint128", "uint128"],
+      [1_000_000_000n, 2_000_000_000n],
+    ),
+    paymasterAndData: "0x" as Hex,
+    signature: "0x" as Hex,
+  };
 }
+
 export async function deploySmartAccount(
   client: PublicClient,
   wallet: WalletClient,
   kind: "nexus" | "kernel",
   installed = true,
+  entryPointOverride?: Address,
 ) {
   const deploy = async (
     artifact: { abi: unknown; bytecode: string },
@@ -106,7 +98,8 @@ export async function deploySmartAccount(
       throw new Error(`fixture ${functionName} reverted`);
     return hash;
   };
-  const entryPoint = await deploy(nexus.contracts.EntryPoint);
+  const entryPoint =
+    entryPointOverride ?? (await deploy(nexus.contracts.EntryPoint));
   let address: Address;
   let validator: Address;
   if (kind === "kernel") {
@@ -205,57 +198,74 @@ export async function deploySmartAccount(
       value: 10n ** 18n,
     }),
   });
-  const submit = async (calls: TransactionAction[], validSignature = true) => {
-    const callData = accountExecution(calls);
-    if (kind === "kernel") {
-      return wallet.sendTransaction({
-        account: fixtureOwner,
-        chain: null,
-        to: address,
-        data: callData,
-        gas: 15_000_000n,
-      });
-    }
-    const abi = nexus.contracts.EntryPoint.abi as Abi;
-    const nonce = (await client.readContract({
-      address: entryPoint,
-      abi,
-      functionName: "getNonce",
-      args: [address, 0n],
-    })) as bigint;
-    const op = {
-      sender: address,
-      nonce,
-      initCode: "0x" as Hex,
-      callData,
-      accountGasLimits: encodePacked(
-        ["uint128", "uint128"],
-        [2_000_000n, 10_000_000n],
-      ),
-      preVerificationGas: 100_000n,
-      gasFees: encodePacked(
-        ["uint128", "uint128"],
-        [1_000_000_000n, 2_000_000_000n],
-      ),
-      paymasterAndData: "0x" as Hex,
-      signature: "0x" as Hex,
-    };
-    const hash = (await client.readContract({
+  const abi = nexus.contracts.EntryPoint.abi as Abi;
+  const signOperation = async (
+    calls: readonly TransactionAction[],
+    nonce: bigint,
+    validSignature: boolean,
+  ) => {
+    const op = fixtureOperation(address, calls, nonce);
+    const userOpHash = (await client.readContract({
       address: entryPoint,
       abi,
       functionName: "getUserOpHash",
       args: [op],
     })) as Hex;
     op.signature = await fixtureOwner.signMessage({
-      message: { raw: validSignature ? hash : salt },
+      message: { raw: validSignature ? userOpHash : salt },
     });
-    return wallet.writeContract({
+    return { op, userOpHash };
+  };
+  const submitUserOperations = async (
+    operations: readonly (readonly TransactionAction[])[],
+    validSignature = true,
+  ) => {
+    const nonce = (await client.readContract({
+      address: entryPoint,
+      abi,
+      functionName: "getNonce",
+      args: [address, 0n],
+    })) as bigint;
+    const signed = await Promise.all(
+      operations.map((calls, index) =>
+        signOperation(calls, nonce + BigInt(index), validSignature),
+      ),
+    );
+    const transactionHash = await wallet.writeContract({
       account: fixtureOwner,
       chain: null,
       address: entryPoint,
       abi,
       functionName: "handleOps",
-      args: [[op], fixtureOwner.address],
+      args: [signed.map(({ op }) => op), fixtureOwner.address],
+      gas: 15_000_000n,
+    });
+    return {
+      transactionHash,
+      userOpHashes: signed.map(({ userOpHash }) => userOpHash),
+    };
+  };
+  const submitUserOperation = async (
+    calls: readonly TransactionAction[],
+    validSignature = true,
+  ) => {
+    const { transactionHash, userOpHashes } = await submitUserOperations(
+      [calls],
+      validSignature,
+    );
+    return { transactionHash, userOpHash: userOpHashes[0] };
+  };
+  const submit = async (
+    calls: readonly TransactionAction[],
+    validSignature = true,
+  ) => {
+    if (kind === "nexus")
+      return (await submitUserOperation(calls, validSignature)).transactionHash;
+    return wallet.sendTransaction({
+      account: fixtureOwner,
+      chain: null,
+      to: address,
+      data: encodeErc7579Execution(calls),
       gas: 15_000_000n,
     });
   };
@@ -273,5 +283,13 @@ export async function deploySmartAccount(
           functionName: "ecdsaValidatorStorage",
           args: [address],
         });
-  return { address, entryPoint, validator, submit, owner };
+  return {
+    address,
+    entryPoint,
+    validator,
+    submit,
+    submitUserOperation,
+    submitUserOperations,
+    owner,
+  };
 }

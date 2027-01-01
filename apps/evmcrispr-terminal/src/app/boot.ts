@@ -1,8 +1,11 @@
 import type { WorkerEvml } from "@evmcrispr/core/worker-client";
+import type { NativeAdapter } from "@evmcrispr/module-accounts";
+import type { FrameAdapter } from "@evmcrispr/module-frames";
 import type { Author } from "@evmcrispr/space";
 import { getConnection, getWalletClient } from "@wagmi/core";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createIdbChatStore, type IdbChatStore } from "../assistant/chat-store";
+import { frameFactory } from "../config/frames-operator";
 import { config as wagmiConfig } from "../config/wagmi";
 import { createRunManager, type RunManager } from "../runs/run-manager";
 import { createRunWorker } from "../runs/worker";
@@ -36,6 +39,12 @@ export interface App {
 function me(): Author {
   const { address } = getConnection(wagmiConfig);
   return address ? { kind: "user", address } : { kind: "user" };
+}
+
+function nativeAdapter(
+  adapter: FrameAdapter | NativeAdapter,
+): adapter is NativeAdapter {
+  return "format" in adapter.config && adapter.config.format === "native-local";
 }
 
 export async function boot(): Promise<App> {
@@ -75,6 +84,7 @@ export async function boot(): Promise<App> {
   await chats.ready;
   if (storage.persistent && navigator.storage?.persist)
     askToPersist(spaces, () => navigator.storage.persist());
+  const factory = frameFactory;
   const runs = createRunManager({
     spaces,
     locks,
@@ -83,6 +93,37 @@ export async function boot(): Promise<App> {
     now: Date.now,
     me,
     createWorker: createRunWorker,
+    frames:
+      factory &&
+      (async (notify) => {
+        try {
+          const adapter = await factory();
+          if (nativeAdapter(adapter)) {
+            const { createNativeHost } = await import(
+              "@evmcrispr/module-accounts"
+            );
+            return createNativeHost(adapter, notify);
+          }
+          const { createFrameHost } = await import("@evmcrispr/module-frames");
+          return createFrameHost(adapter, notify);
+        } catch {
+          throw Error("Unable to configure local Frames");
+        }
+      }),
+    recoverFrame:
+      factory &&
+      (async (context) => {
+        const adapter = await factory();
+        if ("sessionId" in context) {
+          if (!nativeAdapter(adapter))
+            throw Error("Native session unavailable");
+          const { recoverNative } = await import("@evmcrispr/module-accounts");
+          return recoverNative(adapter, context);
+        }
+        if (nativeAdapter(adapter)) throw Error("Wrong session");
+        const { recoverFrame } = await import("@evmcrispr/module-frames");
+        return recoverFrame(adapter, context);
+      }),
     wallet: async () => {
       const { address, connector } = getConnection(wagmiConfig);
       return {

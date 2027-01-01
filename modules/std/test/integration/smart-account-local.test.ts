@@ -42,6 +42,7 @@ import {
   http,
   type PublicClient,
   parseAbi,
+  toFunctionSelector,
 } from "viem";
 import {
   type ActionHandlerCtx,
@@ -286,6 +287,28 @@ for (const kind of ["nexus", "kernel"] as const)
       const hash = await account.submit(calls);
       return client.waitForTransactionReceipt({ hash });
     };
+    it("requires a host adapter to simulate lookalikes and Safe7579", async () => {
+      const { plan } = await compile(
+        account.address,
+        `exec ${target} "setValue(uint256)" 7`,
+      );
+      for (const id of [`fake.${kind}`, "rhinestone.safe7579.v1.0.0"]) {
+        const spoof = createPublicClient({
+          transport: custom({
+            request: (request) =>
+              request.method === "eth_call" &&
+              request.params[0].data === toFunctionSelector("accountId()")
+                ? Promise.resolve(
+                    encodeAbiParameters([{ type: "string" }], [id]),
+                  )
+                : client.transport.request(request),
+          }),
+        });
+        await expect(
+          prepareSmartAccountSimulation(spoof, plan),
+        ).rejects.toThrow(/host smartBatch adapter/);
+      }
+    });
     it("snapshots assignments and selects stable, lazy runtime branches", async () => {
       await submit(`
 exec ${target} "setValue(uint256)" 7

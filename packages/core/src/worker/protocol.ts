@@ -22,6 +22,11 @@ export interface WorkerEvmlConfig {
   /** Per-chain RPC endpoints. Chains without an entry fall back to viem's
    *  default `http()` transport, matching `EvmlConfig.transports`. */
   rpcUrls?: Record<number, string>;
+  /** Public response pins per chain. A restarted local RPC may serve a
+   *  different session at the same URL. Never sent as request headers. */
+  rpcResponseHeaders?: Record<number, Record<string, string>>;
+  /** Optional host bundler for ERC-4337 estimation and submission. */
+  bundlerUrls?: Record<number, string>;
   /** `EvmlConfig.follow`: wait for status boxes that hold the run. */
   follow?: boolean;
 }

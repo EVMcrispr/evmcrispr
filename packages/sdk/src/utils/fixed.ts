@@ -1,4 +1,4 @@
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException } from "../errors";
 
 /**
  * Off-chain mirrors of the Operations fixed-point functions.

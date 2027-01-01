@@ -4,6 +4,12 @@
  * batches. It is for the modules that extend the language (lang, std, math,
  * crypto) and for hosts, and changes with them.
  */
+
+export {
+  inspectProtocolMigration,
+  pinAccountReads,
+  readAccountCode,
+} from "./account-reads";
 export {
   COLLECTIONS_ADDRESS,
   EXPRESSIONS_ADDRESS,
@@ -102,6 +108,13 @@ export {
   targetParam,
   wordParam,
 } from "./erc8211";
+export {
+  type Erc8286Profile,
+  type Erc8286Selection,
+  inspectErc8286,
+  requiredFrameModes,
+  verifyErc8286,
+} from "./erc8286";
 export { EXPRESSIONS_ABI } from "./expressions";
 export { GraphBuilder, graphParam, probeCallParam } from "./graph";
 export {
@@ -150,6 +163,8 @@ export {
   ERC7579_BATCH_MODE,
   ERC7579_SINGLE_MODE,
   ERC7579_SMART_ABI,
+  encodeErc7579Execution,
+  erc7579Profile,
   prepareSmartAccountSimulation,
   prepareSmartAccountTransaction,
 } from "./smart-execution";

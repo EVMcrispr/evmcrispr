@@ -1,6 +1,7 @@
 import type { Action, EntryHandle, Step as EntryStep } from "@evmcrispr/sdk";
 import {
   isBatchedAction,
+  isModuleAction,
   isSmartBatchAction,
   isTerminalAction,
   isTransactionAction,
@@ -35,7 +36,9 @@ export function waitOf(action: Action): number | undefined {
 
 /** Whether `action` has a step of its own in its command's entry. */
 export const isShown = (action: Action): boolean =>
-  sendsTransaction(action) || waitOf(action) !== undefined;
+  sendsTransaction(action) ||
+  isModuleAction(action) ||
+  waitOf(action) !== undefined;
 
 /** How many commands of a batch its box says. */
 const LISTED = 3;

@@ -1,6 +1,7 @@
 import type {
   Action,
   BatchedAction,
+  ModuleAction,
   Report,
   RpcAction,
   TerminalAction,
@@ -32,7 +33,9 @@ import {
   delegatedBatch,
   gatewayEstimateFailure,
   quoteThroughGateway,
+  type RpcRequest,
   revertShowsCrossChain,
+  sameChain,
   tracesCrossChainProxy,
   transportUrl,
 } from "@evmcrispr/sdk/host";
@@ -122,10 +125,15 @@ export interface ActionHandlerCtx {
   walletClient: WalletClient;
   getPublicClient(chainId?: number): PublicClient;
   /** Where a handler says what the user should know of what it sends. */
-  report: Pick<Report, "note" | "warn">;
+  report: Pick<Report, "note" | "warn"> & Partial<Pick<Report, "exact">>;
+  /** Send this module action after explicit approval of its full review.
+   *  Supplied by executeScript. Generic next() never grants approval. */
+  approveReviewed?(action: ModuleAction): Promise<unknown>;
   signal?: AbortSignal;
   /** Host-configured transports, keyed by chain id. */
   transports?: Record<number, Transport>;
+  /** Optional ERC-4337 transport distinct from the host's chain RPC. */
+  bundlerTransports?: Record<number, Transport>;
   /** The host sent the action; the interpreter shows the hash on the
    *  action's transaction box. */
   onSent?(hash: Hash): void;
@@ -143,6 +151,10 @@ export type ActionHandlers = {
     ctx: ActionHandlerCtx,
   ): Promise<unknown>;
   batched(action: BatchedAction, ctx: ActionHandlerCtx): Promise<unknown>;
+  /** An action a module owns: the default loads the module and calls its
+   *  `send`. A host uses `ctx.approveReviewed` for explicit reviews and
+   *  `ctx.next` for ordinary delegation. */
+  module(action: ModuleAction, ctx: ActionHandlerCtx): Promise<unknown>;
   wallet(action: WalletAction, ctx: ActionHandlerCtx): Promise<unknown>;
   rpc(action: RpcAction, ctx: ActionHandlerCtx): Promise<unknown>;
   terminal(action: TerminalAction, ctx: ActionHandlerCtx): Promise<unknown>;
@@ -515,6 +527,8 @@ export interface ExecutorEnv {
    *  a script that loads the module declaring it; without this, none is
    *  asked: a gateway sees every transaction it is asked to price. */
   gatewayFor?: (chainId: number) => string | undefined;
+  /** Where a module action's module is found. Without it, none is. */
+  registry?: ModuleRegistry;
 }
 
 /** EIP-5792's code for a batch the wallet will not take: too many calls. */
@@ -938,8 +952,59 @@ export function smartSubmission(
     : { ...tx, crossChain: true };
 }
 
+/** Wallets already found on the node a shared-id chain is read from. */
+const checkedWallets = new WeakMap<WalletClient, Map<number, Promise<void>>>();
+
+/**
+ * On a chain whose id other networks share (`sharedId`: 1337, 3151908),
+ * the wallet must be on the node the chain is read from: otherwise its
+ * transactions go to one network and their receipts are awaited on the
+ * other. Asked once per wallet and chain; a node that does not say what
+ * its block 0 is is not refused for it.
+ */
+async function assertWalletOnReadChain(
+  chainId: number,
+  ctx: ActionHandlerCtx,
+): Promise<void> {
+  const def = registeredChain(chainId);
+  if (!def?.sharedId) return;
+  let checked = checkedWallets.get(ctx.walletClient);
+  if (!checked) checkedWallets.set(ctx.walletClient, (checked = new Map()));
+  let check = checked.get(chainId);
+  if (!check) {
+    const reads = ctx.getPublicClient(chainId);
+    check = sameChain(
+      ctx.walletClient.request as unknown as RpcRequest,
+      reads.request as unknown as RpcRequest,
+    ).then((verdict) => {
+      if (verdict !== "different") return;
+      throw new Error(
+        `The wallet's chain ${chainId} is another network than the ${def.name} EVMcrispr reads it from: their block 0 differs. Connect the wallet to the ${def.name}, or set chain ${chainId}'s RPC to the wallet's node.`,
+      );
+    });
+    checked.set(chainId, check);
+    // A failed check is asked again next time (after the wallet changed).
+    check.catch(() => checked.delete(chainId));
+  }
+  return check;
+}
+
 export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
   return {
+    async module(action, ctx) {
+      const loader = env.registry?.get(action.module);
+      if (!loader)
+        throw new Error(
+          `No module "${action.module}" is loaded here to send its ${action.kind} actions: this host cannot send them`,
+        );
+      const def = (await loader()).default.actions?.[action.kind];
+      if (!def)
+        throw new Error(
+          `The ${action.module} module has no "${action.kind}" action to send`,
+        );
+      await assertWalletOnReadChain(action.chainId, ctx);
+      return def.send(action, ctx);
+    },
     async smartBatch(action, ctx) {
       if (
         action.chainId !== action.plan.chainId ||
@@ -959,6 +1024,7 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
         );
       if ((await ctx.walletClient.getChainId()) !== action.chainId)
         throw new Error("wallet chain does not match the smart batch");
+      await assertWalletOnReadChain(action.chainId, ctx);
       const client = ctx.getPublicClient(action.chainId);
       const tx = await prepareSmartAccountTransaction(client, action.plan);
       const simulation = await prepareSmartAccountSimulation(
@@ -1068,6 +1134,8 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
         // estimate, where the sending chain cannot estimate it.
         request.gas ??= action.fallbackGas;
         const rpcUrl = priced.rpcUrl;
+        // Sent by the wallet: it must be on the node the chain is read from.
+        if (!rpcUrl) await assertWalletOnReadChain(chainId, ctx);
         let tx: Hash;
         try {
           tx = rpcUrl
@@ -1154,6 +1222,7 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
       if (chain) {
         await ctx.walletClient.switchChain({ id: chainId });
       }
+      await assertWalletOnReadChain(chainId, ctx);
 
       // Contract deployments (no 'to' address) cannot be batched — fail
       // loudly instead of silently dropping them from the batch.
@@ -1301,6 +1370,7 @@ export async function executeScript(
   // script that loads the module declaring it uses it.
   const loaded = collectScriptUsage(source)?.loaded ?? new Set<string>();
   const defaults = makeDefaultHandlers({
+    registry,
     account,
     maximizeGasLimit: options.maximizeGasLimit ?? false,
     gatewayFor: (chainId) => {
@@ -1318,6 +1388,8 @@ export async function executeScript(
         return defaults.smartBatch(action, ctx);
       case "batched":
         return defaults.batched(action, ctx);
+      case "module":
+        return defaults.module(action, ctx);
       case "wallet":
         return defaults.wallet(action, ctx);
       case "rpc":
@@ -1336,7 +1408,22 @@ export async function executeScript(
   else options.signal?.addEventListener("abort", stopHandlers, { once: true });
 
   // One context per dispatch, so `next` keeps the action's send report.
-  const contextFor = (report?: ActionReport): ActionHandlerCtx => {
+  const contextFor = (
+    input: Action,
+    report?: ActionReport,
+  ): ActionHandlerCtx => {
+    const review = (a: ModuleAction) =>
+      JSON.stringify(
+        [a.module, a.kind, a.chainId, a.from, a.description],
+        (_, v) => (typeof v === "bigint" ? String(v) : v),
+      );
+    const original =
+      "type" in input &&
+      input.type === "module" &&
+      input.description.requireReview
+        ? review(input)
+        : undefined;
+
     const ctx: ActionHandlerCtx = {
       get walletClient() {
         if (!walletClient)
@@ -1349,9 +1436,18 @@ export async function executeScript(
       report: interpreter.report,
       signal: handlerSignal,
       transports: config.transports,
+      bundlerTransports: config.bundlerTransports,
       onSent: report ? (hash) => report.sent(hash) : undefined,
       onStatus: report?.status ? (state) => report.status?.(state) : undefined,
       next: (action) => runDefault(action, ctx),
+      async approveReviewed(action) {
+        if (!original || action !== input || original !== review(action))
+          throw Error("Approval must match the original module action review");
+        handlerSignal.throwIfAborted();
+        const reviewedAction = structuredClone(action);
+        const approved = { ...ctx, reviewedAction };
+        return defaults.module(reviewedAction, approved);
+      },
     };
     return ctx;
   };
@@ -1360,7 +1456,7 @@ export async function executeScript(
     action: Action,
     report?: ActionReport,
   ): Promise<unknown> => {
-    const ctx = contextFor(report);
+    const ctx = contextFor(action, report);
     if (options.signal?.aborted) {
       throw new Error("Execution cancelled");
     }

@@ -7,6 +7,7 @@ import { actionSummary } from "../../runs/action-summary";
 import type { LiveRun } from "../../runs/run-manager";
 
 const WHY = {
+  review: "review this action before signing",
   left: "you opened another space",
   declined: "you declined in your wallet",
 };
@@ -54,9 +55,9 @@ export function HeldRun({
           type="button"
           variant="primary"
           size="sm"
-          onClick={() => runs.resume(run.record.id)}
+          onClick={() => runs.resume(run.record.id, held.action)}
         >
-          Resume
+          {held.reason === "review" ? "Approve" : "Resume"}
         </Button>
       </div>
     </div>

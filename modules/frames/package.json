@@ -1,0 +1,71 @@
+{
+  "name": "@evmcrispr/module-frames",
+  "version": "0.11.1",
+  "description": "Experimental ERC-8286 frame transactions for host-configured accounts, with proof review and local simulation.",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EVMcrispr/evmcrispr.git",
+    "directory": "modules/frames"
+  },
+  "homepage": "https://evmcrispr.com",
+  "bugs": "https://github.com/EVMcrispr/evmcrispr/issues",
+  "experimental": true,
+  "author": "Blossom Labs",
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@evmcrispr/sdk": "workspace:^",
+    "@evmcrispr/viem-frames": "workspace:*"
+  },
+  "devDependencies": {
+    "@evmcrispr/test-utils": "workspace:*",
+    "@openzeppelin/contracts": "5.6.1",
+    "solc": "0.8.28"
+  },
+  "peerDependencies": {
+    "viem": "^2.56.8"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "lint": "biome check src",
+    "type-check": "tsc -p tsconfig.json",
+    "build": "evmcrispr-build --bundle",
+    "test:compare": "bun test/eels/run.ts --pq --compare",
+    "example:proof": "bun test/examples/lean-sphincs.ts --simulate",
+    "example:devnet0": "bun --no-env-file test/examples/devnet0.ts",
+    "example:devnet0-live": "bun --no-env-file test/examples/devnet0-live/run.ts",
+    "example:cli": "bun --no-env-file test/examples/hosts/run.ts cli",
+    "example:terminal": "bun --no-env-file test/examples/hosts/run.ts terminal",
+    "example:cli-devnet0": "bun --no-env-file test/examples/hosts/run.ts cli --devnet0",
+    "example:terminal-devnet0": "bun --no-env-file test/examples/hosts/run.ts terminal --devnet0",
+    "example:sponsored": "bun --no-env-file test/eels/run.ts --sponsored",
+    "example:migration": "bun --no-env-file test/examples/migration.ts",
+    "test:eels": "bun test/eels/run.ts",
+    "test:nethermind:wallets": "EVMCRISPR_WALLET_MODE=fixture EVMCRISPR_WALLET_REPLAY=1 bun --no-env-file test --config ./test/eels/wallets.toml --timeout 120000 -t 'Nethermind wallet replay' ./test/integration/kernel-native.test.ts ./test/integration/nexus-native.test.ts ./test/integration/safe-native.test.ts ./test/integration/safe-protected-execution.test.ts",
+    "qualify:nethermind:wallets": "EVMCRISPR_WALLET_MODE=live EVMCRISPR_WALLET_REPLAY=1 bun --no-env-file test --config ./test/eels/wallets.toml --timeout 120000 -t 'Nethermind wallet replay' ./test/integration/kernel-native.test.ts ./test/integration/nexus-native.test.ts ./test/integration/safe-native.test.ts ./test/integration/safe-protected-execution.test.ts",
+    "test:session": "bun --no-env-file run test:nethermind:wallets && bun --no-env-file test --config ./test/eels/wallets.toml --timeout 60000 ./test/session ./test/unit/native-session.test.ts",
+    "test:session:hosts": "bun --no-env-file test/session/hosts.ts",
+    "record:session": "EVMCRISPR_RECORD_SESSION=1 bun --no-env-file run qualify:nethermind:wallets && EVMCRISPR_WALLET_MODE=live EVMCRISPR_RECORD_SESSION=1 bun --no-env-file test/session/capture.ts && biome format --write ./test/fixtures/native-sessions",
+    "session": "bun --no-env-file scripts/session/run.ts",
+    "test:nethermind": "bun test/eels/run.ts --nethermind",
+    "test:unit": "bun test --timeout 30000 ./test/unit",
+    "test:integration": "bun test ./test/integration",
+    "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-skip-test-files ./test",
+    "codegen": "evmcrispr-build --codegen",
+    "types": "evmcrispr-build --types",
+    "build:contracts": "bun scripts/build-contracts.ts"
+  }
+}

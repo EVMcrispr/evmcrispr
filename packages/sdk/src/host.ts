@@ -119,6 +119,11 @@ export {
   hasCommandsBlock,
 } from "./utils/ast";
 export {
+  forgetChainIdentities,
+  type RpcRequest,
+  sameChain,
+} from "./utils/chain-identity";
+export {
   defaultTransport,
   registerChains,
   registeredChains,

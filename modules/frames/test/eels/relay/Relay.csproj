@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <!-- Use the pinned client's test assembly access to exercise the internal filter. -->
+    <AssemblyName>Nethermind.TxPool.Test</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="$(NETHERMIND_ROOT)/tools/artifacts/bin/Evm/release/Nethermind.*.dll" />
+  </ItemGroup>
+</Project>

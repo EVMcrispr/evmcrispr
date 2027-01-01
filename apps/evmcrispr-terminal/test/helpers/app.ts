@@ -1,8 +1,13 @@
 import type { WorkerEvml } from "@evmcrispr/core/worker-client";
+import type { Transport } from "viem";
 import { createStore } from "zustand/vanilla";
 import type { App } from "../../src/app/boot";
 import { createIdbChatStore } from "../../src/assistant/chat-store";
-import { createRunManager, type Wallet } from "../../src/runs/run-manager";
+import {
+  createRunManager,
+  type RunDeps,
+  type Wallet,
+} from "../../src/runs/run-manager";
 import { createSpaces } from "../../src/space/spaces";
 import { tabTransport } from "../../src/space/tab-transport";
 import { createChanges } from "../../src/storage/changes";
@@ -27,7 +32,12 @@ export function testBrowser() {
   return {
     storage,
     tab(
-      options: { evml?: () => WorkerEvml; wallet?: () => Promise<Wallet> } = {},
+      options: {
+        frames?: RunDeps["frames"];
+        evml?: () => WorkerEvml;
+        wallet?: () => Promise<Wallet>;
+        sharedChainTransports?: Record<number, Transport>;
+      } = {},
     ): App {
       // Remembers the locks this tab holds, to let go of them on close.
       const mine = new Set<Release>();
@@ -63,7 +73,9 @@ export function testBrowser() {
         now,
         me,
         createWorker,
+        frames: options.frames,
         cancelGraceMs: 20,
+        sharedChainTransports: options.sharedChainTransports,
         wallet:
           options.wallet ??
           (async () => ({ client: undefined, address: undefined })),

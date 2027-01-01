@@ -189,16 +189,26 @@ const moduleExtraChains: ChainDef[] = (moduleChains as ModuleChainDef[])
   .filter((def) => !chainConfig.some(([chain]) => chain.id === def.id))
   .map((def) => ({ ...def, rpcUrl: browserSafeUrl(def.rpcUrl) }));
 
+/** A plain local anvil, for the test wallet (experimental): its accounts are
+ *  the test wallet's, and its RPC is on this machine. */
+const localAnvilChain: ChainDef = {
+  id: 31337,
+  key: "localAnvil",
+  name: "Local anvil",
+  rpcUrl: "http://127.0.0.1:8545",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  testnet: true,
+};
+
 /** Chain ids that only experimental modules declare. */
 const experimentalChainIds = new Set(
   experimentalModuleChains.map((def) => def.id),
 );
 
-/** The terminal's networks, with or without the chains experimental
- *  modules declare. */
+/** The experimental flag enables local anvil and experimental module chains. */
 export function networks(experimental: boolean) {
   const extraChains = experimental
-    ? moduleExtraChains
+    ? [...moduleExtraChains, localAnvilChain]
     : moduleExtraChains.filter((def) => !experimentalChainIds.has(def.id));
 
   const chains = [
@@ -232,3 +242,48 @@ export function networks(experimental: boolean) {
 export const { chains, rpcUrls, transports } = networks(
   isExperimentalEnabled(),
 );
+
+/** A shared chain ID requires checking the wallet against the declared network. */
+export function sharedChain(
+  chainId: number,
+  experimental: boolean = isExperimentalEnabled(),
+): ChainDef | undefined {
+  if (!experimental) return undefined;
+  return moduleExtraChains.find((def) => def.id === chainId && def.sharedId);
+}
+
+/** Public relay URLs only. Operators keep upstream credentials at the relay. */
+export function parseBundlers(setting?: string): Record<number, string> {
+  if (!setting) return {};
+  try {
+    const endpoints = JSON.parse(setting);
+    if (!endpoints || Array.isArray(endpoints) || typeof endpoints !== "object")
+      throw Error();
+    for (const [id, value] of Object.entries(endpoints)) {
+      if (
+        !/^[1-9]\d*$/.test(id) ||
+        !Number.isSafeInteger(Number(id)) ||
+        typeof value !== "string"
+      )
+        throw Error();
+      const url = new URL(value);
+      if (
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        !(
+          url.protocol === "https:" ||
+          (url.protocol === "http:" &&
+            browserSafeUrl(value) === value &&
+            value.startsWith("http://"))
+        )
+      )
+        throw Error();
+    }
+    return endpoints;
+  } catch {
+    throw Error("Invalid VITE_BUNDLER_URLS");
+  }
+}
+export const bundlerUrls = parseBundlers(import.meta.env.VITE_BUNDLER_URLS);

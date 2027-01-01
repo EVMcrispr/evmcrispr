@@ -32,7 +32,7 @@ export default defineCommand<Std>({
         "Smart-block output-storage salt; reuse only to reproduce the same signed plan",
     },
   ],
-  batchable: false,
+  batchable: "group",
   createsBatchContext: true,
   async run(module, { block }, { opts, interpreters }) {
     if (opts.salt !== undefined && !block.smart)

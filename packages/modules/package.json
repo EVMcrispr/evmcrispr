@@ -34,6 +34,7 @@
   },
   "dependencies": {
     "@evmcrispr/core": "workspace:^",
+    "@evmcrispr/module-accounts": "workspace:^",
     "@evmcrispr/module-acl": "workspace:^",
     "@evmcrispr/module-aragonos": "workspace:^",
     "@evmcrispr/module-aragonosx": "workspace:^",
@@ -44,6 +45,7 @@
     "@evmcrispr/module-crypto": "workspace:^",
     "@evmcrispr/module-eez": "workspace:^",
     "@evmcrispr/module-ens": "workspace:^",
+    "@evmcrispr/module-frames": "workspace:^",
     "@evmcrispr/module-giveth": "workspace:^",
     "@evmcrispr/module-governor": "workspace:^",
     "@evmcrispr/module-http": "workspace:^",

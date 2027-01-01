@@ -207,8 +207,8 @@ export function ActionDetails({
         </ol>
       )}
 
-      {description.warning && calls.length === 0 && !steps && (
-        <Warnings warnings={[description.warning]} />
+      {description.actionWarning && (
+        <Warnings warnings={[description.actionWarning]} />
       )}
       {(calls.length > 0 || steps) && (
         <p className="m-0 font-sans text-caption text-fg-faint">
@@ -217,7 +217,7 @@ export function ActionDetails({
         </p>
       )}
       {notes.map((note) => (
-        <p key={note} className={said}>
+        <p key={note} className={`${said} break-all`}>
           {note}
         </p>
       ))}

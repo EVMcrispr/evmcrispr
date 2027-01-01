@@ -2,6 +2,7 @@ import type { Address, Chain, PublicClient, Transport } from "viem";
 import type { BindingsManager } from "../BindingsManager";
 import type { IPFSResolver } from "../IPFSResolver";
 import type { Module } from "../Module";
+import type { ModuleActionDef } from "../utils/defineAction";
 import type { Param } from "../utils/encoders";
 import type { ArgDef, ArgType, OptDef } from "../utils/schema";
 import type { EventImportMap, Suggestion } from "../utils/suggestions";
@@ -67,6 +68,7 @@ export interface ModuleContext {
 
   /** Get a Transport for the given chain, using configured RPC endpoints. */
   getTransport(chainId: number): Transport;
+  getBundlerTransport?(chainId: number): Transport | undefined;
 
   // Mutation helpers used by fork / sim commands
   setClient(client: PublicClient): void;
@@ -151,6 +153,10 @@ export interface BatchContext {
   name: string;
   /** Whether the batch has already collected transaction actions. */
   hasActions: boolean;
+  /** A transaction wrapper that can preserve explicit atomic groups. */
+  acceptsGroups?: boolean;
+  /** Optional call provenance retained across nested ordinary batches. */
+  lines?: WeakMap<Action, number>;
   /** Smart batch: the block compiles to a single on-chain composable
    *  execution instead of a build-time action list, so compile-faced
    *  helpers evaluate on-chain, in sequence — the non-batchable gate does
@@ -265,8 +271,10 @@ export type HelperFunctions<T extends Module = Module> = Record<
 
 /** Whether a command may run inside an atomic batch context
  *  (batch / connect / forward). Default true. A function receives the
- *  parsed args and opts; return true, false, or a string reason. */
+ *  parsed args and opts; return true, false, or a string reason.
+ *  "group" needs an enclosing context that preserves atomic batches. */
 export type BatchableSpec =
+  | "group"
   | boolean
   | ((
       args: Record<string, any>,
@@ -301,7 +309,7 @@ export interface ICommand<
   batchable?: BatchableSpec;
   /** Whether this command opens an atomic batch context around its block
    *  body (`batch`, `connect`, `forward`). */
-  createsBatchContext?: boolean;
+  createsBatchContext?: boolean | "groups";
   /** Only available when `VITE_PUBLIC_EXPERIMENTAL` is enabled. */
   experimental?: boolean;
 }
@@ -406,4 +414,7 @@ export interface IModuleConstructor {
    *  calls: a host can fetch a script's commands before it runs them. */
   readonly commandLoaders?: Readonly<Record<string, () => Promise<unknown>>>;
   readonly helperLoaders?: Readonly<Record<string, () => Promise<unknown>>>;
+  /** The actions this module produces and sends, keyed by kind
+   *  (`defineAction`). */
+  readonly actions?: Record<string, ModuleActionDef<any>>;
 }

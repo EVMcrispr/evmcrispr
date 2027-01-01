@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { type ConsoleState, consoleItems } from "@evmcrispr/editor";
-import type { Action } from "@evmcrispr/sdk";
+import { type Action, defineAction, defineModule } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import { applyText, revisions } from "@evmcrispr/space";
+import { createWalletClient, custom, toHex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { ORIGIN } from "../../src/space/undo";
 import { lockNames } from "../../src/storage/locks";
 import { testBrowser } from "../helpers/app";
@@ -242,6 +244,70 @@ describe("run manager", () => {
     t.app.runs.resume(started.runId);
     expect(await started.ended).toBe("success");
     expect(t.evml.statuses).toEqual(["waiting", "declined", "waiting"]);
+  });
+
+  test("declining a module's typed data holds its action until Resume asks again", async () => {
+    const browser = testBrowser();
+    const signer = privateKeyToAccount(toHex(1n, { size: 32 }));
+    let asked = 0;
+    const client = createWalletClient({
+      account: signer.address,
+      transport: custom({
+        async request({ method, params }) {
+          if (method === "eth_chainId") return "0x1";
+          if (method === "eth_accounts") return [signer.address];
+          if (method !== "eth_signTypedData_v4") throw Error(method);
+          if (++asked === 1) throw refusal;
+          return signer.signTypedData(JSON.parse(params[1]));
+        },
+      }),
+    });
+    let submitted = 0;
+    const order = defineAction("orders", "submit", {
+      describe: () => ({
+        title: "Submit order",
+        detail: "",
+        meta: "",
+        notes: [],
+        steps: [],
+      }),
+      async send(action, ctx) {
+        await ctx.walletClient.signTypedData({
+          account: action.from,
+          domain: { name: "Orders", chainId: action.chainId },
+          types: { Order: [{ name: "amount", type: "uint256" }] },
+          primaryType: "Order",
+          message: { amount: 1n },
+        });
+        submitted++;
+        return receipt;
+      },
+    });
+    class Orders extends defineModule({ name: "orders", commands: {} }) {
+      static readonly actions = { submit: order };
+    }
+    const action = order.create({ from: signer.address, chainId: 1, data: {} });
+    const evml = fakeEvml([{ action }], async () => receipt, {
+      modules: [Orders],
+    });
+    const app = browser.tab({
+      evml: () => evml,
+      wallet: async () => ({ client, address: signer.address }),
+    });
+    const id = await app.spaces.create({ text: "a", source: "user" });
+    app.spaces.show(id);
+    const started = await app.runs.start(id, { mode: "real" });
+    if (!started.ok) throw new Error(started.reason);
+    await settle();
+    const live = app.runs.store.getState()[started.runId];
+    expect(live.record.status).toBe("paused");
+    expect(live.record.pausedBy).toBe("declined");
+    expect(live.held?.action).toEqual(action);
+    expect(submitted).toBe(0);
+    app.runs.resume(started.runId);
+    expect(await started.ended).toBe("success");
+    expect(asked).toBe(2);
+    expect(submitted).toBe(1);
   });
 
   test("Cancel after a refusal hands the refusal to the script and ends the run", async () => {

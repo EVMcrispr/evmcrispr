@@ -1,4 +1,4 @@
-export type HoldReason = "left" | "declined";
+export type HoldReason = "left" | "declined" | "review";
 export type HoldStatus = "waiting" | "paused" | "declined";
 
 /** The action a paused run is holding. */
@@ -10,7 +10,8 @@ export interface Held<Action> {
 
 export interface Gate<Action> {
   /** Passes one wallet-reaching action to `send`. Holds it first while the
-   *  run's space is off screen, and again after a refusal in the wallet;
+   *  run's space is off screen, for explicit review when required, or after
+   *  a refusal in the wallet;
    *  the interpreter keeps waiting and sees nothing of either.
    *
    *  `send` may be called more than once, so it reports `sent` as soon as
@@ -20,6 +21,7 @@ export interface Gate<Action> {
     action: Action,
     send: (sent: () => void) => Promise<T>,
     status: (state: HoldStatus) => void,
+    requireReview?: boolean,
   ): Promise<T>;
   /** Whether a wallet request may go out at this very moment: a pass is
    *  under way, the space is on screen and the gate is open. Asked where
@@ -28,7 +30,7 @@ export interface Gate<Action> {
   allows(): boolean;
   held(): Held<Action> | null;
   /** Passes the held action to the wallet (again). */
-  resume(): void;
+  resume(shown?: Action): void;
   /** Closes the gate for good: nothing reaches the wallet after it. A held
    *  refusal is handed to the script as it would have been; an action held
    *  for leaving is cancelled. */
@@ -78,8 +80,12 @@ export function createGate<Action>(options: {
   };
 
   return {
-    pass: (action, send, status) =>
+    pass: (action, send, status, requireReview) =>
       inTurn(async () => {
+        if (requireReview && !closed) {
+          status("paused");
+          await hold(action, "review");
+        }
         for (;;) {
           if (closed) throw new Error(CANCELLED);
           if (!options.onScreen()) {
@@ -117,7 +123,15 @@ export function createGate<Action>(options: {
         reason: current.reason,
         since: current.since,
       },
-    resume: () => current?.release(),
+    resume(shown) {
+      // Only a click on the visible review for this action approves it.
+      if (
+        current?.reason === "review" &&
+        (!options.onScreen() || shown !== current.action)
+      )
+        return;
+      current?.release();
+    },
     cancel() {
       closed = true;
       current?.fail();

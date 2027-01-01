@@ -18,6 +18,7 @@ import {
 } from "@repo/ui";
 import { Download, Ellipsis, Eye, ScrollText, Trash2 } from "@repo/ui/icons";
 import { useEffect, useMemo, useState } from "react";
+import { useStore } from "zustand";
 import { useApp } from "../../app/AppContext";
 import { useSpace, useTimeline } from "../../app/SpaceContext";
 import { setUi } from "../../app/ui-store";
@@ -44,6 +45,7 @@ const HEAD = 3;
 const TAIL = 5;
 
 const WHY = {
+  review: "review this action before signing",
   left: "you opened another space",
   declined: "you declined in your wallet",
 };
@@ -122,7 +124,8 @@ export function RunCard({
     [],
   );
   const space = useSpace();
-  const { me } = useApp();
+  const { me, runs } = useApp();
+  const frameStatus = useStore(runs.frameStatus, (all) => all[runId]);
   // The latest run opens by itself, and an earlier one closes when a
   // newer one takes its place.
   useEffect(() => setOpen(initially), [initially]);
@@ -169,6 +172,14 @@ export function RunCard({
           time={<Time at={record.startedAt} format="clock" />}
         />
 
+        {frameStatus && (
+          <div
+            role="status"
+            className="whitespace-pre-wrap break-all border-t-2 border-line p-2.5 text-body text-fg"
+          >
+            {frameStatus.join("\n")}
+          </div>
+        )}
         {paused && (
           <div className="border-t-2 border-line p-2.5">
             {live?.held ? (

@@ -19,6 +19,7 @@ import {
   ExitSignal,
   ExperimentalDisabledError,
   isBatchedAction,
+  isModuleAction,
   isSmartBatchAction,
   isTransactionAction,
   outsideText,
@@ -136,6 +137,7 @@ export class Interpreter {
 
   #ipfsResolver: IPFSResolver;
   #transports?: Record<number, Transport>;
+  #bundlerTransports?: Record<number, Transport>;
   /** Captures wrapper bound to this instance — used by the execution-mode
    *  command resolver. Built lazily once `interpretNode` is available. */
   #executeWithCaptures!: ReturnType<typeof makeExecuteWithCaptures>;
@@ -150,6 +152,7 @@ export class Interpreter {
     // Before the first client: the host's transports decide where the
     // initial chain is read from (a test's anvil, a proxied RPC, ...).
     this.#transports = config.transports;
+    this.#bundlerTransports = config.bundlerTransports;
     const initialTransport = this.#transportFor(this.#chainId);
     this.#chain = resolveChain(this.#chainId, initialTransport);
     if (!this.#chain) {
@@ -376,7 +379,11 @@ export class Interpreter {
     };
     try {
       const result = await this.#untilCancelled(send(report));
-      const sends = sendsTransaction(action);
+      // A module's action is judged when its result says how it ended
+      // (a receipt's `status`, or `queued`); otherwise it did its job.
+      const sends =
+        sendsTransaction(action) ||
+        (isModuleAction(action) && hasStatus(result));
       // A host that returns the bare hash (`wallet.sendTransaction`) sent
       // it without reporting: the hash is the report.
       if (sends && !reported && isTxHash(result)) report.sent(result);
@@ -571,6 +578,8 @@ export class Interpreter {
       return `Batch of ${action.actions.length} calls on ${chainLabel(action.chainId)}`;
     if (isSmartBatchAction(action))
       return `Smart batch on ${chainLabel(action.chainId)}`;
+    // A module's own action is named by the module.
+    if (isModuleAction(action)) return action.description.title;
     return undefined;
   }
 
@@ -648,6 +657,7 @@ export class Interpreter {
       switchChainId: (chainId) => this.switchChainId(chainId),
       getConnectedAccount: (retreiveInjected) =>
         this.getConnectedAccount(retreiveInjected),
+      getBundlerTransport: (chainId) => this.#bundlerTransports?.[chainId],
       getTransport: (chainId) => this.#transportFor(chainId) ?? http(),
       setClient: (client) => this.setClient(client),
       setConnectedAccount: (account) => this.setConnectedAccount(account),
@@ -980,4 +990,13 @@ export class Interpreter {
     }
     throw Error("No client available");
   };
+}
+
+/** Whether a send's result says how it ended: a receipt or a queued send. */
+function hasStatus(result: unknown): boolean {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    typeof (result as { status?: unknown }).status === "string"
+  );
 }

@@ -79,3 +79,30 @@ describe("Batch fetcher", () => {
     expect(await fetchMany(reads(5))).toEqual(reads(5).map((r) => r.params[1]));
   });
 });
+
+it("rejects redirects during loopback fork reads, for both single requests and batches", async () => {
+  let redirected = 0;
+  const destination = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch() {
+      redirected++;
+      return Response.json({ jsonrpc: "2.0", id: 1, result: "0x00" });
+    },
+  });
+  const fixture = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => Response.redirect(destination.url, 307),
+  });
+  try {
+    for (const count of [1, 2]) {
+      const read = createBatchFetcher(fixture.url.origin);
+      await expect(read(reads(count))).rejects.toThrow();
+      expect(redirected).toBe(0);
+    }
+  } finally {
+    fixture.stop(true);
+    destination.stop(true);
+  }
+});

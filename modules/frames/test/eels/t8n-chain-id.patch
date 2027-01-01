@@ -1,0 +1,7 @@
+--- a/tools/Evm/Evm/T8n/T8nInputProcessor.cs
++++ b/tools/Evm/Evm/T8n/T8nInputProcessor.cs
+@@ -92,3 +92,3 @@
+             ? GnosisSpecProvider.Instance
+-            : new CustomSpecProvider(((ForkActivation)0, Frontier.Instance),
++            : new CustomSpecProvider(arguments.StateChainId, arguments.StateChainId, ((ForkActivation)0, Frontier.Instance),
+                 ((ForkActivation)1, overridableReleaseSpec));

@@ -1,0 +1,3 @@
+# The wallet suites start disposable nodes. Skip the workspace fork preload.
+[test]
+preload = []

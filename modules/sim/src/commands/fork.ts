@@ -16,11 +16,13 @@ import {
   detectDelegation,
   ErrorException,
   isBatchedAction,
+  isModuleAction,
   isRpcAction,
   isSmartBatchAction,
   isTerminalAction,
   isTransactionAction,
   isWalletAction,
+  moduleActionDef,
   RevertError,
   resolveChainId,
   timeText,
@@ -827,6 +829,28 @@ export default defineCommand<Sim>({
     ): Promise<unknown> => {
       if (module.context.signal?.aborted) {
         throw new ErrorException("Execution cancelled");
+      }
+      // A module simulates its own action through an in-process backend.
+      // Refuse an unsupported action so the fork cannot silently skip it.
+      if (isModuleAction(action)) {
+        const what = `"${action.description.title}" (a ${action.kind} action of the ${action.module} module)`;
+        const def = moduleActionDef(action.module, action.kind);
+        if (!def?.simulate)
+          throw new ErrorException(
+            `sim:fork cannot simulate ${what}: its module does not simulate it, so it would not run in the fork. Move it out of the fork.`,
+          );
+        const backend = forkManager.active.backend;
+        if (!backend?.simContext)
+          throw new ErrorException(
+            `sim:fork simulates ${what} only on an in-process backend: write --using ethereumjs or --using revm.`,
+          );
+        const receipt = await def.simulate(
+          action,
+          backend.simContext(action, { report }),
+        );
+        if (relayScan && receipt.logs.length)
+          await scanAndQueue(receipt.logs as unknown as ReceiptLog[]);
+        return receipt;
       }
       if (isWalletAction(action)) {
         if (action.method !== "wallet_switchEthereumChain") {
