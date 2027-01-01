@@ -748,7 +748,7 @@ interface SharedByCalls {
 async function transactionCall(
   tx: { evm: Evm; shared: SharedByCalls },
   stateManager: RPCStateManager,
-  { caller, to, data, value, gas, isStatic }: SimCall,
+  { caller, to, codeAddress, data, value, gas, isStatic }: SimCall,
   block: { header: any },
 ): Promise<SimCallResult> {
   const { evm, shared } = tx;
@@ -756,14 +756,21 @@ async function transactionCall(
   // Warm before the call starts: one that fails leaves them so.
   evm.journal.addWarmedAddress(hexToBytes(caller));
   evm.journal.addWarmedAddress(target.bytes);
-  const code = bytesToHex(await stateManager.getCode(target));
+  const runs = codeAddress ? createAddressFromString(codeAddress) : target;
+  evm.journal.addWarmedAddress(runs.bytes);
+  const code = bytesToHex(await stateManager.getCode(runs));
   if (code.startsWith("0xef0100"))
     evm.journal.addWarmedAddress(hexToBytes(`0x${code.slice(8, 48)}`));
   // The counter goes on from the earlier calls': below zero, an SSTORE that
   // takes back their refund would fail.
-  const carryRefund = (message: { gasRefund: bigint }) => {
+  const carryRefund = (message: {
+    gasRefund: bigint;
+    _codeAddress?: EthjsAddress;
+  }) => {
     evm.events?.off("beforeMessage", carryRefund);
     message.gasRefund = shared.gasRefund;
+    // `runCall` takes no other code address than `to`.
+    if (codeAddress) message._codeAddress = runs;
   };
   evm.events?.on("beforeMessage", carryRefund);
   // State gas that an earlier call was given back is not this one's to spend.
@@ -772,6 +779,7 @@ async function transactionCall(
     origin: shared.origin,
     caller: createAddressFromString(caller),
     to: target,
+    delegatecall: !!codeAddress,
     data: hexToBytes(data),
     value,
     gasLimit: gas,

@@ -100,6 +100,9 @@ export interface SimBackend {
 export interface SimCall {
   caller: Address;
   to: Address;
+  /** The contract whose code runs as `to`'s own, when that is not its: what
+   *  an account does when it delegatecalls. It sends no value. */
+  codeAddress?: Address;
   data: Hex;
   value: bigint;
   gas: bigint;

@@ -15,6 +15,21 @@ import { nativeValue } from "./encoders";
 import { withSender } from "./sender";
 import { assertTransactionFields } from "./transaction-options";
 
+/** Whether what is read in a batch is the state its earlier calls leave. */
+const isFollowed = (batch: BatchContext): boolean =>
+  !!batch.route && (!batch.outer || isFollowed(batch.outer));
+
+/** What a module keeps what its commands did by, when no read can show it:
+ *  a batch whose calls are made in a way that is not known, or the block that
+ *  is made into something else. Undefined where a later read sees it. */
+export const unseenBy = ({
+  batchContext,
+  carried,
+}: Pick<NodesInterpreters, "batchContext" | "carried">): object | undefined =>
+  carried || !batchContext || !isFollowed(batchContext)
+    ? (batchContext ?? carried)
+    : undefined;
+
 export interface BlockOptions {
   /** The command the block belongs to, as its errors name it. */
   name: string;
@@ -40,10 +55,17 @@ export async function collectBlock(
   interpreters: NodesInterpreters,
   { name, sender, blockInitializer, onContext }: BlockOptions,
 ): Promise<TransactionAction[]> {
+  const account = sender ?? (await module.getSender().catch(() => undefined));
   const batchContext: BatchContext = {
     name,
     hasActions: interpreters.batchContext?.hasActions ?? false,
     openingOver: interpreters.batchContext?.openingOver,
+    outer: interpreters.batchContext,
+    // What was carried before it is in no state, so neither is what follows.
+    route:
+      account && !interpreters.carried
+        ? { chainId: await module.getChainId(), account, calls: [] }
+        : undefined,
   };
   onContext?.(batchContext);
   const run = () =>

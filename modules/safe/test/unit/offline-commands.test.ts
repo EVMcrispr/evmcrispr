@@ -3,10 +3,13 @@ import {
   type Action,
   BindingsSpace,
   type BlockExpressionNode,
+  defineCommand,
+  defineModule,
   isTransactionAction,
   isWalletAction,
   type NodesInterpreters,
 } from "@evmcrispr/sdk";
+import { failureDiagnostic } from "@evmcrispr/sdk/host";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import SafeProxy from "@safe-global/safe-smart-account/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json";
 import {
@@ -40,6 +43,30 @@ import { parseSafeSignable, signingBytes } from "../../src/utils/signables";
 
 evml.use({ name: "safe", load: () => import("../../src/index") });
 evml.use({ name: "http", load: () => import("../../../http/src") });
+/** A command that turns its block's calls into another chain's. */
+evml.use({
+  name: "carrier",
+  load: async () => ({
+    default: defineModule({
+      name: "carrier",
+      commands: {
+        on: {
+          load: async () => ({
+            default: defineCommand({
+              name: "on",
+              description: "Carries its block",
+              args: [{ name: "block", type: "block" }],
+              async run(_module, { block }, { interpreters }) {
+                await interpreters.interpretNode(block, { carried: {} });
+              },
+            }),
+          }),
+        },
+      },
+      helpers: {},
+    }),
+  }),
+} as never);
 const safe = "0x1111111111111111111111111111111111111111";
 const accounts = [1n, 2n, 3n].map((key) =>
   privateKeyToAccount(toHex(key, { size: 32 })),
@@ -349,12 +376,45 @@ safe:propose ${safe} $tx`,
     const json = exportSafeTransaction(chainId, safe, tx, []);
     await expect(
       run(
-        `safe:execute ${safe} ${JSON.stringify(json)} --allow-delegate-call-to ${target}
-safe:propose-offline $next ${safe} ${block}`,
+        `load carrier
+carrier:on (
+safe:execute ${safe} ${JSON.stringify(json)} --allow-delegate-call-to ${target}
+safe:propose-offline $next ${safe} ${block}
+)`,
         0,
         false,
       ),
     ).rejects.toThrow("cannot be told before it runs");
+  });
+
+  it("follows its own executions in a block made into something else", async () => {
+    threshold = 1n;
+    const { binding, actions } = await run(
+      `load carrier
+carrier:on (
+  safe:execute ${safe} ${block}
+  safe:propose-offline $next ${safe} ${block}
+)`,
+      0,
+      false,
+    );
+    expect(actions).toEqual([]);
+    expect(JSON.parse(binding("$next")).tx.nonce).toBe("8");
+  });
+
+  it("will not prepare a proposal after an execution it cannot run", async () => {
+    threshold = 1n;
+    const error = await run(
+      `safe:execute ${safe} ${block}
+safe:propose-offline $next ${safe} ${block}`,
+      0,
+      false,
+    ).then(
+      () => undefined,
+      (err) => err,
+    );
+    // These Safes answer requests, and no fork can be made of them.
+    expect(failureDiagnostic(error)?.reason).toBe("missing-backend");
   });
 
   it("does not use a configured Safe service key while editing", async () => {

@@ -22,13 +22,7 @@ export default defineHelper({
     const { chainId, deployment } = await requireGivpower(module);
     const owner = account ?? (await module.getConnectedAccount(true));
     return Num.fromBigInt(
-      await lockableBalance(
-        module,
-        interpreters.batchContext,
-        chainId,
-        deployment,
-        owner,
-      ),
+      await lockableBalance(module, interpreters, chainId, deployment, owner),
     );
   },
 });

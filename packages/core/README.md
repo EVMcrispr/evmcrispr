@@ -23,6 +23,10 @@ const actions = await script.interpret();  // dry run: resolve Action[]
 await script.execute(walletClient);        // sign & send with a viem WalletClient
 ```
 
+A read after an action sees what that action leaves: it is answered by a
+private fork, started only when something reads. That needs the `sim` module
+registered, and an earlier action that fails stops the run at the read.
+
 Calling `interpret()` without an action callback collects actions. Built-in
 modules can still make RPC reads, fetch metadata and request quotes. They
 refuse HTTP writes through `@fetch`, IPFS uploads, explorer submissions and

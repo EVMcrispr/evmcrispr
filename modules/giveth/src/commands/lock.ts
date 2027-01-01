@@ -67,7 +67,7 @@ export default defineCommand({
       parsed === "max"
         ? await lockableBalance(
             module,
-            interpreters.batchContext,
+            interpreters,
             chainId,
             deployment,
             account,

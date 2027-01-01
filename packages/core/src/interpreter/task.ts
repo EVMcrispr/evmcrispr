@@ -179,11 +179,14 @@ class RunTask implements ReturnedTask {
   async ask(
     does: Text,
     action: Action,
-    { say, failed, ...options }: AskOptions = {},
+    { say, failed, still, ...options }: AskOptions = {},
   ): Promise<unknown> {
     const { module, names, interpreters } = this.#input;
     if (isBatchedAction(action) || isSmartBatchAction(action))
       throw new ErrorException("a task asks for one transaction at a time");
+    // Of this chain: the script may be on another by the answer.
+    const live = still && (await module.getLiveClient());
+    if (live) await still(live, false);
     return this.#during(does, options, failed, async () => {
       names.request(action, this.#lazy(), {
         say: say && ((status) => readPhrase(say(asWritten(status)), module)),
@@ -195,7 +198,9 @@ class RunTask implements ReturnedTask {
         throw new ErrorException(
           "this command needs an execution context with a wallet",
         );
-      return (await dispatch([action]))[0];
+      const [answer] = await dispatch([action]);
+      if (live) await still(live, true);
+      return answer;
     });
   }
 

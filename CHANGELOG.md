@@ -19,6 +19,17 @@
 - `SimulationResult` has `chains` (transactions, gas and suggestions by chain id), `pendingTasks` and `forks` (one result for each `sim:fork`). `actions` holds those of the script itself: a fork's are in `forks`. `suggestions`, `suggestionsTruncated` and `suggestionsError` moved to `chains[id]`.
 - `@evmcrispr/sdk`: the running simulation is `module.context.simulation` (`SimulationSession`), and no longer fields of the `sim` module.
 
+### Reads while a script is prepared
+
+- A run that only prepares its actions (`interpret()` without `onAction`) reads the state they leave. `vault:deposit` followed by `vault:redeem max` prepares the redemption of what the deposit gives, and so does a deposit made with `exec`. Before, every read was of the chain as it was.
+- The first read after an action starts a private Revm fork, which needs the `sim` module registered. Each action runs on it once. A script that reads nothing after its actions starts none and is prepared as before.
+- Where that state cannot be had, the run stops at the line that reads it and names both lines: an earlier transaction fails, or a batch is sent by an account with no delegation to send it with. Scripts whose account lacks the funds they spend used to be prepared with reads of the wrong state.
+- A `sim:fork` in such a script starts after the actions before it.
+- Inside a `batch`, a Safe's block or a proposal, a command reads the state that the calls before it leave, in every kind of run: `ens:set-resolver` then `ens:set-text` writes to the new resolver, `vault:redeem max` counts a deposit made in the same batch, and an approval is added only when the earlier calls leave too little. A call that fails stops the run at the next read after it. The `rpc` backend cannot do this and refuses such a read, as does a read after a call to another chain.
+- Two CoW TWAPs of a Safe still approve for both. `@evmcrispr/sdk/onchain`: `reserveAllowance`, `releaseAllowance` and `reservedAllowance`, for orders that spend an allowance later; `buildApprovalActions` leaves room for them.
+- `@evmcrispr/sdk`: `BatchContext.route` and `outer`, `SimulationSession.openCalls`.
+- `@evmcrispr/sdk`: `task.ask(…, { still })` rechecks a deadline or a nonce before a request and after its answer. `InterpretOptions.carried` and `unseenBy`, for a command that makes its block's actions into something else. `ModuleContext.prepared`.
+
 ### What each transaction does (experimental)
 
 - A run can say what each transaction does, in a box of its own below the command's: by the clear signing registry (ERC-7730) when that describes the call, with who describes it, and by its ABI when not. It is off until switched on: **Transaction details** in the menu of a script, or `evmcrispr run --details`. The review and a paused run show the same.

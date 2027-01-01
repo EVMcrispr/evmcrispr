@@ -365,6 +365,43 @@ describe("A task that asks the wallet", () => {
     expect(last()).toMatchObject({ state: "done", detail: "Signed 0x1234" });
   });
 
+  it("checks what it depends on before it asks, and once more when it was answered", async () => {
+    for (const fails of [undefined, false, true]) {
+      const order: string[] = [];
+      const { done } = runTasks(
+        {
+          go: async ({ report }) => {
+            await report.task("Sign").ask("sign", SIGN, {
+              async still(live, answered) {
+                order.push(`${answered} on ${await live.getChainId()}`);
+                if (answered === fails) throw new ErrorException("expired");
+              },
+            });
+            order.push("went on");
+          },
+        },
+        "stub:go",
+        {
+          send: async () => {
+            order.push("asked");
+            return "0x1234";
+          },
+        },
+      );
+      const error = await done.then(
+        () => undefined,
+        (err) => err.message,
+      );
+      const [chain] = order[0].split(" ").slice(2);
+      const all = [`false on ${chain}`, "asked", `true on ${chain}`, "went on"];
+      expect(order).toEqual(
+        fails === undefined ? all : all.slice(0, fails ? 3 : 1),
+      );
+      if (fails === undefined) expect(error).toBeUndefined();
+      else expect(error).toContain("expired");
+    }
+  });
+
   it("says that it was declined", async () => {
     const { done, last } = sign(async () => {
       throw Object.assign(new Error("User rejected the request."), {

@@ -546,6 +546,7 @@ export async function interpretRemoteBlock(
     const actions = await withSender(module, remoteSender, () =>
       interpreters.interpretNode(block, {
         batchContext: interpreters.batchContext,
+        carried: interpreters.carried ?? {},
       }),
     );
     const calls = assertCrossChainCalls(actions ?? [], commandName);

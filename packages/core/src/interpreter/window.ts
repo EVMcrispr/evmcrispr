@@ -137,6 +137,12 @@ export class ReadWindow {
     }) as Transport;
   }
 
+  /** The block that the chain is read at now. */
+  async at(chainId: number, inner: Transport): Promise<number> {
+    const request = inner({}).request as Request;
+    return Number((await this.#opened(chainId, request)).number);
+  }
+
   async #request(
     chainId: number,
     request: Request,

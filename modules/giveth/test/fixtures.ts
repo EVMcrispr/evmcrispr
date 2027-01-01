@@ -1,3 +1,11 @@
+import { TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
+import {
+  encodeAbiParameters,
+  keccak256,
+  numberToHex,
+  type PublicClient,
+} from "viem";
+
 /**
  * Giveth contracts on the pinned Gnosis fork (see scripts/anvil-config.ts)
  * and mocked-API constants used as fixtures for giveth tests.
@@ -71,3 +79,25 @@ export const USDC = "0xDDAfbb505ad214D7b80b1f830fcCc89B60fb7A83";
 export const SOME_ADDRESS = "0x4F2083f5fBede34C2714aFfb3105539775f7FE64";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+/** Gives the test account GIV on the node of Gnosis, whose GIV keeps its
+ *  balances in slot 3, and lets the GIVgarden take it. */
+export async function holdGiv(client: PublicClient, amount: bigint) {
+  const slotOf = (key: string, slot: bigint | `0x${string}`) =>
+    keccak256(
+      encodeAbiParameters(
+        [{ type: "address" }, { type: "bytes32" }],
+        [
+          key as `0x${string}`,
+          typeof slot === "bigint" ? numberToHex(slot, { size: 32 }) : slot,
+        ],
+      ),
+    );
+  const set = (slot: `0x${string}`, value: bigint) =>
+    client.request({
+      method: "anvil_setStorageAt" as never,
+      params: [GIV, slot, numberToHex(value, { size: 32 })] as never,
+    });
+  await set(slotOf(TEST_ACCOUNT_ADDRESS, 3n), amount);
+  await set(slotOf(GARDEN, slotOf(TEST_ACCOUNT_ADDRESS, 5n)), amount);
+}

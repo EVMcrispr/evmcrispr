@@ -1,8 +1,8 @@
 import {
-  type BatchContext,
   chainLabel,
   ErrorException,
   type Module,
+  type NodesInterpreters,
 } from "@evmcrispr/sdk";
 import type { Address, Log, PublicClient } from "viem";
 import {
@@ -193,7 +193,7 @@ const clamp0 = (value: bigint): bigint => (value > 0n ? value : 0n);
 /** GIV in the account's wallet, stakeable as GIVpower. */
 export async function stakableBalance(
   module: Giveth,
-  batchContext: BatchContext | undefined,
+  interpreters: Pick<NodesInterpreters, "batchContext" | "carried">,
   chainId: number,
   giv: Address,
   account: Address,
@@ -206,7 +206,7 @@ export async function stakableBalance(
     args: [account],
   });
   return clamp0(
-    balance + virtualOf(module, batchContext, chainId, account, "giv"),
+    balance + virtualOf(module, interpreters, chainId, account, "giv"),
   );
 }
 
@@ -214,7 +214,7 @@ export async function stakableBalance(
  *  (ended locks stay locked for this check until `unlock` runs). */
 export async function lockableBalance(
   module: Giveth,
-  batchContext: BatchContext | undefined,
+  interpreters: Pick<NodesInterpreters, "batchContext" | "carried">,
   chainId: number,
   deployment: GivpowerDeployment,
   account: Address,
@@ -223,8 +223,8 @@ export async function lockableBalance(
     stakedBalance(module, deployment, account),
     totalLockedBalance(module, deployment, account),
   ]);
-  const vStaked = virtualOf(module, batchContext, chainId, account, "staked");
-  const vLocked = virtualOf(module, batchContext, chainId, account, "locked");
+  const vStaked = virtualOf(module, interpreters, chainId, account, "staked");
+  const vLocked = virtualOf(module, interpreters, chainId, account, "locked");
   return clamp0(staked + vStaked - (totalLocked + vLocked));
 }
 
@@ -232,7 +232,7 @@ export async function lockableBalance(
  *  before the lm lets it be locked again or unstaked. */
 export async function unlockableBalance(
   module: Giveth,
-  batchContext: BatchContext | undefined,
+  interpreters: Pick<NodesInterpreters, "batchContext" | "carried">,
   chainId: number,
   deployment: GivpowerDeployment,
   account: Address,
@@ -243,7 +243,7 @@ export async function unlockableBalance(
   ]);
   const vUnlocked = virtualOf(
     module,
-    batchContext,
+    interpreters,
     chainId,
     account,
     "unlocked",
@@ -255,7 +255,7 @@ export async function unlockableBalance(
  *  locks count as unstakable but need a `giveth:unlock` first. */
 export async function unstakableBalance(
   module: Giveth,
-  batchContext: BatchContext | undefined,
+  interpreters: Pick<NodesInterpreters, "batchContext" | "carried">,
   chainId: number,
   deployment: GivpowerDeployment,
   account: Address,
@@ -264,11 +264,11 @@ export async function unstakableBalance(
     stakedBalance(module, deployment, account),
     stillLockedBalance(module, deployment, account),
   ]);
-  const vStaked = virtualOf(module, batchContext, chainId, account, "staked");
-  const vLocked = virtualOf(module, batchContext, chainId, account, "locked");
+  const vStaked = virtualOf(module, interpreters, chainId, account, "staked");
+  const vLocked = virtualOf(module, interpreters, chainId, account, "locked");
   const vUnlocked = virtualOf(
     module,
-    batchContext,
+    interpreters,
     chainId,
     account,
     "unlocked",

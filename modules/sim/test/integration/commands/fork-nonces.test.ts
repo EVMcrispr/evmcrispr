@@ -15,19 +15,16 @@ const INIT_CODE = "0x600160005360016000f3";
 
 // Not `--using anvil`: here that node is also the chain the script runs on,
 // so a deployment on the fork does move the account's real nonce.
-const BACKENDS = [
-  `--using revm --block-number ${FORK_BLOCK_NUMBER}`,
-  `--using ethereumjs --block-number ${FORK_BLOCK_NUMBER}`,
-  `--using rpc --block-number ${FORK_BLOCK_NUMBER}`,
-];
+const BACKENDS = ["--using revm", "--using ethereumjs", "--using rpc"];
 
-for (const forkOpts of BACKENDS) {
+for (const engine of BACKENDS) {
+  const forkOpts = `${engine} --block-number ${FORK_BLOCK_NUMBER}`;
   describe(`Sim > CREATE addresses across the fork boundary (${forkOpts})`, () => {
     let client: PublicClient;
     let first: string;
     let second: string;
     let forkFirst: string;
-    let forkSecond: string;
+    let third: string;
 
     beforeAll(async () => {
       client = getPublicClient();
@@ -51,9 +48,13 @@ for (const forkOpts of BACKENDS) {
         from: TEST_ACCOUNT_ADDRESS,
         nonce: BigInt(pinned),
       });
-      forkSecond = getContractAddress({
+      third = getContractAddress({
         from: TEST_ACCOUNT_ADDRESS,
-        nonce: BigInt(pinned + 1),
+        nonce: BigInt(nonce + 2),
+      });
+      await client.request({
+        method: "anvil_setBalance" as never,
+        params: [TEST_ACCOUNT_ADDRESS, "0xde0b6b3a7640000"] as never,
       });
     });
 
@@ -169,17 +170,16 @@ contracts:deploy $c ${INIT_CODE}`,
       expect(interpreter.getBinding("$c", BindingsSpace.USER)).toBe(first);
     });
 
-    it("keeps prepared sends outside the fork and mined transfers inside it", async () => {
+    it("a fork starts after the sends prepared before it, and keeps its own", async () => {
       const interpreter = createInterpreter(
         `load sim
 load contracts
 send @me --value 1
-sim:fork ${forkOpts} (
-  sim:set-balance @me 100e18
-  sim:expect @bool(@contracts:next(@me) == ${forkFirst})
+sim:fork ${engine} (
+  sim:expect @bool(@contracts:next(@me) == ${second})
   send @me --value 1
   contracts:deploy $b ${INIT_CODE}
-  sim:expect @bool($b == ${forkSecond})
+  sim:expect @bool($b == ${third})
   sim:expect @bool(@contracts:codeAt($b) == 0x01)
 )
 contracts:deploy $c ${INIT_CODE}`,
@@ -189,15 +189,15 @@ contracts:deploy $c ${INIT_CODE}`,
       expect(interpreter.getBinding("$c", BindingsSpace.USER)).toBe(second);
     });
 
-    it("a deployment queued before the fork is not counted in it, and still is after it", async () => {
+    it("a deployment before the fork is in it, and one inside it is not after it", async () => {
       const interpreter = createInterpreter(
         `load sim
 load contracts
 contracts:deploy $a ${INIT_CODE}
-sim:fork ${forkOpts} (
-  sim:set-balance @me 100e18
+sim:fork ${engine} (
+  sim:expect @bool(@contracts:codeAt($a) == 0x01)
   contracts:deploy $b ${INIT_CODE}
-  sim:expect @bool(@contracts:codeAt($b) == 0x01)
+  sim:expect @bool($b == ${second})
 )
 contracts:deploy $c ${INIT_CODE}`,
         client,
@@ -205,6 +205,19 @@ contracts:deploy $c ${INIT_CODE}`,
       await interpreter.interpret();
       expect(interpreter.getBinding("$a", BindingsSpace.USER)).toBe(first);
       expect(interpreter.getBinding("$c", BindingsSpace.USER)).toBe(second);
+    });
+
+    it("refuses a block from before what it has to start with", async () => {
+      await expect(
+        createInterpreter(
+          `load sim
+send @me --value 1
+sim:fork ${forkOpts} (
+  wait 1
+)`,
+          client,
+        ).interpret(),
+      ).rejects.toThrow("has to inherit");
     });
   });
 }

@@ -726,11 +726,12 @@ export async function createRevmBackend(
       async discard() {
         fork.discardTransaction();
       },
-      async call({ caller, to, data, value, gas, isStatic }) {
-        await prefetchAccounts([caller, to]);
+      async call({ caller, to, codeAddress, data, value, gas, isStatic }) {
+        await prefetchAccounts([caller, to, codeAddress]);
         const call = JSON.stringify({
           from: caller,
           to,
+          codeAddress,
           data,
           value: numberToHex(value),
           gas: numberToHex(gas),

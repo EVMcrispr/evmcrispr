@@ -6,7 +6,7 @@ import type { ArgDef, ArgType, OptDef } from "../utils/schema";
 import type { SimulationSession } from "../utils/simulation";
 import type { EventImportMap } from "../utils/suggestions";
 import type { Value } from "../utils/value";
-import type { Action } from "./actions";
+import type { Action, TransactionAction } from "./actions";
 import type {
   AST,
   CommandExpressionNode,
@@ -44,6 +44,23 @@ export interface OffchainOverlay {
   checkpoint(): () => void;
 }
 
+/** An action that a run prepared, with where it stands in the script. */
+export interface PreparedAction {
+  action: Action;
+  chainId: number;
+  /** The connected account at that point. */
+  account?: Address;
+}
+
+/** The actions of a run that sends none, in order. */
+export interface PreparedActions {
+  readonly steps: readonly PreparedAction[];
+  /** Whether what is read of the chain is the state they leave. */
+  covers(chainId: number): boolean;
+  /** The block they are prepared on. */
+  base(chainId: number): Promise<number>;
+}
+
 export interface ModuleContext {
   /** Speculative editor evaluation for completions and hover. Never write
    * to a service or submit credentials on behalf of an edit. */
@@ -63,6 +80,9 @@ export interface ModuleContext {
   readonly ipfsResolver: IPFSResolver;
   /** Simulated off-chain state recorded inside `sim:fork`. */
   readonly offchain: OffchainOverlay;
+
+  /** What the run has prepared and not sent, when it only prepares. */
+  readonly prepared?: PreparedActions;
 
   /** Shared mutable array of loaded non-std modules. */
   readonly modules: Module[];
@@ -182,6 +202,16 @@ export interface BatchContext {
   /** An ordinary batch got past the `set` commands it opens with. It stays
    *  so, also in the blocks inside it. */
   openingOver?: boolean;
+  /** The calls it has so far, where one account makes them one after the
+   *  other in one transaction: what reads inside it are made after. Absent
+   *  where that is not known. */
+  route?: {
+    chainId: number;
+    account: Address;
+    calls: TransactionAction[];
+  };
+  /** The batch around it, whose calls come first. */
+  outer?: BatchContext;
   /** Smart batch: the block compiles to a single on-chain composable
    *  execution instead of a build-time action list, so compile-faced
    *  helpers evaluate on-chain, in sequence — the non-batchable gate does
@@ -224,6 +254,11 @@ export interface InterpretOptions {
   actionCallback?(action: Action, report?: ActionReport): Promise<unknown>;
   /** The enclosing atomic batch context, if any. */
   batchContext?: BatchContext;
+  /** What the block makes is not sent as it is, but made into something else
+   *  by its command: no state has it. A `batchContext` says so already.
+   *  One object for each such block, which what its commands did is kept by
+   *  (see `unseenBy`). */
+  carried?: object;
   /** Execution origin of the nodes being interpreted (defaults to user). */
   origin?: ExecutionOrigin;
   /** True in a simulation, including lines outside an explicit fork in
@@ -262,6 +297,8 @@ export type NodesInterpreters = {
   actionCallback?(action: Action, report?: ActionReport): Promise<unknown>;
   /** The enclosing atomic batch context, if any. */
   batchContext?: BatchContext;
+  /** The block around it that is made into something else, if any. */
+  carried?: object;
   /** Execution origin of the running command/helper (defaults to user). */
   origin?: ExecutionOrigin;
   /** True during simulation, including inside `sim:fork`. Skip real-world side

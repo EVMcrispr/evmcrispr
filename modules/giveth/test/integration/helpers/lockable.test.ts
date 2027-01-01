@@ -1,6 +1,15 @@
 import "../../setup";
-import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
+import { afterAll } from "bun:test";
+import {
+  expect,
+  resetAnvil,
+  TEST_ACCOUNT_ADDRESS,
+} from "@evmcrispr/test-utils";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
+import { holdGiv } from "../../fixtures";
+
+// The GIV a case is given is on the node.
+afterAll(() => resetAnvil());
 
 describeHelper("@giveth:lockable", {
   module: "giveth",
@@ -22,9 +31,10 @@ describeHelper("@giveth:lockable", {
 });
 
 describeHelper("@giveth:lockable", {
-  describeName: "Giveth > helpers > @giveth:lockable > virtual accounting",
+  describeName: "Giveth > helpers > @giveth:lockable > after prepared actions",
   module: "giveth",
-  // Nothing is staked on-chain; the pending stake and lock must both count.
+  // Nothing is staked on-chain; the stake and the lock above both count.
+  setup: (client) => holdGiv(client, 500n * 10n ** 18n),
   preamble: "giveth:stake 500e18 --no-approve true\ngiveth:lock 200e18 26",
   skipArgLengthCheck: true,
   cases: [

@@ -85,6 +85,8 @@ export type {
   IModuleConstructor,
   ModuleContext,
   NodesInterpreters,
+  PreparedAction,
+  PreparedActions,
 } from "./types/modules";
 export type { ActionOutcome, WatchContext } from "./types/outcomes";
 export type { CommandReport, Report } from "./types/report";
@@ -122,6 +124,7 @@ export {
   type BlockOptions,
   collectBlock,
   type PlainCall,
+  unseenBy,
 } from "./utils/block";
 export {
   chainArgType,
@@ -298,6 +301,7 @@ export {
   type ComposeFork,
   type ComposeTx,
   type ForkComposer,
+  type OpenCalls,
   type PendingTask,
   type ReceiptLog,
   type RelayHandler,

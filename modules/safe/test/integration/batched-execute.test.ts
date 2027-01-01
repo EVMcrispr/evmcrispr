@@ -41,7 +41,10 @@ import {
 import { safeAbi } from "../../src/utils/reads";
 
 const chainId = 31337;
-const tag = createEvml().use(Safe);
+registerAllModules();
+const tag = createEvml()
+  .use(Safe)
+  .use({ name: "sim", load: evml.registry.get("sim")! });
 let process: LocalNode;
 let transport: ReturnType<typeof http>;
 let client: PublicClient;
@@ -272,7 +275,7 @@ batch (
   safe:execute ${safe} cancel --nonce 4
 )`,
       ),
-    ).rejects.toThrow(/nonce the earlier executions reach 3/);
+    ).rejects.toThrow(/current on-chain nonce 3; nonce 4 still waits/);
   });
 
   it("lets an owner Safe execute the transaction of the Safe it owns", async () => {
@@ -364,7 +367,7 @@ batch (
   )
 )`,
       ),
-    ).rejects.toThrow(/cannot be told before it runs/);
+    ).rejects.toThrow(/a call before it in the batch fails.*GS200/s);
   });
 
   it("carries the nonce across a run that sends nothing", async () => {
@@ -450,17 +453,16 @@ safe:execute ${safe} (
     expect(await ownersOf(safe)).toEqual([getAddress(owner)]);
   });
 
-  it("still refuses a read after actions it cannot follow", async () => {
+  it("reads a Safe after any call, but not inside its own block", async () => {
     const safe = await newSafe(owner, 19n);
-    await expect(
-      compile(
-        `batch (
+    const { logs } = await compile(
+      `batch (
   send ${stranger} --value 0
   print @safe:threshold(${safe})
 )`,
-      ),
-    ).rejects.toThrow(/cannot observe the effects of earlier actions/);
-    // Nor inside the Safe's own block, whose earlier lines are not recorded.
+    );
+    expect(logs.at(-1)).toBe("1");
+    // The Safe's own transaction is not in what its block reads.
     await expect(
       compile(
         `batch (
@@ -476,7 +478,7 @@ safe:execute ${safe} (
     ).rejects.toThrow(/cannot observe the effects of earlier actions/);
   });
 
-  it("refuses to build on a call a module of the Safe could act from", async () => {
+  it("builds on what a call leaves, also when a module could act from it", async () => {
     const safe = await newSafe(owner, 20n);
     const enabled = await compile(
       `safe:execute ${safe} (
@@ -484,11 +486,10 @@ safe:execute ${safe} (
 ) --allow-new-modules ${stranger}`,
     );
     await submit(enabled.actions[0] as TransactionAction);
-    // The first execution calls another contract: a module could change
-    // the Safe from inside it, so the second has nothing sure to build on.
-    await expect(
-      compile(
-        `batch (
+    // A module could change the Safe from inside the first execution: the
+    // second is built on what that one leaves when it is made.
+    const { actions: batched } = await compile(
+      `batch (
   safe:execute ${safe} (
     send ${stranger} --value 0
   )
@@ -496,8 +497,9 @@ safe:execute ${safe} (
     send ${stranger} --value 0
   )
 )`,
-      ),
-    ).rejects.toThrow(/while the Safe has a module enabled/);
+    );
+    await submitEach(batched[0] as BatchedAction);
+    expect(await nonceOf(safe)).toBe(3n);
     // One execution alone builds as before.
     const { actions } = await compile(
       `safe:execute ${safe} (

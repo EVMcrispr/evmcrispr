@@ -6,7 +6,10 @@ import type {
   ComposeCtx,
   ComposeFork,
   ComposeTx,
+  EntryHandle,
+  OpenCalls,
   PendingTask,
+  PreparedActions,
   ReceiptLog,
   RelayHandler,
   Report,
@@ -27,12 +30,13 @@ import {
   isTerminalAction,
   isTransactionAction,
   isWalletAction,
+  ProjectionError,
   RevertError,
   resolveChain,
   synthesizeChain,
   timeText,
 } from "@evmcrispr/sdk";
-import { checkReadOnlyAssertion } from "@evmcrispr/sdk/onchain";
+import { CORE_ADDRESS, checkReadOnlyAssertion } from "@evmcrispr/sdk/onchain";
 import {
   type Address,
   createPublicClient,
@@ -46,6 +50,7 @@ import {
   type PublicClient,
   slice,
   toHex,
+  zeroAddress,
 } from "viem";
 import type Sim from "..";
 import type { SimMode } from "..";
@@ -90,6 +95,8 @@ const BALANCE_OF_ABI = [
 
 // How many storage slots to probe when locating a token's balance mapping.
 const DEAL_MAX_SLOT = 25;
+/** The gas of a call made on its own: what a block has on most chains. */
+const INNER_GAS = 30_000_000n;
 
 /** Why a run gives no suggestions rather than ones it cannot vouch for. */
 class SuggestionsError extends Error {}
@@ -103,6 +110,9 @@ export interface ScopeOptions {
   blockNumber?: number;
   auth?: TenderlyAuth;
   from?: Address;
+  base?(chainId: number): Promise<number>;
+  /** Send a batch only as its account already can. */
+  established?: boolean;
   /** What the scope runs, for the chains it names. */
   body: BlockExpressionNode["body"];
   report: Report & Pick<CommandReport, "entry">;
@@ -121,8 +131,9 @@ interface Scope extends SimulationSession {
   forks(): ForkManager | undefined;
   /** Whether anything was done to them. */
   changed(): boolean;
-  /** The chain and block a host pinned. */
-  readonly pin: { chainId?: number; blockNumber?: number };
+  /** The block a host pinned, and its chain: the one the script is on when
+   *  the first fork starts. */
+  readonly pin: { chainId?: number; readonly blockNumber?: number };
   readonly auth?: TenderlyAuth;
 }
 
@@ -177,21 +188,41 @@ async function startingPoint(
   parent: Scope | undefined,
   options: ScopeOptions,
   chainId: number,
-): Promise<{ mode: SimMode; shared?: ForkManager; blockNumber?: number }> {
+  /** The chain the script is on. */
+  current: number,
+): Promise<{
+  mode: SimMode;
+  shared?: ForkManager;
+  blockNumber?: number;
+  /** The shared forks have not been on the chain: it starts at the block. */
+  apart?: boolean;
+}> {
   const auth = options.auth ?? parent?.auth;
   const mode: SimMode =
     options.using ??
     (options.auth
       ? "tenderly"
       : (parent?.mode ?? (auth ? "tenderly" : "revm")));
-  const pinned =
-    parent && (parent.pin.chainId ?? chainId) === chainId
-      ? parent.pin.blockNumber
-      : undefined;
   const around = parent?.forks();
+  if (parent && !around) parent.pin.chainId ??= current;
+  const pinned =
+    parent?.pin.chainId === chainId ? parent.pin.blockNumber : undefined;
   if (!parent || !around)
     return { mode, blockNumber: options.blockNumber ?? pinned };
 
+  if (
+    mode === parent.mode &&
+    parent.changed() &&
+    around.startsAnywhere &&
+    options.blockNumber !== undefined &&
+    (await around.headOf(chainId)) === undefined
+  )
+    return {
+      mode,
+      shared: around,
+      blockNumber: options.blockNumber,
+      apart: true,
+    };
   const sameBlock = async () =>
     options.blockNumber === undefined ||
     options.blockNumber === (await around.headOf(chainId));
@@ -213,6 +244,62 @@ async function startingPoint(
   };
 }
 
+/** A box nobody is shown. */
+const noBox = (): EntryHandle =>
+  new Proxy({} as EntryHandle, { get: () => () => {} });
+
+/** A fork in a script that is only prepared starts from what the actions
+ *  before it leave: they run first, in a scope around it. */
+async function openAfter(
+  module: Sim,
+  options: ScopeOptions,
+  prepared: PreparedActions,
+): Promise<OpenScope> {
+  const { context } = module;
+  const account = await module.getConnectedAccount().catch(() => undefined);
+  const chainId = await module.getChainId();
+  const around = await openScope(
+    module,
+    {
+      using: options.using,
+      auth: options.auth,
+      body: options.body,
+      report: { ...options.report, entry: noBox },
+      base: (id) => prepared.base(id),
+    },
+    { lazy: true, unseen: true },
+  );
+  const go = (id: number) =>
+    around.execute({
+      type: "wallet",
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: numberToHex(id) }],
+    });
+  try {
+    for (const step of prepared.steps) {
+      context.setConnectedAccount(step.account);
+      if ((await module.getChainId()) !== step.chainId) await go(step.chainId);
+      await around.execute(step.action);
+    }
+    await go(chainId);
+    context.setConnectedAccount(account);
+    const scope = await openScope(module, options);
+    return {
+      ...scope,
+      async close(failure) {
+        try {
+          return await scope.close(failure);
+        } finally {
+          await around.close();
+        }
+      },
+    };
+  } catch (error) {
+    await around.close({ error });
+    throw error;
+  }
+}
+
 /**
  * Opens a scope of simulation, as `module.context.simulation` until it is
  * closed: the whole script (`lazy`, which starts no fork until something
@@ -222,9 +309,12 @@ async function startingPoint(
 export async function openScope(
   module: Sim,
   options: ScopeOptions,
-  { lazy = false }: { lazy?: boolean } = {},
+  { lazy = false, unseen = false }: { lazy?: boolean; unseen?: boolean } = {},
 ): Promise<OpenScope> {
   const { context } = module;
+  const { prepared } = context;
+  if (!context.simulation && !lazy && prepared?.steps.length)
+    return openAfter(module, options, prepared);
   const parent = scopeOf(module);
   // The script's own account, chain and client, put back once it ends.
   const previousAccount = await module
@@ -241,12 +331,17 @@ export async function openScope(
     pendingTasks: [],
     forks: [],
   };
-  const from = await startingPoint(parent, options, startChainId);
+  const from = await startingPoint(
+    parent,
+    options,
+    startChainId,
+    previousChainId,
+  );
   const { mode } = from;
   const auth = options.auth ?? parent?.auth;
   const prefix = rpcPrefix(mode);
   const relay = inherited(parent?.relay);
-  const { suggest } = context;
+  const suggest = unseen ? undefined : context.suggest;
 
   let activeChainId = startChainId;
   let changed = parent !== undefined && from.shared ? parent.changed() : false;
@@ -270,17 +365,28 @@ export async function openScope(
     try {
       if (from.shared) {
         manager = from.shared;
-        undo = await manager.snapshot();
-        await manager.activate(chainId);
+        const back = await manager.snapshot();
+        undo = from.apart
+          ? async () => {
+              await back();
+              manager.forget(chainId);
+            }
+          : back;
+        await manager.activate(
+          chainId,
+          from.apart ? from.blockNumber : undefined,
+        );
       } else {
         manager = new ForkManager(module, mode, {
           blockNumber: from.blockNumber,
+          base: options.base,
           auth,
           // The environments API needs every network at creation time, so
           // the script is scanned for literal switch targets upfront.
           multichainTargets:
             mode === "tenderly-multichain" ? targets : undefined,
         });
+        session.pin.chainId ??= chainId;
         await manager.init(chainId);
       }
     } catch (err) {
@@ -1105,6 +1211,11 @@ export async function openScope(
         );
       }
 
+      if (!existingDelegate && options.established)
+        throw new ProjectionError(
+          `${sender} has no delegation that sends this batch in one transaction, and its wallet chooses how only when it is sent. Read what you need before the batch`,
+          { reason: "unknown-route", backend: mode },
+        );
       if (!existingDelegate) {
         // Seed the delegate contract on forks of chains where it isn't deployed
         const delegatorCode = await publicClient.getCode({
@@ -1377,7 +1488,116 @@ export async function openScope(
     }
   };
 
+  /** The transaction that is being looked at from inside, if any. */
+  let looking: OpenCalls | undefined;
+  const openCalls = async (
+    sender: Address,
+    to?: Address,
+  ): Promise<OpenCalls> => {
+    await start();
+    await looking?.close();
+    const { chainId } = manager.active;
+    const inside = await manager.inProcess();
+    if (!inside.simContext)
+      throw new ProjectionError(
+        `${mode} runs whole transactions only, so what a batch that is being built leaves cannot be read. Simulate with revm, or read what you need before the batch`,
+        { reason: "missing-capability", backend: mode, chainId },
+      );
+    const sim = inside.simContext({ from: sender, to });
+    const { request } = inside.transport({ retryCount: 0 });
+    let over = false;
+    let depth = 0;
+    const down = async () => {
+      await sim.checkpoint();
+      depth++;
+    };
+    const up = async () => {
+      depth--;
+      await sim.revert();
+    };
+    const view: OpenCalls = {
+      get over() {
+        return over;
+      },
+      async call(from, action) {
+        if (!action.to)
+          throw new ProjectionError(
+            "a contract deployed in a batch cannot be followed before the batch is sent",
+            { reason: "missing-capability", backend: mode, chainId },
+            action,
+          );
+        // Another chain answers it once the whole batch is composed.
+        if (action.crossChain && !isAddressEqual(action.to, CORE_ADDRESS))
+          throw new ProjectionError(
+            "a call to another chain is made once the batch is complete, so what it leaves cannot be read before",
+            { reason: "missing-capability", backend: mode, chainId },
+            action,
+          );
+        await down();
+        // An assertion leaves nothing to read.
+        if (action.crossChain) return;
+        const result = await sim.call({
+          ...(action.operation === 1
+            ? { caller: sender, to: from, codeAddress: action.to }
+            : { caller: from, to: action.to }),
+          data: action.data ?? "0x",
+          value: action.value ?? 0n,
+          gas: INNER_GAS,
+          isStatic: false,
+        });
+        if (result.success) return;
+        await up();
+        throw new RevertError(
+          result.error ?? "reverted",
+          result.returnData === "0x" ? undefined : result.returnData,
+        );
+      },
+      async undo(calls) {
+        for (let i = 0; i < calls; i++) await up();
+      },
+      async request(args) {
+        const [call, , overrides] = (args.params ?? []) as [
+          { from?: Address; to?: Address; data?: Hex; value?: Hex; gas?: Hex },
+          unknown,
+          unknown,
+        ];
+        // Any other read asks for what is stored, and the fork answers it as
+        // the transaction has it so far.
+        if (args.method !== "eth_call" || !call.to || overrides)
+          return request(args as never);
+        await down();
+        try {
+          const result = await sim.call({
+            caller: call.from ?? zeroAddress,
+            to: call.to,
+            data: call.data ?? "0x",
+            value: BigInt(call.value ?? 0),
+            gas: BigInt(call.gas ?? INNER_GAS),
+            isStatic: false,
+          });
+          if (result.success) return result.returnData;
+          throw new RevertError(
+            result.error ?? "execution reverted",
+            result.returnData === "0x" ? undefined : result.returnData,
+          );
+        } finally {
+          await up();
+        }
+      },
+      async close() {
+        if (over) return;
+        over = true;
+        if (looking === view) looking = undefined;
+        while (depth) await up();
+      },
+    };
+    await down();
+    looking = view;
+    return view;
+  };
+
   const execute = async (action: Action): Promise<unknown> => {
+    await looking?.close();
     if (!isWalletAction(action)) await start();
     const sends =
       isTransactionAction(action) ||
@@ -1534,8 +1754,12 @@ export async function openScope(
     relay,
     auth,
     pin: {
-      chainId: from.shared ? parent?.pin.chainId : options.chainId,
-      blockNumber: from.blockNumber,
+      chainId: from.shared
+        ? parent?.pin.chainId
+        : lazy
+          ? options.chainId
+          : startChainId,
+      blockNumber: from.apart ? parent?.pin.blockNumber : from.blockNumber,
     },
     forks: () => started,
     changed: () => changed,
@@ -1544,6 +1768,7 @@ export async function openScope(
         relay.handlers.push(handler);
     },
     transferOf,
+    openCalls,
     async visitFork(chainId, fn) {
       if (!started) return fn();
       const back = manager.active.chainId;
@@ -1575,6 +1800,7 @@ export async function openScope(
     mode,
     execute,
     async close(failure) {
+      await looking?.close();
       const error = failure?.error;
       // `exit` and a loop's `break` are ways of ending well.
       const failed = failure && !(error instanceof ControlFlowSignal);

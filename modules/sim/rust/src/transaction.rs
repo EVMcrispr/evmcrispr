@@ -47,6 +47,8 @@ pub struct OpenTransaction {
 struct CallJson {
     from: String,
     to: String,
+    /// Whose code runs as `to`'s own: a delegatecall.
+    code_address: Option<String>,
     data: String,
     value: String,
     gas: String,
@@ -56,15 +58,23 @@ struct CallJson {
 impl CallJson {
     fn inputs(&self) -> Result<CallInputs, String> {
         let target = parse_addr(&self.to)?;
+        let value = parse_u256(&self.value)?;
+        let delegated = self.code_address.as_deref().map(parse_addr).transpose()?;
         Ok(CallInputs {
             input: CallInput::Bytes(parse_bytes(&self.data)?),
             gas_limit: parse_u256(&self.gas)?.saturating_to(),
             target_address: target,
-            bytecode_address: target,
+            bytecode_address: delegated.unwrap_or(target),
             known_bytecode: Default::default(),
             caller: parse_addr(&self.from)?,
-            value: CallValue::Transfer(parse_u256(&self.value)?),
-            scheme: CallScheme::Call,
+            value: match delegated {
+                Some(_) => CallValue::Apparent(value),
+                None => CallValue::Transfer(value),
+            },
+            scheme: match delegated {
+                Some(_) => CallScheme::DelegateCall,
+                None => CallScheme::Call,
+            },
             is_static: self.is_static,
             return_memory_offset: 0..0,
             reservoir: 0,
@@ -203,6 +213,9 @@ impl Fork {
                 // Warm before the call starts: one that fails leaves them so.
                 load_warm(evm, inputs.caller)?;
                 let mut code = load_warm(evm, inputs.target_address)?;
+                if inputs.bytecode_address != inputs.target_address {
+                    code = load_warm(evm, inputs.bytecode_address)?;
+                }
                 if let Some(delegate) = code.1.eip7702_address() {
                     code = load_warm(evm, delegate)?;
                 }

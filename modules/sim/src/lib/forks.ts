@@ -6,6 +6,7 @@ import {
   BindingsManager,
   chainLabel,
   ErrorException,
+  ProjectionError,
   resolveChain,
   resolveChainNode,
   synthesizeChain,
@@ -283,6 +284,8 @@ export interface ForkHandle {
 export interface ForkManagerOptions {
   /** Block-number pin for the INITIAL chain; secondary forks use latest. */
   blockNumber?: number;
+  /** The block of each chain where no other is given. */
+  base?(chainId: number): Promise<number>;
   auth?: TenderlyAuth;
   /** tenderly-multichain: extra networks to attach at creation. */
   multichainTargets?: number[];
@@ -399,7 +402,19 @@ export class ForkManager {
     return this.#active;
   }
 
-  async activate(chainId: number): Promise<ForkHandle> {
+  /** Whether a scope can fork a chain at a block of its own, among the forks
+   *  it shares. */
+  get startsAnywhere(): boolean {
+    return ["ethereumjs", "revm", "rpc", "tenderly"].includes(this.mode);
+  }
+
+  /** Drops the fork of a chain: the next visit makes another. */
+  forget(chainId: number): void {
+    if (this.#active.chainId !== chainId) this.#handles.delete(chainId);
+  }
+
+  /** `blockNumber` is for a chain it has not been on. */
+  async activate(chainId: number, blockNumber?: number): Promise<ForkHandle> {
     if (this.#active.chainId === chainId) return this.#active;
 
     if (this.mode === "anvil" || this.mode === "hardhat") {
@@ -421,8 +436,8 @@ export class ForkManager {
         this.mode === "ethereumjs" ||
         this.mode === "revm" ||
         this.mode === "rpc"
-          ? await this.#createInProcess(chainId)
-          : await this.#createTenderlyVnet(chainId);
+          ? await this.#createInProcess(chainId, blockNumber)
+          : await this.#createTenderlyVnet(chainId, blockNumber);
       await this.#born(handle);
       this.#handles.set(chainId, handle);
     }
@@ -636,6 +651,23 @@ export class ForkManager {
     };
   }
 
+  /** What runs calls one by one on the active fork's state. A node runs
+   *  whole transactions only, so it is one of its own, of the node. */
+  async inProcess(): Promise<SimBackend> {
+    const { backend, chain, chainId, publicClient, walletClient } =
+      this.#active;
+    if (backend) return backend;
+    const { createRevmBackend } = await import("./revm-backend");
+    return createRevmBackend({
+      upstreamRpcUrl: (walletClient!.transport as unknown as { url: string })
+        .url,
+      blockNumber: Number(await publicClient.getBlockNumber({ cacheTime: 0 })),
+      chainId,
+      blockTime: chain.blockTime,
+      signal: this.#module.context.signal,
+    });
+  }
+
   #upstreamRpcUrl(chainId: number, chain: Chain): string | undefined {
     const transport = this.#module.getTransport(chainId);
     return (transport({ chain }) as any).value?.url as string | undefined;
@@ -660,10 +692,17 @@ export class ForkManager {
     const chain = chainForId(chainId);
     const upstreamRpcUrl = this.#upstreamRpcUrl(chainId, chain);
     if (!upstreamRpcUrl) {
-      throw new ErrorException(
+      const message =
         `The ${this.mode} backend requires an upstream RPC URL. Make sure a ` +
-          `transport is configured for ${chainLabel(chainId)}.`,
-      );
+        `transport is configured for ${chainLabel(chainId)}.`;
+      // For what a script prepared, it is no failure of its transactions.
+      throw this.#opts.base
+        ? new ProjectionError(message, {
+            reason: "missing-backend",
+            backend: this.mode,
+            chainId,
+          })
+        : new ErrorException(message);
     }
     // Dynamic imports keep each backend (and the revm wasm asset) in its own
     // lazy chunk — users who never fork download neither.
@@ -675,7 +714,7 @@ export class ForkManager {
           : (await import("./ethereumjs-backend")).createEthereumJSBackend;
     const backend = await createBackend({
       upstreamRpcUrl,
-      blockNumber,
+      blockNumber: blockNumber ?? (await this.#opts.base?.(chainId)),
       chainId,
       blockTime: chain.blockTime,
       signal: this.#module.context.signal,

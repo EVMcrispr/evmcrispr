@@ -136,7 +136,13 @@ set $next @contracts:next(@me)
 contracts:deploy $a ${BYTECODE}
 send @me --value 2
 contracts:deploy $b ${BYTECODE}`,
-      setup: (client) => client.getTransactionCount({ address: FROM }),
+      setup: async (client) => {
+        await client.request({
+          method: "anvil_setBalance" as never,
+          params: [FROM, "0xde0b6b3a7640000"] as never,
+        });
+        return client.getTransactionCount({ address: FROM });
+      },
       validate: (actions, interpreter, txCount: number) => {
         expect(actions[1]).to.eql(plainCreate(txCount + 1));
         expect(actions[3]).to.eql(plainCreate(txCount + 3));
@@ -152,14 +158,6 @@ contracts:deploy $a ${BYTECODE}`,
       setup: (client) => client.getTransactionCount({ address: FROM }),
       validate: (actions, _interpreter, txCount: number) => {
         expect(actions.at(-1)).to.eql(plainCreate(txCount));
-      },
-    },
-    {
-      name: "plain CREATE follows an explicit nonce on a prepared send",
-      script: `send @me --value 1 --nonce 17
-contracts:deploy $a ${BYTECODE}`,
-      validate: (actions) => {
-        expect(actions.at(-1)).to.eql(plainCreate(18));
       },
     },
     {
@@ -351,6 +349,12 @@ contracts:deploy $a ${BYTECODE}`,
     },
   ],
   errorCases: [
+    {
+      name: "gives no address after a send whose nonce is not the next one",
+      script: `send @me --value 1 --nonce 17
+contracts:deploy $a ${BYTECODE}`,
+      error: "and the transaction has 17",
+    },
     {
       name: "rejects half a byte of init code before predicting a CREATE2 address",
       script: `contracts:deploy $addr @bytes(2748) --create2 ${SALT_1}`,

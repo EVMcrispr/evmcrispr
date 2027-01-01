@@ -44,6 +44,45 @@ for (const using of ["revm", "ethereumjs"] as const) {
   };
 
   describe(`simulation scopes (${using})`, () => {
+    const forkedAt = (node: typeof mainnet) =>
+      node.asked
+        .filter(({ method }) => method === "eth_getBlockByNumber")
+        .map(({ params }) => params[0])[0];
+
+    it("a host's block is of the chain the script is on, not of another", async () => {
+      const see = `  sim:expect @bool(@balance(0x0000000000000000000000000000000000000000 ${ALICE}) == 0)`;
+      const other = `load sim\nsim:fork --on mainnet (\n${see}\n)`;
+      await tag.script(other).simulate({ using, blockNumber: 50 });
+      expect(forkedAt(mainnet)).not.toBe("0x32");
+      mainnet.asked.length = 0;
+      const own = `load sim\nswitch mainnet\nsim:fork (\n${see}\n)`;
+      await tag.script(own).simulate({ using, blockNumber: 50 });
+      expect(forkedAt(mainnet)).toBe("0x32");
+    });
+
+    it("a fork of another chain starts at its own block after this one changed", async () => {
+      const result = await simulate(
+        [
+          "load sim",
+          `send ${ALICE} --value 1`,
+          "sim:fork --on mainnet --block-number 100 (",
+          `  send ${BOB} --value 2`,
+          "  switch gnosis",
+          `  sim:expect @bool(@balance(0x0000000000000000000000000000000000000000 ${ALICE}) == 1)`,
+          ")",
+          "switch mainnet",
+          `sim:expect @bool(@balance(0x0000000000000000000000000000000000000000 ${BOB}) == 0)`,
+        ].join("\n"),
+      );
+      expect(to(result.forks[0].actions)).toContain(BOB);
+      expect(
+        mainnet.asked.filter(
+          ({ method, params }) =>
+            method === "eth_getBlockByNumber" && params[0] === "0x64",
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+
     it("gives each scope the actions it ran itself", async () => {
       for (const [load, fork] of [
         ["load sim", "sim:fork"],

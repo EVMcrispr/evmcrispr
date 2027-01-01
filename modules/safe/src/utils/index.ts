@@ -9,6 +9,7 @@ import {
   isHexString,
   isString,
   Num,
+  unseenBy,
 } from "@evmcrispr/sdk";
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import {
@@ -206,7 +207,7 @@ export const interpretSafeBlock = async (
         },
         onContext: (context) => {
           if (options.sentWithEnclosing)
-            joinBatch(interpreters.batchContext, context);
+            joinBatch(unseenBy(interpreters), context);
         },
       }),
     );

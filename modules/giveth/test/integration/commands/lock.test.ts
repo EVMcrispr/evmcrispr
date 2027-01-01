@@ -1,10 +1,14 @@
 import "../../setup";
-import { expect } from "@evmcrispr/test-utils";
+import { afterAll } from "bun:test";
+import { expect, resetAnvil } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import { decodeFunctionData, parseAbi } from "viem";
-import { GIVPOWER_LM } from "../../fixtures";
+import { GIVPOWER_LM, holdGiv } from "../../fixtures";
 
 const givpowerAbi = parseAbi(["function lock(uint256 amount, uint256 rounds)"]);
+
+// The GIV a case is given is on the node.
+afterAll(() => resetAnvil());
 
 describeCommand("lock", {
   describeName: "Giveth > commands > lock <amount> <rounds>",
@@ -35,6 +39,7 @@ describeCommand("lock", {
     },
     {
       name: "a refused lock leaves all the pending stake available",
+      setup: (client) => holdGiv(client, 500n * 10n ** 18n),
       script: `giveth:stake 500e18 --no-approve true
 giveth:lock 400e18 ${2n ** 256n} -?/> $refused
 giveth:lock max 1`,
@@ -49,8 +54,8 @@ giveth:lock max 1`,
     },
     {
       name: "resolves `max` against pending stakes earlier in the script",
-      // The test account has nothing staked on-chain; `max` must count the
-      // pending 500 GIV stake collected just before.
+      setup: (client) => holdGiv(client, 500n * 10n ** 18n),
+      // The test account has nothing staked before the line above.
       script: "giveth:stake 500e18 --no-approve true\ngiveth:lock max 26",
       validate: (actions) => {
         expect(actions).to.have.length(2);

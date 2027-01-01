@@ -123,6 +123,11 @@ export interface StepOptions {
 export interface AskOptions extends StepOptions {
   /** "Waiting for wallet…" with what must be seen beside it. */
   say?(status: Phrase): Phrase;
+  /** What the request depends on and time can change (a deadline, a nonce):
+   *  throws when it no longer holds. Called before the request is made, and
+   *  again once a wallet has `answered`, each time with a client that reads
+   *  the latest block of the chain the step began on. */
+  still?(live: PublicClient, answered: boolean): Promise<void>;
 }
 
 export interface WorkOptions extends StepOptions {

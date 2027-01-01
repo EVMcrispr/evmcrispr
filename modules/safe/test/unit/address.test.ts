@@ -7,10 +7,13 @@ import {
   encodeAbiParameters,
   encodeFunctionData,
   type Hex,
+  http,
   parseAbi,
   zeroAddress,
 } from "viem";
 import Governor from "../../../governor/src";
+import Sim from "../../../sim/src";
+import { stubNode } from "../../../sim/test/fixtures/stub-node";
 import Safe from "../../src";
 import {
   CANONICAL_DEPLOYMENT,
@@ -145,10 +148,26 @@ print @safe:address(${other} 42)`;
   });
 
   it("predicts after collecting a deployment in a batch", async () => {
-    const { actions, logs } = await compile(`batch (
+    const node = stubNode({
+      [owner]: { balance: 10n ** 18n },
+      [CANONICAL_DEPLOYMENT.singleton]: { code: "0x6080" },
+    });
+    const logs: string[] = [];
+    const actions = await new Interpreter(
+      createEvml().use(Safe).use(Sim).registry,
+      {
+        chainId: 1,
+        account: owner,
+        onLog: (message) => logs.push(message),
+        transports: { 1: http(node.url) },
+      },
+    )
+      .interpret(`load safe
+batch (
   safe:new ${owner} --salt 42
   exec ${other} "setOwner(address)" @safe:address(${owner} 42)
-)`);
+)`)
+      .finally(node.stop);
     const batch = actions[0];
     if (!("type" in batch) || batch.type !== "batched")
       throw new Error("expected an ordinary batch");

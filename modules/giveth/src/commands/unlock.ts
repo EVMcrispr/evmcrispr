@@ -3,6 +3,7 @@ import {
   encodeAction,
   Num,
   phrase,
+  unseenBy,
   unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
@@ -44,8 +45,8 @@ export default defineCommand({
     // Virtual accounting only tracks the connected account (the one whose
     // balances gate later max amounts in the same script).
     if (
+      unseenBy(interpreters) &&
       !interpreters.batchContext?.smartState &&
-      !interpreters.actionCallback &&
       accounts.some(
         (a) =>
           typeof a === "string" && a.toLowerCase() === connected.toLowerCase(),
@@ -53,9 +54,7 @@ export default defineCommand({
     ) {
       const index = Num(round).toBigInt();
       const key = `round:${index}` as const;
-      if (
-        !virtualOf(module, interpreters.batchContext, chainId, connected, key)
-      ) {
+      if (!virtualOf(module, interpreters, chainId, connected, key)) {
         const freed = await roundLockedAmount(
           module,
           deployment,

@@ -26,6 +26,8 @@ export interface RootSimulationOptions {
   using?: string;
   blockNumber?: number;
   authToken?: string;
+  base?(chainId: number): Promise<number>;
+  established?: boolean;
 }
 
 /** Opens the simulation a whole script runs in. The `sim` module supplies

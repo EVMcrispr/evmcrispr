@@ -54,13 +54,7 @@ export default defineCommand({
           ? smartRead(module, giv, "balanceOf(address) returns (uint256)", [
               owner,
             ])
-          : await stakableBalance(
-              module,
-              interpreters.batchContext,
-              chainId,
-              giv,
-              owner,
-            )
+          : await stakableBalance(module, interpreters, chainId, giv, owner)
         : parsed,
     );
     if (staked === 0n) {

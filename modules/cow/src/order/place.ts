@@ -18,7 +18,7 @@ import {
   tokenMeta,
 } from "@evmcrispr/sdk";
 import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
-import type { Address, Hex } from "viem";
+import type { Address, Hex, PublicClient } from "viem";
 import {
   encodeFunctionData,
   formatUnits,
@@ -91,8 +91,12 @@ export function toValidTo(deadline: bigint): number {
 }
 
 /** A quote or a wallet prompt can outlast the order. */
-export async function checkDeadline(module: Cow, validTo: number) {
-  const client = await module.getLiveClient();
+export async function checkDeadline(
+  module: Cow,
+  validTo: number,
+  live?: PublicClient,
+) {
+  const client = live ?? (await module.getLiveClient());
   if ((await client.getBlock()).timestamp > BigInt(validTo))
     throw new ErrorException(
       "The CoWSwap --deadline has already passed. The order was not posted.",
@@ -413,7 +417,6 @@ export async function placeOrder(
   // and rejects an account's order the relayer may not move: its approval
   // is mined before the order is signed.
   await approveNow(module, task, req, approvals, order);
-  await checkDeadline(module, validTo);
   const signature = await task.ask(
     "sign the order",
     {
@@ -424,9 +427,9 @@ export async function placeOrder(
     {
       uncounted: true,
       say: (status) => phrase("Signature of the order: $status", { status }),
+      still: (live) => checkDeadline(module, validTo, live),
     },
   );
-  await checkDeadline(module, validTo);
   requireLive(module, "Placing a CoWSwap order");
   const uid = await postOrder(
     req.chainId,
@@ -459,9 +462,9 @@ async function approveNow(
   );
   task.plan([...steps, phrase("fill")].map((title) => ({ title })));
   for (const [i, approval] of approvals.entries()) {
-    await checkDeadline(module, order.validTo);
     (approval as TransactionAction).chainId = req.chainId;
     await task.ask(steps[i], approval, {
+      still: (live) => checkDeadline(module, order.validTo, live),
       failed: (reason) =>
         `The order was not placed. The approval: ${lowerFirst(reason)}`,
       say: (status) =>

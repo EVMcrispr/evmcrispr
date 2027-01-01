@@ -60,6 +60,11 @@ sim:fork --using anvil (
   sim:expect @bool(@get(${ETH_REGISTRY} "getResolver(string)(address)" "${NAME}") == $other)
   ens:set-text ${NAME}.eth url "https://other.example"
   sim:expect @bool(@ens:text(${NAME}.eth url) == "https://other.example")
+  batch (
+    ens:set-resolver ${NAME}.eth $resolver
+    ens:set-text ${NAME}.eth url "https://batched.example"
+  )
+  sim:expect @bool(@ens:text(${NAME}.eth url) == "https://batched.example")
 )`);
     // Reaching this point means every deployment, record write and read-back
     // succeeded on the fork.

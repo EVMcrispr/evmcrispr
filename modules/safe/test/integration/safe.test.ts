@@ -1912,9 +1912,8 @@ describe("Safe > integration", () => {
       const upgraded = await run(
         `load safe\nsafe:execute ${legacy} (\n  safe:upgrade\n  safe:set-guard ${moduleGuardMock} --module true\n) --allow-module-guard-to ${moduleGuardMock}`,
       );
-      expect(upgraded.logs.join("\n")).to.include(
-        "the safe:upgrade earlier in this block moves it to v1.5.0",
-      );
+      // What the block reads is already the upgraded Safe.
+      expect(upgraded.logs.join("\n")).not.to.include("is v1.4.1 on chain");
       expect(await readSlot(legacy, moduleGuardSlot)).to.equal(moduleGuardMock);
     });
   });

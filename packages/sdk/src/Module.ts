@@ -226,12 +226,11 @@ export abstract class Module {
     const key = `${chainId}:${address.toLowerCase()}`;
     const client = await clientFor(this, chainId);
     const count = checkedNonce(await client.getTransactionCount({ address }));
-    return checkedNonce(
-      Math.max(
-        count + (this.nonces[`queued:${key}`] ?? 0),
-        this.nonces[key] ?? 0,
-      ),
-    );
+    // The state read may have them already.
+    const queued = this.context.prepared?.covers(chainId)
+      ? 0
+      : (this.nonces[`queued:${key}`] ?? 0);
+    return checkedNonce(Math.max(count + queued, this.nonces[key] ?? 0));
   }
 
   /**

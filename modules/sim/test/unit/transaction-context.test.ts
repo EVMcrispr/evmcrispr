@@ -130,7 +130,7 @@ for (const [name, create] of [
           {
             caller = WRAPPER,
             ...rest
-          }: { caller?: Address; value?: bigint } = {},
+          }: { caller?: Address; codeAddress?: Address; value?: bigint } = {},
         ) =>
           sim.call({
             caller,
@@ -246,6 +246,29 @@ for (const [name, create] of [
       await sim.commit();
       expect(await read(DELEGATE)).toEqual([42n]);
       await sim.revert();
+    });
+
+    it("runs another contract's code as an account's own", async () => {
+      const { client, open, storage } = await start();
+      const { sim, read } = open();
+      const as_ = { caller: EOA, codeAddress: STORE };
+      await sim.checkpoint();
+      await read(WRAPPER, "0x01", as_);
+      expect(await read(WRAPPER, "0x", as_)).toEqual([42n]);
+      expect(await read(STORE)).toEqual([0n]);
+      // Its caller is who called the account.
+      expect(await read(WRAPPER, "0x04040404", as_)).toEqual([
+        as(EOA),
+        as(EOA),
+      ]);
+      await read(WRAPPER, "0x0505050505", as_);
+      // What the chain is asked meanwhile is as the transaction leaves it.
+      expect(await storage(WRAPPER, 1)).toBe(142n);
+      await read(STORE, "0x", { caller: EOA, value: 5n });
+      expect(await client.getBalance({ address: STORE })).toBe(5n);
+      await sim.commit();
+      expect(await storage(WRAPPER, 1)).toBe(142n);
+      expect(await storage(STORE, 1)).toBe(0n);
     });
 
     it("a delegatecall uses its caller's store, a call the callee's", async () => {

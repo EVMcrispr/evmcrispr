@@ -283,6 +283,19 @@ writes and `module.offchain` to record their effects for subsequent reads.
 
 ## Shared Pieces
 
+`module.getClient()` also sees what the script did before: the earlier
+transactions and, inside a `batch`, a Safe's block or a proposal, the calls
+before yours in the same transaction. Read the value you need and use it; do
+not correct it for what earlier commands did. Inside such a block the calls
+are made by the account that will execute it, without what the wrapper does
+itself: a Safe's own nonce does not move in its own block. When the state
+cannot be had, the read throws a `ProjectionError` that names both lines.
+
+An order or a schedule that spends an allowance later calls
+`reserveAllowance(module, { token, owner, spender }, id, amount)` from
+`@evmcrispr/sdk/onchain` once it is prepared, and `releaseAllowance` when it is
+cancelled or filled. The approvals of later commands then leave room for it.
+
 Use `module.getClient()` for values going into one transaction, which share
 a block. To check a deadline or nonce after a wallet prompt, use
 `module.getLiveClient()`. An action callback can be missing inside a batch

@@ -663,22 +663,36 @@ function withInheritedOptions(
   options:
     | Pick<
         InterpretOptions,
-        "batchContext" | "origin" | "simulation" | "provenance" | "box"
+        | "batchContext"
+        | "carried"
+        | "origin"
+        | "simulation"
+        | "provenance"
+        | "box"
       >
     | undefined,
 ): NodesInterpreters {
   const batchContext = options?.batchContext;
+  const carried = options?.carried;
   const origin = options?.origin;
   const simulation = options?.simulation;
   const provenance = options?.provenance;
   const box = options?.box;
-  if (!batchContext && !origin && !simulation && !provenance && !box)
+  if (
+    !batchContext &&
+    !carried &&
+    !origin &&
+    !simulation &&
+    !provenance &&
+    !box
+  )
     return interpreters;
   const inherited: Pick<
     InterpretOptions,
-    "batchContext" | "origin" | "simulation" | "provenance" | "box"
+    "batchContext" | "carried" | "origin" | "simulation" | "provenance" | "box"
   > = {};
   if (batchContext) inherited.batchContext = batchContext;
+  if (carried) inherited.carried = carried;
   if (origin) inherited.origin = origin;
   if (simulation) inherited.simulation = simulation;
   if (provenance) inherited.provenance = provenance;
@@ -705,6 +719,8 @@ export interface ExecutionResolversInput extends ResolutionInput {
   getClient: () => Promise<PublicClient>;
   /** A line that already asked a wallet or sent a transaction cannot refuse. */
   dispatchCount: () => number;
+  /** A complete action of a run that sends none. */
+  onPrepared: (action: Action) => void;
   /** Captures wrapper, fired after a command produces actions. `revert`
    *  is the line's revert-capture family (`-!>`, `-?!>`): the only error
    *  captures that observe the send itself. */
@@ -851,6 +867,7 @@ export function makeExecutionResolveCommand(
             captures: smart?.plan.captures.length ?? 0,
             crossChain: smart?.plan.crossChain,
             hasActions: batchContext?.hasActions ?? false,
+            calls: batchContext?.route?.calls.length ?? 0,
             restoreBindings: input.bindings.checkpointUserBindings(),
           }
         : undefined;
@@ -880,6 +897,13 @@ export function makeExecutionResolveCommand(
     const trackBatchActions = (res: Action[] | void): Action[] | void => {
       if (batchContext && Array.isArray(res) && res.length > 0) {
         batchContext.hasActions = true;
+        // A block passes on the very actions of its lines. What is carried is
+        // called some other way.
+        const { route } = batchContext;
+        if (route && !options?.carried)
+          for (const action of res)
+            if (isTransactionAction(action) && !route.calls.includes(action))
+              route.calls.push(action);
       }
       return res;
     };
@@ -987,6 +1011,8 @@ export function makeExecutionResolveCommand(
         checkpoint.restoreBindings();
         restoreReservations();
         if (batchContext) batchContext.hasActions = checkpoint.hasActions;
+        if (batchContext?.route)
+          batchContext.route.calls.length = checkpoint.calls;
         if (smart) {
           smart.rollbackSnapshots(checkpoint.steps);
           smart.plan.steps.length = checkpoint.steps;
@@ -1146,15 +1172,18 @@ export function makeExecutionResolveCommand(
       if (
         actions &&
         !batchContext &&
+        !options?.carried &&
         !simulated &&
         !actionCallback &&
         !input.realRun()
       ) {
         // Inline blocks return the very actions already seen on inner lines.
         for (const action of actions) {
-          if (!isTransactionAction(action) || prepared.has(action)) continue;
+          if (prepared.has(action)) continue;
           prepared.add(action);
-          await notePreparedTransaction(input.std(), action);
+          if (isTransactionAction(action))
+            await notePreparedTransaction(input.std(), action);
+          input.onPrepared(action);
         }
       }
       return trackBatchActions(actions);

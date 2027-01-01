@@ -124,6 +124,20 @@ general smart contract interaction. Scripts run in a web terminal
     needs it has (`amount`), its `end`. Read through the `client` it is
     given: the script may be on another chain by then. A date more than an
     hour away ends the box with that date.
+  - What a signature depends on and time can change (a deadline, a nonce) is
+    checked by `still` of `task.ask`, before the request and after its answer.
+  - A read after an action sees it in every kind of run, also in one that only
+    prepares, and inside a batch or a proposal that is being built: never add
+    to it what earlier commands did. A ledger of that is for blocks whose
+    route is not known. A command that makes its block's actions into something
+    else, without a `batchContext`, interprets it with `carried: {}`, and a
+    module keys what its commands did by `unseenBy(interpreters)`. Interpret a
+    block that is sent as one transaction with `collectBlock`, which gives it
+    its route (the account its calls are made by). The view has the calls and
+    not what carries them: a Safe's nonce in its own block is the old one.
+  - An order that spends an allowance later says so with `reserveAllowance`
+    once it is prepared, also with `--no-approve`, and `releaseAllowance` when
+    it is cancelled or filled. `buildApprovalActions` adds what is reserved.
   - A command that proposes or schedules its block's calls says so with
     `carry(inner, "Proposed, not executed")`, or what follows them is told
     they were made.

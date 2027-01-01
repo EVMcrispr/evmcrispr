@@ -4,7 +4,12 @@
  */
 import type { Address, Hex, PublicClient } from "viem";
 import type { Module } from "../Module";
-import type { Action, CommandExpressionNode, Report } from "../types";
+import type {
+  Action,
+  CommandExpressionNode,
+  Report,
+  TransactionAction,
+} from "../types";
 import type { CommandReport } from "../types/report";
 import type { Suggestion } from "./suggestions";
 
@@ -62,6 +67,21 @@ export interface SimulationScope {
   forks: SimulationScope[];
 }
 
+/**
+ * A transaction that is not over, on a fork: the calls of a batch made one by
+ * one, and what the chain is asked between two of them. Nothing of it stays.
+ */
+export interface OpenCalls {
+  /** Whether something else has run since, which ended it. */
+  readonly over: boolean;
+  /** Makes the next call. One that reverts throws and changes nothing. */
+  call(from: Address, action: TransactionAction): Promise<void>;
+  /** Takes back the last calls. */
+  undo(calls: number): Promise<void>;
+  request(args: { method: string; params?: unknown }): Promise<unknown>;
+  close(): Promise<void>;
+}
+
 /** The simulation the commands run in, as `module.context.simulation`. */
 export interface SimulationSession {
   /** What it runs on ("revm", "anvil"…). */
@@ -79,6 +99,9 @@ export interface SimulationSession {
    * anvil and hardhat share one node, which goes from chain to chain.
    */
   visitFork<T>(chainId: number, fn: () => Promise<T>): Promise<T>;
+  /** Opens a transaction that `sender` sends to `to` on the fork it is on,
+   *  to look at the state between its calls. */
+  openCalls(sender: Address, to?: Address): Promise<OpenCalls>;
 }
 
 /** The simulation a whole script runs in, as the host drives it. */
@@ -96,6 +119,10 @@ export interface SimulationProvider {
     authToken?: string;
     body: CommandExpressionNode[];
     report: Report & Pick<CommandReport, "entry">;
+    /** The block to fork each chain at, where one is known. */
+    base?(chainId: number): Promise<number>;
+    /** Send a batch only as its account already can. */
+    established?: boolean;
   }): Promise<RootSimulation>;
 }
 

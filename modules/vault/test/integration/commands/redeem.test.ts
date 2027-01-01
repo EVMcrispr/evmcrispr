@@ -1,4 +1,5 @@
 import "../../setup";
+import { BindingsSpace, Num } from "@evmcrispr/sdk";
 import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import { decodeFunctionData, parseAbi } from "viem";
@@ -6,6 +7,7 @@ import {
   CENTRIFUGE_JTRSY_VAULT,
   SDAI,
   SOME_ADDRESS,
+  WXDAI,
   ZERO_ADDRESS,
 } from "../../fixtures";
 
@@ -53,6 +55,64 @@ describeCommand("redeem", {
         expect((args[2] as string).toLowerCase()).to.eq(
           TEST_ACCOUNT_ADDRESS.toLowerCase(),
         );
+      },
+    },
+    {
+      name: "counts for `max` what the lines before deposit, by command or by `exec`",
+      setup: (client) =>
+        client.request({
+          method: "anvil_setBalance" as never,
+          params: [TEST_ACCOUNT_ADDRESS, "0x56bc75e2d63100000"] as never,
+        }),
+      script: `exec ${WXDAI} "deposit()" --value 80e18
+vault:deposit 40e18 into ${SDAI}
+exec ${WXDAI} "approve(address,uint256)" ${SDAI} 40e18
+exec ${SDAI} "deposit(uint256,address)" 40e18 @me
+set $shares @get(${SDAI} "balanceOf(address)(uint256)" @me)
+vault:redeem max of ${SDAI}
+set $left @get(${SDAI} "balanceOf(address)(uint256)" @me)
+set $back @get(${WXDAI} "balanceOf(address)(uint256)" @me)`,
+      validate: (actions, interpreter) => {
+        expect(actions).to.have.length(6);
+        const { args = [] } = decodeRedeem(actions[5]);
+        const read = (name: string) =>
+          Num(interpreter.getBinding(name, BindingsSpace.USER)).toBigInt();
+        expect(args[0]).to.eq(read("$shares"));
+        expect(read("$left")).to.eq(0n);
+        // All of it came back, but for what the shares round down.
+        expect(read("$back") > 80n * 10n ** 18n - 10n).to.eq(true);
+      },
+    },
+    {
+      name: "counts shares and allowance after the earlier calls of a batch",
+      setup: (client) =>
+        client.request({
+          method: "anvil_setBalance" as never,
+          params: [TEST_ACCOUNT_ADDRESS, "0x56bc75e2d63100000"] as never,
+        }),
+      script: `batch (
+  exec ${WXDAI} "deposit()" --value 90e18
+  exec ${WXDAI} "approve(address,uint256)" ${SDAI} 60e18
+  vault:deposit 45e18 into ${SDAI}
+  vault:deposit 45e18 into ${SDAI}
+  vault:redeem max of ${SDAI}
+)`,
+      validate: (actions) => {
+        const calls = (actions[0] as { actions: { data: string }[] }).actions;
+        // The first deposit leaves 15 of the 60: only the second approves.
+        expect(calls.map(({ data }) => data.slice(0, 10))).to.eql([
+          "0xd0e30db0",
+          "0x095ea7b3",
+          "0x6e553f65",
+          "0x095ea7b3",
+          "0x6e553f65",
+          "0xba087652",
+        ]);
+        expect(BigInt(`0x${calls[3].data.slice(74)}`)).to.eq(45n * 10n ** 18n);
+        const { args = [] } = decodeRedeem(calls[5] as never);
+        // A share is worth more than one WXDAI.
+        expect((args[0] as bigint) > 0n).to.eq(true);
+        expect((args[0] as bigint) < 90n * 10n ** 18n).to.eq(true);
       },
     },
   ],
