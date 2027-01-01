@@ -4,6 +4,7 @@ import "../../setup.js";
 import {
   type Action,
   ErrorException,
+  ExitSignal,
   phrase,
   RevertError,
 } from "@evmcrispr/sdk";
@@ -13,6 +14,88 @@ import { ACCOUNT, HASH, MINED, runTasks, tx } from "./tasks";
 const SIGN: Action = { type: "wallet", method: "personal_sign", params: [] };
 
 describe("A task that works", () => {
+  for (const optional of [false, true]) {
+    it(`stops on an explicit exit during work (optional=${optional})`, async () => {
+      const { done, last, sent } = runTasks(
+        {
+          go: async ({ report }) => {
+            await report.task("Read").work(
+              "read",
+              async () => {
+                throw new ExitSignal();
+              },
+              { optional },
+            );
+          },
+          next: async () => [tx()],
+        },
+        "stub:go\nstub:next",
+      );
+      const outcome = await done.catch((err) => err);
+      expect(sent).toEqual([]);
+      expect(outcome).toBeInstanceOf(ExitSignal);
+      expect(last()).toMatchObject({ state: "stopped", detail: "Stopped" });
+    });
+  }
+
+  it("shows a completion even when the task needed no steps", async () => {
+    const { done, last } = runTasks(
+      { go: async ({ report }) => report.task("Read").done("Already current") },
+      "stub:go",
+    );
+    await done;
+    expect(last()).toMatchObject({ state: "done", detail: "Already current" });
+  });
+
+  it("sends a plain RPC request without opening a transaction box", async () => {
+    const { done, sent, all } = runTasks(
+      { go: async () => [{ type: "rpc", method: "eth_chainId", params: [] }] },
+      "stub:go",
+    );
+    await done;
+    expect(sent).toHaveLength(1);
+    expect(all).toEqual([]);
+  });
+
+  it("does not start a step after its command was cancelled", async () => {
+    const controller = new AbortController();
+    const ran: string[] = [];
+    const { done } = runTasks(
+      {
+        go: async ({ report }) => {
+          const task = report.task("Save");
+          controller.abort();
+          await task.work("save", async () => {
+            ran.push("save");
+          });
+        },
+      },
+      "stub:go",
+      { signal: controller.signal },
+    );
+    await expect(done).rejects.toThrow("Execution cancelled");
+    expect(ran).toEqual([]);
+  });
+
+  it("stops a command when its first step finishes and cancels in the same turn", async () => {
+    const controller = new AbortController();
+    const ran: string[] = [];
+    const { done } = runTasks(
+      {
+        go: async ({ report }) => {
+          const task = report.task("Save");
+          await task.work("prepare", async () => {
+            controller.abort();
+          });
+          ran.push("next");
+        },
+      },
+      "stub:go",
+      { signal: controller.signal },
+    );
+    await expect(done).rejects.toThrow("Execution cancelled");
+    expect(ran).toEqual([]);
+  });
   it("fills its step with what it is busy with", async () => {
     const { done, entries, details, last } = runTasks(
       {
@@ -313,6 +396,27 @@ describe("A task that asks the wallet", () => {
     );
     return { ...run, receipts };
   };
+
+  it("cannot turn a failure after an inline send into a pre-send refusal", async () => {
+    let calls = 0;
+    const { done } = runTasks(
+      {
+        go: async ({ report }) => {
+          await report.task("Create").ask("create", tx());
+          throw new ErrorException("could not save the receipt");
+        },
+      },
+      "stub:go -?/> $ignored",
+      {
+        send: async () => {
+          calls++;
+          return MINED;
+        },
+      },
+    );
+    await expect(done).rejects.toThrow("could not save the receipt");
+    expect(calls).toBe(1);
+  });
 
   it("waits for a transaction to be mined", async () => {
     const mined = create(async () => MINED);

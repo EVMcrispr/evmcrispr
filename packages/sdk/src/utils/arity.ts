@@ -149,11 +149,12 @@ export function computeCommandArity(
       blockNodes.push(i < extracted.length ? extracted[i] : undefined);
     }
 
-    if (extracted.length === 0 && !isBlockUnion) {
-      const firstRequired = blockDefIndices
-        .map((idx) => argDefs[idx])
-        .find((d) => !d.optional);
-      if (firstRequired) missingBlockName = firstRequired.name;
+    for (let i = extracted.length; i < blockDefIndices.length; i++) {
+      const def = argDefs[blockDefIndices[i]];
+      if (!def.optional && !Array.isArray(def.type)) {
+        missingBlockName = def.name;
+        break;
+      }
     }
   }
 

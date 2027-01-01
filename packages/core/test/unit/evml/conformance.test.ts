@@ -71,6 +71,21 @@ describe("EVML conformance", () => {
           1: custom({
             request: async ({ method, params }) => {
               if (method === "eth_chainId") return "0x1";
+              // Hash-only fixtures leave receipt collection to the interpreter.
+              if (
+                method === "eth_getTransactionReceipt" &&
+                receipts?.some(
+                  (receipt) =>
+                    "transactionHash" in receipt &&
+                    receipt.transactionHash === params?.[0],
+                )
+              )
+                return {
+                  transactionHash: params?.[0],
+                  blockNumber: "0x10",
+                  status: "0x1",
+                  logs: [],
+                };
               if (method === "eth_getBlockByNumber")
                 return {
                   number: "0x10",

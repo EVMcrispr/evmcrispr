@@ -11,6 +11,55 @@ connect mydao (
 )`;
 
 describe("Rename > imported names", () => {
+  it("does not rewrite usages of an ambiguous import", () => {
+    const script = "load ens [renew]\nload aragonos [connect>renew]\nrenew x";
+    expect(prepareRename(script, { line: 3, col: 2 })).to.equal(null);
+    expect(getRenameEdits(script, { line: 1, col: 11 }, "r")).to.have.property(
+      "error",
+    );
+  });
+
+  it("leaves module-local helpers and their implicit plain forms alone", () => {
+    for (const name of ["state", "state!"]) {
+      const script = `def module n (
+  def @${name} [] number 1
+  def @a [] number @state()
+)
+load stub [@state]
+print @n:a() @state()`;
+      expect(prepareRename(script, { line: 3, col: 21 })).to.equal(null);
+      expect(getRenameEdits(script, { line: 6, col: 15 }, "s")).to.deep.equal({
+        edits: [
+          { line: 5, startCol: 11, endCol: 17, newText: "@state>@s" },
+          { line: 6, startCol: 14, endCol: 19, newText: "s" },
+        ],
+      });
+    }
+  });
+
+  it("distinguishes a module-local command from an import in its body", () => {
+    const script = `load ens [renew register]
+def module n (
+  def renew [] (
+    register a
+  )
+  def run [] (
+    renew
+  )
+)
+renew a`;
+    expect(prepareRename(script, { line: 7, col: 5 })).to.equal(null);
+    expect(prepareRename(script, { line: 4, col: 5 })?.text).to.equal(
+      "register",
+    );
+    expect(getRenameEdits(script, { line: 1, col: 11 }, "r")).to.deep.equal({
+      edits: [
+        { line: 1, startCol: 10, endCol: 15, newText: "renew>r" },
+        { line: 10, startCol: 0, endCol: 5, newText: "r" },
+      ],
+    });
+  });
+
   it("prepares a rename on an unqualified command usage", () => {
     const r = prepareRename(SCRIPT, { line: 3, col: 3 });
     expect(r).to.deep.equal({
@@ -80,6 +129,53 @@ describe("Rename > imported names", () => {
   it("rejects invalid names", () => {
     const r = getRenameEdits(SCRIPT, { line: 3, col: 3 }, "not a name");
     expect(r).to.have.property("error");
+  });
+
+  it("only emits names that are legal in an import list", () => {
+    for (const [col, name] of [
+      [3, "send!"],
+      [10, "lookup."],
+      [10, "lookup-!"],
+      [10, "lookup!"],
+    ] as const)
+      expect(getRenameEdits(SCRIPT, { line: 3, col }, name)).to.have.property(
+        "error",
+      );
+  });
+
+  it("preserves the live marker when changing the base name", () => {
+    const script = "load math [@sqrt!]\nassert @sqrt!(4) == 2";
+    expect(getRenameEdits(script, { line: 2, col: 10 }, "root")).to.deep.equal({
+      edits: [
+        { line: 1, startCol: 11, endCol: 17, newText: "@sqrt!>@root!" },
+        { line: 2, startCol: 8, endCol: 13, newText: "root!" },
+      ],
+    });
+  });
+
+  it("rejects a name that would capture another unqualified call or a definition", () => {
+    for (const suffix of ["print @other", "def @other [] number 1"]) {
+      expect(
+        getRenameEdits(`${SCRIPT}\n${suffix}`, { line: 3, col: 10 }, "other"),
+      ).to.have.property("error");
+    }
+    expect(
+      getRenameEdits(`${SCRIPT}\nprint @me`, { line: 3, col: 3 }, "print"),
+    ).to.have.property("error");
+    expect(
+      getRenameEdits(
+        `${SCRIPT}\nprint @ens:other`,
+        { line: 3, col: 10 },
+        "other",
+      ),
+    ).to.have.property("edits");
+  });
+
+  it("does not rewrite a partial script that is missing a use from its tree", () => {
+    const incomplete = `${SCRIPT}\nprint @app(`;
+    expect(
+      getRenameEdits(incomplete, { line: 3, col: 10 }, "lookup"),
+    ).to.have.property("error");
   });
 
   it("leaves qualified usages untouched", () => {

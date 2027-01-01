@@ -1,7 +1,6 @@
 import type { Abi, AbiEvent, Address, Log } from "viem";
 import {
   decodeEventLog,
-  getAbiItem,
   parseAbiItem,
   toEventSelector,
   zeroAddress,
@@ -19,7 +18,7 @@ import type { Data } from "./value";
  * to avoid coupling to viem's full TransactionReceipt type.
  */
 export interface ReceiptWithLogs {
-  logs: Log[];
+  logs: (Log & { chainId?: number })[];
 }
 
 /**
@@ -46,6 +45,12 @@ export type NativeLog =
   | { event: "Transfer"; from: Address; to: Address; value: bigint }
   | { event: "Burn"; account: Address; value: bigint };
 
+// viem compares the event selector as text. Hex case is immaterial.
+const eventTopics = (topics: Log["topics"]): Log["topics"] => {
+  const [signature, ...rest] = topics;
+  return signature ? [signature.toLowerCase() as `0x${string}`, ...rest] : [];
+};
+
 /** Reads a log the chain itself emitted for its native currency (EIP-7708);
  *  undefined for any other log, a token's `Transfer` included. */
 export function decodeNativeLog(
@@ -55,7 +60,7 @@ export function decodeNativeLog(
   try {
     const { eventName, args } = decodeEventLog({
       abi: Object.values(NATIVE_EVENTS),
-      topics: log.topics,
+      topics: eventTopics(log.topics),
       data: log.data,
     });
     return { event: eventName, ...(args as object) } as NativeLog;
@@ -66,9 +71,7 @@ export function decodeNativeLog(
 
 /** The native currency's own event: its signature is known. */
 function nativeEventAbi(capture: EventCaptureNode): AbiEvent {
-  if (capture.eventParams && capture.eventParams.length > 0)
-    return getEventAbi(capture, undefined);
-  const event = NATIVE_EVENTS[capture.eventName];
+  const event = nativeEvent(capture.eventName);
   if (!event)
     throw new ErrorException(
       `the native currency logs no "${capture.eventName}" event: it logs Transfer and Burn (EIP-7708)`,
@@ -76,57 +79,51 @@ function nativeEventAbi(capture: EventCaptureNode): AbiEvent {
   return event;
 }
 
-/**
- * Build an ABI event item from an EventCaptureNode.
- *
- * If `eventParams` is set (inline signature), constructs the event ABI from types.
- * Otherwise, looks up the event by name in the provided ABI.
- */
-function getEventAbi(
-  capture: EventCaptureNode,
-  abi: Abi | undefined,
-): AbiEvent {
-  if (capture.eventParams && capture.eventParams.length > 0) {
-    const sig = `event ${capture.eventName}(${capture.eventParams.join(",")})`;
-    try {
-      return parseAbiItem(sig) as AbiEvent;
-    } catch (err) {
-      const err_ = err as Error;
-      throw new ErrorException(
-        `invalid inline event signature "${sig}": ${err_.message}`,
-      );
-    }
-  }
-
-  if (!abi) {
-    throw new ErrorException(
-      `no ABI available for event "${capture.eventName}" decoding (use inline signature e.g. ${capture.eventName}(uint256,address))`,
-    );
-  }
-
+function inlineEvent(name: string, params: string[]): AbiEvent {
+  const sig = `event ${name}(${params.join(",")})`;
   try {
-    const item = getAbiItem({ abi, name: capture.eventName });
-    if (item?.type !== "event") {
-      throw new Error("not found");
-    }
-    return item as AbiEvent;
-  } catch {
+    return parseAbiItem(sig) as AbiEvent;
+  } catch (err) {
     throw new ErrorException(
-      `event "${capture.eventName}" not found in contract ABI`,
+      `invalid inline event signature "${sig}": ${(err as Error).message}`,
     );
   }
 }
 
+function missingEvent(name: string, abi?: Abi): never {
+  throw new ErrorException(
+    abi
+      ? `event "${name}" not found in contract ABI`
+      : `no ABI available for event "${name}" decoding (use inline signature e.g. ${name}(uint256,address))`,
+  );
+}
+
 /** An ABI, or a way to get it when it turns out to be needed. */
-type AbiSource = Abi | undefined | (() => Promise<Abi | undefined>);
+type AbiSource =
+  | Abi
+  | undefined
+  | ((chainId?: number) => Promise<Abi | undefined>);
 
 const readAbi = async (source: AbiSource): Promise<Abi | undefined> =>
   typeof source === "function" ? source() : source;
 
-const eventIn = (abi: Abi | undefined, name: string): AbiEvent | undefined =>
-  abi?.find(
+const nativeEvent = (name: string) =>
+  Object.hasOwn(NATIVE_EVENTS, name) ? NATIVE_EVENTS[name] : undefined;
+
+/** A name alone need not select a single event. The log's first topic
+ * distinguishes overloads without relying on the order of the ABI. */
+function eventsIn(abi: Abi | undefined, name: string) {
+  const events = abi?.filter(
     (item): item is AbiEvent => item.type === "event" && item.name === name,
   );
+  if (!events?.length) return undefined;
+  if (events.length === 1) return () => events[0];
+  const byTopic = new Map(
+    events.map((event) => [toEventSelector(event), event]),
+  );
+  return (log: Log) =>
+    log.topics[0] && byTopic.get(log.topics[0].toLowerCase() as `0x${string}`);
+}
 
 const isNativeLog = (log: Log): boolean =>
   log.address.toLowerCase() === NATIVE_LOG_ADDRESS;
@@ -147,16 +144,22 @@ async function singleEventReader(
   targetAbi: AbiSource,
   abiOf: (emitter: Address) => Promise<Abi | undefined>,
 ): Promise<LogReader> {
-  let event: AbiEvent;
-  if (emitter === NATIVE_LOG_ADDRESS) event = nativeEventAbi(capture);
-  else if (capture.eventParams?.length) event = getEventAbi(capture, undefined);
-  else {
-    const own = await abiOf(emitter as Address);
-    event =
-      eventIn(own, capture.eventName) ??
-      getEventAbi(capture, (await readAbi(targetAbi)) ?? own);
+  const { eventName, eventParams } = capture;
+  if (eventParams !== undefined || emitter === NATIVE_LOG_ADDRESS) {
+    const event =
+      eventParams !== undefined
+        ? inlineEvent(eventName, eventParams)
+        : nativeEventAbi(capture);
+    return { eventOf: () => event, unknown: () => false };
   }
-  return { eventOf: () => event, unknown: () => false };
+  const own = await abiOf(emitter as Address);
+  const local = eventsIn(own, eventName);
+  if (local) return { eventOf: local, unknown: () => false };
+  const abi = (await readAbi(targetAbi)) ?? own;
+  return {
+    eventOf: eventsIn(abi, eventName) ?? missingEvent(eventName, abi),
+    unknown: () => false,
+  };
 }
 
 /** A bare event name: each log is read with its own emitter's ABI, else
@@ -179,15 +182,18 @@ async function bareNameReader(
       emitters.map(async (emitter) => [emitter, await abiOf(emitter)] as const),
     ),
   );
-  const fallback = emitters.every((e) => eventIn(abis.get(e), eventName))
+  const local = new Map(
+    emitters.map((e) => [e, eventsIn(abis.get(e), eventName)]),
+  );
+  const fallback = emitters.every((e) => local.get(e))
     ? undefined
-    : eventIn(await readAbi(targetAbi), eventName);
+    : eventsIn(await readAbi(targetAbi), eventName);
   const abiFor = (log: Log) => abis.get(log.address.toLowerCase() as Address);
   return {
     eventOf: (log) =>
       isNativeLog(log)
-        ? NATIVE_EVENTS[eventName]
-        : (eventIn(abiFor(log), eventName) ?? fallback),
+        ? nativeEvent(eventName)
+        : (local.get(log.address.toLowerCase() as Address) ?? fallback)?.(log),
     unknown: (log) => !isNativeLog(log) && !abiFor(log),
   };
 }
@@ -207,10 +213,7 @@ function decodeArgs(event: AbiEvent, log: Log): Data[] | undefined {
           },
         ],
         data: log.data,
-        topics: log.topics as [
-          signature: `0x${string}`,
-          ...args: `0x${string}`[],
-        ],
+        topics: eventTopics(log.topics),
       }).args ?? [];
     if (!Array.isArray(args)) return undefined;
     // Indexed dynamic and composite values are represented by topic hashes.
@@ -242,15 +245,19 @@ export async function resolveEventCaptures(
   eventCaptures: EventCaptureNode[],
   bindingsManager: BindingsManager,
   interpretNode: NodeInterpreter,
-  abiOf: (emitter: Address) => Promise<Abi | undefined> = async () => undefined,
+  abiOf: (
+    emitter: Address,
+    chainId?: number,
+  ) => Promise<Abi | undefined> = async () => undefined,
 ): Promise<void> {
-  // Each emitter is asked for once, an unpublished one too.
+  // Each emitter is asked for once per chain, an unpublished one too.
   const asked = new Map<string, Promise<Abi | undefined>>();
-  const abiOnce = (emitter: Address) => {
-    let abi = asked.get(emitter);
+  const abiOn = (chainId?: number) => (emitter: Address) => {
+    const key = `${chainId}:${emitter.toLowerCase()}`;
+    let abi = asked.get(key);
     if (!abi) {
-      abi = abiOf(emitter);
-      asked.set(emitter, abi);
+      abi = abiOf(emitter, chainId);
+      asked.set(key, abi);
     }
     return abi;
   };
@@ -268,13 +275,31 @@ export async function resolveEventCaptures(
       logs = logs.filter((log) => log.address.toLowerCase() === emitter);
     }
     const native = emitter === NATIVE_LOG_ADDRESS;
-    const bare = !emitter && !capture.eventParams?.length;
-    const reader = bare
-      ? await bareNameReader(capture, logs, targetAbi, abiOnce)
-      : await singleEventReader(capture, emitter, targetAbi, abiOnce);
+    const bare = !emitter && capture.eventParams === undefined;
+    // Resolve metadata on each action's chain, then read the original log
+    // order so an occurrence index still counts across all the receipts.
+    const groups = new Map<number | undefined, Log[]>();
+    for (const log of logs) {
+      const group = groups.get(log.chainId);
+      if (group) group.push(log);
+      else groups.set(log.chainId, [log]);
+    }
+    if (!logs.length) groups.set(receipt.logs[0]?.chainId, []);
+    const readers = new Map<number | undefined, LogReader>();
+    for (const [chainId, group] of groups) {
+      const target =
+        typeof targetAbi === "function" ? () => targetAbi(chainId) : targetAbi;
+      const lookup = abiOn(chainId);
+      const reader =
+        bare ||
+        (groups.size > 1 && !native && capture.eventParams === undefined)
+          ? await bareNameReader(capture, group, target, lookup)
+          : await singleEventReader(capture, emitter, target, lookup);
+      readers.set(chainId, reader);
+    }
 
-    const nativeEvent = bare ? NATIVE_EVENTS[capture.eventName] : undefined;
-    const nativeTopic = nativeEvent && toEventSelector(nativeEvent);
+    const knownNative = bare ? nativeEvent(capture.eventName) : undefined;
+    const nativeTopic = knownNative && toEventSelector(knownNative);
     // Whether a contract emitted an event of the native one's signature,
     // which may be one that cannot be read.
     let fromContract = false;
@@ -283,8 +308,13 @@ export async function resolveEventCaptures(
     const decodedLogs: { args: Data[]; native: boolean; unread: number }[] = [];
     for (const log of logs) {
       const isNative = isNativeLog(log);
-      if (nativeTopic && !isNative && log.topics[0] === nativeTopic)
+      if (
+        nativeTopic &&
+        !isNative &&
+        log.topics[0]?.toLowerCase() === nativeTopic
+      )
         fromContract = true;
+      const reader = readers.get(log.chainId)!;
       const event = reader.eventOf(log);
       const args = event && decodeArgs(event, log);
       if (args !== undefined)
@@ -298,7 +328,7 @@ export async function resolveEventCaptures(
           `no ${capture.eventName} of the native currency in the transaction logs: a chain logs them from Glamsterdam (EIP-7708) on`,
         );
       // One of the logs may be it: says what would tell.
-      if (unread > 0) getEventAbi(capture, undefined);
+      if (unread > 0) missingEvent(capture.eventName);
       const filterInfo = capture.contractFilter
         ? ` from filtered contract`
         : "";

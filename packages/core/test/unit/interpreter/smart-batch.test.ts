@@ -1,9 +1,19 @@
 import { describe, expect, it } from "bun:test";
-import { BindingsSpace, defineCommand, ErrorException } from "@evmcrispr/sdk";
-import type { SmartBatchAction } from "@evmcrispr/sdk/host";
+import {
+  BindingsSpace,
+  defineCommand,
+  ErrorException,
+  passOn,
+} from "@evmcrispr/sdk";
+import { plannedActions, type SmartBatchAction } from "@evmcrispr/sdk/host";
 import {
   COMPOSABLE_EXECUTOR_ABI,
+  getSmartCompileContext,
+  type Live,
   lowerSmartBatch,
+  rawParam,
+  runtimeValue,
+  toWord,
 } from "@evmcrispr/sdk/onchain";
 import {
   deserializeSmartBatchPlan,
@@ -183,6 +193,110 @@ loop ${control} extra
       ).rejects.toThrow("takes no arguments");
     }
   });
+  it("keeps earlier snapshots and discards only the refused command's reads", async () => {
+    const evm = new Interpreter(createEvml().registry, { account, chainId: 1 });
+    const commands = evm.getModule("std")!.commands;
+    let previous: Live | undefined;
+    let discarded: Live | undefined;
+    const kept: Live[] = [];
+    const retried: Live[] = [];
+    for (const name of ["remember", "discardread", "reuse"]) {
+      commands[name] = defineCommand({
+        name,
+        smartSupport: { kind: "runtime" },
+        args: [],
+        async run(module) {
+          const ctx = getSmartCompileContext(module)!;
+          const state = ctx.interpreters.batchContext!.smartState!;
+          const amount = (word: bigint) => ({
+            ...runtimeValue(
+              rawParam(toWord(word)),
+              { type: "uint256" },
+              state.plan.salt,
+            ),
+            scale: 6,
+          });
+          previous ??= amount(1n);
+          discarded ??= amount(2n);
+          if (name === "discardread") {
+            retried.push(await state.snapshot(ctx, discarded));
+            throw new ErrorException("discard partial read");
+          }
+          kept.push(await state.snapshot(ctx, previous));
+          if (name === "reuse")
+            retried.push(await state.snapshot(ctx, discarded));
+          return passOn([{ to: target, data: "0x12345678" }]);
+        },
+      });
+    }
+    const [action] = await evm.interpret(`batch !(
+      remember
+      discardread -/> $failed
+      reuse
+    )`);
+    expect(kept[0].scale).toBe(6);
+    expect(kept[1]).toBe(kept[0]);
+    expect(retried).toHaveLength(2);
+    expect(retried[1]).not.toBe(retried[0]);
+    const { plan } = action as SmartBatchAction;
+    const restored = deserializeSmartBatchPlan(serializeSmartBatchPlan(plan));
+    expect(lowerSmartBatch(restored)).toEqual(lowerSmartBatch(plan));
+    const steps = restored.steps;
+    expect(steps.map((step) => step.label)).toEqual([
+      "snapshot runtime value",
+      "remember",
+      "snapshot runtime value",
+      "reuse",
+    ]);
+  });
+
+  it("restores cross-chain routing after a refused command", async () => {
+    for (const prior of [false, true]) {
+      const evm = new Interpreter(createEvml().registry, {
+        account,
+        chainId: 1,
+      });
+      evm.getModule("std")!.commands.remote = defineCommand({
+        name: "remote",
+        smartSupport: { kind: "runtime" },
+        args: [],
+        async run() {
+          return passOn([{ to: target, data: "0x12345678", crossChain: true }]);
+        },
+      });
+      const [action] = await evm.interpret(`batch !(
+        ${prior ? "remote" : ""}
+        remote -> [$unavailable] -/> $failed
+        send @me --value 1
+      )`);
+      const plan = (action as SmartBatchAction).plan;
+      expect(plan.steps).toHaveLength(prior ? 2 : 1);
+      expect(String(evm.getBinding("$failed", BindingsSpace.USER))).toBe(
+        "true",
+      );
+      expect(plan.crossChain).toBe(prior ? true : undefined);
+    }
+  });
+
+  it("refuses a module's conditional loop exit without a surrounding loop", async () => {
+    const evm = new Interpreter(createEvml().registry, { account, chainId: 1 });
+    evm.getModule("std")!.commands.leave = defineCommand({
+      name: "leave",
+      smartSupport: { kind: "runtime" },
+      args: [],
+      async run(module) {
+        await smartLoopControl(module, "break");
+      },
+    });
+    await expect(
+      evm.interpret(`batch !(
+      if @bool!(${target}::!{f()(uint256)} > 0) (
+        leave
+      )
+    )`),
+    ).rejects.toThrow("inside a loop");
+  });
+
   it("restores loop flags when a caught command fails after emitting a control step", async () => {
     const evm = new Interpreter(tag.registry, { account, chainId: 1 });
     evm.getModule("std")!.commands.discard = defineCommand({
@@ -207,6 +321,17 @@ exec ${target} "g(uint256)" 7
     const tail = plan.steps.at(-1)!;
     expect(tail.kind === "composable" && tail.condition).toBeUndefined();
   });
+  it("marks only calls inside the runtime condition as conditional", async () => {
+    const { plan } = await compile(`if @bool!(${target}::!{f()(uint256)} > 0) (
+exec ${target} "g(uint256)" 1
+)
+exec ${target} "g(uint256)" 2`);
+    expect(plannedActions(plan).map((entry) => entry.conditional)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
   it("scopes conditional bindings and rejects unsupported branch effects", async () => {
     const condition = `@bool!(${target}::!{f()(uint256)} > 0)`;
     await expect(
@@ -231,6 +356,30 @@ send ${target} --value 1
 )`),
     ).rejects.toThrow("short calldata");
   });
+  it("rejects build-time effects after a conditional loop continue", async () => {
+    await expect(
+      compile(`loop $i of [1] (
+  if @bool!(${target}::!{f()(uint256)} > 0) (
+    loop continue
+  )
+  print hello
+)`),
+    ).rejects.toThrow("build-time operations");
+  });
+
+  it("iterates repeated record keys as ordered pairs in a smart batch", async () => {
+    const { plan } = await compile(`loop $pair of [rate:11 rate:22] (
+  set [$key $amount] $pair
+  exec ${target} "g(string,uint256)" $key $amount
+)`);
+    expect(
+      plan.steps.map((step) => step.kind === "composable" && step.call?.args),
+    ).toEqual([
+      ["rate", 11n],
+      ["rate", 22n],
+    ]);
+  });
+
   it("validates runtime loop bounds and array element types", async () => {
     for (const [limit, message] of [
       [0, "between 1 and 256"],
@@ -271,6 +420,36 @@ exec ${target} "g(uint256)" $v
       ),
     ).rejects.toThrow("nonnegative");
   });
+  it("uses a build-time read before the first smart action, even after a caught refusal", async () => {
+    const reads: string[] = [];
+    const evm = new Interpreter(tag.registry, {
+      account,
+      chainId: 1,
+      transports: {
+        1: custom({
+          request: async ({ method }) => {
+            if (method === "eth_getBlockByNumber")
+              return { number: "0x10", hash: toWord(1n), timestamp: "0x1" };
+            reads.push(method);
+            if (method !== "eth_call") throw new Error(method);
+            return toWord(37n);
+          },
+        }),
+      },
+    });
+    const [action] = await evm.interpret(`batch !(
+      send ${target} --gas 21000 -/> $failed
+      set $amount ${target}::{amount()(uint256)}
+      exec ${target} "g(uint256)" $amount
+    )`);
+    const steps = (action as SmartBatchAction).plan.steps;
+    expect(steps).toHaveLength(1);
+    expect(steps[0].kind === "composable" && steps[0].call?.args).toEqual([
+      37n,
+    ]);
+    expect(reads).toEqual(["eth_call"]);
+  });
+
   it("retains ordinary read restrictions and rejects per-step envelopes", async () => {
     await expect(
       compile(
@@ -300,6 +479,73 @@ exec ${target} "g(uint256)" $v
     );
     expect(action.plan.steps).toHaveLength(3);
   });
+  it("does not restore a plan with a coerced salt or unsupported route", async () => {
+    const { plan } = await compile(`send ${target} --value 4`);
+    const raw = JSON.parse(serializeSmartBatchPlan(plan));
+    for (const change of [
+      { salt: [plan.salt] },
+      { route: "unknown" },
+      { chainId: 0 },
+      { account: "0x12" },
+      { version: 2 },
+      { steps: null },
+    ])
+      expect(() =>
+        deserializeSmartBatchPlan(JSON.stringify({ ...raw, ...change })),
+      ).toThrow("invalid smart-batch plan");
+  });
+
+  it("rejects an ambiguous step instead of treating it as a transaction when lowering", async () => {
+    const { plan } = await compile(`send ${target} --value 4`);
+    const [step] = plan.steps;
+    for (const change of [
+      { steps: [{ ...step, kind: "other" }] },
+      { steps: [{ ...step, action: null }] },
+      { steps: [{ ...step, action: { to: target, operation: 2 } }] },
+      { steps: [{ ...step, action: { to: target, data: "0x123" } }] },
+      { crossChain: "false" },
+    ])
+      expect(() =>
+        deserializeSmartBatchPlan(
+          serializeSmartBatchPlan({ ...plan, ...change } as typeof plan),
+        ),
+      ).toThrow("invalid smart-batch plan");
+  });
+
+  it("rejects a restored call with malformed wire inputs", async () => {
+    const { plan } = await compile(`exec ${target} "f(uint256)" 4`);
+    const [step] = plan.steps;
+    if (step.kind !== "composable") throw Error("expected composable step");
+    const [to, value, data] = step.execution.inputParams;
+    for (const inputParams of [
+      [value, to, data],
+      [to, { ...value, paramData: "0x00" }, data],
+      [to, value, { ...data, fetcherType: 3 }],
+      [to, value, { ...data, paramData: ["0x00"] }],
+      [],
+    ]) {
+      const raw = JSON.parse(serializeSmartBatchPlan(plan));
+      raw.steps[0].execution.inputParams = inputParams;
+      expect(() => deserializeSmartBatchPlan(JSON.stringify(raw))).toThrow(
+        "invalid smart-batch plan",
+      );
+    }
+  });
+
+  it("rejects JSON numbers that round to a different plan version or chain", async () => {
+    const { plan } = await compile(`send ${target} --value 4`);
+    const raw = serializeSmartBatchPlan(plan);
+    for (const invalid of [
+      raw.replace('"version":1', '"version":1.00000000000000001'),
+      raw.replace('"chainId":1', '"chainId":9007199254740993'),
+    ]) {
+      expect(invalid).not.toBe(raw);
+      expect(() => deserializeSmartBatchPlan(invalid)).toThrow(
+        "safe JSON integers",
+      );
+    }
+  });
+
   it("round-trips JSON plans and rejects dynamic short calldata", async () => {
     const action = await compile(
       `send ${target} --value 4\nexec ${target} "f() returns (uint256)" -> [$x]\nsend ${target} --data 0x12345678 --value $x`,

@@ -6,6 +6,7 @@ import {
   keccak256,
   pad,
   parseAbi,
+  toEventSelector,
   toHex,
   zeroAddress,
 } from "viem";
@@ -103,6 +104,83 @@ async function resolveWith(
 describe("event captures and native currency logs (EIP-7708)", () => {
   const native = transferLog(NATIVE_LOG_ADDRESS, ALICE, BOB, 5n);
   const token = transferLog(TOKEN, BOB, ALICE, 9n);
+
+  it("counts logs in dispatch order when one address has different ABIs on two chains", async () => {
+    const changed = parseAbi(["event Transfer(uint256 amount)"]);
+    const logs = [
+      { ...token, chainId: 1 },
+      {
+        ...token,
+        chainId: 10,
+        topics: [toEventSelector(changed[0])] satisfies Log["topics"],
+        data: toHex(17n, { size: 32 }),
+      },
+      { ...token, chainId: 1 },
+    ];
+    const bindings = new BindingsManager();
+    const asked: (number | undefined)[] = [];
+    await resolveEventCaptures(
+      { logs },
+      undefined,
+      [
+        capture(undefined, "Transfer", ["value"], 1),
+        capture("$token", "Transfer", ["filtered"], 1),
+      ],
+      bindings,
+      async () => TOKEN,
+      async (_, chainId) => {
+        asked.push(chainId);
+        return chainId === 10 ? changed : ERC20;
+      },
+    );
+    for (const name of ["$value", "$filtered"])
+      expect(String(bindings.getBindingValue(name, USER))).toBe("17");
+    expect(asked).toEqual([1, 10]);
+  });
+
+  it("uses the log's signature to choose between overloads of an event", async () => {
+    const abi = parseAbi([
+      "event Paid(address recipient)",
+      "event Paid(uint256 amount)",
+    ]);
+    const log = {
+      address: TOKEN,
+      topics: [keccak256(toHex("Paid(uint256)"))],
+      data: encodeAbiParameters([{ type: "uint256" }], [12n]),
+    } as unknown as Log;
+    for (const filter of [undefined, "$token"]) {
+      if (filter) log.topics[0] = `0x${log.topics[0]!.slice(2).toUpperCase()}`;
+      const get = await resolveWith(
+        [log],
+        capture(filter, "Paid", ["amount"]),
+        abi,
+      );
+      expect(String(get("amount"))).toBe("12");
+    }
+  });
+
+  it("an inline event with no parameters needs no published ABI", async () => {
+    const log = {
+      address: TOKEN,
+      topics: [keccak256(toHex("Ready()"))],
+      data: "0x",
+    } as unknown as Log;
+    for (const filter of [undefined, "$token"])
+      await resolveWith(
+        [log],
+        { ...capture(filter, "Ready", []), eventParams: [] },
+        undefined,
+        async () => {
+          throw new Error("no lookup for an inline signature");
+        },
+      );
+  });
+
+  it("does not mistake an inherited property for a native event", async () => {
+    await expect(
+      resolve([native], capture("$eth", "constructor", [])),
+    ).rejects.toThrow("logs Transfer and Burn");
+  });
 
   it("a native filter (the zero address) captures the native transfer", async () => {
     const get = await resolve(

@@ -174,8 +174,8 @@ function evaluateBoolean(tokens: unknown[], nodes?: Nodes): unknown {
         prevWasValue = false;
         continue;
       }
+      detectMissingSpaces(token, ALL_BOOL);
     }
-    if (typeof token === "string") detectMissingSpaces(token, ALL_BOOL);
     values.push({ value: original, node: nodes?.[i] });
     prevWasValue = true;
   }

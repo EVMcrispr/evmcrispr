@@ -65,15 +65,6 @@ export default defineCommand({
     const chainId = await module.getChainId();
     const from = await module.getSender();
 
-    const mismatch = txActions.find(
-      (a) => a.from && a.from.toLowerCase() !== from.toLowerCase(),
-    );
-    if (mismatch) {
-      throw new ErrorException(
-        `action from ${mismatch.from} does not match batch sender ${from}`,
-      );
-    }
-
     const batched: BatchedAction = {
       type: "batched",
       chainId,

@@ -39,6 +39,8 @@ set $bal @balance(DAI @token(DAI))
 
 ## On-chain face (@balance!)
 
-Read a balance on-chain at assertion time: the native balance for ETH, or an ERC-20 balanceOf for any token symbol or address.
+The token and holder can both come from live reads. At assertion time,
+the zero token address selects the holder's native balance. Other token
+addresses use the ERC-20 `balanceOf` call.
 
 #

@@ -112,6 +112,25 @@ afterAll(() => anvil?.kill());
 
 const n = (from: Address, type = "uint256") => `${from}::!{n()(${type})}`;
 
+it("checks both bounds of a signed read passed as a narrower unsigned argument", async () => {
+  const signed = at(7);
+  // SECOND returns its second word without validating the ABI. A caller
+  // that drops either check would receive 77 even for an invalid first word.
+  const action = await compile(
+    `assert ${SECOND}::!{f(uint8,uint256)(uint256) ${n(signed, "int256")} 77} == 77`,
+  );
+  for (const value of [0n, 255n, 256n, -1n]) {
+    await installConstantMock(
+      client,
+      signed,
+      words(BigInt.asUintN(256, value)),
+    );
+    const call = client.call({ to: action.to, data: action.data });
+    if (value >= 0n && value <= 255n) await call;
+    else await expect(call).rejects.toThrow();
+  }
+});
+
 describe("an answer longer than its declared type", () => {
   for (const [name, from] of [
     ["exact", EXACT],

@@ -198,13 +198,19 @@ export async function withSmartLoopBoundary<T>(
 }
 
 /** Runtime loops are bounded unrollings; exceeding the bound reverts atomically. */
-export function smartIterationLimit(value: unknown = 32): number {
+export function smartIterationLimit(
+  value: unknown = 32,
+  fixedLength?: number,
+): number {
   const n = Num(value);
   if (!n.isInteger() || n.lt(Num(1)) || n.gt(Num(256)))
     throw new ErrorException(
       "runtime iteration limit must be an integer between 1 and 256",
     );
-  return Number(n.toBigInt());
+  const limit = Number(n.toBigInt());
+  if (fixedLength !== undefined && fixedLength > limit)
+    throw new ErrorException("runtime array exceeds the iteration limit");
+  return limit;
 }
 
 /** Snapshot every selected element before running any iteration's writes. */

@@ -1,6 +1,7 @@
 import type { WalletAction } from "@evmcrispr/sdk";
 import {
   bytes as asBytes,
+  assertTypedDataIntegers,
   defineCommand,
   ErrorException,
   NodeType,
@@ -9,7 +10,12 @@ import {
   phrase,
 } from "@evmcrispr/sdk";
 
-import { getTypesForEIP712Domain, hashDomain, hashStruct } from "viem";
+import {
+  getTypesForEIP712Domain,
+  hashDomain,
+  hashStruct,
+  stringToHex,
+} from "viem";
 import type Std from "..";
 
 const { VariableIdentifier } = NodeType;
@@ -44,8 +50,6 @@ export default defineCommand({
     { message: messageArg },
     { opts, node, interpreters, report },
   ) {
-    const message = messageArg?.value;
-
     const typedDataJSON = opts.typed?.value;
     const [varNode] = node.args;
 
@@ -56,12 +60,12 @@ export default defineCommand({
     }
 
     // If --typed is provided, only 1 arg needed; otherwise 2
-    if (typedDataJSON && node.args.length !== 1) {
+    if (typedDataJSON !== undefined && node.args.length !== 1) {
       throw new ErrorException(
         "sign --typed expects exactly 1 argument (the variable name)",
       );
     }
-    if (!typedDataJSON && node.args.length !== 2) {
+    if (typedDataJSON === undefined && node.args.length !== 2) {
       throw new ErrorException(
         "sign expects exactly 2 arguments (variable and message)",
       );
@@ -83,8 +87,11 @@ export default defineCommand({
     let title: Phrase | "Sign a message" = "Sign a message";
     let hashes: Phrase | undefined;
 
-    if (typedDataJSON) {
+    if (typedDataJSON !== undefined) {
+      // Both the hardware-wallet hashes and a host's review must see the
+      // exact integers the script supplied, including inside arrays.
       const typed = JSON.parse(typedDataJSON);
+      assertTypedDataIntegers(typedDataJSON);
       const types = {
         EIP712Domain: getTypesForEIP712Domain({ domain: typed.domain ?? {} }),
         ...typed.types,
@@ -120,7 +127,7 @@ export default defineCommand({
       action = {
         type: "wallet",
         method: "personal_sign",
-        params: [message, account],
+        params: [stringToHex(messageArg!.value), account],
       };
     }
 

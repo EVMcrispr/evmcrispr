@@ -160,7 +160,10 @@ export const runErrorCase = (
 export const createInterpreter = (
   script: string,
   _client: PublicClient,
-  opts: { chainId?: number } = {},
+  opts: {
+    chainId?: number;
+    onAction?: Parameters<Interpreter["interpret"]>[1];
+  } = {},
 ): TestInterpreter => {
   const { ast } = parseScript(script);
   // Tests run against Gnosis by default. `chainId` starts the interpreter on
@@ -176,7 +179,7 @@ export const createInterpreter = (
     ast,
     script,
     evm,
-    interpret: () => evm.interpret(script),
+    interpret: () => evm.interpret(script, opts.onAction),
     getBinding: evm.getBinding.bind(evm),
     getModule: evm.getModule.bind(evm),
     getAllModules: evm.getAllModules.bind(evm),
@@ -202,6 +205,7 @@ export const preparingExpression = async (
   client: PublicClient,
   module?: string,
   preamble = "",
+  onAction?: Parameters<Interpreter["interpret"]>[1],
 ): Promise<[Awaited<any>, HelperFunctionNode]> => {
   const script = `
   ${module ? `load ${module}` : ""}
@@ -210,7 +214,7 @@ export const preparingExpression = async (
   set $res ${expression}
   `;
 
-  const i = createInterpreter(script, client);
+  const i = createInterpreter(script, client, { onAction });
 
   const setCommands = i.ast.body.filter(
     (n: Node) => (n as CommandExpressionNode).name === "set",

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import "../../setup.js";
 
 import type { Action } from "@evmcrispr/sdk";
-import { BindingsSpace } from "@evmcrispr/sdk";
+import { BindingsSpace, text } from "@evmcrispr/sdk";
 import { custom } from "viem";
 import { evml, Interpreter } from "../../../src/index";
 
@@ -35,6 +35,80 @@ describe("Interpreter - action callback", () => {
     return { seen, returned };
   };
 
+  it("can run again without carrying over symbols or the script's acting context", async () => {
+    const logs: string[] = [];
+    const runtime = new Interpreter(evml.registry, {
+      onLog: (line) => logs.push(line),
+    });
+    runtime.bindingsManager.setBinding(
+      "$seed",
+      text("host"),
+      BindingsSpace.USER,
+    );
+    for (let i = 0; i < 2; i++) {
+      await runtime.interpret(`print $seed
+set $seed changed
+set $local 7
+switch gnosis --as ${ACCOUNT}`);
+      expect(await runtime.getChainId()).toBe(100);
+    }
+    expect(logs).toEqual(["host", "host"]);
+    await runtime.interpret("print $seed");
+    expect(await runtime.getChainId()).toBe(1);
+    expect(runtime.getBinding("$local", BindingsSpace.USER)).toBeUndefined();
+    await expect(runtime.getConnectedAccount()).rejects.toThrow(
+      "No connected account",
+    );
+    runtime.switchChainId(10);
+    runtime.setConnectedAccount(ACCOUNT);
+    await runtime.interpret("set $who @me");
+    expect(await runtime.getChainId()).toBe(10);
+    expect(await runtime.getConnectedAccount()).toBe(ACCOUNT);
+  });
+
+  it("a parse failure cannot leave a previous script's bindings and account visible", async () => {
+    const runtime = new Interpreter(evml.registry);
+    await runtime.interpret(`set $previous 7\nswitch gnosis --as ${ACCOUNT}`);
+    await expect(runtime.interpret("if true (")).rejects.toThrow(
+      "Parse errors",
+    );
+    expect(runtime.getBinding("$previous", BindingsSpace.USER)).toBeUndefined();
+    expect(await runtime.getChainId()).toBe(1);
+    await expect(runtime.getConnectedAccount()).rejects.toThrow(
+      "No connected account",
+    );
+    await runtime.interpret("set $ok true");
+    expect(runtime.getBinding("$ok", BindingsSpace.USER)).toBe(true);
+  });
+
+  it("keeps a synchronous host response valid with cancellation enabled", async () => {
+    const runtime = new Interpreter(evml.registry, {
+      account: ACCOUNT,
+      transports: { 1: fakeTransport },
+    });
+    // @ts-expect-error A JavaScript host may return synchronously.
+    const actions = await runtime.interpret(EXEC, () => undefined, {
+      signal: new AbortController().signal,
+    });
+    expect(actions).toHaveLength(1);
+  });
+
+  it("releases a failed run and rejects overlapping scripts before touching the active one", async () => {
+    const runtime = new Interpreter(evml.registry, {
+      account: ACCOUNT,
+      transports: { 1: fakeTransport },
+    });
+    const active = runtime.interpret(EXEC, async () => {
+      await expect(runtime.interpret("set $other 1")).rejects.toThrow(
+        "already running",
+      );
+      throw new Error("host declined");
+    });
+    await expect(active).rejects.toThrow("host declined");
+    await runtime.interpret("set $accepted true");
+    expect(runtime.getBinding("$accepted", BindingsSpace.USER)).toBe(true);
+  });
+
   it("executes a top-level action once", async () => {
     const { seen, returned } = await interpretCounting(EXEC);
     expect(seen.length).toBe(1);
@@ -63,6 +137,35 @@ describe("Interpreter - action callback", () => {
     );
     expect(seen.length).toBe(2);
     expect(returned.length).toBe(2);
+  });
+
+  it("checks the core once before delivering a batch, without evaluating the checks early", async () => {
+    const runtime = new Interpreter(evml.registry, { account: ACCOUNT });
+    let code = "0x";
+    let reads = 0;
+    runtime.setClient({
+      getCode: async () => {
+        reads++;
+        return code;
+      },
+    } as never);
+    const script = `batch (
+  ${EXEC}
+  assert @balance!(ETH @me) > 0
+  assert @balance!(ETH @me) < 100
+)`;
+    const sent: Action[] = [];
+    const send = async (action: Action) => sent.push(action);
+    await runtime.interpret(script);
+    expect(reads).toBe(0);
+    await expect(runtime.interpret(script, send)).rejects.toThrow(
+      /core.*not deployed/i,
+    );
+    expect(sent).toHaveLength(0);
+    code = "0x6080";
+    await runtime.interpret(script, send);
+    expect(sent).toHaveLength(1);
+    expect(reads).toBe(2);
   });
 
   it("executes a batch as a single batched action", async () => {
@@ -94,7 +197,7 @@ describe("Interpreter - tx captures", () => {
     let sent = 0;
     await interpreter.interpret(script, async (_action) => {
       sent += 1;
-      return { transactionHash: HASH(sent), logs: [] };
+      return { status: "success", transactionHash: HASH(sent), logs: [] };
     });
     const value = (name: string) =>
       interpreter.getBinding(name, BindingsSpace.USER);
@@ -151,7 +254,7 @@ describe("Interpreter - tx captures", () => {
         `if @bool(1 > 0) (\n  ${EXEC}\n) -!> [$reason]`,
         async () => {
           sent += 1;
-          return { transactionHash: HASH(sent), logs: [] };
+          return { status: "success", transactionHash: HASH(sent), logs: [] };
         },
       ),
     ).rejects.toThrow(/not supported on block commands/);

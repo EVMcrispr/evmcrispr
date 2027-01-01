@@ -1,4 +1,4 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException } from "@evmcrispr/sdk";
 import type Receipts from "..";
 import { requireReceipt, resolveTxContext } from "../utils/txContext";
 
@@ -22,6 +22,11 @@ export default defineHelper({
     const chain = chainArg?.toString();
 
     const ctx = await resolveTxContext(module, hash, chain);
-    return requireReceipt(ctx).status === "success";
+    const { status } = requireReceipt(ctx);
+    if (status !== "success" && status !== "reverted")
+      throw new ErrorException(
+        `The receipt for ${ctx.hash} has no execution status`,
+      );
+    return status === "success";
   },
 });

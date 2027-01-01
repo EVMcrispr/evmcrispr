@@ -1,4 +1,6 @@
 import { ErrorException } from "../errors";
+import { Num } from "./Num";
+import { isTagged } from "./value";
 
 /** Verbatim interpolation escape hatch — see `evml.raw(...)`. */
 export class EvmlRaw {
@@ -25,20 +27,20 @@ export type EvmlValue =
 const HEX_RE = /^0x[a-fA-F0-9]*$/;
 
 /**
- * Escape a string for a single-quoted EVML string literal. Every escape
+ * Quote a string for an EVML string literal. Every escape
  * produced here is understood by the string parser's `ESCAPE_RE`
  * (`packages/core/src/parsers/primaries/literals/string.ts`); control
  * characters go through `\u{...}` so no raw byte can terminate the quote.
  */
-function escapeString(value: string): string {
+export function quoteString(value: string, quote: "'" | '"' = "'"): string {
   let out = "";
   for (const ch of value) {
     switch (ch) {
       case "\\":
         out += "\\\\";
         break;
-      case "'":
-        out += "\\'";
+      case quote:
+        out += `\\${quote}`;
         break;
       case "\n":
         out += "\\n";
@@ -55,15 +57,14 @@ function escapeString(value: string): string {
       }
     }
   }
-  return out;
+  return quote + out + quote;
 }
 
 /**
  * Serialize a JS value into EVML source text.
  *
  * - hex-looking strings (`0x...`) are spliced bare so `${addr}` yields an
- *   address/bytes literal; quote manually or use `evml.raw` for the rare
- *   hex-looking *string* case
+ *   address/bytes literal. Use `text(...)` to preserve hex-looking text.
  * - other strings become single-quoted literals, injection-safe
  * - numbers/bigints become decimal literals (negatives are valid EVML)
  * - arrays become space-separated `[a b c]` EVML arrays
@@ -80,9 +81,33 @@ export function serializeEvmlValue(value: unknown, index?: number): string {
 
   if (value instanceof EvmlRaw) return value.text;
 
+  if (value instanceof Num) {
+    if (value.unit !== 1n)
+      throw new EvmlSerializationError(
+        `A numeric literal cannot carry an encoding scale${at}. Pass .toScaledBigInt() for base units or .scale(1n) for the unscaled value.`,
+      );
+    // Num's display stops after 18 decimal places. Keep longer and
+    // non-terminating fractions exact as an EVML calculation.
+    const literal = value.toString();
+    return Num.fromDecimalString(literal).eq(value)
+      ? literal
+      : `@std:num(${value.num} / ${value.den})`;
+  }
+
+  // Tagged data also has toString(), but is never a script fragment.
+  if (isTagged(value)) {
+    if (value.kind === "Text") {
+      const literal = quoteString(value.value);
+      return HEX_RE.test(value.value) ? `@std:str(${literal})` : literal;
+    }
+    if (value.kind === "Bytes" && value.value.length === 42)
+      return `@std:bytes(${value.value})`;
+    return value.value;
+  }
+
   switch (typeof value) {
     case "string":
-      return HEX_RE.test(value) ? value : `'${escapeString(value)}'`;
+      return HEX_RE.test(value) ? value : quoteString(value);
     case "bigint":
       return value.toString();
     case "number": {
@@ -91,6 +116,10 @@ export function serializeEvmlValue(value: unknown, index?: number): string {
           `Cannot interpolate non-finite number ${value}${at}`,
         );
       }
+      if (Number.isInteger(value) && !Number.isSafeInteger(value))
+        throw new EvmlSerializationError(
+          `Cannot interpolate unsafe integer ${value}${at}. Pass a bigint instead.`,
+        );
       const text = value.toString();
       // toString() switches to exponent notation for very large/small
       // magnitudes, which EVML's grammar doesn't accept.

@@ -90,12 +90,12 @@ function findMatchingBrace(src: string, openIdx: number): number {
 
 /** A number goes between quotes: an amount in base units does not fit the
  *  number of most JSON readers, which would round it. */
-function toJson(value: Data): string {
-  if (value instanceof Num)
-    return `"${value.isInteger() ? value.toBigInt() : value}"`;
+function toJson(key: string, value: Data): string {
+  if (value instanceof Num) return JSON.stringify(toPlainJson(key, value));
   if (typeof value === "bigint" || typeof value === "number")
     return `"${value}"`;
-  if (Array.isArray(value)) return `[${value.map(toJson).join(",")}]`;
+  if (Array.isArray(value))
+    return `[${value.map((item) => toJson(key, item)).join(",")}]`;
   return JSON.stringify(unwrap(value)) ?? "null";
 }
 
@@ -128,9 +128,9 @@ function toPlainJson(key: string, value: Data): string {
 }
 
 function buildObject(entries: TemplateEntry[], values: Data[]): string {
-  if (values.length < entries.length) {
+  if (values.length !== entries.length) {
     throw new ErrorException(
-      `@json.format: expected ${entries.length} values but got ${values.length}`,
+      `@json.format: expected ${entries.length} value${entries.length === 1 ? "" : "s"} but got ${values.length}`,
     );
   }
 
@@ -138,6 +138,8 @@ function buildObject(entries: TemplateEntry[], values: Data[]): string {
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     const val = values[i];
+    if (fields.has(entry.key))
+      throw new ErrorException(`@json.format: duplicate key "${entry.key}"`);
 
     if (entry.children) {
       if (!Array.isArray(val)) {
@@ -149,7 +151,7 @@ function buildObject(entries: TemplateEntry[], values: Data[]): string {
     } else {
       fields.set(
         entry.key,
-        entry.plain ? toPlainJson(entry.key, val) : toJson(val),
+        entry.plain ? toPlainJson(entry.key, val) : toJson(entry.key, val),
       );
     }
   }

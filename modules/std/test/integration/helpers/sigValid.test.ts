@@ -52,6 +52,13 @@ describeHelper(
         },
       },
       {
+        name: "does not accept a message that would round to the signed integer",
+        input: `@sigValid(${SIGNER_ADDRESS} '${TYPED_DATA_JSON.replace('"value":42', '"value":42.00000000000000001')}' ${TYPED_SIGNATURE})`,
+        validate: (result) => {
+          expect(result).to.equal(false);
+        },
+      },
+      {
         name: "should return false when the expected signer is wrong",
         input: `@sigValid(${OTHER_ADDRESS} "${MESSAGE}" ${MESSAGE_SIGNATURE})`,
         validate: (result) => {

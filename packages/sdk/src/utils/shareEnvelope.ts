@@ -202,18 +202,30 @@ export async function decryptPayload(
     throw new Error("Invalid decryption key");
   }
 
-  const language =
-    typeof parsed?.language === "number" ? parsed.language : undefined;
-  if (language !== undefined && language > LANGUAGE_VERSION)
-    throw new NewerLanguageError();
+  const language = parsed?.language;
+  if (language !== undefined) {
+    if (
+      typeof language !== "number" ||
+      !Number.isSafeInteger(language) ||
+      language < 0
+    )
+      throw new Error("Malformed EVML language version");
+    if (language > LANGUAGE_VERSION) throw new NewerLanguageError();
+  }
   const written = language === undefined ? {} : { language };
-  if (parsed?.kind !== "space")
+  if (parsed?.kind !== "space") {
+    if (
+      (parsed?.kind !== undefined && parsed.kind !== "script") ||
+      typeof parsed?.script !== "string"
+    )
+      throw new Error("Malformed script export");
     return {
       ...written,
       kind: "script",
-      title: String(parsed?.title ?? ""),
-      script: String(parsed?.script ?? ""),
+      title: typeof parsed.title === "string" ? parsed.title : "",
+      script: parsed.script,
     };
+  }
   const { id, title, script, timeline } = parsed;
   if (typeof id !== "string" || typeof script !== "string")
     throw new Error("Malformed space export");

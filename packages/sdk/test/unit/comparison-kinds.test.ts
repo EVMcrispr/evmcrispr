@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   type CmpOpName,
   checkCmp,
+  checkLogic,
   type OperatorKind,
 } from "../../src/onchain/composition";
 
@@ -47,4 +48,19 @@ describe("what an on-chain comparison may compare", () => {
         expect(refused("Eq", l, r), `${l} == ${r}`).toContain("cannot compare");
     expect(refused("Eq", "Bytes", "Bytes32")).toBeUndefined();
   });
+});
+
+it("uses bitwise xor only for two numeric operands", () => {
+  expect(checkLogic("xor", "Int", "Uint")).toEqual({
+    ok: true,
+    result: "Uint",
+  });
+  expect(checkLogic("xor", "Bool", "Bool")).toEqual({
+    ok: true,
+    result: "Bool",
+  });
+  for (const op of ["and", "or", "xor"] as const) {
+    expect(checkLogic(op, "Bool", "Uint").ok).toBe(false);
+    expect(checkLogic(op, "Int", "Bool").ok).toBe(false);
+  }
 });

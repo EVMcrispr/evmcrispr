@@ -33,6 +33,9 @@ set $ok @receipts:tx.status(0x16df2e878e23ff261844fc9252f6c8bfcd4cb69f9f80895c6a
 
 <!-- HAND-WRITTEN -->
 
+Some historical receipts have no execution status. This helper raises an
+error for those receipts. The transaction summary shows `Status unknown`.
+
 ## See Also
 
 - [@receipts:tx.gasUsed](tx.gasUsed.md) — gas used by a transaction

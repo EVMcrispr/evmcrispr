@@ -34,6 +34,10 @@ step, on-chain. Negative indexes stay negative for dynamic arrays and
 resolve from the end at assertion time; fixed-size arrays resolve (and
 bounds-check) them at build time.
 
+When a call returns several values, select the array explicitly. For example,
+`@lang:at!($target::!{items()(uint256[],uint256[])}[_ $] 0)` reads the
+first element of the second array.
+
 ### Examples
 
 ```evml
@@ -50,16 +54,14 @@ assert @lang:at!($safe::!{getOwners()(address[])} -1) == @me
 
 ### Notes
 
-- Works on any element type the word machine or the string faces can
-  judge (single words, and string/bytes elements as their envelopes);
-  struct or nested-array elements need a deeper lens instead.
+- Selecting a nested row preserves its ABI type. For example, use
+  `@len!(@at!($c::!{items()(string[][],string[][])}[_ $] -1))` to count
+  the entries in the last row of the second array.
 - A lens on the call selects WHICH array first:
   `@at!($c::!{config()(uint256,address[])}[_ $] 0)`.
 - An out-of-range index reverts with an index error at assertion time.
-- Over a NESTED ARRAY FACE (`@at!(@sort!(…) 0)`,
-  `@at!(@safe:owners!() -1)`) the element is a core `pick` into the
-  live words payload: an untyped word (negative indexes still count
-  from the end).
+- A nested helper such as `@at!(@safe:owners!() -1)` is compiled once.
+  The selected element retains its type.
 
 ### See Also
 

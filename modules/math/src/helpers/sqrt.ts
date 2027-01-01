@@ -1,4 +1,9 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  checkedRange,
+  defineHelper,
+  ErrorException,
+  Num,
+} from "@evmcrispr/sdk";
 import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
@@ -14,9 +19,10 @@ import type MathModule from "..";
 
 /** Floor integer square root (Newton, bigint). */
 function isqrt(v: bigint): bigint {
+  checkedRange(v, false);
   if (v < 2n) return v;
   let x0 = v;
-  let x1 = (v >> 1n) + 1n;
+  let x1 = (v + 1n) >> 1n;
   while (x1 < x0) {
     x0 = x1;
     x1 = (x1 + v / x1) >> 1n;

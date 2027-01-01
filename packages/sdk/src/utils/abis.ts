@@ -10,6 +10,47 @@ import { addressKey } from "./value";
 export const abiBindingKey = (chainId: number, address: Address): string =>
   `${chainId}:${addressKey(address)}`;
 
+/** Check the structure the SDK reads before merging or caching an
+ * explorer response. Older ABIs can omit names on parameters and use
+ * constant/payable in place of stateMutability. */
+export function isAbiResponse(value: unknown): value is Abi {
+  function parameters(params: unknown): boolean {
+    return (
+      Array.isArray(params) &&
+      params.every(
+        (p) =>
+          typeof p?.type === "string" &&
+          p.type.length > 0 &&
+          (p.name === undefined || typeof p.name === "string") &&
+          (!p.type.startsWith("tuple") || parameters(p.components)),
+      )
+    );
+  }
+  return (
+    Array.isArray(value) &&
+    value.every((item) => {
+      switch (item?.type) {
+        case "receive":
+        case "fallback":
+          return true;
+        case "constructor":
+          return parameters(item.inputs);
+        case "event":
+        case "error":
+        case "function":
+          return (
+            typeof item.name === "string" &&
+            item.name.length > 0 &&
+            parameters(item.inputs) &&
+            (item.type !== "function" || parameters(item.outputs))
+          );
+        default:
+          return false;
+      }
+    })
+  );
+}
+
 async function getAbiEntries(address: Address, chainId: number): Promise<Abi> {
   const res = await fetchInTime(
     `https://api.evmcrispr.com/abi/${chainId}/${getAddress(address)}`,
@@ -17,7 +58,10 @@ async function getAbiEntries(address: Address, chainId: number): Promise<Abi> {
   if (!res.ok) {
     throw new ErrorException(`Failed to fetch ABI (HTTP ${res.status})`);
   }
-  return res.json();
+  const entries: unknown = await res.json();
+  if (!isAbiResponse(entries))
+    throw new ErrorException("Failed to fetch ABI (invalid response)");
+  return entries;
 }
 
 function mergeAbis(primary: Abi, secondary: Abi): Abi {

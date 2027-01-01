@@ -9,9 +9,10 @@ import {
   scalarRead,
 } from "../../src/onchain/compile";
 import { resolveOperand } from "../../src/onchain/decode";
+import { operandAs } from "../../src/onchain/def-types";
 import { compileOnchainHelper } from "../../src/onchain/dispatch";
 import { rawParam, toWord } from "../../src/onchain/erc8211";
-import { liveArray, runtimeValue } from "../../src/onchain/live";
+import { liveArray, liveRead, runtimeValue } from "../../src/onchain/live";
 import { isRuntimeValue } from "../../src/onchain/smart-types";
 import type { CompileCtx } from "../../src/onchain/types";
 import { type HelperFunctionNode, NodeType } from "../../src/types";
@@ -22,6 +23,18 @@ const ctx = {
   core: "0x0000000000000000000000000000000000000001",
   operators: "0x0000000000000000000000000000000000000002",
 } as unknown as CompileCtx;
+
+it("rejects a scalar where a definition expects a tuple with one field", () => {
+  const word = liveRead(rawParam(toWord(1n)), "uint256");
+  expect(() =>
+    operandAs(
+      ctx,
+      "pair",
+      { type: "tuple", components: [{ type: "uint256" }] },
+      word,
+    ),
+  ).toThrow("pair is not a value");
+});
 
 it("uses the evaluated scalar itself for folded expressions", async () => {
   const hex = "0x1111111111111111111111111111111111111111";

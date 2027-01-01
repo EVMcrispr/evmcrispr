@@ -81,6 +81,26 @@ describe("a request to a web service", () => {
     );
   });
 
+  it("preserves cancellation before and during a request", async () => {
+    const stop = new Error("cancelled the run");
+    const controller = new AbortController();
+    let calls = 0;
+    answer = () => {
+      calls++;
+      controller.abort(stop);
+      return new Promise(() => {});
+    };
+    for (let i = 0; i < 2; i++) {
+      const request = fetchJson(url, {
+        service,
+        signal: controller.signal,
+        timeout: 500,
+      });
+      await expect(request).rejects.toBe(stop);
+    }
+    expect(calls).toBe(1);
+  });
+
   it("says what a GraphQL service refuses, which it answers with 200", async () => {
     answer = () => Response.json({ errors: [{ message: "bad field" }] });
     await expect(

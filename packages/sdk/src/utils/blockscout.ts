@@ -1,4 +1,5 @@
 import type { Address } from "../types";
+import { matchesContractRecord } from "./clients";
 import type { EtherscanSourceResult } from "./contract-verification";
 import { fetchInTime } from "./fetchInTime";
 
@@ -53,7 +54,7 @@ interface BlockscoutSourceEntry {
   CompilerSettings?: {
     evmVersion?: string;
     optimizer?: { enabled?: boolean; runs?: number };
-    libraries?: Record<string, string>;
+    libraries?: Record<string, Record<string, string>>;
     [key: string]: unknown;
   };
   ConstructorArguments?: string;
@@ -72,8 +73,32 @@ function normalizeEvmVersion(raw: string | undefined): string | undefined {
   return raw === "default" ? "Default" : raw;
 }
 
-function synthesizeStandardJson(entry: BlockscoutSourceEntry): string {
-  const sources: Record<string, { content: string }> = {};
+/** Legacy libraries have no source paths, so each name must have a
+ * single valid address, including when the source is just one file. */
+function checkedLibraries(
+  entries: NonNullable<BlockscoutSourceEntry["ExternalLibraries"]>,
+) {
+  const libraries: Record<string, string> = Object.create(null);
+  for (const { name, address_hash: address } of entries) {
+    if (
+      !name ||
+      !address ||
+      !/^0x[0-9a-f]{40}$/i.test(address) ||
+      (libraries[name] &&
+        libraries[name].toLowerCase() !== address.toLowerCase())
+    )
+      throw new Error("Invalid or conflicting Blockscout library");
+    libraries[name] = address;
+  }
+  return libraries;
+}
+
+function synthesizeStandardJson(
+  entry: BlockscoutSourceEntry,
+  enabled: boolean,
+  runs: number | string | undefined,
+): string {
+  const sources: Record<string, { content: string }> = Object.create(null);
   const mainName =
     entry.FileName && entry.FileName !== ".sol"
       ? entry.FileName
@@ -81,13 +106,43 @@ function synthesizeStandardJson(entry: BlockscoutSourceEntry): string {
   if (entry.SourceCode) sources[mainName] = { content: entry.SourceCode };
   for (const extra of entry.AdditionalSources ?? []) {
     if (extra.Filename && typeof extra.SourceCode === "string") {
+      const previous = sources[extra.Filename];
+      if (previous && previous.content !== extra.SourceCode)
+        throw new Error("Conflicting Blockscout source files");
       sources[extra.Filename] = { content: extra.SourceCode };
     }
   }
+  const settings = { ...entry.CompilerSettings };
+  // Mirror verification consumes Standard JSON as-is. Complete missing
+  // fields from the legacy metadata without replacing explicit settings.
+  if (entry.OptimizationUsed !== undefined || runs !== undefined) {
+    const optimizer = { ...settings.optimizer, enabled };
+    if (runs !== undefined && String(runs).trim()) {
+      if (
+        !/^\d+$/.test(String(runs).trim()) ||
+        !Number.isSafeInteger(Number(runs))
+      )
+        throw new Error("Invalid Blockscout optimizer runs");
+      optimizer.runs = Number(runs);
+    }
+    settings.optimizer = optimizer;
+  }
+  if (
+    !Object.keys(settings.libraries ?? {}).length &&
+    entry.ExternalLibraries?.length
+  ) {
+    const libraries = checkedLibraries(entry.ExternalLibraries);
+    settings.libraries = Object.fromEntries(
+      Object.keys(sources).map((file) => [file, libraries]),
+    );
+  }
+  const evmVersion = normalizeEvmVersion(entry.EVMVersion);
+  if (evmVersion && evmVersion !== "Default")
+    settings.evmVersion ??= evmVersion;
   const json = JSON.stringify({
     language: "Solidity",
     sources,
-    settings: entry.CompilerSettings ?? {},
+    settings,
   });
   // Etherscan wraps Standard JSON in double braces; downstream parsers
   // (`parseVerifiedSourceFiles`, `verify --mirror`) expect that shape.
@@ -96,28 +151,34 @@ function synthesizeStandardJson(entry: BlockscoutSourceEntry): string {
 
 function toEtherscanShape(entry: BlockscoutSourceEntry): EtherscanSourceResult {
   const optimizationUsed =
-    entry.OptimizationUsed === "true" ||
-    entry.OptimizationUsed === "1" ||
-    entry.CompilerSettings?.optimizer?.enabled === true;
+    entry.CompilerSettings?.optimizer?.enabled ??
+    (entry.OptimizationUsed === "true" || entry.OptimizationUsed === "1");
   const runs =
-    entry.OptimizationRuns ?? entry.CompilerSettings?.optimizer?.runs;
+    entry.CompilerSettings?.optimizer?.runs ?? entry.OptimizationRuns;
 
+  const standardJson =
+    entry.AdditionalSources?.length || entry.CompilerSettings;
+  if (!standardJson && entry.ExternalLibraries?.length)
+    checkedLibraries(entry.ExternalLibraries);
   const library = (entry.ExternalLibraries ?? [])
     .filter((l) => l.name && l.address_hash)
     .map((l) => `${l.name}:${l.address_hash}`)
     .join(",");
 
   return {
-    SourceCode: entry.AdditionalSources?.length
-      ? synthesizeStandardJson(entry)
+    SourceCode: standardJson
+      ? synthesizeStandardJson(entry, optimizationUsed, runs)
       : entry.SourceCode,
     ABI: entry.ABI,
     ContractName: entry.ContractName,
+    ContractFileName: entry.FileName !== ".sol" ? entry.FileName : undefined,
     CompilerVersion: entry.CompilerVersion,
     OptimizationUsed: optimizationUsed ? "1" : "0",
     Runs: runs !== undefined ? String(runs) : undefined,
     ConstructorArguments: entry.ConstructorArguments?.replace(/^0x/, ""),
-    EVMVersion: normalizeEvmVersion(entry.EVMVersion),
+    EVMVersion: normalizeEvmVersion(
+      entry.CompilerSettings?.evmVersion ?? entry.EVMVersion,
+    ),
     Library: library || undefined,
     LicenseType: undefined,
     Proxy: entry.IsProxy === "true" ? "1" : "0",
@@ -149,12 +210,20 @@ export async function fetchBlockscoutSource(
       status?: string;
       result?: BlockscoutSourceEntry[] | string;
     };
-    if (json.status !== "1" || !Array.isArray(json.result) || !json.result[0]) {
+    if (
+      json.status !== "1" ||
+      !Array.isArray(json.result) ||
+      json.result.length !== 1
+    ) {
       return null;
     }
     const entry = json.result[0];
     // Unverified contracts come back as `{ Address: "0x…" }` only.
-    if (!entry.ContractName?.trim()) return null;
+    if (
+      !entry.ContractName?.trim() ||
+      !matchesContractRecord(entry, chainId, address)
+    )
+      return null;
     return toEtherscanShape(entry);
   } catch {
     return null;

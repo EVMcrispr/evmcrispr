@@ -15,6 +15,8 @@ export function classifyError(err: unknown): ActionOutcome {
     const { name, code } = level as { name?: string; code?: number };
     if (name === "UserRejectedRequestError" || code === 4001)
       return { kind: "rejected", reason: "Rejected in wallet" };
+    if (name === "TransactionReplacedError")
+      return { kind: "replaced", reason: reasonOf(level) };
     if (level instanceof RevertError || name === "RevertError")
       return { kind: "reverted", reason: reasonOf(level) };
     level = (level as { cause?: unknown }).cause;

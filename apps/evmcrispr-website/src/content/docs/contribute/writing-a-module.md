@@ -101,7 +101,13 @@ names, option names and helper result from the declaration. An optional
 argument or option can be `undefined`. A rest argument is an array.
 
 - A `number` input can be a `Num` or validated decimal `Text`. Use `Num(value)`
-  for arithmetic. Return a `Num` from a numeric helper.
+  for arithmetic. Return a `Num` from a numeric helper. For a command argument
+  or option, use `fractional: true` to accept fractions. Otherwise a command
+  takes whole units and cuts calculated remainders toward zero. When zero
+  has a separate effect, such as disabling a delay, use `explicitZero: true`
+  to reject a nonzero calculation that would become zero. For identifiers
+  and bitmaps use `exactInteger: true` so a fractional calculation cannot
+  select a different proposal, category or set of calls.
 - Return `text("0x01")` for literal text and `bytes("0x01")` for one byte. A
   union such as `["string", "bytes"]` preserves the input kind.
 - A fixed address is an SDK `Address`. Construct one with `address(input)`
@@ -267,7 +273,21 @@ async run(module, args) {
 }
 ```
 
+The editor may run a helper to show a value while someone types. When
+`module.context.preview` is set, skip any operation that writes to a service
+or submits credentials. Mark a credential in `configs.ts` with
+`sensitive: true` so previews omit its value. This is the default for names
+ending in `Key` or `Jwt`. The script itself still contains any literal you
+write there. During simulation, use `interpreters.simulation` to skip real
+writes and `module.offchain` to record their effects for subsequent reads.
+
 ## Shared Pieces
+
+Use `module.getClient()` for values going into one transaction, which share
+a block. To check a deadline or nonce after a wallet prompt, use
+`module.getLiveClient()`. Check `module.context.dryRun` and
+`interpreters.simulation` before writing to external services. An action
+callback can be missing inside a batch even during execution.
 
 Use these instead of writing them again, so that every module behaves the
 same way:
@@ -322,8 +342,9 @@ Commands retain their ordinary names inside `batch !(...)`, `safe:propose <safe>
 Mark individual argument and option definitions with `runtime: true` where
 execution-time values are supported. Unmarked fields remain build-time values.
 The metadata drives validation, editor diagnostics and generated documentation.
-Use `snapshot: true` on a runtime argument when several calls must consume the
-same resolved value, such as an amount shared by approvals and a protocol call.
+Use `snapshot: true` on a runtime argument or option when several calls must
+consume the same value or an earlier call can change it. For example, a vault
+deposit resolves both the amount and the receiver before it approves the vault.
 
 Prefer one builder for ordinary execution and smart compilation. `encodeAction`
 and the encoding functions in `@evmcrispr/sdk/onchain` preserve typed values

@@ -12,6 +12,7 @@ import { compileDirectCollectionCallback } from "./direct-callback";
 import { rawParam } from "./erc8211";
 import { abiDescriptor } from "./expressions";
 import { GraphBuilder } from "./graph";
+import { ACCUMULATOR_MARKER, ELEMENT_MARKER } from "./lambda";
 import { abiOf, kindOf, liveRead } from "./live";
 import { isRuntimeValue } from "./smart-types";
 import type { CompileCtx, Scalar } from "./types";
@@ -21,7 +22,9 @@ export async function compileCollectionCallback(
   ctx: CompileCtx,
   node: Node,
   inputs: readonly AbiParameter[],
+  { wordTemplate = false } = {},
 ): Promise<{
+  operand?: Scalar;
   callback: CollectionCallback;
   callbackSpec: ArgSpec;
   output: AbiParameter;
@@ -70,10 +73,13 @@ export async function compileCollectionCallback(
         return names.every((name) => !text.includes(JSON.stringify(name)));
       });
     if (simple && seen.size === names.length) {
-      const direct = await compileDirectCollectionCallback(ctx, node, inputs);
-      // Narrow integer results need an explicit range guard in the graph.
-      const integer = /^u?int(\d+)$/.exec(direct.output.type);
-      if (!integer || Number(integer[1]) === 256) return direct;
+      const direct = await compileDirectCollectionCallback(
+        ctx,
+        node,
+        inputs,
+        wordTemplate,
+      );
+      if (direct) return direct;
     }
   }
   const markers = new Map<string, { index: number; type: AbiParameter }>();
@@ -83,14 +89,20 @@ export async function compileCollectionCallback(
       throw new ErrorException(
         `Callback annotation for $${def.argDefs[index].name} does not match ${abiDescriptor(type)}`,
       );
-    const marker = encodeAbiParameters(
-      [{ type: "uint256" }],
-      [
-        BigInt(
-          `0xfacefeed${"0".repeat(54)}${index.toString(16).padStart(2, "0")}`,
-        ),
-      ],
-    );
+    // Both representations use the same compiled operand, including any
+    // build-time helper calls captured by the definition.
+    const marker = wordTemplate
+      ? inputs.length === 2 && index === 0
+        ? ACCUMULATOR_MARKER
+        : ELEMENT_MARKER
+      : encodeAbiParameters(
+          [{ type: "uint256" }],
+          [
+            BigInt(
+              `0xfacefeed${"0".repeat(54)}${index.toString(16).padStart(2, "0")}`,
+            ),
+          ],
+        );
     markers.set(marker, { index, type });
     const operand: Scalar = liveRead(rawParam(marker), type);
     if (type.type.endsWith("[]"))
@@ -137,6 +149,7 @@ export async function compileCollectionCallback(
   );
   const callback = graph.callback(inputs, result);
   return {
+    operand,
     callback,
     callbackSpec: { kind: "value", value: callback as never },
     output,

@@ -32,6 +32,6 @@ export interface CommandReport extends Report {
   /** An entry the command draws and ends by itself, for the few that no
    *  task can say (a TWAP's parts). */
   entry(options: EntryOptions): EntryHandle;
-  /** Inside `sim:fork`: what is not on chain must not be done for real. */
+  /** Inside a fork or a host simulation. Skip real off-chain writes. */
   readonly simulation: boolean;
 }

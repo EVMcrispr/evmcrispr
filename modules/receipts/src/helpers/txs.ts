@@ -40,7 +40,9 @@ export default defineHelper({
 
     const chainId =
       chain !== undefined ? resolveChainId(chain) : await module.getChainId();
-    const count = Math.min(Math.max(Number(limit ?? 10) || 10, 1), 50);
+    const count = Math.min(Number(limit ?? 10), 50);
+    if (count < 0)
+      throw new ErrorException("Transaction history limit cannot be negative");
 
     // TODO(backlog): probe the RPC for ots_* (Otterscan) / trace_filter
     // support before falling back to explorer APIs, so @txs works keylessly
@@ -49,6 +51,7 @@ export default defineHelper({
       chainId,
       address as Address,
       count,
+      module.context.signal,
     );
     if (txs === null) {
       throw new ErrorException(

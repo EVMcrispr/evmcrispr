@@ -12,7 +12,7 @@
  * are known and compile where one is not, so a sum cannot mean two things.
  */
 import type { Abi, AbiFunction, AbiParameter, Address, Hex } from "viem";
-import { getAbiItem } from "viem";
+import { encodeAbiParameters, getAbiItem } from "viem";
 import { ErrorException, isChainFailure } from "../errors";
 import type { Module } from "../Module";
 import type { HelperFunction, Node } from "../types";
@@ -25,7 +25,13 @@ import { encodeCalldata } from "../utils/encoders";
 import { chainLabel } from "../utils/format";
 import { Num } from "../utils/Num";
 import type { ArgDef } from "../utils/schema";
-import { type Data, dataOf, type LiteralInput, unwrap } from "../utils/value";
+import {
+  type Data,
+  dataOf,
+  isTagged,
+  type LiteralInput,
+  unwrap,
+} from "../utils/value";
 import { ask } from "./ask";
 import {
   arithCombine,
@@ -414,7 +420,12 @@ function chosen(
   operands: [Scalar, Scalar],
   encode: (a: InputParam, b: InputParam) => Hex,
 ): Scalar {
-  const words = operands.map((o) => materializeWord(ctx, o));
+  // A constant text branch must match the live string's ABI envelope.
+  const words = operands.map((o) =>
+    isTagged(o) && o.kind === "Text"
+      ? rawParam(encodeAbiParameters([{ type: "string" }], [o.value]))
+      : materializeWord(ctx, o),
+  );
   const [a, b] = words.map(firstWordOf);
   const type = branchAbi(...operands);
   const scale = scaleOf(operands[0]);

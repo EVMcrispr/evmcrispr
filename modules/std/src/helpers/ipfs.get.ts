@@ -13,7 +13,11 @@ export default defineHelper({
       description: "Content identifier to fetch",
     },
   ],
-  async run(module: Std, { cid: { value: cid } }) {
+  async run(module: Std, { cid: { value: cid } }, { interpreters }) {
+    if (interpreters.simulation) {
+      const local = module.offchain.get<string>(`std:ipfs:${cid}`);
+      if (local !== undefined) return evmlText(local);
+    }
     try {
       return evmlText(await module.ipfsResolver.text(String(cid)));
     } catch (err: unknown) {

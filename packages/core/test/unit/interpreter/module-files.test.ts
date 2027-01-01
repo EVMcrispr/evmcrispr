@@ -41,11 +41,11 @@ const command = (
     }),
   }),
 });
-const helper = (name: string, argDefs: ArgDef[], rest: string) => {
+const helper = (name: string, argDefs: ArgDef[], rest: string, plain = "") => {
   const load = async () => ({
     default: evmlHelper({
       name,
-      source: `def module own (\n  # ${name}\n  def @${name}! [${argDefs.map((a) => `${a.name}!: ${a.type}`).join("  ")}] ${rest}\n)\n`,
+      source: `def module own (\n  # ${name}\n  def @${name}! [${argDefs.map((a) => `${a.name}!: ${a.type}`).join("  ")}] ${rest}\n${plain})\n`,
       description: name,
       argDefs,
       batchable: false,
@@ -89,6 +89,7 @@ const Own = defineModule({
     ),
   },
   helpers: {
+    ...helper("rate", [], "number 8", "  def @rate [] number 7\n"),
     ...helper("owner", [arg("c")], "address $c!::{owner()(address)}"),
     ...helper("ownerOfOwner", [arg("c")], "address @owner!(@owner!($c!))"),
     double: {
@@ -162,6 +163,11 @@ const call = (signature: string, ...args: unknown[]) => {
     args,
   });
 };
+
+it("uses the explicit plain helper from a module file before deriving one", async () => {
+  const { sent } = await ran(`exec ${A} "rate(uint256)" @own:rate()`);
+  expect(sent).toMatchObject([{ to: A, data: call("rate(uint256)", 7n) }]);
+});
 
 describe("A command that a module has written in EVML", () => {
   it("sends its calls in one box, with its comment as the title", async () => {

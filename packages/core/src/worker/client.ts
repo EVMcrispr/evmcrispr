@@ -69,6 +69,7 @@ interface RunCallbacks {
 }
 
 interface PendingRun extends RunCallbacks {
+  started: boolean;
   resolve(value: unknown): void;
   reject(error: Error): void;
   cleanup(): void;
@@ -106,12 +107,14 @@ class WorkerManager {
       worker.addEventListener(
         "message",
         (event: { data: WorkerToMainMessage }) => {
+          if (worker !== this.#worker) return;
           if (event.data?.kind === "ready") resolve();
           this.#handleMessage(event.data);
         },
       );
     });
     worker.addEventListener("error", (event: { message?: string }) => {
+      if (worker !== this.#worker) return;
       this.#crash(
         new Error(`EVML worker crashed: ${event.message ?? "unknown error"}`),
       );
@@ -124,9 +127,10 @@ class WorkerManager {
   #crash(error: Error): void {
     const pending = [...this.#pending.values()];
     this.#pending.clear();
-    this.#worker?.terminate();
+    const worker = this.#worker;
     this.#worker = null;
     this.#ready = null;
+    worker?.terminate();
     // What the entries followed may still be going on (a sent transaction,
     // a posted proposal): they only stop being followed.
     const detail =
@@ -135,12 +139,18 @@ class WorkerManager {
         : "Stopped following: the EVML worker crashed";
     for (const run of pending) {
       run.cleanup();
-      for (const entry of run.live.values())
-        run.onEntry?.(
-          entry.permanent
-            ? endEntry(entry, "stopped", detail)
-            : { ...entry, state: "stopped" },
-        );
+      for (const entry of run.live.values()) {
+        try {
+          run.onEntry?.(
+            entry.permanent
+              ? endEntry(entry, "stopped", detail)
+              : { ...entry, state: "stopped" },
+          );
+        } catch {
+          // A host that has already torn down its display must not
+          // prevent this run or any other from settling.
+        }
+      }
       run.live.clear();
       run.reject(error);
     }
@@ -173,12 +183,13 @@ class WorkerManager {
         run.onLine?.(msg.line);
         break;
       case "action":
-        run.onAction?.(msg.actionId, msg.action);
+        if (!run.signal?.aborted) run.onAction?.(msg.actionId, msg.action);
         break;
       case "result":
         this.#pending.delete(msg.id);
         run.cleanup();
-        if (msg.ok) run.resolve(msg.value);
+        if (run.signal?.aborted) run.reject(new Error("Execution cancelled"));
+        else if (msg.ok) run.resolve(msg.value);
         else run.reject(deserializeError(msg.error));
         break;
     }
@@ -187,8 +198,12 @@ class WorkerManager {
   async #send(message: MainToWorkerMessage): Promise<void> {
     const worker = this.#ensureWorker();
     await this.#ready;
-    // The worker may have been killed while we awaited readiness.
-    if (this.#worker === worker) worker.postMessage(message);
+    // A run can be cancelled before the worker is even listening.
+    const run = this.#pending.get(message.id);
+    if (!run || this.#worker !== worker) return;
+    if (message.kind === "simulate" || message.kind === "interpret")
+      run.started = true;
+    worker.postMessage(message);
   }
 
   run(
@@ -208,14 +223,22 @@ class WorkerManager {
     const result = new Promise<unknown>((resolve, reject) => {
       let killTimer: ReturnType<typeof setTimeout> | undefined;
       const onAbort = () => {
-        void this.#send({ kind: "abort", id });
-        killTimer = setTimeout(
-          () => this.#crash(new Error("Execution cancelled")),
-          this.#killGraceMs,
-        );
+        if (!entry.started) {
+          this.#pending.delete(id);
+          entry.cleanup();
+          reject(new Error("Execution cancelled"));
+          return;
+        }
+        const kill = () => {
+          if (this.#pending.get(id) === entry)
+            this.#crash(new Error("Execution cancelled"));
+        };
+        killTimer = setTimeout(kill, this.#killGraceMs);
+        void this.#send({ kind: "abort", id }).catch(kill);
       };
       const entry: PendingRun = {
         ...callbacks,
+        started: false,
         resolve,
         reject,
         live: new Map(),
@@ -261,8 +284,7 @@ class WorkerManager {
     this.#send({ kind: "action-status", id, actionId, state }).catch(() => {});
   }
 
-  /** Reply to a proxied action. Falls back to an empty success when the
-   *  handler's result isn't structured-cloneable. */
+  /** Losing the receipt must never authorize the next action. */
   replyAction(
     id: string,
     actionId: number,
@@ -275,13 +297,16 @@ class WorkerManager {
     const message = outcome.ok
       ? { ...base, ok: true as const, value: outcome.value }
       : { ...base, ok: false as const, error: outcome.error };
-    this.#send(message).catch((err) => {
-      console.warn(
-        "EVML worker: action result is not structured-cloneable, " +
-          "returning undefined to the script",
-        err,
-      );
-      this.#send({ ...base, ok: true, value: undefined }).catch(() => {});
+    this.#send(message).catch(() => {
+      if (!this.#pending.has(id)) return;
+      const error = {
+        name: "Error",
+        message:
+          "Could not pass the action result to the EVML worker. Check the wallet before retrying.",
+      };
+      this.#send({ ...base, ok: false, error }).catch(() => {
+        if (this.#pending.has(id)) this.#crash(new Error(error.message));
+      });
     });
   }
 }
@@ -330,6 +355,7 @@ function makeWorkerEvml(
   ): WorkerEvmlConfig => ({
     stdin: config.stdin,
     account: config.account ?? account,
+    sender: config.sender,
     chainId: config.chainId,
     rpcUrls: config.rpcUrls,
     follow: config.follow,
@@ -375,6 +401,7 @@ function makeWorkerEvml(
       const mainConfig: EvmlConfig = {
         stdin: config.stdin,
         account: config.account,
+        sender: config.sender,
         chainId: config.chainId,
         transports: toTransports(config.rpcUrls),
         onLog: config.onLog,

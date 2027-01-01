@@ -51,6 +51,32 @@ async function execute(
   return decodeAbiParameters([output], data as Hex)[0];
 }
 
+test("a direct map callback checks narrow return words before exposing the collection", async () => {
+  const lookup = "0x00000000000000000000000000000000000e07ff";
+  const { operand, ctx } = await compileExpression("@map!([0x1234] @lookup!)", {
+    module: "lang",
+    preamble: `def @lookup! "$x!: bytes -> uint8" ${lookup}::!{lookup(bytes)(uint8) $x!}`,
+  });
+  if (!isRuntimeValue(operand)) throw new Error("expected a live map");
+  const resolve = async (value: bigint, trailing = false) => {
+    await installConstantMock(
+      client,
+      lookup,
+      trailing
+        ? encodeAbiParameters(
+            [{ type: "uint256" }, { type: "uint256" }],
+            [value, 1n],
+          )
+        : encodeAbiParameters([{ type: "uint256" }], [value]),
+    );
+    return client.call({ to: ctx.core, data: encodeResolve(operand.param) });
+  };
+  const { data } = await resolve(255n);
+  expect(data).toBe(encodeAbiParameters([{ type: "uint8[]" }], [[255]]));
+  expect((await resolve(255n, true)).data).toBe(data);
+  await expect(resolve(256n)).rejects.toThrow();
+});
+
 test("includes compares numeric values and refuses unlike kinds", async () => {
   const max = (1n << 256n) - 1n;
   const includes = (array: string, needle: string) =>
@@ -180,6 +206,22 @@ test("map, filter and sort accept homogeneous literals and preserve signedness",
   ]);
 });
 
+test("at selects a nested row from the requested return value", async () => {
+  await installConstantMock(
+    client,
+    source,
+    encodeAbiParameters(
+      [{ type: "string[][]" }, { type: "string[][]" }],
+      [[["first"]], [[], ["second", ""]]],
+    ),
+  );
+  const second = `${source}::{items()(string[][],string[][])}[_ $]`;
+  expect(await execute(`@at!(${second} -1)`, { type: "string[]" })).toEqual([
+    "second",
+    "",
+  ]);
+});
+
 test("fixed arrays normalize words and dynamic elements", async () => {
   await installConstantMock(
     client,
@@ -233,6 +275,43 @@ test("generic unique has default equality with run/compile parity", async () => 
   expect(
     await execute("@unique!([[1] [-2] [] [1]])", { type: "int256[][]" }),
   ).toEqual([[1n], [-2n], []]);
+});
+
+test("nested arrays preserve order and first occurrences through repeated operations", async () => {
+  const rows = [
+    [],
+    ["a"],
+    ["a", ""],
+    ["", "a"],
+    ["0xAA"],
+    ["0xaa"],
+    ["é", "🪐"],
+  ];
+  for (let n = 0; n <= rows.length; n++) {
+    const distinct = rows.slice(0, n);
+    const input = [...distinct, ...distinct.slice().reverse()];
+    await installConstantMock(
+      client,
+      source,
+      encodeAbiParameters([{ type: "string[][]" }], [input]),
+    );
+    const read = `${source}::{items()(string[][])}`;
+    for (const [helper, expected] of [
+      ["reverse", input],
+      ["unique", distinct],
+    ] as const) {
+      const plain = await runExpression(
+        `@lang:${helper}(@lang:${helper}(${read}))`,
+        { module: "lang" },
+      );
+      expect(plain).toEqual(expected);
+      expect(
+        await execute(`@${helper}!(@${helper}!(${read}))`, {
+          type: "string[][]",
+        }),
+      ).toEqual(expected);
+    }
+  }
 });
 
 test("generic unique compares complete dynamic tuples", async () => {
@@ -322,6 +401,24 @@ test("concat and literal flat share generic and signed array normalization", asy
     }),
   ).toEqual([-3n, 4n, 5n]);
 });
+
+for (const [type, value, size] of [
+  ["string", "é🪐", 6n],
+  ["string", "0x12", 4n],
+  ["bytes", "0x0012", 2n],
+] as const) {
+  test(`length of ${type} ${value} counts bytes on both faces`, async () => {
+    await installConstantMock(
+      client,
+      source,
+      encodeAbiParameters([{ type }], [value]),
+    );
+    const read = `${source}::{value()(${type})}`;
+    expect(await execute(`@len!(${read})`, { type: "uint256" })).toBe(size);
+    const plain = await runExpression(`@lang:len(${read})`, { module: "lang" });
+    expect((plain as Num).toBigInt()).toBe(size);
+  });
+}
 
 test("length and word consumers normalize literal and fixed arrays", async () => {
   expect(await execute('@len!(["a" "b"])', { type: "uint256" })).toBe(2n);

@@ -249,6 +249,31 @@ describe("Analysis > semantic diagnostics", () => {
   const codes = (ds: ParseDiagnostic[]): string[] => ds.map((d) => d.code!);
 
   describe("unknown-module", () => {
+    it("checks a quoted module against the same registry and schema", async () => {
+      expect(codes(await semantic('load "ghost"'))).to.eql(["unknown-module"]);
+      expect(codes(await semantic('load "stub"\nstub:needtwo x'))).to.eql([
+        "arg-count",
+      ]);
+      expect(codes(await semantic('load stub\nload "stub"'))).to.eql([
+        "module-name-collision",
+      ]);
+    });
+
+    it("reports a module collision once at the second binding", async () => {
+      const def = 'def module stub (\n  def @x "number" 1\n)';
+      for (const [source, line] of [
+        [`load stub\n${def}`, 2],
+        [`${def}\nload stub`, 4],
+      ] as const) {
+        const diagnostics = await semantic(source);
+        expect(
+          diagnostics
+            .filter((d) => d.code === "module-name-collision")
+            .map((d) => d.line),
+        ).to.eql([line]);
+      }
+    });
+
     it("flags an unregistered load target", async () => {
       const ds = await semantic("load ghost");
       expect(codes(ds)).to.include("unknown-module");
@@ -272,6 +297,71 @@ describe("Analysis > semantic diagnostics", () => {
   });
 
   describe("module-not-loaded", () => {
+    it("forgets a load removed from an earlier edit and a suggested auto-import", async () => {
+      const workspace = tag.workspace();
+      const call = "stub:needtwo a b";
+      await workspace.getFullDiagnostics(`load stub\n${call}`);
+      expect(codes(await workspace.getFullDiagnostics(call))).to.include(
+        "module-not-loaded",
+      );
+      await workspace.getAutoImportEdits(call);
+      expect(codes(await workspace.getFullDiagnostics(call))).to.include(
+        "module-not-loaded",
+      );
+    });
+
+    it("keeps an unloaded module out of command completions and available to load", async () => {
+      const workspace = tag.workspace();
+      await workspace.getKeywords("load stub");
+      const labels = async (script: string) =>
+        (
+          await workspace.getCompletions(script, {
+            line: 1,
+            col: script.length,
+          })
+        ).map((i) => i.label);
+      expect(await labels("")).not.to.include("stub:needtwo");
+      expect(await labels("load ")).to.include("stub");
+      expect(
+        await workspace.getSignatureHelp("stub:needtwo a ", {
+          line: 1,
+          col: 15,
+        }),
+      ).to.equal(null);
+    });
+
+    it("reports repeated loads by local name in the same block", async () => {
+      expect(codes(await semantic("load stub\nload stub"))).to.include(
+        "module-name-collision",
+      );
+      expect(codes(await semantic("load std"))).to.include(
+        "module-name-collision",
+      );
+      const workspace = tag.workspace();
+      workspace.setRemoteModules(false);
+      expect(
+        codes(
+          await workspace.getFullDiagnostics(
+            "load a>lib --from ipfs://a\nload b>lib --from ipfs://b",
+          ),
+        ),
+      ).to.include("module-name-collision");
+    });
+
+    it("refuses invalid external aliases without losing the standard module", async () => {
+      for (const alias of ["std", "bad-", "a.b"]) {
+        const workspace = tag.workspace();
+        workspace.setRemoteModules(false);
+        const ds = await workspace.getFullDiagnostics(
+          `load a>${alias} --from ipfs://a`,
+        );
+        expect(codes(ds)).to.include("invalid-module-name");
+        expect(codes(await workspace.getFullDiagnostics("exec"))).to.include(
+          "arg-count",
+        );
+      }
+    });
+
     it("flags a registered-but-not-loaded module prefix", async () => {
       const ds = await semantic("other:needtwo a b");
       expect(codes(ds)).to.include("module-not-loaded");
@@ -1053,6 +1143,43 @@ def module stub (
   });
 
   describe("load --from", () => {
+    it("accepts a quoted module link with a share key", async () => {
+      expect(
+        codes(
+          await semantic(
+            `load x --from "ipfs://QmSomeCid#${"aB_4-".repeat(8)}abc"`,
+          ),
+        ),
+      ).to.be.empty;
+    });
+
+    it("refuses a computed source before running the load", async () => {
+      const ds = await semantic(
+        'set $source "ipfs://QmSomeCid"\nload x --from $source',
+      );
+      expect(codes(ds)).to.include("invalid-module-source");
+    });
+
+    it("reports both kinds of collisions across load lists", async () => {
+      const ds = await semantic(
+        "load stub [needtwo @hopt]\nload other [optone>needtwo @htwo>@hopt]",
+      );
+      expect(
+        ds.filter((d) => d.code === "import-collision").map((d) => d.line),
+      ).to.eql([2, 2]);
+    });
+
+    it("keeps the command and helper name spaces separate across lists", async () => {
+      const ds = await semantic(
+        "load stub [needtwo]\nload other [@htwo>@needtwo]",
+      );
+      expect(codes(ds)).not.to.include("import-collision");
+    });
+
+    it("reports a numeric module name without throwing", async () => {
+      expect((await analyze("load 123")).length).to.be.greaterThan(0);
+    });
+
     it("treats external modules as opaque (zero diagnostics offline)", async () => {
       const ds = await semantic(
         `load x --from ipfs://QmSomeCid

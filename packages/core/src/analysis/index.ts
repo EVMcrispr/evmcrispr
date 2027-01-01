@@ -1,3 +1,8 @@
+import {
+  IPFS_FROM_RE,
+  isModuleDefNode as isModuleDef,
+  validModuleName,
+} from "@evmcrispr/module-std";
 import type {
   ArgDef,
   ArrayExpressionNode,
@@ -42,7 +47,14 @@ import {
 import { mapNodes } from "@evmcrispr/sdk/onchain/compiler";
 
 import type { AbiParameter } from "viem";
-import { collectHelpers, isLoadCommand, lineHelpers } from "../astWalk";
+import {
+  collectHelpers,
+  isLoadCommand,
+  isLoadLiteral,
+  lineHelpers,
+  loadedAs,
+  splitLoadTarget,
+} from "../astWalk";
 import {
   commentAbove,
   helpersIn,
@@ -82,6 +94,7 @@ import {
   decimalsMessage,
   misplacedDecimals,
   WrittenScope,
+  writtenFraction,
 } from "./writtenDecimals";
 
 /** One enclosing batch context (batch / connect / forward) on the walk
@@ -312,15 +325,6 @@ function isDefCommand(c: CommandExpressionNode): boolean {
   return (c.module ?? "std") === "std" && c.name === "def";
 }
 
-/** `def module <name> ( ...defs )` — an inline EVML module definition. */
-function isModuleDef(c: CommandExpressionNode): boolean {
-  return (
-    isDefCommand(c) &&
-    c.args[0]?.type === NodeType.Bareword &&
-    c.args[0].value === "module"
-  );
-}
-
 /** `def return` — early exit from a def command body. */
 function isReturnDef(c: CommandExpressionNode): boolean {
   return (
@@ -346,19 +350,6 @@ function loopConnector(c: CommandExpressionNode): string | undefined {
 function getFromOpt(c: CommandExpressionNode): Node | undefined {
   return c.opts.find((o) => o.name === "from")?.value;
 }
-
-/** Split a load target `name` / `name>alias` into its parts (null when the
- *  spelling is malformed). */
-function splitLoadTarget(
-  raw: string,
-): { canonical: string; alias?: string } | null {
-  const parts = raw.split(">");
-  if (parts.length > 2 || parts.some((p) => !p.length)) return null;
-  return { canonical: parts[0], alias: parts[1] };
-}
-
-const MODULE_NAME_RE = /^[a-zA-Z][a-zA-Z-]{0,62}$/;
-const IPFS_FROM_RE = /^ipfs:\/\/[a-zA-Z0-9]+$/;
 
 function isVariableDef(type: ArgType): boolean {
   return Array.isArray(type) ? type.includes("variable") : type === "variable";
@@ -386,8 +377,6 @@ interface AnalyzerMeta {
   assigned: Map<string, Node[] | null>;
   /** inline `module` names seen (for duplicate detection). */
   inlineModules: Set<string>;
-  /** inline module names that collide with an already-loaded schema. */
-  collidingModules: Set<string>;
 }
 
 export class SemanticAnalyzer {
@@ -405,7 +394,6 @@ export class SemanticAnalyzer {
     everDefined: new Set(),
     assigned: new Map(),
     inlineModules: new Set(),
-    collidingModules: new Set(),
   };
 
   /** Resolves the definitions a line names, offline (see
@@ -453,17 +441,13 @@ export class SemanticAnalyzer {
         ) as BlockExpressionNode | undefined;
         if (nameNode?.type === NodeType.Bareword && blockNode) {
           const name = nameNode.value as string;
-          if (this.#meta.inlineModules.has(name)) {
-            // duplicate — diagnosed in the check pass
-          } else if (
-            !this.#schemas.addSyntheticModule(
+          if (!this.#meta.inlineModules.has(name)) {
+            this.#schemas.addSyntheticModule(
               name,
               synthesizeModuleData(blockNode.body),
-            )
-          ) {
-            this.#meta.collidingModules.add(name);
+            );
+            this.#meta.inlineModules.add(name);
           }
-          this.#meta.inlineModules.add(name);
         }
         continue;
       }
@@ -475,9 +459,12 @@ export class SemanticAnalyzer {
         // don't produce false diagnostics offline.
         const fromVal = getFromOpt(c);
         const targetNode = c.args[0];
-        if (fromVal && targetNode?.type === NodeType.Bareword) {
+        if (fromVal && isLoadLiteral(targetNode)) {
           const target = splitLoadTarget(targetNode.value as string);
-          if (target) {
+          if (
+            target &&
+            !this.#schemas.isLoaded(target.alias ?? target.canonical)
+          ) {
             this.#schemas.addSyntheticModule(target.alias ?? target.canonical, {
               commands: {},
               helpers: {},
@@ -486,12 +473,7 @@ export class SemanticAnalyzer {
             });
           }
         }
-        const rawTarget = c.args[0]?.value as string | undefined;
-        const moduleName = rawTarget
-          ? (splitLoadTarget(rawTarget)?.alias ??
-            splitLoadTarget(rawTarget)?.canonical ??
-            rawTarget)
-          : undefined;
+        const moduleName = loadedAs(c.args[0]?.value);
         const listNode = c.args[1];
         if (moduleName && listNode?.type === NodeType.ArrayExpression) {
           const { entries } = parseImportList(listNode as any);
@@ -631,7 +613,33 @@ export class SemanticAnalyzer {
     body: CommandExpressionNode[],
     batchStack: BatchFrame[],
   ): Promise<void> {
+    const imports = new Set<string>();
+    const modules = new Set(["std"]);
     for (const c of body) {
+      const binding = isModuleDef(c)
+        ? c.args[1]
+        : isLoadCommand(c)
+          ? c.args[0]
+          : undefined;
+      // Reserved names on definitions and external aliases have their own
+      // diagnostic. Count other bindings in source order, once per block.
+      const name = isLoadLiteral(binding) ? loadedAs(binding.value) : undefined;
+      if (
+        binding &&
+        name &&
+        (name !== "std" || (isLoadCommand(c) && !getFromOpt(c)))
+      ) {
+        if (modules.has(name))
+          this.#diagnostics.push(
+            diag(
+              binding,
+              `Module "${name}" is already loaded.`,
+              "module-name-collision",
+            ),
+          );
+        modules.add(name);
+      }
+
       // `def module` blocks get their own validation (and are NOT recursed
       // into generically — their defs are module-scoped).
       if (isModuleDef(c)) {
@@ -650,6 +658,7 @@ export class SemanticAnalyzer {
         continue;
       }
 
+      if (isLoadCommand(c)) this.#checkLoadImports(c, imports);
       await this.#checkCommand(c, batchStack);
     }
   }
@@ -667,7 +676,7 @@ export class SemanticAnalyzer {
     if (nameNode?.type !== NodeType.Bareword) return;
     const name = nameNode.value as string;
 
-    if (!MODULE_NAME_RE.test(name) || name.endsWith("-")) {
+    if (!validModuleName(name)) {
       this.#diagnostics.push(
         diag(
           nameNode,
@@ -679,15 +688,10 @@ export class SemanticAnalyzer {
       this.#diagnostics.push(
         diag(nameNode, `Module name "std" is reserved.`, "invalid-module-name"),
       );
-    } else if (this.#meta.collidingModules.has(name)) {
-      this.#diagnostics.push(
-        diag(
-          nameNode,
-          `Module name "${name}" collides with a loaded module.`,
-          "module-name-collision",
-        ),
-      );
-    } else if (this.#schemas.isRegistered(name)) {
+    } else if (
+      this.#schemas.isRegistered(name) &&
+      this.#schemas.isSynthetic(name)
+    ) {
       // Shadowing a registered-but-unloaded module is allowed (forwards
       // compatibility: future built-ins must not break published scripts).
       this.#diagnostics.push(
@@ -790,10 +794,8 @@ export class SemanticAnalyzer {
 
   /** Validate a load command's import list: shape, unknown exports,
    *  duplicates, and collisions with `def` names. */
-  #checkLoadImports(c: CommandExpressionNode): void {
-    const rawTarget = c.args[0]?.value as string | undefined;
-    const target = rawTarget ? splitLoadTarget(rawTarget) : null;
-    const moduleName = target?.alias ?? target?.canonical ?? rawTarget;
+  #checkLoadImports(c: CommandExpressionNode, imports: Set<string>): void {
+    const moduleName = loadedAs(c.args[0]?.value);
     const listNode = c.args[1];
     if (!listNode) return;
 
@@ -859,8 +861,17 @@ export class SemanticAnalyzer {
         this.#diagnostics.push(
           diag(entry.node, `Duplicate import ${key}.`, "duplicate-import"),
         );
+      } else if (imports.has(key)) {
+        this.#diagnostics.push(
+          diag(
+            entry.node,
+            `Import ${key} collides with an earlier import in this block.`,
+            "import-collision",
+          ),
+        );
       }
       seen.add(key);
+      imports.add(key);
 
       // Collision with a def-defined name.
       const defSet =
@@ -929,7 +940,12 @@ export class SemanticAnalyzer {
       const rawName = target?.value as string | undefined;
       const parsedTarget = rawName ? splitLoadTarget(rawName) : null;
       const fromVal = getFromOpt(c);
-      if (rawName && !parsedTarget) {
+      if (
+        target &&
+        ((rawName && !parsedTarget) ||
+          target.type === NodeType.NumberLiteral ||
+          target.type === NodeType.BoolLiteral)
+      ) {
         this.#diagnostics.push(
           diag(
             target,
@@ -938,22 +954,28 @@ export class SemanticAnalyzer {
           ),
         );
       } else if (fromVal) {
-        const from =
-          fromVal.type === NodeType.Bareword ||
-          fromVal.type === NodeType.StringLiteral
-            ? String(fromVal.value)
-            : undefined;
-        if (from !== undefined && !IPFS_FROM_RE.test(from)) {
+        const from = isLoadLiteral(fromVal) ? String(fromVal.value) : undefined;
+        if (from === undefined || !IPFS_FROM_RE.test(from)) {
           this.#diagnostics.push(
             diag(
               fromVal,
-              `--from only supports ipfs://<cid> sources.`,
+              '--from requires a literal ipfs://<cid> or "ipfs://<cid>#<key>" source.',
               "invalid-module-source",
             ),
           );
         }
         const local = parsedTarget?.alias ?? parsedTarget?.canonical;
-        if (local && this.#schemas.isRegistered(local)) {
+        if (local && (!validModuleName(local) || local === "std")) {
+          this.#diagnostics.push(
+            diag(
+              target,
+              local === "std"
+                ? 'Module name "std" is reserved.'
+                : `Invalid module name "${local}" — use letters and dashes, starting with a letter.`,
+              "invalid-module-name",
+            ),
+          );
+        } else if (local && this.#schemas.isRegistered(local)) {
           this.#diagnostics.push(
             diag(
               target,
@@ -972,7 +994,7 @@ export class SemanticAnalyzer {
           ),
         );
       } else if (
-        target?.type === NodeType.Bareword &&
+        isLoadLiteral(target) &&
         rawName &&
         !this.#schemas.isRegistered(rawName) &&
         !this.#schemas.isLoaded(rawName)
@@ -990,7 +1012,6 @@ export class SemanticAnalyzer {
               ),
         );
       }
-      this.#checkLoadImports(c);
     }
 
     // 1. Module resolution diagnostics (qualified commands and commands
@@ -1509,6 +1530,21 @@ export class SemanticAnalyzer {
 
     if (this.#isStd(c, "assert")) {
       const [left, operator, right] = c.args;
+      const delta = c.opts.find((opt) => opt.name === "delta");
+      if (
+        delta &&
+        (!operator ||
+          ((operator.type === NodeType.Bareword ||
+            operator.type === NodeType.StringLiteral) &&
+            operator.value !== "~="))
+      )
+        report([
+          {
+            from: delta.value,
+            to: delta.value,
+            message: "--delta requires the ~= operator",
+          },
+        ]);
       if (left && operator && right)
         report(booleanIssues([left, operator, right], this.#kindsOf, ""));
     }
@@ -1898,63 +1934,86 @@ export class SemanticAnalyzer {
       const def = cmd.argDefs[i];
       if (!isVariableDef(def.type)) continue;
       const node = c.args[i];
-      if (node?.type !== NodeType.VariableIdentifier) continue;
-      const name = node.value as string;
-
-      if (!name.includes(":")) {
-        // `set $tokenlist …` while a loaded module declares `tokenlist` —
-        // almost certainly meant the config var.
-        if (def.allowConfig) {
-          const hint = this.#configNearMiss(name);
-          if (hint) {
-            this.#diagnostics.push(
-              diag(
-                node,
-                `${name} is a plain variable.${hint}`,
-                "config-near-miss",
-                "warning",
-              ),
-            );
-          }
-        }
-        continue;
+      if (node?.type === NodeType.DestructurePattern) {
+        const check = (slots: DestructureSlot[], value?: Node) => {
+          const elements =
+            value?.type === NodeType.ArrayExpression
+              ? (value as ArrayExpressionNode).elements
+              : [];
+          slots.forEach((slot, index) => {
+            if (Array.isArray(slot)) check(slot, elements[index]);
+            else if (slot?.includes(":"))
+              this.#checkConfigTarget(slot, node, def, elements[index]);
+          });
+        };
+        check((node as DestructurePatternNode).slots, c.args[i + 1]);
+      } else if (node?.type === NodeType.VariableIdentifier) {
+        this.#checkConfigTarget(node.value, node, def, c.args[i + 1]);
       }
+    }
+  }
 
-      if (!def.allowConfig) {
-        this.#diagnostics.push(
-          diag(
-            node,
-            `Config variables can only be assigned with set.`,
-            "config-set-only",
-          ),
-        );
-        continue;
-      }
-
-      // set's config-write position: declared-key checks…
-      this.#checkConfigVarUse(name, node);
-
-      // …and literal type validation of the assigned value.
-      const cfg = parseConfigVarName(name);
-      if (!cfg) continue;
-      const configDef = this.#schemas
-        .configDefs(cfg.module)
-        .find((d) => d.name === cfg.key);
-      const valueNode = c.args[i + 1];
-      if (
-        configDef &&
-        valueNode &&
-        LITERAL_NODE_TYPES.has(valueNode.type) &&
-        !Array.isArray(configDef.type) &&
-        CHECKABLE_LITERAL_TYPES.has(configDef.type)
-      ) {
-        try {
-          validateArgType(name, valueNode.value, configDef.type);
-        } catch (e: any) {
+  #checkConfigTarget(
+    name: string,
+    node: Node,
+    def: ArgDef,
+    valueNode?: Node,
+  ): void {
+    if (!name.includes(":")) {
+      // `set $tokenlist …` while a loaded module declares `tokenlist` —
+      // almost certainly meant the config var.
+      if (def.allowConfig) {
+        const hint = this.#configNearMiss(name);
+        if (hint) {
           this.#diagnostics.push(
-            diag(valueNode, e.message, "literal-type-mismatch"),
+            diag(
+              node,
+              `${name} is a plain variable.${hint}`,
+              "config-near-miss",
+              "warning",
+            ),
           );
         }
+      }
+      return;
+    }
+
+    if (!def.allowConfig) {
+      this.#diagnostics.push(
+        diag(
+          node,
+          `Config variables can only be assigned with set.`,
+          "config-set-only",
+        ),
+      );
+      return;
+    }
+
+    // set's config-write position: declared-key checks…
+    this.#checkConfigVarUse(name, node);
+
+    // …and literal type validation of the assigned value.
+    const cfg = parseConfigVarName(name);
+    if (!cfg) return;
+    const configDef = this.#schemas
+      .configDefs(cfg.module)
+      .find((d) => d.name === cfg.key);
+    if (
+      configDef &&
+      valueNode &&
+      LITERAL_NODE_TYPES.has(valueNode.type) &&
+      !Array.isArray(configDef.type) &&
+      (CHECKABLE_LITERAL_TYPES.has(configDef.type) ||
+        configDef.type === "bytes32" ||
+        (configDef.type === "string" &&
+          valueNode.type === NodeType.BoolLiteral))
+    ) {
+      try {
+        validateArgType(name, valueNode.value, configDef.type);
+      } catch (e: any) {
+        this.#diagnostics.push(
+          diag(valueNode, e.message, "literal-type-mismatch"),
+        );
       }
     }
   }
@@ -2637,7 +2696,16 @@ export class SemanticAnalyzer {
   ): void {
     const types = [def.type].flat();
     if (def.fractional || !types.includes("number")) return;
-    this.#reportDecimals(node, label, [scope.written(node)].flat());
+    const written = [scope.written(node)].flat();
+    // A string alternative can consume the text itself (e.g. a role name).
+    const numeric = types.every(
+      (type) => type === "number" || type === "command",
+    );
+    this.#reportDecimals(
+      node,
+      label,
+      numeric ? written.map(writtenFraction) : written,
+    );
   }
 
   #checkAbiArgs(

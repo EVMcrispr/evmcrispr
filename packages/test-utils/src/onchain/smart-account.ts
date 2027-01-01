@@ -1,7 +1,10 @@
 /** Authenticated, normally deployed account fixtures. Never used by production execution. */
 
 import type { TransactionAction } from "@evmcrispr/sdk";
-import { COMPOSABLE_EXECUTOR_ADDRESS } from "@evmcrispr/sdk/onchain";
+import {
+  COMPOSABLE_EXECUTOR_ADDRESS,
+  COMPOSABLE_STORAGE_ADDRESS,
+} from "@evmcrispr/sdk/onchain";
 import {
   ERC7579_BATCH_MODE,
   ERC7579_SINGLE_MODE,
@@ -21,8 +24,10 @@ import {
   zeroAddress,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import artifacts from "./fixtures/erc8211.json";
 import kernel from "./fixtures/kernel.json";
 import nexus from "./fixtures/nexus.json";
+import { installAssertionsCore } from "./install";
 
 // Anvil's publicly documented test key; isolated local chains only.
 export const fixtureOwner = privateKeyToAccount(
@@ -274,4 +279,33 @@ export async function deploySmartAccount(
           args: [address],
         });
   return { address, entryPoint, validator, submit, owner };
+}
+
+/** Run against a deployed Nexus and its smart-batch dependencies, then
+ * restore the shared Anvil fork even when the script fails. */
+export async function withNexus(
+  client: PublicClient,
+  wallet: WalletClient,
+  run: (address: Address) => Promise<void>,
+): Promise<void> {
+  const snapshot = await client.request({ method: "evm_snapshot" as never });
+  try {
+    for (const [address, code] of [
+      [COMPOSABLE_EXECUTOR_ADDRESS, artifacts.executor],
+      [COMPOSABLE_STORAGE_ADDRESS, artifacts.storage],
+    ]) {
+      await client.request({
+        method: "anvil_setCode",
+        params: [address, code],
+      } as never);
+    }
+    await installAssertionsCore(client);
+    const account = await deploySmartAccount(client, wallet, "nexus");
+    await run(account.address);
+  } finally {
+    await client.request({
+      method: "evm_revert" as never,
+      params: [snapshot] as never,
+    });
+  }
 }

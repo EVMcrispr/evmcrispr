@@ -2,6 +2,7 @@ import {
   defineHelper,
   ErrorException,
   bytes as evmlBytes,
+  wholeBytes,
 } from "@evmcrispr/sdk";
 import type Lang from "..";
 import { byteIndex, byteRange } from "../utils/byteIndex";
@@ -23,7 +24,7 @@ export default defineHelper({
     },
   ],
   async run(_: Lang, { value: { value }, index }) {
-    const hex = String(value);
+    const hex = wholeBytes(value);
     const byteLen = (hex.length - 2) / 2;
     const i = byteIndex(index);
     const resolved = i < 0 ? byteLen + i : i;

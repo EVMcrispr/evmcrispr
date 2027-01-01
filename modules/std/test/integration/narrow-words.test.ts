@@ -190,7 +190,15 @@ describe("a narrow word out of its declared range", () => {
     expect(await holds(balance("dirtyTarget"))).toBe(false);
     const { target, data } = judgedCall(await compile(balance("dirtyTarget")));
     expect(target).toBe(CORE_ADDRESS);
-    const call = decodeFunctionData({ abi: CORE_ABI, data });
+    const choice = decodeFunctionData({ abi: CORE_ABI, data });
+    expect(choice.functionName).toBe("cond");
+    const erc20 = choice.args[2] as unknown as { paramData: Hex };
+    const [core, readData] = decodeAbiParameters(
+      [{ type: "address" }, { type: "bytes" }],
+      erc20.paramData,
+    );
+    expect(core).toBe(CORE_ADDRESS);
+    const call = decodeFunctionData({ abi: CORE_ABI, data: readData });
     expect(call.functionName).toBe("read");
     const [targetParam] = call.args as unknown as [{ paramData: Hex }];
     const [inner] = decodeAbiParameters(

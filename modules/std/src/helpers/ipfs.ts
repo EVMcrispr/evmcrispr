@@ -14,7 +14,20 @@ export default defineHelper({
       description: "Content to upload",
     },
   ],
-  async run(module: Std, { text: { value: text } }) {
+  async run(module: Std, { text: { value: text } }, { interpreters }) {
+    if (module.context.preview)
+      throw new ErrorException("An IPFS upload cannot run while editing");
+    const { signal } = module.context;
+    signal?.throwIfAborted();
+    if (interpreters.simulation) {
+      const cid = await module.ipfsResolver.textCid(text);
+      module.offchain.set(`std:ipfs:${cid}`, text);
+      return evmlText(cid);
+    }
+    if (module.context.dryRun)
+      throw new ErrorException(
+        "An IPFS upload cannot run during a dry run. Use simulate() for a local CID or execute the script to upload.",
+      );
     const jwt = module.getConfigBinding(IPFS_VAR_NAME);
 
     if (!jwt) {
@@ -42,27 +55,15 @@ export default defineHelper({
       }),
     );
 
-    const res = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${jwt}`,
-      },
-      body,
-    });
-
-    const { error, IpfsHash } = (await res.json()) as {
-      IpfsHash: string;
-      error?: string | { reason: string; details: string };
-    };
-
-    if (error || !res.ok) {
-      const details =
-        typeof error === "string" ? error : (error?.details ?? res.statusText);
+    try {
+      return evmlText(
+        await module.ipfsResolver.pin(body, { jwt: String(jwt), signal }),
+      );
+    } catch (error) {
+      signal?.throwIfAborted();
       throw new ErrorException(
-        `an error occurred while uploading data to IPFS: ${details}`,
+        `an error occurred while uploading data to IPFS: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-
-    return evmlText(IpfsHash);
   },
 });

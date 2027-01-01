@@ -1,8 +1,10 @@
-import type { Hex, PublicClient } from "viem";
+import type { Hex, PublicClient, TransactionReceipt } from "viem";
 import { ErrorException } from "../errors";
 import type { Action, RpcAction, TransactionAction } from "../types";
+import { checkLogOrigin } from "./logs";
 
-const HASH = /^0x[0-9a-fA-F]{64}$/;
+export const isTxHash = (value: unknown): value is Hex =>
+  typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value);
 // Control and bidi characters a host could slip into text.
 const UNSAFE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
@@ -19,6 +21,57 @@ export interface InlineReceipt {
 interface InlineInterpreters {
   actionCallback?: (action: Action) => Promise<unknown>;
   dispatch?: (actions: Action[]) => Promise<unknown[]>;
+}
+
+export function checkSubmittedReceipt(receipt: TransactionReceipt, hash: Hex) {
+  if (
+    !isTxHash(hash) ||
+    !isTxHash(receipt?.transactionHash) ||
+    receipt.transactionHash.toLowerCase() !== hash.toLowerCase()
+  )
+    throw new ErrorException(`Unexpected transaction receipt for ${hash}`);
+  if (receipt.status !== "success" && receipt.status !== "reverted")
+    throw new ErrorException(
+      `Missing execution status in the receipt for ${hash}`,
+    );
+  for (const log of receipt.logs ?? []) checkLogOrigin(receipt, log);
+}
+
+/** viem also resolves with the mined receipt of a cancellation or a
+ * different call at the same nonce. Only a repricing preserves the call. */
+export async function waitForSubmittedTransaction(
+  client: PublicClient,
+  hash: Hex,
+  onRepriced?: (hash: Hex) => void,
+): Promise<TransactionReceipt> {
+  if (!isTxHash(hash)) throw new ErrorException("Invalid transaction hash");
+  let expected = hash;
+  let failure: ErrorException | undefined;
+  const receipt = await client.waitForTransactionReceipt({
+    hash,
+    onReplaced({ reason, transaction, replacedTransaction }) {
+      if (
+        !isTxHash(transaction.hash) ||
+        !isTxHash(replacedTransaction.hash) ||
+        replacedTransaction.hash.toLowerCase() !== expected.toLowerCase()
+      ) {
+        failure = new ErrorException(
+          `Unexpected transaction replacement for ${hash}`,
+        );
+      } else if (reason !== "repriced") {
+        failure = new ErrorException(
+          `Transaction ${expected} was ${reason} by ${transaction.hash}`,
+          { name: "TransactionReplacedError" },
+        );
+      } else {
+        expected = transaction.hash;
+      }
+    },
+  });
+  if (failure) throw failure;
+  checkSubmittedReceipt(receipt, expected);
+  if (expected !== hash) onRepriced?.(expected);
+  return receipt;
 }
 
 /**
@@ -43,17 +96,21 @@ export async function sendInline(
 
   let receipt: InlineReceipt | undefined;
   if (typeof result === "string") {
-    if (!HASH.test(result))
+    if (!isTxHash(result))
       throw new ErrorException(
         "the wallet answered with something that is not a transaction hash",
       );
     const client = await module.getClient();
-    receipt = await client.waitForTransactionReceipt({ hash: result as Hex });
+    receipt = await waitForSubmittedTransaction(client, result);
   } else if (result && typeof result === "object") {
     const hash = (result as { transactionHash?: unknown }).transactionHash;
-    if (!("status" in result) && typeof hash === "string" && HASH.test(hash)) {
+    if (hash !== undefined && !isTxHash(hash))
+      throw new ErrorException(
+        "Invalid transaction hash in the host's receipt",
+      );
+    if (!("status" in result) && isTxHash(hash)) {
       const client = await module.getClient();
-      receipt = await client.waitForTransactionReceipt({ hash: hash as Hex });
+      receipt = await waitForSubmittedTransaction(client, hash);
     } else receipt = result as InlineReceipt;
   }
 

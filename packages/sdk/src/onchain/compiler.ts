@@ -50,6 +50,7 @@ export {
   chainArgWithLens,
   cmpCombine,
   compileArgSpecs,
+  compileCallSelection,
   compileCallValue,
   compileChain,
   compileCheckedExpr,

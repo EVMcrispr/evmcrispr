@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { clientFor, RevertError } from "@evmcrispr/sdk";
+import { clientFor, defineCommand, RevertError } from "@evmcrispr/sdk";
 import { createPublicClient, custom, type Hex, toHex } from "viem";
 import { Interpreter, ModuleRegistry } from "../../../src";
 import { ReadWindow } from "../../../src/interpreter/window";
@@ -75,7 +75,7 @@ describe("one block for the reads of a transaction", () => {
       const other = await clientFor(std, 100);
       await other.getBalance({ address: ME });
       await interpreter.switchChainId(100).getCode({ address: C });
-      const live = await std.context.getLiveClient!();
+      const live = await std.getLiveClient();
       await live.getBalance({ address: ME });
       const [mainnet, , gnosis] = reads();
       expect(mainnet).toMatchObject({ blockHash: expect.any(String) });
@@ -93,9 +93,11 @@ describe("one block for the reads of a transaction", () => {
     expect(() => new Interpreter(registry, { chainId })).toThrow(
       /Unknown chain id/,
     );
-    expect(() => new Interpreter(registry).switchChainId(chainId)).toThrow(
+    const interpreter = new Interpreter(registry);
+    expect(() => interpreter.switchChainId(chainId)).toThrow(
       /No client available/,
     );
+    return expect(interpreter.getChainId()).resolves.toBe(1);
   });
 
   it("W1, W2: every read of a window names one block by its hash", async () => {
@@ -192,6 +194,79 @@ describe("one block for the reads of a transaction", () => {
     await client.getBalance({ address: ME });
     expect(new Set(reads()).size).toBe(1);
     expect(reads()[0]).toMatch(/^0x/);
+  });
+
+  for (const background of [false, true]) {
+    it(`only foreground polls advance the running script's block (background=${background})`, async () => {
+      const { transport, reads } = node();
+      const interpreter = new Interpreter(new ModuleRegistry(), {
+        account: ME,
+        transports: { 1: transport },
+      });
+      let checked = false;
+      interpreter.getModule("std")!.commands.observe = defineCommand({
+        name: "observe",
+        args: [],
+        async run(_, __, { report }) {
+          const entry = report.entry({ title: "Observe" });
+          const poll = () =>
+            entry.poll(
+              async () => {
+                checked = true;
+                return "stop";
+              },
+              { every: 1 },
+            );
+          if (background) entry.watch(poll);
+          else {
+            await poll();
+            entry.done("Checked");
+          }
+        },
+      });
+      const read = `${C}::{f()(uint256)}`;
+      await interpreter.interpret(
+        `set $a ${read}\nobserve\nset $b ${read}`,
+        async () => undefined,
+      );
+      expect(checked).toBe(true);
+      const blocks = reads();
+      expect(blocks).toHaveLength(2);
+      if (background) expect(blocks[1]).toEqual(blocks[0]);
+      else expect(blocks[1]).not.toEqual(blocks[0]);
+    });
+  }
+
+  it("starts a separate script without the previous script's block floor", async () => {
+    const { transport, asked } = node();
+    const interpreter = new Interpreter(new ModuleRegistry(), {
+      account: ME,
+      transports: { 1: transport },
+    });
+    await interpreter.interpret(`exec ${C} "g()"`, async () => ({
+      status: "success",
+      blockNumber: 104n,
+    }));
+    asked.length = 0;
+    await interpreter.interpret(`set $a ${C}::{f()(uint256)}`);
+    expect(
+      asked.filter((a) => a.method === "eth_getBlockByNumber"),
+    ).toHaveLength(1);
+  });
+
+  it("reads at least the mined block after a caught revert", async () => {
+    const { transport, reads } = node();
+    const interpreter = new Interpreter(new ModuleRegistry(), {
+      account: ME,
+      transports: { 1: transport },
+    });
+    await interpreter.interpret(
+      `exec ${C} "g()" -?!> $failed\nset $a ${C}::{f()(uint256)}`,
+      async () => ({ status: "0x0", blockNumber: "0x68" }),
+    );
+    expect(
+      BigInt((reads()[0] as { blockHash: Hex }).blockHash),
+    ).toBeGreaterThanOrEqual(104n);
   });
 
   it("W1, W3: a script reads one block until it sends", async () => {

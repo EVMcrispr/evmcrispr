@@ -22,6 +22,7 @@ async function approved(
   allowance: bigint,
   probe: () => Promise<Result[]>,
   smart = false,
+  mode?: "exact",
 ) {
   let probes = 0;
   const client = {
@@ -32,7 +33,8 @@ async function approved(
     },
   } as unknown as PublicClient;
   const module = { getClient: async () => client } as unknown as Module;
-  const build = () => buildApprovalActions(module, TOKEN, OWNER, SPENDER, 100n);
+  const build = () =>
+    buildApprovalActions(module, TOKEN, OWNER, SPENDER, 100n, mode);
   const actions = smart
     ? await withSmartCompileContext(module, {} as CompileCtx, build)
     : await build();
@@ -44,6 +46,18 @@ async function approved(
 }
 
 describe("SDK > buildApprovalActions", () => {
+  it("lowers a larger allowance only for an exact approval, respecting reset requirements", async () => {
+    const probe = async () => [accepted, accepted];
+    expect(await approved(500n, probe)).toEqual({ amounts: [], probes: 0 });
+    expect((await approved(500n, probe, false, "exact")).amounts).toEqual([
+      100n,
+    ]);
+    expect(
+      (await approved(500n, async () => [accepted, refused], false, "exact"))
+        .amounts,
+    ).toEqual([0n, 100n]);
+  });
+
   it("replaces a leftover allowance with one approve when the token allows it", async () => {
     expect(
       (await approved(64n, async () => [accepted, accepted])).amounts,
@@ -55,6 +69,15 @@ describe("SDK > buildApprovalActions", () => {
       expect(
         (await approved(64n, async () => [accepted, second])).amounts,
       ).toEqual([0n, 100n]);
+  });
+
+  it("requires both probe calls to succeed before skipping the reset", async () => {
+    for (const smart of [false, true]) {
+      for (const results of [[], [accepted], [accepted, accepted, accepted]]) {
+        const { amounts } = await approved(64n, async () => results, smart);
+        expect(amounts).toEqual([0n, 100n]);
+      }
+    }
   });
 
   it("resets first when the token could not be asked", async () => {

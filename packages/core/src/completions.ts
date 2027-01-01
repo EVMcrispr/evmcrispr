@@ -1,5 +1,5 @@
+import { isModuleDefNode } from "@evmcrispr/module-std";
 import type {
-  BlockExpressionNode,
   CommandExpressionNode,
   CompletionItem,
   HelperArgDefEntry,
@@ -41,7 +41,12 @@ import {
 import type { PublicClient, Transport } from "viem";
 import { mainnet } from "viem/chains";
 import { livePlaceAtCursor } from "./analysis";
-import { definitionsAt } from "./definitions";
+import { isLoadCommand, loadedAs } from "./astWalk";
+import {
+  definitionsAt,
+  inlineScopes,
+  synthesizeModuleData,
+} from "./definitions";
 import type { EvmlAST } from "./EvmlAST";
 import { collectLineDeclaredErrors } from "./errors/declarations";
 import {
@@ -455,6 +460,7 @@ async function completionsAt(
    *  fetch whatever the text names). What is left is what the schemas and
    *  the text itself give. */
   offline = false,
+  cache = moduleCache,
 ): Promise<CompletionItem[]> {
   if (offline) {
     resolveHelper = undefined;
@@ -740,7 +746,7 @@ async function completionsAt(
 
   const resolveValue = createNodeResolver(
     bindings,
-    moduleCache,
+    cache,
     state,
     resolveHelper,
   );
@@ -748,7 +754,7 @@ async function completionsAt(
   await walkCommandsForBindings(
     commandNodes,
     bindings,
-    moduleCache,
+    cache,
     state,
     resolveValue,
   );
@@ -774,12 +780,7 @@ async function completionsAt(
       : [];
     const abi = refusal
       ? undefined
-      : cachedTargetAbi(
-          captureCommandNode,
-          bindings,
-          moduleCache,
-          state.chainId,
-        );
+      : cachedTargetAbi(captureCommandNode, bindings, cache, state.chainId);
     return errorCaptureCompletionItems(capturePos.timing, declared, abi);
   }
 
@@ -789,7 +790,7 @@ async function completionsAt(
     await walkCommandsForBindings(
       [currentCommandNode],
       bindings,
-      moduleCache,
+      cache,
       state,
       resolveNode,
     );
@@ -887,7 +888,7 @@ async function completionsAt(
           position,
           client: effectiveClient as PublicClient,
           chainId,
-          cache: moduleCache,
+          cache,
           resolveNode,
         };
         const customTypes = customTypesOf(bindings);
@@ -938,7 +939,7 @@ async function completionsAt(
         position,
         client: effectiveClient as PublicClient,
         chainId,
-        cache: moduleCache,
+        cache,
         resolveNode,
       };
       const customTypes = customTypesOf(bindings);
@@ -991,7 +992,7 @@ async function completionsAt(
             position,
             client: effectiveClient as PublicClient,
             chainId,
-            cache: moduleCache,
+            cache,
             commandNode: currentCommandNode,
             resolveNode,
           };
@@ -1028,7 +1029,7 @@ async function completionsAt(
           position,
           client: effectiveClient as PublicClient,
           chainId,
-          cache: moduleCache,
+          cache,
           commandNode: currentCommandNode,
           resolveNode,
         };
@@ -1170,94 +1171,42 @@ export async function getKeywords(
     "set",
     "def",
   ]);
-  const loadNodes = commandNodes.filter(
-    (c: CommandExpressionNode) => c.name === "load",
-  );
-  const moduleNodes = commandNodes.filter(
-    (c: CommandExpressionNode) =>
-      c.name === "def" &&
-      c.args[0]?.type === NodeType.Bareword &&
-      c.args[0].value === "module",
-  );
-
-  const stdModuleData = moduleCache.getBindingValue("std", MODULE);
-  const commands: string[] = stdModuleData
-    ? Object.keys(stdModuleData.commands).flatMap((name) => [
-        name,
-        `std:${name}`,
-      ])
-    : [];
-  const helpers: string[] = stdModuleData
-    ? [
-        ...Object.keys(stdModuleData.helpers).flatMap((name) => [
-          `@${name}`,
-          `@std:${name}`,
-        ]),
-        ...Object.keys(stdModuleData.constants ?? {}).flatMap((name) => [
-          `@${name}`,
-          `@std:${name}`,
-        ]),
-      ]
-    : [];
-
-  for (const c of commandNodes) {
-    if (c.name !== "def" || !c.args.length) continue;
-    const nameArg = c.args[0];
-    if (nameArg.type === NodeType.Bareword) {
-      if (nameArg.value === "module") continue; // handled below
-      commands.push(nameArg.value as string);
-    } else if (nameArg.type === NodeType.HelperFunctionExpression) {
-      helpers.push(`@${(nameArg as HelperFunctionNode).name}`);
+  const scopes = inlineScopes(commandNodes);
+  const scriptCommands = commandNodes.filter((c) => !scopes.has(c));
+  const commands: string[] = [];
+  const helpers: string[] = [];
+  const addNames = (data: ModuleData, prefix: string) => {
+    for (const name of Object.keys(data.commands)) commands.push(prefix + name);
+    for (const name of [
+      ...Object.keys(data.helpers),
+      ...Object.keys(data.constants ?? {}),
+    ]) {
+      helpers.push(`@${prefix}${name}`);
     }
+  };
+
+  const std = moduleCache.getBindingValue("std", MODULE);
+  if (std) {
+    addNames(std, "");
+    addNames(std, "std:");
   }
-
-  // Inline `def module` blocks: qualified spellings for the block's defs.
-  for (const c of moduleNodes) {
-    const nameArg = c.args[1];
-    if (nameArg?.type !== NodeType.Bareword) continue;
-    const alias = nameArg.value as string;
-    const blockNode = c.args.find((a) => a.type === NodeType.BlockExpression) as
-      | BlockExpressionNode
-      | undefined;
-    if (!blockNode) continue;
-    for (const defNode of blockNode.body) {
-      if (defNode.name !== "def" || !defNode.args.length) continue;
-      const defName = defNode.args[0];
-      if (defName.type === NodeType.Bareword) {
-        commands.push(`${alias}:${defName.value as string}`);
-      } else if (defName.type === NodeType.HelperFunctionExpression) {
-        helpers.push(`@${alias}:${(defName as HelperFunctionNode).name}`);
-      }
-    }
+  addNames(synthesizeModuleData(scriptCommands), "");
+  for (const c of scriptCommands.filter(isModuleDefNode)) {
+    const name = c.args[1];
+    if (name?.type !== NodeType.Bareword) continue;
+    const data = moduleCache.getBindingValue(name.value, MODULE);
+    if (data?.synthetic) addNames(data, `${name.value}:`);
   }
 
   const seenModules = new Set<string>();
 
-  for (const c of loadNodes) {
-    if (!c.args.length) continue;
-    // `name>alias` (--from renames) bind under the alias.
-    const moduleName: string = String(c.args[0].value ?? "")
-      .split(">")
-      .pop() as string;
+  for (const c of scriptCommands.filter(isLoadCommand)) {
+    const moduleName = loadedAs(c.args[0]?.value);
     if (!moduleName || seenModules.has(moduleName)) continue;
     seenModules.add(moduleName);
 
     const moduleData = moduleCache.getBindingValue(moduleName, MODULE);
-    if (moduleData) {
-      commands.push(
-        ...Object.keys(moduleData.commands).map(
-          (name) => `${moduleName}:${name}`,
-        ),
-      );
-      helpers.push(
-        ...Object.keys(moduleData.helpers).map(
-          (name) => `@${moduleName}:${name}`,
-        ),
-        ...Object.keys(moduleData.constants ?? {}).map(
-          (name) => `@${moduleName}:${name}`,
-        ),
-      );
-    }
+    if (moduleData) addNames(moduleData, `${moduleName}:`);
 
     // Unqualified spellings granted by the load line's import list.
     const listNode = c.args[1];
@@ -1273,5 +1222,5 @@ export async function getKeywords(
     }
   }
 
-  return { commands, helpers };
+  return { commands: [...new Set(commands)], helpers: [...new Set(helpers)] };
 }

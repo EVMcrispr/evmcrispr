@@ -3,7 +3,6 @@ import type {
   ActionOutcome,
   CommandReport,
   EntryHandle,
-  Module,
   NodesInterpreters,
   Phrase,
   Reading,
@@ -45,6 +44,7 @@ import {
   sendInline,
   stageEnd,
 } from "@evmcrispr/sdk/host";
+import { untilCancelled } from "./cancellation";
 import type { CommandBox } from "./definition-box";
 import {
   isShown,
@@ -79,10 +79,6 @@ type AnyStage<R> = Omit<Stage<R>, "detail"> & { detail: Text };
 type AnyReading<R = unknown> = Omit<Reading<R>, "read"> & {
   read(...given: Parameters<Reading["read"]>): () => Promise<AnyStage<R>>;
 };
-
-/** What a reading is given: it is made again and again, of a new block. */
-const liveClient = (module: Module) =>
-  module.context.getLiveClient?.() ?? module.getClient();
 
 const messageOf = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
@@ -213,15 +209,22 @@ class RunTask implements ReturnedTask {
         const doing = upperFirst(await readPhrase(does, this.#input.module));
         const busy = this.#filling(place);
         let said = false;
-        const running = run((words, amount) => {
-          said ||= words !== null;
-          busy(words, amount);
+        return untilCancelled(this.#input.module.context.signal, () => {
+          const running = run((words, amount) => {
+            said ||= words !== null;
+            busy(words, amount);
+          });
+          if (!said) this.#show({ detail: doing });
+          return running;
         });
-        if (!said) this.#show({ detail: doing });
-        return this.#unlessCancelled(running);
       });
     } catch (err) {
-      if (!optional || this.#input.module.context.signal?.aborted) throw err;
+      if (
+        !optional ||
+        err instanceof ControlFlowSignal ||
+        this.#input.module.context.signal?.aborted
+      )
+        throw err;
       this.#explain = undefined;
       this.#failed = false;
       this.#undone ??= {
@@ -252,7 +255,7 @@ class RunTask implements ReturnedTask {
     const run = async (place: Place | undefined): Promise<R> => {
       this.#titles(place!.at, steps);
       const next = this.#readText(
-        read(undefined, await liveClient(this.#input.module)),
+        read(undefined, await this.#input.module.getLiveClient()),
       );
       // What is over already has nothing to show. A reading that fails is
       // tried again.
@@ -293,7 +296,8 @@ class RunTask implements ReturnedTask {
       "",
       { steps: typeof steps === "number" ? steps : steps.length },
       () => why && outsideText(why),
-      (place) => this.#unlessCancelled(run(place)),
+      (place) =>
+        untilCancelled(this.#input.module.context.signal, () => run(place)),
     );
   }
 
@@ -541,23 +545,6 @@ class RunTask implements ReturnedTask {
     };
   }
 
-  /** Whatever it waits for, a cancelled run stops waiting. */
-  async #unlessCancelled<R>(pending: Promise<R>): Promise<R> {
-    const signal = this.#input.module.context.signal;
-    if (!signal) return pending;
-    let stop!: () => void;
-    const cancelled = new Promise<never>((_, reject) => {
-      stop = () => reject(new ErrorException("Execution cancelled"));
-    });
-    if (signal.aborted) stop();
-    signal.addEventListener("abort", stop, { once: true });
-    try {
-      return await Promise.race([pending, cancelled]);
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
-  }
-
   #take({ step, steps = 1 }: StepOptions): Place {
     const at = step ?? this.#next;
     this.#next = Math.max(this.#next, at + steps);
@@ -734,7 +721,7 @@ class RunTask implements ReturnedTask {
     if (!this.#entry && actions.length && showWhenConfirmed && !simulation)
       await this.#warnAlone();
     await this.#readTitle();
-    const client = await liveClient(module);
+    const client = await module.getLiveClient();
     if (!this.#entry)
       this.#open({
         ...this.#drawn(),

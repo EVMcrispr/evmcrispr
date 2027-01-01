@@ -35,6 +35,45 @@ async function resolve(
   return decodeAbiParameters([{ type } as never], data as Hex)[0];
 }
 describe("typed collection execution", () => {
+  test("a selected fixed row of signed values stays a collection", async () => {
+    await installConstantMock(
+      client,
+      SOURCE,
+      encodeAbiParameters(
+        [{ type: "int256[2][]" }],
+        [
+          [
+            [1n, 2n],
+            [-3n, 4n],
+          ],
+        ],
+      ),
+    );
+    const row = `@at!(${SOURCE}::{values()(int256[2][])} -1)`;
+    expect(await resolve(`@at!(${row} 0)`, "int256")).toBe(-3n);
+    expect(await resolve(`@len!(${row})`, "uint256")).toBe(2n);
+  });
+  test("sum uses the signed words of a selected fixed row", async () => {
+    await installConstantMock(
+      client,
+      SOURCE,
+      encodeAbiParameters([{ type: "int256[2][]" }], [[[-5n, 2n]]]),
+    );
+    const row = `@at!(${SOURCE}::{values()(int256[2][])} 0)`;
+    expect(await resolve(`@sum!(${row})`, "int256")).toBe(-3n);
+  });
+  test("reversing a fixed row of dynamic elements twice preserves the row", async () => {
+    await installConstantMock(
+      client,
+      SOURCE,
+      encodeAbiParameters([{ type: "string[2][]" }], [[["é", ""]]]),
+    );
+    const row = `@at!(${SOURCE}::{values()(string[2][])} 0)`;
+    expect(await resolve(`@reverse!(@reverse!(${row}))`, "string[]")).toEqual([
+      "é",
+      "",
+    ]);
+  });
   test("split returns strings; nested at and len preserve values", async () => {
     await installConstantMock(
       client,
@@ -319,6 +358,16 @@ describe("typed collection execution", () => {
         preamble,
       ),
     ).rejects.toThrow("annotation");
+  });
+
+  test("rejects a callback whose declared result changes signedness", async () => {
+    const preamble = `def @wrong! "$x!: int256 -> uint256" ${OPERATIONS_ADDRESS}::!{exp(int256,uint256)(int256) $x! 1}`;
+    await expect(
+      compileExpression(`@map!(${SOURCE}::{values()(int256[])} @wrong!)`, {
+        module: "lang",
+        preamble,
+      }),
+    ).rejects.toThrow("Callback return ABI annotation");
   });
 
   test("off-chain ABI tuple definitions retain named tuple objects", async () => {

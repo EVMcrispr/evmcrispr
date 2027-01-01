@@ -34,6 +34,10 @@ set $latest @receipts:txs(0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d gnosis 5)
 
 <!-- HAND-WRITTEN -->
 
+The default limit is 10. A limit of zero returns an empty list without
+calling the explorer. Negative limits are refused and limits above 50
+are capped at 50.
+
 Plain RPC cannot list per-address history, so this helper needs an explorer API: an Etherscan key when configured, otherwise the chain's Blockscout instance (keyless). To pass a `limit`, name the chain first — `@receipts:txs(@me gnosis 5)`.
 
 ## See Also

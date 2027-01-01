@@ -10,6 +10,27 @@ function gcd(a: bigint, b: bigint): bigint {
   return a;
 }
 
+/** Round the positive ratio once, even when either operand alone would
+ * overflow a double. Normal doubles have 53 significant bits, and the
+ * smallest step (also used for subnormals) is 2^-1074. */
+function ratioToNumber(n: bigint, d: bigint): number {
+  let exponent = n.toString(2).length - d.toString(2).length;
+  if (exponent > 1024) return Infinity;
+  if (exponent < -1075) return 0;
+  const belowPower =
+    exponent >= 0 ? n < d << BigInt(exponent) : n << BigInt(-exponent) < d;
+  if (belowPower) exponent--;
+  if (exponent > 1023) return Infinity;
+
+  const step = Math.max(exponent - 52, -1074);
+  if (step >= 0) d <<= BigInt(step);
+  else n <<= BigInt(-step);
+  const q = n / d;
+  const twiceRemainder = (n % d) * 2n;
+  const roundUp = twiceRemainder > d || (twiceRemainder === d && q % 2n !== 0n);
+  return Number(roundUp ? q + 1n : q) * 2 ** step;
+}
+
 class _Num {
   readonly num: bigint;
   readonly den: bigint;
@@ -166,7 +187,13 @@ class _Num {
   }
 
   toNumber(): number {
-    return Number(this.num) / Number(this.den);
+    const n = Number(this.num);
+    if (this.den === 1n) return n;
+    const d = Number(this.den);
+    if (Number.isSafeInteger(n) && Number.isSafeInteger(d)) return n / d;
+    return this.num < 0n
+      ? -ratioToNumber(-this.num, this.den)
+      : ratioToNumber(this.num, this.den);
   }
 
   toString(): string {
@@ -192,6 +219,9 @@ interface NumFactory {
 }
 
 function _parseDecimalString(s: string): Num {
+  s = s.trim();
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s))
+    throw new Error(`Invalid decimal number: ${s}`);
   const dotIndex = s.indexOf(".");
   if (dotIndex === -1) {
     return new _Num(BigInt(s), 1n);
@@ -225,7 +255,12 @@ function _Num_factory(v: unknown, den?: bigint): Num {
   if (isTagged(v) && v.kind === "Text") v = v.value;
   if (v instanceof _Num && den === undefined) return v;
   if (typeof v === "bigint") return new _Num(v, den);
-  if (typeof v === "string") return _parseDecimalString(v);
+  if (den !== undefined)
+    throw new Error("Num(num, den) takes bigints; pass a bigint numerator");
+  if (typeof v === "string") {
+    if (/^0[xob]/i.test(v.trim())) return new _Num(BigInt(v));
+    return _parseDecimalString(v);
+  }
   // A JS number converts through its shortest round-trip decimal, so the
   // result is exactly the value the double stands for: Num(0.1) is 1/10, not
   // a binary approximation of it. viem decodes any int of 48 bits or fewer as
@@ -240,9 +275,6 @@ function _Num_factory(v: unknown, den?: bigint): Num {
       throw new Error(
         `${v} is past the range a JS number holds exactly — pass a bigint or a string`,
       );
-    }
-    if (den !== undefined) {
-      throw new Error("Num(num, den) takes bigints; pass a bigint numerator");
     }
     return _parseDecimalString(_plainDecimal(v));
   }

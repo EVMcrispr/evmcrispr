@@ -1,5 +1,12 @@
 import type { Hex } from "viem";
-import { encodeFunctionData, encodePacked, numberToHex, parseAbi } from "viem";
+import {
+  concatHex,
+  encodeFunctionData,
+  encodePacked,
+  getAddress,
+  numberToHex,
+  parseAbi,
+} from "viem";
 import type { Address } from "../types";
 import { checkedRange } from "../utils/checkedArithmetic";
 
@@ -180,6 +187,56 @@ export function targetParam(target: Address): InputParam {
     paramData: toWord(BigInt(target)),
     constraints: [],
   };
+}
+
+/** Recover each literal independently. A live operand doesn't make the
+ * other fields of the call unknown. Snapshots have no target. */
+export function fixedCallFields(execution: ComposableExecution | undefined) {
+  if (!execution || !Array.isArray(execution.inputParams)) return;
+  const { functionSig, inputParams } = execution;
+  const [target, value, ...data] = inputParams;
+  if (
+    target?.paramType !== PARAM_TYPE.Target ||
+    value?.paramType !== PARAM_TYPE.Value ||
+    typeof functionSig !== "string" ||
+    !/^0x[0-9a-fA-F]{8}$/.test(functionSig) ||
+    data.some((param) => param?.paramType !== PARAM_TYPE.CallData) ||
+    inputParams.some(
+      (param) =>
+        !Object.values(FETCHER_TYPE).some(
+          (type) => type === param.fetcherType,
+        ) ||
+        typeof param.paramData !== "string" ||
+        !/^0x[0-9a-fA-F]*$/.test(param.paramData) ||
+        param.paramData.length % 2 !== 0,
+    )
+  )
+    return;
+  const literal = (p: InputParam) => p.fetcherType === FETCHER_TYPE.RawBytes;
+  if (
+    (literal(target) && !/^0x0{24}[0-9a-fA-F]{40}$/.test(target.paramData)) ||
+    (literal(value) && value.paramData.length !== 66)
+  )
+    return;
+  return {
+    to: literal(target) ? getAddress(`0x${target.paramData.slice(-40)}`) : null,
+    value: literal(value) ? BigInt(value.paramData) : null,
+    selector: functionSig,
+    // Keep literal fragments separate. A live read can return more than
+    // one word, so these positions are inputs, not byte offsets.
+    fragments: data.map((param) => (literal(param) ? param.paramData : null)),
+    data: data.every(literal)
+      ? concatHex([functionSig, ...data.map((param) => param.paramData)])
+      : undefined,
+  };
+}
+
+/** Recover the complete CALL only when no on-chain read is needed. */
+export function fixedCall(execution: ComposableExecution | undefined) {
+  const fields = fixedCallFields(execution);
+  if (!fields) return;
+  const { to, value, data } = fields;
+  if (to && value !== null && data) return { to, value, data };
 }
 
 /** An EQ / GTE / LTE constraint over a 32-byte word. */

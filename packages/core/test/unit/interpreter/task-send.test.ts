@@ -20,6 +20,48 @@ const deposit = (report: CommandReport) =>
     .send("deposit", tx("0x02"), { noun: "deposit" });
 
 describe("A task that sends", () => {
+  it("checks every action before sending a line with transaction captures", async () => {
+    const { done, sent } = runTasks(
+      {
+        go: async () => [
+          tx(),
+          { type: "rpc", method: "eth_chainId", params: [] },
+        ],
+      },
+      "stub:go $> $hash",
+    );
+    await expect(done).rejects.toThrow("captures require transaction actions");
+    expect(sent).toEqual([]);
+  });
+
+  it("drops the line's CREATE reservation if its first send reverts", async () => {
+    const key = `1:${ACCOUNT.toLowerCase()}`;
+    const observed: number[] = [];
+    const { done, sent } = runTasks(
+      {
+        reserve: async (_, module) => {
+          await module.reserveNextAddress(ACCOUNT, { nonce: 3n });
+        },
+        go: async (_, module) => {
+          await module.reserveNextAddress(ACCOUNT, { nonce: 9n });
+          return [tx(), tx("0x02")];
+        },
+        check: async (_, module) => {
+          observed.push(module.nonces[key]);
+        },
+      },
+      "stub:reserve\nstub:go -!> $failed\nstub:check",
+      {
+        send: async () => {
+          throw new RevertError("Transaction reverted");
+        },
+      },
+    );
+    await done;
+    expect(sent).toHaveLength(1);
+    expect(observed).toEqual([4]);
+  });
+
   it("has no steps when it sends one transaction", async () => {
     const { done, last } = runTasks(
       { go: async ({ report }) => report.task("Transfer").send("send", tx()) },

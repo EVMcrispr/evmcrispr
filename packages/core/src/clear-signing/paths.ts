@@ -43,7 +43,7 @@ export function inFile(file: unknown, path: string): unknown {
   return found;
 }
 
-const SLICE = /^\[(-?\d*):(-?\d*)\]$/;
+const SLICE = /^\[((?:-?\d+)?):((?:-?\d+)?)\]$/;
 const INDEX = /^\[(-?\d+)\]$/;
 
 /** `path` from inside of the group at `base`. */

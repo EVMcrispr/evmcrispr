@@ -193,6 +193,8 @@ export interface SmartBatchState {
   scope?: number;
   loop?: SmartLoopFrame;
   snapshots: WeakMap<Live, Live>;
+  /** Forget reads whose storage writes are about to be removed from the plan. */
+  rollbackSnapshots(firstStep: number): void;
   append(
     module: Module,
     node: CommandExpressionNode,

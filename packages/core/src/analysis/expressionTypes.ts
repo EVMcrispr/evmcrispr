@@ -2,6 +2,7 @@ import type { CallExpressionNode, Node } from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
 import type { OperatorKind } from "@evmcrispr/sdk/host";
 import { categoryOf, comparisonIssue } from "@evmcrispr/sdk/host";
+import { literalString } from "../literals";
 
 /**
  * The type rules of the expressions, before a script runs.
@@ -64,7 +65,11 @@ export function kindsOfLiteral(node: Node): Kinds {
     case NodeType.BytesLiteral:
     case NodeType.AddressLiteral:
     case NodeType.StringLiteral: {
-      const kind = categoryOf(node.value);
+      const kind = categoryOf(
+        node.type === NodeType.StringLiteral
+          ? literalString(node.value)
+          : node.value,
+      );
       return kind ? [kind] : undefined;
     }
     default:

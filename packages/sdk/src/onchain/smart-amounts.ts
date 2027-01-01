@@ -1,5 +1,5 @@
 import type { AbiFunction, AbiParameter, Address } from "viem";
-import { parseAbiItem } from "viem";
+import { maxUint256, parseAbiItem } from "viem";
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import { Num } from "../utils/Num";
@@ -206,11 +206,13 @@ function amountOf(
   } catch {
     throw new ErrorException(`${name} must be ${expected}, got ${value}`);
   }
-  if (typeof value === "string" && !number.isInteger())
+  if ((typeof value === "string" || isTagged(value)) && !number.isInteger())
     throw new ErrorException(`${name} must be a whole number, got ${value}`);
   const amount = number.toBigInt();
   if (amount <= 0n)
     throw new ErrorException(`${name} must be greater than zero`);
+  if (amount > maxUint256)
+    throw new ErrorException(`${name} must fit in a uint256`);
   return amount;
 }
 

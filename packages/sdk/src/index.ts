@@ -129,6 +129,8 @@ export {
   chainNameForId,
   chainNames,
   resolveChainId,
+  resolveChainNode,
+  trackChainAssignment,
 } from "./utils/chainArgType";
 export {
   explorerLink,
@@ -187,8 +189,10 @@ export { defineModule, type ModuleDefinition } from "./utils/defineModule";
 export { encodeBatchExecute } from "./utils/delegated-batch";
 export { described, descriptionOf } from "./utils/described";
 export {
+  actionFunction,
   coerceAbiArgs,
   coerceAbiValue,
+  constructorInputs,
   encodeAction,
   encodeCalldata,
   encodeConstructorParams,
@@ -197,6 +201,7 @@ export {
   getEncodedCall,
   nativeValue,
   normalizeSignature,
+  wholeBytes,
 } from "./utils/encoders";
 export { normalizeEnsName, resolveName } from "./utils/ens";
 export { describeRevertData, extractRevertData } from "./utils/error-capture";
@@ -205,7 +210,7 @@ export { type EventLog, fetchEventLogs } from "./utils/eventLogs";
 export { decodeNativeLog, NATIVE_LOG_ADDRESS } from "./utils/events";
 export { evmlCommand, evmlHelper } from "./utils/evmlDefinition";
 export { failureText } from "./utils/failure";
-export { chargedFees, unpaidFeeError } from "./utils/fees";
+export { blobFeeFromHistory, chargedFees, unpaidFeeError } from "./utils/fees";
 export { expWad, lnWad, log2, rpow } from "./utils/fixed";
 export {
   chainLabel,
@@ -220,8 +225,15 @@ export {
 export { commaListItems, listItems, lowerFirst } from "./utils/formatters";
 export { isCrossChainProxy } from "./utils/gateway";
 export { parseImportList } from "./utils/imports";
+export { assertTypedDataIntegers, mapJsonNumbers } from "./utils/json";
 export { decodeLocalCall } from "./utils/localAbi";
-export { matchingLogs, receiptLogs } from "./utils/logs";
+export {
+  checkLogOrigin,
+  checkReceiptEvents,
+  matchingLogs,
+  receiptLogs,
+  withReceiptChecks,
+} from "./utils/logs";
 export { modularPower } from "./utils/modular";
 export { resolveModuleSource } from "./utils/moduleSource";
 export { Num } from "./utils/Num";
@@ -253,10 +265,11 @@ export {
   tokenSymbol,
   webLink,
 } from "./utils/phrase";
-export { fetchImplementationAddress } from "./utils/proxies";
+export { addressFromSlot, fetchImplementationAddress } from "./utils/proxies";
 export {
   type EnsResolver,
   makeEnsResolver,
+  renderAbiData,
   renderAbiValue,
 } from "./utils/renderEvmlValue";
 export {

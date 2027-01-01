@@ -64,6 +64,8 @@ batch (
 
 - All commands in the batch are combined into a single atomic transaction
   (EIP-5792 `wallet_sendCalls` for EOAs, batched Safe transaction for Safes)
+- Every call uses the batch sender and chain. Inner calls cannot set
+  `--nonce`, `--gas`, `--max-fee-per-gas` or `--max-priority-fee-per-gas`.
 - A wallet without `wallet_sendCalls` can still send the batch when the
   account is already delegated with EIP-7702 to a contract that runs
   batches (ERC-7579 or ERC-7821 `execute`, such as MetaMask's

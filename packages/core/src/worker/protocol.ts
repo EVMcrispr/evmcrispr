@@ -33,6 +33,7 @@ export interface SerializedError {
   message: string;
   /** `RevertError`'s revert data, when present. */
   data?: `0x${string}`;
+  blockNumber?: bigint;
   /** `DeclaredError`'s declared shape, when present (`name` is then always
    *  `"DeclaredError"`). `fields` is the same frozen record the error
    *  carries — its values are bigint/string/boolean, all structured-clone
@@ -136,7 +137,12 @@ function serializeErrorLevel(err: unknown): SerializedError {
     };
   }
   if (err instanceof RevertError) {
-    return { name: "RevertError", message: err.message, data: err.revertData };
+    return {
+      name: "RevertError",
+      message: err.message,
+      data: err.revertData,
+      blockNumber: err.blockNumber,
+    };
   }
   if (err instanceof ExitSignal) {
     return { name: "ExitSignal", message: err.message };
@@ -161,7 +167,17 @@ function serializeErrorLevel(err: unknown): SerializedError {
  *  objects already visited), so a malformed or self-referential chain
  *  cannot hang the caller. Only name/message/declared-shape cross; never
  *  AST nodes or other runtime object graphs. */
-export function serializeError(
+export function serializeError(err: unknown): SerializedError {
+  try {
+    // A wallet or custom handler can throw any JS value, including
+    // objects with throwing getters or fields postMessage cannot copy.
+    return structuredClone(serializeChain(err));
+  } catch {
+    return { name: "Error", message: "Unknown error during EVML execution" };
+  }
+}
+
+function serializeChain(
   err: unknown,
   seen: Set<unknown> = new Set(),
   depth = 0,
@@ -178,7 +194,7 @@ export function serializeError(
     seen.add(err);
     const cause = (err as { cause?: unknown }).cause;
     if (cause !== undefined) {
-      serialized.cause = serializeError(cause, seen, depth + 1);
+      serialized.cause = serializeChain(cause, seen, depth + 1);
     }
   }
   return serialized;
@@ -201,7 +217,7 @@ export function deserializeError(e: SerializedError): Error {
           : new ErrorException(e.message);
       }
       case "RevertError":
-        return new RevertError(e.message, e.data);
+        return new RevertError(e.message, e.data, e.blockNumber);
       case "ExitSignal":
         return new ExitSignal(e.message);
       case "ErrorException":

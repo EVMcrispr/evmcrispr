@@ -16,6 +16,8 @@ import {
   BindingsSpace,
   ControlFlowSignal,
   chainLabel,
+  checkLogOrigin,
+  clientFor,
   ErrorException,
   ExitSignal,
   ExperimentalDisabledError,
@@ -25,6 +27,7 @@ import {
   isTransactionAction,
   isWalletAction,
   outsideText,
+  RevertError,
   resolveChain,
 } from "@evmcrispr/sdk";
 import type {
@@ -43,7 +46,9 @@ import {
   hostValue,
   IPFSResolver,
   isExperimentalEnabled,
+  isTxHash,
   plannedActions,
+  waitForSubmittedTransaction,
 } from "@evmcrispr/sdk/host";
 import type { Address, Chain, PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
@@ -58,6 +63,7 @@ import type { ModuleRegistry } from "../evml/registry";
 import type { EvmlConfig } from "../evml/types";
 import { parseScript } from "../parsers/script";
 import { AssertionBox } from "./assertions";
+import { untilCancelled } from "./cancellation";
 import { classifyError } from "./classify";
 import { EntryRegistry, STOPPED_FOLLOWING } from "./entries";
 import { EntryLines } from "./entry-lines";
@@ -80,7 +86,13 @@ import {
   waitOf,
 } from "./names";
 import { Origins } from "./origins";
-import { OutcomeRegistry } from "./outcomes";
+import {
+  blockOf,
+  checkReceiptOutcome,
+  OutcomeRegistry,
+  receiptHashes,
+  receiptStatus,
+} from "./outcomes";
 import { prefetchScript, scriptNeeds } from "./prefetch";
 import { createReport } from "./report";
 import { runsAlone } from "./resolution";
@@ -88,14 +100,6 @@ import { SourceRegistry } from "./sources";
 import { ReadWindow } from "./window";
 
 type LogListener = (line: string) => void;
-
-const blockOf = (receipt: unknown): bigint | undefined => {
-  const { blockNumber } = (receipt ?? {}) as { blockNumber?: unknown };
-  return typeof blockNumber === "bigint" ? blockNumber : undefined;
-};
-
-const isTxHash = (value: unknown): value is `0x${string}` =>
-  typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value);
 
 type ActionCallback = (
   action: Action,
@@ -116,6 +120,7 @@ export class Interpreter {
   #std!: Std;
   #modules: Module[];
   #nonces: Record<string, number>;
+  #dispatchCount = 0;
   #offchain: OffchainOverlay;
   #suggest?: ModuleContext["suggest"];
   #account: Address | undefined;
@@ -139,9 +144,12 @@ export class Interpreter {
   #entries!: EntryRegistry;
   #onEntry?: (entry: Entry) => void;
   /** The same as lines, for the log listeners. */
-  #lines = new EntryLines((line) => {
-    for (const listener of this.#logListeners) listener(line);
-  });
+  #lines = this.#newLines();
+  #newLines() {
+    return new EntryLines((line) => {
+      for (const listener of this.#logListeners) listener(line);
+    });
+  }
   /** Per run: the box its assertions share. */
   #assertions!: AssertionBox;
   /** Per run: where its nodes were written. */
@@ -284,24 +292,18 @@ export class Interpreter {
     this.interpretNode = interpreters.interpretNode;
     this.interpretNodes = interpreters.interpretNodes;
 
-    this.#executeWithCaptures = makeExecuteWithCaptures({
-      bindings: this.bindingsManager,
-      getClient: () => this.#getClient(),
-      interpretNode: this.interpretNode,
-      onActionDispatch: (action) => {
-        this.#origins.made(action);
-        for (const observer of this.#actionObservers) observer(action);
-      },
-      aroundSend: (action, send, simulated) =>
-        this.#aroundSend(action, send, simulated),
-    });
+    this.#executeWithCaptures = this.#newCaptures();
 
     const runCommand = makeExecutionResolveCommand({
       bindings: this.bindingsManager,
       std: () => this.#std,
       modules: () => this.#modules,
       getClient: () => this.#getClient(),
-      executeWithCaptures: this.#executeWithCaptures,
+      dispatchCount: () => this.#dispatchCount,
+      previewWallet: (action) => {
+        for (const observer of this.#actionObservers) observer(action);
+      },
+      executeWithCaptures: (...args) => this.#executeWithCaptures(...args),
       outcomes: () => this.#outcomes,
       entries: () => this.#entries,
       names: () => this.#names,
@@ -311,6 +313,23 @@ export class Interpreter {
       this.#origins.line(!options?.actionCallback, () =>
         runCommand!(c, interpreters, options),
       );
+  }
+
+  #newCaptures() {
+    return makeExecuteWithCaptures({
+      bindings: this.bindingsManager,
+      getClient: (chainId) =>
+        chainId === undefined || chainId === this.#chainId
+          ? this.#getClient()
+          : clientFor(this.#std, chainId),
+      interpretNode: this.interpretNode,
+      onActionDispatch: (action) => {
+        this.#origins.made(action);
+        for (const observer of this.#actionObservers) observer(action);
+      },
+      aroundSend: (action, send, simulated) =>
+        this.#aroundSend(action, send, simulated),
+    });
   }
 
   #newEntries(): EntryRegistry {
@@ -337,7 +356,7 @@ export class Interpreter {
   /** Below the box of what is sent, what each of its calls does. It never
    *  stops a send: without an answer in time there is less to read. */
   async #describe(action: Action): Promise<void> {
-    const details = await this.#untilCancelled(
+    const details = await untilCancelled(this.#signal, () =>
       actionDetails(action, clearSigningCopy, this.#tokenNames),
     ).catch((err) => {
       if (this.#signal?.aborted) throw err;
@@ -382,7 +401,7 @@ export class Interpreter {
   ): Promise<T> {
     try {
       const result = await this.#assertions.check(label, () =>
-        this.#untilCancelled(check()),
+        untilCancelled(this.#signal, check),
       );
       if (action)
         this.#outcomes.settle(action, { kind: "confirmed", receipt: result });
@@ -411,6 +430,13 @@ export class Interpreter {
   ): Promise<unknown> {
     if (!simulated && isTransactionAction(action) && action.readOnly)
       return this.#aroundCheck(action, () => send());
+    if (
+      !simulated &&
+      (sendsTransaction(action) ||
+        isWalletAction(action) ||
+        (isRpcAction(action) && action.method === "eth_sendRawTransaction"))
+    )
+      this.#dispatchCount++;
     // Simulated sends (inside `sim:fork`) open no box: no wallet is
     // involved, and simulation output (CLI, MCP) stays unchanged. Their
     // outcomes still settle, so simulated followers work.
@@ -434,9 +460,16 @@ export class Interpreter {
       }
     };
     let reported: `0x${string}` | undefined;
+    let invalidReport = false;
     let sentIn: bigint | undefined;
     const report: ActionReport = {
       sent: (hash) => {
+        // A worker can report from a separate message handler. Fail in
+        // the run itself, without throwing out of the message listener.
+        if (!isTxHash(hash)) {
+          invalidReport = true;
+          return;
+        }
         reported = hash;
         const url = this.#txUrl(hash, chainId);
         tell(
@@ -458,22 +491,38 @@ export class Interpreter {
       return asked?.failed?.(reason) ?? reason;
     };
     try {
-      const result = await this.#untilCancelled(send(report));
+      const result = await untilCancelled(this.#signal, () => send(report));
+      if (invalidReport)
+        throw new ErrorException(
+          "The host reported an invalid transaction hash",
+        );
       const sends = sendsTransaction(action);
-      // A host that returns the bare hash (`wallet.sendTransaction`) sent
-      // it without reporting: the hash is the report.
-      if (sends && !reported && isTxHash(result)) report.sent(result);
       // Only sends are judged by their result: a wallet, RPC or terminal
       // action that returned has done its job.
       const { outcome, detail } = sends
-        ? await this.#settleSend(result, reported, chainId, simulated)
+        ? await this.#settleSend(
+            result,
+            reported,
+            chainId,
+            simulated,
+            report.sent,
+          )
         : {
             outcome: { kind: "confirmed", receipt: result } as const,
             detail: "Confirmed",
           };
-      if (outcome.kind === "reverted")
-        box?.fail(named?.reverted() ?? failed(detail));
-      else if (named) {
+      if (sends && outcome.kind === "confirmed")
+        checkReceiptOutcome(action, outcome.receipt);
+      else if (
+        sends &&
+        result &&
+        typeof result === "object" &&
+        !("status" in result && result.status === "queued") &&
+        ("contractAddress" in result || "logs" in result)
+      )
+        // A partial receipt can already contradict the expected outcome.
+        checkReceiptOutcome(action, result);
+      if (named) {
         const sure = outcome.kind === "confirmed";
         const over = named.end(sure);
         // A box of the command's own is left to it from here.
@@ -483,9 +532,13 @@ export class Interpreter {
         } else tell(detail, over);
       } else if (!asked) box?.done(await say(detail));
       this.#outcomes.settle(action, outcome);
-      if (outcome.kind === "confirmed") sentIn = blockOf(outcome.receipt);
+      if (outcome.kind === "confirmed") {
+        sentIn = blockOf(outcome.receipt);
+        return outcome.receipt;
+      }
       return result;
     } catch (err) {
+      if (err instanceof RevertError) sentIn = blockOf(err);
       // Cancelled mid-send. Before the host reported a hash nothing went
       // out: the outcome stays open and the run's unwinding settles it as
       // not sent. After it, the transaction may still confirm: say so,
@@ -586,28 +639,70 @@ export class Interpreter {
     reported: `0x${string}` | undefined,
     chainId: number | undefined,
     simulated: boolean,
+    onHash: ActionReport["sent"],
   ): Promise<{ outcome: ActionOutcome; detail: string }> {
     const r = (result && typeof result === "object" ? result : {}) as {
       status?: unknown;
-      blockNumber?: bigint;
+      transactionHash?: unknown;
+      logs?: unknown;
       reason?: unknown;
     };
-    const mined = (status: unknown, blockNumber?: bigint, receipt = result) =>
-      status === "success"
-        ? {
-            outcome: { kind: "confirmed", receipt } as const,
-            detail:
-              blockNumber !== undefined
-                ? `Confirmed in block ${blockNumber}`
-                : "Confirmed",
-          }
-        : status === "reverted"
-          ? {
-              outcome: { kind: "reverted", reason: "Reverted" } as const,
-              detail: "Reverted",
-            }
-          : undefined;
-    const known = mined(r.status, r.blockNumber);
+    const hashes = receiptHashes(r);
+    const returned = isTxHash(result)
+      ? result
+      : (hashes?.at(-1) ?? r.transactionHash);
+    if (
+      reported &&
+      returned !== undefined &&
+      r.status !== "queued" &&
+      (typeof returned !== "string" ||
+        returned.toLowerCase() !== reported.toLowerCase())
+    )
+      throw new ErrorException(
+        `The host returned a different transaction hash than it reported for ${reported}`,
+      );
+    const mined = (status: unknown, receipt: unknown) => {
+      const blockNumber = blockOf(receipt);
+      if (status === "reverted") {
+        const hash =
+          (receipt as { transactionHash?: unknown })?.transactionHash ??
+          reported;
+        throw new RevertError(
+          isTxHash(hash)
+            ? `Transaction reverted on-chain: ${hash}`
+            : "Transaction reverted",
+          undefined,
+          blockNumber,
+        );
+      }
+      if (status === "success")
+        return {
+          outcome: { kind: "confirmed", receipt } as const,
+          detail:
+            blockNumber !== undefined
+              ? `Confirmed in block ${blockNumber}`
+              : "Confirmed",
+        };
+    };
+    // A host can report the hash separately from its receipt.
+    const status = receiptStatus(r.status);
+    if (status === undefined && r.status !== undefined && r.status !== "queued")
+      throw new ErrorException(
+        "The host returned an unsupported transaction status. Check the wallet before retrying.",
+      );
+    // A wallet batch can have several receipts. Attaching the last hash
+    // to the combined logs would attribute every event to that transaction.
+    const addHash = reported && r.transactionHash === undefined && !hashes;
+    if (Array.isArray(r.logs)) {
+      const source = addHash ? { ...r, transactionHash: reported } : r;
+      for (const log of r.logs) checkLogOrigin(source, log);
+    }
+    const known = mined(
+      status,
+      addHash || status !== r.status
+        ? { ...r, status, ...(addHash && { transactionHash: reported }) }
+        : result,
+    );
     if (known) return known;
     if (r.status === "queued") {
       const reason =
@@ -616,18 +711,20 @@ export class Interpreter {
           : "Queued; not executed yet";
       return { outcome: { kind: "unknown", reason }, detail: reason };
     }
-    // A hash the host reported (`report.sent`) is on the action's chain:
-    // its receipt says how the send ended.
-    const hash = reported;
-    if (hash && !simulated) {
+    // A single receipt cannot establish the outcome of a whole batch.
+    const hash =
+      hashes && hashes.length > 1 ? undefined : (reported ?? returned);
+    if (isTxHash(hash) && !simulated) {
+      if (!reported) onHash(hash);
       try {
-        const receipt = await this.#untilCancelled(
-          (await this.#clientFor(chainId)).waitForTransactionReceipt({ hash }),
+        const client = await this.#clientFor(chainId);
+        const receipt = await untilCancelled(this.#signal, () =>
+          waitForSubmittedTransaction(client, hash, onHash),
         );
-        const fetched = mined(receipt.status, receipt.blockNumber, receipt);
+        const fetched = mined(receipt.status, receipt);
         if (fetched) return fetched;
       } catch (err) {
-        if (this.#signal?.aborted) throw err;
+        if (this.#signal?.aborted || err instanceof ErrorException) throw err;
       }
     }
     return {
@@ -698,29 +795,6 @@ export class Interpreter {
       : "Waiting for wallet…";
   }
 
-  /** Races a send against the run's signal: a wallet prompt or receipt
-   *  wait never settles on cancel, so the run stops waiting for it. */
-  #untilCancelled<T>(pending: Promise<T>): Promise<T> {
-    const signal = this.#signal;
-    if (!signal) return pending;
-    if (signal.aborted)
-      return Promise.reject(new ErrorException("Execution cancelled"));
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(new ErrorException("Execution cancelled"));
-      signal.addEventListener("abort", onAbort, { once: true });
-      pending.then(
-        (value) => {
-          signal.removeEventListener("abort", onAbort);
-          resolve(value);
-        },
-        (err) => {
-          signal.removeEventListener("abort", onAbort);
-          reject(err);
-        },
-      );
-    });
-  }
-
   /** The explorer link of a sent hash, on the action's own chain (a
    *  routed or bridged action may not be on the current one). */
   #txUrl(hash: `0x${string}`, chainId?: number): string | undefined {
@@ -744,9 +818,8 @@ export class Interpreter {
     const self = this;
     return {
       stdin: this.#stdin,
-      get signal() {
-        return self.#signal;
-      },
+      dryRun: !this.#realRun,
+      signal: this.#signal,
       bindingsManager: this.bindingsManager,
       nonces: this.#nonces,
       offchain: this.#offchain,
@@ -835,22 +908,69 @@ export class Interpreter {
   // Public API: interpret
   // ---------------------------------------------------------------------------
 
+  #running = false;
+  #initial?: {
+    bindings: () => void;
+    account?: Address;
+    sender?: Address;
+    chain: () => void;
+  };
+
+  #rememberChain() {
+    const id = this.#chainId;
+    const chain = this.#chain;
+    const client = this.#client;
+    const simulated = this.#simulated;
+    return () => {
+      this.#chainId = id;
+      this.#chain = chain;
+      this.#client = client;
+      this.#simulated = simulated;
+    };
+  }
+
+  /** The previous run remains inspectable until the next one starts. */
   async interpret(
     script: string,
     actionCallback?: ActionCallback,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; simulation?: boolean } = {},
+  ): Promise<Action[]> {
+    if (this.#running)
+      throw new ErrorException("This interpreter is already running a script");
+    this.#running = true;
+    try {
+      return await this.#run(script, actionCallback, options);
+    } finally {
+      this.#running = false;
+    }
+  }
+
+  async #run(
+    script: string,
+    actionCallback?: ActionCallback,
+    options: { signal?: AbortSignal; simulation?: boolean } = {},
   ): Promise<Action[]> {
     this.#signal = options.signal;
     this.#scriptOver = false;
-    this.#window.closeAll();
+    this.#window.reset();
     this.#source = script;
-    const { ast, errors } = parseScript(script);
-
-    if (errors.length) {
-      throw new ErrorException(`Parse errors:\n${errors.join("\n")}`);
+    // Keep host bindings and the starting chain and account, never the
+    // variables, loaded modules or switches of the previous script.
+    if (this.#initial) {
+      this.#initial.bindings();
+      this.#initial.chain();
+      this.#account = this.#initial.account;
+      this.#sender = this.#initial.sender;
+      this.#executeWithCaptures = this.#newCaptures();
+      this.#lines = this.#newLines();
+    } else {
+      this.#initial = {
+        bindings: this.bindingsManager.checkpointLocal(),
+        chain: this.#rememberChain(),
+        account: this.#account,
+        sender: this.#sender,
+      };
     }
-
-    // Reset per-execution state
     this.#modules = [];
     this.#nonces = {};
     this.#offchain = createOffchainOverlay();
@@ -861,21 +981,28 @@ export class Interpreter {
     this.#assertions = this.#newAssertions();
     this.#tokenNames = this.#newTokenNames();
     this.#sources = new SourceRegistry();
-    this.#sources.add(script, ast);
     this.#realRun = actionCallback !== undefined;
     this.#initStd();
     this.bindingsManager.setBindings(this.#buildStdBinding());
-    // Fetch every module, command and helper the script names now, all at
-    // once, rather than each when the run reaches it.
-    prefetchScript(scriptNeeds(ast.body), {
-      std: this.#std,
-      moduleLoader: (name) => this.#moduleLoader(name),
-    });
-
     try {
+      const { ast, errors } = parseScript(script);
+
+      if (errors.length) {
+        throw new ErrorException(`Parse errors:\n${errors.join("\n")}`);
+      }
+
+      this.#sources.add(script, ast);
+      // Fetch every module, command and helper the script names now, all at
+      // once, rather than each when the run reaches it.
+      prefetchScript(scriptNeeds(ast.body), {
+        std: this.#std,
+        moduleLoader: (name) => this.#moduleLoader(name),
+      });
+
       await this.#checkRules(ast.body);
       const results = await this.interpretNodes(ast.body, true, {
         actionCallback,
+        simulation: options.simulation,
       });
       const actions = results
         .flat()
@@ -969,6 +1096,8 @@ export class Interpreter {
       this.#chain = chain;
       this.#chainId = chain.id;
     }
+    if (!this.#running && this.#initial)
+      this.#initial.chain = this.#rememberChain();
   }
 
   async getClient(): Promise<PublicClient> {
@@ -977,6 +1106,7 @@ export class Interpreter {
 
   setConnectedAccount(account: Address | undefined) {
     this.#account = account;
+    if (!this.#running && this.#initial) this.#initial.account = account;
   }
 
   setSender(sender: Address | undefined) {
@@ -988,6 +1118,7 @@ export class Interpreter {
       sender && sender.toLowerCase() === this.#account?.toLowerCase()
         ? undefined
         : sender;
+    if (!this.#running && this.#initial) this.#initial.sender = this.#sender;
   }
 
   /** The account the current calls are sent from: the one a block command
@@ -1028,20 +1159,18 @@ export class Interpreter {
   }
 
   switchChainId(chainId: number): PublicClient {
+    const chain = this.#chainFor(chainId);
+    if (!chain) throw Error("No client available");
+    const client = createPublicClient({
+      chain,
+      transport: this.#transportFor(chainId),
+    }) as PublicClient;
     this.#chainId = chainId;
     this.#simulated = false;
-
-    const chain = this.#chainFor(chainId);
     this.#chain = chain;
-    const client = chain
-      ? (createPublicClient({
-          chain,
-          transport: this.#transportFor(chainId),
-        }) as PublicClient)
-      : undefined;
     this.#client = client;
-
-    if (!client) throw Error("No client available");
+    if (!this.#running && this.#initial)
+      this.#initial.chain = this.#rememberChain();
     return client;
   }
 
@@ -1104,7 +1233,8 @@ export class Interpreter {
 
   /** Observes every action the first time it is dispatched for execution,
    *  including actions consumed inside `sim:fork` blocks (which never
-   *  surface in `interpret()`'s return value). */
+   *  surface in `interpret()`'s return value). In simulations, also reports
+   *  the wallet requests represented by simulated operations. */
   registerActionObserver(observer: (action: Action) => void): Interpreter {
     this.#actionObservers.push(observer);
     return this;

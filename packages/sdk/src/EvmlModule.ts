@@ -93,11 +93,12 @@ export class EvmlModule extends Module {
         }
       };
 
-    const commands: Commands<any> = {};
-    const helpers: HelperFunctions<any> = {};
-    const helperReturnTypes: Record<string, ArgType> = {};
-    const helperHasArgs: Record<string, boolean> = {};
-    const helperArgDefs: Record<string, HelperArgDefEntry[]> = {};
+    const commands: Commands<any> = Object.create(null);
+    const helpers: HelperFunctions<any> = Object.create(null);
+    const helperReturnTypes: Record<string, ArgType> = Object.create(null);
+    const helperHasArgs: Record<string, boolean> = Object.create(null);
+    const helperArgDefs: Record<string, HelperArgDefEntry[]> =
+      Object.create(null);
 
     for (const [key, def] of offered) {
       if (def.kind === "command") {

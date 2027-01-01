@@ -1,15 +1,19 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { evml } from "@evmcrispr/core";
 import {
+  createWalletClient,
   custom,
   encodeFunctionData,
   hashDomain,
   hashStruct,
   parseAbi,
+  stringToHex,
   type TypedDataDefinition,
   toHex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+
+import { mainnet } from "viem/chains";
 
 const account = privateKeyToAccount(toHex(1n, { size: 32 }));
 const transport = custom({
@@ -43,6 +47,57 @@ describe("generic local-first helpers", () => {
       fetch.mockRestore();
     }
   });
+  it("sends the UTF-8 bytes of literal text to personal_sign through the default wallet handler", async () => {
+    const asked: unknown[] = [];
+    const wallet = createWalletClient({
+      account: account.address,
+      chain: mainnet,
+      transport: custom({
+        request: async ({ method, params }) => {
+          if (method === "eth_chainId") return "0x1";
+          if (method !== "personal_sign") throw new Error(method);
+          asked.push(params);
+          return account.signMessage({ message: { raw: params[0] } });
+        },
+      }),
+    });
+    for (const message of ["0x4142", "café ☕", ""]) {
+      await evml
+        .with({ transports: { 1: transport } })
+        .script(`sign $sig ${JSON.stringify(message)}`)
+        .execute(wallet);
+      expect(asked.pop()).toEqual([stringToHex(message), account.address]);
+    }
+  });
+
+  it("never asks for a different signature when typed input is empty or loses precision", async () => {
+    const data =
+      '{"domain":{},"types":{"Test":[{"name":"amount","type":"uint256"}]},"primaryType":"Test","message":{"amount":9007199254740993}}';
+    for (const [args, reason] of [
+      ['"hello" --typed ""', "sign --typed expects exactly 1 argument"],
+      [`--typed '${data}'`, "decimal string"],
+      [
+        `--typed '${data.replace("9007199254740993", "42.00000000000000001")}'`,
+        "decimal string",
+      ],
+    ] as const) {
+      let asked = false;
+      const run = evml
+        .with({ account: account.address, transports: { 1: transport } })
+        .script(`sign $sig ${args}`)
+        .execute(undefined, {
+          handlers: {
+            wallet: async () => {
+              asked = true;
+              return "0x";
+            },
+          },
+        });
+      await expect(run).rejects.toThrow(reason);
+      expect(asked).toBe(false);
+    }
+  });
+
   it("prints accurate hashes before signing even when EIP712Domain is implicit", async () => {
     const typed: TypedDataDefinition = {
       domain: { name: "Test", chainId: 1 },

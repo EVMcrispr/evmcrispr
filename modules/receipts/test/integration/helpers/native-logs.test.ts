@@ -41,6 +41,7 @@ const unreachable = async () => {
 const summarize = (
   logs: Log[],
   getBlock: () => Promise<unknown> = unreachable,
+  input: Hex = "0x",
 ) =>
   renderTxSummary(
     {
@@ -51,7 +52,7 @@ const summarize = (
     {
       chainId: 100,
       hash: `0x${"11".repeat(32)}`,
-      tx: { from: ALICE, to: BOB, value: 0n, input: "0x" },
+      tx: { from: ALICE, to: BOB, value: 0n, input },
       receipt: {
         status: "success",
         blockNumber: 1n,
@@ -114,4 +115,14 @@ describe("Receipts > tx summary > native currency logs (EIP-7708)", () => {
     expect(lines).toHaveLength(2);
     for (const line of lines) expect(line).toEndWith("(undecoded)");
   });
+});
+
+it("shows small native fees exactly, even below eight decimal places", async () => {
+  expect(await summarize([])).toContain("fee 0.000000000000021 XDAI");
+});
+
+it("recognizes uppercase calldata just like the same lowercase bytes", async () => {
+  const upper = await summarize([], unreachable, "0xD0E30DB0");
+  expect(upper).toContain("Call: deposit()");
+  expect(upper).toEqual(await summarize([], unreachable, "0xd0e30db0"));
 });

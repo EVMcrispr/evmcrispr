@@ -14,6 +14,14 @@ import { address, bytes, hostValue, text } from "../../src/utils/value";
 const lower = "0xded166f3222bef8621b6cbce21b6ef95bed16442";
 const checksum = "0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442";
 const typo = "0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442";
+it("rejects negative and fractional history limits before contacting an explorer", async () => {
+  for (const limit of [-1, 0.5])
+    await expect(
+      fetchAddressTransactions(99999999, lower, limit),
+    ).rejects.toThrow("nonnegative integer");
+  expect(await fetchAddressTransactions(99999999, lower, 0)).toEqual([]);
+});
+
 it("preserves spelling while exposing a case-independent key and EIP-55 display", () => {
   const a = address(lower),
     b = address(checksum);

@@ -3,6 +3,7 @@ import type {
   BlockExpressionNode,
   CommandExpressionNode,
   DefValue,
+  HelperFunctionNode,
   Module,
   NodesInterpreters,
 } from "@evmcrispr/sdk";
@@ -12,9 +13,12 @@ import {
   EvmlModule,
   NodeType,
   resolveModuleSource,
+  signatureOf,
 } from "@evmcrispr/sdk";
 
-const MODULE_NAME_RE = /^[a-zA-Z][a-zA-Z-]{0,62}$/;
+export function validModuleName(name: string): boolean {
+  return /^[a-zA-Z][a-zA-Z-]{0,62}$/.test(name) && !name.endsWith("-");
+}
 
 /** Validate an EVML module name / load alias: charset, the reserved `std`
  *  prelude, and actual double-binding. Registered-but-unloaded names are
@@ -22,7 +26,7 @@ const MODULE_NAME_RE = /^[a-zA-Z][a-zA-Z-]{0,62}$/;
  *  published today keep working when future built-in modules take the same
  *  name. */
 export function checkEvmlModuleName(module: Module, name: string): void {
-  if (!MODULE_NAME_RE.test(name) || name.endsWith("-")) {
+  if (!validModuleName(name)) {
     throw new ErrorException(
       `invalid module name "${name}" — use letters and dashes, starting with a letter`,
     );
@@ -32,6 +36,44 @@ export function checkEvmlModuleName(module: Module, name: string): void {
   }
   if (module.context.modules.some((m) => m.name === name)) {
     throw new ErrorException(`module ${name} already loaded`);
+  }
+}
+
+/** Check the declaration without executing the definitions. */
+function checkModuleBody(
+  blockNode: BlockExpressionNode,
+  canonicalName: string,
+): void {
+  const names = new Set<string>();
+  for (const node of blockNode.body) {
+    if (node.name !== "def" || (node.module && node.module !== "std")) {
+      throw new ErrorException(
+        `module blocks may only contain def commands (found "${commandLabel(node)}")`,
+      );
+    }
+    const [name, signature] = node.args;
+    if (name?.type === NodeType.Bareword && name.value === "module") {
+      throw new ErrorException(
+        `nested module definitions are not allowed (in module ${canonicalName})`,
+      );
+    }
+    if (name?.type === NodeType.Bareword && name.value === "return") {
+      throw new ErrorException(
+        `"def return" can only be used inside a def command body (in module ${canonicalName})`,
+      );
+    }
+    if (node.args.length !== 3)
+      throw new ErrorException("def expects <name> <params> <body>");
+    const key =
+      name.type === NodeType.HelperFunctionExpression
+        ? `@${(name as HelperFunctionNode).name}`
+        : String(name.value);
+    if (names.has(key))
+      throw new ErrorException(
+        `Duplicate def name ${key} in module ${canonicalName}`,
+      );
+    names.add(key);
+    signatureOf(signature);
   }
 }
 
@@ -50,29 +92,8 @@ export async function buildEvmlModule(
   /** The file it comes from, when it is not of the script. */
   source?: string,
 ): Promise<EvmlModule> {
-  for (const node of blockNode.body) {
-    if (node.name !== "def" || (node.module && node.module !== "std")) {
-      throw new ErrorException(
-        `module blocks may only contain def commands (found "${commandLabel(node)}")`,
-      );
-    }
-    if (
-      node.args[0]?.type === NodeType.Bareword &&
-      node.args[0].value === "module"
-    ) {
-      throw new ErrorException(
-        `nested module definitions are not allowed (in module ${canonicalName})`,
-      );
-    }
-    if (
-      node.args[0]?.type === NodeType.Bareword &&
-      node.args[0].value === "return"
-    ) {
-      throw new ErrorException(
-        `"def return" can only be used inside a def command body (in module ${canonicalName})`,
-      );
-    }
-  }
+  // An external file has already passed this check in moduleDeclaration.
+  if (!source) checkModuleBody(blockNode, canonicalName);
 
   const bm = module.bindingsManager;
   const defs = new Map<string, DefValue>();
@@ -120,7 +141,7 @@ function commandLabel(node: CommandExpressionNode): string {
   return node.module ? `${node.module}:${node.name}` : node.name;
 }
 
-const IPFS_FROM_RE = /^ipfs:\/\/([a-zA-Z0-9]+)(?:#([A-Za-z0-9_-]+))?$/;
+export const IPFS_FROM_RE = /^ipfs:\/\/([a-zA-Z0-9]+)(?:#([A-Za-z0-9_-]+))?$/;
 
 /** Whether a command node is a `def module <name> ( ... )` definition. */
 export function isModuleDefNode(node: CommandExpressionNode): boolean {
@@ -150,10 +171,11 @@ export async function loadExternalEvmlModule(
   const m = from.match(IPFS_FROM_RE);
   if (!m) {
     throw new ErrorException(
-      `--from only supports ipfs://<cid> or ipfs://<cid>#<key> sources, got ${from}`,
+      `--from only supports ipfs://<cid> or ipfs://<cid>#<key> sources, got ${from.split("#", 1)[0]}`,
     );
   }
 
+  const origin = `ipfs://${m[1]}`;
   const raw = await module.ipfsResolver.evml(m[1]);
   const source = await resolveModuleSource(raw, { decryptionKey: m[2] });
 
@@ -163,21 +185,39 @@ export async function loadExternalEvmlModule(
     ({ ast, errors } = module.context.parseEvml(source));
   } catch (err) {
     throw new ErrorException(
-      `couldn't parse module file ${from}: ${(err as Error).message}`,
+      `couldn't parse module file ${origin}: ${(err as Error).message}`,
     );
   }
   if (errors.length) {
     throw new ErrorException(
-      `module file ${from} has parse errors:\n${errors.join("\n")}`,
+      `module file ${origin} has parse errors:\n${errors.join("\n")}`,
     );
   }
 
   try {
     await module.context.checkRules?.(ast.body);
   } catch (err) {
-    throw new ErrorException(`module file ${from}: ${(err as Error).message}`);
+    throw new ErrorException(
+      `module file ${origin}: ${(err as Error).message}`,
+    );
   }
 
+  const { declaredName, blockNode } = moduleDeclaration(ast, origin);
+  checkModuleDeclaration(declaredName, canonical, origin);
+
+  return buildEvmlModule(
+    module,
+    blockNode,
+    alias,
+    declaredName,
+    interpreters,
+    origin,
+  );
+}
+
+/** The editor and execution accept the same module file, including its
+ * declared name when a script imports it under an alias. */
+export function moduleDeclaration(ast: AST, from: string) {
   const commands = ast.body.filter(
     (n): n is CommandExpressionNode => n?.type === NodeType.CommandExpression,
   );
@@ -196,26 +236,29 @@ export async function loadExternalEvmlModule(
       `module file ${from}: the def module command needs a name`,
     );
   }
+  const blockNode = moduleNode.args[2] as BlockExpressionNode | undefined;
+  if (blockNode?.type !== NodeType.BlockExpression) {
+    throw new ErrorException(
+      `module file ${from}: the def module command needs a block body`,
+    );
+  }
+  if (moduleNode.args.length !== 3 || moduleNode.opts.length)
+    throw new ErrorException(
+      `module file ${from}: unexpected arguments to def module`,
+    );
+
+  checkModuleBody(blockNode, declaredName);
+  return { declaredName, blockNode };
+}
+
+export function checkModuleDeclaration(
+  declaredName: string,
+  canonical: string,
+  from: string,
+): void {
   if (declaredName !== canonical) {
     throw new ErrorException(
       `module file ${from} declares module "${declaredName}", not "${canonical}" — load it as \`load ${declaredName} --from ...\` (optionally with a >rename)`,
     );
   }
-  const blockNode = moduleNode.args.find(
-    (a) => a.type === NodeType.BlockExpression,
-  ) as BlockExpressionNode | undefined;
-  if (!blockNode) {
-    throw new ErrorException(
-      `module file ${from}: the def module command needs a block body`,
-    );
-  }
-
-  return buildEvmlModule(
-    module,
-    blockNode,
-    alias,
-    declaredName,
-    interpreters,
-    `ipfs://${m[1]}`,
-  );
 }

@@ -86,6 +86,12 @@ export class ReadWindow {
     this.#onRead = options.onRead;
   }
 
+  /** A separate script starts without any of its predecessor's reads or sends. */
+  reset(): void {
+    this.#open.clear();
+    this.#sentIn.clear();
+  }
+
   /** The block of the script's last transaction on a chain. */
   sentIn(chainId: number): bigint | undefined {
     return this.#sentIn.get(chainId);

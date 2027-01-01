@@ -196,6 +196,101 @@ describe("fetchVerifiedContract (Blockscout fallback)", () => {
 });
 
 describe("fetchVerifiedContractFull (Blockscout normalization)", () => {
+  it("retains a single source file's path and compiler settings", async () => {
+    delete process.env.VITE_ETHERSCAN_API_KEY;
+    const settings = { viaIR: true, optimizer: { enabled: true, runs: 0 } };
+    stubFetch({
+      "gnosisscan.io": {
+        ...BLOCKSCOUT_SINGLE,
+        result: [
+          { ...BLOCKSCOUT_SINGLE.result[0], CompilerSettings: settings },
+        ],
+      },
+    });
+    const entry = await fetchVerifiedContractFull(100, WXDAI);
+    expect(entry?.ContractFileName).to.equal("contracts/WXDAI.sol");
+    expect(parseVerifiedSourceFiles(entry ?? {})).to.deep.equal({
+      "contracts/WXDAI.sol": "contract WXDAI {}",
+    });
+    expect(JSON.parse(entry!.SourceCode!.slice(1, -1)).settings).to.deep.equal(
+      settings,
+    );
+  });
+  it("fills omitted optimizer and library settings for multi-file sources", async () => {
+    delete process.env.VITE_ETHERSCAN_API_KEY;
+    stubFetch({
+      "gnosisscan.io": {
+        ...BLOCKSCOUT_MULTI,
+        result: [
+          {
+            ...BLOCKSCOUT_MULTI.result[0],
+            OptimizationRuns: "0",
+            CompilerSettings: {
+              viaIR: true,
+              optimizer: { details: { yul: false } },
+            },
+            ExternalLibraries: [{ name: "Lib", address_hash: WXDAI }],
+          },
+        ],
+      },
+    });
+    const entry = await fetchVerifiedContractFull(100, WXDAI);
+    expect(JSON.parse(entry!.SourceCode!.slice(1, -1)).settings).to.deep.equal({
+      viaIR: true,
+      evmVersion: "paris",
+      optimizer: { enabled: true, runs: 0, details: { yul: false } },
+      libraries: {
+        "src/Lib.sol": { Lib: WXDAI },
+        "src/Main.sol": { Lib: WXDAI },
+      },
+    });
+  });
+
+  for (const [label, source] of [
+    ["single-file", BLOCKSCOUT_SINGLE],
+    ["multi-file", BLOCKSCOUT_MULTI],
+  ] as const) {
+    for (const [fault, ExternalLibraries] of [
+      ["malformed", [{ name: "Lib", address_hash: "0x1234" }]],
+      [
+        "conflicting",
+        [
+          { name: "Lib", address_hash: WXDAI },
+          { name: "Lib", address_hash: `0x${"12".repeat(20)}` },
+        ],
+      ],
+    ] as const) {
+      it(`rejects ${fault} library addresses on a ${label} source`, async () => {
+        delete process.env.VITE_ETHERSCAN_API_KEY;
+        stubFetch({
+          "gnosisscan.io": {
+            ...source,
+            result: [{ ...source.result[0], ExternalLibraries }],
+          },
+        });
+        expect(await fetchVerifiedContractFull(100, WXDAI)).to.equal(null);
+      });
+    }
+  }
+
+  it("does not let additional sources silently replace a different main file", async () => {
+    delete process.env.VITE_ETHERSCAN_API_KEY;
+    stubFetch({
+      "gnosisscan.io": {
+        ...BLOCKSCOUT_MULTI,
+        result: [
+          {
+            ...BLOCKSCOUT_MULTI.result[0],
+            AdditionalSources: [
+              { Filename: "src/Main.sol", SourceCode: "contract Different {}" },
+            ],
+          },
+        ],
+      },
+    });
+    expect(await fetchVerifiedContractFull(100, WXDAI)).to.equal(null);
+  });
+
   it("normalizes AdditionalSources into a parseable standard JSON", async () => {
     delete process.env.VITE_ETHERSCAN_API_KEY;
     stubFetch({ "gnosisscan.io": BLOCKSCOUT_MULTI });
@@ -210,6 +305,9 @@ describe("fetchVerifiedContractFull (Blockscout normalization)", () => {
     );
     // Etherscan ships constructor args without the 0x prefix.
     expect(entry?.ConstructorArguments).to.equal("deadbeef");
+    expect(
+      JSON.parse(entry!.SourceCode!.slice(1, -1)).settings.evmVersion,
+    ).to.equal("paris");
 
     const files = parseVerifiedSourceFiles(entry ?? {});
     expect(files).to.deep.equal({

@@ -5,7 +5,6 @@ import {
   type Address,
   encodeAbiParameters,
   encodeFunctionData,
-  getAbiItem,
   type Hex,
   parseAbiItem,
   toFunctionSelector,
@@ -13,7 +12,12 @@ import {
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import type { TransactionAction } from "../types";
-import { coerceAbiArgs, normalizeSignature } from "../utils/encoders";
+import {
+  actionFunction,
+  checkAbiArity,
+  coerceAbiArgs,
+  normalizeSignature,
+} from "../utils/encoders";
 import {
   canonicalBytesParam,
   concatenateResolved,
@@ -47,11 +51,9 @@ export function smartFunctionData(
   )
     return encodeFunctionData(request as any);
   const ctx = context(module);
-  const fn = getAbiItem({
-    abi: request.abi,
-    name: request.functionName,
-  }) as AbiFunction;
   const args = [...(request.args ?? [])];
+  const fn = actionFunction(request.abi, request.functionName, args.length);
+  checkAbiArity(fn.inputs, args, fn.name);
   const params = fn.inputs.map((type, i) =>
     smartValueParam(ctx, type, args[i]),
   );
@@ -88,6 +90,7 @@ export function smartAbiParameters(
       coerceAbiArgs(types, values, "ABI parameters"),
     );
   const ctx = context(module);
+  checkAbiArity(types, values, "ABI parameter list");
   const params = types.map((type, i) => smartValueParam(ctx, type, values[i]));
   const body = encodeArgumentsParam(
     ctx,

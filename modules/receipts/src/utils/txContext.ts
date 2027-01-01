@@ -1,6 +1,7 @@
 import {
   assertTxHash,
   chainLabel,
+  checkLogOrigin,
   clientFor,
   ErrorException,
   type Module,
@@ -12,6 +13,10 @@ import type {
   PublicClient,
   Transaction,
   TransactionReceipt,
+} from "viem";
+import {
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
 } from "viem";
 
 export interface TxContext {
@@ -60,7 +65,8 @@ export async function resolveTxContext(
   let tx: Transaction;
   try {
     tx = (await client.getTransaction({ hash })) as Transaction;
-  } catch {
+  } catch (error) {
+    if (!(error instanceof TransactionNotFoundError)) throw error;
     throw new ErrorException(
       `transaction ${hash} not found on ${chainLabel(chainId)} — pass the chain as a second argument if it's on another chain`,
     );
@@ -68,10 +74,35 @@ export async function resolveTxContext(
 
   // A transaction can exist but not be mined yet — degrade to a pending
   // context instead of failing the fields that only need the tx itself.
+  if (tx.hash?.toLowerCase() !== hash.toLowerCase())
+    throw new ErrorException(`Unexpected transaction for ${hash}`);
   const receipt = await client
     .getTransactionReceipt({ hash })
-    .catch(() => null);
+    .catch((error) => {
+      if (
+        error instanceof TransactionReceiptNotFoundError &&
+        tx.blockHash === null
+      )
+        return null;
+      throw error;
+    });
 
+  if (receipt) {
+    // A pending transaction can be mined between the two RPC calls.
+    // When both answers name a block, they must describe the same one.
+    if (
+      receipt.transactionHash?.toLowerCase() !== hash.toLowerCase() ||
+      !receipt.blockHash ||
+      receipt.blockNumber == null ||
+      (tx.blockHash != null &&
+        tx.blockHash.toLowerCase() !== receipt.blockHash.toLowerCase()) ||
+      (tx.blockNumber != null && tx.blockNumber !== receipt.blockNumber)
+    )
+      throw new ErrorException(
+        `Inconsistent transaction or block in receipt for ${hash}`,
+      );
+    for (const log of receipt.logs) checkLogOrigin(receipt, log);
+  }
   let block: Promise<Block> | undefined;
   const context: TxContext = {
     chainId,
@@ -79,8 +110,24 @@ export async function resolveTxContext(
     tx,
     receipt,
     client,
-    getBlock() {
-      block ??= client.getBlock({ blockHash: receipt?.blockHash as Hex });
+    async getBlock() {
+      const { blockHash, blockNumber } = requireReceipt(context);
+      block ??= client
+        .getBlock({ blockHash })
+        .then((found) => {
+          if (
+            found.hash?.toLowerCase() !== blockHash.toLowerCase() ||
+            found.number !== blockNumber
+          )
+            throw new ErrorException(
+              `Unexpected block for transaction ${hash}`,
+            );
+          return found;
+        })
+        .catch((error) => {
+          block = undefined;
+          throw error;
+        });
       return block;
     },
   };
@@ -106,11 +153,12 @@ export function requireReceipt(context: TxContext): TransactionReceipt {
 }
 
 /**
- * Total fee paid, in wei: `gasUsed * effectiveGasPrice`, plus the L1
+ * Total fee paid in wei, including execution gas, blob gas and the L1
  * data fee on OP-stack chains when the receipt carries one.
  */
 export function computeFee(receipt: TransactionReceipt): bigint {
-  const base = receipt.gasUsed * receipt.effectiveGasPrice;
+  const execution = receipt.gasUsed * receipt.effectiveGasPrice;
+  const blobs = (receipt.blobGasPrice ?? 0n) * (receipt.blobGasUsed ?? 0n);
   const l1Fee = (receipt as { l1Fee?: unknown }).l1Fee;
-  return typeof l1Fee === "bigint" ? base + l1Fee : base;
+  return execution + blobs + (typeof l1Fee === "bigint" ? l1Fee : 0n);
 }

@@ -1,12 +1,21 @@
 import "../../setup";
+import { expect as check, test } from "bun:test";
+import { unwrap } from "@evmcrispr/sdk";
 import { CORE_ADDRESS } from "@evmcrispr/sdk/onchain";
 import { OPERATIONS_ADDRESS } from "@evmcrispr/sdk/onchain/compiler";
-import { expect } from "@evmcrispr/test-utils";
+import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import {
   createAssertDecoders,
   describeCommand,
 } from "@evmcrispr/test-utils/evml";
-import { getAddress } from "viem";
+import {
+  compileExpression,
+  installAssertionsCore,
+  installConstantMock,
+  resolveValue,
+  runExpression,
+} from "@evmcrispr/test-utils/onchain";
+import { getAddress, toHex } from "viem";
 
 const ASSERTIONS = getAddress(CORE_ADDRESS);
 const OPERATIONS = getAddress(OPERATIONS_ADDRESS);
@@ -56,4 +65,29 @@ describeCommand("assert (@bytes.not!)", {
       error: "no fixed width to complement",
     },
   ],
+});
+
+test("the 256-bit complement retains leading zero bytes on both faces", async () => {
+  const client = getPublicClient();
+  await installAssertionsCore(client);
+  const source = "0x0000000000000000000000000000000000007b20";
+  const env = { module: "lang" };
+  for (const result of [0n, 1n, 255n, 256n, ALL_ONES]) {
+    const mask = toHex(ALL_ONES ^ result, { size: 32 });
+    const expected = toHex(result, { size: 32 });
+    await installConstantMock(client, source, mask);
+    const read = `${source}::{value()(bytes32)}`;
+    for (const input of [read, mask]) {
+      const { ctx, operand } = await compileExpression(
+        `@lang:bytes.not!(${input})`,
+        env,
+      );
+      check(
+        unwrap(await resolveValue(client, operand, { core: ctx.core })),
+      ).toEqual(expected);
+      check(await runExpression(`@lang:bytes.not(${input})`, env)).toEqual(
+        expected,
+      );
+    }
+  }
 });

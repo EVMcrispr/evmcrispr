@@ -1,17 +1,21 @@
 import {
   type Action,
+  decodeLocalCall,
   getEncodedCall,
   isBatchedAction,
   isTransactionAction,
   outsideText,
   type TransactionAction,
 } from "@evmcrispr/sdk";
-import { hasRuntimeValue, isPlanRead } from "@evmcrispr/sdk/onchain";
+import {
+  fixedCallFields,
+  hasRuntimeValue,
+  isPlanRead,
+} from "@evmcrispr/sdk/onchain";
 import {
   type AbiFunction,
   type AbiParameter,
   type Address,
-  decodeFunctionData,
   encodeFunctionData,
   formatEther,
   getAddress,
@@ -113,10 +117,29 @@ export function sentCalls(action: Action): SentCall[] {
   if (plan)
     return plan.steps.flatMap((step): SentCall[] => {
       if (step.kind === "transaction")
-        return step.action.readOnly
-          ? []
-          : [one(step.action, { chainId: plan.chainId, from: plan.account })];
+        return [
+          one(step.action, { chainId: plan.chainId, from: plan.account }),
+        ];
       const { call } = step;
+      const fixed = fixedCallFields(step.execution);
+      if (fixed) {
+        const { to, value, data, selector } = fixed;
+        const sent = { chainId: plan.chainId, from: plan.account, to, value };
+        const abi = call?.rawData ? undefined : call?.abi;
+        if (data) return [{ ...sent, data, abi }];
+        // A live input may have a useful typed description, but a stale
+        // signature or fixed argument list cannot describe live bytes.
+        if (!step.condition) {
+          if (
+            call &&
+            abi &&
+            toFunctionSelector(abi) === selector.toLowerCase() &&
+            hasRuntimeValue(call.args)
+          )
+            return [{ ...sent, selector, abi, live: call.args }];
+          return [{ ...sent, selector }];
+        }
+      }
       if (!call) return [];
       const sent = {
         chainId: plan.chainId,
@@ -138,10 +161,10 @@ export function sentCalls(action: Action): SentCall[] {
         },
       ];
     });
+  // A standalone assertion runs as eth_call. In a batch it is sent
+  // atomically with the other calls, so it belongs in the review.
   if (isBatchedAction(action))
-    return action.actions
-      .filter((inner) => !inner.readOnly)
-      .map((inner) => one(inner, action));
+    return action.actions.map((inner) => one(inner, action));
   return isTransactionAction(action) && !action.readOnly ? [one(action)] : [];
 }
 
@@ -238,10 +261,9 @@ function argumentsOf(
 ): { args: readonly unknown[]; after?: Hex } | undefined {
   if (live)
     return live.length === abi.inputs.length ? { args: live } : undefined;
-  if (!data || data.slice(0, 10).toLowerCase() !== toFunctionSelector(abi))
-    return undefined;
+  if (!data) return undefined;
   try {
-    const { args = [] } = decodeFunctionData({ abi: [abi], data });
+    const { args } = decodeLocalCall([abi], data);
     const again = encodeFunctionData({ abi: [abi], args });
     if (!data.toLowerCase().startsWith(again.toLowerCase())) return undefined;
     return {
@@ -268,7 +290,7 @@ export async function clearDetails(
   if (call.delegate) return undefined;
   const descriptor = descriptorOf(copy, chainId, to);
   if (!descriptor) return undefined;
-  const said = await inTime(
+  const said = await inTime(() =>
     describeCall(descriptor, { chainId, to, from, value, data }, names),
   );
   if (!said) return undefined;
@@ -304,7 +326,7 @@ export async function actionDetails(
 ): Promise<CallDetails[]> {
   const calls = sentCalls(action);
   if (!calls.length) return [];
-  const registry = await inTime(copy());
+  const registry = await inTime(copy);
   return Promise.all(
     calls.map(
       async (call) =>
@@ -314,15 +336,18 @@ export async function actionDetails(
   );
 }
 
-async function inTime<T>(read: Promise<T>): Promise<T | undefined> {
+async function inTime<T>(read: () => Promise<T>): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      read,
+      read(),
       new Promise<undefined>((resolve) => {
         timer = setTimeout(() => resolve(undefined), DESCRIBE_TIMEOUT);
       }),
     ]);
+  } catch {
+    // Registry details are optional. A failed lookup still has the ABI.
+    return undefined;
   } finally {
     clearTimeout(timer);
   }

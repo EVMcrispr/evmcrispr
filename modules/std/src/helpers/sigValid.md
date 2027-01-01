@@ -32,6 +32,10 @@ print $ok
 
 <!-- HAND-WRITTEN -->
 
+Use the same JSON numbers as for [sign](../commands/sign.md). An unquoted
+integer outside the safe range, a decimal point or an exponent in a number
+makes verification return false and prevents on-chain compilation.
+
 ## On-chain face (@sigValid!)
 
 The digest — EIP-191 for a plain message, EIP-712 for typed-data JSON,

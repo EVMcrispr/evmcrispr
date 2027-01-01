@@ -3,101 +3,52 @@ import {
   dataOf,
   defineHelper,
   ErrorException,
+  mapJsonNumbers,
   Num,
   text,
 } from "@evmcrispr/sdk";
 import type Http from "..";
+import { navigatePath } from "../path";
 
-const WILDCARD = Symbol("*");
-type Segment = string | number | typeof WILDCARD;
-
-function parsePath(path: string): Segment[] {
-  const segments: Segment[] = [];
-  let i = 0;
-  while (i < path.length) {
-    if (path[i] === ".") {
-      i++;
-      continue;
-    }
-    if (path[i] === "[") {
-      const close = path.indexOf("]", i);
-      if (close === -1)
-        throw new ErrorException("@json: unclosed bracket in path");
-      const inner = path.slice(i + 1, close).trim();
-      if (inner === "*") {
-        segments.push(WILDCARD);
-      } else {
-        const idx = Number(inner);
-        if (!Number.isInteger(idx)) {
-          throw new ErrorException(`@json: invalid index "${inner}" in path`);
-        }
-        segments.push(idx);
-      }
-      i = close + 1;
-      continue;
-    }
-    if (path[i] === "*") {
-      segments.push(WILDCARD);
-      i++;
-      continue;
-    }
-    let end = i;
-    while (
-      end < path.length &&
-      path[end] !== "." &&
-      path[end] !== "[" &&
-      path[end] !== "*"
-    )
-      end++;
-    if (end > i) segments.push(path.slice(i, end));
-    i = end;
-  }
-  return segments;
+function exactNumber(token: string): Num {
+  const [mantissa, power = "0"] = token.split(/[eE]/);
+  const exponent = Number(power);
+  // Same bound as an EVML number literal, in either direction.
+  if (Math.abs(exponent) > 10_000)
+    throw new ErrorException("@json: number exponent exceeds 10000");
+  const value = Num(mantissa);
+  if (!exponent) return value;
+  const factor = Num(10n ** BigInt(Math.abs(exponent)));
+  return exponent < 0 ? value.div(factor) : value.mul(factor);
 }
 
-function resolve(current: unknown, segments: Segment[], from: number): unknown {
-  for (let i = from; i < segments.length; i++) {
-    const seg = segments[i];
-
-    if (seg === WILDCARD) {
-      if (!Array.isArray(current)) {
-        throw new ErrorException("@json: wildcard [*] requires an array");
-      }
-      return current.map((item) => resolve(item, segments, i + 1));
-    }
-
-    if (current == null) {
-      throw new ErrorException(
-        `@json: cannot access "${String(seg)}" on ${current}`,
-      );
-    }
-    if (typeof seg === "number" && seg < 0 && Array.isArray(current)) {
-      current = (current as any[])[current.length + seg];
-    } else {
-      current = (current as any)[seg];
-    }
+/** Keep the source of each number until the path has selected it. Negative
+ * indices stand for the original tokens, leaving a computed length alone.
+ * An object returned as JSON gets those same tokens back, still unquoted. */
+function extract(json: string, path: string): Data {
+  try {
+    JSON.parse(json);
+  } catch {
+    throw new ErrorException("@json: invalid JSON input");
   }
-  return current;
-}
+  const numbers: string[] = [];
+  const indexed = mapJsonNumbers(json, (token) => String(-numbers.push(token)));
+  const original = (index: number) =>
+    index < 0 ? numbers[-index - 1] : String(index);
 
-function navigatePath(obj: unknown, path: string): unknown {
-  const normalized = path.startsWith("$.") ? path.slice(2) : path;
-  return resolve(obj, parsePath(normalized), 0);
-}
-
-export function jsonValue(value: unknown): Data {
-  if (typeof value === "string") return dataOf(value);
-  if (typeof value === "boolean") return value;
-  if (value == null) return text("null");
-  if (typeof value === "number") {
-    if (Number.isInteger(value)) {
-      return Num.fromBigInt(BigInt(value));
-    }
-    return Num.fromDecimalString(value.toString());
+  function jsonValue(value: unknown): Data {
+    if (value === undefined)
+      throw new ErrorException(`@json: path "${path}" resolved to undefined`);
+    if (typeof value === "string") return dataOf(value);
+    if (typeof value === "boolean") return value;
+    if (value === null) return text("null");
+    if (typeof value === "number") return exactNumber(original(value));
+    if (Array.isArray(value)) return value.map(jsonValue);
+    return text(
+      mapJsonNumbers(JSON.stringify(value), (token) => original(Number(token))),
+    );
   }
-  if (typeof value === "bigint") return Num.fromBigInt(value);
-  if (Array.isArray(value)) return value.map(jsonValue);
-  return text(JSON.stringify(value));
+  return jsonValue(navigatePath(JSON.parse(indexed), path));
 }
 
 export default defineHelper({
@@ -113,21 +64,6 @@ export default defineHelper({
     },
   ],
   async run(_: Http, { data: { value: data }, path: pathArg }) {
-    const path = String(pathArg);
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(String(data));
-    } catch {
-      throw new ErrorException("@json: invalid JSON input");
-    }
-
-    const result = navigatePath(parsed, String(path));
-
-    if (result === undefined) {
-      throw new ErrorException(`@json: path "${path}" resolved to undefined`);
-    }
-
-    return jsonValue(result);
+    return extract(String(data), String(pathArg));
   },
 });

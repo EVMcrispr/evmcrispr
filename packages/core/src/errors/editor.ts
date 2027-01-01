@@ -33,7 +33,7 @@ import {
   staticDeclarationLookup,
 } from "../analysis/declarations";
 import { ModuleSchemaProvider } from "../analysis/moduleSchemas";
-import { isLoadCommand } from "../astWalk";
+import { isLoadCommand, loadedAs } from "../astWalk";
 import { ERROR_CAPTURE_ARROWS } from "../parsers/capture";
 import type { DeclarationLookup } from "./declarations";
 
@@ -70,13 +70,6 @@ const BUILTIN_ERRORS: readonly { abi: ErrorAbi; description: string }[] = [
 // ---------------------------------------------------------------------------
 // Static symbols and the declaration lookup
 // ---------------------------------------------------------------------------
-
-/** Split a load target `name` / `name>alias` into the name it binds to. */
-function loadedAs(raw: string): string | undefined {
-  const parts = raw.split(">");
-  if (parts.length > 2 || parts.some((p) => !p.length)) return undefined;
-  return parts[1] ?? parts[0];
-}
 
 /**
  * The script-level names the declaration lookup needs: what `load` import

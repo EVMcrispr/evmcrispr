@@ -88,6 +88,50 @@ it("rejects raw leaves even inside untyped helper results", () => {
 
 const stub = { types: {} } as Module;
 const commandCall = { ...call, opts: [] } as never;
+it("keeps omitted arguments and options absent even with Object method names", async () => {
+  const command = defineCommand({
+    name: "kind",
+    args: [{ name: "toString", type: "string", optional: true }],
+    opts: [{ name: "constructor", type: "string" }],
+    async run(_, args, { opts }) {
+      expect(args.toString).toBeUndefined();
+      expect(opts.constructor).toBeUndefined();
+      expect(Object.keys(opts)).toEqual([]);
+    },
+  });
+  await command.run(
+    stub,
+    { ...call, args: [], opts: [] } as never,
+    interpret(false),
+  );
+});
+
+it("does not mistake an inherited property for a helper argument", async () => {
+  const helper = defineHelper({
+    name: "kind",
+    args: [{ name: "constructor", type: "string", optional: true }],
+    async run(_, args) {
+      return args.constructor === undefined;
+    },
+  });
+  expect(await helper(stub, { ...call, args: [] }, interpret(false))).toBe(
+    true,
+  );
+});
+
+it("passes __proto__ through as an ordinary field", async () => {
+  const helper = defineHelper({
+    name: "kind",
+    args: [{ name: "__proto__", type: "string" }],
+    async run(_, args) {
+      return (
+        Object.getOwnPropertyDescriptor(args, "__proto__")?.value.value ===
+        "hello"
+      );
+    },
+  });
+  expect(await helper(stub, call, interpret(text("hello")))).toBe(true);
+});
 it("validates the evaluated branch of a syntax union", async () => {
   const helper = defineHelper({
     name: "kind",

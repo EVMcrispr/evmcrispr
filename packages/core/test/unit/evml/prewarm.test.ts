@@ -11,6 +11,7 @@ import {
 import type { HelperResolver } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { gnosis, mainnet } from "viem/chains";
+import { createEvml } from "../../../src";
 import type { PrewarmSnapshot } from "../../../src/scriptWalk";
 import { walkScript } from "../../../src/scriptWalk";
 
@@ -233,4 +234,197 @@ it("keeps a bare operator distinct from quoted text in the helper cache", async 
   const { calls, resolveHelper } = makeSpy();
   await walk('set $a @spy(1 + 2)\nset $b @spy(1 "+" 2)', resolveHelper);
   expect(calls).to.have.lengthOf(2);
+});
+
+it("only evaluates hex as a number when the comparison uses a bare literal", async () => {
+  const workspace = createEvml().workspace();
+  for (const [operand, expected] of [
+    ["0x01", "true"],
+    ['"0x01"', '@bool("0x01" == 1)'],
+    ["$b", "@bool($b == 1)"],
+  ]) {
+    const script = `set $b 0x01\nset $a @bool(${operand} == 1)\nprint $a`;
+    await workspace.prewarm(script);
+    const hover = await workspace.getHoverInfo(script, { line: 3, col: 7 });
+    expect(hover?.contents[0]).to.equal(`**Variable** $a = ${expected}`);
+  }
+});
+
+it("resolves native symbols against the switched chain", async () => {
+  const workspace = createEvml().workspace();
+  const script =
+    "switch gnosis\nset $a @bool(@token(XDAI) == 0x0000000000000000000000000000000000000000)\nprint $a";
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json({ tokens: [] })) as unknown as typeof fetch;
+  try {
+    await workspace.prewarm(script);
+    const hover = await workspace.getHoverInfo(script, { line: 3, col: 7 });
+    expect(hover?.contents[0]).to.equal("**Variable** $a = true");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+it("resolves token symbols again when a list changes between edits", async () => {
+  const workspace = createEvml().workspace();
+  const real = globalThis.fetch;
+  const first = `0x${"1".repeat(40)}`;
+  const second = `0x${"2".repeat(40)}`;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input instanceof Request ? input.url : String(input);
+    return Response.json({
+      tokens: [
+        {
+          chainId: 1,
+          symbol: "DAI",
+          address: url.endsWith("first") ? first : second,
+        },
+      ],
+    });
+  }) as typeof fetch;
+  try {
+    for (const [list, expected] of [
+      ["first", true],
+      ["second", false],
+      ["first", true],
+    ]) {
+      const script = `set $std:tokenlist "https://example.com/${list}"\nset $a @bool(@token(DAI) == ${first})\nprint $a`;
+      await workspace.prewarm(script);
+      const hover = await workspace.getHoverInfo(script, { line: 3, col: 7 });
+      expect(hover?.contents[0]).to.equal(`**Variable** $a = ${expected}`);
+    }
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+it("resolves an imported alias again when it names another helper", async () => {
+  const tag = createEvml();
+  tag.use({ name: "more", load: async () => ({ default: Std }) });
+  const workspace = tag.workspace();
+  for (const [name, expected] of [
+    ["num", "64"],
+    ["bytes", "0x40"],
+  ]) {
+    const script = `load more [@${name}>@calcValue]\nset $a @calcValue(64)\nprint $a`;
+    await workspace.prewarm(script);
+    const hover = await workspace.getHoverInfo(script, { line: 3, col: 7 });
+    expect(hover?.contents[0]).to.equal(`**Variable** $a = ${expected}`);
+  }
+});
+
+it("warms helpers with variables as of the call and includes options", async () => {
+  const { calls, resolveHelper } = makeSpy();
+  await walk(
+    "set $a first\nprint @spy($a) --label @spy(option)\nset $a last",
+    resolveHelper,
+  );
+  expect(calls.map((c) => String(c.args[0]))).to.deep.equal([
+    "first",
+    "option",
+  ]);
+});
+
+it("does not execute helper names in import lists", async () => {
+  const { calls, resolveHelper } = makeSpy();
+  await walk("load more [@spy]", resolveHelper);
+  expect(calls).to.be.empty;
+});
+
+it("does not show the previous script's variable values while the edit waits for prewarm", async () => {
+  const workspace = createEvml().workspace();
+  await workspace.prewarm("set $a 100\nprint $a");
+  const hover = await workspace.getHoverInfo("set $a 200\nprint $a", {
+    line: 2,
+    col: 7,
+  });
+  expect(hover?.contents.join(" ") ?? "").not.to.include("100");
+});
+
+it("keeps local module definitions qualified in the keyword list", async () => {
+  const workspace = createEvml().workspace();
+  const result = await workspace.getKeywords(`def module helpers (
+  def @mine! [] number 1
+  def move [] (
+    print 1
+  )
+)
+def @double! [] number 2`);
+  expect(result.commands).to.include("helpers:move");
+  expect(result.commands).not.to.include("move");
+  expect(result.helpers).to.include.members([
+    "@helpers:mine",
+    "@helpers:mine!",
+    "@double!",
+    "@double",
+  ]);
+  expect(result.helpers).not.to.include("@mine!");
+});
+
+it("does not cache an in-flight lookup that returns after a flush", async () => {
+  const workspace = createEvml().workspace();
+  const real = globalThis.fetch;
+  let start!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = `0x${"1".repeat(40)}`;
+  const second = `0x${"2".repeat(40)}`;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    const address = ++calls === 1 ? first : second;
+    start();
+    await gate;
+    return Response.json({ tokens: [{ chainId: 1, symbol: "DAI", address }] });
+  }) as unknown as typeof fetch;
+  try {
+    const script = `set $a @bool(@token(DAI) == ${first})\nprint $a`;
+    const before = workspace.prewarm(script);
+    await started;
+    workspace.flushCache();
+    release();
+    await before;
+    await workspace.prewarm(script);
+    expect(calls).to.equal(2);
+    const hover = await workspace.getHoverInfo(script, { line: 2, col: 7 });
+    expect(hover?.contents[0]).to.equal("**Variable** $a = false");
+  } finally {
+    release();
+    globalThis.fetch = real;
+  }
+});
+
+it("never pins text while editing a script", async () => {
+  const workspace = createEvml().workspace();
+  const script = 'set $std:ipfsJwt "test"\nset $cid @ipfs("draft")\nprint $cid';
+  const real = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return Response.json({ IpfsHash: "mock" });
+  }) as typeof fetch;
+  try {
+    await workspace.prewarm(script);
+    await workspace.getCompletions(script, { line: 3, col: 7 });
+    await workspace.getHoverInfo(script, { line: 3, col: 8 });
+    expect(calls).to.deep.equal([]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+it("keeps credentials out of preview values without disabling ordinary helpers", async () => {
+  const script =
+    'set $std:ipfsJwt "preview-test"\nset $copy $std:ipfsJwt\nset $n @num(1 + 2)\nprint $copy\nprint $n';
+  const workspace = createEvml().workspace();
+  await workspace.prewarm(script);
+  const hover = (line: number) =>
+    workspace.getHoverInfo(script, { line, col: 7 });
+  expect((await hover(4))?.contents.join(" ")).not.to.contain("preview-test");
+  expect((await hover(5))?.contents[0]).to.equal("**Variable** $n = 3");
 });

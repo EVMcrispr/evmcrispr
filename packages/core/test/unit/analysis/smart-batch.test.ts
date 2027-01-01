@@ -71,6 +71,16 @@ loop break
       ).some((d) => d.code === "not-batchable"),
     ).toBe(true);
   });
+  it("flags a return capture inside a live branch, leaving an ordinary call alone", async () => {
+    const ds = await diagnostics(`batch !(
+if @bool!(${target}::!{f()(uint256)} > 0) (
+exec ${target} "g()"
+exec ${target} "f() returns (uint256)" -> [$amount!]
+)
+)`);
+    expect(ds.map((d) => d.code)).toEqual(["runtime-conditional-command"]);
+  });
+
   it("rejects revert captures inside a smart batch, required or optional", async () => {
     const required = (
       await diagnostics(`batch !(\nexec ${target} "x()" -!> Failure()\n)`)

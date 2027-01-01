@@ -1,9 +1,15 @@
-import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
+import {
+  type CallExpressionNode,
+  defineHelper,
+  ErrorException,
+  NodeType,
+} from "@evmcrispr/sdk";
 import {
   canonicalBytesParam,
   constBigInt,
   isBangHelperNode,
   isRuntimeValue,
+  lensedDataOperand,
   liveRead,
   rawParam,
   toWord,
@@ -12,13 +18,15 @@ import {
 import {
   arrayValuesParam,
   canonicalArgSpec,
-  chainArgWithLens,
   collectionReadParam,
+  compileCallSelection,
   compileCheckedExpr,
   compileOnchainHelper,
   encodeValuesParam,
   formatParamType,
   formatReturnTuple,
+  typedArrayFromOperand,
+  typedArrayFromValue,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import {
@@ -65,6 +73,7 @@ export default defineHelper({
         "@at! expects (call index), e.g. @at!($safe::!{getOwners()(address[])} 0)",
       );
     }
+    let array: Awaited<ReturnType<typeof arrayArg>>;
     if (isBangHelperNode(node.args[0])) {
       const operand = await compileOnchainHelper(ctx, node.args[0]);
       if (
@@ -105,9 +114,16 @@ export default defineHelper({
           components[Number(lane)],
         );
       }
-    }
-    if (node.args[0].type === NodeType.CallExpression) {
-      const arg = await chainArgWithLens(ctx, "at!", node.args[0]);
+      array = typedArrayFromOperand(ctx, operand, "at!");
+    } else if (node.args[0].type === NodeType.CallExpression) {
+      const arg = await compileCallSelection(
+        ctx,
+        node.args[0] as CallExpressionNode,
+      );
+      if (!arg.path && arg.outputs.length > 1)
+        throw new ErrorException(
+          "@at! needs a single array return value; select one with a lens",
+        );
       const type = arg.terminal ?? arg.outputs[0];
       if (!type || !/\[\d*\]$/.test(type.type))
         throw new ErrorException("@at! needs an array value");
@@ -125,8 +141,15 @@ export default defineHelper({
           element,
         );
       }
+      array = typedArrayFromValue(
+        ctx,
+        lensedDataOperand(ctx, arg),
+        type,
+        "at!",
+      );
+    } else {
+      array = await arrayArg(ctx, node.args[0], "at!");
     }
-    const array = await arrayArg(ctx, node.args[0], "at!");
     const index = await indexParam(ctx, node.args[1]);
     const element = array.element;
     const scalar =
@@ -149,15 +172,6 @@ export default defineHelper({
             index,
           ),
         );
-    return liveRead(param, element, {
-      ...(element.type.endsWith("[]")
-        ? {
-            collection: {
-              element: { ...element, type: element.type.slice(0, -2) },
-              transport: "abi" as const,
-            },
-          }
-        : {}),
-    });
+    return typedValueOperand(param, element);
   },
 });

@@ -1,5 +1,6 @@
 import type { CallExpressionNode, DestructureSlot, Node } from "@evmcrispr/sdk";
 import {
+  abiValues,
   dataOf,
   defineHelper,
   ErrorException,
@@ -165,10 +166,10 @@ function isVoidCall(node: Node): node is CallExpressionNode {
 function selectDecodedArg(
   clause: ProbeClause,
   abi: ReturnType<typeof errorAbiFromSignature>,
-  decoded: unknown,
+  decoded: readonly unknown[],
 ): unknown {
   walkNavPath(abi.inputs, lensPath(clause.lens!), `${clause.errorName} error`);
-  return applyValueLens(decoded, clause.lens!);
+  return applyValueLens(abiValues(abi.inputs, decoded), clause.lens!);
 }
 
 export default defineHelper({

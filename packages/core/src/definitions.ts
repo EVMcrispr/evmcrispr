@@ -14,15 +14,16 @@ import {
   BindingsSpace,
   isSignature,
   NodeType,
+  parseImportList,
   signatureItems,
   signatureOf,
 } from "@evmcrispr/sdk";
 import type { ModuleData } from "@evmcrispr/sdk/host";
 import { resolveCommand, sliceNodeText } from "@evmcrispr/sdk/host";
+import { isLoadCommand, loadedAs } from "./astWalk";
 import { commentAbove, plainName, withoutMarks } from "./comments";
 import type { DiagnosticFix } from "./diagnostics";
 import { parseScript } from "./parsers/script";
-import { collectScriptImports } from "./scriptWalk";
 
 /** What a script defines, for the editor: signatures, and what their comments
  *  say of them. */
@@ -80,14 +81,14 @@ export function synthesizeModuleData(
   taken: (name: string) => boolean = () => false,
 ): ModuleData {
   const data = {
-    commands: {} as ModuleData["commands"],
-    helpers: {} as ModuleData["helpers"],
-    helperReturnTypes: {} as Record<string, string>,
-    helperResults: {} as Record<string, string>,
-    helperHasArgs: {} as Record<string, boolean>,
-    helperArgDefs: {} as Record<string, HelperArgDefEntry[]>,
-    helperDescriptions: {} as Record<string, string>,
-    commandDescriptions: {} as Record<string, string>,
+    commands: Object.create(null) as ModuleData["commands"],
+    helpers: Object.create(null) as ModuleData["helpers"],
+    helperReturnTypes: Object.create(null) as Record<string, string>,
+    helperResults: Object.create(null) as Record<string, string>,
+    helperHasArgs: Object.create(null) as Record<string, boolean>,
+    helperArgDefs: Object.create(null) as Record<string, HelperArgDefEntry[]>,
+    helperDescriptions: Object.create(null) as Record<string, string>,
+    commandDescriptions: Object.create(null) as Record<string, string>,
     synthetic: true,
   } satisfies ModuleData;
   for (const node of body) {
@@ -182,6 +183,26 @@ export function synthesizeModuleData(
   return data;
 }
 
+/** The definitions that take precedence over script imports inside an
+ * inline module, including in its commands' nested blocks. */
+export function inlineScopes(commands: readonly CommandExpressionNode[]) {
+  const scopes = new Map<CommandExpressionNode, ModuleData>();
+  const mark = (block: BlockExpressionNode, scope: ModuleData) => {
+    for (const command of block.body) {
+      scopes.set(command, scope);
+      for (const arg of command.args)
+        if (arg.type === NodeType.BlockExpression)
+          mark(arg as BlockExpressionNode, scope);
+    }
+  };
+  for (const command of commands) {
+    if (!isModule(command)) continue;
+    const block = blockOf(command);
+    if (block) mark(block, synthesizeModuleData(block.body));
+  }
+  return scopes;
+}
+
 /** What the script defines by itself that can be called by its bare name on a
  *  line: the definitions of the script and of each block the line is in. */
 export function definitionsAt(
@@ -214,6 +235,36 @@ export function definitionsAt(
     script.split("\n"),
     (name) => !!std?.helpers[name] || imports.has(`@${name}`),
   );
+}
+
+/** Parse a script's `load` lines and return its import map: bound name
+ *  (`@name` for helpers/constants, bare `name` for commands) → the module
+ *  export it is frozen to. Shape errors are skipped (the analyzer reports
+ *  them). Used by hover/signature, which don't run a full walk. */
+function collectScriptImports(
+  script: string,
+): Map<string, { module: string; name: string }> {
+  const imports = new Map<string, { module: string; name: string }>();
+  let commands: CommandExpressionNode[];
+  try {
+    const { ast } = parseScript(script);
+    commands = ast.getAllCommandsUntilLine(Number.POSITIVE_INFINITY);
+  } catch {
+    return imports;
+  }
+  for (const c of commands) {
+    if (!isLoadCommand(c)) continue;
+    const moduleName = loadedAs(c.args[0]?.value);
+    const listNode = c.args[1];
+    if (!moduleName || listNode?.type !== NodeType.ArrayExpression) continue;
+    const { entries } = parseImportList(listNode as any);
+    for (const entry of entries) {
+      const key =
+        entry.kind === "command" ? entry.boundName : `@${entry.boundName}`;
+      imports.set(key, { module: moduleName, name: entry.sourceName });
+    }
+  }
+  return imports;
 }
 
 // --- lookup ------------------------------------------------------------------

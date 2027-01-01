@@ -12,6 +12,7 @@ export {
   buildApprovalActions,
   skipsApproval,
 } from "./approvals";
+export { assertParamAction, checkReadOnlyAssertion } from "./assert";
 export { markCrossChain } from "./assertion";
 export {
   canonicalBytesParam,
@@ -37,6 +38,7 @@ export {
 } from "./compile";
 export {
   CORE_ABI,
+  conditionalCallFields,
   encodeChain,
   encodeCond,
   encodeNav,
@@ -54,6 +56,8 @@ export {
   constraint,
   encodeAssertParam,
   FETCHER_TYPE,
+  fixedCall,
+  fixedCallFields,
   type InputParam,
   OUTPUT_FETCHER_TYPE,
   type OutputParam,
@@ -78,6 +82,7 @@ export {
   type ReadTarget,
   readTarget,
   targetCallParam,
+  tokenRead,
 } from "./reads";
 export {
   arrayWordsParam,

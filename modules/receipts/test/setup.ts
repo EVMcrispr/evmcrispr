@@ -16,6 +16,13 @@ const WXDAI = "0xe91d153e0b41518a2ce8dd3d7944fa863463a97d";
 /** Just enough WXDAI ABI to decode the fixture deposit() tx and its
  *  Deposit event in the @receipts:tx summary tests. */
 const WXDAI_ABI = [
+  // A different overload first. The summary must use the log's topic.
+  {
+    type: "event",
+    name: "Deposit",
+    inputs: [{ name: "other", type: "uint256" }],
+    anonymous: false,
+  },
   {
     type: "function",
     name: "deposit",
@@ -58,6 +65,7 @@ const enrichmentHandlers = [
           hash: "0x0c2632fc6588506d3a6a1cdb10140bb9281f898f6c1b532728409c623ca8432b",
           from: "0xced608aa29bb92185d9b6340adcbfa263dae075b",
           to: "",
+          contractAddress: WXDAI,
           value: "0",
           blockNumber: "11173937",
           timeStamp: "1595862425",

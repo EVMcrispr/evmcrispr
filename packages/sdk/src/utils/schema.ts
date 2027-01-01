@@ -85,6 +85,11 @@ export interface ArgDef {
   /** A number with decimals makes sense here, such as a percentage. Without
    *  it a `number` is whole, and one written with decimals is refused. */
   fractional?: boolean;
+  /** Zero has a separate effect, such as closing a stream. Refuse a
+   *  nonzero calculation that would truncate to zero on the command face. */
+  explicitZero?: boolean;
+  /** Identifiers and bitmaps must be whole even when calculated. */
+  exactInteger?: boolean;
   /** This block argument accepts an explicit smart payload (`!(...)`). */
   supportsSmartBlock?: boolean;
   /** This field can be compiled from an explicit on-chain expression. */
@@ -166,8 +171,14 @@ export function buildRuntimeResolver(
 export interface OptDef {
   /** As in `ArgDef`: the number may have decimals. */
   fractional?: boolean;
+  /** As in `ArgDef`: never truncate a nonzero amount to zero. */
+  explicitZero?: boolean;
+  /** Identifiers and bitmaps must be whole even when calculated. */
+  exactInteger?: boolean;
   /** This field can be compiled from an explicit on-chain expression. */
   runtime?: boolean;
+  /** Resolve a static runtime value once before this command expands into calls. */
+  snapshot?: boolean;
   /** The EVM type of an option of a definition. */
   abiType?: import("viem").AbiParameter;
   /** What an option of a definition is when it is not given. */
@@ -195,6 +206,9 @@ export interface OptDef {
  * (docs generation parses them straight from source).
  */
 export interface ConfigDef {
+  /** Omit the value from editor lookups, caches and hover. Defaults to
+   * true for credential names ending in Key or Jwt. */
+  sensitive?: boolean;
   /** Key without the module prefix, e.g. `tokenlist`. Letters/digits only. */
   name: string;
   /** Builtin ArgType tag used to validate `set` values. */
@@ -316,14 +330,32 @@ export function coerceArgType(value: any, type: ArgType): any {
  */
 export function wholeArg(
   value: any,
-  { type, fractional }: { type: ArgType; fractional?: boolean },
+  {
+    type,
+    fractional,
+    explicitZero,
+    exactInteger,
+  }: Pick<ArgDef, "type" | "fractional" | "explicitZero" | "exactInteger">,
+  label: string,
 ): any {
-  return type === "number" &&
-    !fractional &&
-    value instanceof Num &&
-    !value.isInteger()
-    ? Num(value.truncBigInt())
-    : value;
+  if (type !== "number" || fractional) return value;
+  // Decimal text is an input, never a calculated remainder.
+  if (!(value instanceof Num)) {
+    if (isNum(value) && !Num(value).isInteger())
+      throw new ErrorException(`${label} must be a whole number, got ${value}`);
+    return value;
+  }
+  if (value.isInteger()) return value;
+  const whole = value.truncBigInt();
+  if (explicitZero && whole === 0n)
+    throw new ErrorException(
+      `${label} must not round to zero. Use 0 explicitly.`,
+    );
+  if (exactInteger)
+    throw new ErrorException(
+      `${label} must be a whole number, got ${value.toFractionString()}`,
+    );
+  return Num(whole);
 }
 
 /**

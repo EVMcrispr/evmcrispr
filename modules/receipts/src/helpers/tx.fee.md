@@ -5,7 +5,7 @@ sidebar:
   label: "@receipts:tx.fee ⚗️"
 ---
 
-Total fee paid for a transaction, in wei (gasUsed x effectiveGasPrice, plus the L1 data fee on OP-stack chains).
+Total transaction fee in wei, including execution gas, blob gas and any L1 data fee reported by the receipt.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 

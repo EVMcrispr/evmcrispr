@@ -37,6 +37,8 @@ describeHelper(
           expect(result).to.include("Success");
           expect(result).to.include("block 11173946");
           expect(result).to.include("Gas: 43,741");
+          expect(result).to.include("Deposit(dst:");
+          expect(result).to.include("wad:");
         },
       },
     ],

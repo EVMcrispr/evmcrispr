@@ -36,6 +36,7 @@ export default defineHelper({
   async run(
     module: Http,
     { url: { value: url }, method: methodArg, body: bodyArg, auth: authArg },
+    { interpreters },
   ) {
     const method = methodArg?.value;
     const body = bodyArg?.value;
@@ -67,6 +68,20 @@ export default defineHelper({
       );
     const httpMethod = method ? String(method).toUpperCase() : "GET";
 
+    const read = httpMethod === "GET" || httpMethod === "HEAD";
+    if (module.context.preview && (!read || auth))
+      throw new ErrorException(
+        "@fetch: only unauthenticated reads are available while editing",
+      );
+    if (interpreters.simulation && !read)
+      throw new ErrorException(
+        `@fetch: ${httpMethod} would send a real request during simulation. Use GET, HEAD or stdin: instead.`,
+      );
+    if (module.context.dryRun && !read)
+      throw new ErrorException(
+        `@fetch: ${httpMethod} cannot run during a dry run. Supply the response through stdin: or execute the script.`,
+      );
+
     const headers: Record<string, string> = {
       Accept: "application/json",
     };
@@ -77,23 +92,30 @@ export default defineHelper({
       headers["Content-Type"] = "application/json";
     }
 
+    const { signal } = module.context;
+    signal?.throwIfAborted();
     let res: Response;
     try {
       res = await fetch(String(url), {
         method: httpMethod,
+        ...(signal ? { signal } : {}),
         headers,
         body: body !== undefined ? String(body) : undefined,
       });
     } catch (err: unknown) {
+      signal?.throwIfAborted();
       throw new ErrorException(
         `@fetch: network error – ${err instanceof Error ? err.message : err}`,
       );
     }
 
+    signal?.throwIfAborted();
     if (!res.ok) {
       throw new ErrorException(`@fetch: ${res.status} ${res.statusText}`);
     }
 
-    return evmlText(await res.text());
+    const result = await res.text();
+    signal?.throwIfAborted();
+    return evmlText(result);
   },
 });

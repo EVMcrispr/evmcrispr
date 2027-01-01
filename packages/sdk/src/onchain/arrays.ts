@@ -113,9 +113,7 @@ export async function wordsArg(
       );
     }
     if (!o.collection)
-      throw new ErrorException(
-        `@${helper} nested result has no array element type`,
-      );
+      return singleWords(typedArrayFromOperand(ctx, o, helper), helper);
     if (
       o.collection.lanes &&
       !["keys!", "values!", "unzip!", "lookup!"].includes(helper)
@@ -137,7 +135,10 @@ export async function wordsArg(
       };
     return { payload: arrayWordsParam(ctx, o.param, elemType), elemType };
   }
-  const array = await typedArrayArg(ctx, node, helper);
+  return singleWords(await typedArrayArg(ctx, node, helper), helper);
+}
+
+function singleWords(array: TypedArrayArg, helper: string) {
   if (!array.words)
     throw new ErrorException(
       `@${helper} needs single-word elements, got ${formatParamType(array.element)}`,
@@ -375,6 +376,14 @@ export function typedArrayFromOperand(
   operand: Scalar,
   helper: string,
 ): TypedArrayArg {
+  // A selected fixed row has its exact ABI type and no dynamic collection
+  // envelope. Normalize it just as we would the same row from a direct call.
+  if (
+    isRuntimeValue(operand) &&
+    !operand.collection &&
+    arrayDimension(operand.abiType)
+  )
+    return typedArrayFromValue(ctx, operand.param, operand.abiType, helper);
   if (!isRuntimeValue(operand) || !operand.collection)
     throw new ErrorException(`@${helper} needs a typed collection result`);
   let { element } = operand.collection;

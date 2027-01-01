@@ -36,9 +36,12 @@ export default defineHelper({
   ) {
     const action = encodeAction(address, signature, params);
     const client = await module.getClient();
+    // Keep anonymous estimates available to hosts without a wallet.
+    const account = await module.getSender().catch(() => undefined);
 
     try {
       const gas = await client.estimateGas({
+        account,
         to: action.to,
         data: action.data,
       });

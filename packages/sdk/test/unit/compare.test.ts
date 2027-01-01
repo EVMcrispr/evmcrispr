@@ -1,11 +1,22 @@
 import { describe, expect, it } from "bun:test";
 import {
+  assertionAction,
+  markCrossChain,
+  prepareAssertion,
+} from "../../src/onchain/assertion";
+import {
   compareInputs,
   comparisonRead,
   compileComparisonInput,
   constOperand,
 } from "../../src/onchain/compile";
-import { rawParam } from "../../src/onchain/erc8211";
+import { encodeResolve } from "../../src/onchain/core";
+import {
+  constraint,
+  rawParam,
+  staticCallParam,
+  toWord,
+} from "../../src/onchain/erc8211";
 import { kindOf } from "../../src/onchain/live";
 import { runtimeValue, smartValueParam } from "../../src/onchain/smart";
 import { isRuntimeValue } from "../../src/onchain/smart-types";
@@ -16,6 +27,12 @@ import { Num } from "../../src/utils/Num";
 import { address, bytes, named, text, type Value } from "../../src/utils/value";
 
 describe("values told apart whatever shape they come in", () => {
+  it("distinguishes numbers below display precision inside a list", () => {
+    const tiny = Num(1).div(Num(10n ** 19n));
+    expect(tiny.toString()).toBe(Num(0).toString());
+    expect(valueEq([tiny], [Num(0)])).toBe(false);
+  });
+
   it("compares lists by every element, and by how many there are", () => {
     expect(valueEq([1n, 2n], [Num(1), 2])).toBe(true);
     expect(valueEq([1n, 2n], [1n, 3n])).toBe(false);
@@ -74,6 +91,37 @@ it("compares mixed-case addresses without relaxing read target validation", asyn
   expect(kindOf(constOperand(value))).not.toBe("Address");
 });
 
+it("keeps a helper's cross-chain flag when the SDK caller omits hints", async () => {
+  const ctx = {
+    module: {
+      name: "remote",
+      context: { modules: [] },
+      helpers: {
+        "read!": async () => ({
+          compile(inner: CompileCtx) {
+            markCrossChain(inner);
+            return comparisonRead(rawParam("0x"), { type: "uint256" });
+          },
+        }),
+      },
+    },
+    interpreters: { interpretNode: async () => Num(1) },
+  } as unknown as CompileCtx;
+  const call = {
+    type: NodeType.HelperFunctionExpression,
+    module: "remote",
+    name: "read!",
+    args: [],
+  };
+  const compiled = await prepareAssertion(ctx, {
+    call,
+    operator: "==",
+    expected: { type: NodeType.NumberLiteral, value: "1" },
+  });
+  if (typeof compiled === "boolean") throw new Error("expected a live read");
+  expect(assertionAction(compiled).crossChain).toBe(true);
+});
+
 it("keeps a direct read's ABI width and keeps it out of batch arguments", () => {
   const ctx = { interpreters: {} } as CompileCtx;
   const type = { type: "int24" } as const;
@@ -84,6 +132,29 @@ it("keeps a direct read's ABI width and keeps it out of batch arguments", () => 
   expect(direct.abiType).toEqual(type);
   expect(direct.batchId).toBeNull();
   expect(() => smartValueParam(ctx, type, direct)).toThrow(/batch/);
+});
+
+it("checks captured address and boolean words before using them as arguments", () => {
+  const core = "0x1111111111111111111111111111111111111111";
+  const salt = "0x12";
+  const smartState = { plan: { salt }, snapshots: new Map() };
+  const ctx = {
+    core,
+    interpreters: { batchContext: { smartState } },
+  } as unknown as CompileCtx;
+  for (const [type, max] of [
+    ["address", (1n << 160n) - 1n],
+    ["bool", 1n],
+  ] as const) {
+    const data = toWord(max + 1n);
+    const arg = runtimeValue(rawParam(data), { type }, salt);
+    expect(smartValueParam(ctx, { type }, arg)).toEqual(
+      staticCallParam(
+        core,
+        encodeResolve(rawParam(data, [constraint("Lte", max)])),
+      ),
+    );
+  }
 });
 
 it("keeps live leaves and typed data together and checks nested capture scope", async () => {

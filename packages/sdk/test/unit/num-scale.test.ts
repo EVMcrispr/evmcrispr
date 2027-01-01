@@ -27,6 +27,10 @@ describe("Num.scale", () => {
   });
 
   it("preserves signedness through rescaling without affecting numeric equality", () => {
+    expect(checkedInteger(Num.fromScaled(wad, wad).scale(1n))).toEqual({
+      value: 1n,
+      signed: false,
+    });
     const n = markSignedInteger(Num(1));
     expect(checkedInteger(n.scale(wad).scale(1n))).toEqual({
       value: 1n,

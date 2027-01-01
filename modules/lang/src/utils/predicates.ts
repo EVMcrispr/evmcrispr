@@ -55,8 +55,11 @@ export async function predicateCallback(
   name: Predicate,
   node: Node,
   element: AbiParameter,
+  wordTemplate = false,
 ): ReturnType<typeof compileCollectionCallback> {
-  const compiled = await compileCollectionCallback(ctx, node, [element]);
+  const compiled = await compileCollectionCallback(ctx, node, [element], {
+    wordTemplate,
+  });
   if (compiled.output.type !== "bool")
     throw new ErrorException(
       `@${name}! ${name === "filter" ? "callback" : "predicate"} must return bool`,
@@ -78,9 +81,14 @@ function overValues(
 }
 
 /** A comparison over a single word call can be reduced directly. */
-async function reduce(ctx: CompileCtx, array: Source, fn: Node, mode: number) {
+function reduce(
+  ctx: CompileCtx,
+  array: Source,
+  operand: Scalar | undefined,
+  mode: number,
+) {
   if (!array.words) return;
-  const r = await wordReduction(ctx, fn, array.element);
+  const r = wordReduction(ctx, operand, array.element);
   if (r)
     return reduceWordsParam(
       ctx,
@@ -119,15 +127,19 @@ export async function compileQuantifier(
     );
   }
   const all = mode === "all";
-  const reduced = await reduce(ctx, array, fn, all ? REDUCE.All : REDUCE.Any);
-  if (reduced) return liveRead(reduced, "bool");
-
   const tpl = await compilePredicateTemplate(
     ctx,
     fn,
     `@${mode}!`,
     array.element.type,
   );
+  const reduced = reduce(
+    ctx,
+    array,
+    tpl.operand,
+    all ? REDUCE.All : REDUCE.Any,
+  );
+  if (reduced) return liveRead(reduced, "bool");
   // The predicate ignores the accumulator. The first element window may
   // double as its slot because the element wins on overlap.
   return liveRead(
@@ -153,18 +165,19 @@ export async function compileFilter(
 ): Promise<Scalar> {
   const [source, fn] = node.args;
   const array = await typedArrayArg(ctx, source, `${mode}!`);
-  const { callbackSpec, output } = await predicateCallback(
+  const { callbackSpec, output, operand } = await predicateCallback(
     ctx,
     mode,
     fn,
     array.element,
+    !!array.words,
   );
   if (mode === "count") {
-    const reduced = await reduce(ctx, array, fn, REDUCE.Count);
+    const reduced = reduce(ctx, array, operand, REDUCE.Count);
     if (reduced) return liveRead(reduced, "uint256");
   }
   if (array.words) {
-    const tpl = await wordCallbackTemplate(ctx, fn, [array.element], output, {
+    const tpl = wordCallbackTemplate(ctx, operand, [array.element], output, {
       checkedBool: true,
     });
     if (tpl) {

@@ -1,7 +1,21 @@
 import type { Address, Hex } from "viem";
-import { decodeErrorResult, encodeFunctionData, parseAbi } from "viem";
-import type { InputParam } from "./erc8211";
-import { rawParam, staticCallParam, toWord } from "./erc8211";
+import {
+  decodeAbiParameters,
+  decodeErrorResult,
+  decodeFunctionData,
+  encodeFunctionData,
+  parseAbi,
+} from "viem";
+import { CORE_ADDRESS } from "./addresses";
+import type { ComposableExecution, InputParam } from "./erc8211";
+import {
+  FETCHER_TYPE,
+  fixedCallFields,
+  PARAM_TYPE,
+  rawParam,
+  staticCallParam,
+  toWord,
+} from "./erc8211";
 import { firstWordOf, targetRead } from "./unchecked-words";
 
 /**
@@ -218,6 +232,48 @@ export function encodeCond(
   else_: InputParam,
 ): Hex {
   return encodeCore("cond", [firstWordOf(c), then_, else_]);
+}
+
+/** Recover the active branch only when every input matches the compiler's
+ *  conditional wrapper, including the predicate and the empty fallback. */
+export function conditionalCallFields(
+  execution: ComposableExecution,
+  predicate: InputParam,
+) {
+  try {
+    const inputParams: InputParam[] = [];
+    for (const outer of execution.inputParams) {
+      if (
+        outer.fetcherType !== FETCHER_TYPE.StaticCall ||
+        outer.constraints.length
+      )
+        return;
+      const [, data] = decodeAbiParameters(
+        [{ type: "address" }, { type: "bytes" }],
+        outer.paramData,
+      );
+      const call = decodeFunctionData({ abi: CORE_ABI, data });
+      if (call.functionName !== "cond") return;
+      const input = {
+        ...call.args[1],
+        constraints: [...call.args[1].constraints],
+      };
+      if (input.paramType !== outer.paramType) return;
+      const empty = rawParam(
+        outer.paramType === PARAM_TYPE.CallData ? "0x" : toWord(0n),
+      );
+      const expected = staticCallParam(
+        CORE_ADDRESS,
+        encodeCond(predicate, input, empty),
+      );
+      if (outer.paramData.toLowerCase() !== expected.paramData.toLowerCase())
+        return;
+      inputParams.push(input);
+    }
+    return fixedCallFields({ ...execution, inputParams });
+  } catch {
+    return;
+  }
 }
 
 /** Encode `orElse(a, b)` — resolve `a`; any revert selects `b`. */

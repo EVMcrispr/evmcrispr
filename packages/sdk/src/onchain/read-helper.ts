@@ -19,6 +19,7 @@ import { coerceArgType, validateArgType } from "../utils/schema";
 import { dataOf, type LiteralInput, unwrap } from "../utils/value";
 import { ask } from "./ask";
 import { compileOperand, operandNode } from "./compile";
+import { wordLeaf } from "./narrow-words";
 import {
   callReadOperand,
   isLiveArg,
@@ -106,7 +107,7 @@ export interface ReadHelperConfig<
     /** How an argument becomes what the contract takes: a symbol its
      *  address. A live one is already that. */
     resolve?: Resolvers<M, A>;
-    /** Which of the values the function returns, when it returns several. */
+    /** Zero-based ABI word, counting the fields of static structs and arrays. */
     word?: number;
     /** What the plain face returns for the value: the name of a state. The
      *  on-chain face returns the value itself. */
@@ -134,10 +135,18 @@ export function defineReadHelper<
   const fn = getAbiItem({ abi: read.abi, name: read.function }) as
     | AbiFunction
     | undefined;
-  if (!fn) return refuse(`its abi has no function ${read.function}`);
-  const output = fn.outputs[word ?? 0];
-  if (!output || (word === undefined && fn.outputs.length > 1))
-    refuse(`which of the values of ${read.function} it returns is not clear`);
+  if (fn?.type !== "function")
+    return refuse(`its abi has no function ${read.function}`);
+  const leaf =
+    word !== undefined && Number.isSafeInteger(word) && word >= 0
+      ? wordLeaf(fn.outputs, BigInt(word))
+      : undefined;
+  const output =
+    word === undefined && fn.outputs.length === 1 ? fn.outputs[0] : leaf;
+  if (!output)
+    return refuse(
+      `which of the values of ${read.function} it returns is not clear`,
+    );
   if (fn.inputs.length !== names.length)
     refuse(`${read.function} takes ${fn.inputs.length} argument(s)`);
   for (const name of typeof on === "string" ? [on, ...names] : names) {
@@ -203,7 +212,18 @@ export function defineReadHelper<
       let answer: unknown;
       try {
         const result = await ask(module, address, read.abi, fn, args, data);
-        answer = word === undefined ? result : (result as unknown[])[word];
+        answer = result;
+        if (leaf) {
+          // viem unwraps a sole output and gives a named tuple as an
+          // object in ABI order. Walk the same path the live face selects.
+          answer = fn.outputs.length === 1 ? [result] : result;
+          for (const index of leaf.path) {
+            const fields: unknown[] = Array.isArray(answer)
+              ? answer
+              : Object.values(answer as Record<string, unknown>);
+            answer = fields[Number(index)];
+          }
+        }
       } catch (err) {
         if (!expects) throw err;
         rethrowUnanswered(err);

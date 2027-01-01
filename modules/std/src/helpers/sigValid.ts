@@ -1,4 +1,9 @@
-import { defineHelper, ErrorException, isContract } from "@evmcrispr/sdk";
+import {
+  assertTypedDataIntegers,
+  defineHelper,
+  ErrorException,
+  isContract,
+} from "@evmcrispr/sdk";
 import type { InputParam, Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
@@ -40,22 +45,24 @@ interface TypedDataPayload {
 }
 
 function tryParseTypedData(data: string): TypedDataPayload | null {
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(data) as Record<string, unknown>;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      "types" in parsed &&
-      "primaryType" in parsed &&
-      "message" in parsed &&
-      typeof parsed.types === "object" &&
-      typeof parsed.primaryType === "string" &&
-      typeof parsed.message === "object"
-    ) {
-      return parsed as unknown as TypedDataPayload;
-    }
+    parsed = JSON.parse(data);
   } catch {
-    // not JSON, fall through to plain message
+    return null;
+  }
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    "types" in parsed &&
+    "primaryType" in parsed &&
+    "message" in parsed &&
+    typeof parsed.types === "object" &&
+    typeof parsed.primaryType === "string" &&
+    typeof parsed.message === "object"
+  ) {
+    assertTypedDataIntegers(data);
+    return parsed as TypedDataPayload;
   }
   return null;
 }

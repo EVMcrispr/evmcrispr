@@ -1,4 +1,3 @@
-import { type HelperFunctionNode, type Node, NodeType } from "@evmcrispr/sdk";
 import {
   type CompileCtx,
   FETCHER_TYPE,
@@ -6,46 +5,18 @@ import {
   isRuntimeValue,
   kindOf,
   liveRead,
-  rawParam,
   type Scalar,
 } from "@evmcrispr/sdk/onchain";
 import {
   ACCUMULATOR_MARKER,
-  compileOnchainHelper,
   ELEMENT_MARKER,
   extractLambdaTemplate,
   type LambdaTemplate,
-  lookupOnchainDef,
-  PRECOMPILED_OPERAND,
   splitComparison,
 } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiParameter, decodeAbiParameters, type Hex } from "viem";
 
 const WORD = /^(u?int\d*|address|bool|bytes32)$/;
-
-/** The definition applied to marker words, one per parameter: the
- *  accumulator first when there are two. */
-async function compileOverMarkers(
-  ctx: CompileCtx,
-  node: Node,
-  inputs: readonly AbiParameter[],
-): Promise<Scalar> {
-  const supplied = inputs.map((type, index) => {
-    const marker =
-      inputs.length === 2 && index === 0 ? ACCUMULATOR_MARKER : ELEMENT_MARKER;
-    const operand: Scalar = liveRead(rawParam(marker), type);
-    return {
-      type: NodeType.HelperFunctionExpression,
-      name: "__graphParameter!",
-      args: [],
-      [PRECOMPILED_OPERAND]: operand,
-    } as unknown as Node;
-  });
-  return compileOnchainHelper(ctx, {
-    ...(node as HelperFunctionNode),
-    args: supplied as HelperFunctionNode["args"],
-  });
-}
 
 /** Optional optimization after the complete typed callback has been validated.
  * The template engine needs a word result, at least one element window and
@@ -56,16 +27,16 @@ async function compileOverMarkers(
  * the core. `checkedBool` says the consumer itself refuses a result that is
  * not a canonical bool, as a word filter does: a predicate may then be any
  * single call, such as a comparison over a call. */
-export async function wordCallbackTemplate(
+export function wordCallbackTemplate(
   ctx: CompileCtx,
-  node: Node,
+  operand: Scalar | undefined,
   inputs: readonly AbiParameter[],
   output: AbiParameter,
   { checkedBool = false }: { checkedBool?: boolean } = {},
-): Promise<LambdaTemplate | undefined> {
+): LambdaTemplate | undefined {
   if (!WORD.test(output.type) || inputs.some((input) => !WORD.test(input.type)))
     return undefined;
-  const operand = await compileOverMarkers(ctx, node, inputs);
+  if (operand === undefined) return undefined;
   if (
     !isRuntimeValue(operand) ||
     operand.param.fetcherType !== FETCHER_TYPE.StaticCall
@@ -131,20 +102,13 @@ export interface WordReduction extends LambdaTemplate {
  * the collection engine as its caller rather than the core. Any other
  * predicate returns undefined and keeps the path it had.
  */
-export async function wordReduction(
+export function wordReduction(
   ctx: CompileCtx,
-  node: Node,
+  operand: Scalar | undefined,
   element: AbiParameter,
-): Promise<WordReduction | undefined> {
+): WordReduction | undefined {
   if (!WORD.test(element.type)) return undefined;
-  if (node.type !== NodeType.HelperFunctionExpression) return undefined;
-  const call = node as HelperFunctionNode;
-  const def = lookupOnchainDef(ctx, call);
-  if (def?.argDefs.length !== 1 || call.args.length) return undefined;
-  // A bare call returning bool has no comparison to lift, and its result
-  // must stay a validated bool.
-  if (def.bodyNode.type === NodeType.CallExpression) return undefined;
-  const operand = await compileOverMarkers(ctx, node, [element]);
+  if (operand === undefined) return undefined;
   const split = splitComparison(ctx, operand);
   if (!split) return undefined;
   const template = extractLambdaTemplate(

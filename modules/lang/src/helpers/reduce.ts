@@ -1,4 +1,8 @@
-import type { CallExpressionNode, HelperFunctionNode } from "@evmcrispr/sdk";
+import type {
+  CallExpressionNode,
+  HelperFunctionNode,
+  Node,
+} from "@evmcrispr/sdk";
 import {
   checkedRange,
   defineHelper,
@@ -14,11 +18,13 @@ import {
   isRuntimeValue,
   kindOf,
   liveRead,
+  operandNode,
   opSelector,
   toWord,
   unwrapBytesParam,
 } from "@evmcrispr/sdk/onchain";
 import {
+  type ArgSpec,
   abiKind,
   arrayValuesParam,
   canonicalArgSpec,
@@ -36,7 +42,6 @@ import type { AbiFunction, AbiParameter, Hex } from "viem";
 import { parseAbiItem } from "viem";
 import type Lang from "..";
 import { arrayArg, constantType } from "../utils/genericCollections";
-import { wordsArg } from "../utils/onchain";
 import { wordCallbackTemplate } from "../utils/wordCallback";
 
 /**
@@ -159,6 +164,8 @@ export default defineHelper({
         ? lookupOnchainDef(ctx, node.args[1])
         : undefined;
     if (!array.words || named) {
+      let initialNode: Node = node.args[2];
+      let inferred: ArgSpec | undefined;
       let accumulator: AbiParameter | undefined =
         named?.argDefs[0]?.abiType ?? named?.returnAbiType;
       const body = named?.bodyNode as CallExpressionNode | undefined;
@@ -174,13 +181,16 @@ export default defineHelper({
         if (direct.outputs.length === 1) accumulator = direct.outputs[0];
       }
       if (!accumulator) {
-        const initialNode = node.args[2];
         if (initialNode.type === NodeType.CallExpression) {
-          accumulator = (
-            await compileCallValue(ctx, initialNode as CallExpressionNode)
-          ).terminal;
+          const value = await compileCallValue(
+            ctx,
+            initialNode as CallExpressionNode,
+          );
+          accumulator = value.terminal;
+          inferred = canonicalArgSpec(ctx, accumulator, value.param);
         } else if (isBangHelperNode(initialNode)) {
           const initial = await compileOperand(ctx, initialNode);
+          initialNode = operandNode(initial);
           accumulator = isRuntimeValue(initial) ? initial.abiType : undefined;
           accumulator ??= {
             type:
@@ -197,9 +207,9 @@ export default defineHelper({
                         : "bytes",
           };
         } else {
-          accumulator = constantType(
-            await ctx.interpreters.interpretNode(initialNode),
-          );
+          const value = await ctx.interpreters.interpretNode(initialNode);
+          accumulator = constantType(value);
+          inferred = { kind: "value", value };
           // A generic numeric accumulator initialized by a positive literal
           // inherits signed array arithmetic, just as the word fold does.
           if (
@@ -217,27 +227,24 @@ export default defineHelper({
         inputs: [accumulator],
         outputs: [accumulator],
       };
-      const { callbackSpec, output } = await compileCollectionCallback(
+      const { callbackSpec, output, operand } = await compileCollectionCallback(
         ctx,
         node.args[1],
         [accumulator, array.element],
+        { wordTemplate: !!array.words },
       );
       if (formatParamType(output) !== formatParamType(accumulator))
         throw new ErrorException(
           "@reduce! callback must preserve the accumulator ABI type",
         );
-      const specs = await compileArgSpecs(
-        ctx,
-        [node.args[2]],
-        { ...fn, inputs: [accumulator] },
-        "reduce initial",
-      );
-      const initial = specs[0];
+      const initial =
+        inferred ??
+        (await compileArgSpecs(ctx, [initialNode], fn, "reduce initial"))[0];
       const tpl =
         array.words && initial.kind === "value"
-          ? await wordCallbackTemplate(
+          ? wordCallbackTemplate(
               ctx,
-              node.args[1],
+              operand,
               [accumulator, array.element],
               output,
             )
@@ -300,7 +307,8 @@ export default defineHelper({
           : {}),
       });
     }
-    const { payload, elemType } = await wordsArg(ctx, node.args[0], "reduce!");
+    const payload = array.words;
+    const elemType = array.element.type;
     const elemCat = abiKind(elemType);
 
     const fnNode = node.args[1];

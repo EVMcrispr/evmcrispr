@@ -178,6 +178,13 @@ batch (
       error: 'command "switch" cannot be used inside batch',
     },
     {
+      name: "refuses an inner nonce before returning a wallet batch",
+      script: `batch (
+  exec ${target} ${fnSig} ${spender} 1 --nonce 0
+)`,
+      error: "per-call nonce",
+    },
+    {
       name: "should fail when an inner action's --from differs from the batch sender",
       script: `batch (
   exec ${target} ${fnSig} ${spender} 500e18 --from ${spender}

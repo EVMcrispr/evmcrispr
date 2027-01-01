@@ -299,7 +299,8 @@ export function defineCommand<
       // special-typed defs whose node doesn't match are skipped without
       // consuming it, letting later defs shift left (e.g.
       // `loop [variable] <connector> <value> <block>`).
-      const parsedArgs: Record<string, unknown> = {};
+      // Field names belong to the module, including "constructor".
+      const parsedArgs: Record<string, unknown> = Object.create(null);
       const syntax = new Set<string>();
       let blockIdx = 0;
       let cursor = 0;
@@ -372,7 +373,7 @@ export function defineCommand<
       validateFields(argDefs, parsedArgs, module.types, "command", syntax);
 
       // 7. Interpret and validate options
-      const parsedOpts: Record<string, unknown> = {};
+      const parsedOpts: Record<string, unknown> = Object.create(null);
       for (const optDef of optDefs) {
         if (optDef.type === "expression") {
           parsedOpts[optDef.name] = c.opts.find(
@@ -400,17 +401,20 @@ export function defineCommand<
           fieldValue(node, optDef.runtime),
         );
         if (optDef.runtime && smartTypes?.hasRuntimeValue(value)) {
-          parsedOpts[optDef.name] = value;
+          parsedOpts[optDef.name] =
+            optDef.snapshot && smartState && smartTypes.isRuntimeValue(value)
+              ? await smartState.snapshot(compileCtx!, value)
+              : value;
           continue;
         }
         if (value !== undefined) {
-          const coerced = wholeArg(coerceArgType(value, optDef.type), optDef);
-          validateArgType(
-            `--${optDef.name}`,
-            coerced,
-            optDef.type,
-            module.types,
+          const label = `--${optDef.name}`;
+          const coerced = wholeArg(
+            coerceArgType(value, optDef.type),
+            optDef,
+            label,
           );
+          validateArgType(label, coerced, optDef.type, module.types);
           parsedOpts[optDef.name] = coerced;
         }
       }

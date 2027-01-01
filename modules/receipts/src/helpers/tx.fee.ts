@@ -11,7 +11,7 @@ export default defineHelper({
   batchable: false,
   experimental: true,
   description:
-    "Total fee paid for a transaction, in wei (gasUsed x effectiveGasPrice, plus the L1 data fee on OP-stack chains).",
+    "Total transaction fee in wei, including execution gas, blob gas and any L1 data fee reported by the receipt.",
   returnType: "number",
   args: [
     { name: "hash", type: "bytes32", description: "Transaction hash" },

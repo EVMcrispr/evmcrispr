@@ -5,7 +5,6 @@ import {
   keccak256,
   parseAbi,
   toHex,
-  trim,
   zeroAddress,
 } from "viem";
 
@@ -49,12 +48,14 @@ const isNonZeroAddress = (addr: Address): boolean => {
   }
 };
 
-const addressFromSlot = (
+/** Only the twelve padding bytes can be discarded. The address itself
+ * can start with any number of zero bytes. */
+export const addressFromSlot = (
   raw: `0x${string}` | undefined,
 ): Address | undefined => {
-  if (!raw) return undefined;
-  const trimmed = trim(raw);
-  return isNonZeroAddress(trimmed) ? trimmed : undefined;
+  if (!raw || !/^0x0{24}[0-9a-f]{40}$/i.test(raw)) return undefined;
+  const address = `0x${raw.slice(-40)}` as Address;
+  return address === zeroAddress ? undefined : address;
 };
 
 /**
@@ -82,7 +83,6 @@ async function isContract(
 async function resolveBeaconImplementation(
   beaconAddress: Address,
   client: PublicClient,
-  visited: Set<string>,
 ): Promise<Address | undefined> {
   const results = await client.multicall({
     contracts: [
@@ -107,34 +107,34 @@ async function resolveBeaconImplementation(
       isNonZeroAddress(result.result) &&
       (await isContract(result.result, client))
     ) {
-      return (
-        (await resolveImpl(result.result, client, visited)) || result.result
-      );
+      return result.result;
     }
   }
 
   return undefined;
 }
 
-async function resolveImpl(
-  address: Address,
-  client: PublicClient,
-  visited: Set<string>,
-): Promise<Address | undefined> {
-  return fetchImplementationAddress(address, client, visited);
-}
-
 export async function fetchImplementationAddress(
   address: Address,
   client: PublicClient,
-  _visited?: Set<string>,
+  visited = new Set<string>(),
 ): Promise<Address | undefined> {
-  const visited = _visited ?? new Set<string>();
-  const key = address.toLowerCase();
-  if (visited.has(key)) return undefined;
-  visited.add(key);
+  let current = address;
+  while (!visited.has(current.toLowerCase())) {
+    visited.add(current.toLowerCase());
+    const next = await implementationOf(current, client);
+    if (!next) return current === address ? undefined : current;
+    current = next;
+  }
+  // A cycle has no final implementation to describe.
+  return undefined;
+}
 
-  const [code, eip1967Raw, eip1822Raw, zeosRaw, beaconRaw, fnResults] =
+async function implementationOf(
+  address: Address,
+  client: PublicClient,
+): Promise<Address | undefined> {
+  const [bytecode, eip1967Raw, eip1822Raw, zeosRaw, beaconRaw, fnResults] =
     await Promise.all([
       client.getCode({ address }),
       client.getStorageAt({ address, slot: EIP1967_STORAGE_SLOT }),
@@ -151,6 +151,7 @@ export async function fetchImplementationAddress(
     ]);
 
   // EIP-1167 minimal proxy (clone) — bytecode pattern
+  const code = bytecode?.toLowerCase();
   if (
     code?.startsWith(EIP1167_PREFIX) &&
     code.endsWith(EIP1167_SUFFIX) &&
@@ -159,26 +160,15 @@ export async function fetchImplementationAddress(
     const impl = getAddress(
       `0x${code.slice(EIP1167_PREFIX.length, EIP1167_PREFIX.length + 40)}`,
     );
-    return (await resolveImpl(impl, client, visited)) || impl;
+    return impl === zeroAddress ? undefined : impl;
   }
 
   // EIP-1967 transparent/UUPS proxy
-  const eip1967Impl = addressFromSlot(eip1967Raw);
-  if (eip1967Impl) {
-    return (await resolveImpl(eip1967Impl, client, visited)) || eip1967Impl;
-  }
-
-  // EIP-1822 (UUPS alternate slot)
-  const eip1822Impl = addressFromSlot(eip1822Raw);
-  if (eip1822Impl) {
-    return (await resolveImpl(eip1822Impl, client, visited)) || eip1822Impl;
-  }
-
-  // ZeppelinOS / OpenZeppelin Upgrades v2 (pre-EIP-1967)
-  const zeosImpl = addressFromSlot(zeosRaw);
-  if (zeosImpl) {
-    return (await resolveImpl(zeosImpl, client, visited)) || zeosImpl;
-  }
+  const stored =
+    addressFromSlot(eip1967Raw) ??
+    addressFromSlot(eip1822Raw) ??
+    addressFromSlot(zeosRaw);
+  if (stored) return stored;
 
   // Direct implementation() / masterCopy() via multicall3. Old contracts
   // (e.g. TheDAO) have catch-all fallbacks that return non-zero garbage
@@ -192,16 +182,14 @@ export async function fetchImplementationAddress(
       isNonZeroAddress(result.result) &&
       (await isContract(result.result, client))
     ) {
-      return (
-        (await resolveImpl(result.result, client, visited)) || result.result
-      );
+      return result.result;
     }
   }
 
   // EIP-1967 beacon proxy
   const beaconAddr = addressFromSlot(beaconRaw);
   if (beaconAddr) {
-    return resolveBeaconImplementation(beaconAddr, client, visited);
+    return resolveBeaconImplementation(beaconAddr, client);
   }
 
   return undefined;

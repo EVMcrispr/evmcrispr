@@ -220,6 +220,8 @@ export async function compileAssertion(
   ctx: CompileCtx,
   spec: AssertionSpec,
 ): Promise<AssertionCompilation> {
+  if (spec.delta !== undefined && spec.operator !== "~=")
+    throw new ErrorException("--delta requires the ~= operator");
   if (!ctx.hints) ctx = { ...ctx, hints: {} };
   return emitAssertion(ctx, spec, await compileAssertionSide(ctx, spec.call));
 }
@@ -291,6 +293,12 @@ async function emitAssertion(
   let rhs = preparedRight ?? (await compileAssertionSide(ctx, spec.expected));
   [lhs, rhs] = [comparisonLiteral(lhs, rhs), comparisonLiteral(rhs, lhs)];
   let op = spec.operator;
+  // Put the live side on the left: `5 < $t::f()` ≡ `$t::f() > 5`.
+  if (!isRuntimeValue(lhs) && isRuntimeValue(rhs)) {
+    [lhs, rhs] = [rhs, lhs];
+    op = MIRRORED[op];
+  }
+
   const tolerance =
     spec.delta === undefined
       ? undefined
@@ -310,6 +318,16 @@ async function emitAssertion(
       )
     )
       throw new ErrorException("~= requires numeric operands and tolerance");
+    // A runtime tolerance changes how we measure the distance, never
+    // which centres are representable in the subject's units and range.
+    if (isRuntimeValue(lhs) && !isRuntimeValue(rhs)) {
+      const centre = requireNum(rhs, "the expected value");
+      const scaled = centre.mul(Num(10n ** BigInt(scaleOf(lhs))));
+      checkedRange(
+        boundWord(scaled, "ApproxEq", centre),
+        kindOf(lhs) === "Int",
+      );
+    }
     const distance = arithCombine(ctx, "AbsDiff", lhs, rhs);
     let bound = tolerance;
     if (!isRuntimeValue(bound)) {
@@ -335,12 +353,6 @@ async function emitAssertion(
       operator: op,
       fragment: "ApproxEq",
     });
-  }
-
-  // Put the live side on the left: `5 < $t::f()` ≡ `$t::f() > 5`.
-  if (!isRuntimeValue(lhs) && isRuntimeValue(rhs)) {
-    [lhs, rhs] = [rhs, lhs];
-    op = MIRRORED[op];
   }
 
   if (!isRuntimeValue(lhs) && !isRuntimeValue(rhs)) {

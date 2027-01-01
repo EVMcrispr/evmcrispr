@@ -39,9 +39,19 @@ describe("sendInline", () => {
   });
 
   it("waits for the receipt of a hash the host wraps in an object", async () => {
-    const module = moduleWith({ status: "success" });
+    const module = moduleWith({ status: "success", transactionHash: HASH });
     await sendInline(module, host({ transactionHash: HASH }), { to: TO });
     expect(module.asked).toEqual([HASH]);
+  });
+
+  it("does not accept an unrelated successful receipt for an inline send", async () => {
+    const module = moduleWith({
+      status: "success",
+      transactionHash: `0x${"cc".repeat(32)}`,
+    });
+    await expect(sendInline(module, host(HASH), { to: TO })).rejects.toThrow(
+      "receipt",
+    );
   });
 
   it("takes a receipt the host answers as it is", async () => {
@@ -53,6 +63,16 @@ describe("sendInline", () => {
     );
     expect(receipt.contractAddress).toBe(TO);
     expect(module.asked).toEqual([]);
+  });
+
+  it("refuses malformed hashes on successful host receipts", async () => {
+    await expect(
+      sendInline(
+        moduleWith(undefined),
+        host({ status: "success", transactionHash: "0x12" }),
+        { to: TO },
+      ),
+    ).rejects.toThrow("transaction hash");
   });
 
   it("refuses an answer that is not a transaction hash", async () => {

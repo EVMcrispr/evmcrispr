@@ -46,6 +46,45 @@ afterAll(() => {
 });
 
 describe("evml > worker", () => {
+  it("keeps the configured sender separate from the wallet", async () => {
+    const sender = "0x1111111111111111111111111111111111111111";
+    const output: string[] = [];
+    await workerEvml
+      .with({ sender, onOutput: (line) => output.push(line.toLowerCase()) })
+      .script("print @me\nprint @sender")
+      .execute(stubWallet, { prepareChains: false });
+    expect(output).to.deep.equal([TEST_ACCOUNT_ADDRESS.toLowerCase(), sender]);
+  });
+
+  it("stops before the next wallet request if a receipt cannot cross the worker boundary", async () => {
+    const call =
+      "exec 0x1111111111111111111111111111111111111111 transfer(address,uint256) 0x2222222222222222222222222222222222222222 5";
+    let sent = 0;
+    const message = await workerEvml
+      .script([call, call].join("\n"))
+      .execute(stubWallet, {
+        prepareChains: false,
+        handlers: {
+          transaction: async () => {
+            sent++;
+            return { status: "reverted", helper: () => {} };
+          },
+        },
+      })
+      .then(
+        () => "",
+        (error) => error.message,
+      );
+    expect(sent).to.equal(1);
+    expect(message).to.include("Check the wallet");
+  });
+
+  it("can report a thrown object without a string representation", () => {
+    expect(serializeError(Object.create(null)).message).to.include(
+      "Unknown error",
+    );
+  });
+
   it("what a line is busy with reaches the page, and its end", async () => {
     const seen: unknown[] = [];
     await workerEvml

@@ -19,19 +19,21 @@ import {
   checkReturnOffset,
   compileOperand,
   compileTypedOperand,
+  coreCall,
   materializeWord,
   PRECOMPILED_OPERAND,
   returnWordParam,
+  wordOpParam,
 } from "./compile";
 import type { ArgSpec } from "./construct";
 import { buildCall, callParam } from "./construct";
-import { encodeRead } from "./core";
+import { encodeCond, encodeRead } from "./core";
 import { operandAs } from "./def-types";
 import { isBangHelperNode } from "./dispatch";
 import type { InputParam } from "./erc8211";
 import { rawParam, staticCallParam, toWord } from "./erc8211";
 import { kindOf, liveRead } from "./live";
-import { selectedOutput } from "./narrow-words";
+import { firstWordOf, selectedOutput } from "./narrow-words";
 import type { Live } from "./smart-types";
 import { hasRuntimeValue, isRuntimeValue } from "./smart-types";
 import type { CompileCtx } from "./types";
@@ -54,6 +56,23 @@ export async function fixedArg(
 /** The contract a read face reads: an address fixed at composition time,
  *  or a parameter resolving to one when the assertion runs. */
 export type ReadTarget = Address | InputParam;
+
+/** A token selected at execution time may be the native currency. Only
+ * resolve the selected uint256 read, so address zero is never called. */
+export function tokenRead(
+  ctx: CompileCtx,
+  token: InputParam,
+  native: InputParam,
+  erc20: InputParam,
+): Live {
+  const isNative = wordOpParam(ctx, "eq", false, token, rawParam(toWord(0n)));
+  // coreCall cuts the selected answer once, even if a token pads its reply.
+  return coreCall(
+    ctx,
+    encodeCond(isNative, firstWordOf(native), firstWordOf(erc20)),
+    "uint256",
+  );
+}
 
 const isLiveSlot = (ctx: CompileCtx, slot: DestructureSlot): boolean =>
   Array.isArray(slot)

@@ -43,6 +43,12 @@ export interface OffchainOverlay {
 }
 
 export interface ModuleContext {
+  /** Speculative editor evaluation for completions and hover. Never write
+   * to a service or submit credentials on behalf of an edit. */
+  readonly preview?: boolean;
+  /** The host is only collecting actions, even inside a batch that would
+   *  also collect actions during execution. Skip external writes. */
+  readonly dryRun?: boolean;
   /** Text explicitly supplied by the host; never opens files or streams. */
   readonly stdin?: string;
   readonly bindingsManager: BindingsManager;
@@ -216,7 +222,8 @@ export interface InterpretOptions {
   batchContext?: BatchContext;
   /** Execution origin of the nodes being interpreted (defaults to user). */
   origin?: ExecutionOrigin;
-  /** True when the nodes run inside a simulated fork (`sim:fork`). Commands
+  /** True in a simulation, including lines outside an explicit fork in
+   *  a host's simulate() run. Commands
    *  with off-chain side effects (API writes, wallet signatures) must skip
    *  them when set — the chain is fake but the side effects would be real.
    *  Record the skipped effect in `context.offchain` instead (see
@@ -253,9 +260,12 @@ export type NodesInterpreters = {
   batchContext?: BatchContext;
   /** Execution origin of the running command/helper (defaults to user). */
   origin?: ExecutionOrigin;
-  /** True inside a simulated fork (`sim:fork`) — skip real-world side
+  /** True during simulation, including inside `sim:fork`. Skip real-world side
    *  effects (API writes, wallet signatures). */
   simulation?: boolean;
+  /** Show a wallet request replaced by a simulation-only operation.
+   *  Observers see it, but it is never sent or counted as a receipt. */
+  previewWallet?(action: Extract<Action, { type: "wallet" }>): void;
   provenance?: ProvenanceFrame;
   box?: DefinitionBox;
   /** Send actions now, ahead of the command's return, through the same

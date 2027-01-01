@@ -67,7 +67,6 @@ import {
   checkedArray,
   liveWordListEqualityParam,
   type TypedArrayArg,
-  typedArrayArg,
   typedArrayFromOperand,
   typedArrayFromValue,
 } from "./arrays";
@@ -503,6 +502,17 @@ async function hopAbi(
   return loadFunctionAbi(ctx.module, addr, hop.method);
 }
 
+export function checkCallArity(
+  method: string,
+  fnAbi: AbiFunction,
+  args: readonly Node[],
+): void {
+  if (args.length !== fnAbi.inputs.length)
+    throw new ErrorException(
+      `${method} expects ${fnAbi.inputs.length} argument(s), got ${args.length}`,
+    );
+}
+
 /** Compile an argument node list into ArgSpecs, turning nested `::` calls
  *  and `!` helpers into live params and interpreting everything else at
  *  build time. Shared by plain hop compilation and `::!` read hops. */
@@ -512,11 +522,7 @@ export async function compileArgSpecs(
   fnAbi: AbiFunction,
   method: string,
 ): Promise<ArgSpec[]> {
-  if (argNodes.length !== fnAbi.inputs.length) {
-    throw new ErrorException(
-      `${method} expects ${fnAbi.inputs.length} argument(s), got ${argNodes.length}`,
-    );
-  }
+  checkCallArity(method, fnAbi, argNodes);
   const specs: ArgSpec[] = [];
   for (let i = 0; i < argNodes.length; i++) {
     const arg = argNodes[i];
@@ -541,8 +547,11 @@ export async function compileArgSpecs(
       specs.push(
         await compileLiveCallArg(ctx, arg as CallExpressionNode, input, method),
       );
-    } else if (isBangHelperNode(arg)) {
-      specs.push(await compileLiveHelperArg(ctx, arg, input, method));
+    } else if (isBangHelperNode(arg) || PRECOMPILED_OPERAND in arg) {
+      const name = isBangHelperNode(arg) ? `@${arg.name}` : method;
+      specs.push(
+        compiledArgSpec(ctx, await compileOperand(ctx, arg), input, name),
+      );
     } else {
       specs.push({
         kind: "value",
@@ -569,11 +578,7 @@ async function compileHopArgs(
   fnAbi: AbiFunction,
 ): Promise<CompiledHop> {
   if (!hop.args.some((arg) => isLiveArg(ctx, arg))) {
-    if (hop.args.length !== fnAbi.inputs.length) {
-      throw new ErrorException(
-        `${hop.method} expects ${fnAbi.inputs.length} argument(s), got ${hop.args.length}`,
-      );
-    }
+    checkCallArity(hop.method, fnAbi, hop.args);
     const argVals = await ctx.interpreters.interpretNodes(hop.args);
     return { kind: "plain", data: encodeCalldata(fnAbi, argVals) };
   }
@@ -1180,27 +1185,25 @@ function _dynPayloadSize(
   return undefined;
 }
 
-/** Compile a `!` helper used as a call ARGUMENT into a live word segment
- *  (folding to a constant when the helper does). */
-async function compileLiveHelperArg(
+/** A helper result or substituted callback parameter in an ABI argument slot. */
+function compiledArgSpec(
   ctx: CompileCtx,
-  node: HelperFunctionNode,
+  o: Scalar,
   input: AbiParameter,
-  _method: string,
-): Promise<ArgSpec> {
-  const o = await compileOnchainHelper(ctx, node);
+  name: string,
+): ArgSpec {
   if (!isRuntimeValue(o)) {
     return { kind: "value", value: o };
   }
   if (o.collection) {
-    const array = await typedArrayArg(ctx, node, node.name);
+    const array = typedArrayFromOperand(ctx, o, name);
     const actual = {
       ...array.element,
       type: `${array.element.type}[]`,
     } as AbiParameter;
     if (formatParamType(actual) !== formatParamType(input))
       throw new ErrorException(
-        `@${node.name} returns ${formatParamType(actual)}, expected ${formatParamType(input)}`,
+        `${name} returns ${formatParamType(actual)}, expected ${formatParamType(input)}`,
       );
     return canonicalArgSpec(ctx, input, array.param);
   }
@@ -1210,13 +1213,13 @@ async function compileLiveHelperArg(
   if (!integers) {
     if (formatParamType(o.abiType) !== formatParamType(input))
       throw new ErrorException(
-        `@${node.name} returns ${formatParamType(o.abiType)}, expected ${formatParamType(input)}`,
+        `${name} returns ${formatParamType(o.abiType)}, expected ${formatParamType(input)}`,
       );
     return canonicalArgSpec(ctx, input, o.param);
   }
   if (o.scale)
     throw new ErrorException(
-      `@${node.name} must be converted to raw integer units before ABI encoding`,
+      `${name} must be converted to raw integer units before ABI encoding`,
     );
   return {
     kind: "word",
@@ -1371,6 +1374,22 @@ export async function chainArgWithLens(
     );
   }
   const call = node as CallExpressionNode;
+  const selection = await compileCallSelection(ctx, call);
+  if (selection.terminal)
+    checkNavigableDynamic(
+      selection.terminal,
+      call.method,
+      `a lens inside @${helper}`,
+    );
+  return selection;
+}
+
+/** Leave the path separate so a typed consumer can append its own index
+ * in a single nav. The consumer checks the selected ABI type. */
+export async function compileCallSelection(
+  ctx: CompileCtx,
+  call: CallExpressionNode,
+) {
   const chain = await compileChain(ctx, call);
   const outputs = chain.lastAbi.outputs!;
   const param = checkReturnOffset(ctx, chainParam(ctx, chain), outputs);
@@ -1378,7 +1397,6 @@ export async function chainArgWithLens(
 
   const path = lensPath(call.returnDestructure);
   const { terminal, resolved } = walkNavPath(outputs, path, call.method);
-  checkNavigableDynamic(terminal, call.method, `a lens inside @${helper}`);
   return { param, outputs, path: resolved, terminal };
 }
 

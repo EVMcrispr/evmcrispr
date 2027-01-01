@@ -2,13 +2,16 @@ import { describe, expect, it } from "bun:test";
 import {
   arithCombine,
   cmpCombine,
+  compileExpr,
   constBigInt,
+  operandNode,
   scaleOf,
 } from "../../src/onchain/compile";
 import { rawParam, toWord } from "../../src/onchain/erc8211";
 import { kindOf, liveRead } from "../../src/onchain/live";
 import { isRuntimeValue } from "../../src/onchain/smart-types";
 import type { CompileCtx, Scalar } from "../../src/onchain/types";
+import { type Node, NodeType } from "../../src/types";
 import { Num } from "../../src/utils/Num";
 
 const CORE = "0x00000000000000000000000000000000000a55e7" as const;
@@ -32,6 +35,45 @@ const constant = (v: string, scale?: number): Scalar =>
   Num(v).scale(10n ** BigInt(scale ?? 0));
 
 describe("operand scale", () => {
+  it("binds a prefix sign before subtraction and groups subtraction on the left", async () => {
+    const minus = { type: NodeType.Bareword, value: "-" } as Node;
+    const result = await compileExpr(
+      ctx,
+      [
+        minus,
+        operandNode(Num(3)),
+        minus,
+        operandNode(Num(2)),
+        minus,
+        operandNode(Num(1)),
+      ],
+      "num",
+    );
+    if (isRuntimeValue(result)) throw Error("expected a folded expression");
+    expect(constBigInt(result)).toBe(-6n);
+  });
+
+  it("requires a boolean result even for a single live operand", async () => {
+    await expect(
+      compileExpr(ctx, [operandNode(live())], "bool"),
+    ).rejects.toThrow("must evaluate to a boolean");
+  });
+
+  it("checks folded division and both directions of absolute differences", () => {
+    const [a, b] = [constant("2"), constant("5")];
+    expect(() => arithCombine(ctx, "Div", a, constant("0"))).toThrow(
+      "division by zero",
+    );
+    for (const [left, right] of [
+      [a, b],
+      [b, a],
+    ]) {
+      const result = arithCombine(ctx, "AbsDiff", left, right);
+      if (isRuntimeValue(result)) throw new Error("expected a folded result");
+      expect(constBigInt(result)).toBe(3n);
+    }
+  });
+
   it("uses the same signedness for folded and live arithmetic", () => {
     const signed: Scalar = Num(1).scale(10n).withSigned(true);
     for (const op of ["Add", "AbsDiff"] as const) {
@@ -88,6 +130,17 @@ describe("operand scale", () => {
     const out = arithCombine(ctx, "Exp", live(18), constant("3"));
     expect(isRuntimeValue(out)).toBe(true);
     expect(scaleOf(out)).toBe(18);
+  });
+
+  it("rejects a signed live base or exponent before encoding unsigned rpow", () => {
+    const signed = (scale: number) =>
+      liveRead(rawParam(toWord(1n)), "int256", { scale });
+    expect(() => arithCombine(ctx, "Exp", signed(18), constant("2"))).toThrow(
+      "needs unsigned operands",
+    );
+    expect(() => arithCombine(ctx, "Exp", live(18), signed(0))).toThrow(
+      "needs unsigned operands",
+    );
   });
 
   it("folds a scaled exponentiation of constants exactly", () => {

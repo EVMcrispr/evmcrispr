@@ -252,7 +252,7 @@ export default defineCommand({
               beginIteration,
             ),
           );
-        checkIterations(Number(length));
+        smartIterationLimit(opts["max-iterations"], Number(length));
         items = Array.from({ length: Number(length) }, (_, i) =>
           smartValueElement(module, source, i),
         );

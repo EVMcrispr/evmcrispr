@@ -54,6 +54,11 @@ describeCommand("send", {
       expectedActions: [{ to: target, data, gas: 100000n }],
     },
     {
+      name: "keeps whole-number option semantics for a computed nonce",
+      script: `send ${target} --nonce @num(3 / 2)`,
+      expectedActions: [{ to: target, nonce: 1 }],
+    },
+    {
       name: "should set --nonce",
       script: `send ${target} --data ${data} --nonce 5`,
       expectedActions: [{ to: target, data, nonce: 5 }],
@@ -101,6 +106,31 @@ describeCommand("send", {
     },
   ],
   errorCases: [
+    {
+      name: "rejects an incomplete byte of calldata",
+      script: `send ${target} --data @bytes(2748)`,
+      error: "whole bytes",
+    },
+    {
+      name: "does not create an empty contract with no target or init code",
+      script: "send --data 0x",
+      error: "send requires",
+    },
+    ...[
+      ["--nonce 9007199254740993", "nonce"],
+      ["--nonce -1", "nonce"],
+      ["--gas -1", "gas"],
+      ["--max-fee-per-gas -1", "max-fee-per-gas"],
+      ["--max-priority-fee-per-gas 1e78", "max-priority-fee-per-gas"],
+      [
+        "--max-fee-per-gas 2 --max-priority-fee-per-gas 3",
+        "max-priority-fee-per-gas",
+      ],
+    ].map(([options, error]) => ({
+      name: `rejects invalid transaction options ${options}`,
+      script: `send ${target} ${options}`,
+      error,
+    })),
     {
       name: "should fail when receiving an invalid target address",
       script: `send false --data ${data}`,

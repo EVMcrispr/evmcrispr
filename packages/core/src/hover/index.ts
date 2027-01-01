@@ -46,6 +46,7 @@ export type { HoverInfo, HoverRef } from "./types";
 
 export interface HoverContext {
   moduleCache: BindingsManager;
+  helperCache?: BindingsManager;
   /** USER bindings produced by the latest `EvmlWorkspace.prewarm(script)` call.
    *  Holds the *final* value of each variable (after every `set` in the
    *  script). Used as a fallback when no `variableHistory` is supplied. */
@@ -75,7 +76,7 @@ function addressCard(
 }
 
 /**
- * Build a USER-only `BindingsManager` snapshot reflecting each variable's
+ * Keep module and import bindings for helper lookups, with each variable's
  * value as of the largest history entry with `line <= position.line`.
  *
  * Falls back to `scriptBindings` when no history is available so direct
@@ -87,7 +88,11 @@ function bindingsAsOf(
   line: number,
 ): BindingsManager | undefined {
   if (!history) return scriptBindings;
-  const snapshot = new BindingsManager();
+  const snapshot = new BindingsManager(
+    scriptBindings?.getAllBindings({
+      spaceFilters: [MODULE, BindingsSpace.IMPORT],
+    }),
+  );
   for (const [name, entries] of history) {
     let chosen: { line: number; value: unknown } | undefined;
     for (const entry of entries) {
@@ -500,6 +505,7 @@ export async function getHoverInfo(
           `**Config** \`${token.value}: ${type}\``,
           def.description,
         ];
+        if (def.sensitive) return { contents: sections };
         if (current != null) {
           sections.push(
             `Current: ${formatVariableValue(current, scriptLines) ?? String(current)}`,
@@ -958,7 +964,7 @@ async function tryRenderAddressFromCache(
     bindings,
     chainId: ctx.chainId,
     client: undefined,
-    helperCache: ctx.moduleCache,
+    helperCache: ctx.helperCache ?? ctx.moduleCache,
     onError: "undefined",
     resolveHelper: async () => undefined,
   };

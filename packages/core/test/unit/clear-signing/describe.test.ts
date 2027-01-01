@@ -55,6 +55,185 @@ const values = async (...call: Parameters<typeof shown>) =>
   (await shown(...call))?.fields.map(({ label, value }) => [label, value]);
 
 describe("A call described by a descriptor of ERC-7730", () => {
+  it("only hides a boolean for a matching scalar, never an array that prints the same", async () => {
+    const show = (written: unknown) =>
+      shown(
+        "set(bool enabled)",
+        [false],
+        [
+          {
+            path: "enabled",
+            label: "Enabled",
+            visible: { ifNotIn: [written] },
+          },
+        ],
+      );
+    for (const match of [false, "false"])
+      expect((await show(match))?.fields).toEqual([]);
+    expect(await show([false])).toBeUndefined();
+    expect(await show(Number.MAX_SAFE_INTEGER + 1)).toBeUndefined();
+  });
+
+  it("keeps literal braces and checksums a raw recipient in a sentence", async () => {
+    const result = await shown(
+      "pay(address recipient)",
+      [USDC.toLowerCase()],
+      [{ path: "recipient", label: "To" }],
+      { interpolatedIntent: "Pay {{token}} to {recipient}" },
+    );
+    expect(result?.sentence).toBe(`Pay {token} to ${USDC}`);
+  });
+
+  it("leaves an account from another address format as raw bytes", async () => {
+    expect(
+      await values(
+        "f(bytes who)",
+        ["0x1234"],
+        [{ path: "who", label: "Account", format: "addressName" }],
+      ),
+    ).toEqual([["Account", "0x1234"]]);
+  });
+
+  it("shows a byte amount only on a valid chain and a unit only with a text suffix", async () => {
+    const amount = (chainId: number) =>
+      values(
+        "pay(bytes x)",
+        ["0x0f4240"],
+        [
+          {
+            path: "x",
+            label: "Amount",
+            format: "tokenAmount",
+            params: { token: USDC, chainId },
+          },
+        ],
+      );
+    expect(await amount(1)).toEqual([["Amount", `1 USDC (${USDC})`]]);
+    expect(await amount(0)).toBeUndefined();
+    expect(
+      await shown(
+        "pay(uint256 x)",
+        [12n],
+        [{ path: "x", label: "Amount", format: "unit", params: { base: 42 } }],
+      ),
+    ).toBeUndefined();
+  });
+
+  it("matches the descriptor's native currency address regardless of casing", async () => {
+    const native = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+    expect(
+      await values(
+        "pay(address token,uint256 x)",
+        [native, 10n ** 18n],
+        [
+          { path: "token", label: "Token", visible: "never" },
+          {
+            path: "x",
+            label: "Amount",
+            format: "tokenAmount",
+            params: {
+              tokenPath: "token",
+              nativeCurrencyAddress: [native.toLowerCase()],
+            },
+          },
+        ],
+      ),
+    ).toEqual([["Amount", "1 ETH"]]);
+  });
+
+  it("uses exact text when a field may be hidden, including hex-looking strings", async () => {
+    const field = {
+      path: "x",
+      label: "X",
+      visible: { ifNotIn: ["hello", "0xab"] },
+    };
+    for (const word of ["HELLO", "0xAB"])
+      expect(await values("f(string x)", [word], [field])).toEqual([
+        ["X", word],
+      ]);
+    expect(await values("f(string x)", ["hello"], [field])).toEqual([]);
+    expect(await values("f(bytes x)", ["0xAB"], [field])).toEqual([]);
+    expect(
+      await shown(
+        "f(string x)",
+        ["HELLO"],
+        [{ ...field, visible: { mustMatch: ["hello"] } }],
+      ),
+    ).toBeUndefined();
+  });
+
+  it("does not hide an amount behind a rounded JSON integer", async () => {
+    const field = {
+      path: "x",
+      label: "X",
+      visible: { ifNotIn: [Number.MAX_SAFE_INTEGER + 1] },
+    };
+    expect(
+      await shown("f(uint256 x)", [9007199254740992n], [field]),
+    ).toBeUndefined();
+    expect(
+      await values(
+        "f(uint256 x)",
+        [9007199254740992n],
+        [{ ...field, visible: { ifNotIn: ["9007199254740992"] } }],
+      ),
+    ).toEqual([]);
+  });
+
+  it("falls back for malformed units, enum tables and chain ids", async () => {
+    for (const decimals of [-1, 1.5, "bad", 256])
+      expect(
+        await shown(
+          "f(uint256 x)",
+          [42n],
+          [
+            {
+              path: "x",
+              label: "X",
+              format: "unit",
+              params: { base: "%", decimals },
+            },
+          ],
+        ),
+      ).toBeUndefined();
+    for (const mode of [
+      "abc",
+      null,
+      ["off", "on"],
+      { "1": { label: "on" } },
+      { "1": " " },
+    ])
+      expect(
+        await shown(
+          "f(uint256 x)",
+          [1n],
+          [
+            {
+              path: "x",
+              label: "X",
+              format: "enum",
+              params: { $ref: "$.metadata.mode" },
+            },
+          ],
+          { metadata: { mode } },
+        ),
+      ).toBeUndefined();
+    expect(
+      await shown(
+        "f(uint256 x,uint256 chain)",
+        [100n, 9007199254740993n],
+        [
+          {
+            path: "x",
+            label: "X",
+            format: "tokenAmount",
+            params: { token: USDC, chainIdPath: "chain" },
+          },
+        ],
+      ),
+    ).toBeUndefined();
+  });
+
   it("shows an amount in its token, with the sentence", async () => {
     expect(
       await shown(
@@ -131,6 +310,77 @@ describe("A call described by a descriptor of ERC-7730", () => {
     expect(said?.fields).toEqual([{ label: "X", value: "1" }]);
   });
 
+  it("counts negative indices from the end without wrapping beyond the list", async () => {
+    const at = (index: number) =>
+      values(
+        "f(uint256[] ids)",
+        [[3n, 5n, 8n]],
+        [{ path: `ids.[${index}]`, label: "Id" }],
+      );
+    expect(await at(-1)).toEqual([["Id", "8"]]);
+    expect(await at(-3)).toEqual([["Id", "3"]]);
+    expect(await at(-4)).toBeUndefined();
+  });
+
+  it("keeps fields with the same name in different groups distinct in a sentence", async () => {
+    const result = await shown(
+      "pay(uint256 amount,(uint256 amount) fee)",
+      [10n, { amount: 1n }],
+      [
+        { path: "amount", label: "Amount" },
+        { path: "fee", fields: [{ path: "amount", label: "Fee" }] },
+      ],
+      { interpolatedIntent: "Pay {amount}" },
+    );
+    expect(result?.sentence).toBe("Pay 10");
+    expect(result?.fields).toEqual([
+      { label: "Amount", value: "10", said: true },
+      { label: "Fee", value: "1" },
+    ]);
+  });
+
+  it("bundles whole arrays in pairs and refuses different lengths", async () => {
+    const fields = [
+      {
+        iteration: "bundled",
+        fields: [
+          { path: "ids", label: "Id" },
+          { path: "counts", label: "Count" },
+        ],
+      },
+    ];
+    const f = "f(uint256[] ids,uint256[] counts)";
+    expect(
+      await values(
+        f,
+        [
+          [1n, 2n],
+          [10n, 20n],
+        ],
+        fields,
+      ),
+    ).toEqual([
+      ["Id", "1"],
+      ["Count", "10"],
+      ["Id", "2"],
+      ["Count", "20"],
+    ]);
+    expect(await shown(f, [[1n], [1n, 2n]], fields)).toBeUndefined();
+  });
+
+  it("falls back on malformed array slices and transaction paths", async () => {
+    for (const path of [
+      "ids.[-:]",
+      "ids.[:-]",
+      "@.to.other",
+      "@.constructor",
+    ]) {
+      expect(
+        await shown("f(uint256[] ids)", [[1n, 2n]], [{ path, label: "Id" }]),
+      ).toBeUndefined();
+    }
+  });
+
   it("shows lists element by element, and bundled ones together", async () => {
     const both = (iteration?: string): FieldFormat[] => [
       {
@@ -159,6 +409,27 @@ describe("A call described by a descriptor of ERC-7730", () => {
       ["Count", "20"],
     ]);
     expect(await shown(f, [[1n], [1n, 2n]], both("bundled"))).toBeUndefined();
+  });
+
+  it("only uses unambiguous enum labels for the decoded value", async () => {
+    const show = (mode: Record<string, string>) =>
+      values(
+        "setMode(bool enabled)",
+        [false],
+        [
+          {
+            path: "enabled",
+            label: "Mode",
+            format: "enum",
+            params: { $ref: "$.metadata.mode" },
+          },
+        ],
+        { metadata: { mode } },
+      );
+    expect(await show({ False: "Disabled", "0": "Disabled" })).toEqual([
+      ["Mode", "Disabled"],
+    ]);
+    expect(await show({ False: "Disabled", "0": "Enabled" })).toBeUndefined();
   });
 
   it("shows dates, durations, units, enums and limits", async () => {

@@ -4,6 +4,7 @@ import type { Address } from "../types";
 import {
   type ContractApiSource,
   type EtherscanSourceResult,
+  explorerCacheKey,
   fetchContractApi,
   fetchSourcifyContract,
   fetchVerifiedContractFull,
@@ -97,7 +98,7 @@ export function parseVerifiedSourceFiles(
       const dict =
         parsed.sources ??
         (parsed as Record<string, { content?: string } | undefined>);
-      const files: Record<string, string> = {};
+      const files: Record<string, string> = Object.create(null);
       for (const [path, value] of Object.entries(dict)) {
         if (value && typeof value.content === "string") {
           files[path] = value.content;
@@ -109,7 +110,10 @@ export function parseVerifiedSourceFiles(
     }
   }
 
-  return { [`${entry.ContractName?.trim() || "Contract"}.sol`]: raw };
+  const file =
+    entry.ContractFileName?.trim() ||
+    `${entry.ContractName?.trim() || "Contract"}.sol`;
+  return { [file]: raw };
 }
 
 function parseAbiSignatures(abiJson: string | undefined): readonly string[] {
@@ -228,7 +232,7 @@ export async function fetchContractSource(
   // casing — lowercase before checksumming instead of rejecting.
   const id = addressKey(address);
   const normalized = getAddress(id);
-  const key = `${chainId}:${id}`;
+  const key = explorerCacheKey(chainId, normalized);
 
   const hit = cache.get(key);
   if (hit) {
@@ -282,6 +286,7 @@ export async function fetchContractSource(
   inflight.set(key, promise);
   try {
     const value = await promise;
+    if (inflight.get(key) !== promise) return value;
     if (cache.size >= MAX_ENTRIES) {
       const oldest = cache.keys().next().value;
       if (oldest) cache.delete(oldest);
@@ -289,7 +294,7 @@ export async function fetchContractSource(
     cache.set(key, { expires: Date.now() + TTL_MS, value });
     return value;
   } finally {
-    inflight.delete(key);
+    if (inflight.get(key) === promise) inflight.delete(key);
   }
 }
 

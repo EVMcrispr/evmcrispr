@@ -43,5 +43,7 @@ sim:fork (
 - In live execution the client really waits (the script pauses between
   transactions); in `sim:fork` blocks the fork's timestamp is advanced
   instead, so timelocks and vesting cliffs can be crossed instantly.
+- Durations must be nonnegative. Fractional waits round up to the next
+  millisecond in live execution and to the next second on a fork.
 
 ## See Also

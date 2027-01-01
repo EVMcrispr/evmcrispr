@@ -1,4 +1,4 @@
-import { defineHelper, Num } from "@evmcrispr/sdk";
+import { defineHelper, Num, wholeBytes } from "@evmcrispr/sdk";
 import type Lang from "..";
 import { byteOperation } from "../utils/onchain";
 
@@ -16,7 +16,7 @@ export default defineHelper({
     },
   ],
   async run(_: Lang, { value: { value } }) {
-    return Num(BigInt((value.length - 2) / 2));
+    return Num(BigInt((wholeBytes(value).length - 2) / 2));
   },
   compile: byteOperation("length"),
 });

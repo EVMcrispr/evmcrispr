@@ -2,8 +2,10 @@ import {
   type CallExpressionNode,
   defineHelper,
   ErrorException,
+  isTagged,
   NodeType,
   Num,
+  wholeBytes,
 } from "@evmcrispr/sdk";
 import {
   isBangHelperNode,
@@ -30,12 +32,19 @@ export default defineHelper({
   args: [
     {
       name: "value",
-      type: "array",
+      type: ["array", "string", "bytes"],
       description: "Source array, string or bytes value",
     },
   ],
   async run(_: Lang, { value }) {
-    return Num(BigInt(value.length));
+    if (Array.isArray(value)) return Num(BigInt(value.length));
+    if (isTagged(value)) {
+      if (value.kind === "Text")
+        return Num(BigInt(new TextEncoder().encode(value.value).length));
+      if (value.kind === "Bytes")
+        return Num(BigInt((wholeBytes(value.value).length - 2) / 2));
+    }
+    throw new ErrorException("@len needs an array, string or bytes value");
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 1) {

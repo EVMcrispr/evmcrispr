@@ -51,6 +51,29 @@ export function collectHelpers(node: Node, out: HelperFunctionNode[]): void {
   }
 }
 
+/** Module names in a load are text. A quoted name is as static as a bare one. */
+export function isLoadLiteral(
+  node: Node | undefined,
+): node is Node & { value: string } {
+  return (
+    node?.type === NodeType.Bareword || node?.type === NodeType.StringLiteral
+  );
+}
+
+/** A load target is either a module name or name>alias. Invalid
+ * argument nodes can also reach the editor while a line is being typed. */
+export function splitLoadTarget(raw: unknown) {
+  if (typeof raw !== "string") return null;
+  const parts = raw.split(">");
+  if (parts.length > 2 || parts.some((p) => !p.length)) return null;
+  return { canonical: parts[0], alias: parts[1] as string | undefined };
+}
+
+export function loadedAs(raw: unknown): string | undefined {
+  const target = splitLoadTarget(raw);
+  return target?.alias ?? target?.canonical;
+}
+
 /** Whether the line is std's `load` (qualified or not). */
 export function isLoadCommand(c: CommandExpressionNode): boolean {
   return (c.module ?? "std") === "std" && c.name === "load";

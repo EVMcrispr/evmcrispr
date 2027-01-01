@@ -372,6 +372,9 @@ test("two live arrays compare by value across integer types and encodings", asyn
     await check(`${left} == ${right}`, equal);
     await check(`${right} != ${left}`, !equal);
   }
+  // Both read the same high word as unsigned. No signed bound applies.
+  await numbers([-1n], [uintMax]);
+  await check(`${read(a, "uint256[]")} == ${right}`, true);
   await numbers([3n, 5n], [3n, 5n]);
   await check(`[1 ${read(a, "int8[]")}] == [1 ${read(b, "uint16[]")}]`, true);
   // A validated uint16 cannot have its top bit set in a 256-bit word.

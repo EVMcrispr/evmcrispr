@@ -30,6 +30,7 @@ describeHelper(
   "@fetch",
   {
     describeName: "Http > helpers > @fetch(url method? body?)",
+    onAction: async () => undefined,
     module: "http [@fetch]",
     docCases: [
       {

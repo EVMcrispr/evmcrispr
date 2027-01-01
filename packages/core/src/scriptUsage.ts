@@ -10,6 +10,7 @@ import {
   parseImportList,
   signatureNodes,
 } from "@evmcrispr/sdk";
+import { isLoadCommand, splitLoadTarget } from "./astWalk";
 import { parseScript } from "./parsers/script";
 
 export interface ScriptUsage {
@@ -28,22 +29,8 @@ export interface ScriptUsage {
   loaded: Set<string>;
 }
 
-function isLoadCommand(c: CommandExpressionNode): boolean {
-  return (c.module ?? "std") === "std" && c.name === "load";
-}
-
 function isDefCommand(c: CommandExpressionNode): boolean {
   return (c.module ?? "std") === "std" && c.name === "def";
-}
-
-/** Split a load target `name` / `name>alias` into its parts (null when the
- *  spelling is malformed). */
-function splitLoadTarget(
-  raw: string,
-): { canonical: string; alias?: string } | null {
-  const parts = raw.split(">");
-  if (parts.length > 2 || parts.some((p) => !p.length)) return null;
-  return { canonical: parts[0], alias: parts[1] };
 }
 
 /**
@@ -79,9 +66,7 @@ export function collectScriptUsage(script: string): ScriptUsage | null {
       const rawTarget = c.args[0]?.value as string | undefined;
       const target = rawTarget ? splitLoadTarget(rawTarget) : null;
       if (target) loaded.add(target.canonical);
-      const moduleName = target
-        ? (target.alias ?? target.canonical)
-        : rawTarget;
+      const moduleName = target?.alias ?? target?.canonical;
       const listNode = c.args[1];
       if (listNode?.type === NodeType.ArrayExpression) {
         skipNodes.add(listNode);

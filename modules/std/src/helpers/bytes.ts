@@ -124,8 +124,8 @@ export default defineHelper({
     const b = bArg?.value;
 
     if (b === undefined) return evmlBytes(toBytes(a));
-    if (b === "utf8") return evmlBytes(toHex(String(a)));
-    if (c !== undefined) {
+    if (b === "utf8" && c === undefined) return evmlBytes(toHex(String(a)));
+    if (b !== "utf8" && c !== undefined) {
       const l = BigInt(toBytes(a));
       const r = BigInt(toBytes(c));
       return evmlBytes(toHex(bitwiseOp(l, b, r)));
@@ -152,7 +152,7 @@ export default defineHelper({
     }
     const opStr = await ctx.interpreters.interpretNode(node.args[1]);
     const fn = BITWISE_FN[String(opStr)];
-    if (!fn) {
+    if (!Object.hasOwn(BITWISE_FN, String(opStr))) {
       throw new ErrorException(
         `@bytes! operator must be one of "&" "|" "xor" "<<" ">>", got "${String(opStr)}"`,
       );

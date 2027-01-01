@@ -621,7 +621,9 @@ describe("evml > execute > gateway pricing", () => {
     (ctx.walletClient as any).switchChain = async () => {};
     (ctx.walletClient as any).waitForCallsStatus = async () => ({
       status: "success",
-      receipts: [{ transactionHash: HASH, blockNumber: 1n, logs: [] }],
+      receipts: [
+        { status: "success", transactionHash: HASH, blockNumber: 1n, logs: [] },
+      ],
     });
     await handlers.batched(batch(undefined), ctx);
     expect(calls).to.have.lengthOf(1);

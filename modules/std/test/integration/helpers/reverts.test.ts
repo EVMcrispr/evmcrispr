@@ -1,11 +1,17 @@
 import "../../setup";
-import { expect } from "@evmcrispr/test-utils";
+import { test } from "bun:test";
+import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
 import {
+  compileExpression,
+  constantReturnCode,
+  installAssertionsCore,
   installMockTarget,
   MOCK_TARGET_ADDRESS,
+  resolveValue,
+  runTypedExpression,
 } from "@evmcrispr/test-utils/onchain";
-import { getAddress } from "viem";
+import { encodeErrorResult, getAddress, parseAbiItem } from "viem";
 import { helpers } from "../../../src/_generated";
 
 const WXDAI = "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d";
@@ -21,6 +27,39 @@ const REVERTING = `${WXDAI}::{transferFrom(address,address,uint256)(bool) ${HOLD
 
 /** MockTarget probes: reverts InsufficientBalance(7, 100). */
 const INSUFFICIENT = `${MOCK}::{revertsWithArgs()()}`;
+
+test("error lenses keep the declared type even when the value looks like another", async () => {
+  const client = getPublicClient();
+  await installAssertionsCore(client);
+  const at = "0x0000000000000000000000000000000000007b31";
+  const error = "Details(string,bytes,int256)";
+  const data = encodeErrorResult({
+    abi: [parseAbiItem(`error ${error}`)],
+    errorName: "Details",
+    args: ["0x4142", at, 7n],
+  });
+  // The mock copies the payload as usual but ends with REVERT.
+  const code = constantReturnCode(data).replace("6000f3", "6000fd");
+  await client.request({
+    method: "anvil_setCode",
+    params: [at, code],
+  } as never);
+  for (const [lens, kind] of [
+    ["[$ _ _]", "Text"],
+    ["[_ $ _]", "Bytes"],
+    ["[_ _ $]", "signed"],
+  ]) {
+    const args = `(${at}::{probe()()} -!> ${error} ${lens})`;
+    const plain = await runTypedExpression(`@reverts${args}`);
+    const { ctx, operand } = await compileExpression(`@reverts!${args}`);
+    const live = await resolveValue(client, operand, { core: ctx.core });
+    for (const actual of [plain, live]) {
+      if (kind === "signed") expect(actual).to.have.property("signed", true);
+      else expect(actual).to.have.property("kind", kind);
+    }
+    expect(plain).to.eql(live);
+  }
+});
 
 describeHelper(
   "@reverts",

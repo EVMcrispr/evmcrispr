@@ -8,6 +8,7 @@ import {
   transactionFeeOpts,
   transactionValue,
   unwrap,
+  wholeBytes,
 } from "@evmcrispr/sdk";
 
 import {
@@ -57,7 +58,8 @@ export default defineCommand({
 
     const data = unwrap(opts.data) as `0x${string}` | Live | undefined;
 
-    if (!to && !data) {
+    if (typeof data === "string") wholeBytes(data);
+    if (!to && (!data || data === "0x")) {
       throw new ErrorException(
         "send requires <to> or --data (use the `deploy` command for contract creation with address binding)",
       );

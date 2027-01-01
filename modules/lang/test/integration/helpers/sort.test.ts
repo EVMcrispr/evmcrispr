@@ -11,8 +11,26 @@ describeHelper(
     preamble: `
 def @cmpAsc "$a: number $b: number -> number" @num($a - $b)
 def @cmpDesc "$a: number $b: number -> number" @num($b - $a)
+def @tiny "$a: number $b: number -> number" @num(($a - $b) / 1e400)
+def @less "$a: number $b: number -> bool" @bool($a < $b)
 `,
     cases: [
+      {
+        name: "keeps ties in their original order when sorting descending",
+        input: `@sort([1 "1" 2] desc)`,
+        validate(result) {
+          expect(result.map(String)).to.deep.equal(["2", "1", "1"]);
+          expect(result[1]).to.be.instanceOf(Num);
+          expect(result[2]).not.to.be.instanceOf(Num);
+        },
+      },
+      {
+        name: "uses the sign of a comparator too small to represent as a double",
+        input: `@sort([3 1 2] @tiny)`,
+        validate(result) {
+          expect(result.map(String)).to.deep.equal(["1", "2", "3"]);
+        },
+      },
       {
         name: "should order numbers written as text once converted",
         input: `@sort(@map(@str.split("10,1.9,1.2" ",") @num))`,
@@ -73,6 +91,11 @@ def @cmpDesc "$a: number $b: number -> number" @num($b - $a)
       },
     ],
     errorCases: [
+      {
+        name: "refuses a boolean comparator",
+        input: `@sort([1 2] @less)`,
+        error: "comparator must return a number",
+      },
       {
         name: "should fail on an order that is neither a direction nor a helper",
         input: `@sort([1 2] "notAHelper")`,

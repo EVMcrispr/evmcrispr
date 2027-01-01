@@ -39,8 +39,11 @@ export async function approvalNeedsReset(
       // Both approves in one call: the second must see the first.
       batchSize: 0,
     });
-    return !results.every(
-      ({ status, result }) => status === "success" && result === true,
+    return (
+      results.length !== 2 ||
+      ![results[0], results[1]].every(
+        (reply) => reply?.status === "success" && reply.result === true,
+      )
     );
   } catch {
     return true;
@@ -53,7 +56,8 @@ export async function approvalNeedsReset(
  * it does not, plus a zero-reset first when there is an allowance to replace
  * and the token refuses to (see `approvalNeedsReset`). A smart batch learns
  * the allowance only when it runs, so it always approves, and resets first
- * whenever the token is one that needs it.
+ * whenever the token is one that needs it. In "exact" mode the allowance
+ * itself is requested, so even a higher allowance must be replaced.
  */
 export async function buildApprovalActions(
   module: Module,
@@ -61,6 +65,7 @@ export async function buildApprovalActions(
   owner: Address,
   spender: Address,
   needed: SmartAmount,
+  mode: "at-least" | "exact" = "at-least",
 ): Promise<Action[]> {
   const client = await module.getClient();
   const ctx = getSmartCompileContext(module);
@@ -83,7 +88,7 @@ export async function buildApprovalActions(
     args: [owner, spender],
   });
 
-  if (allowance >= needed) return [];
+  if (mode === "at-least" && allowance >= needed) return [];
 
   const actions: Action[] = [];
   if (allowance > 0n && (await approvalNeedsReset(client, token, spender))) {

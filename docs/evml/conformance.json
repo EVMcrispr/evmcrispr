@@ -755,27 +755,19 @@
     },
     {
       "source": "print @bool([1 [2 3]] != [1 [3 2]]) @bool([[1]] == [1])",
-      "output": [
-        "truefalse"
-      ]
+      "output": ["truefalse"]
     },
     {
       "source": "set $five @abi.decode(\"int8\" @abi.encode(\"int8\" 5) [$])\nassert [$five [1]] == [5 [1]]\nprint @bool($five == 5)",
-      "output": [
-        "true"
-      ]
+      "output": ["true"]
     },
     {
       "source": "print @bool(-1 < 115792089237316195423570985008687907853269984665640564039457584007913129639935) @bool(-1 == 115792089237316195423570985008687907853269984665640564039457584007913129639935)",
-      "output": [
-        "truefalse"
-      ]
+      "output": ["truefalse"]
     },
     {
       "source": "print @bool(0x05 == 5) @bool(6 > 0x05) @bool(0x01 != 0x0001)",
-      "output": [
-        "truetruetrue"
-      ]
+      "output": ["truetruetrue"]
     },
     {
       "source": "set $b 0x05\nprint @bool($b == 5)",
@@ -826,9 +818,7 @@
     },
     {
       "source": "print @bool((0x05) == 5)",
-      "output": [
-        "true"
-      ]
+      "output": ["true"]
     },
     {
       "source": "print @hash(@str(0x1234))\nprint @hash(0x1234)",
@@ -926,10 +916,7 @@
     },
     {
       "source": "assert [0xded166f3222bef8621b6cbce21b6ef95bed16442 [0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442]] == [0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442 [0xDED166F3222BEF8621B6CBCE21B6EF95BED16442]]\nprint @bool(0xded166f3222bef8621b6cbce21b6ef95bed16442 == 0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442)\nprint @bool(@hash(0xded166f3222bef8621b6cbce21b6ef95bed16442) == @hash(0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442))",
-      "output": [
-        "true",
-        "true"
-      ]
+      "output": ["true", "true"]
     },
     {
       "source": "print @abi.encode(\"address\" 0xded166f3222bef8621b6cbce21b6ef95bed16442)\nprint @abi.encode(\"address\" 0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442)\nprint @abi.decode(\"address\" 0x000000000000000000000000ded166f3222bef8621b6cbce21b6ef95bed16442 [$])",

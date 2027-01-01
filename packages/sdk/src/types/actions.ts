@@ -7,6 +7,18 @@ import type {
 
 export type { SmartBatchAction } from "../onchain/smart-types";
 
+interface ReceiptCheck {
+  address: Address;
+  successTopic: `0x${string}`;
+  failureTopic: `0x${string}`;
+  /** Failure event shown in the diagnostic (defaults to ExecutionFailure). */
+  failureEvent?: string;
+  /** Match the first indexed argument, or first data word for unindexed events. */
+  eventIdentifier?: `0x${string}`;
+  /** Additional outcomes required in this very receipt. */
+  also?: ReceiptCheck[];
+}
+
 /**
  * An on-chain transaction action (e.g. contract call, token transfer, deployment).
  */
@@ -17,14 +29,11 @@ export interface TransactionAction {
   written?: string;
   /** Compiler-only call descriptor. Executors must reject unlowered calls. */
   plannedCall?: PlannedCall;
+  /** Plain CREATE address bound in the script. Check the mined address
+   *  before later commands use it. Never a field of the signed request. */
+  expectedContractAddress?: Address;
   /** Receipt event outcome required by the command that built this action. */
-  receiptCheck?: {
-    address: Address;
-    successTopic: `0x${string}`;
-    failureTopic: `0x${string}`;
-    /** Match the first indexed argument, or first data word for unindexed events. */
-    eventIdentifier?: `0x${string}`;
-  };
+  receiptCheck?: ReceiptCheck;
   /**
    * The recipient address. Omit (`undefined`) for contract deployments via CREATE.
    */

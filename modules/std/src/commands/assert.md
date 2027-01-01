@@ -163,8 +163,11 @@ assert $a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} == 
   computed on-chain from the earlier payloads' lengths. Four is a hard
   limit because each live value is re-resolved by every offset that
   follows it, so the cost grows with the square.
-- Inside a `batch`, a failed live assertion reverts the whole transaction. Run
-  standalone, a live assertion is evaluated as a read-only `eth_call`.
+- Inside a `batch`, a failed live assertion reverts the whole transaction.
+  Standalone checks that support `eth_call` run without consuming a nonce,
+  including on simulation forks. Before running these checks or sending a
+  regular batch containing them, the runtime checks for code at the core
+  address. A call to an empty address would otherwise appear to pass.
 - The two contracts an assertion is built against — the ERC-8211 core that
   judges and the Operations periphery that computes — sit at deterministic
   CREATE2 addresses, identical on every chain, so there is nothing to

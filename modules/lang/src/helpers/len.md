@@ -16,7 +16,7 @@ Length of a value: element count for an array, byte length for a string or bytes
 
 | Name | Type | Description |
 |------|------|-------------|
-| `value` | `array` | Source array, string or bytes value |
+| `value` | `array \| string \| bytes` | Source array, string or bytes value |
 
 <!-- HAND-WRITTEN -->
 

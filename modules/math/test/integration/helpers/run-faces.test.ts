@@ -117,6 +117,11 @@ describeHelper("@math:sqrt", {
   module: "math",
   cases: [
     {
+      name: "floors the square root of two",
+      input: "@math:sqrt(2)",
+      validate: (result) => expect(String(result)).to.equal("1"),
+    },
+    {
       name: "should take the floor integer square root",
       input: "@math:sqrt(17)",
       validate: (result) => {
@@ -132,6 +137,11 @@ describeHelper("@math:sqrt", {
     },
   ],
   errorCases: [
+    {
+      name: "refuses an input larger than the unsigned word the live call accepts",
+      input: "@math:sqrt(1e78)",
+      error: "uint256",
+    },
     {
       name: "should reject a negative operand",
       input: "@math:sqrt(-4)",
@@ -179,6 +189,18 @@ describeHelper("@math:pow", {
       validate: (result) => {
         expect(String(result)).to.equal("1000000000000000000");
       },
+    },
+  ],
+  errorCases: [
+    {
+      name: "refuses a negative unit even for a zero exponent",
+      input: "@math:pow(5 0 -2)",
+      error: "unsigned",
+    },
+    {
+      name: "checks the operand range before folding a zero exponent",
+      input: "@math:pow(1e78 0)",
+      error: "uint256",
     },
   ],
   docCases: [
@@ -272,6 +294,11 @@ describeHelper("@math:log2", {
     },
   ],
   errorCases: [
+    {
+      name: "rejects numbers above uint256 instead of reporting bit 255",
+      input: "@math:log2(1e78)",
+      error: "uint256",
+    },
     {
       name: "should reject zero",
       input: "@math:log2(0)",

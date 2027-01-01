@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
 import { encodeAction } from "@evmcrispr/sdk";
-import type { Entry } from "@evmcrispr/sdk/host";
-import { rawParam } from "@evmcrispr/sdk/onchain";
+import type { Entry, SmartBatchAction } from "@evmcrispr/sdk/host";
+import { rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import { parseAbi } from "viem";
 import {
   abiDetails,
@@ -52,6 +52,29 @@ const repay = {
 };
 
 describe("What a transaction does", () => {
+  it("describes the same selector in either hex case, including trailing bytes", async () => {
+    const data = `0x${repay.data!.slice(2).toUpperCase()}CAFE` as const;
+    for (const copy of [clearSigningCopy, async () => undefined]) {
+      const [original] = await actionDetails(repay, copy, names);
+      const [upper] = await actionDetails({ ...repay, data }, copy, names);
+      expect(upper).toEqual({
+        ...original,
+        fields: [...original.fields, ["Data after the arguments", "0xCAFE"]],
+      });
+    }
+  });
+
+  it("still shows the ABI if reading the optional registry fails", async () => {
+    const fail = () => {
+      throw new Error("offline");
+    };
+    for (const copy of [fail, async () => fail()]) {
+      expect(await actionDetails(repay, copy, names)).toEqual([
+        abiDetails(sentCalls(repay)[0], names),
+      ]);
+    }
+  });
+
   it("is said by its ABI, from the data that is sent", () => {
     const [call] = sentCalls(
       encodeAction(A, "setFee(uint256 fee, address)", [300n, B]),
@@ -107,7 +130,7 @@ describe("What a transaction does", () => {
   });
 
   it("always says what is sent with the call, once", async () => {
-    const said = async (field?: object) => {
+    const said = async (field?: object, source = names) => {
       const data = "0x26121ff0"; // f()
       const copy: ClearSigningCopy = {
         version: 1,
@@ -131,13 +154,23 @@ describe("What a transaction does", () => {
       const [details] = await actionDetails(
         { to: A, data, value: 10n ** 18n, chainId: 1 },
         async () => copy,
-        names,
+        source,
       );
       expect(details.title).toBe("Claim for free");
       return details.fields;
     };
     expect(await said()).toEqual([["value", "1 ETH"]]);
     expect(await said({ format: "amount" })).toEqual([["Pays", "1 ETH"]]);
+    // Transaction value has the same wei units as the wallet review.
+    expect(
+      await said(
+        { format: "amount" },
+        {
+          ...names,
+          native: () => ({ symbol: "SIX", decimals: 6 }),
+        },
+      ),
+    ).toEqual([["Pays", "1 SIX"]]);
     // A word in place of the amount does not hide it.
     const params = { threshold: "0x0", message: "nothing" };
     expect(await said({ format: "amount", params })).toEqual([
@@ -246,6 +279,74 @@ describe("What a transaction does", () => {
     });
     // A selector alone is not complete calldata for the registry to decode.
     expect(sentCalls(run.sent[0])[0].data).toBeUndefined();
+  });
+
+  it("uses the encoded address, value and selector even with live calldata", async () => {
+    const run = runTasks(
+      {},
+      `batch !(
+        send ${A} --data @abi.encodeCall!("transfer(address,uint256)" @me @me::!{totalSupply()(uint256)}) --value 12
+      )`,
+    );
+    await run.done;
+    const action = structuredClone(run.sent[0]) as SmartBatchAction;
+    const [step] = action.plan.steps;
+    if (step.kind !== "composable") throw Error("expected a composable send");
+    // The plan's descriptive copy is stale. The executor receives the wire inputs.
+    step.execution.inputParams[0].paramData = toWord(BigInt(B));
+    step.execution.inputParams[1].paramData = toWord(34n);
+    step.execution.functionSig = "0x12345678";
+    const [call] = sentCalls(action);
+    expect(call).toMatchObject({ to: B, value: 34n, selector: "0x12345678" });
+    expect(call.data).toBeUndefined();
+  });
+
+  it("uses the encoded bytes even when only the recipient is live", async () => {
+    const run = runTasks(
+      {},
+      `batch !(
+        send @me::!{owner()(address)} --data 0x12345678ff
+      )`,
+    );
+    await run.done;
+    const action = structuredClone(run.sent[0]) as SmartBatchAction;
+    const [step] = action.plan.steps;
+    if (step.kind !== "composable") throw Error("expected a composable send");
+    step.execution.inputParams[2].paramData = "0x88";
+    expect(sentCalls(action)).toMatchObject([
+      { to: null, value: 0n, data: "0x1234567888" },
+    ]);
+  });
+
+  it("keeps raw sends with their exact bytes and value in a smart batch", async () => {
+    const run = runTasks(
+      {},
+      `batch !(
+      send ${A} --value 99 --data 0x1234567888
+      send ${B} --data 0x12345678
+    )`,
+    );
+    await run.done;
+    expect(sentCalls(structuredClone(run.sent[0]))).toMatchObject([
+      { to: A, value: 99n, data: "0x1234567888" },
+      { to: B, value: 0n, data: "0x12345678" },
+    ]);
+  });
+
+  it("uses the ABI to present fixed numbers beside a live argument", async () => {
+    const run = runTasks(
+      {},
+      `batch !(
+      exec @me "f(string,bytes32,uint256)" @num(3 / 2) 12 @me::!{totalSupply()(uint256)}
+    )`,
+    );
+    await run.done;
+    const details = abiDetails(
+      sentCalls(structuredClone(run.sent[0]))[0],
+      names,
+    );
+    expect(details?.fields).toContainEqual(["string", "1.5"]);
+    expect(details?.fields).toContainEqual(["bytes32", toWord(12n)]);
   });
 
   it("does not infer raw() from a selector match on a live target", async () => {

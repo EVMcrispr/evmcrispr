@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync } from "node:fs";
 import { cp, readFile, rm, unlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 /**
  * Cross-platform build script for EVMcrispr packages.
  * Uses Bun Shell for OS-agnostic command execution.
@@ -49,6 +49,30 @@ async function cleanDist(which: "types" | "bundle") {
   }
 }
 
+/** tsc in bundler mode keeps extensionless imports. NodeNext consumers
+ * need explicit filenames, including in inline import("./...") types.
+ * Resolve only siblings tsc actually emitted, preferring a file to a
+ * directory of the same name just as the source resolver does. */
+async function qualifyDeclarationImports() {
+  const declarations = new Set(
+    new Glob("**/*.d.ts").scanSync({ cwd: distDir, absolute: true }),
+  );
+  const relative =
+    /\b(from\s+|import\s*\(\s*|import\s+)(["'])(\.{1,2}(?:\/[^"'\r\n]*)?)\2/g;
+  for (const file of declarations) {
+    const source = await readFile(file, "utf8");
+    const qualified = source.replace(relative, (match, prefix, quote, path) => {
+      const target = join(dirname(file), path);
+      if (declarations.has(`${target}.d.ts`))
+        return `${prefix}${quote}${path}.js${quote}`;
+      if (declarations.has(join(target, "index.d.ts")))
+        return `${prefix}${quote}${path}/index.js${quote}`;
+      return match;
+    });
+    if (qualified !== source) await writeFile(file, qualified);
+  }
+}
+
 if (codegenOnly || full) {
   await $`bun run ${import.meta.dir}/codegen.ts`;
   if (codegenOnly) process.exit(0);
@@ -74,7 +98,12 @@ if (bundleOnly || full) {
     await writeFile(pkgJsonPath, `${JSON.stringify(pkgJson, null, 2)}\n`);
   }
   try {
-    await $`bun build ${entrypoints} --outdir ./dist --format esm --sourcemap=linked --packages external ${splitting ? "--splitting" : []} ${production ? "--production" : []}`;
+    // Keep JS beside its declarations. Bun's inferred root can move up to
+    // the package directory when entry points span several subdirectories.
+    const root = entrypoints.every((path) => /^(?:\.\/)?src\//.test(path))
+      ? ["--root=./src"]
+      : [];
+    await $`bun build ${entrypoints} ${root} --outdir ./dist --format esm --sourcemap=linked --packages external ${splitting ? "--splitting" : []} ${production ? "--production" : []}`;
   } finally {
     if (hasSideEffectsHint) await writeFile(pkgJsonPath, pkgJsonRaw);
   }
@@ -116,6 +145,7 @@ if (typesOnly || full) {
   );
   try {
     await $`tsc -p ${tempTsconfigPath}`;
+    await qualifyDeclarationImports();
   } finally {
     await unlink(tempTsconfigPath).catch(() => {});
   }

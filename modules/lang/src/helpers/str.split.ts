@@ -7,7 +7,11 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem } from "viem";
 import type Lang from "..";
-import { indexedNav, indexParam } from "../utils/genericCollections";
+import {
+  indexedNav,
+  indexParam,
+  indexValue,
+} from "../utils/genericCollections";
 import { byteSource, stringArg } from "../utils/onchain";
 
 export default defineHelper({
@@ -43,9 +47,9 @@ export default defineHelper({
       throw new ErrorException("@str.split delimiter must be non-empty");
     const parts = String(s).split(String(delim));
     if (index === undefined) return parts.map(text);
-    const i = Number(index);
+    const i = Number(indexValue(index));
     const at = i < 0 ? parts.length + i : i;
-    if (!Number.isInteger(i) || at < 0 || at >= parts.length) {
+    if (at < 0 || at >= parts.length) {
       throw new ErrorException(
         `@str.split index ${index} is out of range for ${parts.length} segments`,
       );

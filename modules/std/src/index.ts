@@ -7,6 +7,13 @@ import { types } from "./argTypes";
 export { tokenSymbolArgType } from "./argTypes";
 export { definitionFrom } from "./commands/def";
 export { getChainNativeCurrency, resolveToken } from "./helpers/token";
+export {
+  checkModuleDeclaration,
+  IPFS_FROM_RE,
+  isModuleDefNode,
+  moduleDeclaration,
+  validModuleName,
+} from "./utils/evmlModules";
 export { commands, helpers };
 export const constants = { ZERO_ADDRESS: zeroAddress };
 

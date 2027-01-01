@@ -1,6 +1,19 @@
-import type { Action, CommandExpressionNode, Suggestion } from "@evmcrispr/sdk";
-import { BindingsManager, ErrorException, NodeType } from "@evmcrispr/sdk";
-import type { Address } from "viem";
+import type {
+  Action,
+  ArrayExpressionNode,
+  CommandExpressionNode,
+  Suggestion,
+} from "@evmcrispr/sdk";
+import {
+  BindingsManager,
+  ErrorException,
+  NodeType,
+  parseImportList,
+  text,
+} from "@evmcrispr/sdk";
+import { serializeEvmlValue, sliceNodeText } from "@evmcrispr/sdk/host";
+import { type Address, isAddress } from "viem";
+import { isLoadCommand } from "../astWalk";
 
 import { Interpreter } from "../interpreter/Interpreter";
 import { parseScript } from "../parsers/script";
@@ -8,20 +21,23 @@ import { resolveSwitchChainId } from "../scriptWalk";
 import type { ModuleRegistry } from "./registry";
 import type { EvmlConfig } from "./types";
 
+const backends = [
+  "anvil",
+  "hardhat",
+  "tenderly",
+  "tenderly-multichain",
+  "ethereumjs",
+  "revm",
+  "rpc",
+] as const;
+
 export interface SimulateOptions {
   blockNumber?: number;
   /** Account the script is run by, passed as `sim:fork --as <from>`.
    *  Without it, a literal `--as` on the script's leading `switch`. */
   from?: Address;
   /** Fork backend passed as `sim:fork --using <backend>`. */
-  using?:
-    | "anvil"
-    | "hardhat"
-    | "tenderly"
-    | "tenderly-multichain"
-    | "ethereumjs"
-    | "revm"
-    | "rpc";
+  using?: (typeof backends)[number];
   /** Auth token passed as `sim:fork --auth-token <token>` (tenderly). */
   authToken?: string;
   /** Cancels the simulation between actions and aborts fork RPC fetches. */
@@ -59,21 +75,13 @@ export interface SimulationResult {
   suggestionsError?: string;
 }
 
-function needsSimWrap(script: string): boolean {
-  const normalized = script.toLowerCase();
-  return !(normalized.includes("load sim") && normalized.includes("sim:fork"));
-}
-
 /** What a script's leading bare `switch` says, read from the text alone:
  *  the chain as it is written (when it is a known chain) and a literal
  *  `--as` address. Nothing for any other first statement. */
-function leadingSwitch(script: string): { on?: string; as?: string } {
-  let first: CommandExpressionNode | undefined;
-  try {
-    first = parseScript(script).ast.body[0];
-  } catch {
-    return {};
-  }
+function leadingSwitch(first?: CommandExpressionNode): {
+  on?: string;
+  as?: string;
+} {
   if (
     first?.name !== "switch" ||
     (first.module ?? "std") !== "std" ||
@@ -81,15 +89,15 @@ function leadingSwitch(script: string): { on?: string; as?: string } {
   )
     return {};
   const chain = first.args[0];
-  const literalChain =
-    chain?.type === NodeType.Bareword || chain?.type === NodeType.NumberLiteral;
+  const id = resolveSwitchChainId(first, new BindingsManager());
   const as = first.opts.find((o) => o.name === "as")?.value;
   return {
     on:
-      literalChain &&
-      resolveSwitchChainId(first, new BindingsManager()) !== undefined
-        ? String(chain.value)
-        : undefined,
+      id === undefined
+        ? undefined
+        : chain.type === NodeType.Bareword
+          ? String(chain.value)
+          : String(id),
     as: as?.type === NodeType.AddressLiteral ? String(as.value) : undefined,
   };
 }
@@ -99,27 +107,82 @@ function leadingSwitch(script: string): { on?: string; as?: string } {
  *  starts on the chain and as the account the script says it runs with.
  *  Exported for its test. */
 export function wrapScript(script: string, options: SimulateOptions): string {
-  const leading = leadingSwitch(script);
+  if (
+    options.from !== undefined &&
+    (typeof options.from !== "string" || !isAddress(options.from))
+  )
+    throw new ErrorException("from must be an EVM address");
+  const { ast } = parseScript(script);
+  const load = ast.body.find(
+    (c) =>
+      isLoadCommand(c) &&
+      c.args[0]?.value === "sim" &&
+      !c.opts.some((o) => o.name === "from"),
+  );
+  let preamble = "load sim";
+  if (load?.loc) {
+    // Look for commands, not words in comments, strings or import lists.
+    const list = load.args[1];
+    const imports =
+      list?.type === NodeType.ArrayExpression
+        ? parseImportList(list as ArrayExpressionNode).entries
+        : [];
+    const fork = imports
+      .filter((i) => i.kind === "command" && i.sourceName === "fork")
+      .map((i) => i.boundName);
+    if (
+      ast
+        .getAllCommandsUntilLine(Infinity)
+        .some((c) =>
+          c.module
+            ? c.module === "sim" && c.name === "fork"
+            : fork.includes(c.name),
+        )
+    )
+      return script;
+
+    // The wrapper needs the user's load (including its imports) before the
+    // fork. Leaving it inside the block would load the same module twice.
+    const lines = script.split("\n");
+    preamble = sliceNodeText(lines, load) ?? preamble;
+    const { start, end } = load.loc;
+    lines.splice(
+      start.line - 1,
+      end.line - start.line + 1,
+      lines[start.line - 1].slice(0, start.col) +
+        lines[end.line - 1].slice(end.col),
+    );
+    script = lines.join("\n");
+  }
+  const leading = leadingSwitch(ast.body[0]);
   const as = options.from ?? leading.as;
   const forkOpts: string[] = [];
   if (leading.on) {
     forkOpts.push(`--on ${leading.on}`);
   }
-  if (options.blockNumber) {
+  if (options.blockNumber !== undefined) {
+    if (!Number.isSafeInteger(options.blockNumber) || options.blockNumber < 0)
+      throw new ErrorException(
+        "blockNumber must be a non-negative safe integer",
+      );
     forkOpts.push(`--block-number ${options.blockNumber}`);
   }
   if (as) {
     forkOpts.push(`--as ${as}`);
   }
-  if (options.using) {
+  if (options.using !== undefined) {
+    if (!backends.includes(options.using))
+      throw new ErrorException(`using must be one of ${backends.join(", ")}`);
     forkOpts.push(`--using ${options.using}`);
   }
   if (options.authToken) {
-    forkOpts.push(`--auth-token ${options.authToken}`);
+    forkOpts.push(
+      `--auth-token ${serializeEvmlValue(text(options.authToken))}`,
+    );
   }
 
   const optsStr = forkOpts.length > 0 ? ` ${forkOpts.join(" ")}` : "";
-  return `load sim\nsim:fork${optsStr} (\n${script}\n)`;
+  return `${preamble}\nsim:fork${optsStr} (\n${script}\n)`;
 }
 
 /**
@@ -184,14 +247,16 @@ export async function simulateScript(
     );
   }
 
-  const script = needsSimWrap(source) ? wrapScript(source, options) : source;
-
   try {
+    const script = wrapScript(source, options);
     // Returned actions are only those that escape execution (e.g. produced
     // outside any fork); actions run inside `sim:fork` are captured by the
     // dispatch observer instead.
     const returned = await interpreter.interpret(script, undefined, {
       signal: options.signal,
+      // Explicit forks leave setup and cleanup outside their blocks. The
+      // host is still simulating, so those lines must skip service writes.
+      simulation: true,
     });
     return {
       success: true,

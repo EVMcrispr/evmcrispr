@@ -1,20 +1,92 @@
 import { describe, expect, test } from "bun:test";
-import { parseAbi, parseAbiParameters } from "viem";
+import { encodeFunctionData, parseAbi, parseAbiParameters } from "viem";
 import { constOperand, operandNode } from "../../src/onchain/compile";
-import { rawParam } from "../../src/onchain/erc8211";
+import { rawParam, staticCallParam } from "../../src/onchain/erc8211";
 import { kindOf, liveRead } from "../../src/onchain/live";
 import { callReadOperand, readTarget } from "../../src/onchain/reads";
 import { smartValueParam } from "../../src/onchain/smart";
 import type { CompileCtx } from "../../src/onchain/types";
+import { firstWordOf } from "../../src/onchain/unchecked-words";
 import { abiResult } from "../../src/utils/abiNumbers";
 import { isSignedInteger } from "../../src/utils/checkedArithmetic";
 import { categoryOf, valueEq, valueKey } from "../../src/utils/compare";
-import { coerceAbiValue } from "../../src/utils/encoders";
+import {
+  coerceAbiValue,
+  encodeAction,
+  wholeBytes,
+} from "../../src/utils/encoders";
 import { Num } from "../../src/utils/Num";
 import { conformToAbi } from "../../src/utils/paramTypes";
 import { bytes, hostValue, tupleNames } from "../../src/utils/value";
 
 describe("ABI numeric boundaries", () => {
+  const account = "0x0000000000000000000000000000000000000001";
+  test("requires a uint256 value even when an argument is live", () => {
+    const live = liveRead(rawParam("0x"), { type: "uint256" });
+    for (const value of [-1n, 1n << 256n])
+      for (const param of [1n, live])
+        expect(() =>
+          encodeAction(account, "f(uint256)", [param], { value }),
+        ).toThrow("uint256");
+    const value = (1n << 256n) - 1n;
+    expect(encodeAction(account, "f()", [], { value }).value).toBe(value);
+  });
+
+  test("recognizes function as a keyword only when separate from the name", () => {
+    expect(encodeAction(account, "functionCall()", [])).toEqual(
+      encodeAction(account, "function functionCall()", []),
+    );
+  });
+
+  test("never picks a different overload just because it comes first", () => {
+    const abi = parseAbi([
+      "function pay(uint8)",
+      "function pay(uint256)",
+      "function pay()",
+    ]);
+    for (const functions of [abi, abi.toReversed()]) {
+      expect(() =>
+        encodeAction(account, "pay", [2n], { abi: functions }),
+      ).toThrow("overloaded");
+      expect(
+        encodeAction(account, "pay(uint256)", [2n], { abi: functions }),
+      ).toEqual(encodeAction(account, "pay(uint256)", [2n]));
+      expect(encodeAction(account, "pay", [], { abi: functions })).toEqual(
+        encodeAction(account, "pay()", []),
+      );
+    }
+    expect(() => encodeAction(account, "unknown", [], { abi })).toThrow(
+      "unknown",
+    );
+  });
+
+  test("whole bytes require both valid hex and complete pairs of digits", () => {
+    for (const invalid of ["1234", "0xzz", "0xabc"])
+      expect(() => wholeBytes(invalid)).toThrow("whole bytes");
+    for (const valid of ["0x", "0x00Ab"] as const)
+      expect(wholeBytes(valid)).toBe(valid);
+  });
+  test("checks both signed boundaries before encoding a word", () => {
+    const type = { type: "int8" };
+    for (const value of [true, false, undefined, null])
+      expect(() => coerceAbiValue(type, value)).toThrow(
+        "Invalid integer value",
+      );
+    for (const value of [-128n, 127n])
+      expect(coerceAbiValue(type, value)).toBe(value);
+    for (const value of [-129n, 128n])
+      expect(() => coerceAbiValue(type, value)).toThrow("int8");
+  });
+  test("keeps ABI boolean and text arguments distinct", () => {
+    for (const value of [false, true]) {
+      expect(coerceAbiValue({ type: "bool" }, value)).toBe(value);
+      expect(() => coerceAbiValue({ type: "string" }, value)).toThrow(
+        "must be a string",
+      );
+    }
+    for (const value of [0, 1, "true", "false"])
+      expect(() => coerceAbiValue({ type: "bool" }, value)).toThrow("boolean");
+  });
   test("cuts decimals inside arrays and tuples", () => {
     const type = parseAbiParameters("(uint8,int16[])[]")[0];
     expect(coerceAbiValue(type, [[Num(255), [Num(-32768)]]])).toEqual([
@@ -54,6 +126,26 @@ test("nested ABI fields retain their identity through comparison and compilation
   expect(new Set(values.map(valueKey)).size).toBe(3);
   expect(values.map(String)).toEqual([hex, hex, hex]);
   expect(coerceAbiValue(type[0], [entry])).toEqual([[hex, hex, hex]]);
+});
+
+test("a fixed read checks arity and calls its target with the exact ABI bytes", async () => {
+  const account = "0x0000000000000000000000000000000000000001";
+  const ctx = {
+    core: "0x1111111111111111111111111111111111111111",
+  } as unknown as CompileCtx;
+  const abi = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+  await expect(callReadOperand(ctx, account, abi[0], [])).rejects.toThrow(
+    "balanceOf expects 1 argument(s), got 0",
+  );
+  const result = await callReadOperand(ctx, account, abi[0], [
+    { value: account },
+  ]);
+  const data = encodeFunctionData({
+    abi,
+    functionName: "balanceOf",
+    args: [account],
+  });
+  expect(firstWordOf(result.param)).toEqual(staticCallParam(account, data));
 });
 
 test("a constant produced as bytes cannot become a read target or an address argument", async () => {

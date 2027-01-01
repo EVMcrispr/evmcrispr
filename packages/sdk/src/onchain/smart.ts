@@ -22,6 +22,7 @@ import type {
 } from "../types";
 import { BindingsSpace, isTransactionAction, NodeType } from "../types";
 import { arrayDimension, arrayValues, tupleValues } from "../utils/abiShape";
+import { assertCallOptions } from "../utils/block";
 import { abiInteger, coerceAbiValue, getEncodedCall } from "../utils/encoders";
 import { evaluateAll } from "../utils/evaluateAll";
 import { Num } from "../utils/Num";
@@ -34,7 +35,7 @@ import {
   EXPRESSIONS_ADDRESS,
   OPERATIONS_ADDRESS,
 } from "./addresses";
-import { typedArrayArg } from "./arrays";
+import { typedArrayFromOperand } from "./arrays";
 import { defaultCompileCtx } from "./assertion";
 import { concatenateResolved, encodeArgumentsParam } from "./collections";
 import {
@@ -185,7 +186,7 @@ export async function interpretSmartValue(
     const salt = ctx.interpreters.batchContext?.smartState?.plan.salt;
     if (!salt) throw new ErrorException("runtime values require a smart batch");
     if (operand.collection) {
-      const array = await typedArrayArg(ctx, node, node.name);
+      const array = typedArrayFromOperand(ctx, operand, node.name);
       return runtimeValue(
         array.param,
         { ...array.element, type: `${array.element.type}[]` } as AbiParameter,
@@ -332,17 +333,7 @@ function rejectEnvelope(action: TransactionAction, plan: SmartBatchPlan): void {
     );
   if (action.chainId !== undefined && action.chainId !== plan.chainId)
     throw new ErrorException("smart batches cannot span chains");
-  for (const key of [
-    "gas",
-    "nonce",
-    "maxFeePerGas",
-    "maxPriorityFeePerGas",
-    "rpcUrl",
-  ] as const)
-    if (action[key] !== undefined)
-      throw new ErrorException(
-        `per-call ${key} is not supported inside a smart batch`,
-      );
+  assertCallOptions(action, "smart batch");
 }
 
 /** Combine lexical branches with all enclosing loop continuation flags. */
@@ -418,13 +409,15 @@ export function createSmartBatchState(
       encodePacked(["bytes32", "uint256"], [plan.salt, BigInt(step)]),
     );
     const count = outputs.reduce((sum, output) => sum + headWords(output), 0);
-    execution.outputParams.push({
+    const output = {
       fetcherType: 0,
       paramData: encodeAbiParameters(
         [{ type: "uint256" }, { type: "address" }, { type: "bytes32" }],
         [BigInt(count), plan.storage, slot],
       ),
-    });
+    } as const;
+    const assignments: [string, Live][] = [];
+    const captures: SmartBatchPlan["captures"] = [];
     const bind = (
       slots: DestructureSlot[],
       types: readonly AbiParameter[],
@@ -455,14 +448,11 @@ export function createSmartBatchState(
             );
           bind(name, fields, offset);
         } else if (name) {
-          const bindings = module.bindingsManager;
-          bindings.assignAt(
-            Math.max(bindings.callDepth ?? 0, state.scope ?? 0),
+          assignments.push([
             `$${name}`,
-            capturedValue(ctx, plan, slot, type, offset, step) as any,
-            BindingsSpace.USER,
-          );
-          plan.captures.push({
+            capturedValue(ctx, plan, slot, type, offset, step),
+          ]);
+          captures.push({
             name,
             type,
             step: step,
@@ -473,25 +463,43 @@ export function createSmartBatchState(
       }
     };
     bind(capture, outputs, 0);
+    const bindings = module.bindingsManager;
+    bindings.assignManyAt(
+      Math.max(bindings.callDepth ?? 0, state.scope ?? 0),
+      assignments,
+      BindingsSpace.USER,
+    );
+    execution.outputParams.push(output);
+    for (const capture of captures) plan.captures.push(capture);
   };
+  const snapshotInputs = new WeakMap<SmartBatchStep, Live>();
   const state: SmartBatchState = {
     plan,
     snapshots: new WeakMap(),
+    rollbackSnapshots(firstStep) {
+      for (let i = firstStep; i < plan.steps.length; i++) {
+        const input = snapshotInputs.get(plan.steps[i]);
+        if (input) state.snapshots.delete(input);
+      }
+    },
     async append(module, node, result) {
-      if (result.primaryCall !== undefined && result.primaryCall < 0)
-        result.primaryCall += result.actions.length;
-      if (node.returnCapture && result.primaryCall === undefined) {
+      const { actions } = result;
+      let { primaryCall } = result;
+      if (primaryCall !== undefined && primaryCall < 0)
+        primaryCall += actions.length;
+      if (node.returnCapture && primaryCall === undefined) {
         if (result.actions.length !== 1)
           throw new ErrorException(
             "return capture requires a declared primary call",
           );
-        result.primaryCall = 0;
+        primaryCall = 0;
       }
       if (
         node.returnCapture &&
-        (result.primaryCall === undefined ||
-          result.primaryCall < 0 ||
-          result.primaryCall >= result.actions.length)
+        (primaryCall === undefined ||
+          !Number.isSafeInteger(primaryCall) ||
+          primaryCall < 0 ||
+          primaryCall >= actions.length)
       )
         throw new ErrorException(
           "return capture has no primary transaction call",
@@ -508,17 +516,17 @@ export function createSmartBatchState(
       const condition = smartCondition(ctx);
       if (condition && node.returnCapture)
         throw new ErrorException(IN_A_CONDITION);
-      for (let i = 0; i < result.actions.length; i++) {
-        const action = result.actions[i];
-        if (!isTransactionAction(action))
-          throw new ErrorException(
-            "smart batches accept transaction actions only",
-          );
-        rejectEnvelope(action, plan);
-        if (action.crossChain) plan.crossChain = true;
+      // Check the whole command before publishing any steps or captures.
+      if (!actions.every(isTransactionAction))
+        throw new ErrorException(
+          "smart batches accept transaction actions only",
+        );
+      for (const action of actions) rejectEnvelope(action, plan);
+      const steps: SmartBatchStep[] = [];
+      let publishCapture: (() => void) | undefined;
+      for (const [i, action] of actions.entries()) {
         const call = getEncodedCall(action);
-        const capture =
-          i === result.primaryCall ? node.returnCapture : undefined;
+        const capture = i === primaryCall ? node.returnCapture : undefined;
         const label = `${condition ? "conditional " : ""}${node.module ? `${node.module}:` : ""}${node.name}`;
         let execution: ComposableExecution;
         if (call && (action.plannedCall || capture)) {
@@ -614,7 +622,7 @@ export function createSmartBatchState(
               line: node.loc?.start.line,
             };
             actionOf.set(step, action);
-            plan.steps.push(step);
+            steps.push(step);
             continue;
           }
           execution = {
@@ -631,14 +639,15 @@ export function createSmartBatchState(
           };
         }
         if (capture)
-          captureOutputs(
-            module,
-            ctx,
-            capture,
-            execution,
-            call?.abi.outputs ?? [],
-            plan.steps.length,
-          );
+          publishCapture = () =>
+            captureOutputs(
+              module,
+              ctx,
+              capture,
+              execution,
+              call?.abi.outputs ?? [],
+              plan.steps.length + i,
+            );
         if (condition) {
           execution.inputParams = execution.inputParams.map((param) => ({
             ...staticCallParam(
@@ -665,6 +674,12 @@ export function createSmartBatchState(
             checkBatch(value, plan.salt);
             // A prior approval snapshot is the value the call actually consumes.
             return planRead(state.snapshots.get(value) ?? value);
+          }
+          if (type && !arrayDimension(type) && type.type !== "tuple") {
+            const fixed = coerceAbiValue(type, value);
+            return (
+              type.type === "string" ? String(fixed) : fixed
+            ) as SmartBatchValue;
           }
           if (value instanceof Num) return abiInteger(value);
           if (isTagged(value)) return value.value;
@@ -741,8 +756,13 @@ export function createSmartBatchState(
           line: node.loc?.start.line,
         };
         actionOf.set(step, action);
-        plan.steps.push(step);
+        steps.push(step);
       }
+      // Only the primary call can bind outputs. Validate every action
+      // before replacing a binding or changing the route of the batch.
+      publishCapture?.();
+      if (actions.some((action) => action.crossChain)) plan.crossChain = true;
+      for (const step of steps) plan.steps.push(step);
     },
     capture(module, slots, at) {
       const step = plan.steps[at];
@@ -839,7 +859,10 @@ export function createSmartBatchState(
       if (value.scale !== undefined) captured.scale = value.scale;
       // A skipped branch stores a zero fallback, which must never replace an
       // expression used later outside that branch.
-      if (!condition) state.snapshots.set(value, captured);
+      if (!condition) {
+        snapshotInputs.set(plan.steps[plan.steps.length - 1], value);
+        state.snapshots.set(value, captured);
+      }
       return captured;
     },
   };

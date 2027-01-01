@@ -45,13 +45,14 @@ export default defineHelper({
       );
     }
     const array = await typedArrayArg(ctx, node.args[0], "map!");
-    const { callbackSpec, output } = await compileCollectionCallback(
+    const { callbackSpec, output, operand } = await compileCollectionCallback(
       ctx,
       node.args[1],
       [array.element],
+      { wordTemplate: !!array.words },
     );
     const tpl = array.words
-      ? await wordCallbackTemplate(ctx, node.args[1], [array.element], output)
+      ? wordCallbackTemplate(ctx, operand, [array.element], output)
       : undefined;
     if (!tpl) {
       const values = arrayValuesParam(ctx, array);

@@ -26,7 +26,7 @@ export const checkComparisonError = (
     case Greater:
       return value < minValue;
     case Between:
-      return !!maxValue && !(value >= minValue && value <= maxValue);
+      return value < minValue || (maxValue !== undefined && value > maxValue);
   }
 };
 
@@ -98,7 +98,9 @@ export function isNum(number: unknown): boolean {
   if (isTagged(number) && number.kind === "Text") number = number.value;
   return (
     number instanceof Num ||
-    typeof number === "number" ||
+    (typeof number === "number" &&
+      Number.isFinite(number) &&
+      (!Number.isInteger(number) || Number.isSafeInteger(number))) ||
     typeof number === "bigint" ||
     (typeof number === "string" && /^-?\d+(\.\d+)?$/.test(number))
   );

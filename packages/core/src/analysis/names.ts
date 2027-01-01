@@ -186,7 +186,7 @@ function reads(node: Node): { name: string; marked: boolean; at: Node }[] {
   return [...parts(node)].flatMap((at) => {
     if (at.type === NodeType.VariableIdentifier) {
       const { value, live } = at as VariableIdentifierNode;
-      return value.includes(":") ? [] : [{ name: value, marked: !!live, at }];
+      return [{ name: value, marked: !!live, at }];
     }
     if (at.type === NodeType.DestructurePattern) {
       const { slots, live } = at as DestructurePatternNode;
@@ -694,8 +694,20 @@ export class NameChecker {
     return entry.unmarked;
   }
 
+  #configName(at: Node, name: string, marked: boolean): boolean {
+    if (!name.includes(":")) return false;
+    if (marked)
+      this.#host.report(
+        at,
+        `${name} is set at build time. Remove the ! from config variables.`,
+        "live-context",
+      );
+    return true;
+  }
+
   #read(node: Node, place: Place): void {
     for (const { name, marked, at } of reads(node)) {
+      if (this.#configName(at, name, marked)) continue;
       const found = place.scope.find(name);
       if (found) {
         const { entry } = found;
@@ -746,7 +758,7 @@ export class NameChecker {
     written = true,
     after?: string,
   ): void {
-    if (name.includes(":")) return;
+    if (this.#configName(at, name, value.marked)) return;
     const { scope } = place;
     if (value.marked && !this.#needsSmart(at, name, place)) return;
     const found = scope.find(name);

@@ -37,27 +37,49 @@ const CONTENT = {
 };
 
 describe("shareEnvelope", () => {
+  const seal = async (payload: object) => {
+    const { envelope, key } = await encryptScript(CONTENT);
+    const iv = fromBase64url(envelope.iv);
+    const aes = await crypto.subtle.importKey(
+      "raw",
+      fromBase64url(key),
+      { name: "AES-GCM" },
+      false,
+      ["encrypt"],
+    );
+    const data = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      aes,
+      new TextEncoder().encode(JSON.stringify(payload)),
+    );
+    return decryptPayload(
+      { ...envelope, data: toBase64url(new Uint8Array(data)) },
+      key,
+    );
+  };
+
+  it("keeps an untitled legacy script untitled", async () => {
+    expect(await seal({ script: CONTENT.script })).to.deep.equal({
+      kind: "script",
+      title: "",
+      script: CONTENT.script,
+    });
+  });
+
+  for (const [label, fields] of [
+    ["unknown payload kind", { kind: "document" }],
+    ["array of commands", { script: [CONTENT.script] }],
+    ["missing script", { script: undefined }],
+    ["text language version", { language: "2" }],
+    ["negative language version", { language: -1 }],
+    ["fractional language version", { language: 0.5 }],
+  ] as const) {
+    it(`does not open a malformed share as a script (${label})`, async () => {
+      await expectRejection(seal({ ...CONTENT, ...fields }), "Malformed");
+    });
+  }
+
   it("R3: says the language version of the script, and refuses a newer one", async () => {
-    const seal = async (payload: object) => {
-      const { envelope, key } = await encryptScript(CONTENT);
-      const iv = fromBase64url(envelope.iv);
-      const aes = await crypto.subtle.importKey(
-        "raw",
-        fromBase64url(key),
-        { name: "AES-GCM" },
-        false,
-        ["encrypt"],
-      );
-      const data = await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv },
-        aes,
-        new TextEncoder().encode(JSON.stringify(payload)),
-      );
-      return decryptPayload(
-        { ...envelope, data: toBase64url(new Uint8Array(data)) },
-        key,
-      );
-    };
     const { envelope, key } = await encryptScript(CONTENT);
     expect((await decryptPayload(envelope, key)).language).to.equal(
       LANGUAGE_VERSION,

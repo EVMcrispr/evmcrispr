@@ -29,6 +29,19 @@ describe("OutcomeRegistry", () => {
     });
   });
 
+  it("forwards an existing wait to the first failed carrier even if the last succeeds", async () => {
+    const r = new OutcomeRegistry();
+    const [inner, first, last] = [tx("0x01"), tx("0x02"), tx("0x03")];
+    const waiting = r.outcomeOf([inner]);
+    r.link([inner], [first, last]);
+    r.settle(last, { kind: "confirmed" });
+    r.settle(first, { kind: "reverted", reason: "first call failed" });
+    r.settleUnsent("Not sent");
+    const expected = { kind: "reverted", reason: "first call failed" };
+    expect(await waiting).toEqual(expected);
+    expect(await r.outcomeOf([inner])).toEqual(expected);
+  });
+
   it("uses an explicit carry and its box", async () => {
     const r = new OutcomeRegistry();
     const inner = tx("0x01");
@@ -83,6 +96,38 @@ describe("OutcomeRegistry", () => {
     const pending = r.outcomeOf([a]);
     r.settle(a, { kind: "confirmed" });
     expect(await pending).toEqual({ kind: "confirmed" });
+  });
+
+  it("settles a cycle even when a sibling carrier confirms", async () => {
+    const r = new OutcomeRegistry();
+    const [inner, loop, sent] = [tx("0x01"), tx("0x02"), tx("0x03")];
+    r.link([inner], [loop, sent]);
+    r.link([loop], [inner]);
+    const pending = r.outcomeOf([inner]);
+    r.settle(sent, { kind: "confirmed" });
+    r.settleUnsent("Not sent");
+    // All carriers have ended. No future dispatch can resolve a cycle.
+    const result = await Promise.race([
+      pending,
+      Bun.sleep(0).then(() => "unsettled"),
+    ]);
+    expect(result).toEqual({ kind: "not-sent", reason: "Not sent" });
+  });
+
+  it("keeps an existing wait attached when two carriers share a pending ancestor", async () => {
+    const r = new OutcomeRegistry();
+    const [inner, a, b, parent] = [
+      tx("0x01"),
+      tx("0x02"),
+      tx("0x03"),
+      tx("0x04"),
+    ];
+    const waiting = r.outcomeOf([inner]);
+    r.link([a, b], [parent]);
+    r.link([inner], [a, b]);
+    r.carry([parent], Promise.resolve({ kind: "confirmed", receipt: 1 }));
+    r.settleUnsent("Not sent");
+    expect(await waiting).toEqual({ kind: "confirmed", receipt: 1 });
   });
 
   it("follows a shared ancestor to its carrier from every branch", async () => {

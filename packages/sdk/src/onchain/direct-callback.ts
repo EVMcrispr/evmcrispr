@@ -13,12 +13,14 @@ import {
   encodeValuesParam,
 } from "./collections";
 import {
+  checkCallArity,
   compileArgSpecs,
   formatParamType,
   formatReturnTuple,
   loadFunctionAbi,
 } from "./compile";
 import { type ArgSpec, wholeArguments } from "./construct";
+import { definitionType } from "./def-types";
 import { lookupOnchainDef, requireLiveParameters } from "./defs";
 import { rawParam, toWord } from "./erc8211";
 import { fixedArg } from "./reads";
@@ -30,11 +32,15 @@ export async function compileDirectCollectionCallback(
   ctx: CompileCtx,
   node: Node,
   inputs: readonly AbiParameter[],
-): Promise<{
-  callback: CollectionCallback;
-  callbackSpec: ArgSpec;
-  output: AbiParameter;
-}> {
+  wordTemplate: boolean,
+): Promise<
+  | {
+      callback: CollectionCallback;
+      callbackSpec: ArgSpec;
+      output: AbiParameter;
+    }
+  | undefined
+> {
   if (node.type !== NodeType.HelperFunctionExpression)
     throw new ErrorException(
       "Generic collection callback must be a named definition",
@@ -61,12 +67,18 @@ export async function compileDirectCollectionCallback(
           `function ${body.method}${body.inputTypes} view returns ${body.outputTypes}`,
         ) as AbiFunction)
       : await loadFunctionAbi(ctx.module, target, body.method);
+  checkCallArity(body.method, fn, body.args);
   if (fn.outputs.length !== 1)
     throw new ErrorException(
       "Generic collection callback must return one ABI value (use a single tuple return for structs)",
     );
   for (let i = 0; i < inputs.length; i++) {
-    const annotation = def.argDefs[i].abiType;
+    const annotation = definitionType(def.argDefs[i], true);
+    if (annotation === "number") {
+      if (!/^u?int\d*$/.test(inputs[i].type))
+        throw new ErrorException(`$${def.argDefs[i].name} must be a number`);
+      continue;
+    }
     if (
       annotation &&
       formatParamType(annotation) !== formatParamType(inputs[i])
@@ -75,17 +87,23 @@ export async function compileDirectCollectionCallback(
         `Callback annotation for $${def.argDefs[i].name} does not match ${formatParamType(inputs[i])}`,
       );
   }
+  const result = definitionType(
+    { type: def.returnType, abiType: def.returnAbiType },
+    true,
+  );
+  if (result === "number" && !/^u?int\d*$/.test(fn.outputs[0].type))
+    throw new ErrorException("Callback result must be a number");
   if (
-    def.returnAbiType &&
-    formatParamType(def.returnAbiType) !== formatParamType(fn.outputs[0])
+    result &&
+    result !== "number" &&
+    formatParamType(result) !== formatParamType(fn.outputs[0])
   )
     throw new ErrorException(
       "Callback return ABI annotation does not match its direct call return",
     );
+  // Validate every ABI slot before selecting a representation. Captured
+  // expressions are evaluated only by the compiler that will use them.
   const slots: number[] = [];
-  const constants: Hex[] = [];
-  const captures: BytesPart[] = [];
-  let live = false;
   for (let i = 0; i < fn.inputs.length; i++) {
     const arg = body.args[i];
     const variable =
@@ -105,13 +123,33 @@ export async function compileDirectCollectionCallback(
           `Callback parameter ${variable} must have ABI type ${formatParamType(inputs[index])}`,
         );
       slots[index] = i;
+    }
+  }
+  if (inputs.some((_, i) => slots[i] === undefined))
+    throw new ErrorException(
+      "Generic callback must use each parameter in one whole argument slot",
+    );
+  // Narrow integers need the graph's range check. Word templates share
+  // their compiled operand with the graph fallback.
+  const integer = /^u?int(\d+)$/.exec(fn.outputs[0].type);
+  if (integer && Number(integer[1]) !== 256) return undefined;
+  if (
+    wordTemplate &&
+    /^(u?int256|address|bool|bytes32)$/.test(fn.outputs[0].type)
+  )
+    return undefined;
+  const constants: Hex[] = [];
+  const captures: BytesPart[] = [];
+  let live = false;
+  for (let i = 0; i < fn.inputs.length; i++) {
+    if (slots.includes(i)) {
       constants.push("0x");
       captures.push("0x");
     } else {
       const spec = (
         await compileArgSpecs(
           ctx,
-          [arg],
+          [body.args[i]],
           { ...fn, inputs: [fn.inputs[i]] },
           "collection callback capture",
         )
@@ -131,10 +169,6 @@ export async function compileDirectCollectionCallback(
       }
     }
   }
-  if (inputs.some((_, i) => slots[i] === undefined))
-    throw new ErrorException(
-      "Generic callback must use each parameter in one whole argument slot",
-    );
   const callback: CollectionCallback = {
     target,
     expression: "0x",

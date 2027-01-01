@@ -53,6 +53,8 @@ export type HelperResolver = (
     module?: string;
     name: string;
     words?: boolean[];
+    /** Only bare hex literals take a numeric meaning from a comparison. */
+    byteLiterals?: boolean[];
     argNames?: (string | undefined)[];
   },
   resolvedArgs: Value[],

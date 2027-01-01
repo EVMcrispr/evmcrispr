@@ -52,6 +52,11 @@ What you `set` can be read by the rest of the script, wherever you set it: in a 
 
 The variable of a `loop $x of` and the parameters of a definition end with their loop or call. A `set` of the same name inside is an error, since the new value would be hidden.
 
+A configuration variable such as `$std:tokenlist` is set at build time.
+In a destructuring assignment, each configuration value must match the
+type its module declares. If any slot is invalid, none of the assignments
+take effect.
+
 ## Live variables
 
 In a smart block, `!(`, a variable whose value exists only while the transaction executes is written with a `!`, where it is set and where it is used:

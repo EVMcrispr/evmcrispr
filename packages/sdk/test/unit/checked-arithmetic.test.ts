@@ -21,6 +21,7 @@ import {
   roundExactInteger,
   UINT256_MAX,
 } from "../../src/utils/checkedArithmetic";
+import { rpow } from "../../src/utils/fixed";
 import { Num } from "../../src/utils/Num";
 
 const n = (value: bigint) => Num(value);
@@ -29,6 +30,17 @@ const calc = (tokens: unknown[]) =>
   evaluateCheckedExpression(tokens).toBigInt();
 
 describe("checked arithmetic", () => {
+  it("keeps zero exponents and the full unsigned scale in fixed-point power", () => {
+    expect(rpow(0n, 0n, UINT256_MAX)).toBe(UINT256_MAX);
+    expect(rpow(0n, 3n, 10n)).toBe(0n);
+    expect(rpow(15n, 2n, 10n)).toBe(22n);
+    expect(() => rpow(0n, 0n, UINT256_MAX + 1n)).toThrow();
+  });
+  it("rounds a negative fraction down but leaves a negative integer alone", () => {
+    expect(Num("-1.9").floorBigInt()).toBe(-2n);
+    expect(Num("-2").floorBigInt()).toBe(-2n);
+  });
+
   it("checks each intermediate, while exact evaluation only checks its rounded output", () => {
     expect(() => calc([n(UINT256_MAX), "*", n(2n), "//", n(2n)])).toThrow(
       "overflow",

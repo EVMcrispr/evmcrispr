@@ -1,7 +1,6 @@
-import type { Node } from "@evmcrispr/sdk";
+import type { EnsResolver, Node } from "@evmcrispr/sdk";
 import {
   address,
-  dataOf,
   decodeLocalCall,
   defineHelper,
   ErrorException,
@@ -11,7 +10,7 @@ import {
   lookupFunctionSignature,
   makeEnsResolver,
   NodeType,
-  renderAbiValue,
+  renderAbiData,
   text,
 } from "@evmcrispr/sdk";
 import type { InputParam } from "@evmcrispr/sdk/onchain";
@@ -34,14 +33,8 @@ import {
   requireBytesLike,
   scalarRead,
 } from "@evmcrispr/sdk/onchain/compiler";
-import type { AbiFunction, AbiParameter } from "viem";
-import {
-  decodeFunctionData,
-  getAddress,
-  parseAbiItem,
-  toFunctionSelector,
-  toFunctionSignature,
-} from "viem";
+import type { Abi, AbiFunction, Address } from "viem";
+import { getAddress, parseAbiItem, toFunctionSelector } from "viem";
 import type Std from "..";
 import { checkAbiData } from "../utils/abiData";
 
@@ -90,14 +83,15 @@ export default defineHelper({
   ) {
     const abi = abiArg?.value;
 
-    /** The arguments, after the 4 bytes of the selector. */
-    const checkArgs = (inputs: readonly AbiParameter[]) =>
-      checkAbiData(inputs, `0x${calldata.slice(10)}`);
-
-    if (abi !== undefined) {
-      const decoded = decodeLocalCall(JSON.parse(abi), calldata);
+    const decode = async (
+      target: Address,
+      schema: Abi,
+      resolveEns: EnsResolver,
+    ) => {
+      let decoded: ReturnType<typeof decodeLocalCall>;
       try {
-        checkArgs(decoded.inputs);
+        decoded = decodeLocalCall(schema, calldata);
+        checkAbiData(decoded.inputs, `0x${calldata.slice(10)}`);
       } catch (err) {
         throw new HelperFunctionError(
           node,
@@ -106,11 +100,15 @@ export default defineHelper({
       }
       const args = await Promise.all(
         decoded.inputs.map((param, i) =>
-          renderAbiValue(param, decoded.args[i], async (address) => address),
+          renderAbiData(param, decoded.args[i], resolveEns),
         ),
       );
-      return [address(contract), text(decoded.signature), args.map(dataOf)];
-    }
+      return [address(target), text(decoded.signature), args];
+    };
+
+    if (abi !== undefined)
+      return decode(contract, JSON.parse(abi), async () => null);
+
     const target = getAddress(contract);
     if (calldata.length < 10) {
       throw new HelperFunctionError(
@@ -118,7 +116,7 @@ export default defineHelper({
         "calldata is too short to contain a function selector",
       );
     }
-    const selector = calldata.slice(0, 10);
+    const selector = calldata.slice(0, 10).toLowerCase();
 
     // Primary source: the contract's verified ABI (proxy-aware).
     let fnAbi: AbiFunction | undefined;
@@ -148,29 +146,7 @@ export default defineHelper({
       );
     }
 
-    let args: readonly unknown[];
-    try {
-      ({ args = [] } = decodeFunctionData({ abi: [fnAbi], data: calldata }));
-      checkArgs(fnAbi.inputs);
-    } catch (err) {
-      throw new HelperFunctionError(
-        node,
-        `failed to decode calldata: ${(err as Error).message}`,
-      );
-    }
-
-    const resolveEns = makeEnsResolver(module);
-    const rendered = await Promise.all(
-      fnAbi.inputs.map((param, i) =>
-        renderAbiValue(param, args[i], resolveEns),
-      ),
-    );
-
-    return [
-      address(target),
-      text(toFunctionSignature(fnAbi)),
-      rendered.map(dataOf),
-    ];
+    return decode(target, [fnAbi], makeEnsResolver(module));
   },
   compile: async (ctx, node) => {
     const [dataNode, sigNode, lensNode] = node.args;

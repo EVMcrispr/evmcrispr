@@ -1,9 +1,9 @@
 import {
+  asNum,
   type Data,
   defineHelper,
   ErrorException,
   NodeType,
-  Num,
   naturalCompare,
   unwrap,
 } from "@evmcrispr/sdk";
@@ -50,8 +50,9 @@ async function asyncMerge(
   let j = 0;
   while (i < left.length && j < right.length) {
     const c = await cmp(left[i], right[j]);
-    const n = c instanceof Num ? c.toNumber() : Number(c);
-    if (n <= 0) {
+    const n = asNum(c);
+    if (!n) throw new ErrorException("@sort comparator must return a number");
+    if (n.num <= 0n) {
       result.push(left[i++]);
     } else {
       result.push(right[j++]);
@@ -111,9 +112,13 @@ export default defineHelper({
         `@sort order must be \`asc\`, \`desc\`, or a comparator helper — got ${String(order)}`,
       );
     }
-    const cmp = typeof order === "function" ? order : naturalOrder;
-    const sorted = await asyncMergeSort([...arr], cmp);
-    return order === "desc" ? sorted.reverse() : sorted;
+    const cmp: Comparator =
+      typeof order === "function"
+        ? order
+        : order === "desc"
+          ? (a, b) => naturalOrder(b, a)
+          : naturalOrder;
+    return asyncMergeSort([...arr], cmp);
   },
   compile: async (ctx, node) => {
     if (node.args.length > 2) {

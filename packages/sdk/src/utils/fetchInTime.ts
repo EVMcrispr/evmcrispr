@@ -6,4 +6,11 @@ const LOOKUP_TIMEOUT = 10_000;
 export const fetchInTime = (
   url: string,
   timeout = LOOKUP_TIMEOUT,
-): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(timeout) });
+  signal?: AbortSignal,
+): Promise<Response> => {
+  signal?.throwIfAborted();
+  const deadline = AbortSignal.timeout(timeout);
+  return fetch(url, {
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+  });
+};

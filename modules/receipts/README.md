@@ -25,7 +25,7 @@ load receipts
 | [@receipts:tx.blobHash!](src/helpers/tx.blobHash.md) | `bytes32` | Versioned hash of a blob carried by the executing transaction, or 0 when the index is out of range. |
 | [@receipts:tx.block](src/helpers/tx.block.md) ⚗️ | `number` | Block number a transaction was mined in. |
 | [@receipts:tx.calldata](src/helpers/tx.calldata.md) ⚗️ | `bytes` | Full input data of a transaction, including the 4-byte selector. Replay it with `exec <target> <calldata>` or decode it with @abi.decodeCall. |
-| [@receipts:tx.fee](src/helpers/tx.fee.md) ⚗️ | `number` | Total fee paid for a transaction, in wei (gasUsed x effectiveGasPrice, plus the L1 data fee on OP-stack chains). |
+| [@receipts:tx.fee](src/helpers/tx.fee.md) ⚗️ | `number` | Total transaction fee in wei, including execution gas, blob gas and any L1 data fee reported by the receipt. |
 | [@receipts:tx.from](src/helpers/tx.from.md) | `address` | Sender of a transaction, addressed by hash. |
 | [@receipts:tx.gasPrice!](src/helpers/tx.gasPrice.md) | `number` | Gas price of the executing transaction, in wei. |
 | [@receipts:tx.gasUsed](src/helpers/tx.gasUsed.md) ⚗️ | `number` | Gas used by a transaction (units of gas, not wei). |

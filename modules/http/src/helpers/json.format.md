@@ -25,7 +25,9 @@ Construct a JSON string from a template and an array of values.
 
 Numbers are written between quotes, with every digit (`"age":"30"`): an
 amount in base units would be rounded by most JSON readers. Booleans are
-written as JSON booleans.
+written as JSON booleans. Each key takes exactly one value and must be
+unique within its object. Quoted and unquoted numbers must have a finite
+decimal expansion.
 
 A service that asks for a plain number gets one with `key: number`, also
 inside a nested object:

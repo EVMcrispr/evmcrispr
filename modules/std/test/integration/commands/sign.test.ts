@@ -63,7 +63,7 @@ describe("Std > commands > sign > with wallet", () => {
       if (isWalletAction(action) && action.method === "personal_sign") {
         return walletClient.signMessage({
           account,
-          message: action.params[0],
+          message: { raw: action.params[0] },
         });
       }
       throw new Error("Unexpected action type");
@@ -91,7 +91,7 @@ set $ok @sigValid(@me "hello world" $sig)`;
       if (isWalletAction(action) && action.method === "personal_sign") {
         return walletClient.signMessage({
           account,
-          message: action.params[0],
+          message: { raw: action.params[0] },
         });
       }
       throw new Error("Unexpected action type");
@@ -241,7 +241,11 @@ describe("Std > commands > sign > under switch --as", () => {
       undefined,
     );
     expect(asked).to.eql([
-      { type: "wallet", method: "personal_sign", params: ["hello", WHO] },
+      {
+        type: "wallet",
+        method: "personal_sign",
+        params: ["0x68656c6c6f", WHO],
+      },
     ]);
   });
 

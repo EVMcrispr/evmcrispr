@@ -40,7 +40,6 @@ import {
   Num,
   parseConfigVarName,
   readConfigValue,
-  text,
   tupleNames,
 } from "@evmcrispr/sdk";
 import type {
@@ -65,8 +64,10 @@ import {
   captureListRequiresFailure,
   ExpressionError,
   hostValue,
+  isTxHash,
   NodeError,
   noPlainFormMessage,
+  notePreparedTransaction,
   resolveCommand,
   resolveErrorCaptures,
   resolveEventCaptures,
@@ -84,7 +85,7 @@ import {
   applyValueLens,
   type SmartLoopFrame,
 } from "@evmcrispr/sdk/onchain/compiler";
-import type { Abi, AbiFunction, Address, PublicClient } from "viem";
+import type { Abi, AbiFunction, Address, Log, PublicClient } from "viem";
 import { isAddress, parseAbiItem } from "viem";
 import {
   captureStructureIssues,
@@ -96,12 +97,12 @@ import {
   checkCaptureNames,
   collectLineDeclaredErrors,
 } from "../errors/declarations";
-import { literalNumber } from "../literals";
+import { literalNumber, literalString } from "../literals";
 import { runtimeDeclarationLookup } from "./declarations";
 import { CommandBox } from "./definition-box";
 import type { EntryRegistry } from "./entries";
 import type { NameRegistry } from "./names";
-import { linkPlan, type OutcomeRegistry } from "./outcomes";
+import { linkPlan, type OutcomeRegistry, receiptHashes } from "./outcomes";
 import { createReport } from "./report";
 import {
   locateCommand,
@@ -215,11 +216,13 @@ export function helperCacheKey(
   module?: string,
   argNames?: (string | undefined)[],
   words?: boolean[],
+  byteLiterals?: boolean[],
 ): string {
   const qualified = module ? `${module}:${name}` : name;
   const parts = resolvedArgs.map((value, i) => [
     argNames?.[i],
     words?.[i] ?? false,
+    byteLiterals?.[i] ?? false,
     cacheIdentity(toValue(value)),
   ]);
   return `helper:${chainId}:${qualified}:${JSON.stringify(parts)}`;
@@ -233,7 +236,8 @@ export function helperCacheKey(
  *  wrapped in `StringLiteral` nodes — named args keep their `NamedArg`
  *  wrapper (with the resolved value inside) so the binder still sees the
  *  name, and the args `words` marks stay barewords, since only those can be
- *  the operators of an expression. Combine with `passthroughInterpreters` so the helper's
+ *  the operators of an expression. Bare hex literals keep their numeric
+ *  comparison rules. Combine with `passthroughInterpreters` so the helper's
  *  `interpretNode(arg)` calls just unwrap the value. */
 export function syntheticHelperNode(
   name: string,
@@ -241,13 +245,18 @@ export function syntheticHelperNode(
   module?: string,
   argNames?: (string | undefined)[],
   words?: boolean[],
+  byteLiterals?: boolean[],
 ): HelperFunctionNode {
   return {
     type: NodeType.HelperFunctionExpression,
     ...(module ? { module } : {}),
     name,
     args: resolvedArgs.map((value, i) => {
-      const type = words?.[i] ? NodeType.Bareword : NodeType.StringLiteral;
+      const type = words?.[i]
+        ? NodeType.Bareword
+        : byteLiterals?.[i]
+          ? NodeType.BytesLiteral
+          : NodeType.StringLiteral;
       const literal = { type, value } as any;
       const argName = argNames?.[i];
       return argName
@@ -480,7 +489,7 @@ function interpretLiteral(n: LiteralExpressionNode): unknown {
     case NodeType.BytesLiteral:
       return n.value;
     case NodeType.StringLiteral:
-      return n.value.length % 2 ? text(n.value) : n.value;
+      return literalString(n.value);
     case NodeType.NumberLiteral:
       return literalNumber(n as NumericLiteralNode);
     default:
@@ -524,13 +533,15 @@ function interpretVariableIdentifier(
   const cfg = parseConfigVarName(n.value);
   if (cfg) {
     try {
-      checkConfigAccess(
+      const def = checkConfigAccess(
         ctx.bindings,
         cfg.module,
         cfg.key,
         options?.origin,
         "read",
       );
+      if (def.sensitive && ctx.helperCache)
+        throw new ErrorException("credential unavailable in an editor preview");
       const value = readConfigValue(ctx.bindings, cfg.module, cfg.key, {
         chainId: ctx.chainId,
       });
@@ -581,14 +592,41 @@ async function interpretHelperFunction(
   }
 
   const words = h.args.map((a) => a.type === NodeType.Bareword);
-  const key = helperCacheKey(
-    h.name,
+  const byteLiterals = h.args.map((a) => a.type === NodeType.BytesLiteral);
+  // The same spelling can refer to a different helper after editing a
+  // load. A script-defined module must never use a registry result.
+  const imported = h.module
+    ? undefined
+    : ctx.bindings.getBindingValue(`@${h.name}`, BindingsSpace.IMPORT);
+  const namespace = h.module ?? imported?.module;
+  const owner = namespace ?? "std";
+  const config: unknown[] = [];
+  // A helper can read its own config and resolve symbols via std's list.
+  for (const name of owner === "std" ? ["std"] : ["std", owner]) {
+    const data = ctx.bindings.getBindingValue(name, BindingsSpace.MODULE);
+    if (data?.synthetic) return undefined;
+    for (const def of data?.configs ?? []) {
+      const identifier = `$${name}:${def.name}`;
+      const binding = ctx.bindings.getBinding(identifier, USER);
+      if (!binding) continue;
+      if (def.sensitive) {
+        config.push([identifier]);
+        continue;
+      }
+      if (binding.value == null) return undefined;
+      config.push([identifier, cacheIdentity(binding.value)]);
+    }
+  }
+  const base = helperCacheKey(
+    imported?.name ?? h.name,
     resolvedArgs,
     ctx.chainId,
-    h.module,
+    namespace,
     argNames,
     words,
+    byteLiterals,
   );
+  const key = config.length ? `${base}:${JSON.stringify(config)}` : base;
   const cached = ctx.helperCache.getBindingValue(key, CACHE);
   if (cached !== undefined) return cached;
 
@@ -601,6 +639,7 @@ async function interpretHelperFunction(
     h.module,
     argNames,
     words,
+    byteLiterals,
   );
   const result = await ctx.resolveHelper(synthetic, passthroughInterpreters);
   if (result !== undefined) {
@@ -670,6 +709,8 @@ function withInheritedOptions(
 export interface ExecutionResolversInput extends ResolutionInput {
   /** Used by `CallExpression` to look up a client. Throws if none. */
   getClient: () => Promise<PublicClient>;
+  /** A line that already asked a wallet or sent a transaction cannot refuse. */
+  dispatchCount: () => number;
   /** Captures wrapper, fired after a command produces actions. `revert`
    *  is the line's revert-capture family (`-!>`, `-?!>`): the only error
    *  captures that observe the send itself. */
@@ -679,8 +720,10 @@ export interface ExecutionResolversInput extends ResolutionInput {
     actionCallback: ActionCallback | undefined,
     revert: ErrorCaptureNode[],
     simulated?: boolean,
-    /** The command's definition has sent `res`, but the one that failed. */
-    sent?: { failed?: FailedSend },
+    /** A definition's earlier failure, or where an inline dispatch collects
+     *  the settled results of its actions. */
+    sent?: { failed?: FailedSend; results?: unknown[] },
+    onFirstRevert?: () => void,
   ) => Promise<Action[] | void>;
   /** Getters: the registries are replaced at the start of every run. */
   outcomes: () => OutcomeRegistry;
@@ -689,6 +732,7 @@ export interface ExecutionResolversInput extends ResolutionInput {
   names: () => NameRegistry;
   /** True when sends reach a host (an action callback exists at top level). */
   realRun: () => boolean;
+  previewWallet?: NodesInterpreters["previewWallet"];
 }
 
 type ActionCallback = (
@@ -780,6 +824,7 @@ export function makeExecutionResolveCommand(
   // `CommandError`, which is the boundary `capturableDeclaredCause` stops
   // at on its own.
   const observed = new WeakSet<DeclaredError>();
+  const prepared = new WeakSet<Action>();
 
   return async (c, rawInterpreters, options) => {
     const actionCallback: ActionCallback | undefined = options?.actionCallback;
@@ -805,14 +850,27 @@ export function makeExecutionResolveCommand(
         iteration: frame.iteration,
         runtimeControl: frame.runtimeControl,
       });
-    const checkpoint = smart
-      ? {
-          steps: smart.plan.steps.length,
-          captures: smart.plan.captures.length,
-          hasActions: batchContext!.hasActions,
-          restoreBindings: input.bindings.checkpointLocal(BindingsSpace.USER),
-        }
-      : undefined;
+    const checkpoint =
+      smart || refusal.length
+        ? {
+            steps: smart?.plan.steps.length ?? 0,
+            captures: smart?.plan.captures.length ?? 0,
+            crossChain: smart?.plan.crossChain,
+            hasActions: batchContext?.hasActions ?? false,
+            restoreBindings: input.bindings.checkpointUserBindings(),
+          }
+        : undefined;
+    const dispatchCount = input.dispatchCount();
+    const reservations =
+      checkpoint || (actionCallback && revert.length)
+        ? { ...input.std().nonces }
+        : undefined;
+    const restoreReservations = () => {
+      if (!reservations) return;
+      const nonces = input.std().nonces;
+      for (const key of Object.keys(nonces)) delete nonces[key];
+      Object.assign(nonces, reservations);
+    };
     if (
       smart &&
       ((c.eventCaptures?.length ?? 0) > 0 || (c.txCaptures?.length ?? 0) > 0)
@@ -916,17 +974,22 @@ export function makeExecutionResolveCommand(
      * `-!>` / `-?!>` propagates its pre-send failure untouched.
      */
     const captureCommandFailure = async (err: unknown): Promise<boolean> => {
-      // Inside a smart batch a failed line leaves no partial plan behind:
-      // its steps, captures, bindings and loop flags roll back to the line's start
-      // whether or not a clause accepts the failure.
-      if (smart && checkpoint) {
-        smart.plan.steps.length = checkpoint.steps;
-        smart.plan.captures.length = checkpoint.captures;
-        smart.snapshots = new WeakMap();
-        for (const { frame, ...flags } of loopCheckpoint)
-          Object.assign(frame, flags);
-        batchContext!.hasActions = checkpoint.hasActions;
+      // A refused composition leaves no calls, predicted addresses or
+      // assignments behind. An actual dispatch cannot be rolled back.
+      if (checkpoint) {
+        if (input.dispatchCount() !== dispatchCount) return false;
         checkpoint.restoreBindings();
+        restoreReservations();
+        if (batchContext) batchContext.hasActions = checkpoint.hasActions;
+        if (smart) {
+          smart.rollbackSnapshots(checkpoint.steps);
+          smart.plan.steps.length = checkpoint.steps;
+          smart.plan.captures.length = checkpoint.captures;
+          if (checkpoint.crossChain === undefined) delete smart.plan.crossChain;
+          else smart.plan.crossChain = checkpoint.crossChain;
+          for (const { frame, ...flags } of loopCheckpoint)
+            Object.assign(frame, flags);
+        }
       }
       const refused = capturableDeclaredCause(err);
       if (refused) {
@@ -974,6 +1037,7 @@ export function makeExecutionResolveCommand(
         }),
         box,
         actionCallback,
+        previewWallet: simulated ? input.previewWallet : undefined,
         dispatch: async (actions: Action[]) => {
           const results: unknown[] = [];
           // A captureless stand-in for the line: these sends are not what
@@ -981,14 +1045,10 @@ export function makeExecutionResolveCommand(
           await input.executeWithCaptures(
             { ...c, eventCaptures: [], errorCaptures: [], txCaptures: [] },
             actions,
-            actionCallback &&
-              (async (action, report) => {
-                const result = await actionCallback(action, report);
-                results.push(result);
-                return result;
-              }),
+            actionCallback,
             [],
             simulated,
+            { results },
           );
           return results;
         },
@@ -1066,16 +1126,32 @@ export function makeExecutionResolveCommand(
         }
         setBoolVarsFalse(refusal, input.bindings);
       }
-      return trackBatchActions(
-        await input.executeWithCaptures(
-          c,
-          res,
-          actionCallback,
-          revert,
-          simulated,
-          ofModule && actionCallback ? {} : undefined,
-        ),
+      const actions = await input.executeWithCaptures(
+        c,
+        res,
+        actionCallback,
+        revert,
+        simulated,
+        ofModule && actionCallback ? {} : undefined,
+        input.dispatchCount() === dispatchCount
+          ? restoreReservations
+          : undefined,
       );
+      if (
+        actions &&
+        !batchContext &&
+        !simulated &&
+        !actionCallback &&
+        !input.realRun()
+      ) {
+        // Inline blocks return the very actions already seen on inner lines.
+        for (const action of actions) {
+          if (!isTransactionAction(action) || prepared.has(action)) continue;
+          prepared.add(action);
+          await notePreparedTransaction(input.std(), action);
+        }
+      }
+      return trackBatchActions(actions);
     } catch (err) {
       if (err instanceof NodeError || err instanceof ControlFlowSignal)
         throw err;
@@ -1165,15 +1241,18 @@ export function makeExecutionResolveCallExpression(
     )
       panic(n, `invalid target. Expected an address, but got ${target}`);
     const targetAddress = target.value;
+    const client = await input.getClient();
 
     let abi: Abi;
     if (n.inputTypes && n.outputTypes) {
       const sig = `function ${n.method}${n.inputTypes} external view returns ${n.outputTypes}`;
       abi = [parseAbiItem(sig) as Abi[number]];
     } else {
-      const targetAbi = input.bindings.getBindingValue(targetAddress, ABI) as
-        | Abi
-        | undefined;
+      const chainId = client.chain?.id ?? (await client.getChainId());
+      const targetAbi = input.bindings.getBindingValue(
+        abiBindingKey(chainId, targetAddress),
+        ABI,
+      );
       if (!targetAbi) panic(n, `no ABI found for ${targetAddress}`);
       const named = targetAbi.filter(
         (item) => item.type === "function" && item.name === n.method,
@@ -1196,7 +1275,6 @@ export function makeExecutionResolveCallExpression(
     }
 
     try {
-      const client = await input.getClient();
       const fn = abi[0] as AbiFunction;
       const res = await client.readContract({
         abi,
@@ -1312,7 +1390,7 @@ export function makeResolveBlockExpression(
 
 export interface CapturesInput {
   bindings: BindingsManager;
-  getClient: () => Promise<PublicClient>;
+  getClient: (chainId?: number) => Promise<PublicClient>;
   interpretNode: NodeInterpreter;
   /** Observes every action the first time it is dispatched to an
    *  `actionCallback` — including callbacks swapped in by inner scopes
@@ -1330,23 +1408,19 @@ export interface CapturesInput {
 
 export function makeExecuteWithCaptures(
   input: CapturesInput,
-): (
-  c: CommandExpressionNode,
-  res: Action[] | void,
-  actionCallback: ActionCallback | undefined,
-  revert: ErrorCaptureNode[],
-  simulated?: boolean,
-  sent?: { failed?: FailedSend },
-) => Promise<Action[] | void> {
+): ExecutionResolversInput["executeWithCaptures"] {
   const { bindings, getClient, interpretNode, onActionDispatch, aroundSend } =
     input;
+
+  const captureChain = async (id?: number): Promise<number> =>
+    id ?? (await getClient()).getChainId();
 
   /** The cached ABI of an action's target, when the action is a
    *  transaction to a known contract. */
   const tryLookupAbi = async (action: Action): Promise<Abi | undefined> => {
     if (isTransactionAction(action) && action.to) {
       try {
-        const chainId = await getClient().then((c) => c.getChainId());
+        const chainId = await captureChain(action.chainId);
         return bindings.getBindingValue(
           abiBindingKey(chainId, action.to),
           BindingsSpace.ABI,
@@ -1362,13 +1436,15 @@ export function makeExecuteWithCaptures(
    *  fetched, and cached for the captures after it. Undefined when it is not
    *  published: the transaction is already sent, so the capture goes on with
    *  what else it knows. */
-  const contractAbi = async (address: Address): Promise<Abi | undefined> => {
+  const contractAbi = async (
+    address: Address,
+    chainId?: number,
+  ): Promise<Abi | undefined> => {
     try {
-      const client = await getClient();
-      const key = abiBindingKey(await client.getChainId(), address);
+      const key = abiBindingKey(await captureChain(chainId), address);
       const cached = bindings.getBindingValue(key, BindingsSpace.ABI);
       if (cached) return cached as Abi;
-      const [, abi] = await fetchAbi(address, client);
+      const [, abi] = await fetchAbi(address, await getClient(chainId));
       bindings.setBinding(key, abi, BindingsSpace.ABI, false, undefined, true);
       return abi;
     } catch {
@@ -1443,7 +1519,15 @@ export function makeExecuteWithCaptures(
   // `revert` is the line's revert-capture family only (`-!>`, `-?!>`):
   // refusal captures were settled by the command resolver before the line
   // reached this point.
-  return async (c, res, actionCallback, revert, simulated = false, sent) => {
+  return async (
+    c,
+    res,
+    actionCallback,
+    revert,
+    simulated = false,
+    sent,
+    onFirstRevert,
+  ) => {
     const hasEventCaptures =
       c.eventCaptures != null && c.eventCaptures.length > 0;
     const hasErrorCaptures = revert.length > 0;
@@ -1454,7 +1538,8 @@ export function makeExecuteWithCaptures(
     if (!hasEventCaptures && !hasErrorCaptures && !hasTxCaptures) {
       if (res && actionCallback) {
         for (const action of res) {
-          await executeOnce(action, actionCallback, simulated);
+          const result = await executeOnce(action, actionCallback, simulated);
+          sent?.results?.push(result);
         }
       }
       return res;
@@ -1535,19 +1620,23 @@ export function makeExecuteWithCaptures(
       }
 
       if (hasEventCaptures) {
-        const allLogs: any[] = [];
-        for (const receipt of receipts) {
-          if (receipt && typeof receipt === "object" && "logs" in receipt) {
-            allLogs.push(...(receipt as { logs: any[] }).logs);
-          }
+        const allLogs: (Log & { chainId?: number })[] = [];
+        const targets = new Map<number | undefined, Action>();
+        for (const [index, receipt] of receipts.entries()) {
+          const action = res[index];
+          const chainId = "chainId" in action ? action.chainId : undefined;
+          if (!targets.has(chainId)) targets.set(chainId, action);
+          if (Array.isArray(receipt?.logs))
+            for (const log of receipt.logs) allLogs.push({ ...log, chainId });
         }
-        const first = res[0];
         await resolveEventCaptures(
           { logs: allLogs },
-          async () =>
-            isTransactionAction(first) && first.to
-              ? contractAbi(first.to)
-              : undefined,
+          async (chainId) => {
+            const first = targets.get(chainId);
+            return first && isTransactionAction(first) && first.to
+              ? contractAbi(first.to, chainId)
+              : undefined;
+          },
           c.eventCaptures as EventCaptureNode[],
           bindings,
           interpretNode,
@@ -1557,12 +1646,18 @@ export function makeExecuteWithCaptures(
 
       if (hasTxCaptures) {
         const hashes = receipts
-          .map((receipt) =>
-            receipt && typeof receipt === "object"
-              ? (receipt as { transactionHash?: string }).transactionHash
-              : undefined,
+          .flatMap(
+            (receipt) =>
+              receiptHashes(receipt) ?? [
+                (receipt as { transactionHash?: string } | undefined)
+                  ?.transactionHash,
+              ],
           )
           .filter((hash): hash is string => typeof hash === "string");
+        if (!hashes.every(isTxHash))
+          throw new ErrorException(
+            "tx capture: invalid transaction hash in the receipt",
+          );
         if (hashes.length === 0) {
           throw new ErrorException(
             "tx capture: the execution context returned no transaction receipts",
@@ -1627,6 +1722,10 @@ export function makeExecuteWithCaptures(
     // errors.
     const abi = await tryLookupAbi(failure.action);
     await resolveErrorCaptures(failure.error, { abi }, revert, bindings);
+    // A reverted first transaction created nothing. Drop this line's
+    // predictions and let the next lookup read the actual account nonce.
+    // Once an earlier transaction succeeded its creations must stay counted.
+    if (!sent?.failed && failure.action === res[0]) onFirstRevert?.();
     return [];
   };
 }

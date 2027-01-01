@@ -12,7 +12,9 @@ const simOf = (module: Module) =>
     | (Module & {
         mode?: string | null;
         registerRelayHandler?(handler: RelayHandler): void;
-        transferOf?: ((txHash: Hex) => SimulatedTransfer | undefined) | null;
+        transferOf?:
+          | ((txHash: Hex, handlerId?: string) => SimulatedTransfer | undefined)
+          | null;
       })
     | undefined;
 
@@ -34,15 +36,15 @@ export function registerRelayHandler(
 export interface SimulatedTransfer {
   /** The {@link RelayHandler} that carries it. */
   handlerId: string;
+  /** All the source transaction’s logs, including transfers sharing its hash. */
+  txLogs?: ReceiptLog[];
   srcChainId: number;
   dstChainId: number;
   /** `pending`: delivered when the script switches to its destination;
    *  `claimable`: waits for the script to claim it; `done`: arrived. */
   state: "pending" | "claimable" | "done";
-  /** Claims it on the active fork, its destination, and gives the claim
-   *  itself for the script to send. One that does not come from the account
-   *  cannot go in a batch: with `collected` it is made here, and nothing is
-   *  left to send. */
+  /** Prepare the claim on its destination fork. A collected claim must
+   *  execute as part of the batch or proposal that carries it. */
   claim(report: Report, options: { collected: boolean }): Promise<Action[]>;
 }
 
@@ -51,7 +53,9 @@ export interface SimulatedTransfer {
 export const simulatedTransfer = (
   module: Module,
   txHash: Hex,
-): SimulatedTransfer | undefined => simOf(module)?.transferOf?.(txHash);
+  handlerId?: string,
+): SimulatedTransfer | undefined =>
+  simOf(module)?.transferOf?.(txHash, handlerId);
 
 /**
  * Log shape shared by real receipts (viem) and the synthetic receipts the
@@ -114,6 +118,25 @@ export interface RelayHandler {
       srcChainId: number;
       dstChainId: number;
       txLogs: ReceiptLog[];
+      /** A claim may be inside a batch or proposal. Match its destination
+       * event to confirm execution even when the outer call changes. */
+      claim?: {
+        /** Stable across retries of this transfer, unique within a run. */
+        sequence: number;
+        /** A batch or proposal will send this claim. */
+        collected?: boolean;
+        /** Temporary contracts during execution. With a shadow, park the
+         *  original code there so the replacement can delegate to it. */
+        standIn?(
+          ...contracts: {
+            address: Address;
+            code: Hex;
+            shadow?: Address;
+            balance?: bigint;
+          }[]
+        ): void;
+        confirmedBy(matches: (log: ReceiptLog) => boolean): void;
+      };
       /** Where the handler says what it leaves out. */
       report: Report;
     },

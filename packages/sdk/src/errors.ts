@@ -184,9 +184,16 @@ export class CompileError extends NodeError {
  */
 export class RevertError extends ErrorException {
   revertData: `0x${string}` | undefined;
-  constructor(message: string, revertData?: `0x${string}`) {
+  /** A mined revert consumes a nonce. An estimate that reverted has no block. */
+  readonly blockNumber?: bigint;
+  constructor(
+    message: string,
+    revertData?: `0x${string}`,
+    blockNumber?: bigint,
+  ) {
     super(message, { name: "RevertError", code: "RevertError" });
     this.revertData = revertData;
+    this.blockNumber = blockNumber;
   }
 }
 

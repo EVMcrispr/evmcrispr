@@ -37,7 +37,7 @@ interface Open {
   options: OpenOptions;
   controller: AbortController;
   holds: boolean;
-  watching?: Promise<void>;
+  watching?: boolean;
   /** Its followed actions confirmed and its watch runs (e.g. a TWAP
    *  polling its order): what it follows exists whatever the script does. */
   following?: boolean;
@@ -170,7 +170,9 @@ export class EntryRegistry {
       },
       watch: (fn) => {
         if (!options.simulated && options.realRun()) open.holds = true;
-        open.watching = this.#runWatch(open, fn);
+        // Without a followed action the first poll can start synchronously.
+        open.watching = true;
+        void this.#runWatch(open, fn);
       },
       poll: (step, pollOptions) => this.#poll(open, step, pollOptions),
     };
@@ -368,7 +370,7 @@ export class EntryRegistry {
     const sleep = this.#input.sleep ?? abortableSleep;
     const signal = open.controller.signal;
     let wait = every;
-    const background = open.watching !== undefined;
+    const background = open.watching === true;
     while (open.entry.state === "active" && !signal.aborted) {
       try {
         this.#input.onPoll?.(background);

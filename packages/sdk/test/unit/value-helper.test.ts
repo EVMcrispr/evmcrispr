@@ -4,7 +4,9 @@ import { ErrorException } from "../../src/errors";
 import type { Module } from "../../src/Module";
 import { rawParam } from "../../src/onchain/erc8211";
 import { liveRead } from "../../src/onchain/live";
+import { uncheckedWord } from "../../src/onchain/narrow-words";
 import { defineReadHelper } from "../../src/onchain/read-helper";
+import { isRuntimeValue } from "../../src/onchain/smart-types";
 import type {
   CompileCtx,
   HelperCompile,
@@ -106,6 +108,39 @@ const compiled = (value: () => Expression): Promise<Scalar> =>
   );
 
 describe("the plain face", () => {
+  test("selects explicit word zero even from a scalar response", async () => {
+    const helper = defineReadHelper({
+      name: "count",
+      args: [],
+      read: { abi, function: "count", on: () => A, word: 0 },
+    });
+    const { module } = moduleOf([word(42n)]);
+    const got = await helper(
+      module,
+      { name: "count", args: [] } as never,
+      interpreters,
+    );
+    expect(String(got)).toBe("42");
+  });
+
+  test("counts the words of a returned struct the same as the live read", async () => {
+    const answer: Hex = `${word(23n)}${word(BigInt(A)).slice(2)}${word(7n).slice(2)}${word(1n).slice(2)}`;
+    for (const [index, expected] of [23n, A, 7n, true].entries()) {
+      const readData = defineReadHelper({
+        name: "data",
+        args: [],
+        read: { abi, function: "data", on: () => A, word: index },
+      });
+      const { module } = moduleOf([answer]);
+      const got = await readData(
+        module,
+        { name: "data", args: [] } as never,
+        interpreters,
+      );
+      expect(String(got)).toBe(String(expected));
+    }
+  });
+
   test("keeps the signed output of a single read helper", async () => {
     const delta = defineReadHelper({
       name: "delta",
@@ -229,6 +264,40 @@ describe("the plain face", () => {
 
 describe("the on-chain face", () => {
   const live = () => read(A, abi, "count");
+
+  test("requires a boolean guard when a check runs on-chain", async () => {
+    const guarded = () => orStop(live(), 1n, "guard", "revert");
+    await expect(compiled(guarded)).rejects.toThrow("must be a boolean");
+    await expect(plain(guarded)).rejects.toThrow("must be a boolean");
+  });
+
+  test("preserves the signed result of a choice between signed values", async () => {
+    expect(
+      await compiled(() => when(gt(live(), 0n), read(A, abi, "delta"), -1n)),
+    ).toMatchObject({
+      abiType: { type: "int256" },
+    });
+  });
+
+  test("preserves a constant text branch as an ABI string, including hex text", async () => {
+    const fallback = text("0xff");
+    const result = await compiled(() =>
+      when(gt(live(), 0n), read(A, abi, "name"), fallback),
+    );
+    const encoded = encodeAbiParameters([{ type: "string" }], ["0xff"]);
+    expect(result).toMatchObject({ abiType: { type: "string" } });
+    expect(JSON.stringify(result)).toContain(encoded.slice(2));
+  });
+
+  test("validates the address chosen from two constant addresses", async () => {
+    const other = address(`0x${"22".repeat(20)}`);
+    const result = await compiled(() =>
+      when(gt(live(), 0n), address(A), other),
+    );
+    expect(result).toMatchObject({ abiType: { type: "address" } });
+    if (!isRuntimeValue(result)) throw Error("expected a live address");
+    expect(uncheckedWord(result.param)?.max).toBe((1n << 160n) - 1n);
+  });
 
   test("compiles the same value", async () => {
     expect(await compiled(() => add(live(), 3n))).toMatchObject({

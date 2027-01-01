@@ -1,5 +1,39 @@
 import { describe, expect, it } from "bun:test";
+import { isNum } from "../../src/utils/args";
 import { Num } from "../../src/utils/Num";
+
+describe("Num decimal input", () => {
+  it("counts digits without treating trailing space as another decimal place", () => {
+    expect(Num(" 1.25 ").eq(Num(5n, 4n))).toBe(true);
+    expect(Num.fromDecimalString("-.5").eq(Num(-1n, 2n))).toBe(true);
+    expect(Num("0x10").toBigInt()).toBe(16n);
+  });
+
+  it("refuses empty input, a point with no digits, and nondecimal fractions", () => {
+    for (const raw of ["", " ", ".", "0x1.2", "1. 2", "2..1"])
+      expect(() => Num(raw)).toThrow();
+    expect(() => Num.fromDecimalString("0x10")).toThrow();
+  });
+});
+
+describe("Num to a JS number", () => {
+  it("divides before huge operands can overflow or underflow", () => {
+    const huge = 10n ** 400n;
+    expect(Num(huge + 1n, huge).toNumber()).toBe(1);
+    expect(Num(-huge - 1n, 2n * huge).toNumber()).toBe(-0.5);
+    for (const x of [Number.MIN_VALUE, 1e-310, -1e-309, 1e-200])
+      expect(Num(x).toNumber()).toBe(x);
+  });
+
+  it("rounds halfway values to the nearest even significand", () => {
+    const scale = 1n << 53n;
+    expect(Num(2n * scale + 3n, 2n).toNumber()).toBe(Number(scale + 2n));
+    expect(Num(scale + 1n, scale).toNumber()).toBe(1);
+    expect(Num(scale + 3n, scale).toNumber()).toBe(1 + 2 * Number.EPSILON);
+    expect(Num(1n, 1n << 1075n).toNumber()).toBe(0);
+    expect(Num(3n, 1n << 1075n).toNumber()).toBe(2 * Number.MIN_VALUE);
+  });
+});
 
 /**
  * `Num` accepts a JS number.
@@ -41,5 +75,12 @@ describe("Num from a JS number", () => {
   it("refuses non-finite numbers", () => {
     expect(() => Num(Number.NaN)).toThrow(/Cannot coerce/);
     expect(() => Num(Number.POSITIVE_INFINITY)).toThrow(/Cannot coerce/);
+  });
+
+  it("does not advertise a JS number the factory would refuse", () => {
+    for (const n of [NaN, Infinity, -Infinity, 2 ** 53, -(2 ** 53)])
+      expect(isNum(n)).toBe(false);
+    for (const n of [0, -0.5, 1e-310, Number.MAX_SAFE_INTEGER])
+      expect(isNum(n)).toBe(true);
   });
 });

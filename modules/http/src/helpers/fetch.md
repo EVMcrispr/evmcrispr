@@ -55,6 +55,13 @@ absolute HTTP(S) URLs.
 supply data input. Programmatic hosts pass `evml.with({ stdin: text })`.
 
 
+## Editing and simulation
+
+The editor may use unauthenticated GET and HEAD requests for completions.
+A simulation or a dry run can read from HTTP(S) or `stdin:`. Both refuse methods such as
+POST and DELETE because the service would receive a real request. To
+simulate with the result of a POST, pass the response through `stdin:`.
+
 ## See Also
 
 - [@http:json](json.md) — parse JSON response

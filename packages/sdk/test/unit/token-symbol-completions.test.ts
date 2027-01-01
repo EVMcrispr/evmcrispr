@@ -48,9 +48,9 @@ it("writes each symbol so that it stands for its token", async () => {
   expect(items.map((item) => item.insertText)).toEqual([
     "ETH",
     "DAI",
-    `USDC:${at("2")}`,
-    `USDC:${at("3")}`,
-    `eth:${at("4")}`,
+    `"USDC:${at("2")}"`,
+    `"USDC:${at("3")}"`,
+    `"eth:${at("4")}"`,
     '"USD T"',
   ]);
 });
@@ -68,8 +68,86 @@ it("offers only what is accepted, and asks for the list once", async () => {
   expect(asked).toBe(1);
 });
 
+it("applies the current filter when reusing the same list", async () => {
+  const ctx = context();
+  for (const symbol of ["DAI", "USDC"]) {
+    const items = await tokenSymbolCompletions(ctx, {
+      ...list,
+      accepts: (token) => token.symbol === symbol,
+    });
+    expect(items.map((item) => item.label)).toEqual(
+      symbol === "DAI" ? ["DAI"] : ["USDC", "USDC"],
+    );
+  }
+  expect(asked).toBe(1);
+});
+
+it("quotes Graphite's native symbol and symbols containing an option marker", async () => {
+  globalThis.fetch = (async () =>
+    Response.json({ tokens: [entry("X--Y", "1")] })) as unknown as typeof fetch;
+  const items = await tokenSymbolCompletions(context(), {
+    ...list,
+    native: { name: "Graphite", symbol: "@G" },
+  });
+  expect(items.map((item) => item.insertText)).toEqual(['"@G"', '"X--Y"']);
+});
+
+it("keeps the native currency when the token list is unavailable", async () => {
+  globalThis.fetch = (async () => Response.error()) as unknown as typeof fetch;
+  const items = await tokenSymbolCompletions(context(), {
+    ...list,
+    native: { name: "Ether", symbol: "ETH" },
+  });
+  expect(items.map((item) => item.insertText)).toEqual(["ETH"]);
+});
+
 it("offers nothing from a list that is not served over https", async () => {
   const url = "http://example.com/list.json";
   expect(await tokenSymbolCompletions(context(), { ...list, url })).toEqual([]);
   expect(asked).toBe(0);
+});
+
+it("does not offer tokens from a previous list on the same chain", async () => {
+  const ctx = context();
+  await tokenSymbolCompletions(ctx, list);
+  expect(
+    await tokenSymbolCompletions(ctx, {
+      ...list,
+      url: "http://example.com/list",
+    }),
+  ).toEqual([]);
+  globalThis.fetch = (async () =>
+    Response.json({ tokens: [entry("NEW", "8")] })) as unknown as typeof fetch;
+  const items = await tokenSymbolCompletions(ctx, {
+    ...list,
+    url: "https://example.com/other",
+  });
+  expect(items.map((item) => item.label)).toEqual(["NEW"]);
+});
+
+it("quotes non-word symbols and skips malformed entries", async () => {
+  globalThis.fetch = (async () =>
+    Response.json({
+      tokens: [
+        null,
+        {},
+        entry("true", "1"),
+        entry("1e5", "2"),
+        entry("--option", "3"),
+        entry("USD\nT", "4"),
+        entry("DAI", "z"),
+        entry("USDC.e", "6"),
+        entry(`OTHER:${at("7")}`, "8"),
+        entry(at("7"), "9"),
+      ],
+    })) as unknown as typeof fetch;
+  const items = await tokenSymbolCompletions(context(), list);
+  expect(items.map((item) => item.insertText)).toEqual([
+    '"true"',
+    '"1e5"',
+    '"--option"',
+    "USDC.e",
+    `"OTHER:${at("7")}:${at("8")}"`,
+    `"${at("7")}:${at("9")}"`,
+  ]);
 });

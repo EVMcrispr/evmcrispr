@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { createEvml, Interpreter } from "@evmcrispr/core";
 import { BindingsSpace, isSmartBatchAction, Num } from "@evmcrispr/sdk";
-import { custom, encodeAbiParameters } from "viem";
+import {
+  custom,
+  encodeAbiParameters,
+  encodeFunctionData,
+  parseAbi,
+} from "viem";
 
 const { registry } = createEvml();
 const one = "0x0000000000000000000000000000000000000001";
@@ -293,4 +298,94 @@ batch !(
     );
     expect(step.call?.args[0]).toEqual([2n, 1n]);
   }
+});
+
+it("requires actual booleans in packed scalars and arrays on both faces", async () => {
+  for (const args of ['"bool" 2', '"bool" "1"', '"bool[]" [true 0]']) {
+    await expect(run(`print @abi.encodePacked(${args})`)).rejects.toThrow(
+      /boolean/,
+    );
+    await expect(
+      run(`assert @abi.encodePacked!(${args}) == 0x02`),
+    ).rejects.toThrow(/boolean/);
+  }
+  expect(await run('print @abi.encodePacked("bool,bool" false true)')).toEqual([
+    "0x0001",
+  ]);
+});
+
+it("compares operator-like text from literals, variables and decoded values", async () => {
+  expect(
+    await run(`set $a "a>b"
+print @bool($a == "a>b")
+print @bool(${text("a==b")} != "a>b")
+print @ifElse("x<y" == "x<y" ? yes : no)`),
+  ).toEqual(["true", "true", "yes"]);
+});
+
+describe("rendering calldata with a local ABI", () => {
+  const abi = parseAbi(["function pay(address,uint256)"]);
+  const data = encodeFunctionData({
+    abi,
+    functionName: "pay",
+    args: [one, 123n],
+  });
+  const decode = (calldata: string, schema: readonly unknown[] = abi) =>
+    `@abi.decodeCall(${one} ${calldata} ${JSON.stringify(JSON.stringify(schema))})`;
+
+  it("keeps literal addresses when ENS is disabled", async () => {
+    expect(await run(`set [_ _ [$who _]] ${decode(data)}\nprint $who`)).toEqual(
+      [one],
+    );
+  });
+
+  it("accepts uppercase selector digits", async () => {
+    const upper = `0x${data.slice(2).toUpperCase()}`;
+    expect(await run(`set [_ $sig _] ${decode(upper)}\nprint $sig`)).toEqual([
+      "pay(address,uint256)",
+    ]);
+  });
+
+  it("compacts signed and unsigned integers decoded as JS numbers", async () => {
+    const schema = parseAbi(["function amounts(uint32,int40)"]);
+    const calldata = encodeFunctionData({
+      abi: schema,
+      functionName: "amounts",
+      args: [1_234_000_000, -2_000_000_000],
+    });
+    expect(
+      await run(
+        `set [_ _ [$x $y]] ${decode(calldata, schema)}\nprint $x\nprint $y`,
+      ),
+    ).toEqual(["1.234e9", "-2e9"]);
+  });
+
+  it("escapes quotes and line breaks in rendered EVML strings", async () => {
+    const schema = parseAbi(["function label(string)"]);
+    const value = 'say "hi"\nC:\\path';
+    const calldata = encodeFunctionData({
+      abi: schema,
+      functionName: "label",
+      args: [value],
+    });
+    const [literal] = await run(
+      `set [_ _ [$s]] ${decode(calldata, schema)}\nprint $s`,
+    );
+    expect(await run(`print ${literal}`)).toEqual([value]);
+  });
+
+  it("keeps nested twenty-byte payloads distinct from addresses", async () => {
+    const schema = parseAbi(["function store((bytes20,bytes)[])"]);
+    const calldata = encodeFunctionData({
+      abi: schema,
+      functionName: "store",
+      args: [[[one, one]]],
+    });
+    const script = `set [_ _ [[[$x $y]]]] ${decode(calldata, schema)}`;
+    for (const arg of ["$x", "$y"]) {
+      await expect(
+        run(`${script}\nprint @abi.encode("address" ${arg})`),
+      ).rejects.toThrow("must be an address");
+    }
+  });
 });

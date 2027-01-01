@@ -93,9 +93,7 @@ export class WrittenScope {
         if (name !== "num" || module !== "std" || args.length !== 1)
           return undefined;
         const written = this.written(args[0]);
-        if (typeof written === "string")
-          return isNum(written) ? withDecimals(Num(written)) : undefined;
-        return Array.isArray(written) ? undefined : written;
+        return writtenFraction(written);
       }
       default:
         return undefined;
@@ -128,6 +126,13 @@ export function abiInputs(
 const withDecimals = (value: Num): Num | undefined =>
   value.isInteger() ? undefined : value;
 
+/** In a numeric slot, decimal text is just as explicit as a number. */
+export function writtenFraction(value: Written): Num | undefined {
+  if (value instanceof Num) return value;
+  if (typeof value === "string" && value.includes(".") && isNum(value))
+    return withDecimals(Num(value));
+}
+
 /** The first number written with decimals where `type` takes a whole one,
  *  lists and tuples included. */
 export function misplacedDecimals(
@@ -148,9 +153,7 @@ export function misplacedDecimals(
     }
     return undefined;
   }
-  return /^u?int\d*$/.test(type.type) && written instanceof Num
-    ? written
-    : undefined;
+  return /^u?int\d*$/.test(type.type) ? writtenFraction(written) : undefined;
 }
 
 /** `taker` is what needs the whole number: `<amount>`, `--nonce`, `uint256`. */

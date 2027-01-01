@@ -296,19 +296,22 @@ contracts:deploy $c 0x6000 --constructor "constructor(uint256,uint256)" --constr
   });
 
   it("V18: a text that is not a whole number is refused", () =>
-    refuses(`exec ${C} "f(uint256)" "2.5"`, /must be a number/));
+    refuses(`exec ${C} "f(uint256)" "2.5"`, /uint256 takes a whole number/));
 
   it("X9: a script that breaks a rule sends nothing", async () => {
     const sent: Action[] = [];
     const interpreter = new Interpreter(new ModuleRegistry(), { account: ME });
-    await expect(
-      interpreter.interpret(
-        "send @me --value 1\nsend @me --value 2.5",
-        async (a) => {
+    for (const second of [
+      "send @me --value 2.5",
+      'send @me --value "2.5"',
+      `exec ${C} "f(uint256)" "2.5"`,
+    ]) {
+      await expect(
+        interpreter.interpret(`send @me --value 1\n${second}`, async (a) => {
           sent.push(a);
-        },
-      ),
-    ).rejects.toThrow(/^Line 2: /);
+        }),
+      ).rejects.toThrow(/^Line 2: /);
+    }
     expect(sent).toEqual([]);
   });
 });
@@ -658,6 +661,11 @@ describe("definitions", () => {
 
   it("S27a, V20: a number written with decimals is refused before it starts", async () => {
     const found = ["error decimals-without-unit"];
+    expect(await codes('send @me --value "0.5"')).toEqual(found);
+    expect(await codes('set $x "2.5"\nsend @me --value $x')).toEqual(found);
+    expect(await codes(`exec ${C} "f(uint256[])" ["2.5"]`)).toEqual(found);
+    expect(await codes(`exec ${C} "f(string)" "2.5"`)).toEqual([]);
+    expect(await codes('send @me --value "25"')).toEqual([]);
     expect(await codes(echo("uint256", "2.5"))).toEqual(found);
     expect(await codes(echo("uint256", "1.5e18"))).toEqual([]);
     expect(await codes(echo("number", "2.5"))).toEqual([]);

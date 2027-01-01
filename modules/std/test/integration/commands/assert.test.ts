@@ -1031,7 +1031,11 @@ describeCommand("assert", {
       script: `assert @balance!(${TOKEN}::!{asset()(address)} ${HOLDER}) > 0`,
       validate: (actions) => {
         const { param } = decodeAssert(actions);
-        const read = core(param);
+        const choice = core(param);
+        expect(choice.functionName).to.equal("cond");
+        const native = choice.args[1] as unknown as Param;
+        expect(native.fetcherType).to.equal(FETCHER_TYPE.Balance);
+        const read = core(choice.args[2] as unknown as Param);
         expect(read.functionName).to.equal("read");
         const target = staticCallOf(read.args[0] as unknown as Param);
         expect(target.target).to.equal(TOKEN);
@@ -1702,6 +1706,16 @@ describeCommand("assert", {
       error: "not supported",
     },
     {
+      name: "never silently ignores a tolerance on an inequality",
+      script: `assert ${TOKEN}::!{price()(uint256)} >= 2000 --delta 50`,
+      error: "--delta requires the ~= operator",
+    },
+    {
+      name: "never silently ignores a tolerance on a bare check",
+      script: `assert ${TOKEN}::!{ready()(bool)} --delta 0`,
+      error: "--delta requires the ~= operator",
+    },
+    {
       name: "requires a --delta for the ~= operator",
       script: `assert ${TOKEN}::!{price()(uint256)} ~= 2000`,
       error: "requires a --delta",
@@ -1720,6 +1734,16 @@ describeCommand("assert", {
       name: "keeps a negative approximate center outside the unsigned range",
       script: `assert ${TOKEN}::!{supply()(uint256)} ~= -5 --delta 1`,
       error: "uint256",
+    },
+    {
+      name: "keeps an unsigned range with a live tolerance too",
+      script: `assert ${TOKEN}::!{supply()(uint256)} ~= -5 --delta ${TOKEN}::!{margin()(uint256)}`,
+      error: "uint256",
+    },
+    {
+      name: "rejects fractional centers even with a live tolerance",
+      script: `assert 1.5 ~= ${TOKEN}::!{supply()(uint256)} --delta ${TOKEN}::!{margin()(uint256)}`,
+      error: "whole-number centre",
     },
     {
       name: "detects missing spaces around operators",
@@ -1750,6 +1774,11 @@ describeCommand("assert", {
       name: "rejects an ordering comparison on @codeHash!",
       script: `assert @codeHash!(${TOKEN}) > 0x0102030405060708091011121314151617181920212223242526272829303132`,
       error: "not supported",
+    },
+    {
+      name: "only accepts declared word operators",
+      script: `assert @bytes!(1 "constructor" 1) > 0`,
+      error: "@bytes! operator must be one of",
     },
     {
       name: "rejects an unknown @bytes! operator",

@@ -47,6 +47,26 @@ const bridge = (
     .wait(steps, reading);
 
 describe("A task that waits", () => {
+  it("rejects a second wait before submitting the transfer", async () => {
+    const { reading, reads } = stages({ over: 1, end: "done" });
+    const sent: Action[] = [];
+    const { done } = runTasks(
+      {
+        go: async ({ report }) => bridge(report, reading).wait(1, reading),
+      },
+      "stub:go",
+      {
+        send: async (action) => {
+          sent.push(action);
+          throw new Error("unexpected wallet request");
+        },
+      },
+    );
+    await expect(done).rejects.toThrow("a task waits once");
+    expect(sent).toEqual([]);
+    expect(reads()).toBe(0);
+  });
+
   it("goes on after its transactions, and holds the run but not the script", async () => {
     const { reading } = stages(
       { over: 0, detail: "On its way" },

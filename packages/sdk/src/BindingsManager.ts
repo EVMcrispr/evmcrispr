@@ -31,7 +31,7 @@ export class BindingsManager {
     this.#bindings = new SymbolTable<Binding>((b) => b.identifier);
     this.#metadata = new Map();
     initialBindings.forEach((b) => {
-      this.setBinding(b.identifier, b.value, b.type, false);
+      this.#setBinding({ ...b }, false, false);
     });
   }
 
@@ -152,16 +152,20 @@ export class BindingsManager {
 
     do {
       currentBindings.symbols.forEach((bindings, identifier) => {
-        if (allBindingsMapping.has(identifier)) {
-          return;
-        }
-
-        let filteredBindings = bindings;
-        if (spaces.length) {
-          filteredBindings = bindings.filter((b) => spaces.includes(b.type));
-        }
-
-        allBindingsMapping.set(identifier, filteredBindings);
+        // A nearer import can have the same spelling as a module.
+        // Match lookup by both identifier and space, preserving siblings
+        // with different parents in the same scope.
+        const nearer = allBindingsMapping.get(identifier);
+        const visible = bindings.filter(
+          (b) =>
+            (!spaces.length || spaces.includes(b.type)) &&
+            !nearer?.some((local) => local.type === b.type),
+        );
+        if (visible.length)
+          allBindingsMapping.set(
+            identifier,
+            nearer ? [...nearer, ...visible] : visible,
+          );
       });
       currentBindings = currentBindings.parent;
     } while (!onlyLocal && currentBindings);
@@ -261,9 +265,12 @@ export class BindingsManager {
       }
     } catch (_err) {
       if (overwrite) {
-        const b = this.#bindings.lookup(binding.identifier, binding.type);
-        if (b?.length) {
-          this.#replace(b[0], binding);
+        const scope = (isGlobal && this.#outer[0]) || this.#bindings.symbols;
+        const previous = scope
+          .get(binding.identifier)
+          ?.find((b) => b.type === binding.type && b.parent === binding.parent);
+        if (previous) {
+          this.#replace(previous, binding);
           return;
         }
       }
@@ -291,23 +298,45 @@ export class BindingsManager {
     return !!this.#getBinding(name, memSpace);
   }
 
-  /** Roll back local bindings after a command fails while collecting an atomic plan. */
-  checkpointLocal(space: BindingsSpace): () => void {
-    const scope = this.#bindings;
+  /** Restore one space after a failed command, or all the local bindings
+   *  before a new script starts. The same checkpoint may be reused. */
+  checkpointLocal(space?: BindingsSpace): () => void {
+    return this.#checkpoint(this.#bindings.symbols, space);
+  }
+
+  /** A composing command can assign into the script or a surrounding
+   * definition as well as its own block. Keep those scopes together. */
+  checkpointUserBindings(): () => void {
+    const restore = [...this.#outer, this.#bindings.symbols].map((symbols) =>
+      this.#checkpoint(symbols, BindingsSpace.USER),
+    );
+    return () => {
+      for (const reset of restore) reset();
+    };
+  }
+
+  #checkpoint(
+    symbols: Map<string, Binding[]>,
+    space?: BindingsSpace,
+  ): () => void {
     const saved = new Map(
-      [...scope.symbols].map(([name, bindings]) => [
+      [...symbols].map(([name, bindings]) => [
         name,
-        bindings.filter((b) => b.type === space).map((b) => ({ ...b })),
+        bindings
+          .filter((b) => space === undefined || b.type === space)
+          .map((b) => ({ ...b })),
       ]),
     );
     return () => {
-      for (const name of new Set([...scope.symbols.keys(), ...saved.keys()])) {
+      for (const name of new Set([...symbols.keys(), ...saved.keys()])) {
         const bindings = [
-          ...(scope.symbols.get(name) ?? []).filter((b) => b.type !== space),
-          ...(saved.get(name) ?? []),
+          ...(symbols.get(name) ?? []).filter(
+            (b) => space !== undefined && b.type !== space,
+          ),
+          ...(saved.get(name) ?? []).map((b) => ({ ...b })),
         ];
-        if (bindings.length) scope.symbols.set(name, bindings);
-        else scope.symbols.delete(name);
+        if (bindings.length) symbols.set(name, bindings);
+        else symbols.delete(name);
       }
     };
   }

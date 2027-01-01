@@ -512,7 +512,7 @@ export async function compilePredicateTemplate(
   predNode: Node | undefined,
   label: string,
   elementType = "uint256",
-): Promise<LambdaTemplate> {
+): Promise<LambdaTemplate & { operand: Scalar }> {
   if (predNode && predNode.type === NodeType.HelperFunctionExpression) {
     // Surface the category error before the template-shape error: a
     // numeric lambda may well be a single call yet still not a predicate.

@@ -2,8 +2,9 @@ import type { Abi, AbiFunction, AbiParameter } from "viem";
 import {
   encodeAbiParameters,
   encodeFunctionData,
-  getAbiItem,
   parseAbiItem,
+  toFunctionSelector,
+  toFunctionSignature,
 } from "viem";
 import { ErrorInvalid } from "../errors";
 import {
@@ -27,7 +28,7 @@ export function abiInteger(number: Num): bigint {
 /** Viem pads an odd nibble differently in ABI encoding and hexToBytes.
  * Never choose the padding direction for the caller. */
 export function wholeBytes(hex: string): `0x${string}` {
-  if (hex.length % 2)
+  if (hex.length % 2 || !isHexString(hex))
     throw new ErrorInvalid(`expected whole bytes, got ${hex}`);
   return hex as `0x${string}`;
 }
@@ -49,6 +50,9 @@ export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
       throw new ErrorInvalid(`must be bytes, got ${value}`);
     value = value.value;
   }
+  // Packed encoding would otherwise turn any numeric input into a bool byte.
+  if (type.type === "bool" && typeof value !== "boolean")
+    throw new ErrorInvalid(`Invalid boolean value: "${value}"`);
   const integer = /^(u?int)(\d*)$/.exec(type.type);
   if (integer) {
     if (typeof value === "boolean" || value === undefined || value === null)
@@ -82,6 +86,18 @@ export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
+/** Check the whole argument list before mapping ABI slots, including live inputs. */
+export function checkAbiArity(
+  inputs: readonly AbiParameter[],
+  params: readonly unknown[],
+  contextLabel: string,
+): void {
+  if (inputs.length !== params.length)
+    throw new ErrorInvalid(
+      `${contextLabel} expects ${count(inputs.length, "argument")}, got ${params.length}`,
+    );
+}
+
 /**
  * Validate and coerce read and write arguments. Collect parameter errors
  * into one `ErrorInvalid` so users see all of them at once.
@@ -91,10 +107,7 @@ export function coerceAbiArgs(
   params: readonly unknown[],
   contextLabel: string,
 ): unknown[] {
-  if (inputs.length !== params.length)
-    throw new ErrorInvalid(
-      `${contextLabel} expects ${count(inputs.length, "argument")}, got ${params.length}`,
-    );
+  checkAbiArity(inputs, params, contextLabel);
   const errors: string[] = [];
   const encodedParams: unknown[] = [];
 
@@ -126,7 +139,7 @@ export function coerceAbiArgs(
 /** Normalize a human-readable function signature to a parseable ABI form
  *  ("transfer(address,uint256)" → "function transfer(address,uint256)"). */
 export const normalizeSignature = (signature: string): string =>
-  signature.startsWith("function") ? signature : `function ${signature}`;
+  /^function\s/.test(signature) ? signature : `function ${signature}`;
 
 /**
  * ABI-encode a `signature + params` call into calldata, like std exec does.
@@ -152,6 +165,43 @@ export function nativeValue(value: unknown): bigint {
   return wei;
 }
 
+/** A name and arity may select a unique function. Two different selectors
+ * can accept the same values, so never break a tie by ABI order. */
+export function actionFunction(
+  abi: Abi,
+  signature: string,
+  arity: number,
+): AbiFunction {
+  const functions = abi.filter(
+    (item): item is AbiFunction => item.type === "function",
+  );
+  let matches: AbiFunction[];
+  if (signature.includes("(")) {
+    const fn = parseAbiItem(normalizeSignature(signature)) as AbiFunction;
+    const wanted = toFunctionSignature(fn);
+    matches = functions.filter(
+      (item) => item.name === fn.name && toFunctionSignature(item) === wanted,
+    );
+  } else if (/^0x[0-9a-f]{8}$/i.test(signature)) {
+    matches = functions.filter(
+      (item) => toFunctionSelector(item) === signature.toLowerCase(),
+    );
+  } else {
+    matches = functions.filter((item) => item.name === signature);
+    if (matches.length > 1)
+      matches = matches.filter((item) => item.inputs.length === arity);
+  }
+  if (!matches.length)
+    throw new ErrorInvalid(
+      `ABI has no function matching ${signature} with ${count(arity, "argument")}`,
+    );
+  if (matches.length > 1)
+    throw new ErrorInvalid(
+      `function ${signature} is overloaded, ${matches.length} signatures match ${count(arity, "argument")}`,
+    );
+  return matches[0];
+}
+
 export const encodeAction = (
   target: Address | Live,
   signature: string,
@@ -166,16 +216,18 @@ export const encodeAction = (
 
   try {
     if (opts?.abi) {
-      fnABI = getAbiItem({ abi: opts.abi, name: signature }) as AbiFunction;
+      fnABI = actionFunction(opts.abi, signature, params.length);
     } else {
       fnABI = parseAbiItem(normalizeSignature(signature)) as AbiFunction;
     }
   } catch (_err) {
+    if (_err instanceof ErrorInvalid) throw _err;
     throw new ErrorInvalid(`Wrong signature format: ${signature}.`);
   }
 
   if (typeof target === "string") validateArgType("target", target, "address");
   if (opts?.from !== undefined) validateArgType("from", opts.from, "address");
+  if (typeof opts?.value === "bigint") nativeValue(opts.value);
   const call: PlannedCall = {
     target,
     abi: fnABI,
@@ -224,6 +276,34 @@ export const encodeCalldata = (
   });
 };
 
+/** The constructor inputs shared by ordinary and live init code. */
+export function constructorInputs(
+  signature: string,
+  count: number,
+): readonly AbiParameter[] {
+  const trimmed = signature.trim();
+  const fullSignature = trimmed.startsWith("constructor")
+    ? trimmed
+    : `constructor${trimmed.startsWith("(") ? trimmed : `(${trimmed})`}`;
+
+  let inputs: readonly AbiParameter[];
+  try {
+    const parsed = parseAbiItem(fullSignature);
+    if (parsed.type !== "constructor") throw new Error();
+    inputs = parsed.inputs;
+  } catch (_err) {
+    throw new ErrorInvalid(`Wrong constructor signature format: ${signature}.`);
+  }
+
+  if (inputs.length !== count) {
+    throw new ErrorInvalid(
+      `constructor expects ${inputs.length} argument(s), got ${count}`,
+    );
+  }
+
+  return inputs;
+}
+
 /**
  * ABI-encode constructor parameters (no function selector). Returns the
  * encoded bytes that should be appended to a contract's creation bytecode
@@ -240,27 +320,7 @@ export const encodeConstructorParams = (
   signature: string,
   params: unknown[],
 ): `0x${string}` => {
-  const trimmed = signature.trim();
-  const fullSignature = trimmed.startsWith("constructor")
-    ? trimmed
-    : `constructor${trimmed.startsWith("(") ? trimmed : `(${trimmed})`}`;
-
-  let inputs: readonly AbiParameter[];
-  try {
-    const parsed = parseAbiItem(fullSignature) as {
-      inputs: readonly AbiParameter[];
-    };
-    inputs = parsed.inputs;
-  } catch (_err) {
-    throw new ErrorInvalid(`Wrong constructor signature format: ${signature}.`);
-  }
-
-  if (inputs.length !== params.length) {
-    throw new ErrorInvalid(
-      `constructor expects ${inputs.length} argument(s), got ${params.length}`,
-    );
-  }
-
+  const inputs = constructorInputs(signature, params.length);
   return encodeParams(inputs, params, "constructor params");
 };
 

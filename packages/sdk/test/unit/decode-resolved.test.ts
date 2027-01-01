@@ -122,7 +122,7 @@ describe("decodeResolved", () => {
 
   it("refuses less than a word for a word category", () => {
     expect(() => decodeResolved("0x1234", "uint256")).toThrow(
-      /expected at least a word/,
+      /returned 2 bytes, expected at least a word/,
     );
   });
 });

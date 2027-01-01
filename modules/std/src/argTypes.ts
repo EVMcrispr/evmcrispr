@@ -86,7 +86,7 @@ export const types: CustomArgTypes = {
       }
     },
     async resolve(rawValue, ctx) {
-      const moduleData = ctx.cache.getBindingValue(rawValue, MODULE);
+      const moduleData = ctx.bindings.getBindingValue(rawValue, MODULE);
       if (!moduleData) return [];
 
       return [{ type: MODULE, identifier: rawValue, value: moduleData }];

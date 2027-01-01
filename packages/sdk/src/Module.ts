@@ -14,12 +14,47 @@ import type {
   ModuleContext,
   ModuleData,
   NodesInterpreters,
+  TransactionAction,
 } from "./types";
 import { BindingsSpace, resolveCommand, resolveHelper } from "./types";
+import { clientFor } from "./utils/clients";
 import { substituteConfigDefault } from "./utils/configVars";
 import { experimentalDisabledMessage } from "./utils/experimental";
+import { Num } from "./utils/Num";
 import type { ArgType, ConfigDef, CustomArgTypes } from "./utils/schema";
+import { checkedNonce } from "./utils/transaction-options";
 import { hostValue, type Value } from "./utils/value";
+
+/** Only names the module declared are visible to a script. Tables made
+ * by defineModule are already shared, prototype-free dictionaries. */
+function names<T>(entries?: Record<string, T>): Record<string, T> {
+  if (entries && Object.getPrototypeOf(entries) === null) return entries;
+  return Object.assign(Object.create(null), entries);
+}
+
+/** In a structural run, ordinary sends consume the sender's nonce too.
+ * Keep the count relative until a prediction actually needs an RPC read.
+ * Both counters live in the reservations restored by a fork or a refusal. */
+export async function notePreparedTransaction(
+  module: Module,
+  action: TransactionAction,
+) {
+  // Plain deployments already reserved their nonce when binding the address.
+  if (action.expectedContractAddress || action.readOnly || action.plannedCall)
+    return;
+  const from = action.from ?? (await module.getSender().catch(() => undefined));
+  if (!from) return;
+  const chain = action.chainId ?? (await module.getChainId());
+  const key = `${chain}:${from.toLowerCase()}`;
+  const { nonces } = module;
+  if (action.nonce !== undefined) {
+    nonces[key] = Math.max(nonces[key] ?? 0, checkedNonce(action.nonce) + 1);
+    return;
+  }
+  const queued = `queued:${key}`;
+  nonces[queued] = (nonces[queued] ?? 0) + 1;
+  if (nonces[key] !== undefined) nonces[key]++;
+}
 
 export abstract class Module {
   readonly name: string;
@@ -53,22 +88,26 @@ export abstract class Module {
   constructor(data: ModuleData & { name: string }, context: ModuleContext) {
     this.name = data.name;
     this.context = context;
-    this.commands = data.commands;
-    this.helpers = data.helpers;
-    this.helperReturnTypes = data.helperReturnTypes ?? {};
-    this.helperHasArgs = data.helperHasArgs ?? {};
-    this.helperArgDefs = data.helperArgDefs ?? {};
-    this.helperDescriptions = data.helperDescriptions ?? {};
-    this.commandDescriptions = data.commandDescriptions ?? {};
-    this.constants = data.constants ?? {};
-    this.types = data.types ?? {};
-    this.configs = data.configs ?? [];
+    this.commands = names(data.commands);
+    this.helpers = names(data.helpers);
+    this.helperReturnTypes = names(data.helperReturnTypes);
+    this.helperHasArgs = names(data.helperHasArgs);
+    this.helperArgDefs = names(data.helperArgDefs);
+    this.helperDescriptions = names(data.helperDescriptions);
+    this.commandDescriptions = names(data.commandDescriptions);
+    this.constants = names(data.constants);
+    this.types = names(data.types);
+    this.configs = (data.configs ?? []).map((def) =>
+      def.sensitive === undefined && /(?:Key|Jwt)$/.test(def.name)
+        ? { ...def, sensitive: true }
+        : def,
+    );
     this.experimentalCommands = data.experimentalCommands ?? [];
     this.experimentalHelpers = data.experimentalHelpers ?? [];
-    this.helperOnchain = data.helperOnchain ?? {};
-    this.helperBatchable = data.helperBatchable ?? {};
-    this.helperSwitchesChain = data.helperSwitchesChain ?? {};
-    this.helperCountsOwnArgs = data.helperCountsOwnArgs ?? {};
+    this.helperOnchain = names(data.helperOnchain);
+    this.helperBatchable = names(data.helperBatchable);
+    this.helperSwitchesChain = names(data.helperSwitchesChain);
+    this.helperCountsOwnArgs = names(data.helperCountsOwnArgs);
   }
 
   // --- Convenience accessors delegating to context ---
@@ -164,8 +203,18 @@ export abstract class Module {
         `module ${this.name} declares no config variable "${name}" — declare it in src/configs.ts`,
       );
     }
+    const identifier = this.buildConfigVar(name);
+    if (
+      def.sensitive &&
+      this.context.preview &&
+      (def.default !== undefined ||
+        this.bindingsManager.hasBinding(identifier, BindingsSpace.USER))
+    )
+      throw new ErrorException(
+        `${identifier} is unavailable during editor previews`,
+      );
     const set = this.bindingsManager.getBindingValue(
-      this.buildConfigVar(name),
+      identifier,
       BindingsSpace.USER,
     );
     if (set !== undefined && set !== null) return hostValue(set);
@@ -173,11 +222,23 @@ export abstract class Module {
     return substituteConfigDefault(def.default, this.name, name, vars);
   }
 
+  async #nextNonce(address: Address, chainId: number) {
+    const key = `${chainId}:${address.toLowerCase()}`;
+    const client = await clientFor(this, chainId);
+    const count = checkedNonce(await client.getTransactionCount({ address }));
+    return checkedNonce(
+      Math.max(
+        count + (this.nonces[`queued:${key}`] ?? 0),
+        this.nonces[key] ?? 0,
+      ),
+    );
+  }
+
   /**
    * Address of the next plain-CREATE deployment from `address` (nonce-derived
    * — CREATE2/CREATE3 are salt-based and need no reservation), and reserve
    * its nonce. The nonce is the on-chain transaction count, unless
-   * deployments queued earlier in the script (not yet executed, so not
+   * transactions queued earlier in the script (not yet executed, so not
    * reflected in the count) advanced past it. Pass `nonce` to reserve a
    * caller-chosen one instead (e.g. a --nonce override).
    */
@@ -185,19 +246,16 @@ export abstract class Module {
     address: Address,
     opts: { nonce?: bigint; chainId?: number } = {},
   ): Promise<Address> {
-    const key = `${opts.chainId ?? (await this.getChainId())}:${address}`;
-    let nonce: bigint;
+    const chainId = opts.chainId ?? (await this.getChainId());
+    const key = `${chainId}:${address.toLowerCase()}`;
+    let nonce: number;
     if (opts.nonce !== undefined) {
-      nonce = opts.nonce;
-      this.nonces[key] = Math.max(this.nonces[key] ?? 0, Number(nonce) + 1);
+      nonce = checkedNonce(opts.nonce);
     } else {
-      const client = await this.getClient();
-      const txCount = await client.getTransactionCount({ address });
-      const next = Math.max(txCount, this.nonces[key] ?? 0);
-      this.nonces[key] = next + 1;
-      nonce = BigInt(next);
+      nonce = await this.#nextNonce(address, chainId);
     }
-    return getContractAddress({ from: address, nonce });
+    this.nonces[key] = Math.max(this.nonces[key] ?? 0, nonce + 1);
+    return getContractAddress({ from: address, nonce: BigInt(nonce) });
   }
 
   /**
@@ -207,15 +265,17 @@ export abstract class Module {
    */
   async predictNextAddress(
     address: Address,
-    offset = 0,
+    offset: number | bigint | Num = 0,
     chainId?: number,
   ): Promise<Address> {
-    const key = `${chainId ?? (await this.getChainId())}:${address}`;
-    const client = await this.getClient();
-    const txCount = await client.getTransactionCount({ address });
+    const delta = Num(offset);
+    if (!delta.isInteger())
+      throw new ErrorException("CREATE nonce offset must be an integer");
+    const chain = chainId ?? (await this.getChainId());
+    const base = await this.#nextNonce(address, chain);
     return getContractAddress({
       from: address,
-      nonce: BigInt(Math.max(txCount, this.nonces[key] ?? 0) + offset),
+      nonce: BigInt(checkedNonce(BigInt(base) + delta.toBigInt())),
     });
   }
 
@@ -234,6 +294,12 @@ export abstract class Module {
 
   async getClient(): Promise<PublicClient> {
     return this.context.getClient();
+  }
+
+  /** Follow time or recheck a precondition after waiting for a wallet.
+   *  Values used to build a transaction still come from getClient(). */
+  getLiveClient(): Promise<PublicClient> {
+    return this.context.getLiveClient?.() ?? this.getClient();
   }
 
   getTransport(chainId: number): Transport {

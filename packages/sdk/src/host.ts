@@ -12,6 +12,7 @@ export {
   NodeError,
 } from "./errors";
 export { IPFS_GATEWAY, IPFSResolver } from "./IPFSResolver";
+export { notePreparedTransaction } from "./Module";
 export type { OperatorKind } from "./onchain/composition";
 export { plannedActions } from "./onchain/smart";
 export type { SmartBatchAction } from "./onchain/smart-types";
@@ -102,6 +103,7 @@ export {
   type TaskOptions,
   type WorkOptions,
 } from "./types/task";
+export { isAbiResponse } from "./utils/abis";
 export {
   isSpecialArgType,
   nodeMatchesSpecialType,
@@ -131,6 +133,7 @@ export {
   transportUrl,
 } from "./utils/chains";
 export { UINT256_MAX } from "./utils/checkedArithmetic";
+export { matchesContractRecord } from "./utils/clients";
 export { categoryOf, comparisonIssue } from "./utils/compare";
 export {
   clearContractSourceCache,
@@ -153,7 +156,11 @@ export {
   MAX_CAUSE_DEPTH,
 } from "./utils/declaredErrors";
 export { facesDifferMessage, noPlainFormMessage } from "./utils/defineHelper";
-export { type BatchCall, delegatedBatch } from "./utils/delegated-batch";
+export {
+  type BatchCall,
+  delegatedBatch,
+  walletBatchCalls,
+} from "./utils/delegated-batch";
 export { endEntry } from "./utils/endEntry";
 export {
   captureListRequiresFailure,
@@ -183,6 +190,7 @@ export {
   tracesCrossChainProxy,
 } from "./utils/gateway";
 export { ErrorTooLargeToPin, IPFS_PIN_URL, pinToIpfs } from "./utils/ipfsPin";
+export { literalNumber, outOfLimits } from "./utils/literalNumber";
 export { resolveHelperArgDef } from "./utils/namedArgs";
 export { createOffchainOverlay } from "./utils/offchain";
 export {
@@ -209,7 +217,12 @@ export {
   isChainGatewayDef,
   wrongKeyword,
 } from "./utils/schema";
-export { sendInline } from "./utils/sendInline";
+export {
+  checkSubmittedReceipt,
+  isTxHash,
+  sendInline,
+  waitForSubmittedTransaction,
+} from "./utils/sendInline";
 export {
   EvmlRaw,
   EvmlSerializationError,
@@ -254,6 +267,7 @@ export {
   suggestionSource,
 } from "./utils/suggestions";
 export { PLAIN_WORD } from "./utils/tokenlist";
+export { assertTransactionFields } from "./utils/transaction-options";
 export { displayAddress, hostValue, toValue } from "./utils/value";
 export {
   type IpfsEntity,

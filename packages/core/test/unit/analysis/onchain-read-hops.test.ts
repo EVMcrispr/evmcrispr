@@ -37,6 +37,14 @@ describe("on-chain expressions require ::! read hops", () => {
       ),
     ).toEqual(["build-time-call-onchain"]);
   });
+  it("checks a live hop's arguments even outside an assertion", async () => {
+    const read = `${target}::!{f(address)(uint256) ${target}::{owner()(address)}}`;
+    expect(
+      await codes(`batch !(
+set $n! ${read}
+)`),
+    ).toEqual(["build-time-call-onchain"]);
+  });
   it("leaves build-time :: calls alone", async () => {
     expect(await codes(`set $x ${target}::{value()(uint256)}`)).toEqual([]);
     expect(

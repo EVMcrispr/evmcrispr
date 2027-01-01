@@ -2,7 +2,6 @@ import {
   bytes,
   defineHelper,
   ErrorException,
-  bytes as evmlBytes,
   isHexString,
 } from "@evmcrispr/sdk";
 import type { Scalar } from "@evmcrispr/sdk/onchain";
@@ -31,7 +30,7 @@ export default defineHelper({
     if (typeof value !== "string" || !isHexString(value)) {
       throw new ErrorException("@bytes.not expects a hex bytes value");
     }
-    return evmlBytes(toHex(UINT256_MAX ^ BigInt(value)));
+    return bytes(toHex(UINT256_MAX ^ BigInt(value), { size: 32 }));
   },
   compile: async (ctx, node): Promise<Scalar> => {
     const o = await compileOperand(ctx, node.args[0]);

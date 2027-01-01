@@ -1,5 +1,10 @@
 import { evml, Interpreter } from "@evmcrispr/core";
-import type { Action } from "@evmcrispr/sdk";
+import {
+  type Action,
+  defineCommand,
+  defineModule,
+  passOn,
+} from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import {
   type AbiFunction,
@@ -160,4 +165,48 @@ batch !(
   ${module}:${command}
 )`);
   return String(last.detail).split("\n\n")[1];
+}
+
+/** A pair of calls like Safe executions: the same contract reports a
+ * distinct success or failure for each. The outer receipt always succeeds. */
+const successTopic = toHex(10n, { size: 32 });
+const failureTopic = toHex(11n, { size: 32 });
+const checkedPair = defineCommand({
+  name: "pair",
+  description: "Two calls that report their outcomes in events",
+  args: [],
+  async run() {
+    return passOn(
+      [1n, 2n].map((id) => ({
+        to: TEST_ACCOUNT_ADDRESS,
+        data: toHex(id, { size: 4 }),
+        receiptCheck: {
+          address: TEST_ACCOUNT_ADDRESS,
+          successTopic,
+          failureTopic,
+          eventIdentifier: toHex(id, { size: 32 }),
+        },
+      })),
+    );
+  },
+});
+export const receiptFixture = defineModule({
+  name: "checked",
+  commands: {
+    pair: {
+      load: async () => ({ default: checkedPair }),
+      description: "Two checked calls",
+    },
+  },
+});
+export function pairLogs(
+  failed?: bigint,
+): { address: Address; topics: Hex[] }[] {
+  return [1n, 2n].map((id) => ({
+    address: TEST_ACCOUNT_ADDRESS,
+    topics: [
+      failed === id ? failureTopic : successTopic,
+      toHex(id, { size: 32 }),
+    ],
+  }));
 }

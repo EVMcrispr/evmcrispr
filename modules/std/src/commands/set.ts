@@ -94,34 +94,6 @@ export default defineCommand({
   async run(module: Std, { variable, value }, { interpreters, node }) {
     const smartState = interpreters.batchContext?.smartState;
     const conditional = smartState && hasSmartCondition(smartState);
-    // Config variables (`$mod:key`): declared-key + write-access checks and
-    // type validation against the declaration.
-    const cfg =
-      typeof variable === "string" ? parseConfigVarName(variable) : null;
-    if (typeof variable === "string" && variable.includes(":") && !cfg) {
-      throw new ErrorException(
-        `${variable} is not a valid config variable name — expected $<module>:<key> with a letters-and-digits key`,
-      );
-    }
-    if (cfg && typeof variable === "string") {
-      if (conditional)
-        throw new ErrorException(
-          "config assignments cannot depend on a runtime condition",
-        );
-      if (hasRuntimeValue(value))
-        throw new ErrorException("config variables require build-time values");
-      const def = checkConfigAccess(
-        module.bindingsManager,
-        cfg.module,
-        cfg.key,
-        interpreters.origin,
-        "write",
-      );
-      validateArgType(variable, value, def.type);
-      module.setVariable(variable, value);
-      return;
-    }
-
     const bindings = module.bindingsManager;
     const target = node.args[0];
     const marked = !!(
@@ -149,7 +121,33 @@ export default defineCommand({
       branch ?? 0,
     );
     const pending: [string, Value][] = [];
+    const configs: [string, Value][] = [];
     applyDestructure(module, [variable], [value], (name, item) => {
+      if (name.includes(":")) {
+        const cfg = parseConfigVarName(name);
+        if (!cfg)
+          throw new ErrorException(
+            `${name} is not a valid config variable name — expected $<module>:<key> with a letters-and-digits key`,
+          );
+        if (conditional)
+          throw new ErrorException(
+            "config assignments cannot depend on a runtime condition",
+          );
+        if (hasRuntimeValue(item))
+          throw new ErrorException(
+            "config variables require build-time values",
+          );
+        const def = checkConfigAccess(
+          bindings,
+          cfg.module,
+          cfg.key,
+          interpreters.origin,
+          "write",
+        );
+        validateArgType(name, item, def.type);
+        configs.push([name, item as Value]);
+        return;
+      }
       const held = bindings.depthOf(name, USER);
       if (branch !== undefined && held !== undefined && held < branch)
         throw new ErrorException(
@@ -157,6 +155,8 @@ export default defineCommand({
         );
       pending.push([name, item as Value]);
     });
+    // Validate every slot before publishing either kind of binding.
     bindings.assignManyAt(Math.min(scope, bindings.depth), pending, USER);
+    for (const [name, value] of configs) module.setVariable(name, value);
   },
 });

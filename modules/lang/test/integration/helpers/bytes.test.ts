@@ -91,6 +91,13 @@ describeHelper(
         preamble: "",
       },
     ],
+    errorCases: [
+      {
+        name: "never silently drops a trailing half byte",
+        input: "@bytes.slice(@bytes(2748) 0)",
+        error: "whole bytes",
+      },
+    ],
     sampleArgs: ["0x0102", "0", "1"],
   },
   helpers["bytes.slice"].argDefs,
@@ -126,6 +133,11 @@ describeHelper(
     ],
     errorCases: [
       {
+        name: "never reads across byte boundaries on a negative index",
+        input: "@bytes.at(@bytes(2748) -1)",
+        error: "whole bytes",
+      },
+      {
         name: "should reject out-of-bounds index",
         input: "@bytes.at(0x0102 5)",
         error: "out of bounds",
@@ -159,6 +171,13 @@ describeHelper(
     ],
     docCases: [
       { description: "Get byte length", code: `print @bytes.len(0xaabbccdd)` },
+    ],
+    errorCases: [
+      {
+        name: "reports a partial byte as an input error",
+        input: "@bytes.len(@bytes(2748))",
+        error: "whole bytes",
+      },
     ],
     sampleArgs: ["0xff"],
   },

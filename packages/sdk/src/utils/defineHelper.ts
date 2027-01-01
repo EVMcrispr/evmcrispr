@@ -258,7 +258,7 @@ export function defineHelper<
       return positional[cursor++];
     };
 
-    const parsedArgs: Record<string, unknown> = {};
+    const parsedArgs: Record<string, unknown> = Object.create(null);
     const callback =
       (helperNode: HelperFunctionNode) =>
       async (...callArgs: Data[]) => {

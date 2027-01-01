@@ -135,3 +135,12 @@ print 4`,
     expect(state.chainId).toBe(1);
   });
 });
+
+it("does not use the preceding network's client for an unknown chain", () => {
+  const state: WalkChainState = { chainId: 1, client: undefined };
+  chains("switch gnosis", state);
+  expect(state.client?.chain?.id).toBe(100);
+  chains("switch 987654321", state);
+  expect(state.chainId).toBe(987654321);
+  expect(state.client).toBeUndefined();
+});
