@@ -58,6 +58,7 @@ import type {
   NodesInterpreter,
   NumericLiteralNode,
   ProvenanceFrame,
+  SourcePlace,
   TxCaptureNode,
   VariableIdentifierNode,
 } from "@evmcrispr/sdk/host";
@@ -757,6 +758,8 @@ export interface ExecutionResolversInput extends ResolutionInput {
   entries: () => EntryRegistry;
   /** What commands said of their actions. */
   names: () => NameRegistry;
+  /** Where the script says a node: undefined for one of a module's file. */
+  placeOf: (node: Node) => SourcePlace | undefined;
   /** True when sends reach a host (an action callback exists at top level). */
   realRun: () => boolean;
   previewWallet?: NodesInterpreters["previewWallet"];
@@ -1141,6 +1144,7 @@ export function makeExecutionResolveCommand(
             names: input.names(),
             interpreters: commandInterpreters,
             realRun: input.realRun,
+            of: input.placeOf(c),
             carry,
             box: defines ? undefined : box,
           });

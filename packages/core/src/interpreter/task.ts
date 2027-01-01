@@ -37,6 +37,7 @@ import type {
   ProgressAmount,
   ReadStages,
   ReturnedTask,
+  SourcePlace,
   StepOptions,
   TaskOptions,
   WorkOptions,
@@ -69,6 +70,8 @@ export interface TaskInput extends ReportInput {
   names: NameRegistry;
   interpreters: NodesInterpreters;
   realRun(): boolean;
+  /** Where the script says its command: undefined in a module's file. */
+  of?: SourcePlace;
   /** The box of the definition its command is written in, which shows its
    *  transactions unless it has something else to say. */
   box?: CommandBox;
@@ -668,6 +671,7 @@ class RunTask implements ReturnedTask {
   #open(options: Partial<EntryOptions> = {}): EntryHandle {
     const { entries, simulation, realRun } = this.#input;
     this.#entry = entries.open({
+      of: this.#input.of,
       title: this.#name,
       links: Object.keys(this.#links).length ? this.#links : undefined,
       listed: this.#options.listed,
@@ -935,6 +939,7 @@ export function createCommandReport(given: Omit<TaskInput, "turn">): {
       entry: (options) =>
         entries.open({
           ...options,
+          of: input.of,
           simulated: simulation || options.simulated === true,
           realRun,
         }),

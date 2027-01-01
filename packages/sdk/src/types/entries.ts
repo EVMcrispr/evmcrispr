@@ -1,3 +1,4 @@
+import type { SourcePlace } from "../errors";
 import type { Action } from "./actions";
 import type { WatchContext } from "./outcomes";
 import type { ProgressAmount } from "./progress";
@@ -42,6 +43,8 @@ export interface Entry {
   id: string;
   /** The entry of what carries it: that one ends first. Not shown. */
   parent?: string;
+  /** Where the script says the command whose task it is. */
+  of?: SourcePlace;
   title: string;
   detail?: string;
   /** Earlier details, oldest first. */
@@ -82,6 +85,7 @@ export interface EntryUpdate {
 }
 
 export interface EntryOptions {
+  of?: SourcePlace;
   title: string;
   detail?: string;
   /** Actions whose outcome `watch` waits for; also decides the parent. */

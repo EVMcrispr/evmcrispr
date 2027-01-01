@@ -133,6 +133,7 @@ export class EntryRegistry {
       entry: {
         id,
         ...(parent ? { parent } : {}),
+        ...(options.of ? { of: options.of } : {}),
         title: options.title,
         ...(options.detail ? { detail: options.detail } : {}),
         state: "active",

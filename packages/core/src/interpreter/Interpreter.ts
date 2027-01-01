@@ -349,6 +349,7 @@ export class Interpreter {
       outcomes: () => this.#outcomes,
       entries: () => this.#entries,
       names: () => this.#names,
+      placeOf: (node) => this.#sources.placeOf(node),
       realRun: () => this.#realRun,
     });
     ctx.resolveCommand = (c, interpreters, options) =>

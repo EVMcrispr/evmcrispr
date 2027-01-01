@@ -20,6 +20,19 @@ const deposit = (report: CommandReport) =>
     .send("deposit", tx("0x02"), { noun: "deposit" });
 
 describe("A task that sends", () => {
+  it("says which command of the script its box is of, each time it runs", async () => {
+    const { done, entries } = runTasks(
+      { go: async ({ report }) => deposit(report) },
+      "loop $i of [1 2] (\n  stub:go\n)",
+    );
+    await done;
+    const boxes = new Map(entries.map(({ id, of }) => [id, of]));
+    expect([...boxes.values()]).toEqual([
+      { line: 3, col: 2 },
+      { line: 3, col: 2 },
+    ]);
+  });
+
   it("checks every action before sending a line with transaction captures", async () => {
     const { done, sent } = runTasks(
       {
