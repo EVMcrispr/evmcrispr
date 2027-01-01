@@ -344,4 +344,37 @@ print outside: @balance(XDAI ${PAYEE})`,
       expect(result.chains[gnosis.id].transactions).to.have.length(2);
       expect(result.forks[0].chains[gnosis.id].transactions).to.have.length(2);
     }, 120000);
+
+  for (const using of ["revm", "ethereumjs"] as const)
+    it(`keeps the storage of a contract that both write apart (${using})`, async () => {
+      const result = await evml
+        .with({
+          account: TEST_ACCOUNT_ADDRESS,
+          chainId: gnosis.id,
+          transports: getTransports(),
+        })
+        .script(
+          `load sim
+sim:set-balance @me 10e18
+set $held @get(${WXDAI} "balanceOf(address)(uint256)" @me)
+exec ${WXDAI} "deposit()" --value 5
+sim:fork (
+  exec ${WXDAI} "approve(address,uint256)" ${PAYEE} 7
+  sim:fork (
+    exec ${WXDAI} "deposit()" --value 3
+    exec ${WXDAI} "approve(address,uint256)" ${PAYEE} 9
+    print innermost: @num(@get(${WXDAI} "balanceOf(address)(uint256)" @me) - $held) @get(${WXDAI} "allowance(address,address)(uint256)" @me ${PAYEE})
+  )
+  print inside: @num(@get(${WXDAI} "balanceOf(address)(uint256)" @me) - $held) @get(${WXDAI} "allowance(address,address)(uint256)" @me ${PAYEE})
+)
+print outside: @num(@get(${WXDAI} "balanceOf(address)(uint256)" @me) - $held) @get(${WXDAI} "allowance(address,address)(uint256)" @me ${PAYEE})`,
+        )
+        .simulate({ using, blockNumber: BLOCK });
+      expect(result.error).to.eq(undefined);
+      expect(result.logs.filter((l) => /^(inner|in|out)/.test(l))).to.eql([
+        "innermost:89",
+        "inside:57",
+        "outside:50",
+      ]);
+    }, 120000);
 });
