@@ -9,7 +9,11 @@ export {
   DeclaredError,
   type ErrorOptions,
   ExpressionError,
+  failureDiagnostic,
   NodeError,
+  type ProjectionDiagnostic,
+  projectionFailure,
+  type SourcePlace,
 } from "./errors";
 export { IPFS_GATEWAY, IPFSResolver } from "./IPFSResolver";
 export { notePreparedTransaction } from "./Module";

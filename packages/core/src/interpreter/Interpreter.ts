@@ -27,6 +27,7 @@ import {
   isTransactionAction,
   isWalletAction,
   outsideText,
+  ProjectionError,
   RevertError,
   resolveChain,
 } from "@evmcrispr/sdk";
@@ -40,6 +41,7 @@ import type {
   RelativeBinding,
 } from "@evmcrispr/sdk/host";
 import {
+  CommandError,
   createOffchainOverlay,
   defaultTransport,
   experimentalDisabledMessage,
@@ -48,6 +50,7 @@ import {
   isExperimentalEnabled,
   isTxHash,
   plannedActions,
+  projectionFailure,
   waitForSubmittedTransaction,
 } from "@evmcrispr/sdk/host";
 import type { Address, Chain, PublicClient, Transport } from "viem";
@@ -97,7 +100,7 @@ import { prefetchScript, scriptNeeds } from "./prefetch";
 import { createReport } from "./report";
 import { runsAlone } from "./resolution";
 import { SourceRegistry } from "./sources";
-import { ReadWindow } from "./window";
+import { failuresTo, ReadWindow } from "./window";
 
 type LogListener = (line: string) => void;
 
@@ -179,6 +182,11 @@ export class Interpreter {
   readonly #window = new ReadWindow({
     onRead: (block) => this.#origins.read(block),
   });
+  /** Per run: the first read that the state after its actions could not
+   *  answer. Nothing the run does after it can be relied on. */
+  #unprojected?: ProjectionError;
+  /** Per run: the last action that changes each chain, and each fork. */
+  readonly #lastSends = new Map<string, Action>();
   /** The blocks that each variable and action comes from. */
   #origins = new Origins();
   /** Every statement ran: nothing is read for a transaction any more. */
@@ -316,10 +324,13 @@ export class Interpreter {
       realRun: () => this.#realRun,
     });
     ctx.resolveCommand = (c, interpreters, options) =>
-      this.#origins.line(!options?.actionCallback, () =>
-        this.#inFork(options?.simulation === true, () =>
-          runCommand!(c, interpreters, options),
-        ),
+      this.#origins.line(
+        !options?.actionCallback,
+        () =>
+          this.#inFork(options?.simulation === true, () =>
+            this.#projected(c, () => runCommand!(c, interpreters, options)),
+          ),
+        this.#sources.placeOf(c),
       );
   }
 
@@ -335,6 +346,61 @@ export class Interpreter {
     }
   }
 
+  /** A failure of the state is the line's, also when the line went on without
+   *  the value, or captures its refusals. */
+  async #projected<T>(
+    c: CommandExpressionNode,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    let error: unknown;
+    try {
+      const result = await run();
+      if (!this.#unprojected) return result;
+    } catch (thrown) {
+      this.#failedToProject(thrown);
+      if (!this.#unprojected) throw thrown;
+      error = thrown;
+    }
+    // An inner line said it already.
+    if (error instanceof CommandError && error.cause === this.#unprojected)
+      throw error;
+    const failed = new CommandError(c, this.#unprojected.message);
+    failed.cause = this.#unprojected;
+    throw failed;
+  }
+
+  #watchReads(transport: Transport): Transport {
+    return failuresTo((error) => this.#failedToProject(error), transport);
+  }
+
+  #failedToProject(error: unknown): void {
+    const failure = projectionFailure(error);
+    if (failure) this.#unprojected ??= this.#located(failure);
+  }
+
+  /** The sends of a fork are not those of the chain it is of. */
+  #stateKey(): string {
+    return `${this.#forkLines > 0 ? "fork" : "chain"}:${this.#chainId}`;
+  }
+
+  /** The failure with the two lines it is about, in its data and its text. */
+  #located(failure: ProjectionError): ProjectionError {
+    const { message, ...details } = failure.diagnostic;
+    const after = failure.failedAction ?? this.#lastSends.get(this.#stateKey());
+    const action = details.action ?? (after && this.#origins.placeOf(after));
+    const read = details.read ?? this.#origins.here();
+    const where = read
+      ? `. Line ${read.line} reads the state${action ? ` after line ${action.line}` : ""}`
+      : "";
+    const located = new ProjectionError(
+      message,
+      { ...details, action, read },
+      failure.failedAction,
+    );
+    located.message = `${message}${where}`;
+    return located;
+  }
+
   #newCaptures() {
     return makeExecuteWithCaptures({
       bindings: this.bindingsManager,
@@ -344,7 +410,10 @@ export class Interpreter {
           : clientFor(this.#std, chainId),
       interpretNode: this.interpretNode,
       onActionDispatch: (action) => {
+        if (this.#unprojected) throw this.#unprojected;
         this.#origins.made(action);
+        if (sendsTransaction(action))
+          this.#lastSends.set(this.#stateKey(), action);
         for (const observer of this.#actionObservers) observer(action);
       },
       aroundSend: (action, send, simulated) =>
@@ -857,6 +926,7 @@ export class Interpreter {
         this.getConnectedAccount(retreiveInjected),
       getTransport: (chainId) => this.#transportFor(chainId),
       setClient: (client) => this.setClient(client),
+      watchReads: (transport) => this.#watchReads(transport),
       setConnectedAccount: (account) => this.setConnectedAccount(account),
       getSender: () => this.getSender(),
       setSender: (sender) => this.setSender(sender),
@@ -998,6 +1068,8 @@ export class Interpreter {
     this.#nonces = {};
     this.#offchain = createOffchainOverlay();
     this.#origins = new Origins();
+    this.#unprojected = undefined;
+    this.#lastSends.clear();
     this.#outcomes = new OutcomeRegistry();
     this.#names = new NameRegistry();
     this.#entries = this.#newEntries();
@@ -1172,9 +1244,8 @@ export class Interpreter {
 
   /** The window also covers viem's default RPC for a known chain. */
   #transportFor(chainId: number): Transport {
-    return this.#window.transport(
-      chainId,
-      this.#liveTransport(chainId) ?? http(),
+    return this.#watchReads(
+      this.#window.transport(chainId, this.#liveTransport(chainId) ?? http()),
     );
   }
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Execution boundaries
+
+- An ordinary `batch` takes a plain helper that reads the chain (`@balance`) only in the `set` commands it opens with. A read after another command, or inside an opening `if`, is refused by the editor and by every kind of run, where it used to give the value from before the batch. Use `@helper!` for a value during the batch.
+- Preparing a script, simulating it or cancelling it no longer lets a command write to a service or send with a key of its own. `eez:faucet` used to send while a script was only being prepared.
+- `@evmcrispr/sdk`: `requireLive`, `ProjectionError`. `SimulationResult.diagnostic`: the lines of the action and of the read when the state after an action could not be had.
+
 ### What each transaction does (experimental)
 
 - A run can say what each transaction does, in a box of its own below the command's: by the clear signing registry (ERC-7730) when that describes the call, with who describes it, and by its ABI when not. It is off until switched on: **Transaction details** in the menu of a script, or `evmcrispr run --details`. The review and a paused run show the same.

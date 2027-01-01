@@ -228,6 +228,76 @@ export class DeclaredError extends ErrorException {
   }
 }
 
+/** Where a command starts in the script: its line from 1, its column from 0. */
+export interface SourcePlace {
+  line: number;
+  col: number;
+}
+
+/** Why a read could not be answered after the script's earlier actions. Plain
+ *  data, the only part of the failure that a host is given besides its text:
+ *  no request, signature or client belongs in it. */
+export interface ProjectionDiagnostic {
+  /** Stable, for a program: "missing-capability", "unknown-route". */
+  reason: string;
+  /** What is wrong and what to do about it, without a full stop. */
+  message: string;
+  /** What was asked: an RPC method, a typed operation. */
+  operation?: string;
+  backend?: string;
+  chainId?: number;
+  /** The command whose action the state includes. */
+  action?: SourcePlace;
+  /** The command that read it. */
+  read?: SourcePlace;
+}
+
+/**
+ * The state after the script's earlier actions could not be had: no backend
+ * can run them, the route of a batch is not known. It says nothing of the
+ * contract that was read, so it is never an empty answer: the run ends with
+ * it even when what was reading goes on without the value.
+ * @category Error
+ */
+export class ProjectionError extends ErrorException {
+  readonly diagnostic: Readonly<ProjectionDiagnostic>;
+
+  constructor(
+    message: string,
+    details: Omit<ProjectionDiagnostic, "message">,
+    /** The action that it could not go past. */
+    readonly failedAction?: Action,
+  ) {
+    super(message, { name: "ProjectionError", code: "ProjectionError" });
+    defineNonEnumerable(this, "failedAction", failedAction);
+    const { reason, operation, backend, chainId, action, read } = details;
+    this.diagnostic = {
+      reason,
+      message,
+      operation,
+      backend,
+      chainId,
+      action,
+      read,
+    };
+  }
+}
+
+/** The projection failure that `error` is or comes from. */
+export function projectionFailure(error: unknown): ProjectionError | undefined {
+  let link = error;
+  for (let depth = 0; link && depth < 12; depth++) {
+    if (link instanceof ProjectionError) return link;
+    link = (link as { cause?: unknown }).cause;
+  }
+}
+
+/** What a host shows or stores of why a run failed, beside its message. */
+export const failureDiagnostic = (
+  error: unknown,
+): Readonly<ProjectionDiagnostic> | undefined =>
+  projectionFailure(error)?.diagnostic;
+
 /** viem's errors for a request that came back with no answer about the
  *  chain. By name, since a module may carry its own copy of viem. */
 const UNANSWERED = new Set([
@@ -299,6 +369,8 @@ function unansweredIn(error: unknown): Failure | undefined {
  * contract is what refused.
  */
 export function rethrowUnanswered(error: unknown): void {
+  const projection = projectionFailure(error);
+  if (projection) throw projection;
   const failure = unansweredIn(error);
   if (!failure) return;
   // What an RPC says is in the details; a failed request's may hold its URL.
@@ -339,6 +411,7 @@ const CHAIN_FAILURE_NAMES = new Set([
  * own node-located error on top.
  */
 export function isChainFailure(err: unknown): boolean {
+  if (projectionFailure(err)) return false;
   if (unansweredIn(err)) return false;
   for (let e: unknown = err, depth = 0; e && depth < 10; depth++) {
     if (e instanceof Error && CHAIN_FAILURE_NAMES.has(e.name)) return true;

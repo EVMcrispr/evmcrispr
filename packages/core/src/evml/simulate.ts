@@ -11,13 +11,19 @@ import {
   parseImportList,
   text,
 } from "@evmcrispr/sdk";
-import { serializeEvmlValue, sliceNodeText } from "@evmcrispr/sdk/host";
+import {
+  failureDiagnostic,
+  type ProjectionDiagnostic,
+  serializeEvmlValue,
+  sliceNodeText,
+} from "@evmcrispr/sdk/host";
 import { type Address, isAddress } from "viem";
 import { isLoadCommand } from "../astWalk";
 
 import { Interpreter } from "../interpreter/Interpreter";
 import { parseScript } from "../parsers/script";
 import { resolveSwitchChainId } from "../scriptWalk";
+import { plainDiagnostic } from "../worker/protocol";
 import type { ModuleRegistry } from "./registry";
 import type { EvmlConfig } from "./types";
 
@@ -62,6 +68,9 @@ export interface SimulationResult {
    *  fork, each stamped with the chain id it targeted. */
   actions: Action[];
   error?: string;
+  /** Why it failed, when a read could not be answered after the earlier
+   *  actions: what was asked, and the lines of both. */
+  diagnostic?: ProjectionDiagnostic;
   /** Suggested `assert` lines, when `suggest` was asked and the run
    *  succeeded. */
   suggestions?: Suggestion[];
@@ -272,6 +281,13 @@ export async function simulateScript(
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return { success: false, logs, actions: dispatched, error: message };
+    const diagnostic = failureDiagnostic(err);
+    return {
+      success: false,
+      logs,
+      actions: dispatched,
+      error: message,
+      ...(diagnostic ? { diagnostic: plainDiagnostic(diagnostic) } : {}),
+    };
   }
 }

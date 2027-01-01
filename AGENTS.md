@@ -130,6 +130,11 @@ general smart contract interaction. Scripts run in a web terminal
   - A shared helper that makes actions for several commands says what each
     does with `described(action, does, { noun, leaves })`
     (`buildApprovalActions`).
+- What the real world sees and no fork undoes (a write to a service, a
+  transaction signed with the command's own key) comes right after
+  `requireLive(module, "Writing to X")`. A read the state after the earlier
+  actions cannot answer is a `ProjectionError`, never an empty answer: the
+  run stops there even when the code that read it catches everything.
 - A command returns a task, nothing, or `passOn(actions)`: the actions of
   its block (`batch`, `if`, `loop`) or ones that send nothing. A bare
   `Action[]` does not compile, so nothing is sent without a title.

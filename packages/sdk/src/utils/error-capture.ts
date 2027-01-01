@@ -2,7 +2,7 @@ import type { AbiError } from "abitype";
 import { decodeErrorResult } from "viem";
 
 import type { BindingsManager } from "../BindingsManager";
-import { isChainFailure, RevertError } from "../errors";
+import { isChainFailure, projectionFailure, RevertError } from "../errors";
 import type { ErrorCaptureNode } from "../types";
 import { BindingsSpace } from "../types";
 import { abiValues } from "./abiNumbers";
@@ -426,6 +426,8 @@ export async function resolveErrorCaptures(
   errorCaptures: ErrorCaptureNode[],
   bindingsManager: BindingsManager,
 ): Promise<void> {
+  // It says nothing of the command or the contract: there is no refusal here.
+  if (projectionFailure(error)) throw error;
   const failure: Failure = {
     error,
     timing: failureTiming(error),

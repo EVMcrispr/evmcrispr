@@ -70,6 +70,29 @@ const isUnsupported = (error: unknown): boolean =>
 
 const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** A transport that tells `seen` of every failure, whatever the code that
+ *  reads through it does about it. */
+export function failuresTo(
+  seen: (error: unknown) => void,
+  inner: Transport,
+): Transport {
+  return ((options) => {
+    const built = inner(options);
+    const request = built.request as Request;
+    return {
+      ...built,
+      request: async (args: { method: string; params?: unknown }) => {
+        try {
+          return await request(args);
+        } catch (error) {
+          seen(error);
+          throw error;
+        }
+      },
+    };
+  }) as Transport;
+}
+
 export class ReadWindow {
   readonly #open = new Map<number, Promise<Block>>();
   /** The block of the last transaction sent on each chain. */
@@ -80,7 +103,10 @@ export class ReadWindow {
   readonly #onRead?: (block: ReadBlock) => void;
 
   constructor(
-    options: { retryMs?: number; onRead?: (block: ReadBlock) => void } = {},
+    options: {
+      retryMs?: number;
+      onRead?: (block: ReadBlock) => void;
+    } = {},
   ) {
     this.#retryMs = options.retryMs ?? RETRY_MS;
     this.#onRead = options.onRead;

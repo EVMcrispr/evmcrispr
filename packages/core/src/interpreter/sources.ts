@@ -1,5 +1,5 @@
 import type { AST, Node } from "@evmcrispr/sdk";
-import { sliceNodeText } from "@evmcrispr/sdk/host";
+import { type SourcePlace, sliceNodeText } from "@evmcrispr/sdk/host";
 import { commentAbove } from "../comments";
 
 /**
@@ -10,6 +10,8 @@ import { commentAbove } from "../comments";
 export class SourceRegistry {
   #unread: { source: string; ast: AST }[] = [];
   #lines = new WeakMap<object, string[]>();
+  /** The source that was added first: the script's own. */
+  #script?: string[];
 
   add(source: string, ast: AST): void {
     this.#unread.push({ source, ast });
@@ -21,6 +23,14 @@ export class SourceRegistry {
     return lines && sliceNodeText(lines, node);
   }
 
+  /** Where the script says `node`; undefined for one of a module's file. */
+  placeOf(node: Node): SourcePlace | undefined {
+    const lines = this.#linesOf(node);
+    return lines && lines === this.#script && node.loc
+      ? { line: node.loc.start.line, col: node.loc.start.col }
+      : undefined;
+  }
+
   /** The comment above `node`: the description of a definition. */
   commentAbove(node: Node): string | undefined {
     const lines = this.#linesOf(node);
@@ -28,8 +38,11 @@ export class SourceRegistry {
   }
 
   #linesOf(node: Node): string[] | undefined {
-    for (const { source, ast } of this.#unread.splice(0))
-      this.#index(ast.body, source.split("\n"));
+    for (const { source, ast } of this.#unread.splice(0)) {
+      const lines = source.split("\n");
+      this.#script ??= lines;
+      this.#index(ast.body, lines);
+    }
     return this.#lines.get(node);
   }
 

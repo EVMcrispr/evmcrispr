@@ -1,5 +1,6 @@
 import type { Action, BindingOrigin } from "@evmcrispr/sdk";
 import { chainLabel, utcLabel } from "@evmcrispr/sdk";
+import type { SourcePlace } from "@evmcrispr/sdk/host";
 
 /** A block that known values were read from. */
 export interface ReadBlock {
@@ -12,6 +13,12 @@ export interface ReadBlock {
 
 type Blocks = ReadonlySet<ReadBlock>;
 
+interface Line {
+  blocks: Set<ReadBlock>;
+  /** Where the script says it. None for a line that it does not show. */
+  place?: SourcePlace;
+}
+
 /**
  * The blocks each value and each action was computed from (rules W4 and W5).
  *
@@ -19,12 +26,13 @@ type Blocks = ReadonlySet<ReadBlock>;
  * were computed from, is what its own variables and actions come from.
  */
 export class Origins {
-  readonly #lines: Set<ReadBlock>[] = [];
+  readonly #lines: Line[] = [];
   readonly #actions = new WeakMap<Action, Blocks>();
+  readonly #places = new WeakMap<Action, SourcePlace>();
 
   /** The current line read a block. */
   read(block: ReadBlock): void {
-    this.#lines.at(-1)?.add(block);
+    this.#lines.at(-1)?.blocks.add(block);
   }
 
   /** The current line uses a value that comes from these blocks. */
@@ -34,8 +42,19 @@ export class Origins {
 
   /** What the current line comes from so far. */
   current(): BindingOrigin | undefined {
-    const line = this.#lines.at(-1);
-    return line?.size ? new Set(line) : undefined;
+    const blocks = this.#lines.at(-1)?.blocks;
+    return blocks?.size ? new Set(blocks) : undefined;
+  }
+
+  /** Where the script says the line that runs now: its own place, or that of
+   *  the call whose definition it is in. */
+  here(): SourcePlace | undefined {
+    return this.#lines.findLast(({ place }) => place)?.place;
+  }
+
+  /** Where the script says the command that made an action. */
+  placeOf(action: Action): SourcePlace | undefined {
+    return this.#places.get(action);
   }
 
   /** Runs one line. `collected`: its actions are not sent by it, but are part
@@ -43,8 +62,9 @@ export class Origins {
   async line<T extends Action[] | void>(
     collected: boolean,
     run: () => Promise<T>,
+    place?: SourcePlace,
   ): Promise<T> {
-    const line = new Set<ReadBlock>();
+    const line: Line = { blocks: new Set(), place };
     this.#lines.push(line);
     try {
       const actions = await run();
@@ -53,14 +73,16 @@ export class Origins {
       return actions;
     } finally {
       this.#lines.splice(this.#lines.lastIndexOf(line), 1);
-      if (collected) this.use(line);
+      if (collected) this.use(line.blocks);
     }
   }
 
   /** The current line made an action, unless one inside it did. */
-  made(action: Action, line: Blocks | undefined = this.#lines.at(-1)): void {
-    if (line && !this.#actions.has(action))
-      this.#actions.set(action, new Set(line));
+  made(action: Action, line: Line | undefined = this.#lines.at(-1)): void {
+    if (!line || this.#actions.has(action)) return;
+    this.#actions.set(action, new Set(line.blocks));
+    const place = line.place ?? this.here();
+    if (place) this.#places.set(action, place);
   }
 
   /** What to say of the blocks of an action before it is signed. `sentIn` is

@@ -82,6 +82,9 @@ export interface ModuleContext {
 
   // Mutation helpers used by fork / sim commands
   setClient(client: PublicClient): void;
+  /** The transport of a client given to `setClient`: a read that fails with
+   *  a `ProjectionError` stops the run, whoever catches it. */
+  watchReads?(transport: Transport): Transport;
   setConnectedAccount(account: Address | undefined): void;
   /** Set (or clear, with undefined) the account the current calls are sent
    *  from; block commands that execute as another account use it. */

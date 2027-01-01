@@ -19,6 +19,7 @@ export {
   ExperimentalDisabledError,
   HelperFunctionError,
   isChainFailure,
+  ProjectionError,
   ReturnSignal,
   RevertError,
   rethrowUnanswered,

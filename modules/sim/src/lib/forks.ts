@@ -18,6 +18,7 @@ import {
   http,
   numberToHex,
   type PublicClient,
+  type Transport,
   toFunctionSelector,
   type WalletClient,
 } from "viem";
@@ -309,6 +310,19 @@ export class ForkManager {
     return this.#tenderlyLinks;
   }
 
+  /** A client the script reads a fork with. */
+  #reader(config: {
+    chain: Chain;
+    transport: Transport;
+    pollingInterval?: number;
+  }): PublicClient {
+    return createPublicClient({
+      ...config,
+      transport:
+        this.#module.context.watchReads?.(config.transport) ?? config.transport,
+    }) as PublicClient;
+  }
+
   async init(chainId: number): Promise<ForkHandle> {
     switch (this.mode) {
       case "ethereumjs":
@@ -449,10 +463,10 @@ export class ForkManager {
       chainId,
       signal: this.#module.context.signal,
     });
-    const publicClient = createPublicClient({
+    const publicClient = this.#reader({
       chain,
       transport: backend.transport,
-    }) as PublicClient;
+    });
     return { chainId, chain, publicClient, backend };
   }
 
@@ -520,10 +534,10 @@ export class ForkManager {
     return {
       chainId,
       chain,
-      publicClient: createPublicClient({
+      publicClient: this.#reader({
         chain,
         transport: forkTransport(rpcUrl),
-      }) as PublicClient,
+      }),
       walletClient: createWalletClient({
         chain,
         transport: forkTransport(rpcUrl),
@@ -578,10 +592,10 @@ export class ForkManager {
       this.#handles.set(chainId, {
         chainId,
         chain,
-        publicClient: createPublicClient({
+        publicClient: this.#reader({
           chain,
           transport: forkTransport(rpcUrl),
-        }) as PublicClient,
+        }),
         walletClient: createWalletClient({
           chain,
           transport: forkTransport(rpcUrl),
@@ -619,11 +633,11 @@ export class ForkManager {
       handle = {
         chainId,
         chain,
-        publicClient: createPublicClient({
+        publicClient: this.#reader({
           chain,
           transport: forkTransport(node),
           pollingInterval: LOCAL_POLLING_MS,
-        }) as PublicClient,
+        }),
         walletClient: createWalletClient({
           chain,
           transport: forkTransport(node),
@@ -752,10 +766,10 @@ export class ForkManager {
         chainId,
         chain,
         backend,
-        publicClient: createPublicClient({
+        publicClient: this.#reader({
           chain,
           transport: backend.transport,
-        }) as PublicClient,
+        }),
       };
       return state.replay;
     }
