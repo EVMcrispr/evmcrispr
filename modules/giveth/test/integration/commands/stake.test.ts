@@ -17,6 +17,7 @@ import {
   GARDEN,
   GIV,
   GIV_OPTIMISM,
+  GIVPOWER_LM,
   GIVPOWER_LM_OPTIMISM,
 } from "../../fixtures";
 
@@ -168,6 +169,43 @@ sim:fork --using anvil (
       },
     },
     {
+      name: "does not credit an ended lock twice when calculating max",
+      timeout: 30000,
+      script: `load sim
+sim:fork --using revm (
+  sim:set-balance @me 10e18
+  sim:set-storage-at ${GIV} ${givBalanceSlot} ${THOUSAND_GIV}
+  set $lockRound @num(@giveth:round + 1)
+  set $before @giveth:staked()
+  giveth:stake 1000e18
+  giveth:lock 400e18 1
+  wait 2419200
+  batch (
+    giveth:unlock $lockRound
+    giveth:unlock $lockRound
+    giveth:unstake max
+  )
+  sim:expect @bool(@giveth:staked() == $before)
+)`,
+      validate: () => {},
+    },
+    {
+      name: "checks the upper bound on lock duration on the fork",
+      timeout: 30000,
+      script: `load sim
+sim:fork --using revm (
+  sim:set-balance @me 10e18
+  sim:set-storage-at ${GIV} ${givBalanceSlot} ${THOUSAND_GIV}
+  giveth:stake 1000e18
+  exec ${GIVPOWER_LM} lock(uint256,uint256) 100e18 27 -?!> $failed
+  sim:expect $failed
+  giveth:lock 100e18 27 -?/> $refused
+  sim:expect $refused
+  giveth:lock 100e18 26
+)`,
+      validate: () => {},
+    },
+    {
       name: "runs a full stake/lock/unlock/unstake lifecycle inside sim:fork",
       timeout: 120000,
       script: `load sim
@@ -204,6 +242,16 @@ sim:fork --using anvil (
       name: "should fail on a negative amount",
       script: "giveth:stake -1",
       error: "must not be negative",
+    },
+    {
+      name: "does not accept negative dust as zero",
+      script: "giveth:stake -1/y",
+      error: "must not be negative",
+    },
+    {
+      name: "rejects amounts above uint256 before preparing approvals",
+      script: `giveth:stake ${2n ** 256n}`,
+      error: "must fit in a uint256",
     },
   ],
   docCases: [

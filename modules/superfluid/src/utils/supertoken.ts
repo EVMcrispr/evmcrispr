@@ -50,6 +50,16 @@ export async function fetchSuperTokens(
   );
 }
 
+/** Completions qualify duplicate symbols with the selected address.
+ * The symbol itself may contain a colon. */
+export function qualifiedSuperToken(input: string) {
+  const colon = input.lastIndexOf(":");
+  if (colon < 0) return;
+  const address = input.slice(colon + 1);
+  if (isAddress(address))
+    return { symbol: input.slice(0, colon), address: getAddress(address) };
+}
+
 /**
  * Resolve a `supertoken`-typed arg to a SuperToken address: an address
  * passes through, a symbol (USDCx, xDAIx, …) is looked up in the Superfluid
@@ -61,12 +71,8 @@ export async function resolveSuperToken(
 ): Promise<Address> {
   if (isAddress(symbolOrAddress)) return symbolOrAddress;
 
-  // SYMBOL:0xAddress disambiguation, same convention as @token(...)
-  const colonIdx = symbolOrAddress.lastIndexOf(":");
-  if (colonIdx !== -1) {
-    const addr = symbolOrAddress.slice(colonIdx + 1);
-    if (isAddress(addr)) return getAddress(addr);
-  }
+  const qualified = qualifiedSuperToken(symbolOrAddress);
+  if (qualified) return qualified.address;
 
   const chainId = await module.getChainId();
   const tokens = await fetchSuperTokens(module, chainId);

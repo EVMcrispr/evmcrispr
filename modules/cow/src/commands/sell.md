@@ -49,6 +49,18 @@ cow:sell 1e18 @token(XDAI) to @token(GNO) --min 5e15
 
 ## How an order is placed
 
+The amount and `--min` must each fit a positive `uint256`. This also
+applies when slippage rounds the minimum down to zero. An explicit
+`--deadline` must fit a `uint32` and cannot precede the latest block.
+
+The command checks chain time again before asking for approval, signing
+and posting. If an order expires during signing, an approval already mined
+remains in effect. Check the relayer allowance before retrying.
+
+A dry run with `interpret()` can prepare a contract's pre-signature locally.
+Execute the script to post the order. Sending only the prepared actions
+leaves the orderbook without the order.
+
 An order is not a swap in this transaction: it goes to the CoW orderbook,
 and a solver settles it later, at the order's limit or better, or never.
 An account signs its order off-chain when the script runs, so the command
@@ -90,6 +102,8 @@ The order's status box ("CoWSwap 100 WXDAI → GNO") follows it on the
 orderbook until it ends: waiting for its owner to pre-sign it, open with
 the time left before it expires, then filled (what it sold and bought, and
 the price), cancelled or expired. It links to the order on CoW Explorer.
+If the reported fill amounts contradict the signed limits, the box reports
+an error. Check the order on CoW Explorer before placing another one.
 
 ## Inside a simulation
 

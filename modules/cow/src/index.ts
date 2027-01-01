@@ -18,9 +18,9 @@ export default class Cow extends defineModule({
     object,
     Map<string, { allowance: bigint; needed: bigint }>
   >();
-  /** Orders created in this run, by `chainId:orderHash`, so they resolve
+  /** Orders created in this run, by `chainId:orderHash` and owner, so they resolve
    * before their registration is mined. */
-  readonly twapOrders = new Map<string, TwapReference>();
+  readonly twapOrders = new Map<string, Map<string, TwapReference>>();
   /** Orders simulated in this run, by lowercased uid, until the fork's
    * stand-in solver fills them. */
   readonly simCowOrders = new Map<string, SimCowOrder>();

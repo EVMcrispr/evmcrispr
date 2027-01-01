@@ -3,8 +3,8 @@ import {
   dataOf,
   defineHelper,
   ErrorException,
-  Num,
 } from "@evmcrispr/sdk";
+import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Swaps from "..";
 import { fetchUniswapRoute, UNISWAP_API_CHAINS } from "../route/uniswap-api";
 
@@ -40,9 +40,7 @@ export default defineHelper({
       exactOut,
     },
   ) {
-    const value = Num(amount).toBigInt();
-    if (value <= 0n)
-      throw new ErrorException("<amount> must be greater than zero");
+    const value = parseAmount(amount);
     const chainId = await module.getChainId();
     if (!UNISWAP_API_CHAINS.has(chainId))
       throw new ErrorException(

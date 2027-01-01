@@ -39,6 +39,7 @@ export default defineCommand({
       name: "to",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Receiver of the minted shares (defaults to the connected account)",
     },

@@ -47,7 +47,7 @@ already contain actions; the Safe's owners need not be connected.
 | `finality` | `finalized`, `pending`, or `unknown` according to the RPC's finalized block. |
 | `discovery` | Indexer parent record: `observed`, `not-observed`, `unavailable`, or `skipped`. |
 | `submission` | Current part index, its order `uid` and `explorer` link on CoW Explorer, separate orderbook observation, and reported orderbook status when present. |
-| `start`, `end` | Effective schedule timestamps, or null when unavailable. |
+| `start`, `end` | Unix seconds of the first opening and the exclusive close of the last trading window, or null when unavailable. A shorter `--window` brings the close forward. |
 | `remainingSellBalance`, `allowance` | Current execution account funds and CoW relayer allowance; these do not establish fills. |
 
 Mining-time starts are recovered from the verified registration transaction and

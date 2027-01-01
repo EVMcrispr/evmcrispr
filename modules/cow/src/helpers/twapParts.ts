@@ -45,7 +45,7 @@ export default defineHelper({
     const snapshot = await twapSnapshot(
       await module.getClient(),
       ref,
-      { external: !activeSimMode(module) },
+      { external: !activeSimMode(module), signal: module.context.signal },
       { offset: Number(start), limit: Number(count) },
     );
     return text(

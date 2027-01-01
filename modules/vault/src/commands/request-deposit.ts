@@ -45,6 +45,7 @@ export default defineCommand({
       name: "controller",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Controller of the request, entitled to claim it (defaults to the connected account)",
     },

@@ -773,6 +773,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
 
   it("rejects missing bounds, fractions and indivisible input in the DSL", async () => {
     for (const [source, message] of [
+      [`cow:twap $order 12 ${ZERO_ADDRESS} to ${WXDAI}`, "use swaps:wrap"],
       [`cow:twap $order 12 ${WXDAI} to ${GNO}`, "--parts is required"],
       [
         `cow:twap $order 12 ${WXDAI} to ${GNO} --parts 3 --every 60`,

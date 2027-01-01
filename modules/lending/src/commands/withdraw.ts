@@ -51,7 +51,7 @@ export default defineCommand({
   async run(
     module: Lending,
     { amount, token: { value: token } },
-    { opts, report },
+    { opts, report, interpreters },
   ) {
     rejectNative(token);
     const parsed = parseAmountOrMax(amount, module);
@@ -65,6 +65,7 @@ export default defineCommand({
       from,
       onBehalfOf: from,
       to: unwrap(opts.to) ?? from,
+      batched: !!interpreters.batchContext,
     });
     return report
       .task(

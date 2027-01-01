@@ -224,9 +224,11 @@ describe("watchTwap", () => {
 
   it("stops, cancelled on-chain, when the order was removed", async () => {
     const { box, log, state } = fakeBox();
+    let polls = 0;
     await watchTwap(box, {} as any, ref, ctx("confirmed"), {
-      status: async () =>
-        ({
+      status: async () => {
+        polls++;
+        return {
           registered: false,
           cancelled: true,
           schedule: "unregistered",
@@ -234,8 +236,10 @@ describe("watchTwap", () => {
           totalParts: 4,
           filled: "partial",
           submission: { partIndex: null },
-        }) as any,
+        } as any;
+      },
     });
+    expect(polls).toBe(1);
     expect(log.at(-1)).toBe("Cancelled on-chain after executing 1/4");
     expect(state()).toBe("stopped");
   });
@@ -497,6 +501,21 @@ describe("twapCountdown", () => {
       from: 1060,
       until: 1120,
       step: 1,
+    });
+  });
+
+  it("distinguishes a shorter trading window from the interval between openings", () => {
+    const short = status({ end: "1195" });
+    const timing = { t: 60n, span: 15n };
+    expect(twapCountdown(short, [...steps("active")], timing)).toMatchObject({
+      label: "Segment closes in",
+      from: 1060,
+      until: 1075,
+    });
+    expect(twapCountdown(short, [...steps("done")], timing)).toMatchObject({
+      label: "Next segment starts in",
+      from: 1060,
+      until: 1120,
     });
   });
 

@@ -58,12 +58,15 @@ export const cowServiceHandlers = [
   }),
   // An order's status: the last one posted, filled at its limit, so the
   // box that follows it ends at once.
-  http.get("https://api.cow.fi/xdai/api/v1/orders/:uid", () => {
+  http.get("https://api.cow.fi/xdai/api/v1/orders/:uid", ({ params }) => {
     const order = cowState.orders.at(-1);
+    // EthFlow places its order on-chain, so only its quote was posted.
+    const quote = cowState.quoteRequests.at(-1);
     return HttpResponse.json({
+      uid: params.uid,
       status: "fulfilled",
-      executedSellAmount: order?.sellAmount ?? "0",
-      executedBuyAmount: order?.buyAmount ?? "0",
+      executedSellAmount: order?.sellAmount ?? quote?.sellAmountBeforeFee,
+      executedBuyAmount: order?.buyAmount ?? COW_MOCK_BUY_AMOUNT.toString(),
     });
   }),
 

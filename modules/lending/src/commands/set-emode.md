@@ -38,4 +38,6 @@ lending:set-emode 0
 
 <!-- HAND-WRITTEN -->
 
+The category must be an integer. A calculation with a fractional result cannot select a category.
+
 ## See Also

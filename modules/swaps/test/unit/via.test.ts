@@ -5,7 +5,7 @@ import type { Address, Hex } from "viem";
 import { decodeFunctionData, parseAbi, zeroAddress } from "viem";
 import type Swaps from "../../src";
 import { SUSHISWAP_V2, UNISWAP_V3, UNISWAP_V4 } from "../../src/addresses";
-import { buildRoute } from "../../src/route/build";
+import { buildRoute, quoteRoute } from "../../src/route/build";
 import type { Hop } from "../../src/route/search";
 import { resolveVia } from "../../src/route/via";
 
@@ -74,6 +74,27 @@ const refusal = (p: Promise<unknown>) =>
   );
 
 describe("Swaps > --via", () => {
+  it("does not truncate a pool fee to a different fee tier", async () => {
+    const hop = [
+      ["out", USDC],
+      ["fee", Num("500.5")],
+      ["tickSpacing", 10n],
+    ];
+    expect(
+      await refusal(resolveVia(chain({}), 1, WETH, USDC, [hop])),
+    ).to.contain("fee must be a whole number");
+  });
+
+  it("rejects duplicated pool fields instead of selecting the last pool", async () => {
+    const hop = [
+      ["pool", PAIR],
+      ["pool", POOL],
+    ];
+    expect(
+      await refusal(resolveVia(chain(v3Pool, v3Known), 1, WETH, USDC, [hop])),
+    ).to.contain("duplicate pool");
+  });
+
   it("reads a V3 pool's tokens and fee, and its source from its factory", async () => {
     const route = await resolveVia(
       chain(v3Pool, v3Known),
@@ -205,6 +226,30 @@ const swapReq = (tokenIn: Address, tokenOut: Address) => ({
 });
 
 describe("Swaps > split routes", () => {
+  it("requires positive weights before dividing a quote", async () => {
+    const path = { share: 0n, hops: [v4Hop(USDC, WBTC)] };
+    const request = { ...swapReq(USDC, WBTC), amount: 10n };
+    expect(
+      await refusal(quoteRoute(chain({}), { paths: [path, path] }, request)),
+    ).to.contain("positive share");
+  });
+
+  it("rejects a share that rounded to zero before quoting or encoding a router sentinel", async () => {
+    const route = {
+      paths: [
+        { share: 1n, hops: [v4Hop(USDC, WBTC)] },
+        { share: 10n, hops: [v3Hop(USDC, WBTC)] },
+      ],
+    };
+    const request = { ...swapReq(USDC, WBTC), amount: 10n };
+    expect(await refusal(quoteRoute(chain({}), route, request))).to.contain(
+      "path 1 receives zero",
+    );
+    expect(() => buildRoute(chain({}), route, request)).to.throw(
+      "path 1 receives zero",
+    );
+  });
+
   it("runs each path on its share and sweeps what they deliver, bound by the minimum", () => {
     const plan = buildRoute(
       {} as Swaps,

@@ -3,12 +3,11 @@ import {
   defineCommand,
   ErrorNotFound,
   encodeAction,
-  Num,
   phrase,
   tokenAmount,
   WRAPPED_NATIVE,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Swaps from "..";
 
 export default defineCommand({
@@ -32,21 +31,15 @@ export default defineCommand({
         `no wrapped-native token known for ${chainLabel(chainId)}`,
       );
     }
+    const units = parseAmount(amount, module);
     return report
       .task(
         phrase("Unwrap $amount", {
-          amount: tokenAmount(
-            wrapped,
-            isRuntimeValue(amount) ? amount : Num(amount),
-          ),
+          amount: tokenAmount(wrapped, units),
         }),
       )
-      .send(
-        "unwrap",
-        encodeAction(wrapped, "withdraw(uint256)", [
-          isRuntimeValue(amount) ? amount : Num(amount),
-        ]),
-        { noun: "unwrap" },
-      );
+      .send("unwrap", encodeAction(wrapped, "withdraw(uint256)", [units]), {
+        noun: "unwrap",
+      });
   },
 });

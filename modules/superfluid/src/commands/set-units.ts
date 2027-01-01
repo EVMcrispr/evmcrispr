@@ -20,6 +20,7 @@ export default defineCommand({
     {
       name: "units",
       type: "number",
+      explicitZero: true,
       runtime: true,
       description: "New unit count for the member (0 removes them)",
     },

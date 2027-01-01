@@ -12,7 +12,12 @@ import { encodePacked, parseAbi, parseAbiParameters, zeroAddress } from "viem";
 import type Swaps from "..";
 import { PERMIT2 } from "../addresses";
 import type { SwapPlan, SwapRequest } from "../types";
-import type { FoundRoute, Hop, SwapRoute } from "./search";
+import {
+  type FoundRoute,
+  type Hop,
+  pathAmounts,
+  type SwapRoute,
+} from "./search";
 
 /**
  * A route as one Universal Router execute(): each run of pools of one
@@ -338,11 +343,7 @@ function splitExactIn(
     );
   const amount = req.amount;
   const nativeIn = req.tokenIn === zeroAddress;
-  const total = route.paths.reduce((sum, p) => sum + (p.share ?? 0n), 0n);
-  if (route.paths.some((p) => !p.share || p.share <= 0n))
-    throw new ErrorException(
-      "each path of a split route needs a positive share",
-    );
+  const amounts = pathAmounts(route, amount);
   const out = commandList(module);
   if (!nativeIn)
     out.push(PERMIT2_TRANSFER_FROM, "address, address, uint160", [
@@ -361,9 +362,7 @@ function splitExactIn(
 
   route.paths.forEach((path, k) => {
     const isLastPath = k === route.paths.length - 1;
-    const share = isLastPath
-      ? CONTRACT_BALANCE
-      : (amount * (path.share as bigint)) / total;
+    const share = isLastPath ? CONTRACT_BALANCE : amounts[k];
     // What the router keeps for later: the rest of the input, the output.
     const kept = new Set(outputForms);
     if (!isLastPath) kept.add(key(req.tokenIn));
@@ -426,44 +425,70 @@ function exactOut(
     );
   const hops = parts[0];
   const nativeIn = req.tokenIn === zeroAddress;
+  const currencyIn = hops[0].tokenIn;
+  const currencyOut = hops.at(-1)!.tokenOut;
+  const convertInput = !same(currencyIn, req.tokenIn);
+  const convertOutput = !same(currencyOut, req.tokenOut);
+  const out = commandList(module);
+
+  // The actual cost is known only after the swap. When the pool takes
+  // the other form of the native currency, convert the cap up front,
+  // settle the debt from the router and convert the change back.
+  if (convertInput) {
+    if (!nativeIn)
+      out.push(PERMIT2_TRANSFER_FROM, "address, address, uint160", [
+        req.tokenIn,
+        ADDRESS_THIS,
+        req.limit,
+      ]);
+    convert(out, currencyIn, req.limit);
+  }
   const swap = smartAbiParameters(module, exactOutParams, [
     {
-      currencyOut: hops.at(-1)!.tokenOut,
+      currencyOut,
       path: hops.map((h) => pathKey(h.tokenIn, h)),
       amountOut: req.amount,
       amountInMaximum: req.limit,
     },
   ]);
-  const commands = [V4_SWAP];
-  const inputs: Input[] = [
+  out.commands.push(V4_SWAP);
+  out.inputs.push(
     v4Actions(
       module,
-      [SWAP_EXACT_OUT, SETTLE_ALL, TAKE],
+      [SWAP_EXACT_OUT, convertInput ? SETTLE : SETTLE_ALL, TAKE],
       [
         swap,
-        encodeAbiPair(module, hops[0].tokenIn, req.limit),
+        convertInput
+          ? smartAbiParameters(
+              module,
+              parseAbiParameters("address, uint256, bool"),
+              [currencyIn, OPEN_DELTA, false],
+            )
+          : encodeAbiPair(module, currencyIn, req.limit),
         smartAbiParameters(
           module,
           parseAbiParameters("address, address, uint256"),
-          [hops.at(-1)!.tokenOut, req.recipient, OPEN_DELTA],
+          [
+            currencyOut,
+            convertOutput ? ADDRESS_THIS : req.recipient,
+            req.amount,
+          ],
         ),
       ],
     ),
-  ];
-  if (nativeIn) {
-    // Return the unspent native currency.
-    commands.push(SWEEP);
-    inputs.push(
-      smartAbiParameters(
-        module,
-        parseAbiParameters(
-          "address token, address recipient, uint256 amountMin",
-        ),
-        [zeroAddress, MSG_SENDER, 0n],
-      ),
-    );
+  );
+  if (convertOutput) {
+    if (req.tokenOut === zeroAddress)
+      out.push(UNWRAP_WETH, "address, uint256", [req.recipient, req.amount]);
+    else out.push(WRAP_ETH, "address, uint256", [req.recipient, req.amount]);
   }
-  return finish(universalRouter, commands, inputs, req, module, {
+  if (convertInput) {
+    if (nativeIn) out.push(UNWRAP_WETH, "address, uint256", [MSG_SENDER, 0n]);
+    else out.push(WRAP_ETH, "address, uint256", [MSG_SENDER, CONTRACT_BALANCE]);
+  } else if (nativeIn) {
+    out.push(SWEEP, "address, address, uint256", [zeroAddress, MSG_SENDER, 0n]);
+  }
+  return finish(universalRouter, out.commands, out.inputs, req, module, {
     value: nativeIn ? req.limit : undefined,
     pulled: nativeIn ? undefined : req.limit,
   });

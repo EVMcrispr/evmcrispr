@@ -6,9 +6,10 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import { parseAmountOrMax } from "@evmcrispr/sdk/onchain";
+import { maxUint256 } from "viem";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
-import { rejectNative } from "../utils/amounts";
+import { explicitAmount, rejectNative } from "../utils/amounts";
 import { withApproval } from "../utils/plan";
 
 export default defineCommand({
@@ -43,6 +44,7 @@ export default defineCommand({
       name: "on-behalf-of",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Account whose debt is repaid (defaults to the connected account; not combinable with `max`)",
     },
@@ -61,7 +63,11 @@ export default defineCommand({
     { opts, report },
   ) {
     rejectNative(token);
-    const parsed = parseAmountOrMax(amount, module);
+    // Both pools interpret the all-ones word as full repayment. An
+    // explicit approval of that word would remain unlimited after the pull.
+    const raw = parseAmountOrMax(amount, module);
+    const parsed =
+      raw === maxUint256 || raw === "max" ? "max" : explicitAmount(module, raw);
     const chainId = await module.getChainId();
     const from = await module.getSender();
     const onBehalfOf = unwrap(opts["on-behalf-of"]) ?? from;

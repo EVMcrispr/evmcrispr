@@ -2,7 +2,7 @@ import { defineCommand, phrase, tokenAmount, unwrap } from "@evmcrispr/sdk";
 import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
-import { rejectNative } from "../utils/amounts";
+import { explicitAmount, rejectNative } from "../utils/amounts";
 
 export default defineCommand({
   smartSupport: { kind: "runtime" },
@@ -44,7 +44,7 @@ export default defineCommand({
     { opts, report },
   ) {
     rejectNative(token);
-    const amountOut = parseAmount(amount, module);
+    const amountOut = explicitAmount(module, parseAmount(amount, module));
     const chainId = await module.getChainId();
     const from = await module.getSender();
     const onBehalfOf = unwrap(opts["on-behalf-of"]) ?? from;

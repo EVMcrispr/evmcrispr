@@ -238,6 +238,7 @@ export default defineCommand({
       ? undefined
       : await twapPreflight(chainId, schedule, owner, block.timestamp, fail, {
           allowSmallParts,
+          signal: module.context.signal,
         });
     if (preflight && protection !== undefined)
       schedule.minPartLimit = protectedMinimum(preflight.netBuy, protection);

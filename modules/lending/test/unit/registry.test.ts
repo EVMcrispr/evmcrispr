@@ -79,9 +79,16 @@ describe("Lending > adapters > registry", () => {
     const adapter = await resolveAdapter(stubModule(100, "anvil"), undefined);
     expect(adapter.name).to.eq("AaveV3");
     expect(adapter.kind).to.eq("onchain");
+    expect(await resolveAdapter(stubModule(100, "anvil"), "AaveV3")).to.equal(
+      adapter,
+    );
   });
 
   it("rejects unknown adapters", async () => {
+    await expectRejection(
+      () => resolveAdapter(stubModule(100), "CONSTRUCTOR"),
+      'unknown lending adapter "CONSTRUCTOR"',
+    );
     await expectRejection(
       () => resolveAdapter(stubModule(100), "compound"),
       'unknown lending adapter "compound"',

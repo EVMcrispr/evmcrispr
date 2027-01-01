@@ -1,4 +1,6 @@
+import "../setup";
 import { describe, expect, it } from "bun:test";
+import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import type { Hex, PublicClient, TransactionReceipt } from "viem";
 import {
   encodeAbiParameters,
@@ -7,9 +9,17 @@ import {
   zeroHash,
 } from "viem";
 import { COW_SETTLEMENT } from "../../src/order/api";
-import { cowTwap, orderHash } from "../../src/twap/cow";
+import {
+  COMPOSABLE_COW,
+  cowAbi,
+  cowTwap,
+  orderHash,
+  paramsAbi,
+} from "../../src/twap/cow";
 import {
   canonicalReceipt,
+  collectEvidence,
+  findRegistration,
   type ObservationBlock,
   type Registration,
   receiptFills,
@@ -17,9 +27,11 @@ import {
 } from "../../src/twap/evidence";
 import { pagedLogs } from "../../src/twap/logs";
 import { partOrder, partUid, uidPart } from "../../src/twap/parts";
+import { twapSnapshot } from "../../src/twap/status";
 import type { TwapReference } from "../../src/twap/types";
 import { GNO, SOME_ADDRESS, WXDAI } from "../fixtures";
 import upstreamFixtures from "../fixtures/twap-upstream.json";
+import { server } from "../setup";
 
 const params = cowTwap.buildParams(
   {
@@ -55,6 +67,7 @@ const registration: Registration = {
 function receipt(index = 0n, sell = 4n, buy = 3n): TransactionReceipt {
   return {
     status: "success",
+    transactionIndex: 1,
     transactionHash: hash,
     blockNumber: 11n,
     blockHash: hash,
@@ -65,6 +78,7 @@ function receipt(index = 0n, sell = 4n, buy = 3n): TransactionReceipt {
         blockHash: hash,
         transactionHash: hash,
         logIndex: 2,
+        transactionIndex: 1,
         topics: encodeEventTopics({
           abi: settlementAbi,
           eventName: "Trade",
@@ -134,6 +148,19 @@ describe("TWAP > settlement evidence", () => {
     );
   });
 
+  it("does not count removed or inconsistent settlement logs", () => {
+    for (const change of [
+      { removed: true },
+      { transactionHash: zeroHash },
+      { blockNumber: 12n },
+      { transactionIndex: 2 },
+    ]) {
+      const wrong = receipt();
+      Object.assign(wrong.logs[0], change);
+      expect(receiptFills(wrong, ref, registration)).toHaveLength(0);
+    }
+  });
+
   it("rejects receipts after the anchor block, reverted transactions and reorgs", async () => {
     const value = receipt();
     const client = {
@@ -142,6 +169,9 @@ describe("TWAP > settlement evidence", () => {
     } as unknown as PublicClient;
     const block = { number: 12n, hash } as ObservationBlock;
     expect(await canonicalReceipt(client, hash, block)).toBe(value);
+    await expect(canonicalReceipt(client, zeroHash, block)).rejects.toThrow(
+      "transaction",
+    );
     await expect(
       canonicalReceipt(client, hash, { ...block, number: 10n }),
     ).rejects.toThrow("observation");
@@ -155,6 +185,237 @@ describe("TWAP > settlement evidence", () => {
         block,
       ),
     ).rejects.toThrow("reorganized");
+  });
+
+  const block = { number: 100n, hash } as ObservationBlock;
+  const created = {
+    ...registration,
+    transactionIndex: 1,
+    blockHash: hash,
+    address: COMPOSABLE_COW,
+    args: { owner: ref.owner, params },
+    topics: encodeEventTopics({
+      abi: cowAbi,
+      eventName: "ConditionalOrderCreated",
+      args: { owner: ref.owner },
+    }),
+    data: encodeAbiParameters(paramsAbi, [params]),
+  };
+  const chain = {
+    getBlock: async () => block,
+    getLogs: async () => [created],
+    getTransactionReceipt: async () => ({
+      ...receipt(),
+      blockNumber: created.blockNumber,
+      logs: [created],
+    }),
+    readContract: async () => true,
+  };
+
+  it("selects the newest registration even when the node returns newest first", async () => {
+    const client = {
+      ...chain,
+      getLogs: async ({
+        fromBlock,
+        toBlock,
+      }: {
+        fromBlock: bigint;
+        toBlock: bigint;
+      }) =>
+        [created, { ...created, blockNumber: 4n }].filter(
+          (log) => log.blockNumber >= fromBlock && log.blockNumber <= toBlock,
+        ),
+    } as unknown as PublicClient;
+    expect(await findRegistration(client, ref, block)).toEqual(registration);
+  });
+
+  it("rejects fractional part offsets before querying the chain", async () => {
+    await expect(
+      twapSnapshot({} as PublicClient, ref, {}, { offset: 0.5, limit: 1 }),
+    ).rejects.toThrow("TWAP offset");
+  });
+
+  it("requires a single owner address in a discovery row", async () => {
+    let owner: unknown = ref.owner;
+    server.use(
+      http.post("https://programmatic-orders.cow.fi/graphql", () =>
+        HttpResponse.json({
+          data: {
+            programmaticOrders: {
+              items: [
+                { owner, chainId: 100, hash: ref.orderHash, txHash: hash },
+              ],
+            },
+          },
+        }),
+      ),
+      http.get("https://api.cow.fi/xdai/api/v2/trades", () =>
+        HttpResponse.json([]),
+      ),
+    );
+    const read = async () =>
+      (await collectEvidence(withTrades([]), ref, block, true)).discovery;
+    try {
+      expect(await read()).toBe("observed");
+      owner = [ref.owner];
+      expect(await read()).toBe("not-observed");
+    } finally {
+      server.resetHandlers();
+    }
+  });
+
+  it("does not accept an orderbook row for a different owner or with nested fields", async () => {
+    const order = {
+      ...partOrder(ref, start, 0n),
+      sellAmount: "4",
+      buyAmount: "2",
+      feeAmount: "0",
+      uid: partUid(ref, start, 0n),
+      owner: ref.owner,
+      signingScheme: "eip1271",
+      status: "open",
+    };
+    let override: Record<string, unknown> = {};
+    server.use(
+      http.post("https://programmatic-orders.cow.fi/graphql", () =>
+        HttpResponse.json({ data: { programmaticOrders: { items: [] } } }),
+      ),
+      http.get("https://api.cow.fi/xdai/api/v2/trades", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("https://api.cow.fi/xdai/api/v1/orders/by_uids", () =>
+        HttpResponse.json([{ order: { ...order, ...override } }]),
+      ),
+    );
+    const read = async () => {
+      const client = withTrades([]);
+      const { status } = await twapSnapshot(client, ref, {
+        block: { ...block, timestamp: start },
+        external: true,
+      });
+      return status.submission.state;
+    };
+    try {
+      expect(await read()).toBe("observed");
+      for (override of [
+        { owner: WXDAI },
+        { owner: [ref.owner] },
+        { status: ["open"] },
+        { uid: [order.uid] },
+        { sellAmount: ["4"] },
+      ])
+        expect(await read()).toBe("not-observed");
+    } finally {
+      server.resetHandlers();
+    }
+  });
+
+  it("requires the registration log to be in its receipt", async () => {
+    const client = {
+      ...chain,
+      getTransactionReceipt: async () => ({
+        ...(await chain.getTransactionReceipt()),
+        logs: [],
+      }),
+    } as unknown as PublicClient;
+    await expect(findRegistration(client, ref, block)).rejects.toThrow(
+      "receipt",
+    );
+  });
+
+  it("checks the transaction index of both registration logs against the receipt", async () => {
+    const misplaced = { ...created, transactionIndex: 2 };
+    for (const [filtered, mined] of [
+      [misplaced, created],
+      [created, misplaced],
+    ]) {
+      const client = {
+        ...chain,
+        getLogs: async () => [filtered],
+        getTransactionReceipt: async () => ({
+          ...(await chain.getTransactionReceipt()),
+          logs: [mined],
+        }),
+      } as unknown as PublicClient;
+      await expect(findRegistration(client, ref, block)).rejects.toThrow(
+        "receipt",
+      );
+    }
+  });
+
+  const settlement = (txHash: Hex, index: bigint) => {
+    const tx = receipt(index);
+    tx.transactionHash = txHash;
+    tx.logs[0].transactionHash = txHash;
+    return tx;
+  };
+  function withTrades(trades: TransactionReceipt[], missing = false) {
+    return {
+      ...chain,
+      getLogs: async ({ address }: { address: Hex }) =>
+        address === COMPOSABLE_COW
+          ? [created]
+          : trades.map((tx, i) => ({
+              ...tx.logs[0],
+              args: {
+                owner: ref.owner,
+                orderUid: partUid(ref, start, BigInt(i % 3)),
+              },
+            })),
+      getTransactionReceipt: async ({ hash: id }: { hash: Hex }) => {
+        const tx = trades.find((t) => t.transactionHash === id);
+        if (!tx) return chain.getTransactionReceipt();
+        return missing ? { ...tx, logs: [] } : tx;
+      },
+    } as unknown as PublicClient;
+  }
+
+  it("requests strict decoding before counting settlement logs", async () => {
+    const client = withTrades([settlement(zeroHash, 0n)]);
+    const getLogs = client.getLogs;
+    let strict: boolean | undefined;
+    client.getLogs = ((query: Parameters<typeof getLogs>[0]) => {
+      if (query?.address === COW_SETTLEMENT) strict = query.strict;
+      return getLogs(query);
+    }) as typeof getLogs;
+    const evidence = await collectEvidence(client, ref, block);
+    expect(evidence.fills.size).toBe(1);
+    expect(strict).toBe(true);
+  });
+
+  it("keeps a fill unknown when its RPC log is absent from the receipt", async () => {
+    const client = withTrades([settlement(zeroHash, 0n)], true);
+    const result = await collectEvidence(client, ref, block);
+    expect(result.complete).toBe(false);
+    expect(result.fills.size).toBe(0);
+    expect(result.reasons[0]).toContain("receipt");
+  });
+
+  it("withholds the disputed part when two settlements claim it", async () => {
+    const trades = ["aa", "bb", "cc", "dd"].map((byte, i) =>
+      settlement(`0x${byte.repeat(32)}`, BigInt(i % 3)),
+    );
+    const result = await collectEvidence(withTrades(trades), ref, block);
+    expect(result.complete).toBe(false);
+    expect(result.fills.has(0)).toBe(false);
+    expect(result.fills.size).toBe(2);
+    expect(result.reasons[0]).toContain("Conflicting");
+  });
+
+  it("stops looking for the removal block when cancelled", async () => {
+    const controller = new AbortController();
+    let reads = 0;
+    const client = {
+      ...chain,
+      readContract: async ({ blockNumber }: { blockNumber: bigint }) => {
+        if (++reads === 3) controller.abort(new Error("cancel bisection"));
+        return blockNumber < 50n;
+      },
+    } as unknown as PublicClient;
+    await expect(
+      findRegistration(client, ref, block, controller.signal),
+    ).rejects.toThrow("cancel bisection");
+    expect(reads).toBe(3);
   });
 
   it("paginates RPC ranges and never calls a budget-truncated scan complete", async () => {

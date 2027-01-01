@@ -23,7 +23,7 @@ import { vestingSchedulerAbi } from "../abis";
 import { VESTING_SCHEDULER_V3 } from "../addresses";
 import { buildOperatorGrantActions, PERM_FULL } from "../utils/acl";
 import { requireCore, requirePeripheral } from "../utils/protocol";
-import { parseDuration } from "../utils/rate";
+import { INT96_MAX, parseDuration } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
 
 export default defineCommand({
@@ -50,6 +50,7 @@ export default defineCommand({
       name: "receiver",
       type: "address",
       runtime: true,
+      snapshot: true,
       description: "Vesting receiver",
     },
     { name: "over", type: "keyword" },
@@ -65,6 +66,7 @@ export default defineCommand({
       name: "start",
       type: "number",
       runtime: true,
+      snapshot: true,
       description: "Unix timestamp at which vesting starts (defaults to now)",
     },
     {
@@ -77,6 +79,7 @@ export default defineCommand({
     {
       name: "claimable-for",
       runtime: true,
+      snapshot: true,
       type: "number",
       description:
         "Make the schedule claimable: the receiver must claim within this period after the start or it never begins",
@@ -138,6 +141,13 @@ export default defineCommand({
       );
     }
 
+    await assertSmartComparison(
+      module,
+      flowRate,
+      "<=",
+      INT96_MAX,
+      "Vesting exceeds the maximum flow rate (int96)",
+    );
     const account = await module.getSender();
     const actions: Action[] = [];
 

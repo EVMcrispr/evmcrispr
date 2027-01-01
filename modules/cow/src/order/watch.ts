@@ -2,6 +2,7 @@ import type { Reading, Stage } from "@evmcrispr/sdk";
 import { compactAmount, phrase } from "@evmcrispr/sdk";
 import { formatUnits } from "viem";
 import { averagePrice } from "../twap/watch";
+import type { CowOrder } from "./api";
 
 /** Mutable so tests can shorten the interval. */
 export const cowOrderWatchTiming = { every: 15_000 };
@@ -58,7 +59,7 @@ export function orderReading({
   failure: string;
   validTo: number;
   /** The order's own amounts: what a simulated fill trades. */
-  order: { sellAmount: bigint; buyAmount: bigint };
+  order: Pick<CowOrder, "kind" | "sellAmount" | "buyAmount">;
   tokens?: { sell: TokenMeta; buy: TokenMeta };
 }): Reading {
   const eta = { label: "Expires in", due: "Expiring now", until: validTo };
@@ -80,6 +81,22 @@ export function orderReading({
     },
     read: () => async (): Promise<Stage> => {
       const { status, executedSellAmount, executedBuyAmount } = await read();
+      // These orders cannot partially fill. A sell spends its exact input,
+      // while a buy can spend less than its cap.
+      const inconsistent =
+        status === "fulfilled"
+          ? executedBuyAmount < order.buyAmount ||
+            executedSellAmount > order.sellAmount ||
+            (order.kind === "sell" && executedSellAmount !== order.sellAmount)
+          : executedBuyAmount !== 0n || executedSellAmount !== 0n;
+      if (inconsistent)
+        return {
+          detail: phrase(
+            "The orderbook reported inconsistent fill amounts. Check the order on CoW Explorer.",
+          ),
+          end: "failed",
+          sure: true,
+        };
       switch (status) {
         case "fulfilled": {
           const trade = traded(executedSellAmount, executedBuyAmount, tokens);

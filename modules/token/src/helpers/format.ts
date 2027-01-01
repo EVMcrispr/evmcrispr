@@ -1,5 +1,5 @@
 import { getChainNativeCurrency, resolveToken } from "@evmcrispr/module-std";
-import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, Num, text } from "@evmcrispr/sdk";
 import { formatUnits, parseAbiItem, zeroAddress } from "viem";
 import type Token from "..";
 
@@ -23,14 +23,12 @@ export default defineHelper({
   ) {
     const tokenSymbolOrAddress = String(tokenSymbolOrAddressArg);
 
-    let value: bigint;
-    try {
-      value = BigInt(String(amount));
-    } catch {
+    const number = Num(amount);
+    if (!number.isInteger())
       throw new ErrorException(
-        `expected an integer base-unit amount, but got ${amount}`,
+        `expected an integer base-unit amount, but got ${number.toFractionString()}`,
       );
-    }
+    const value = number.toBigInt();
 
     const tokenAddr = await resolveToken(module, tokenSymbolOrAddress);
 

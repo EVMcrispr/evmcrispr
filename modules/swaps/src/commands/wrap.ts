@@ -3,12 +3,11 @@ import {
   defineCommand,
   ErrorNotFound,
   encodeAction,
-  Num,
   phrase,
   tokenAmount,
   WRAPPED_NATIVE,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { parseAmount } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Swaps from "..";
 
@@ -33,19 +32,17 @@ export default defineCommand({
         `no wrapped-native token known for ${chainLabel(chainId)}`,
       );
     }
+    const units = parseAmount(amount, module);
     return report
       .task(
         phrase("Wrap $amount", {
-          amount: tokenAmount(
-            zeroAddress,
-            isRuntimeValue(amount) ? amount : Num(amount),
-          ),
+          amount: tokenAmount(zeroAddress, units),
         }),
       )
       .send(
         "wrap",
         encodeAction(wrapped, "deposit()", [], {
-          value: isRuntimeValue(amount) ? amount : Num(amount).toBigInt(),
+          value: units,
         }),
         { noun: "wrap" },
       );

@@ -17,7 +17,7 @@ giveth:lock <amount> <rounds>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `amount` | `command \| number` | Runtime in smart blocks | Amount of staked GIV to lock in base units (wei), or the keyword `max` for all staked GIV not already locked (see @giveth:lockable) |
-| `rounds` | `number` | Runtime in smart blocks | Number of rounds to lock for (each round lasts 2 weeks) |
+| `rounds` | `number` | Runtime in smart blocks | 1 to 26 rounds of 2 weeks each |
 
 ## Examples
 

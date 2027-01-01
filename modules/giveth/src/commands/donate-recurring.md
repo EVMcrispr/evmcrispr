@@ -95,11 +95,25 @@ without it the command checks your SuperToken balance against the buffer and
 fails early with a hint. Wrapping can also be done separately with
 `superfluid:wrap`.
 
+When you supply an underlying ERC-20 address, the command checks that
+the wrapper from the token list reports that same address on chain
+before asking you to sign in or approve spending.
+
 `--tip` opens a second, additive stream to the Giveth project's own anchor:
 repeating a `total` with `--tip` tops up the existing tip stream rather than
 replacing it, and stopping a project donation leaves the tip stream alone —
 stop it like any other recurring donation:
 `giveth:donate-recurring 0 @token(DAI) total to the-giveth-community-of-makers`.
+
+Rates are rounded down to whole wei per second. A positive rate below
+one wei per second and all negative rates are rejected. Use `0` with
+`total` to stop explicitly.
+
+`--tip` rounds to the nearest 0.01 percentage point, with ties rounded
+up, then rounds the tip rate down to whole wei per second. The two
+streams must have distinct anchors. If you decline the tip after the
+main stream confirms, the command still records the main stream and
+reports the tip failure.
 
 ## See Also
 

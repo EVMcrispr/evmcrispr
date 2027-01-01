@@ -3,7 +3,7 @@ import type Giveth from "..";
 import { givpowerAbi, tokenDistroAbi } from "../abis";
 import { GIVPOWER } from "../addresses";
 import { requireDistro } from "../utils/givpower";
-import { recordVirtual } from "../utils/ledger";
+import { recordVirtual, virtualOf } from "../utils/ledger";
 
 export default defineCommand({
   smartSupport: {
@@ -19,6 +19,14 @@ export default defineCommand({
     const distro = await requireDistro(module);
     const chainId = await module.getChainId();
     const account = await module.getSender();
+    const { batchContext } = interpreters;
+    // Both getReward and claim sweep the same released balance. A second
+    // read in a batch still sees the balance before the first transaction.
+    if (
+      virtualOf(module, batchContext, chainId, account, "claimed") > 0n ||
+      virtualOf(module, batchContext, chainId, account, "harvested") > 0n
+    )
+      return;
     const client = await module.getClient();
 
     const actions = [];
@@ -55,6 +63,7 @@ export default defineCommand({
     // virtual balances underestimate — the safe direction for `max`.
     recordVirtual(module, interpreters, chainId, account, {
       claimed: claimable,
+      harvested: earned,
       giv: claimable,
     });
     return report

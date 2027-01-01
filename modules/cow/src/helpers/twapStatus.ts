@@ -23,6 +23,7 @@ export default defineHelper({
       JSON.stringify(
         await provider.status(await module.getClient(), ref, {
           external: !activeSimMode(module),
+          signal: module.context.signal,
         }),
       ),
     );

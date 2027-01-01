@@ -49,6 +49,11 @@ describeCommand("set-units", {
   ],
   errorCases: [
     {
+      name: "requires an explicit zero to remove a member",
+      script: `superfluid:set-units @num(1 / 2) to ${RECEIVER} in ${SOME_ADDRESS}`,
+      error: "must not round to zero",
+    },
+    {
       name: "should reject negative units",
       script: `superfluid:set-units -1 to ${RECEIVER} in ${SOME_ADDRESS}`,
       error: "uint128",

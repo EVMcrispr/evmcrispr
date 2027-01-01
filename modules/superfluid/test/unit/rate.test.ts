@@ -52,6 +52,7 @@ describe("parseFlowRateOrZero", () => {
   });
 
   it("rejects negative rates", () => {
+    expect(() => parseFlowRateOrZero(Num(-1n, 31536000n))).toThrow("negative");
     expect(() => parseFlowRateOrZero(Num.fromBigInt(-1n))).toThrow("negative");
   });
 

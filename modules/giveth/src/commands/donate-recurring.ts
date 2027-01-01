@@ -69,6 +69,7 @@ export default defineCommand({
     {
       name: "rate",
       type: "number",
+      explicitZero: true,
       description:
         "Flow rate in wei per second — use a rate literal like 100e18/mo",
     },
@@ -185,7 +186,8 @@ export default defineCommand({
       );
     }
 
-    const tipRate = opts.tip === undefined ? 0n : tipAmount(target, opts.tip);
+    const tipRate =
+      opts.tip === undefined ? 0n : tipAmount(target, Num(opts.tip));
     const anonymous = opts.anonymous === true;
 
     // Resolve the tip stream before moving funds so a missing tip anchor
@@ -196,8 +198,16 @@ export default defineCommand({
     if (tipRate > 0n) {
       const tipProject = await fetchProject(module, GIVETH_TIP_SLUG);
       tipAnchor = getAnchor(tipProject, chainId);
+      if (tipAnchor.toLowerCase() === anchor.toLowerCase())
+        throw new ErrorException(
+          "The donation and its tip use the same stream. Include the tip in the total instead.",
+        );
       tipProjectId = tipProject.id;
       prevTip = await getFlowrate(module, superToken, account, tipAnchor);
+      if (prevTip + tipRate > INT96_MAX)
+        throw new ErrorException(
+          "The resulting tip exceeds the maximum flow rate (int96)",
+        );
     }
 
     // Wrap actions, prepared before the buffer check so wrapped funds count.
@@ -248,7 +258,7 @@ export default defineCommand({
     // The CFA reverts when the available balance can't cover the extra
     // deposit buffer a higher rate requires (the deposit already held for
     // the current rate is credited) — pre-check to fail with a useful hint.
-    if (target > prev) {
+    if (target > prev || tipRate > 0n) {
       const client = await module.getClient();
       const bufferFor = (rate: bigint) =>
         rate === 0n
@@ -259,17 +269,22 @@ export default defineCommand({
               functionName: "getBufferAmountByFlowrate",
               args: [superToken, rate],
             }) as Promise<bigint>);
-      const [balance, bufferNew, bufferHeld] = await Promise.all([
-        client.readContract({
-          address: superToken,
-          abi: superTokenAbi as Abi,
-          functionName: "balanceOf",
-          args: [account],
-        }) as Promise<bigint>,
-        bufferFor(target + tipRate),
-        bufferFor(prev + prevTip),
-      ]);
-      const needed = bufferNew - bufferHeld;
+      const [balance, bufferNew, bufferHeld, tipNew, tipHeld] =
+        await Promise.all([
+          client.readContract({
+            address: superToken,
+            abi: superTokenAbi as Abi,
+            functionName: "balanceOf",
+            args: [account],
+          }) as Promise<bigint>,
+          bufferFor(target),
+          bufferFor(prev),
+          bufferFor(prevTip + tipRate),
+          bufferFor(prevTip),
+        ]);
+      // Each stream has its own minimum deposit and rounding. The main
+      // stream is updated first, so a decrease frees funds for the tip.
+      const needed = bufferNew - bufferHeld + tipNew - tipHeld;
       if (balance + wrappedSuperAmount < needed) {
         const fmt = await tokenAmountFormatter(module, superToken);
         throw new ErrorException(
@@ -282,7 +297,10 @@ export default defineCommand({
     // sign-in and never report them to Giveth's database.
     const simulation = interpreters.simulation === true;
 
-    // Sign in before moving funds so a failed login aborts the donation.
+    // Resolve everything the record needs before asking to move funds.
+    const currency = simulation
+      ? undefined
+      : await donationCurrency(module, resolved);
     const jwt = simulation ? undefined : await givethLogin(module, report);
 
     const sends = [...wrapActions];
@@ -301,33 +319,36 @@ export default defineCommand({
     );
     // The tip stream is additive: increasing a donation's tip tops up the
     // existing stream to Giveth rather than replacing it.
-    if (tipRate > 0n && tipAnchor)
-      sends.push(
-        described(
-          setFlowrateAction(superToken, tipAnchor, prevTip + tipRate),
-          "set the stream of the tip",
-          { noun: "tip" },
-        ),
-      );
+    const tipAction =
+      tipRate > 0n && tipAnchor
+        ? described(
+            setFlowrateAction(superToken, tipAnchor, prevTip + tipRate),
+            "set the stream of the tip",
+            { noun: "tip" },
+          )
+        : undefined;
     const task = report.task(
       phrase("Recurring donation of $token", {
         token: tokenSymbol(superToken),
       }),
     );
-    const hashes = await sendNow(task, sends, chainId);
-    // Over, whatever happens to its record.
-    task.done("The stream is set");
-    const txHash = hashes[wrapActions.length];
-    const tipTxHash: string | undefined = hashes[wrapActions.length + 1];
+    const { txHash, tipTxHash, tipFailure } = await sendNow(
+      task,
+      sends,
+      chainId,
+      tipAction,
+    );
+    if (tipFailure && (!jwt || module.context.signal?.aborted))
+      throw tipFailure.error;
+    if (!tipFailure) task.done("The stream is set");
 
-    if (jwt === undefined) {
+    if (jwt === undefined || currency === undefined) {
       report.note(
         "simulation: recurring donation not recorded in Giveth's database",
       );
       return;
     }
 
-    const currency = await donationCurrency(module, resolved);
     const save = async (
       record: RecurringDonationRecord,
       existing: boolean,
@@ -383,6 +404,7 @@ export default defineCommand({
       },
       records,
     );
+    if (tipFailure) throw tipFailure.error;
     if (failures.length > 0) {
       throw new ErrorException(
         `the stream was updated on-chain (${txHash}) but recording it in Giveth's database failed: ${failures[0]}`,

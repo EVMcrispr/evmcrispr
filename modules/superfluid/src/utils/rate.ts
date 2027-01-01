@@ -69,11 +69,12 @@ export function parseFlowRateOrZero(
     return boundedRuntimeAmount(module, value, 0n, INT96_MAX, "int96");
   }
   const rate = toRate(value, name);
-  if (rate < 0n) {
+  const exact = Num(value as string);
+  if (exact.num < 0n) {
     throw new ErrorException(`${name} must not be negative`);
   }
   // Here 0 means stop: a rate too small to flow is not a request for that.
-  if (rate === 0n && Num(value as string).gt(Num(0n))) {
+  if (rate === 0n && exact.num > 0n) {
     throw new ErrorException(
       `${name} must not floor to zero — a tiny rate like 1/y is 0 wei/second`,
     );

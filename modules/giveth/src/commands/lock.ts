@@ -17,6 +17,7 @@ import type Giveth from "..";
 import { parseAmountOrMax } from "../utils/amounts";
 import {
   lockableBalance,
+  MAX_LOCK_ROUNDS,
   requireGivpower,
   unlockDate,
 } from "../utils/givpower";
@@ -57,6 +58,8 @@ export default defineCommand({
     if (!isRuntimeValue(numRounds) && numRounds <= 0n) {
       throw new ErrorException("<rounds> must be greater than zero");
     }
+    if (!isRuntimeValue(numRounds) && numRounds > MAX_LOCK_ROUNDS)
+      throw new ErrorException(`<rounds> must be at most ${MAX_LOCK_ROUNDS}`);
     const { chainId, giv, deployment } = await requireGivpower(module);
     const account = await module.getSender();
 
@@ -74,12 +77,12 @@ export default defineCommand({
       return;
     }
 
-    if (!isRuntimeValue(locked))
-      recordVirtual(module, interpreters, chainId, account, { locked });
     const action = encodeAction(deployment.lm, "lock(uint256,uint256)", [
       locked,
       numRounds,
     ]);
+    if (!isRuntimeValue(locked))
+      recordVirtual(module, interpreters, chainId, account, { locked });
     const amountText = tokenAmount(giv, locked);
     return report
       .task(

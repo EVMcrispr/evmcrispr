@@ -123,10 +123,16 @@ export function validateQuote(
   };
 }
 
-async function nativePrice(chainId: number, token: Address): Promise<Num> {
+async function nativePrice(
+  chainId: number,
+  token: Address,
+  signal?: AbortSignal,
+): Promise<Num> {
   const response = record(
     await cowJson(
       `${orderbookUrl(chainId)}/api/v1/token/${token}/native_price`,
+      undefined,
+      { signal, exactNumbers: true },
     ),
   );
   if (typeof response.price !== "string" && typeof response.price !== "number")
@@ -143,7 +149,10 @@ export async function twapPreflight(
   owner: Address,
   timestamp: bigint,
   fail: TwapFail,
-  { allowSmallParts = false }: { allowSmallParts?: boolean } = {},
+  {
+    allowSmallParts = false,
+    signal,
+  }: { allowSmallParts?: boolean; signal?: AbortSignal } = {},
 ) {
   if (schedule.t < MIN_PART_INTERVAL)
     throw new ErrorException(
@@ -154,21 +163,27 @@ export async function twapPreflight(
   const validTo = Number(timestamp + (window > 1200n ? 1200n : window));
   // Quote today's market, even for a future fixed start. This is not a promise
   // that these prices, fees, or account balances persist until registration.
-  const result = await cowJson(`${orderbookUrl(chainId)}/api/v1/quote`, {
-    sellToken: schedule.sellToken,
-    buyToken: schedule.buyToken,
-    receiver: schedule.receiver,
-    from: owner,
-    kind: "sell",
-    sellAmountBeforeFee: schedule.partSellAmount.toString(),
-    validTo,
-    signingScheme: "eip1271",
-    onchainOrder: false,
-    priceQuality: "verified",
-    appData: schedule.appData,
-  }).catch((error: unknown) => {
+  const result = await cowJson(
+    `${orderbookUrl(chainId)}/api/v1/quote`,
+    {
+      sellToken: schedule.sellToken,
+      buyToken: schedule.buyToken,
+      receiver: schedule.receiver,
+      from: owner,
+      kind: "sell",
+      sellAmountBeforeFee: schedule.partSellAmount.toString(),
+      validTo,
+      signingScheme: "eip1271",
+      onchainOrder: false,
+      priceQuality: "verified",
+      appData: schedule.appData,
+    },
+    { signal },
+  ).catch((error: unknown) => {
+    signal?.throwIfAborted();
     if (
       error instanceof CowApiError &&
+      (error.status === 400 || error.status === 404) &&
       error.errorType &&
       QUOTE_REFUSAL_CODES.has(error.errorType)
     )
@@ -180,9 +195,9 @@ export async function twapPreflight(
   });
   const quote = validateQuote(result, schedule, owner, validTo);
   const [sellPrice, usdcPrice] = await Promise.all([
-    nativePrice(chainId, schedule.sellToken),
-    nativePrice(chainId, network.usdc),
-    indexedOrders(chainId, owner),
+    nativePrice(chainId, schedule.sellToken, signal),
+    nativePrice(chainId, network.usdc, signal),
+    indexedOrders(chainId, owner, 0, signal),
   ]);
   // native_price is native atoms per token atom, so decimals cancel. All
   // reference USDC contracts in the support manifest use six decimals.

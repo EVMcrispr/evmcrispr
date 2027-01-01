@@ -1,12 +1,16 @@
 import "../../setup";
+import { it } from "bun:test";
 import {
   expect,
   getPublicClient,
+  getTransports,
+  getWalletClients,
   TEST_ACCOUNT_ADDRESS,
 } from "@evmcrispr/test-utils";
-import { describeCommand } from "@evmcrispr/test-utils/evml";
+import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import type { Address } from "viem";
 import { decodeFunctionData, parseAbi } from "viem";
+import { withNexus } from "../../../../../packages/test-utils/src/onchain/smart-account";
 import {
   GNO,
   HONEYSWAP_ROUTER,
@@ -133,6 +137,14 @@ describeCommand("swap", {
       },
     },
     {
+      name: "does not round a tolerance below half a basis point up to one",
+      script: `swaps:swap 100e18 ${WXDAI} to ${GNO} --only [honeyswap] --slippage 0.0049999999999999999999`,
+      setup: () => quoteOut(HONEYSWAP_ROUTER, [WXDAI, GNO], AMOUNT),
+      validate: (actions, _interpreter, quoted: bigint) => {
+        expect(decodeSwap(actions.at(-1)).args?.[1]).to.eq(quoted);
+      },
+    },
+    {
       name: "applies a custom --slippage percentage to the quote",
       script: `swaps:swap 100e18 ${WXDAI} to ${GNO} --only [honeyswap] --slippage 1`,
       setup: () => quoteOut(HONEYSWAP_ROUTER, [WXDAI, GNO], AMOUNT),
@@ -194,6 +206,26 @@ sim:fork --using anvil (
   ],
   errorCases: [
     {
+      name: "refuses --min 0 before approving the swap",
+      script: `swaps:swap 1e18 ${WXDAI} to ${GNO} --only [honeyswap] --min 0`,
+      error: "--min must be greater than zero",
+    },
+    {
+      name: "refuses --min @num(1 / 2) before approving the swap",
+      script: `swaps:swap 1e18 ${WXDAI} to ${GNO} --only [honeyswap] --min @num(1 / 2)`,
+      error: "--min must be greater than zero",
+    },
+    {
+      name: "refuses --slippage 100 before approving the swap",
+      script: `swaps:swap 1e18 ${WXDAI} to ${GNO} --only [honeyswap] --slippage 100`,
+      error: "--min must be greater than zero",
+    },
+    {
+      name: "refuses --deadline 1 before approving the swap",
+      script: `swaps:swap 1e18 ${WXDAI} to ${GNO} --only [honeyswap] --deadline 1`,
+      error: "--deadline has already passed",
+    },
+    {
       name: "should fail with an unknown source",
       script: `swaps:swap 100e18 ${WXDAI} to ${GNO} --only [quantumswap]`,
       error: "--only takes",
@@ -250,3 +282,25 @@ sim:fork --using anvil (
     },
   ],
 });
+
+it("uses the pre-approval recipient, limit and deadline on a live swap", async () => {
+  await withNexus(getPublicClient(), getWalletClients()[0], async (address) => {
+    const interpreter = new Interpreter(evml.registry, {
+      account: address,
+      chainId: 100,
+      transports: getTransports(),
+    });
+    const before = `@bool!(${WXDAI}::!{allowance(address,address)(uint256) @sender ${HONEYSWAP_ROUTER}} == 0)`;
+    await interpreter.interpret(`load swaps
+load sim
+sim:fork --using revm (
+  sim:set-balance @me 100e18
+  set $old @balance(${GNO} ${SOME_ADDRESS})
+  batch !(
+    swaps:wrap 5e18
+    swaps:swap @balance!(${WXDAI} @sender) ${WXDAI} to ${GNO} --via [[pool:${HONEYSWAP_WXDAI_GNO}]] --min @ifElse!(${before} ? 1 : 0) --to @ifElse!(${before} ? ${SOME_ADDRESS} : @sender) --deadline @ifElse!(${before} ? 9999999999 : 1)
+  )
+  sim:expect @bool(@balance(${GNO} ${SOME_ADDRESS}) > $old)
+)`);
+  });
+}, 30000);

@@ -104,6 +104,16 @@ describeCommand("swap-to", {
   ],
   errorCases: [
     {
+      name: "refuses --max 0 before approving the swap",
+      script: `swaps:swap-to 1e18 ${GNO} from ${WXDAI} --via [[pool:${SUSHISWAP_WXDAI_GNO}]] --max 0`,
+      error: "--max must be greater than zero",
+    },
+    {
+      name: "refuses --max 1e18 --deadline 1 before approving the swap",
+      script: `swaps:swap-to 1e18 ${GNO} from ${WXDAI} --via [[pool:${SUSHISWAP_WXDAI_GNO}]] --max 1e18 --deadline 1`,
+      error: "--deadline has already passed",
+    },
+    {
       name: "should fail when the keyword `from` is missing",
       script: `swaps:swap-to 1e18 ${GNO} to ${WXDAI}`,
       error: 'expected keyword "from"',

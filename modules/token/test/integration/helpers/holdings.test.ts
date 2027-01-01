@@ -49,6 +49,8 @@ server.use(
       if (address === HOLDER)
         return HttpResponse.json([
           holding(WXDAI.toLowerCase(), "1500000000000000000000"),
+          holding(WXDAI, "1500000000000000000000"),
+          holding(`0x${"00".repeat(20)}`, "42"),
           holding(SOME_ADDRESS, "1", "ERC-721"),
           holding(GNO, "42000000000000000000"),
           holding(SOME_ADDRESS, "0"),

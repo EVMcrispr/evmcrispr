@@ -264,6 +264,70 @@ describe("Swaps > Universal Router routes on a mainnet fork", () => {
     expect(r.leftInRouter).to.deep.eq([0n, 0n]);
   }, 60_000);
 
+  it("delivers the exact WETH requested when the V4 pool pays ETH", async () => {
+    await swap([v4(ETH, USDC)], {
+      tokenIn: ETH,
+      tokenOut: USDC,
+      amount: 10n ** 18n,
+      kind: "exactIn",
+      limit: 1n,
+    });
+    const amount = 10n ** 15n;
+    const r = await swap(
+      [v4(USDC, ETH)],
+      {
+        tokenIn: USDC,
+        tokenOut: WETH,
+        amount,
+        kind: "exactOut",
+        limit: 100_000_000n,
+      },
+      [ETH, WETH],
+    );
+    expect(r.received).to.eq(amount);
+    expect(r.leftInRouter).to.deep.eq([0n, 0n]);
+  }, 60_000);
+
+  it("pays for exact output in WETH and refunds unused WETH when the V4 pool takes ETH", async () => {
+    const limit = 10n ** 18n;
+    await send({ to: WETH, value: limit });
+    const amount = 10_000_000n;
+    const r = await swap(
+      [v4(ETH, USDC)],
+      { tokenIn: WETH, tokenOut: USDC, amount, kind: "exactOut", limit },
+      [ETH, WETH],
+    );
+    expect(r.received).to.eq(amount);
+    expect(r.spent > 0n && r.spent < limit).to.be.true;
+    expect(r.leftInRouter).to.deep.eq([0n, 0n]);
+  }, 60_000);
+
+  it("returns change as ETH and delivers ETH when the V4 pool trades WETH", async () => {
+    const limit = 10n ** 18n;
+    const amount = 10_000_000n;
+    const r = await swap(
+      [v4(WETH, USDC)],
+      { tokenIn: ETH, tokenOut: USDC, amount, kind: "exactOut", limit },
+      [ETH, WETH],
+    );
+    expect(r.received).to.eq(amount);
+    expect(r.spent > 0n && r.spent < limit).to.be.true;
+    expect(r.leftInRouter).to.deep.eq([0n, 0n]);
+    const back = await swap(
+      [v4(USDC, WETH)],
+      {
+        tokenIn: USDC,
+        tokenOut: ETH,
+        amount: r.spent / 2n,
+        kind: "exactOut",
+        limit: amount,
+      },
+      [ETH, WETH],
+    );
+    expect(back.received).to.eq(r.spent / 2n);
+    expect(back.leftInRouter).to.deep.eq([0n, 0n]);
+  }, 60_000);
+
   it("splits an input between two paths and sweeps what both deliver", async () => {
     // The DAI to sell.
     await swap([v4(ETH, USDC), v3(USDC, WETH, 500), v2(WETH, DAI)], {

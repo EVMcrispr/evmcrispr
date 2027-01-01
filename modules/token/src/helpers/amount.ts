@@ -17,6 +17,7 @@ import {
   rawParam,
   readTarget,
   targetCallParam,
+  tokenRead,
   toWord,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
@@ -107,23 +108,27 @@ export default defineHelper({
     }
     // A power of ten fits in one word through 10^77. Cut the reply before
     // using it as an argument, even if the contract returns trailing words.
+    const decimals = async () => {
+      const read = targetCallParam(
+        ctx,
+        token,
+        toFunctionSelector("function decimals()"),
+      );
+      if (typeof token === "string") return firstWordParam(ctx, read);
+      const currency = getChainNativeCurrency(await ctx.module.getChain());
+      return tokenRead(
+        ctx,
+        token,
+        rawParam(toWord(BigInt(currency.decimals))),
+        read,
+      ).param;
+    };
     const scale =
       native !== undefined
         ? rawParam(toWord(10n ** BigInt(native)))
         : opReadParam(ctx, opSelector("exp"), [
             rawParam(toWord(10n)),
-            constrainWord(
-              ctx,
-              firstWordParam(
-                ctx,
-                targetCallParam(
-                  ctx,
-                  token,
-                  toFunctionSelector("function decimals()"),
-                ),
-              ),
-              constraint("Lte", 77n),
-            ),
+            constrainWord(ctx, await decimals(), constraint("Lte", 77n)),
           ]);
     return liveRead(
       denominator === 1n

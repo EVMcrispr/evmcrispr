@@ -1,5 +1,6 @@
 import { getChainNativeCurrency, resolveToken } from "@evmcrispr/module-std";
-import { defineValueHelper, knownToBe, read } from "@evmcrispr/sdk/onchain";
+import { text } from "@evmcrispr/sdk";
+import { defineValueHelper, eq, read, when } from "@evmcrispr/sdk/onchain";
 import { parseAbi, zeroAddress } from "viem";
 
 const abi = parseAbi(["function symbol() view returns (string)"]);
@@ -22,7 +23,9 @@ export default defineValueHelper({
     tokenSymbol: (token, module) => resolveToken(module, String(token)),
   },
   value: async ({ tokenSymbol: token }, module) =>
-    knownToBe(token, zeroAddress)
-      ? getChainNativeCurrency(await module.getChain()).symbol
-      : read(token, abi, "symbol"),
+    when(
+      eq(token, zeroAddress),
+      text(getChainNativeCurrency(await module.getChain()).symbol),
+      read(token, abi, "symbol"),
+    ),
 });

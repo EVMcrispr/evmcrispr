@@ -8,6 +8,7 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
+  assertSmartComparison,
   buildApprovalActions,
   parseAmount,
   skipsApproval,
@@ -38,6 +39,8 @@ export default defineCommand({
     {
       name: "rate",
       type: "number",
+      explicitZero: true,
+      snapshot: true,
       runtime: true,
       description:
         "Flow rate in wei per second (e.g. 1000e18/mo); may be 0 for end-only schedules",
@@ -52,6 +55,7 @@ export default defineCommand({
       name: "receiver",
       type: "address",
       runtime: true,
+      snapshot: true,
       description: "Stream receiver",
     },
   ],
@@ -65,6 +69,7 @@ export default defineCommand({
     {
       name: "start-window",
       runtime: true,
+      snapshot: true,
       type: "number",
       description:
         "How long after --start the keeper may still open the stream (default 3d)",
@@ -104,21 +109,38 @@ export default defineCommand({
     );
     const superToken = await resolveSuperToken(module, token);
 
-    const start =
+    const start = await snapshotSmartAmount(
+      module,
       opts.start === undefined
         ? 0n
-        : parseAmount(opts.start, module, "--start");
-    const end =
-      opts.end === undefined ? 0n : parseAmount(opts.end, module, "--end");
+        : parseAmount(opts.start, module, "--start"),
+    );
+    const end = await snapshotSmartAmount(
+      module,
+      opts.end === undefined ? 0n : parseAmount(opts.end, module, "--end"),
+    );
     if (start === 0n && end === 0n) {
       throw new ErrorException(
         "schedule-flow needs at least one of --start or --end",
       );
     }
+    if (start !== 0n && end !== 0n)
+      await assertSmartComparison(
+        module,
+        end,
+        ">",
+        start,
+        "--end must be later than --start",
+      );
+    if (opts["start-window"] !== undefined && start === 0n)
+      throw new ErrorException("--start-window requires --start");
+    // The scheduler requires a zero delay when there is no start date.
     const startWindow =
-      opts["start-window"] === undefined
-        ? 259200n // 3d — how late the keeper may still start the stream
-        : parseDuration(opts["start-window"], "--start-window", module);
+      start === 0n
+        ? 0n
+        : opts["start-window"] === undefined
+          ? 259200n // 3d — how late the keeper may still start the stream
+          : parseDuration(opts["start-window"], "--start-window", module);
     const startAmount = await snapshotSmartAmount(
       module,
       opts["start-amount"] === undefined
@@ -148,7 +170,7 @@ export default defineCommand({
           account,
           scheduler,
           permissions,
-          flowRate,
+          start === 0n ? 0n : flowRate,
         )),
       );
       if (opts["start-amount"] !== undefined) {

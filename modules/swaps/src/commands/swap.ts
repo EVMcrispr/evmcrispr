@@ -29,6 +29,7 @@ export default defineCommand({
     {
       name: "min",
       runtime: true,
+      snapshot: true,
       type: "number",
       description: "Minimum output in base units (overrides --slippage)",
     },
@@ -54,12 +55,14 @@ export default defineCommand({
       name: "to",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Recipient of the output (defaults to the connected account)",
     },
     {
       name: "deadline",
       runtime: true,
+      snapshot: true,
       type: "number",
       description:
         "Unix timestamp after which the swap reverts (default: 20 minutes after the latest block)",

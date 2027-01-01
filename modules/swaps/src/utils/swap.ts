@@ -14,10 +14,9 @@ import {
 } from "@evmcrispr/sdk";
 import {
   approvalsFor,
-  getSmartCompileContext,
   isRuntimeValue,
   type Live,
-  positiveRuntimeAmount,
+  parseAmount,
   type SmartAmount,
   skipsApproval,
 } from "@evmcrispr/sdk/onchain";
@@ -86,11 +85,7 @@ export async function runSwap(
     );
 
   const amountName = exactIn ? "<amount>" : "<amountOut>";
-  const amount: SmartAmount = isRuntimeValue(rawAmount)
-    ? positiveRuntimeAmount(module, rawAmount)
-    : Num(rawAmount as never).toBigInt();
-  if (!isRuntimeValue(amount) && amount <= 0n)
-    throw new ErrorException(`${amountName} must be greater than zero`);
+  const amount = parseAmount(rawAmount, module, amountName);
 
   const only = onlyNames(opts.only);
   if (only && opts.via !== undefined)
@@ -104,9 +99,7 @@ export async function runSwap(
   const boundName = exactIn ? "min" : "max";
   const bound = exactIn ? opts.min : opts.max;
   const slippageBps = pctToBps(
-    opts.slippage !== undefined
-      ? Num(opts.slippage as never).toNumber()
-      : DEFAULT_SLIPPAGE_PCT,
+    opts.slippage !== undefined ? Num(opts.slippage) : DEFAULT_SLIPPAGE_PCT,
   );
 
   let route: SwapRoute | undefined =
@@ -116,12 +109,7 @@ export async function runSwap(
 
   let limit: SmartAmount;
   if (bound !== undefined) {
-    limit = isRuntimeValue(bound) ? bound : Num(bound as never).toBigInt();
-    if (isRuntimeValue(limit))
-      limit = await interpreters.batchContext!.smartState!.snapshot(
-        getSmartCompileContext(module)!,
-        limit,
-      );
+    limit = parseAmount(bound, module, `--${boundName}`);
     if (!route) {
       if (isRuntimeValue(amount))
         throw new ErrorException(
@@ -145,11 +133,25 @@ export async function runSwap(
       ? await quoteRoute(module, route, req)
       : await findRoute(module, req, only);
     route = quote.route;
-    limit = exactIn
-      ? applySlippageDown(quote.amountOut, slippageBps)
-      : applySlippageUp(quote.amountIn, slippageBps);
+    limit = parseAmount(
+      exactIn
+        ? applySlippageDown(quote.amountOut, slippageBps)
+        : applySlippageUp(quote.amountIn, slippageBps),
+      module,
+      `--${boundName}`,
+    );
   }
 
+  const deadline =
+    opts.deadline === undefined
+      ? await defaultDeadline(module)
+      : parseAmount(opts.deadline, module, "--deadline");
+  if (
+    opts.deadline !== undefined &&
+    !isRuntimeValue(deadline) &&
+    deadline < (await (await module.getClient()).getBlock()).timestamp
+  )
+    throw new ErrorException("--deadline has already passed");
   const skipApproval = skipsApproval(opts);
   const plan = buildRoute(module, route, {
     chainId,
@@ -160,12 +162,7 @@ export async function runSwap(
     from: owner,
     limit,
     recipient,
-    deadline:
-      opts.deadline === undefined
-        ? await defaultDeadline(module)
-        : isRuntimeValue(opts.deadline)
-          ? opts.deadline
-          : Num(opts.deadline as Num).toBigInt(),
+    deadline,
     skipApproval,
   });
 

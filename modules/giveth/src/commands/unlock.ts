@@ -8,7 +8,7 @@ import {
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
 import { requireGivpower, roundLockedAmount } from "../utils/givpower";
-import { recordVirtual } from "../utils/ledger";
+import { recordVirtual, virtualOf } from "../utils/ledger";
 
 export default defineCommand({
   smartSupport: { kind: "runtime" },
@@ -36,6 +36,10 @@ export default defineCommand({
     const connected = await module.getSender();
     const accounts =
       account && account.length > 0 ? account.map(unwrap) : [connected];
+    const action = encodeAction(deployment.lm, "unlock(address[],uint256)", [
+      accounts,
+      isRuntimeValue(round) ? round : Num(round),
+    ]);
 
     // Virtual accounting only tracks the connected account (the one whose
     // balances gate later max amounts in the same script).
@@ -47,27 +51,27 @@ export default defineCommand({
           typeof a === "string" && a.toLowerCase() === connected.toLowerCase(),
       )
     ) {
-      const freed = await roundLockedAmount(
-        module,
-        deployment,
-        connected,
-        Num(round).toBigInt(),
-      );
-      recordVirtual(module, interpreters, chainId, connected, {
-        locked: -freed,
-        unlocked: freed,
-      });
+      const index = Num(round).toBigInt();
+      const key = `round:${index}` as const;
+      if (
+        !virtualOf(module, interpreters.batchContext, chainId, connected, key)
+      ) {
+        const freed = await roundLockedAmount(
+          module,
+          deployment,
+          connected,
+          index,
+        );
+        recordVirtual(module, interpreters, chainId, connected, {
+          [key]: freed,
+          locked: -freed,
+          unlocked: freed,
+        });
+      }
     }
 
     return report
       .task(phrase("Unlock the GIVpower of round $round", { round }))
-      .send(
-        "unlock",
-        encodeAction(deployment.lm, "unlock(address[],uint256)", [
-          accounts,
-          isRuntimeValue(round) ? round : Num(round),
-        ]),
-        { noun: "unlock" },
-      );
+      .send("unlock", action, { noun: "unlock" });
   },
 });

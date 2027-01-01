@@ -64,6 +64,16 @@ export function integer(value: unknown, label: string): bigint {
   return result;
 }
 
+/** Exclusive close of a trading window, by default the final one.
+ * A short window closes before the next interval starts. */
+export function windowEnd(
+  start: bigint,
+  schedule: TwapSchedule,
+  index = schedule.n - 1n,
+): bigint {
+  return start + index * schedule.t + (schedule.span || schedule.t);
+}
+
 export function validateSchedule(schedule: TwapSchedule, now?: bigint): void {
   const { sellToken, buyToken, partSellAmount, minPartLimit, t0, n, t, span } =
     schedule;
@@ -92,7 +102,7 @@ export function validateSchedule(schedule: TwapSchedule, now?: bigint): void {
   if (now !== undefined && t0 !== 0n && t0 < now)
     throw new ErrorException("--start must not be in the past");
   const start = t0 || now || 0n;
-  const lastValidTo = start + (n - 1n) * t + (span || t) - 1n;
+  const lastValidTo = windowEnd(start, schedule) - 1n;
   if (lastValidTo > MAX_UINT32)
     throw new ErrorException("TWAP schedule exceeds CoW's uint32 expiry range");
   if (partSellAmount * n > maxUint256 || minPartLimit * n > maxUint256)
@@ -154,7 +164,7 @@ export async function readOrderState(
     }),
   ]);
   const start = schedule.t0 || BigInt(cabinet);
-  return { schedule, registered, start, end: start + schedule.n * schedule.t };
+  return { schedule, registered, start };
 }
 
 export const cowTwap: TwapAdapter = {

@@ -15,6 +15,7 @@ export default defineCommand({
     {
       name: "rate",
       type: "number",
+      explicitZero: true,
       runtime: true,
       description:
         "Flow rate in wei per second (e.g. 1000e18/mo), or 0 to stop",

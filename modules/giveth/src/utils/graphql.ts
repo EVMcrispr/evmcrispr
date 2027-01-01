@@ -5,7 +5,7 @@ import {
   overlaid,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
-import { getAddress } from "viem";
+import { getAddress, isAddress, zeroAddress } from "viem";
 import { CORS_PROXY_PREFIX, GIVETH_GRAPHQL_URL } from "../addresses";
 
 export interface GivethProject {
@@ -32,7 +32,7 @@ export function cleanSlug(slug: string): string {
 }
 
 export async function postGraphql(
-  _module: Module,
+  module: Module,
   query: string,
   variables: Record<string, unknown>,
   headers: Record<string, string> = {},
@@ -40,7 +40,7 @@ export async function postGraphql(
   return fetchGraphql(
     CORS_PROXY_PREFIX + GIVETH_GRAPHQL_URL,
     { query, variables },
-    { service: "Giveth", headers },
+    { service: "Giveth", headers, signal: module.context.signal },
   );
 }
 
@@ -64,6 +64,22 @@ query GetProject($slug: String!) {
 }
 `;
 
+/** GraphQL returns IDs both as decimal strings and as numbers. */
+function givethId(value: unknown, name: string): number {
+  const id =
+    typeof value === "string" && /^[0-9]+$/.test(value) ? Number(value) : value;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
+    throw new ErrorException(`Giveth returned an invalid ${name} id`);
+  return id;
+}
+
+function projectIdentity(project: { id?: unknown; slug?: unknown } | null) {
+  const id = givethId(project?.id, "project");
+  if (typeof project?.slug !== "string" || !cleanSlug(project.slug).trim())
+    throw new ErrorException("Giveth returned an invalid project slug");
+  return { id, slug: cleanSlug(project.slug) };
+}
+
 export async function fetchProject(
   module: Module,
   slug: string,
@@ -74,37 +90,57 @@ export async function fetchProject(
     throw new ErrorException("Project not found");
   }
   return {
-    ...project,
-    id: Number(project.id),
-    slug: cleanSlug(project.slug),
+    ...projectIdentity(project),
     addresses: project.addresses ?? [],
     anchorContracts: project.anchorContracts ?? [],
   };
+}
+
+function uniqueAddress(entries: { address: string }[], kind: string): Address {
+  const addresses = new Set(
+    entries.map(({ address }) => {
+      if (
+        typeof address !== "string" ||
+        !isAddress(address, { strict: false }) ||
+        address === zeroAddress
+      )
+        throw new ErrorException(`Giveth returned an invalid ${kind} address`);
+      return getAddress(address);
+    }),
+  );
+  if (addresses.size !== 1)
+    throw new ErrorException(
+      `Giveth returned conflicting ${kind} addresses on this chain`,
+    );
+  return [...addresses][0];
 }
 
 export function getRecipientAddress(
   project: GivethProject,
   chainId: number,
 ): Address {
-  const entry = project.addresses.find(
-    (a) => a.networkId === chainId && a.isRecipient && a.chainType === "EVM",
+  const entries = project.addresses.filter(
+    (a) =>
+      a.networkId === chainId &&
+      a.isRecipient === true &&
+      a.chainType === "EVM",
   );
-  if (!entry) {
+  if (entries.length === 0) {
     throw new ErrorException("Project doesn't have an address on this chain");
   }
-  return getAddress(entry.address);
+  return uniqueAddress(entries, "recipient");
 }
 
 export function getAnchor(project: GivethProject, chainId: number): Address {
-  const entry = project.anchorContracts.find(
-    (a) => a.networkId === chainId && a.isActive,
+  const entries = project.anchorContracts.filter(
+    (a) => a.networkId === chainId && a.isActive === true,
   );
-  if (!entry) {
+  if (entries.length === 0) {
     throw new ErrorException(
       "Project doesn't have an anchor contract on this chain (recurring donations are only available on Optimism and Base)",
     );
   }
-  return getAddress(entry.address);
+  return uniqueAddress(entries, "anchor");
 }
 
 const USER_QUERY = `
@@ -130,8 +166,8 @@ export async function fetchUserId(
 ): Promise<number | undefined> {
   return overlaid(module, userOverlayKey(address), async () => {
     const data = await postGraphql(module, USER_QUERY, { address });
-    const id = data?.userByAddress?.id;
-    return id == null ? undefined : Number(id);
+    if (data?.userByAddress === null) return undefined;
+    return givethId(data?.userByAddress?.id, "user");
   });
 }
 
@@ -160,14 +196,24 @@ export async function fetchPowerBoostings(
 ): Promise<PowerBoosting[]> {
   return overlaid(module, boostingsOverlayKey(userId), async () => {
     const data = await postGraphql(module, BOOSTINGS_QUERY, { userId });
-    const boostings = data?.getPowerBoosting?.powerBoostings ?? [];
-    return boostings.map((b: any) => ({
-      percentage: b.percentage,
-      project: {
-        id: Number(b.project?.id),
-        slug: cleanSlug(b.project?.slug ?? ""),
-      },
-    }));
+    const boostings = data?.getPowerBoosting?.powerBoostings;
+    if (!Array.isArray(boostings))
+      throw new ErrorException("Giveth didn't return the current allocation");
+    const active = new Set<number>();
+    return boostings.map((row) => {
+      const percentage = row?.percentage;
+      if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100)
+        throw new ErrorException("Giveth returned an invalid boost allocation");
+      const project = projectIdentity(row.project);
+      if (percentage > 0) {
+        if (active.has(project.id))
+          throw new ErrorException(
+            "Giveth returned a duplicate project in the boost allocation",
+          );
+        active.add(project.id);
+      }
+      return { percentage, project };
+    });
   });
 }
 
@@ -218,7 +264,7 @@ export async function recordDonation(
   if (id == null) {
     throw new ErrorException("Giveth didn't confirm the donation record");
   }
-  return Number(id);
+  return givethId(id, "donation");
 }
 
 // Recurring donations (Superfluid streams to anchor contracts) have their
@@ -286,7 +332,7 @@ export async function createRecurringDonation(
       "Giveth didn't confirm the recurring donation record",
     );
   }
-  return Number(id);
+  return givethId(id, "donation");
 }
 
 /**
@@ -332,7 +378,7 @@ export async function updateRecurringDonation(
       "Giveth didn't confirm the recurring donation update",
     );
   }
-  return Number(id);
+  return givethId(id, "donation");
 }
 
 /** Mark a recurring donation verified once its transaction has confirmed. */
@@ -347,7 +393,9 @@ export async function verifyRecurringDonation(
     { donationId, status: "verified" },
     { Authorization: `Bearer ${jwt}`, authVersion: "2" },
   );
-  if (data?.updateRecurringDonationStatus?.id == null) {
+  if (
+    givethId(data?.updateRecurringDonationStatus?.id, "donation") !== donationId
+  ) {
     throw new ErrorException(
       "Giveth didn't confirm the recurring donation status update",
     );
@@ -374,7 +422,9 @@ export async function setPowerBoostings(
     { projectIds, percentages },
     { Authorization: `Bearer ${jwt}`, authVersion: "2" },
   );
-  if (!data?.setMultiplePowerBoosting) {
+  const saved = data?.setMultiplePowerBoosting;
+  if (!Array.isArray(saved) || !saved.length) {
     throw new ErrorException("Giveth didn't confirm the boost update");
   }
+  for (const boost of saved) givethId(boost?.id, "boost");
 }

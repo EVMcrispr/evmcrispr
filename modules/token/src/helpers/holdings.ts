@@ -37,7 +37,11 @@ export default defineHelper({
       chain !== undefined ? resolveChainId(chain) : await module.getChainId();
     // `null` is the only "this chain has no explorer" answer: a failing
     // request throws, and is no business of a NoExplorer capture.
-    const holdings = await fetchTokenHoldings(chainId, address as Address);
+    const holdings = await fetchTokenHoldings(
+      chainId,
+      address as Address,
+      module.context.signal,
+    );
     // `fail` never returns; `return` says so to the type checker too.
     if (holdings === null)
       return fail(

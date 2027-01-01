@@ -40,9 +40,9 @@ judge it by the keccak digest of the decoded payload, like the other
 string faces, and the string faces splice its envelope directly. The
 native token folds to its constant symbol at build time.
 
-The token may also be a `::!` call that returns its address: the read
-is then made against whatever address that call returns when the
-assertion runs.
+When a `::!` call returns the token address, the assertion reads the
+symbol at that address. The zero address selects the chain's native
+currency symbol.
 
 The argument is the *token*, not the answer: passing an address is the
 useful direction, since the symbol is what comes back. A symbol goes

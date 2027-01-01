@@ -1,6 +1,6 @@
 import { ErrorException, fetchJson, Num } from "@evmcrispr/sdk";
 import type { Address } from "viem";
-import { zeroAddress } from "viem";
+import { isAddress, zeroAddress } from "viem";
 import type Swaps from "..";
 import type { QuoteRequest } from "../types";
 
@@ -47,6 +47,7 @@ async function post<T>(module: Swaps, path: string, body: unknown): Promise<T> {
     service: "Uniswap's API",
     headers: { "x-api-key": String(apiKey) },
     json: body,
+    signal: module.context.signal,
   });
 }
 
@@ -68,41 +69,70 @@ export async function fetchUniswapRoute(
     routingPreference: "BEST_PRICE",
     protocols: ["V2", "V3", "V4"],
   });
-  if (response.routing !== "CLASSIC" || !response.quote.route?.length)
+  const route = response?.quote?.route;
+  if (response?.routing !== "CLASSIC" || !Array.isArray(route) || !route.length)
     throw new ErrorException(
-      `Uniswap's API answered with a ${response.routing} quote, which has no pool route`,
+      `Uniswap's API answered with a ${response?.routing ?? "malformed"} quote, which has no pool route`,
     );
-  return toVia(response.quote.route, req.kind);
+  return toVia(route, req);
 }
 
 /** An API route as `--via`: one path as its pools, several as split
  *  paths weighed by the amount each takes. */
-export function toVia(route: ApiPool[][], kind: QuoteRequest["kind"]) {
+function toVia(route: ApiPool[][], { kind, amount }: QuoteRequest) {
+  if (route.some((path) => !Array.isArray(path) || !path.length))
+    throw new ErrorException("Uniswap's API returned an empty path");
   const paths = route.map((path) => path.map(poolRecord));
   if (paths.length === 1) return paths[0];
   if (kind === "exactOut")
     throw new ErrorException(
       "Uniswap's API split this exact-output route, which a swap cannot run: buy the amount in parts, or sell an exact input",
     );
-  return route.map((path, i) => [
-    ["share", Num.fromBigInt(BigInt(path[0].amountIn ?? "0"))],
+  const shares = route.map(([pool]) => {
+    const share = integer(pool.amountIn, "amountIn");
+    if (share <= 0n)
+      throw new ErrorException("Uniswap's API returned a zero amountIn");
+    return share;
+  });
+  if (shares.reduce((a, b) => a + b, 0n) !== amount)
+    throw new ErrorException(
+      "Uniswap's API split does not match the requested amount",
+    );
+  return shares.map((share, i) => [
+    ["share", Num.fromBigInt(share)],
     ["hops", paths[i]],
   ]);
 }
 
+function integer(value: unknown, name: string) {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+    return BigInt(value);
+  if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
+  throw new ErrorException(`Uniswap's API returned an invalid ${name}`);
+}
+
+function address(value: unknown, name: string): Address {
+  if (typeof value === "string" && isAddress(value, { strict: false }))
+    return value;
+  throw new ErrorException(`Uniswap's API returned an invalid ${name}`);
+}
+
 type PoolRecord = [string, string | Num][];
 function poolRecord(pool: ApiPool): PoolRecord {
-  if (pool.type === "v2-pool" || pool.type === "v3-pool")
-    return [["pool", pool.address]];
-  if (pool.type === "v4-pool")
+  if (pool?.type === "v2-pool" || pool?.type === "v3-pool")
+    return [["pool", address(pool.address, "pool address")]];
+  if (pool?.type === "v4-pool")
     return [
-      ["in", pool.tokenIn.address],
-      ["out", pool.tokenOut.address],
-      ["fee", Num.fromBigInt(BigInt(pool.fee ?? "0"))],
-      ["tickSpacing", Num.fromBigInt(BigInt(pool.tickSpacing ?? "0"))],
-      ["hooks", pool.hooks ?? zeroAddress],
+      ["in", address(pool.tokenIn?.address, "tokenIn")],
+      ["out", address(pool.tokenOut?.address, "tokenOut")],
+      ["fee", Num.fromBigInt(integer(pool.fee ?? "0", "fee"))],
+      [
+        "tickSpacing",
+        Num.fromBigInt(integer(pool.tickSpacing ?? "0", "tickSpacing")),
+      ],
+      ["hooks", address(pool.hooks ?? zeroAddress, "hooks")],
     ];
   throw new ErrorException(
-    `Uniswap's API routed through a ${pool.type}, which a swap cannot run`,
+    `Uniswap's API routed through a ${pool?.type ?? "malformed pool"}, which a swap cannot run`,
   );
 }

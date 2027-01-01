@@ -11,9 +11,9 @@ import spark from "./spark";
 import type { LendingAdapter } from "./types";
 
 /** All adapters, keyed by lowercased name (--using is case-insensitive). */
-export const ADAPTERS: Record<string, LendingAdapter> = Object.fromEntries(
-  [aaveV3, spark, compoundV3].map((a) => [a.name.toLowerCase(), a]),
-);
+export const ADAPTERS: Record<string, LendingAdapter> = Object.create(null);
+for (const adapter of [aaveV3, spark, compoundV3])
+  ADAPTERS[adapter.name.toLowerCase()] = adapter;
 
 /** Preference order for implicit adapter selection. */
 export const DEFAULT_ORDER: LendingAdapter[] = [aaveV3, spark, compoundV3];

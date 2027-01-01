@@ -1,7 +1,7 @@
 import "../../setup";
 import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
-import { decodeFunctionData, parseAbi } from "viem";
+import { decodeFunctionData, maxUint256, parseAbi } from "viem";
 import {
   AAVE_POOL,
   SOME_ADDRESS,
@@ -28,6 +28,20 @@ describeCommand("supply", {
   module: "lending",
   preamble: "load lending",
   cases: [
+    {
+      name: "does not grant unlimited approval for a Compound supply that would repay instead",
+      script: `load sim
+sim:fork --using revm --on mainnet (
+  set $comet 0xA17581A9E3356d9A858b789D68B4d866e593aE94
+  set $weth 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2
+  sim:set-balance @me 100e18
+  lending:supply ${maxUint256} $weth --using CompoundV3 -?/> $refused
+  sim:expect @bool(@get($weth "allowance(address,address)(uint256)" @me $comet) == 0)
+  sim:expect $refused
+)`,
+      validate: () => {},
+      timeout: 120000,
+    },
     {
       name: "supplies a token with auto-approve to the pool",
       script: `lending:supply 100e18 ${WXDAI}`,

@@ -42,4 +42,15 @@ superfluid:schedule-flow 1000e18/mo xDAIx to 0x8790B75cF2BD36a2502A24e0E16AA1B23
 
 <!-- HAND-WRITTEN -->
 
+Rates are rounded down to whole wei per second. Use an explicit `0`
+for an end-only schedule. A nonzero rate smaller than one wei per
+second is rejected.
+
+An end-only schedule uses a zero start window and needs only the
+permission to delete a flow. It leaves the existing rate allowance
+unchanged. With both dates, the end must be later than the start.
+An existing allowance that covers the requested rate is kept. If it
+falls short, the scheduler receives the requested rate in addition to
+the remaining allowance, up to the maximum supported rate.
+
 ## See Also

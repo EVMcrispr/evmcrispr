@@ -1,11 +1,20 @@
 import "../../setup";
-import { expect } from "@evmcrispr/test-utils";
-import { describeCommand } from "@evmcrispr/test-utils/evml";
-import { decodeFunctionData, parseAbi } from "viem";
+import { it } from "bun:test";
 import {
+  expect,
+  getPublicClient,
+  getTransports,
+  getWalletClients,
+} from "@evmcrispr/test-utils";
+import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import { decodeFunctionData, parseAbi } from "viem";
+import { withNexus } from "../../../../../packages/test-utils/src/onchain/smart-account";
+import {
+  CFA_FORWARDER,
   FLOW_SCHEDULER,
   RATE_1000_PER_MONTH,
   RECEIVER,
+  SOME_ADDRESS,
   XDAIX,
 } from "../../fixtures";
 
@@ -26,6 +35,26 @@ describeCommand("schedule-flow", {
   module: "superfluid",
   preamble: "load superfluid",
   cases: [
+    {
+      name: "can schedule an end-only flow on a fork",
+      script: `load sim
+sim:fork --using revm (
+  sim:set-balance @me 100e18
+  superfluid:schedule-flow 0 ${XDAIX} to ${RECEIVER} --end ${END}
+)`,
+      validate: () => {},
+    },
+    {
+      name: "never grants extra create allowance for an end-only schedule",
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --end ${END}`,
+      validate: (actions) => {
+        const { args } = decodeFunctionData({
+          abi: forwarderAbi,
+          data: (actions[0] as any).data,
+        });
+        expect(args?.[3]).to.eq(0n);
+      },
+    },
     {
       name: "grants create+delete to the scheduler and creates a start+end schedule",
       script: `superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --end ${END}`,
@@ -82,7 +111,7 @@ superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --s
     {
       name: "schedules and unschedules on a fork",
       script: `load sim
-sim:fork --using anvil (
+sim:fork --using revm (
   sim:set-balance @me 20000e18
   superfluid:wrap 10000e18 into xDAIx
   superfluid:schedule-flow 1000e18/mo xDAIx to ${RECEIVER} --start ${START} --end ${END}
@@ -95,6 +124,31 @@ sim:fork --using anvil (
     },
   ],
   errorCases: [
+    {
+      name: "still requires whole wei for a rate written without a time unit",
+      script: `superfluid:schedule-flow 1.5 ${XDAIX} to ${RECEIVER} --end ${END}`,
+      error: "takes a whole number",
+    },
+    ...[START, START - 1].map((end) => ({
+      name: `refuses an invalid end ${end} before any grant`,
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --end ${end}`,
+      error: "--end must be later than --start",
+    })),
+    {
+      name: "requires a start date for the start window",
+      script: `superfluid:schedule-flow 0 ${XDAIX} to ${RECEIVER} --start-window 1d --end ${END}`,
+      error: "--start-window requires --start",
+    },
+    {
+      name: "does not read negative dust as a request to stop",
+      script: `superfluid:schedule-flow -1/y ${XDAIX} to ${RECEIVER} --end ${END}`,
+      error: "<rate> must not round to zero",
+    },
+    {
+      name: "does not read positive dust as a request to stop",
+      script: `superfluid:schedule-flow 1/y ${XDAIX} to ${RECEIVER} --end ${END}`,
+      error: "<rate> must not round to zero",
+    },
     {
       name: "should require --start or --end",
       script: `superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER}`,
@@ -119,3 +173,31 @@ sim:fork --using anvil (
     },
   ],
 });
+
+it("preserves a sufficient operator allowance in a smart batch", async () => {
+  await withNexus(getPublicClient(), getWalletClients()[0], async (address) => {
+    const interpreter = new Interpreter(evml.registry, {
+      account: address,
+      chainId: 100,
+      transports: getTransports(),
+    });
+    await interpreter.interpret(`load superfluid
+load sim
+sim:fork --using revm (
+  sim:set-balance @me 100e18
+  batch !(
+    superfluid:grant-flow-operator ${XDAIX} to ${FLOW_SCHEDULER} --permissions "create,delete" --allowance 200
+    superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --end ${END}
+  )
+  set [_ $amount] @get(${CFA_FORWARDER} "getFlowOperatorPermissions(address,address,address)(uint8,int96)" ${XDAIX} @me ${FLOW_SCHEDULER})
+  sim:expect @bool($amount == 200)
+  batch !(
+    superfluid:grant-flow-operator ${XDAIX} to ${FLOW_SCHEDULER} --permissions "create" --allowance 10
+    superfluid:schedule-flow ${XDAIX}::!{decimals()(uint8)} ${XDAIX} to ${SOME_ADDRESS} --start ${START} --end ${END}
+  )
+  set [$permissions $topup] @get(${CFA_FORWARDER} "getFlowOperatorPermissions(address,address,address)(uint8,int96)" ${XDAIX} @me ${FLOW_SCHEDULER})
+  sim:expect @bool($permissions == 5)
+  sim:expect @bool($topup == 28)
+)`);
+  });
+}, 30000);

@@ -11,7 +11,9 @@ export default defineCommand({
   args: [
     {
       name: "categoryId",
+      exactInteger: true,
       type: "number",
+      explicitZero: true,
       runtime: true,
       description: "E-mode category id (0 disables e-mode)",
     },

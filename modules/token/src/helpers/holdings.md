@@ -51,9 +51,11 @@ set $tokens @token:holdings(0x1111111111111111111111111111111111111111 gnosis)
 <!-- HAND-WRITTEN -->
 
 The list comes from the chain's Blockscout instance (keyless), in the
-explorer's order — by fiat value where it knows one. Only fungible tokens
-with a nonzero indexed balance are returned; NFTs and multi-tokens are left
-out. Airdropped spam tokens do appear, since the explorer cannot tell them
+explorer's order — by fiat value where it knows one. Each ERC-20 address
+with a positive indexed balance appears at most once. The helper skips
+the native currency, NFTs, multi-tokens and malformed entries. A list
+with no recognizable token records is treated as an explorer failure.
+Airdropped spam tokens do appear, since the explorer cannot tell them
 apart: a later command that has no use for them (no quote, no liquidity)
 refuses on its own, and capturing that command's own error names turns the
 refusal into a skip.

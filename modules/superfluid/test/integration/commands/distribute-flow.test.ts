@@ -41,6 +41,21 @@ describeCommand("distribute-flow", {
   ],
   errorCases: [
     {
+      name: "still requires whole wei for a rate written without a time unit",
+      script: `superfluid:distribute-flow 1.5 ${XDAIX} to ${SOME_ADDRESS}`,
+      error: "takes a whole number",
+    },
+    {
+      name: "does not read negative dust as a request to stop",
+      script: `superfluid:distribute-flow -1/y ${XDAIX} to ${SOME_ADDRESS}`,
+      error: "<rate> must not round to zero",
+    },
+    {
+      name: "does not read positive dust as a request to stop",
+      script: `superfluid:distribute-flow 1/y ${XDAIX} to ${SOME_ADDRESS}`,
+      error: "<rate> must not round to zero",
+    },
+    {
       name: "should reject negative rates",
       script: `superfluid:distribute-flow -1 ${XDAIX} to ${SOME_ADDRESS}`,
       error: "negative",

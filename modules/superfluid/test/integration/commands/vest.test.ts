@@ -75,6 +75,11 @@ sim:fork --using anvil (
   ],
   errorCases: [
     {
+      name: "checks the derived flow rate even without an automatic grant",
+      script: `superfluid:vest ${(1n << 95n) * 31536000n} ${XDAIX} to ${RECEIVER} over 1y --no-approve true`,
+      error: "maximum flow rate",
+    },
+    {
       name: "should reject a cliff longer than the duration",
       script: `superfluid:vest 12000e18 ${XDAIX} to ${RECEIVER} over 90d --cliff 1y`,
       error: "shorter than the total duration",

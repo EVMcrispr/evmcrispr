@@ -23,8 +23,8 @@
     },
     "./addresses": {
       "bun": "./src/addresses.ts",
-      "types": "./src/addresses.ts",
-      "import": "./src/addresses.ts"
+      "types": "./dist/addresses.d.ts",
+      "import": "./dist/addresses.js"
     }
   },
   "dependencies": {
@@ -46,7 +46,7 @@
   "scripts": {
     "lint": "biome check src",
     "type-check": "tsc -p tsconfig.json",
-    "build": "evmcrispr-build --bundle",
+    "build": "evmcrispr-build --bundle src/index.ts src/addresses.ts",
     "test:unit": "bun test --timeout 30000 ./test/unit",
     "test:integration": "bun test --timeout 30000 ./test/integration",
     "test:coverage": "bun test --timeout 30000 --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-skip-test-files ./test",

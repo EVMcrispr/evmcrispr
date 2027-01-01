@@ -1,7 +1,7 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { defineHelper, Num } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import type Cow from "..";
-import { quoteOrder } from "../order/place";
+import { checkOrderAmount, quoteOrder } from "../order/place";
 
 export default defineHelper({
   name: "quote",
@@ -23,9 +23,7 @@ export default defineHelper({
     { amountIn, tokenIn: { value: tokenIn }, tokenOut: { value: tokenOut } },
   ) {
     const amount = Num(amountIn).toBigInt();
-    if (amount <= 0n) {
-      throw new ErrorException("<amountIn> must be greater than zero");
-    }
+    checkOrderAmount(amount, "<amountIn>");
     let from: Address | undefined;
     try {
       from = await module.getSender();

@@ -1,4 +1,5 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { defineHelper, Num } from "@evmcrispr/sdk";
+import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Swaps from "..";
 import { quoteFor } from "../utils/quote";
 
@@ -41,9 +42,7 @@ export default defineHelper({
       via,
     },
   ) {
-    const amount = Num(amountIn).toBigInt();
-    if (amount <= 0n)
-      throw new ErrorException("<amountIn> must be greater than zero");
+    const amount = parseAmount(amountIn, undefined, "<amountIn>");
     const quote = await quoteFor(
       module,
       { tokenIn, tokenOut, amount },

@@ -70,8 +70,7 @@ export default defineCommand({
       tokenIn,
       tokenOut,
       limit: opts.max === undefined ? undefined : Num(opts.max).toBigInt(),
-      slippage:
-        opts.slippage === undefined ? undefined : Num(opts.slippage).toNumber(),
+      slippage: opts.slippage === undefined ? undefined : Num(opts.slippage),
       recipient: opts.to?.value,
       deadline: opts.deadline,
       skipApproval: skipsApproval(opts),

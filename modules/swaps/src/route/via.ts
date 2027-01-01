@@ -67,15 +67,23 @@ function record(v: unknown, what: string): Record<string, unknown> {
     throw new ErrorException(
       `--via takes pools as records ([pool:<address>] or [out:<token> fee:<n> tickSpacing:<n>]); got ${what}`,
     );
-  return Object.fromEntries(v);
+  const fields: Record<string, unknown> = Object.create(null);
+  for (const [key, value] of v) {
+    if (Object.hasOwn(fields, key))
+      throw new ErrorException(`--via: duplicate ${key} in ${what}`);
+    fields[key] = value;
+  }
+  return fields;
 }
 
 const number = (v: unknown, name: string): bigint => {
   try {
-    return Num(v as never).toBigInt();
+    const n = Num(v);
+    if (n.isInteger()) return n.toBigInt();
   } catch {
-    throw new ErrorException(`--via: ${name} must be a whole number`);
+    // Invalid text and fractional numbers get the same field-specific error.
   }
+  throw new ErrorException(`--via: ${name} must be a whole number`);
 };
 
 const address = (v: unknown, name: string): Address => {
@@ -102,8 +110,11 @@ export function viaPaths(
       const hops = split.hops;
       if (!Array.isArray(hops) || !hops.length)
         throw new ErrorException(`--via: path ${i + 1} has no pools`);
+      const share = number(split.share, "share");
+      if (share <= 0n)
+        throw new ErrorException("--via: each path needs a positive share");
       return {
-        share: number(split.share, "share"),
+        share,
         pools: hops.map((h, j) => record(h, `pool ${j + 1}`)),
       };
     });

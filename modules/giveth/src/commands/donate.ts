@@ -11,7 +11,7 @@ import {
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
-import { erc20Abi, formatUnits, zeroAddress } from "viem";
+import { erc20Abi, formatUnits, maxUint256, zeroAddress } from "viem";
 import type Giveth from "..";
 import { DONATION_HANDLER, GIVETH_TIP_SLUG } from "../addresses";
 import { tipAmount } from "../utils/amounts";
@@ -24,7 +24,7 @@ import {
 } from "../utils/graphql";
 import { projectSlugs } from "../utils/projectSlugs";
 import { saveOnGiveth } from "../utils/record";
-import { sendNow } from "../utils/tx";
+import { type DonationResult, sendNow } from "../utils/tx";
 
 function parseAmounts(value: unknown, count: number): bigint[] {
   if (Array.isArray(value)) {
@@ -102,7 +102,11 @@ export default defineCommand({
     }
     const amounts = parseAmounts(amount, slugs.length);
     const total = amounts.reduce((a, b) => a + b, 0n);
-    const tip = opts.tip === undefined ? 0n : tipAmount(total, opts.tip);
+    const tip = opts.tip === undefined ? 0n : tipAmount(total, Num(opts.tip));
+    if (total + tip > maxUint256)
+      throw new ErrorException(
+        "The donation total including the tip must fit in a uint256",
+      );
     const anonymous = opts.anonymous === true;
 
     const chainId = await module.getChainId();
@@ -123,6 +127,10 @@ export default defineCommand({
     const boosted = await Promise.all(
       slugs.map((slug) => fetchProject(module, slug)),
     );
+    if (new Set(boosted.map((p) => p.id)).size !== boosted.length)
+      throw new ErrorException(
+        "<projects> resolve to the same Giveth project more than once",
+      );
     const recipients = boosted.map((p) => getRecipientAddress(p, chainId));
     const tipProject =
       tip > 0n ? await fetchProject(module, GIVETH_TIP_SLUG) : undefined;
@@ -178,8 +186,7 @@ export default defineCommand({
         leaves: "The donation was sent",
       });
 
-    let txHash: string;
-    let tipTxHash: string | undefined;
+    let result: DonationResult;
     if (!viaContract) {
       const recipient = recipients[0]!;
       const sendTo = (dest: Address, value: bigint): TransactionAction =>
@@ -189,12 +196,14 @@ export default defineCommand({
               dest,
               Num.fromBigInt(value),
             ]);
-      const sends = [asDonation(sendTo(recipient, total))];
-      if (tipRecipient)
-        sends.push(
-          described(sendTo(tipRecipient, tip), "tip Giveth", { noun: "tip" }),
-        );
-      [txHash, tipTxHash] = await sendNow(task, sends, chainId);
+      result = await sendNow(
+        task,
+        [asDonation(sendTo(recipient, total))],
+        chainId,
+        tipRecipient
+          ? described(sendTo(tipRecipient, tip), "tip Giveth", { noun: "tip" })
+          : undefined,
+      );
     } else {
       const allRecipients = [...recipients];
       const allAmounts = [...amounts];
@@ -252,16 +261,13 @@ export default defineCommand({
                 datas,
               ],
             );
-      const hashes = await sendNow(
-        task,
-        [...approvals, asDonation(action)],
-        chainId,
-      );
-      txHash = hashes.at(-1)!;
-      tipTxHash = tipRecipient ? txHash : undefined;
+      result = await sendNow(task, [...approvals, asDonation(action)], chainId);
+      if (tipRecipient) result.tipTxHash = result.txHash;
     }
-    // Over, whatever happens to its record.
-    task.done("Donated");
+    const { txHash, tipTxHash, tipFailure } = result;
+    if (tipFailure && (!jwt || module.context.signal?.aborted))
+      throw tipFailure.error;
+    if (!tipFailure) task.done("Donated");
 
     if (jwt === undefined) {
       report.note("simulation: donation not recorded in Giveth's database");
@@ -276,7 +282,7 @@ export default defineCommand({
       tokenAddress: token as Address,
       projectId: project.id,
       anonymous,
-      useDonationBox: tipProject ? true : undefined,
+      useDonationBox: tipTxHash ? true : undefined,
     }));
     if (tipProject && tipTxHash) {
       records.push({
@@ -303,6 +309,7 @@ export default defineCommand({
         save: () => recordDonation(module, jwt, record),
       })),
     );
+    if (tipFailure) throw tipFailure.error;
     if (failures.length > 0) {
       throw new ErrorException(
         `the donation was sent on-chain (${txHash}) but recording ${failures.length} donation(s) in Giveth's database failed: ${failures[0]}`,

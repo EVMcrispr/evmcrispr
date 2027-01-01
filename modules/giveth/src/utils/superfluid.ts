@@ -125,8 +125,18 @@ export async function resolveDonationSuperToken(
       getAddress(t.extensions.superTokenInfo.underlyingTokenAddress) === given,
   );
   if (asUnderlying) {
+    // The list provides a candidate. Verify which token upgrade() pulls
+    // before calculating an allowance or asking the donor to sign in.
+    const superToken = getAddress(asUnderlying.address);
+    const actual = await client.readContract({
+      address: superToken,
+      abi: superTokenAbi,
+      functionName: "getUnderlyingToken",
+    });
+    if (getAddress(actual) !== given)
+      throw new ErrorException(`${superToken} does not wrap ${given}`);
     return {
-      superToken: getAddress(asUnderlying.address),
+      superToken,
       underlying: given,
       native: false,
     };
@@ -199,18 +209,19 @@ export async function getFlowrate(
  * only here, at encode time.
  */
 export function parseFlowRateOrZero(value: unknown): bigint {
-  let rate: bigint;
+  let exact: Num;
   try {
-    rate = Num(value as string).truncBigInt();
+    exact = Num(value as string);
   } catch {
     throw new ErrorException(
       `<rate> must be a flow rate in wei per second — use a rate literal like 100e18/mo, got ${value}`,
     );
   }
-  if (rate < 0n) {
+  const rate = exact.truncBigInt();
+  if (exact.num < 0n) {
     throw new ErrorException("<rate> must not be negative");
   }
-  if (rate === 0n && Num(value as string).gt(Num(0n))) {
+  if (rate === 0n && exact.num > 0n) {
     throw new ErrorException(
       "<rate> must not floor to zero — a tiny rate like 1/y is 0 wei/second",
     );

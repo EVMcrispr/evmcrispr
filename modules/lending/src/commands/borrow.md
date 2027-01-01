@@ -37,4 +37,11 @@ lending:borrow 50e18 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d
 
 <!-- HAND-WRITTEN -->
 
+Choose an amount below the largest `uint256`. Compound v3 interprets
+that value as a withdrawal of all supplied base tokens. Use
+`lending:withdraw max` for that operation.
+
+On Compound v3 a borrow first uses up any supplied base tokens. Only
+the excess becomes debt.
+
 ## See Also

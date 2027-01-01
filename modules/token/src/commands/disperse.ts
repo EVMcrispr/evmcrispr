@@ -31,6 +31,7 @@ export default defineCommand({
     {
       name: "token",
       runtime: true,
+      snapshot: true,
       type: "address",
       description: "Token address",
     },
@@ -76,10 +77,14 @@ export default defineCommand({
       const arrayAmounts =
         isRuntimeValue(inputAmounts) &&
         /\[\d*\]$/.test(inputAmounts.abiType.type);
+      let limit = smartIterationLimit(opts["max-recipients"]);
       if (arrayAmounts || Array.isArray(inputAmounts)) {
         const n = Array.isArray(inputAmounts)
           ? BigInt(inputAmounts.length)
           : smartArrayLength(module, inputAmounts);
+        // A fixed-size live array has no element beyond its ABI length,
+        // even in a branch the length check will skip at execution.
+        if (typeof n === "bigint") limit = Math.min(Number(n), limit);
         await assertSmartComparison(
           module,
           count,
@@ -100,12 +105,7 @@ export default defineCommand({
       await forEachSmartArray(
         module,
         recipients,
-        Array.isArray(inputAmounts)
-          ? Math.min(
-              inputAmounts.length,
-              smartIterationLimit(opts["max-recipients"]),
-            )
-          : smartIterationLimit(opts["max-recipients"]),
+        limit,
         async ([to, amount]) => {
           await state.append(module, node, {
             actions: [
@@ -129,7 +129,8 @@ export default defineCommand({
     }
     if (isRuntimeValue(recipients)) {
       const length = recipients.abiType.type.match(/^address\[(\d+)\]$/)?.[1];
-      if (length && Number(length) <= 10_000) {
+      if (length) {
+        smartIterationLimit(opts["max-recipients"], Number(length));
         const source = recipients;
         recipients = Array.from({ length: Number(length) }, (_, i) =>
           smartValueElement(module, source, i),

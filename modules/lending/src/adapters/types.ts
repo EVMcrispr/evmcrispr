@@ -35,6 +35,8 @@ export interface LendingActionRequest {
   onBehalfOf: Address | Live;
   /** Withdraw recipient; equals `from` unless --to. */
   to: Address | Live;
+  /** A regular batch can change the supplied balance before a withdrawal. */
+  batched?: boolean;
 }
 
 export interface LendingPlan {

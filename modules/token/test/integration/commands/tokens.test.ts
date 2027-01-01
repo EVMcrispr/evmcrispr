@@ -168,6 +168,11 @@ describeCommand("disperse", {
       error: "<recipients> must contain addresses",
     },
     {
+      name: "rejects a recipient tagged as text even when it spells an address",
+      script: `token:disperse ${GNO} [@str(${SOME_ADDRESS})] 100e18`,
+      error: "<recipients> must contain addresses",
+    },
+    {
       name: "should fail when amounts length does not match recipients",
       script: `token:disperse ${GNO} [${SOME_ADDRESS}] [100e18 50e18]`,
       error: "does not match <recipients> length",

@@ -13,10 +13,13 @@ import type { Address } from "viem";
 import type Cow from "..";
 import { isNative, wrappedNative } from "../utils/wrap";
 import {
+  checkDeadline,
+  checkOrderAmount,
   placeEthFlowOrder,
   placeOrder,
   quoteOrder,
   supportsChain,
+  toValidTo,
 } from "./place";
 
 const DEFAULT_SLIPPAGE_PCT = 0.5;
@@ -30,7 +33,7 @@ export interface OrderArgs {
   tokenOut: Address;
   /** --min (sell) or --max (buy), in base units. */
   limit?: bigint;
-  slippage?: number;
+  slippage?: Num;
   recipient?: Address;
   deadline?: unknown;
   skipApproval: boolean;
@@ -47,9 +50,7 @@ export async function orderCommand(
   if (sameAddress(tokenIn, tokenOut)) {
     throw new ErrorException("<tokenIn> and <tokenOut> are the same token");
   }
-  if (amount <= 0n) {
-    throw new ErrorException("<amount> must be greater than zero");
-  }
+  checkOrderAmount(amount, "<amount>");
   const chainId = await module.getChainId();
   if (!supportsChain(chainId)) {
     throw new ErrorException(`CoWSwap does not serve ${chainLabel(chainId)}`);
@@ -65,6 +66,12 @@ export async function orderCommand(
       "cow:buy pays with an ERC-20: wrap the native token first with swaps:wrap",
     );
   const quoted = native ? wrappedNative(chainId) : tokenIn;
+  const deadline =
+    args.deadline === undefined
+      ? await defaultDeadline(module)
+      : Num(args.deadline).toBigInt();
+  if (args.deadline !== undefined)
+    await checkDeadline(module, toValidTo(deadline));
   let limit = args.limit;
   if (limit === undefined) {
     const bps = pctToBps(args.slippage ?? DEFAULT_SLIPPAGE_PCT);
@@ -81,10 +88,7 @@ export async function orderCommand(
         ? applySlippageDown(quote.amountOut, bps)
         : applySlippageUp(quote.amountIn, bps);
   }
-  const deadline =
-    args.deadline === undefined
-      ? await defaultDeadline(module)
-      : Num(args.deadline as Num).toBigInt();
+  checkOrderAmount(limit, kind === "exactIn" ? "--min" : "--max");
 
   const request = {
     chainId,

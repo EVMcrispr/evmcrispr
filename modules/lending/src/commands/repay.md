@@ -38,10 +38,17 @@ lending:repay 50e18 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d
 
 <!-- HAND-WRITTEN -->
 
+The largest `uint256` has the same meaning as `max` when known as the
+script is built. Both use a debt-based approval. In a smart batch, use
+`max` to read the debt and approve that amount at execution. A live
+numeric amount must be positive and below the largest `uint256`, so it
+cannot silently become an unlimited approval.
+
 ## Repaying `max` with delayed execution
 
-`repay max` reads the current debt when the script builds its actions and
-approves that amount plus a 0.1% interest buffer; the pool then pulls only
+Outside a smart batch, `repay max` reads the current debt when the script
+builds its actions and approves that amount plus a 0.1% interest buffer.
+The pool then pulls only
 what is actually owed at execution time. If the actions execute much later
 than they are built — for example a Safe proposal waiting days for
 signatures — the interest accrued in between can outgrow the buffer and the

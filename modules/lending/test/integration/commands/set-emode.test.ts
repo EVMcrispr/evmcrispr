@@ -40,6 +40,26 @@ sim:fork --using anvil (
   ],
   errorCases: [
     {
+      name: "never rounds a fraction to a different category",
+      script: "lending:set-emode @num(3 / 2)",
+      error: "categoryId",
+    },
+    {
+      name: "checks decimal text before converting it to the category id",
+      script: 'lending:set-emode "0.5"',
+      error: "whole number",
+    },
+    {
+      name: "checks text produced at run time, too",
+      script: 'lending:set-emode @str("0.5")',
+      error: "whole number",
+    },
+    {
+      name: "requires an explicit zero to disable e-mode",
+      script: `lending:set-emode @num(1 / 2)`,
+      error: "must not round to zero",
+    },
+    {
       name: "should reject categories above 255",
       script: "lending:set-emode 300",
       error: "between 0 and 255",

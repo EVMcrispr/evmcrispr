@@ -52,6 +52,7 @@ units at six decimals. A single `mulDiv` drops only the final remainder.
 An ERC-20 supplies its decimals at assertion time. Only the first word
 is used and powers of ten above 10^77 cannot fit in one word. The chain
 supplies native currency decimals, so a known native amount folds when
-the script is built.
+the script is built. A live token address that resolves to zero also
+uses the native currency decimals.
 
 #

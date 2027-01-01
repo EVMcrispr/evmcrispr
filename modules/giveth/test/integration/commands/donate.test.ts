@@ -1,5 +1,5 @@
 import "../../setup";
-import { beforeAll, beforeEach, describe, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, it } from "bun:test";
 import { type Action, isWalletAction } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
@@ -20,6 +20,7 @@ import {
   ZERO_ADDRESS,
 } from "../../fixtures";
 import {
+  givethResponses,
   recordedDonations,
   recordedLogins,
   refusedProjects,
@@ -98,6 +99,8 @@ describe("Giveth > commands > donate > with wallet", () => {
     walletClient = getWalletClients()[0];
   });
 
+  afterEach(() => givethResponses.clear());
+
   beforeEach(() => {
     recordedDonations.length = 0;
     recordedLogins.length = 0;
@@ -108,6 +111,7 @@ describe("Giveth > commands > donate > with wallet", () => {
   const runDonate = async (
     script: string,
     onBox?: (snapshot: Entry) => void,
+    rejectAt?: number,
   ) => {
     const account = walletClient.account!;
     const evm = new Interpreter(evml.registry, {
@@ -122,9 +126,10 @@ describe("Giveth > commands > donate > with wallet", () => {
       if (isWalletAction(action) && action.method === "personal_sign") {
         return walletClient.signMessage({
           account,
-          message: action.params[0],
+          message: { raw: action.params[0] },
         });
       }
+      if (executed.length + 1 === rejectAt) throw new Error("wallet declined");
       executed.push(action);
       return { transactionHash: fakeHash(executed.length), status: "success" };
     };
@@ -132,6 +137,77 @@ describe("Giveth > commands > donate > with wallet", () => {
     await evm.interpret(`load giveth\n${script}`, actionCallback);
     return executed;
   };
+
+  const recipient = (address: string, isRecipient: unknown = true) => ({
+    address,
+    networkId: 100,
+    chainType: "EVM",
+    isRecipient,
+  });
+  for (const [name, id, addresses, message] of [
+    ["zero address", "1", [recipient(ZERO_ADDRESS)], "recipient"],
+    [
+      "conflicting recipients",
+      "1",
+      [recipient(PROJECT_RECIPIENT), recipient(TIP_RECIPIENT)],
+      "recipient",
+    ],
+    [
+      "inactive recipient",
+      "1",
+      [recipient(PROJECT_RECIPIENT, "false")],
+      "address",
+    ],
+    [
+      "rounded project id",
+      "9007199254740993",
+      [recipient(PROJECT_RECIPIENT)],
+      "project id",
+    ],
+  ] as const) {
+    it(`rejects ${name} before login`, async () => {
+      givethResponses.set("projectBySlug", {
+        id,
+        slug: "evmcrispr",
+        addresses,
+      });
+      const error = await runDonate(
+        `giveth:donate 1 ${ZERO_ADDRESS} to evmcrispr`,
+      ).then(
+        () => "",
+        (e) => e.message,
+      );
+      expect(error).to.include(message);
+      expect(recordedLogins).to.have.length(0);
+    });
+  }
+
+  it("rejects two slugs for the same project before signing", async () => {
+    givethResponses.set("projectBySlug", {
+      id: "1",
+      slug: "evmcrispr",
+      addresses: [recipient(PROJECT_RECIPIENT)],
+    });
+    const error = await runDonate(
+      `giveth:donate 1 ${ZERO_ADDRESS} to [evmcrispr old-slug]`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("same Giveth project");
+    expect(recordedLogins).to.have.length(0);
+  });
+
+  it("requires a usable login token before sending", async () => {
+    givethResponses.set("jwt", {});
+    const error = await runDonate(
+      `giveth:donate 1 ${ZERO_ADDRESS} to evmcrispr`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("Giveth sign-in failed");
+  });
 
   it("donates to a single project with a direct transfer and records it", async () => {
     const executed = await runDonate(
@@ -286,6 +362,82 @@ sim:fork --using anvil (
       /^1 of 2 not saved: .*Project not active\. The donation was sent$/,
     );
     expect(last.steps!.map((step) => step.state)).to.eql(["failed", "done"]);
+  });
+
+  it("keeps a half-basis-point tip exact through the transfer", async () => {
+    const executed = await runDonate(
+      `giveth:donate 10000 ${WXDAI} to evmcrispr --tip 1.005`,
+    );
+    const tipTransfer = decodeFunctionData({
+      abi: erc20Abi,
+      data: (executed[1] as any).data,
+    });
+    expect(tipTransfer.args).to.eql([TIP_RECIPIENT, 101n]);
+  });
+
+  it("refuses a tip even slightly above 100% before sign-in", async () => {
+    const error = await runDonate(
+      `giveth:donate 10000 ${WXDAI} to evmcrispr --tip 100.00000000000000000001`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("--tip must be a percentage");
+    expect(recordedLogins).to.have.length(0);
+  });
+
+  it("refuses an overflowing donation total before sign-in", async () => {
+    const error = await runDonate(
+      `giveth:donate ${1n << 255n} ${WXDAI} to [evmcrispr wayback-machine]`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("total");
+    expect(recordedLogins).to.have.length(0);
+  });
+
+  it("records the confirmed donation when a separate tip is declined", async () => {
+    const error = await runDonate(
+      `giveth:donate 100e18 ${WXDAI} to evmcrispr --tip 5`,
+      undefined,
+      2,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("wallet declined");
+    expect(recordedDonations).to.have.length(1);
+    expect(recordedDonations[0]).to.include({
+      transactionId: fakeHash(1),
+      projectId: 1350,
+      amount: 100,
+    });
+    expect(recordedDonations[0].useDonationBox).to.not.eq(true);
+  });
+
+  it("records nothing when the main donation is declined", async () => {
+    const error = await runDonate(
+      `giveth:donate 100e18 ${WXDAI} to evmcrispr --tip 5`,
+      undefined,
+      1,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("wallet declined");
+    expect(recordedDonations).to.have.length(0);
+  });
+
+  it("does not report a malformed donation id as saved", async () => {
+    givethResponses.set("createDonation", false);
+    const error = await runDonate(
+      `giveth:donate 1 ${ZERO_ADDRESS} to evmcrispr`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("recording 1 donation(s)");
   });
 
   it("sends a direct tip as a second transfer linked to the main donation", async () => {

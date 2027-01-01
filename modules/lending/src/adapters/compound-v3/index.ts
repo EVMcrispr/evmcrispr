@@ -1,5 +1,14 @@
-import { ErrorException, encodeAction, sameAddress } from "@evmcrispr/sdk";
 import {
+  type Action,
+  described,
+  ErrorException,
+  encodeAction,
+  sameAddress,
+} from "@evmcrispr/sdk";
+import {
+  assertParamAction,
+  assertSmartComparison,
+  constraint,
   type Expression,
   eq,
   getSmartCompileContext,
@@ -9,10 +18,11 @@ import {
   type SmartAmount,
   smartRead,
   snapshotSmartAmount,
+  staticCallParam,
   when,
 } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
-import { maxUint256, zeroAddress } from "viem";
+import { encodeFunctionData, maxUint256, zeroAddress } from "viem";
 import { COMPOUND_V3 } from "../../addresses";
 import { compounded } from "../../utils/rates";
 import { knownToken, type LendingAdapter } from "../types";
@@ -74,10 +84,56 @@ const compoundV3: LendingAdapter = {
   },
 
   async buildWithdraw(module, req) {
-    const { deployment } = await marketForToken(module, req.chainId, req.token);
+    const { deployment, isBase } = await marketForToken(
+      module,
+      req.chainId,
+      req.token,
+    );
     // maxUint256 withdraws the full supplied balance (base or collateral)
     // without flipping the position into a borrow.
     const amount = req.amount === "max" ? maxUint256 : req.amount;
+    const actions: Action[] = [];
+    // Comet uses the same method to withdraw savings and to open a loan.
+    // Only the base token can be borrowed. Its max sentinel already stops
+    // at the entire supplied balance.
+    if (isBase && amount !== maxUint256) {
+      const message =
+        "CompoundV3 withdrawal exceeds the supplied balance. Use lending:borrow to borrow the base token.";
+      const balance = {
+        abi: cometAbi,
+        functionName: "balanceOf",
+        args: [req.from],
+      } as const;
+      if (getSmartCompileContext(module)) {
+        const supplied = smartRead(
+          module,
+          deployment.comet,
+          "balanceOf(address)",
+          [req.from],
+        );
+        await assertSmartComparison(module, amount, "<=", supplied, message);
+      } else if (req.batched && typeof amount === "bigint") {
+        // Check inside the same transaction, after earlier calls and
+        // after any delay between proposing and executing this batch.
+        const supplied = staticCallParam(
+          deployment.comet,
+          encodeFunctionData(balance),
+          [constraint("Gte", amount)],
+        );
+        actions.push(
+          described(
+            assertParamAction(supplied, message),
+            "check the supplied balance",
+          ),
+        );
+      } else {
+        const supplied = await (await module.getClient()).readContract({
+          address: deployment.comet,
+          ...balance,
+        });
+        await assertSmartComparison(module, amount, "<=", supplied, message);
+      }
+    }
     const action = sameAddress(req.to, req.from)
       ? encodeAction(deployment.comet, "withdraw(address,uint256)", [
           req.token,
@@ -88,7 +144,7 @@ const compoundV3: LendingAdapter = {
           req.token,
           amount,
         ]);
-    return { actions: [action] };
+    return { actions: [...actions, action] };
   },
 
   async buildBorrow(module, req) {

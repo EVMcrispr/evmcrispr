@@ -2,6 +2,7 @@ import { ErrorException, encodeAction, sameAddress } from "@evmcrispr/sdk";
 import {
   compileValue,
   type Expression,
+  type ExpressionInput,
   getSmartCompileContext,
   gt,
   isRuntimeValue,
@@ -20,8 +21,8 @@ import { erc20Abi, maxUint256, zeroAddress } from "viem";
 import { compoundedApr } from "../../utils/rates";
 import { knownToken, type LendingAdapter } from "../types";
 import { oracleAbi, poolAbi } from "./abis";
-import type { AaveStyleMarket } from "./market";
-import { getMarket, readReserve, readVariableDebt } from "./market";
+import type { AaveStyleMarket, ResolvedMarket } from "./market";
+import { getMarket, getOracle, readReserve, readVariableDebt } from "./market";
 
 // Stable-rate borrowing was removed in Aave v3.2; every market built from
 // this factory runs 3.x (or a fork of it), so all borrows and repays are
@@ -42,19 +43,18 @@ export function makeAaveStyleAdapter(
 
   async function listed(
     module: Parameters<typeof readReserve>[0],
-    chainId: number,
-    pool: Address,
+    resolved: ResolvedMarket,
     token: Address | Expression,
   ) {
     const fixed = knownToken(token);
-    if (fixed) await readReserve(module, market, chainId, fixed);
+    if (fixed) await readReserve(module, resolved, fixed);
     return (value: Expression) =>
       fixed
         ? value
         : orStop(
             value,
             ne(
-              read(pool, poolAbi, "getReserveData", [token], {
+              read(resolved.pool, poolAbi, "getReserveData", [token], {
                 word: "aTokenAddress",
               }),
               zeroAddress,
@@ -64,15 +64,32 @@ export function makeAaveStyleAdapter(
           );
   }
 
+  async function debtValue(
+    module: Parameters<typeof readReserve>[0],
+    resolved: ResolvedMarket,
+    account: ExpressionInput,
+    token: Address | Expression,
+  ) {
+    const { pool } = resolved;
+    const checked = await listed(module, resolved, token);
+    // The debt token is read with the balance, so a market that changes it
+    // before the assertion runs is followed.
+    const debtToken = read(pool, poolAbi, "getReserveData", [token], {
+      word: "variableDebtTokenAddress",
+    });
+    return checked(read(debtToken, erc20Abi, "balanceOf", [account]));
+  }
+
   return {
     name,
     kind: "onchain",
     supports: (chainId) => chainId in providers,
 
     async buildSupply(module, req) {
-      const { pool } = await getMarket(module, market, req.chainId);
+      const resolved = await getMarket(module, market, req.chainId);
+      const { pool } = resolved;
       if (!isRuntimeValue(req.token))
-        await readReserve(module, market, req.chainId, req.token);
+        await readReserve(module, resolved, req.token);
       const amount = req.amount as SmartAmount;
       return {
         approvalTarget: pool,
@@ -89,9 +106,10 @@ export function makeAaveStyleAdapter(
     },
 
     async buildWithdraw(module, req) {
-      const { pool } = await getMarket(module, market, req.chainId);
+      const resolved = await getMarket(module, market, req.chainId);
+      const { pool } = resolved;
       if (!isRuntimeValue(req.token))
-        await readReserve(module, market, req.chainId, req.token);
+        await readReserve(module, resolved, req.token);
       // maxUint256 makes the Pool burn the full aToken balance.
       const amount = req.amount === "max" ? maxUint256 : req.amount;
       return {
@@ -106,9 +124,10 @@ export function makeAaveStyleAdapter(
     },
 
     async buildBorrow(module, req) {
-      const { pool } = await getMarket(module, market, req.chainId);
+      const resolved = await getMarket(module, market, req.chainId);
+      const { pool } = resolved;
       if (!isRuntimeValue(req.token))
-        await readReserve(module, market, req.chainId, req.token);
+        await readReserve(module, resolved, req.token);
       return {
         actions: [
           encodeAction(pool, "borrow(address,uint256,uint256,uint16,address)", [
@@ -123,7 +142,8 @@ export function makeAaveStyleAdapter(
     },
 
     async buildRepay(module, req) {
-      const { pool } = await getMarket(module, market, req.chainId);
+      const resolved = await getMarket(module, market, req.chainId);
+      const { pool } = resolved;
       let amount: SmartAmount;
       let approvalAmount: SmartAmount;
       if (req.amount === "max") {
@@ -138,7 +158,7 @@ export function makeAaveStyleAdapter(
         if (ctx) {
           const debt = await compileValue(
             ctx,
-            await this.debt!(module, req.chainId, req.from, req.token),
+            await debtValue(module, resolved, req.from, req.token),
           );
           if (!isRuntimeValue(debt))
             throw new ErrorException("expected a runtime debt read");
@@ -156,8 +176,7 @@ export function makeAaveStyleAdapter(
             throw new ErrorException("A live debtor requires a smart batch");
           const debt = await readVariableDebt(
             module,
-            market,
-            req.chainId,
+            resolved,
             req.onBehalfOf,
             req.token,
           );
@@ -173,7 +192,7 @@ export function makeAaveStyleAdapter(
         }
       } else {
         if (!isRuntimeValue(req.token))
-          await readReserve(module, market, req.chainId, req.token);
+          await readReserve(module, resolved, req.token);
         amount = req.amount;
         approvalAmount = req.amount;
       }
@@ -191,9 +210,10 @@ export function makeAaveStyleAdapter(
     },
 
     async buildSetCollateral(module, req) {
-      const { pool } = await getMarket(module, market, req.chainId);
+      const resolved = await getMarket(module, market, req.chainId);
+      const { pool } = resolved;
       if (!isRuntimeValue(req.token))
-        await readReserve(module, market, req.chainId, req.token);
+        await readReserve(module, resolved, req.token);
       return {
         actions: [
           encodeAction(pool, "setUserUseReserveAsCollateral(address,bool)", [
@@ -226,8 +246,9 @@ export function makeAaveStyleAdapter(
     },
 
     async apy(module, chainId, token, side) {
-      const { pool } = await getMarket(module, market, chainId);
-      const checked = await listed(module, chainId, pool, token);
+      const resolved = await getMarket(module, market, chainId);
+      const { pool } = resolved;
+      const checked = await listed(module, resolved, token);
       return checked(
         compoundedApr(
           read(pool, poolAbi, "getReserveData", [token], {
@@ -242,8 +263,10 @@ export function makeAaveStyleAdapter(
     },
 
     async maxBorrowValue(module, chainId, account, token) {
-      const { pool, oracle } = await getMarket(module, market, chainId);
-      const checked = await listed(module, chainId, pool, token);
+      const resolved = await getMarket(module, market, chainId);
+      const { pool } = resolved;
+      const oracle = await getOracle(module, resolved);
+      const checked = await listed(module, resolved, token);
       const fixed = knownToken(token);
       const scale = fixed
         ? 10n **
@@ -265,14 +288,8 @@ export function makeAaveStyleAdapter(
     },
 
     async debt(module, chainId, account, token) {
-      const { pool } = await getMarket(module, market, chainId);
-      const checked = await listed(module, chainId, pool, token);
-      // The debt token is read with the balance, so a market that changes it
-      // before the assertion runs is followed.
-      const debtToken = read(pool, poolAbi, "getReserveData", [token], {
-        word: "variableDebtTokenAddress",
-      });
-      return checked(read(debtToken, erc20Abi, "balanceOf", [account]));
+      const resolved = await getMarket(module, market, chainId);
+      return debtValue(module, resolved, account, token);
     },
   };
 }

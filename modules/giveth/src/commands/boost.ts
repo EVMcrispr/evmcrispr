@@ -1,4 +1,11 @@
-import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
+import {
+  asNum,
+  defineCommand,
+  ErrorException,
+  Num,
+  pctToBps,
+  phrase,
+} from "@evmcrispr/sdk";
 import type Giveth from "..";
 import { givethLogin } from "../utils/auth";
 import {
@@ -24,25 +31,29 @@ function parsePercentages(value: unknown, count: number): number[] {
       `--with length (${value.length}) does not match <projects> length (${count})`,
     );
   }
-  const percentages = value.map((v) => {
-    const p = Number(v);
-    if (!Number.isFinite(p) || p <= 0 || p > 100) {
+  const points = value.map((v) => {
+    const p = asNum(v);
+    if (!p || p.num <= 0n || p.num > 100n * p.den) {
       throw new ErrorException(
         `--with percentages must be numbers between 0 (exclusive) and 100, got ${v}`,
       );
     }
-    return Math.round(p * 100) / 100;
+    const bps = pctToBps(p);
+    if (!bps)
+      throw new ErrorException("--with percentages must not round to zero");
+    return bps;
   });
-  const total = percentages.reduce((a, b) => a + b, 0);
-  // Mirror impact-graph's tolerance: [100 - 0.01·n, 100.00001].
-  if (total > 100.00001 || total < 100 - 0.01 * count) {
+  const total = points.reduce((a, b) => a + b, 0);
+  // impact-graph allows a shortfall of one basis point per project.
+  if (total > 10000 || total < 10000 - count) {
     throw new ErrorException(
-      `--with percentages must sum to 100, got ${total}`,
+      `--with percentages must sum to 100, got ${total / 100}`,
     );
   }
-  return percentages;
+  return points.map((bps) => bps / 100);
 }
 
+/** Signed changes in basis points, with ties rounded away from zero. */
 function parseDeltas(value: unknown, count: number): number[] {
   if (!Array.isArray(value)) {
     throw new ErrorException("--by must be an array of percentage changes");
@@ -53,21 +64,24 @@ function parseDeltas(value: unknown, count: number): number[] {
     );
   }
   return value.map((v) => {
-    const d = Number(v);
-    if (!Number.isFinite(d) || d === 0 || d < -100 || d > 100) {
+    const d = asNum(v);
+    if (!d || d.num === 0n || d.num < -100n * d.den || d.num > 100n * d.den) {
       throw new ErrorException(
         `--by changes must be non-zero numbers between -100 and 100, got ${v}`,
       );
     }
-    return Math.round(d * 100) / 100;
+    const change = d.num < 0n ? -pctToBps(Num(-d.num, d.den)) : pctToBps(d);
+    if (!change)
+      throw new ErrorException("--by changes must not round to zero");
+    return change;
   });
 }
 
 /** Split 100% evenly at 2-decimal precision, remainder on the first project. */
 function equalSplit(count: number): number[] {
-  const each = Math.floor(10000 / count) / 100;
-  const first = Math.round((100 - each * (count - 1)) * 100) / 100;
-  return [first, ...Array.from({ length: count - 1 }, () => each)];
+  const each = Math.floor(10000 / count);
+  const first = 10000 - each * (count - 1);
+  return [first / 100, ...Array.from({ length: count - 1 }, () => each / 100)];
 }
 
 export default defineCommand({
@@ -156,22 +170,24 @@ export default defineCommand({
       // Start from the existing allocation and shift the given projects;
       // the untouched rest absorbs the net change proportionally. All
       // arithmetic in hundredths of a percent so it stays exact.
-      const toCents = (p: number) => Math.round(p * 100);
       const allocation = new Map<number, number>(
-        current.map((b) => [Number(b.project.id), toCents(b.percentage)]),
+        current.map((b) => [
+          b.project.id,
+          pctToBps(b.percentage, "Current allocation"),
+        ]),
       );
       slugs.forEach((slug, i) => {
         const before = allocation.get(projectIds[i]) ?? 0;
-        const next = before + toCents(deltas[i]);
+        const next = before + deltas[i];
         if (next < 0) {
           throw new ErrorException(
-            `cannot decrease ${slug} by ${-deltas[i]}: it only has ${before / 100}% boosted`,
+            `cannot decrease ${slug} by ${-deltas[i] / 100}: it only has ${before / 100}% boosted`,
           );
         }
         allocation.set(projectIds[i], next);
       });
       const listed = new Set(projectIds);
-      const net = deltas.reduce((a, d) => a + toCents(d), 0);
+      const net = deltas.reduce((a, d) => a + d, 0);
       const rest = [...allocation].filter(
         ([id, c]) => !listed.has(id) && c > 0,
       );
@@ -182,18 +198,19 @@ export default defineCommand({
             `the changes take ${net / 100}% from the other boosted projects, which only have ${restTotal / 100}% boosted`,
           );
         }
-        // Scale the rest to absorb the net change, sticking any rounding
-        // remainder on its largest project.
+        // Floor each proportional share, then assign spare basis points
+        // by largest remainder. Equal remainders keep the original order.
         const target = restTotal - net;
-        const scaled = rest.map(
-          ([id, c]) =>
-            [id, Math.round((c * target) / restTotal)] as [number, number],
+        const scaled = rest.map(([id, c]) => ({
+          id,
+          points: Math.floor((c * target) / restTotal),
+          remainder: (c * target) % restTotal,
+        }));
+        const spare = target - scaled.reduce((a, b) => a + b.points, 0);
+        scaled.sort((a, b) => b.remainder - a.remainder);
+        scaled.forEach(({ id, points }, i) =>
+          allocation.set(id, points + (i < spare ? 1 : 0)),
         );
-        const diff = target - scaled.reduce((a, [, c]) => a + c, 0);
-        if (diff !== 0) {
-          scaled.reduce((m, e) => (e[1] > m[1] ? e : m))[1] += diff;
-        }
-        for (const [id, c] of scaled) allocation.set(id, c);
       } else if (net !== 0) {
         const total = [...allocation.values()].reduce((a, b) => a + b, 0);
         if (total !== 10000) {
@@ -230,7 +247,10 @@ export default defineCommand({
       if (userId === undefined) {
         // Giveth creates the user on first sign-in; stand in for that with
         // an id no real user has.
-        userId = -1;
+        userId = module.offchain.update<number>(
+          "giveth:nextSimUser",
+          (previous) => (previous ?? 0) - 1,
+        );
         module.offchain.set(userOverlayKey(account), userId);
       }
       const allocation: PowerBoosting[] = finalIds.map((id, i) => ({

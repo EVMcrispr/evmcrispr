@@ -111,6 +111,29 @@ const compile = async (body: string, chainId = 1, factory?: Address) =>
 const V4_HOP = `[out:${other} fee:3000 tickSpacing:60]`;
 
 describe("smart swap builders", () => {
+  for (const command of ["wrap", "unwrap"]) {
+    it(`requires a positive ${command} amount`, async () => {
+      for (const amount of [-1, 0])
+        await expect(compile(`swaps:${command} ${amount}`)).rejects.toThrow(
+          "greater than zero",
+        );
+      const live = await compile(
+        `swaps:${command} @balance!(${token} @sender)`,
+      );
+      expect(live.plan.steps.at(-1)?.kind).toBe("composable");
+    });
+
+    it(`refuses to ${command} on an unrecognized network`, async () => {
+      const runner = new Interpreter(tag.registry, {
+        account,
+        chainId: 31337,
+        transports: { 31337: custom({ request: async () => "0x7a69" }) },
+      });
+      await expect(
+        runner.interpret(`load swaps\nswaps:${command} 1`),
+      ).rejects.toThrow("no wrapped-native token");
+    });
+  }
   for (const [source, via, chainId, factory] of [
     ["uniswap-v2", `[[pool:${V2_POOL}]]`, 1, UNISWAP_V2[1].factory],
     ["sushiswap-v2", `[[pool:${V2_POOL}]]`, 1, SUSHISWAP_V2[1].factory],

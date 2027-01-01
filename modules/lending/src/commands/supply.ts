@@ -2,7 +2,7 @@ import { defineCommand, phrase, tokenAmount, unwrap } from "@evmcrispr/sdk";
 import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
-import { rejectNative } from "../utils/amounts";
+import { explicitAmount, rejectNative } from "../utils/amounts";
 import { withApproval } from "../utils/plan";
 
 export default defineCommand({
@@ -37,6 +37,7 @@ export default defineCommand({
       name: "on-behalf-of",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Account credited with the supplied position (defaults to the connected account)",
     },
@@ -52,7 +53,7 @@ export default defineCommand({
     { opts, report },
   ) {
     rejectNative(token);
-    const amountIn = parseAmount(amount, module);
+    const amountIn = explicitAmount(module, parseAmount(amount, module));
     const chainId = await module.getChainId();
     const from = await module.getSender();
     const onBehalfOf = unwrap(opts["on-behalf-of"]) ?? from;

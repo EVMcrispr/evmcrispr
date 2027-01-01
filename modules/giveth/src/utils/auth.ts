@@ -1,7 +1,7 @@
 import type { CommandReport, Module } from "@evmcrispr/sdk";
 import { ErrorException, fetchJson } from "@evmcrispr/sdk";
 
-import { getAddress } from "viem";
+import { getAddress, stringToHex } from "viem";
 import { CORS_PROXY_PREFIX, GIVETH_AUTH_URL } from "../addresses";
 
 const SIWE_STATEMENT = "Login into Giveth services";
@@ -18,13 +18,14 @@ export async function givethLogin(
   const task = report.task("Sign in to Giveth");
   const account = getAddress(await module.getConnectedAccount(true));
   const chainId = await module.getChainId();
+  const signal = module.context.signal;
 
   const nonceRes = await fetchJson(
     `${CORS_PROXY_PREFIX}${GIVETH_AUTH_URL}/nonce`,
-    { service: "Giveth's sign-in" },
+    { service: "Giveth's sign-in", signal },
   );
   const nonce = nonceRes?.message;
-  if (!nonce) {
+  if (typeof nonce !== "string" || !/^[a-zA-Z0-9]{8,}$/.test(nonce)) {
     throw new ErrorException("couldn't obtain a Giveth login nonce");
   }
 
@@ -49,14 +50,18 @@ export async function givethLogin(
   const signature = await task.ask("sign in", {
     type: "wallet",
     method: "personal_sign",
-    params: [message, account],
+    params: [stringToHex(message), account],
   });
 
   const authRes = await fetchJson(
     `${CORS_PROXY_PREFIX}${GIVETH_AUTH_URL}/authentication`,
-    { service: "Giveth's sign-in", json: { signature, message, nonce } },
+    {
+      service: "Giveth's sign-in",
+      json: { signature, message, nonce },
+      signal,
+    },
   );
-  if (!authRes?.jwt) {
+  if (typeof authRes?.jwt !== "string" || !/^[\x21-\x7e]+$/.test(authRes.jwt)) {
     throw new ErrorException(
       `Giveth sign-in failed${authRes?.message ? `: ${authRes.message}` : ""}`,
     );

@@ -1,6 +1,6 @@
 import { getChainNativeCurrency, resolveToken } from "@evmcrispr/module-std";
 import { Num } from "@evmcrispr/sdk";
-import { defineValueHelper, knownToBe, read } from "@evmcrispr/sdk/onchain";
+import { defineValueHelper, eq, read, when } from "@evmcrispr/sdk/onchain";
 import { parseAbi, zeroAddress } from "viem";
 
 // Read as the number it is: checking for a uint8 costs a call on-chain.
@@ -22,7 +22,9 @@ export default defineValueHelper({
     tokenSymbol: (token, module) => resolveToken(module, String(token)),
   },
   value: async ({ tokenSymbol: token }, module) =>
-    knownToBe(token, zeroAddress)
-      ? Num(getChainNativeCurrency(await module.getChain()).decimals)
-      : read(token, abi, "decimals"),
+    when(
+      eq(token, zeroAddress),
+      Num(getChainNativeCurrency(await module.getChain()).decimals),
+      read(token, abi, "decimals"),
+    ),
 });

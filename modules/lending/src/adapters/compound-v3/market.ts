@@ -11,9 +11,6 @@ import type { CometDeployment } from "../../addresses";
 import { COMPOUND_V3 } from "../../addresses";
 import { cometAbi } from "./abis";
 
-// Base token per comet, read once and cached (a comet's base is immutable).
-const baseTokens = new Map<string, Address>();
-
 export function cometsOn(chainId: number): CometDeployment[] {
   const comets = COMPOUND_V3[chainId];
   if (!comets?.length) {
@@ -28,17 +25,12 @@ export async function baseTokenOf(
   module: Module,
   comet: Address,
 ): Promise<Address> {
-  const key = comet.toLowerCase();
-  const cached = baseTokens.get(key);
-  if (cached) return cached;
   const client = await module.getClient();
-  const base = await client.readContract({
+  return client.readContract({
     address: comet,
     abi: cometAbi,
     functionName: "baseToken",
   });
-  baseTokens.set(key, base);
-  return base;
 }
 
 /** The market whose base asset is `token` — the only asset a Comet lends. */

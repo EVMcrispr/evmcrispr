@@ -5,6 +5,7 @@ import { decodeFunctionData, maxUint256, parseAbi } from "viem";
 import {
   AUTOWRAP_MANAGER,
   AUTOWRAP_STRATEGY,
+  SOME_ADDRESS,
   USDC,
   USDCX,
 } from "../../fixtures";
@@ -21,6 +22,17 @@ describeCommand("auto-wrap", {
   module: "superfluid",
   preamble: "load superfluid",
   cases: [
+    {
+      name: "reduces a previous unlimited allowance to the requested cap",
+      script: `load sim
+sim:fork --using anvil --as ${SOME_ADDRESS} (
+  sim:set-balance @me 100e18
+  exec ${USDC} "approve(address,uint256)" ${AUTOWRAP_STRATEGY} ${maxUint256}
+  superfluid:auto-wrap ${USDCX} --allowance 5000e6
+  assert @get(${USDC} "allowance(address,address)(uint256)" @me ${AUTOWRAP_STRATEGY}) == 5000e6
+)`,
+      validate: () => {},
+    },
     {
       name: "approves the strategy (unlimited by default) and creates the wrap schedule",
       script: `superfluid:auto-wrap ${USDCX}`,
@@ -89,6 +101,17 @@ sim:fork --using anvil (
     },
   ],
   errorCases: [
+    ...["", ` --allowance ${maxUint256}`].map((options) => ({
+      name: `requires a finite approval in a smart block${options}`,
+      script: `batch !(\n  superfluid:auto-wrap ${USDCX}${options}\n)`,
+      error:
+        "smart auto-wrap requires an explicit finite --allowance or --no-approve",
+    })),
+    {
+      name: "does not silently ignore the cap with --no-approve",
+      script: `superfluid:auto-wrap ${USDCX} --allowance 5000e6 --no-approve true`,
+      error: "cannot combine --allowance and --no-approve",
+    },
     {
       name: "should require --upper above --lower",
       script: `superfluid:auto-wrap ${USDCX} --lower 14d --upper 7d`,
