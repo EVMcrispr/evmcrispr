@@ -38,7 +38,14 @@ function host(overrides: Partial<ScriptToolsHost> = {}) {
     },
     simulate: async (script): Promise<SimulationResult> => {
       simulated.push(script);
-      return { success: true, logs: ["1.5 ETH"], actions: [] };
+      return {
+        success: true,
+        logs: ["1.5 ETH"],
+        actions: [],
+        chains: {},
+        pendingTasks: [],
+        forks: [],
+      };
     },
     ...overrides,
   };

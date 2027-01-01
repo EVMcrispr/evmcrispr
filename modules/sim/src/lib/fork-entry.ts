@@ -41,7 +41,7 @@ export class ForkEntry {
 
   constructor(
     module: Module,
-    report: CommandReport,
+    report: Pick<CommandReport, "entry">,
     mode: SimMode,
     chainId: number,
     targets: number[],
@@ -83,31 +83,31 @@ export class ForkEntry {
     this.#entry.update({ detail });
   }
 
-  /** The block ended well. A transfer whose chain it never was on is what
-   *  the script forgot. */
+  /** The block ended well. What is still on its way is no failure: it is
+   *  for somebody else to do, or for a later script. */
   ended(pending: PendingDelivery[]): void {
-    // One that is claimed often is in a later script, days after.
-    const unclaimed = pending.filter((d) => d.claim);
-    const undelivered = pending.filter((d) => !d.claim);
-    const missing = [...new Set(undelivered.map((d) => d.dstChainId))];
+    const left = (claim: boolean) => pending.filter((d) => !!d.claim === claim);
+    const undelivered = left(false);
+    const waits = (transfers: PendingDelivery[], what: string) => {
+      const n = transfers.length;
+      const on = [...new Set(transfers.map((d) => chainLabel(d.dstChainId)))];
+      return n
+        ? [
+            `${n} bridge transfer${n === 1 ? " is" : "s are"} ${what} on ${list(on, "and")}`,
+          ]
+        : [];
+    };
     // Chains only a branch not taken would have gone to leave no step.
-    this.#chains = [...this.#visited, ...missing];
+    this.#chains = [
+      ...new Set([...this.#visited, ...undelivered.map((d) => d.dstChainId)]),
+    ];
     this.#draw(true);
-    if (!missing.length) {
-      const n = unclaimed.length;
-      const on = [...new Set(unclaimed.map((d) => chainLabel(d.dstChainId)))];
-      this.#entry.done(
-        `All transactions succeeded ${RAN_ON[this.#mode]}` +
-          (n
-            ? `. ${n} bridge transfer${n === 1 ? " is" : "s are"} left to claim on ${list(on, "and")}`
-            : ""),
-      );
-      return;
-    }
-    const n = undelivered.length;
-    this.#entry.fail(
-      `${n} bridge transfer${n === 1 ? " was" : "s were"} never delivered: ` +
-        `the script did not switch to ${list(missing.map(chainLabel), "or")}`,
+    this.#entry.done(
+      [
+        `All transactions succeeded ${RAN_ON[this.#mode]}`,
+        ...waits(undelivered, "waiting to be delivered"),
+        ...waits(left(true), "left to claim"),
+      ].join(". "),
     );
   }
 

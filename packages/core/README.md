@@ -98,7 +98,7 @@ handlers. A result that cannot be sent back to the worker stops the run.
 
 ## Simulation
 
-With `@evmcrispr/module-sim` registered, `simulate()` runs the script inside a fork (`anvil`, `hardhat`, `tenderly` or the in-process `ethereumjs` backend) and never throws on script failure:
+With `@evmcrispr/module-sim` registered, `simulate()` runs the script in a simulation (`anvil`, `hardhat`, `tenderly` or the in-process `ethereumjs` backend) and never throws on script failure:
 
 ```ts
 import sim from "@evmcrispr/module-sim";

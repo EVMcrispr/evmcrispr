@@ -32,6 +32,9 @@ export interface TransactionAction {
   /** Plain CREATE address bound in the script. Check the mined address
    *  before later commands use it. Never a field of the signed request. */
   expectedContractAddress?: Address;
+  /** It stands, in a simulation, for work that costs nothing live (a
+   *  signature written as a call): no part of an estimated cost. */
+  noGas?: true;
   /** Receipt event outcome required by the command that built this action. */
   receiptCheck?: ReceiptCheck;
   /**

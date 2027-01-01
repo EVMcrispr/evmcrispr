@@ -73,6 +73,30 @@ export interface BalanceChange {
 export interface SimBackend {
   transport: Transport;
   handleAction(action: Action): Promise<SyntheticReceipt | undefined>;
+  /**
+   * Records the whole simulated state (accounts, clock, blocks, rules) and
+   * returns what puts it back. Taken between transactions. They nest:
+   * restoring one discards those taken after it, and restoring one that is
+   * gone does nothing, so it can run in a `finally`, also after a call that
+   * failed or was cancelled.
+   */
+  snapshot(): Promise<() => Promise<void>>;
+}
+
+/** The order of a backend's open snapshots: `restore` runs at most once,
+ *  and not at all once an earlier snapshot was restored. */
+export function snapshotStack() {
+  const open: symbol[] = [];
+  return (restore: () => Promise<void> | void): (() => Promise<void>) => {
+    const id = Symbol();
+    open.push(id);
+    return async () => {
+      const at = open.indexOf(id);
+      if (at < 0) return;
+      open.length = at;
+      await restore();
+    };
+  };
 }
 
 /** A stalled upstream (rate limiter that never responds, dead connection)
@@ -279,12 +303,19 @@ export interface ForkBlock {
 /** Block reads share the clock the engine uses. Above the pin the node's
  * blocks belong to a different history, even when their heights match. */
 export function forkBlocks(base: ForkBlock, url: string, signal?: AbortSignal) {
-  const mined = new Map<bigint, bigint>();
+  let mined = new Map<bigint, bigint>();
   const upstream = (params: unknown[]) =>
     rpcFetch(url, "eth_getBlockByNumber", params, signal);
   return {
     remember(number: bigint, timestamp: bigint) {
       mined.set(number, timestamp);
+    },
+    /** Returns what forgets the blocks remembered from now on. */
+    snapshot() {
+      const saved = new Map(mined);
+      return () => {
+        mined = saved;
+      };
     },
     async read(params: unknown[], head: bigint, now: bigint) {
       const [tag, full] = params;

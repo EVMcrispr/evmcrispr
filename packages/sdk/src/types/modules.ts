@@ -3,7 +3,8 @@ import type { BindingsManager } from "../BindingsManager";
 import type { IPFSResolver } from "../IPFSResolver";
 import type { Module } from "../Module";
 import type { ArgDef, ArgType, OptDef } from "../utils/schema";
-import type { EventImportMap, Suggestion } from "../utils/suggestions";
+import type { SimulationSession } from "../utils/simulation";
+import type { EventImportMap } from "../utils/suggestions";
 import type { Value } from "../utils/value";
 import type { Action } from "./actions";
 import type {
@@ -31,15 +32,16 @@ import type { CommandReport } from "./report";
  *  consult the store before the network, so later commands and helpers in
  *  the simulation observe it. Keys follow `<module>:<resource>:<id>`
  *  (`giveth:boostings:<userId>`). The store
- *  lives for one run and `sim:fork` clears it when its block ends, so a
- *  simulated effect never reaches a live command. */
+ *  lives for one run and `sim:fork` puts it back when its block ends, so a
+ *  simulated effect never leaves it. */
 export interface OffchainOverlay {
   get<T>(key: string): T | undefined;
   set<T>(key: string, value: T): void;
   update<T>(key: string, fn: (prev: T | undefined) => T): T;
   delete(key: string): void;
-  /** Drop every entry (`sim:fork` calls this when its block finishes). */
-  clear(): void;
+  /** What puts every entry back to what it is now: a fork takes it when it
+   *  starts, and uses it when it ends. */
+  checkpoint(): () => void;
 }
 
 export interface ModuleContext {
@@ -51,6 +53,9 @@ export interface ModuleContext {
   readonly dryRun?: boolean;
   /** What is read and sent now is of a fork, not of the real chain. */
   readonly simulated?: boolean;
+  /** The simulation the commands run in: the innermost `sim:fork`, or the
+   *  one a host runs the whole script in. Supplied by the `sim` module. */
+  simulation?: SimulationSession;
   /** Text explicitly supplied by the host; never opens files or streams. */
   readonly stdin?: string;
   readonly bindingsManager: BindingsManager;
@@ -136,27 +141,18 @@ export interface ModuleContext {
    *  interpreter's unqualified-helper resolution does. */
   getStd?(): Module | undefined;
 
-  /** Ends the live status boxes opened inside a simulation (`done` with
-   *  `detail`). `sim:fork` calls it when its block returns, after the
-   *  boxes' watches have seen the outcomes that just settled. */
-  endSimulatedBoxes?(detail: string): Promise<void>;
+  /** A simulation starts: gives what ends (`done` with `detail`) the live
+   *  boxes opened inside it, once it is over and their watches have seen the
+   *  outcomes that just settled. */
+  simulationBoxes?(): (detail: string) => Promise<void>;
 
-  /** Set when the host asked a simulation for suggested assertions.
-   *  `sim:fork` reads the options and reports what it found. */
+  /** Set when the host asked a simulation for suggested assertions: each
+   *  scope gives them by chain. */
   readonly suggest?: {
     tolerance: number;
     executor?: Address;
     /** Amounts are asserted exactly (`SuggestEnv.exact`). */
     exact?: boolean;
-    /** `truncated`: the run emitted more than was looked at, so the list
-     *  may be missing suggestions. */
-    /** `error`: the run succeeded but its suggestions could not be given
-     *  with their guarantees (a node that does not report where a
-     *  transaction's currency went); `suggestions` is then empty. */
-    report(
-      suggestions: Suggestion[],
-      info?: { truncated?: boolean; error?: string },
-    ): void;
   };
 }
 

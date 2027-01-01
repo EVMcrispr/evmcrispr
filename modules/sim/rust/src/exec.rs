@@ -42,6 +42,7 @@ struct TxJson {
 /// Every fallible method returns a JSON envelope string — misses are expected
 /// control flow, so structured returns beat exceptions (which would poison the
 /// wasm instance on panic and lose the miss payload).
+#[derive(Clone)]
 pub struct Fork {
     db: CacheDB<MissDb>,
     chain_id: u64,

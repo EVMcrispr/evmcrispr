@@ -109,7 +109,7 @@ export class EvmlScript {
     });
   }
 
-  /** Run the script inside a `sim:fork` fork. Requires the `sim` module
+  /** Run the script in a simulation. Requires the `sim` module
    *  to be registered. */
   simulate(options: SimulateOptions = {}): Promise<SimulationResult> {
     return simulateScript(this.source, this.#registry, this.#config, options);

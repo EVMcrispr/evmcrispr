@@ -208,12 +208,15 @@ A host can ask a simulation which checks would pin down what the run did:
 import { suggestionScript, suggestionSource } from "@evmcrispr/sdk/host";
 
 const result = await evml.script(script).simulate({ suggest: true });
-for (const suggestion of result.suggestions ?? []) {
-  console.log(suggestion.description);
-  console.log(" ", suggestionSource(suggestion) ?? "");
+// By chain: each one's suggestions are checked against its own state.
+for (const { suggestions = [] } of Object.values(result.chains)) {
+  for (const suggestion of suggestions) {
+    console.log(suggestion.description);
+    console.log(" ", suggestionSource(suggestion) ?? "");
+  }
+  // Everything needed to run them: loads, variables, then the lines.
+  console.log(suggestionScript(suggestions));
 }
-// Everything needed to run them: loads, variables, then the lines.
-console.log(suggestionScript(result.suggestions ?? []));
 ```
 
 Each suggestion comes from an event the run emitted and is only returned when

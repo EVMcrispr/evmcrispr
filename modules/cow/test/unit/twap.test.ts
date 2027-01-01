@@ -132,7 +132,7 @@ describe("Cow > TWAP encoding and validation", () => {
   it("keeps provider support separate from spot CoW's intent policy", async () => {
     const module = {
       getChainId: async () => 100,
-      context: { modules: [{ name: "sim", mode: "anvil" }] },
+      context: { modules: [], simulation: { mode: "anvil" } },
     } as unknown as Module;
     expect((await resolveTwap(module)).name).toBe("CoWSwap");
     await expect(resolveTwap(module, "UniswapV3")).rejects.toThrow(

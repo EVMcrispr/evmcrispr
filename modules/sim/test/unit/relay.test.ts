@@ -1,7 +1,6 @@
 import "../setup";
 import { describe, expect, it } from "bun:test";
-import type { ReceiptLog, RelayHandler } from "@evmcrispr/sdk";
-import Sim from "../../src";
+import type { ReceiptLog } from "@evmcrispr/sdk";
 import { matchesSourceEvent } from "../../src/lib/relay";
 
 const TOPIC =
@@ -51,32 +50,6 @@ describe("relay (unit)", () => {
       expect(matchesSourceEvent(log({ topics: [] }), { topic: TOPIC })).toBe(
         false,
       );
-    });
-  });
-
-  describe("Sim relay state", () => {
-    function handler(id: string): RelayHandler {
-      return {
-        id,
-        sourceEvents: () => [{ topic: TOPIC }],
-        parse: async () => null,
-        buildDelivery: async () => [],
-      };
-    }
-
-    it("registers handlers and dedupes by id", () => {
-      const sim = new Sim({} as any);
-      sim.registerRelayHandler(handler("cctp-v2"));
-      sim.registerRelayHandler(handler("across"));
-      sim.registerRelayHandler(handler("cctp-v2"));
-      expect(sim.relayHandlers.map((h) => h.id)).toEqual(["cctp-v2", "across"]);
-    });
-
-    it("starts with no active chain or pending deliveries", () => {
-      const sim = new Sim({} as any);
-      expect(sim.activeChainId).toBeNull();
-      expect(sim.pendingDeliveries).toEqual([]);
-      expect(sim.mode).toBeNull();
     });
   });
 });

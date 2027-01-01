@@ -114,13 +114,14 @@ const fork = defineCommand({
   description: "simulates its block",
   args: [{ name: "block", type: "block", description: "block" }],
   async run(module, { block }, { interpreters }) {
+    const end = module.context.simulationBoxes!();
     try {
       await interpreters.interpretNode(block as BlockExpressionNode, {
         actionCallback: async () => ({ status: "success", blockNumber: 1n }),
         simulation: true,
       });
     } finally {
-      await module.context.endSimulatedBoxes?.("Simulation ended");
+      await end("Simulation ended");
     }
   },
 });

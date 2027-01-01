@@ -23,6 +23,7 @@ import {
   type SimBackend,
   type SimBackendOpts,
   type SyntheticReceipt,
+  snapshotStack,
   syntheticTxHash,
 } from "./backend";
 import { loadRevm } from "./revm/load";
@@ -93,7 +94,7 @@ export async function createRevmBackend(
   const { timestamp: baseTimestamp, baseFee } = forkBlock;
   const blocks = forkBlocks(forkBlock, upstreamRpcUrl, signal);
 
-  const fork = new revm.RevmFork(
+  let fork = new revm.RevmFork(
     BigInt(chainId),
     baseBlockNumber,
     baseTimestamp,
@@ -125,13 +126,13 @@ export async function createRevmBackend(
   const blockTag = numberToHex(baseBlockNumber);
   /** Accounts already seeded (or mutated in-sim) — never re-fetch upstream,
    *  an overwrite would roll back simulated state. */
-  const seededAccounts = new Set<string>();
+  let seededAccounts = new Set<string>();
   /** Slots fetched upstream: one asked for again means no progress. */
-  const seededSlots = new Set<string>();
+  let seededSlots = new Set<string>();
   /** What the run's cheats changed, for the node computing an access list
    *  to see the fork's accounts as the run left them, not as the chain has
    *  them (a Safe's delegatecall runs on code put there for it). */
-  const cheats = new Map<
+  let cheats = new Map<
     string,
     { code?: string; balance?: string; stateDiff?: Record<string, string> }
   >();
@@ -643,5 +644,35 @@ export async function createRevmBackend(
     return undefined;
   }
 
-  return { transport, handleAction };
+  const opened = snapshotStack();
+  async function snapshot() {
+    const saved = {
+      fork: fork.copy(),
+      // What the copy holds: state fetched later is not in it.
+      seededAccounts: new Set(seededAccounts),
+      seededSlots: new Set(seededSlots),
+      cheats: structuredClone(cheats),
+      txCounter,
+      rules,
+      defaultGas,
+      now,
+    };
+    const restoreBlocks = blocks.snapshot();
+    return opened(() => {
+      fork.free();
+      ({
+        fork,
+        seededAccounts,
+        seededSlots,
+        cheats,
+        txCounter,
+        rules,
+        defaultGas,
+        now,
+      } = saved);
+      restoreBlocks();
+    });
+  }
+
+  return { transport, handleAction, snapshot };
 }

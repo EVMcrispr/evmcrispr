@@ -33,7 +33,14 @@ beforeEach(() => {
     tag,
     simulate: async (script) => {
       simulated.push(script);
-      return { success: true, logs: [], actions: [] };
+      return {
+        success: true,
+        logs: [],
+        actions: [],
+        chains: {},
+        pendingTasks: [],
+        forks: [],
+      };
     },
   });
 });

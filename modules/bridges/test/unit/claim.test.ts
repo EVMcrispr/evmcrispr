@@ -1,6 +1,11 @@
 import { expect, it } from "bun:test";
 import { createEvml, Interpreter } from "@evmcrispr/core";
-import { defineModule, type SimulatedTransfer } from "@evmcrispr/sdk";
+import {
+  defineModule,
+  type ModuleContext,
+  type SimulatedTransfer,
+  type SimulationSession,
+} from "@evmcrispr/sdk";
 import { base, mainnet } from "viem/chains";
 import Bridges from "../../src";
 
@@ -9,18 +14,21 @@ it("collects a simulated claim when preparing calls without a sender callback", 
   const hash = `0x${"12".repeat(32)}`;
   const modes: boolean[] = [];
   class Sim extends defineModule({ name: "sim", commands: {}, helpers: {} }) {
-    mode = "revm";
-    transferOf(): SimulatedTransfer {
-      return {
-        handlerId: "native",
-        srcChainId: base.id,
-        dstChainId: mainnet.id,
-        state: "claimable",
-        async claim(_report, { collected }) {
-          modes.push(collected);
-          return [{ to: account, data: "0x12" }];
-        },
-      };
+    constructor(context: ModuleContext) {
+      super(context);
+      context.simulation = {
+        mode: "revm",
+        transferOf: (): SimulatedTransfer => ({
+          handlerId: "native",
+          srcChainId: base.id,
+          dstChainId: mainnet.id,
+          state: "claimable",
+          async claim(_report, { collected }) {
+            modes.push(collected);
+            return [{ to: account, data: "0x12" }];
+          },
+        }),
+      } as Partial<SimulationSession> as SimulationSession;
     }
   }
   const tag = createEvml().use(Bridges).use(Sim);

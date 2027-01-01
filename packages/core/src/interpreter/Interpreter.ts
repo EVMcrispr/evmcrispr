@@ -8,7 +8,7 @@ import type {
   Module,
   ModuleContext,
   Report,
-  Suggestion,
+  SimulationScope,
   TransactionAction,
 } from "@evmcrispr/sdk";
 import {
@@ -99,6 +99,11 @@ import { Places } from "./places";
 import { prefetchScript, scriptNeeds } from "./prefetch";
 import { createReport } from "./report";
 import { runsAlone } from "./resolution";
+import {
+  emptyScope,
+  openRootSimulation,
+  type RootSimulationOptions,
+} from "./root-simulation";
 import { SourceRegistry } from "./sources";
 import { failuresTo, ReadWindow } from "./window";
 
@@ -311,7 +316,7 @@ export class Interpreter {
       getClient: () => this.#getClient(),
       dispatchCount: () => this.#dispatchCount,
       previewWallet: (action) => {
-        for (const observer of this.#actionObservers) observer(action);
+        this.#observe(action);
       },
       executeWithCaptures: (...args) => this.#executeWithCaptures(...args),
       outcomes: () => this.#outcomes,
@@ -409,11 +414,17 @@ export class Interpreter {
         this.#places.made(action);
         if (sendsTransaction(action))
           this.#lastSends.set(this.#stateKey(), action);
-        for (const observer of this.#actionObservers) observer(action);
+        this.#observe(action);
       },
       aroundSend: (action, send, simulated) =>
         this.#aroundSend(action, send, simulated),
     });
+  }
+
+  /** An action is given to its run for the first time. */
+  #observe(action: Action): void {
+    this.#std.context.simulation?.scope.actions.push(action);
+    for (const observer of this.#actionObservers) observer(action);
   }
 
   #newEntries(): EntryRegistry {
@@ -942,7 +953,7 @@ export class Interpreter {
       textOf: (node) => this.#sources.textOf(node),
       checkAssertion: (label, check) => this.#checkAssertion(label, check),
       commentAbove: (node) => this.#sources.commentAbove(node),
-      endSimulatedBoxes: (detail) => this.#entries.endSimulated(detail),
+      simulationBoxes: () => this.#entries.simulationBoxes(),
       get suggest() {
         return self.#suggest;
       },
@@ -1025,10 +1036,49 @@ export class Interpreter {
     }
   }
 
+  /** Runs the script in a simulation of its own: nothing it does leaves it.
+   *  A script that fails gives what it did until then, and the error. */
+  async simulate(
+    script: string,
+    options: { signal?: AbortSignal } & RootSimulationOptions = {},
+  ): Promise<{ scope: SimulationScope; error?: unknown }> {
+    if (this.#running)
+      throw new ErrorException("This interpreter is already running a script");
+    this.#running = true;
+    const { signal, ...root } = options;
+    let scope: SimulationScope | undefined;
+    try {
+      await this.#run(script, undefined, {
+        signal,
+        simulation: true,
+        root,
+        ended: (ended) => {
+          scope = ended;
+        },
+      });
+      return { scope: scope ?? emptyScope() };
+    } catch (error) {
+      // `exit` ends a script well.
+      if (error instanceof ExitSignal && scope) return { scope };
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        scope: { ...(scope ?? emptyScope()), success: false, error: message },
+        error,
+      };
+    } finally {
+      this.#running = false;
+    }
+  }
+
   async #run(
     script: string,
     actionCallback?: ActionCallback,
-    options: { signal?: AbortSignal; simulation?: boolean } = {},
+    options: {
+      signal?: AbortSignal;
+      simulation?: boolean;
+      root?: RootSimulationOptions;
+      ended?: (scope: SimulationScope) => void;
+    } = {},
   ): Promise<Action[]> {
     this.#signal = options.signal;
     this.#scriptOver = false;
@@ -1083,10 +1133,28 @@ export class Interpreter {
       });
 
       await this.#checkRules(ast.body);
-      const results = await this.interpretNodes(ast.body, true, {
-        actionCallback,
-        simulation: options.simulation,
-      });
+      const root =
+        options.root &&
+        (await openRootSimulation({
+          context: this.#std.context,
+          load: this.#moduleLoader("sim"),
+          entries: this.#entries,
+          body: ast.body,
+          options: options.root,
+        }));
+      let results: any[];
+      try {
+        results = await this.interpretNodes(ast.body, true, {
+          actionCallback: root
+            ? (action) => root.execute(action)
+            : actionCallback,
+          simulation: options.simulation,
+        });
+      } catch (error) {
+        if (root) options.ended?.(await root.close({ error }));
+        throw error;
+      }
+      if (root) options.ended?.(await root.close());
       const actions = results
         .flat()
         .filter((result) => typeof result !== "undefined");
@@ -1304,14 +1372,10 @@ export class Interpreter {
   }
 
   /** Ask simulations run by this interpreter for suggested assertions. */
-  registerSuggestionSink(
-    options: { tolerance: number; executor?: Address; exact?: boolean },
-    sink: (
-      suggestions: Suggestion[],
-      info?: { truncated?: boolean; error?: string },
-    ) => void,
+  suggestAssertions(
+    options: NonNullable<ModuleContext["suggest"]>,
   ): Interpreter {
-    this.#suggest = { ...options, report: sink };
+    this.#suggest = options;
     return this;
   }
 

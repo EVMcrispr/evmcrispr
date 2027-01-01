@@ -170,7 +170,9 @@ function chainForId(chainId: number): Chain {
  * block (recursing into nested blocks). Used by tenderly-multichain, whose
  * environments API requires every network at creation time.
  */
-export function collectSwitchTargets(block: BlockExpressionNode): number[] {
+export function collectSwitchTargets(
+  body: BlockExpressionNode["body"],
+): number[] {
   const targets = new Set<number>();
   const bindings = new BindingsManager();
 
@@ -188,7 +190,7 @@ export function collectSwitchTargets(block: BlockExpressionNode): number[] {
     }
   };
 
-  block.body.forEach(visitCommand);
+  body.forEach(visitCommand);
   return [...targets];
 }
 
@@ -302,6 +304,9 @@ export class ForkManager {
     this.#opts = opts;
   }
 
+  /** The chains whose fork was given what the real node has built in. */
+  prepared = new Set<number>();
+
   get active(): ForkHandle {
     return this.#active;
   }
@@ -378,10 +383,128 @@ export class ForkManager {
         this.mode === "rpc"
           ? await this.#createInProcess(chainId)
           : await this.#createTenderlyVnet(chainId);
+      await this.#born(handle);
       this.#handles.set(chainId, handle);
     }
     this.#active = handle;
     return handle;
+  }
+
+  /** The latest block of a fork, or undefined where it has not been. */
+  async headOf(chainId: number): Promise<number | undefined> {
+    if (this.#active.chainId !== chainId && !this.#handles.has(chainId))
+      return undefined;
+    const back = this.#active.chainId;
+    const { publicClient } = await this.activate(chainId);
+    try {
+      return Number(await publicClient.getBlockNumber({ cacheTime: 0 }));
+    } finally {
+      await this.activate(back);
+    }
+  }
+
+  /** What puts each fork back to where a snapshot found it, for every
+   *  snapshot still open. */
+  #snapshots: (() => Promise<void>)[][] = [];
+
+  /**
+   * Keeps every fork as it is now, and gives what puts them all back, and
+   * the chain they were on. A fork made later goes back to its base.
+   */
+  async snapshot(): Promise<() => Promise<void>> {
+    const back = this.#active.chainId;
+    const prepared = new Set(this.prepared);
+    const undo: (() => Promise<void>)[] = [];
+    if (this.mode === "anvil" || this.mode === "hardhat")
+      undo.push(await this.#localSnapshot());
+    else
+      for (const handle of this.#handles.values())
+        undo.push(await this.#handleSnapshot(handle));
+    const depth = this.#snapshots.push(undo) - 1;
+    return async () => {
+      this.#snapshots.length = depth;
+      this.prepared = prepared;
+      for (const one of undo.reverse()) await one();
+      if (this.mode !== "anvil" && this.mode !== "hardhat")
+        await this.activate(back);
+    };
+  }
+
+  /** A fork made while snapshots are open is part of each of them. */
+  async #born(handle: ForkHandle): Promise<ForkHandle> {
+    for (const undo of this.#snapshots)
+      undo.push(await this.#handleSnapshot(handle));
+    return handle;
+  }
+
+  async #handleSnapshot({
+    backend,
+    walletClient,
+    chainId,
+  }: ForkHandle): Promise<() => Promise<void>> {
+    if (backend) return backend.snapshot();
+    const rpc = (method: string, params: unknown[]) =>
+      walletClient!.request({ method: method as any, params: params as any });
+    const id = await rpc("evm_snapshot", []).catch((err: Error) => {
+      throw new ErrorException(
+        `a fork inside another needs the ${this.mode} node to take a snapshot of ${chainLabel(chainId)}: ${err.message}`,
+      );
+    });
+    return async () => {
+      if ((await rpc("evm_revert", [id])) !== true)
+        throw new ErrorException(
+          `Could not put the fork of ${chainLabel(chainId)} back`,
+        );
+    };
+  }
+
+  /** Counts the resets of the local node: each one drops its snapshots. */
+  #resets = 0;
+
+  /** The single node holds one chain at a time: its own snapshot is exact
+   *  while it stays there, and the dumped states bring the chains back
+   *  once it left. */
+  async #localSnapshot(): Promise<() => Promise<void>> {
+    const { chainId } = this.#active;
+    const undo = await this.#handleSnapshot(this.#active);
+    const resets = this.#resets;
+    // Only Anvil can go to another chain.
+    if (this.mode === "anvil") await this.#localNodeSaveActive();
+    const local = new Map(
+      [...this.#local].map(([id, state]) => [id, { ...state }]),
+    );
+    const replays: (() => Promise<void>)[] = [];
+    for (const [id, { replay }] of local)
+      if (replay?.backend && id !== chainId)
+        replays.push(await replay.backend.snapshot());
+    return async () => {
+      for (const one of replays) await one();
+      if (this.#resets === resets) {
+        await undo();
+        this.#local = local;
+        return;
+      }
+      // A chain first visited inside keeps the block it was forked at.
+      for (const [id, { forkBlockNumber, ...state }] of this.#local)
+        if (!local.has(id))
+          local.set(id, {
+            ...state,
+            forkBlockNumber,
+            stateBlob: undefined,
+            replay: undefined,
+            warped: false,
+          });
+      this.#local = local;
+      if (local.get(chainId)?.replay) await undo();
+      this.#active = await this.#localNodeActivate(chainId);
+    };
+  }
+
+  /** Forks the local node again: another scope used it for its own. */
+  async reload(): Promise<void> {
+    if (this.mode !== "anvil" && this.mode !== "hardhat") return;
+    const { chainId } = this.#active;
+    this.#active = await this.#localNodeActivate(chainId);
   }
 
   /** Whether the simulation has been to `chainId`: before that, its state
@@ -711,6 +834,7 @@ export class ForkManager {
       );
     }
 
+    this.#resets++;
     // Re-forking pulls fresh state from the upstream RPC; at `latest` on a
     // loaded machine the first attempt can outlive the transport timeout
     // while the node is still fetching. The reset is idempotent — retry

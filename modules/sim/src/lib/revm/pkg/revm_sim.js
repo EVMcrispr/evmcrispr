@@ -7,6 +7,12 @@
  * `misses` over JSON-RPC, seeds the cache via `insert*`, and retries.
  */
 export class RevmFork {
+    static __wrap(ptr) {
+        const obj = Object.create(RevmFork.prototype);
+        obj.__wbg_ptr = ptr;
+        RevmForkFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -45,6 +51,15 @@ export class RevmFork {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
         }
+    }
+    /**
+     * A copy of the fork as it is now. A snapshot is restored by going on
+     * with the copy in the fork's place.
+     * @returns {RevmFork}
+     */
+    copy() {
+        const ret = wasm.revmfork_copy(this.__wbg_ptr);
+        return RevmFork.__wrap(ret);
     }
     /**
      * @param {string} addr

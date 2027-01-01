@@ -49,7 +49,9 @@ describe("Proxies > an upgrade's suggested check", () => {
       .script(block)
       .simulate({ using: "ethereumjs", from: owner, suggest: true });
     expect(result.error).toBeUndefined();
-    const upgraded = result.suggestions!.filter((s) => s.event === "upgraded");
+    const upgraded = result.chains[gnosis.id].suggestions!.filter(
+      (s) => s.event === "upgraded",
+    );
     expect(upgraded.map((s) => s.line)).toEqual([
       "assert @proxies:implementation!($proxy) == $implementation",
     ]);

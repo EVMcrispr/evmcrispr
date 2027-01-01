@@ -34,6 +34,7 @@ import {
   type SimBackend,
   type SimBackendOpts,
   type SyntheticReceipt,
+  snapshotStack,
   syntheticTxHash,
 } from "./backend";
 
@@ -1094,5 +1095,29 @@ export async function createRpcBackend(
     return undefined;
   }
 
-  return { transport, handleAction };
+  const snapshots = snapshotStack();
+  /** The whole state is the history sent with each request, and what is
+   *  known of its end. */
+  async function snapshot() {
+    const blocks = history.map((block) => ({
+      ...block,
+      overrides: { ...block.overrides },
+      calls: [...block.calls],
+    }));
+    const saved = { clock, fresh, txCounter };
+    const balances = new Map(known);
+    const counts = new Map([...nonces].map(([a, n]) => [a, { ...n }]));
+    const restoreHeaders = headers.snapshot();
+    return snapshots(() => {
+      history.splice(0, history.length, ...blocks);
+      ({ clock, fresh, txCounter } = saved);
+      known = balances;
+      nonces.clear();
+      for (const [address, count] of counts) nonces.set(address, count);
+      restoreHeaders();
+      changed();
+    });
+  }
+
+  return { transport, handleAction, snapshot };
 }

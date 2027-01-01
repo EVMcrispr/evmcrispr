@@ -23,6 +23,14 @@ impl RevmFork {
         }
     }
 
+    /// A copy of the fork as it is now. A snapshot is restored by going on
+    /// with the copy in the fork's place.
+    pub fn copy(&self) -> RevmFork {
+        RevmFork {
+            inner: self.inner.clone(),
+        }
+    }
+
     #[wasm_bindgen(js_name = setBlockHeader)]
     pub fn set_block_header(
         &mut self,

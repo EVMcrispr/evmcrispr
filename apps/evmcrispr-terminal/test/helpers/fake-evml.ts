@@ -104,7 +104,15 @@ export function fakeEvml(
       async simulate() {
         fake.source = source;
         for (const step of steps) if (step.log) config.onOutput?.(step.log);
-        return { success: true, logs: [], actions: [], ...options.simulation };
+        return {
+          success: true,
+          logs: [],
+          actions: [],
+          chains: {},
+          pendingTasks: [],
+          forks: [],
+          ...options.simulation,
+        };
       },
       async execute(client, execute: ExecuteOptions = {}) {
         // As the core does it: every request goes to the wallet the run

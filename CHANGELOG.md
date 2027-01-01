@@ -8,6 +8,14 @@
 - Preparing a script, simulating it or cancelling it no longer lets a command write to a service or send with a key of its own. `eez:faucet` used to send while a script was only being prepared.
 - `@evmcrispr/sdk`: `requireLive`, `ProjectionError`. `SimulationResult.diagnostic`: the lines of the action and of the read when the state after an action could not be had.
 
+### One simulation per run
+
+- `simulate()` runs the script as it is written, instead of inside a `sim:fork` put around its text, so the lines it names are the script's. A script that uses `sim:` commands needs its own `load sim`.
+- A `sim:fork` inside a simulation starts from what was done before it, and only its own changes are undone when it ends. It inherits the backend. Another `--using` is refused once something was changed.
+- A bridge transfer that no one delivered in a fork is said to be waiting, and no longer fails its box.
+- `SimulationResult` has `chains` (transactions, gas and suggestions by chain id), `pendingTasks` and `forks` (one result for each `sim:fork`). `actions` holds those of the script itself: a fork's are in `forks`. `suggestions`, `suggestionsTruncated` and `suggestionsError` moved to `chains[id]`.
+- `@evmcrispr/sdk`: the running simulation is `module.context.simulation` (`SimulationSession`), and no longer fields of the `sim` module.
+
 ### What each transaction does (experimental)
 
 - A run can say what each transaction does, in a box of its own below the command's: by the clear signing registry (ERC-7730) when that describes the call, with who describes it, and by its ABI when not. It is off until switched on: **Transaction details** in the menu of a script, or `evmcrispr run --details`. The review and a paused run show the same.

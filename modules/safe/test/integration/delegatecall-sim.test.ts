@@ -39,6 +39,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const predicted = await deploySafe();
       const block = [
         "load safe",
+        "load sim",
         `safe:delegate-exec ${SIGN_MESSAGE_LIB} "signMessage(bytes)" 0x1234`,
         `sim:expect @bool(@get(${predicted} "signedMessages(bytes32)(uint256)" @get(${predicted} "getMessageHash(bytes)(bytes32)" 0x1234)) == 1)`,
       ].join("\n");
@@ -49,7 +50,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
         blockNumber: Number(await getPublicClient().getBlockNumber()),
       });
       expect(result.error).toBeUndefined();
-      const lines = result
+      const lines = result.chains[gnosis.id]
         .suggestions!.filter((s) => s.event === "simulatedDelegatecall")
         .map((s) => s.line);
       expect(lines).toContain("assert @safe:threshold!($executor) == 1");
@@ -75,7 +76,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const checked = await tag
         .script(
           `${block}\n${suggestionScript(
-            result.suggestions!.filter(
+            result.chains[gnosis.id].suggestions!.filter(
               (s) => s.event === "simulatedDelegatecall",
             ),
           )

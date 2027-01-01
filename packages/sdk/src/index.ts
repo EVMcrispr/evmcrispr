@@ -298,11 +298,16 @@ export {
   type ComposeFork,
   type ComposeTx,
   type ForkComposer,
+  type PendingTask,
   type ReceiptLog,
   type RelayHandler,
   type RelaySourceEvent,
+  type RootSimulation,
   registerRelayHandler,
   type SimulatedTransfer,
+  type SimulationProvider,
+  type SimulationScope,
+  type SimulationSession,
   simulatedTransfer,
 } from "./utils/simulation";
 export {

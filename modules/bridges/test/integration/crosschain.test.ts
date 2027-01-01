@@ -428,10 +428,10 @@ sim:fork --using ethereumjs --as ${broke} (
     expect(error!.message).to.not.include("Transaction reverted");
   }, 180_000);
 
-  it("says what is left to claim, or was never delivered", async () => {
+  it("says what is left to claim or to be delivered", async () => {
     for (const [bridge, said] of [
       ["CCTPv2", "1 bridge transfer is left to claim on Base"],
-      ["CCIP", "never delivered"],
+      ["CCIP", "1 bridge transfer is waiting to be delivered on Arbitrum"],
     ]) {
       const { evm, logs } = createRunner();
       await evm.interpret(

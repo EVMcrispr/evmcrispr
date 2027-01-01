@@ -1,6 +1,20 @@
 import type { Module } from "../Module";
 import type { OffchainOverlay } from "../types/modules";
 
+/** A copy of the containers in `value`: what is recorded is often a map that
+ *  later commands add to. Anything else is shared. */
+function copied<T>(value: T): T {
+  if (value instanceof Map)
+    return new Map([...value].map(([k, v]) => [k, copied(v)])) as T;
+  if (value instanceof Set) return new Set([...value].map(copied)) as T;
+  if (Array.isArray(value)) return value.map(copied) as T;
+  if (value && Object.getPrototypeOf(value) === Object.prototype)
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, copied(v)]),
+    ) as T;
+  return value;
+}
+
 /** Map-backed `OffchainOverlay`; one per interpreter run. */
 export function createOffchainOverlay(): OffchainOverlay {
   const entries = new Map<string, unknown>();
@@ -19,8 +33,12 @@ export function createOffchainOverlay(): OffchainOverlay {
     delete(key) {
       entries.delete(key);
     },
-    clear() {
-      entries.clear();
+    checkpoint() {
+      const before = copied(entries);
+      return () => {
+        entries.clear();
+        for (const [key, value] of before) entries.set(key, value);
+      };
     },
   };
 }

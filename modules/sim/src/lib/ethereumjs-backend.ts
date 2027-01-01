@@ -27,6 +27,7 @@ import {
   type BalanceChange,
   checkTxGas,
   estimateForkGas,
+  type ForkBlock,
   type ForkCall,
   type ForkRules,
   fetchForkBlock,
@@ -38,6 +39,7 @@ import {
   type SimBackend,
   type SimBackendOpts,
   type SyntheticReceipt,
+  snapshotStack,
   syntheticTxHash,
 } from "./backend";
 
@@ -79,6 +81,9 @@ class ProofFreeStateManager extends RPCStateManager {
   // An upstream exception can interrupt runCall inside any number of
   // nested calls, before EthereumJS closes their checkpoints.
   #depth = 0;
+  /** The checkpoints that are no call's: what the backend's open snapshots
+   *  hold, which an interrupted call leaves alone. */
+  #held = 0;
 
   override async checkpoint() {
     await super.checkpoint();
@@ -96,10 +101,22 @@ class ProofFreeStateManager extends RPCStateManager {
   }
 
   async discardOpenCalls() {
-    if (!this.#depth) return false;
+    if (this.#depth === this.#held) return false;
     this.recording = undefined;
-    while (this.#depth > 0) await this.revert();
+    while (this.#depth > this.#held) await this.revert();
     return true;
+  }
+
+  /** Opens a checkpoint outside any call; returns what goes back to it,
+   *  through every checkpoint opened since. */
+  async hold() {
+    const held = this.#held;
+    await this.checkpoint();
+    this.#held = this.#depth;
+    return async () => {
+      while (this.#depth > held) await this.revert();
+      this.#held = held;
+    };
   }
 
   override async getAccountFromProvider(
@@ -290,6 +307,14 @@ export async function createEthereumJSBackend(
     };
   }
 
+  async function setRules(to: Pick<ForkBlock, "rules" | "defaultGas">) {
+    if (to.rules === rules) return;
+    // The EVM sets up what a hardfork needs only when created.
+    common.setHardfork(HARDFORKS[to.rules]);
+    vm = await createVM({ common, stateManager, blockchain });
+    ({ rules, defaultGas } = to);
+  }
+
   async function handleRpcAction(
     method: string,
     params: unknown[],
@@ -297,13 +322,7 @@ export async function createEthereumJSBackend(
     if (method === "evm_increaseTime") {
       const seconds = BigInt(params[0] as string);
       timestampOffset += seconds;
-      const now = await rulesAt(getCurrentTimestamp());
-      if (now.rules !== rules) {
-        // The EVM sets up what a hardfork needs only when created.
-        common.setHardfork(HARDFORKS[now.rules]);
-        vm = await createVM({ common, stateManager, blockchain });
-        ({ rules, defaultGas } = now);
-      }
+      await setRules(await rulesAt(getCurrentTimestamp()));
       return;
     }
 
@@ -539,7 +558,23 @@ export async function createEthereumJSBackend(
     },
   });
 
-  return { transport, handleAction };
+  const opened = snapshotStack();
+  const snapshot = () =>
+    oneAtATime(async () => {
+      const saved = { rules, defaultGas };
+      const at = { currentBlockNumber, timestampOffset, txCounter };
+      const restoreBlocks = blocks.snapshot();
+      const restoreState = await stateManager.hold();
+      const restore = opened(async () => {
+        await restoreState();
+        ({ currentBlockNumber, timestampOffset, txCounter } = at);
+        restoreBlocks();
+        await setRules(saved);
+      });
+      return () => oneAtATime(restore);
+    });
+
+  return { transport, handleAction, snapshot };
 }
 
 async function readCall(

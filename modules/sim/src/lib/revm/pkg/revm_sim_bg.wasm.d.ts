@@ -4,6 +4,7 @@ export const memory: WebAssembly.Memory;
 export const __wbg_revmfork_free: (a: number, b: number) => void;
 export const revmfork_blockNumber: (a: number) => bigint;
 export const revmfork_call: (a: number, b: number, c: number, d: number) => void;
+export const revmfork_copy: (a: number) => number;
 export const revmfork_getBalance: (a: number, b: number, c: number, d: number) => void;
 export const revmfork_getCode: (a: number, b: number, c: number, d: number) => void;
 export const revmfork_getNonce: (a: number, b: number, c: number, d: number) => void;

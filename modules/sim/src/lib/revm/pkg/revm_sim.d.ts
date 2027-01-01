@@ -12,6 +12,11 @@ export class RevmFork {
     [Symbol.dispose](): void;
     blockNumber(): bigint;
     call(tx_json: string): string;
+    /**
+     * A copy of the fork as it is now. A snapshot is restored by going on
+     * with the copy in the fork's place.
+     */
+    copy(): RevmFork;
     getBalance(addr: string): string;
     getCode(addr: string): string;
     getNonce(addr: string): string;
@@ -37,6 +42,7 @@ export interface InitOutput {
     readonly __wbg_revmfork_free: (a: number, b: number) => void;
     readonly revmfork_blockNumber: (a: number) => bigint;
     readonly revmfork_call: (a: number, b: number, c: number, d: number) => void;
+    readonly revmfork_copy: (a: number) => number;
     readonly revmfork_getBalance: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_getCode: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_getNonce: (a: number, b: number, c: number, d: number) => void;

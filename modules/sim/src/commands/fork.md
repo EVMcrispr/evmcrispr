@@ -75,6 +75,20 @@ sim:fork --as $who --on gnosis (
 - The fork's block is a block like any other: when it ends, the fork is
   back on the chain it started on (nothing happens if it never left it).
 
+## A fork inside a simulation
+
+A script that is simulated as a whole, or a `sim:fork` inside another one,
+starts the block from what was done before it: the transfers, storage edits
+and clock changes made so far are there. When the block ends, also when it
+fails, all of what it did is undone. Variables it set keep their value.
+
+- Without `--using` the block runs on the backend of what is around it.
+- Another backend or `--block-number` is accepted while nothing has been
+  changed yet. After that the block is refused before it starts, since the
+  changes cannot be carried over.
+- A bridge transfer still on its way when the block ends is said in its box.
+  That is not a failure.
+
 ## Notes
 
 - Supported backends: `anvil`, `hardhat`, `tenderly`, `tenderly-multichain`, `ethereumjs`, `revm` (default), `rpc`

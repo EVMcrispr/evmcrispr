@@ -39,6 +39,7 @@ const tag = evml.with({
 const flow = (safe: string, lines: string[]) =>
   [
     "load safe",
+    "load sim",
     "load lang",
     `safe:propose ${safe} (\n  safe:change-threshold 1\n) --allow-change-threshold-to 1`,
     `set $hash @lang:at(@safe:queue(${safe}) 0)`,
@@ -145,6 +146,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const result = await simulate(
         [
           "load safe",
+          "load sim",
           `safe:propose ${safe} "hello"`,
           `switch --as ${B}`,
           `safe:confirm ${safe} ${hash} --message true`,
@@ -161,6 +163,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const early = await simulate(
         [
           "load safe",
+          "load sim",
           `safe:propose ${safe} "hello"`,
           `set $signature @safe:signature(${safe} ${hash} message:true)`,
         ].join("\n"),
@@ -174,6 +177,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const result = await simulate(
         [
           "load safe",
+          "load sim",
           "load lang",
           `safe:delegate add ${safe} ${C}`,
           `sim:expect @bool(@lang:len(@safe:delegates(${safe})) == 1)`,
@@ -197,6 +201,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const removed = await simulate(
         [
           "load safe",
+          "load sim",
           `safe:delegate add ${safe} ${C}`,
           `safe:delegate remove ${safe} ${C}`,
           `switch --as ${C}`,
@@ -213,6 +218,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const result = await simulate(
         [
           "load safe",
+          "load sim",
           `safe:propose-offline $tx ${safe} (\n  safe:change-threshold 1\n)`,
           `safe:confirm-offline $first ${safe} $tx --allow-change-threshold-to 1`,
           `switch --as ${B}`,
@@ -227,6 +233,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const short = await simulate(
         [
           "load safe",
+          "load sim",
           `safe:propose-offline $tx ${safe} (\n  safe:change-threshold 1\n)`,
           `safe:confirm-offline $first ${safe} $tx --allow-change-threshold-to 1`,
           `switch --as ${C}`,

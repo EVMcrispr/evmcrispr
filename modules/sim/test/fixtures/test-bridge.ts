@@ -1,9 +1,10 @@
-import type { CommandImportMap, Module } from "@evmcrispr/sdk";
+import type { CommandImportMap } from "@evmcrispr/sdk";
 import {
   defineCommand,
   defineModule,
   ErrorException,
   passOn,
+  registerRelayHandler,
 } from "@evmcrispr/sdk";
 import {
   decodeAbiParameters,
@@ -11,7 +12,6 @@ import {
   toEventSelector,
   toHex,
 } from "viem";
-import type Sim from "../../src";
 
 /**
  * Minimal fake bridge used to exercise the sim relay engine end to end
@@ -43,16 +43,6 @@ const TRANSFER_PARAMS = [
  */
 export const EMITTER_BYTECODE = `0x3660006000377f${FAKE_TOPIC.slice(2)}366000a100`;
 
-function findSim(module: Module): Sim {
-  const sim = module.context.modules.find((m) => m.name === "sim") as
-    | Sim
-    | undefined;
-  if (!sim || typeof (sim as any).registerRelayHandler !== "function") {
-    throw new ErrorException("testbridge requires the sim module");
-  }
-  return sim;
-}
-
 const send = defineCommand({
   name: "send",
   description: "Send a fake bridge transfer to another chain.",
@@ -63,8 +53,7 @@ const send = defineCommand({
     { name: "amount", type: "number", description: "Amount in wei" },
   ],
   async run(module, { dstChainId, to, amount }) {
-    const sim = findSim(module);
-    sim.registerRelayHandler({
+    registerRelayHandler(module, {
       id: "test-bridge",
       sourceEvents: () => [{ topic: FAKE_TOPIC, address: EMITTER }],
       async parse(log) {

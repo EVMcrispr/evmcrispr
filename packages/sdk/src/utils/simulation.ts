@@ -1,27 +1,108 @@
 /**
- * What a module asks of, and offers to, the simulation its commands run in.
- * The `sim` module is found among the loaded ones, so that no module depends
- * on it.
+ * What a module asks of, and offers to, the simulation its commands run in:
+ * `module.context.simulation`, which the `sim` module supplies.
  */
 import type { Address, Hex, PublicClient } from "viem";
 import type { Module } from "../Module";
-import type { Action, Report } from "../types";
+import type { Action, CommandExpressionNode, Report } from "../types";
+import type { CommandReport } from "../types/report";
+import type { Suggestion } from "./suggestions";
 
-const simOf = (module: Module) =>
-  module.context.modules.find((m) => m.name === "sim") as
-    | (Module & {
-        mode?: string | null;
-        registerRelayHandler?(handler: RelayHandler): void;
-        transferOf?:
-          | ((txHash: Hex, handlerId?: string) => SimulatedTransfer | undefined)
-          | null;
-      })
-    | undefined;
+/** What one transaction of a simulation cost. */
+export interface SimulatedTransaction {
+  hash?: Hex;
+  status: "success" | "reverted";
+  /** Who paid for it: its sender, unless another account sponsored it. */
+  payer: Address;
+  blockNumber?: bigint;
+  gas: SimulatedGas;
+  /** It stands for work that costs nothing live: no part of an estimate. */
+  noGas?: true;
+}
 
-/** What the `sim:fork` around the command runs on ("revm", "anvil"…), or
- *  null outside a simulation. */
+/** Gas units used, and what was paid for them in the chain's currency. */
+export interface SimulatedGas {
+  used: bigint;
+  paid: bigint;
+}
+
+/** What one scope of a simulation did on one chain. */
+export interface SimulatedChain {
+  transactions: SimulatedTransaction[];
+  gas: SimulatedGas & { byPayer: Record<Address, SimulatedGas> };
+  /** Suggested `assert` lines, when the host asked for them and the scope
+   *  ended well. */
+  suggestions?: Suggestion[];
+  /** More was emitted than was looked at: the list may lack some. */
+  suggestionsTruncated?: true;
+  /** Why none could be given with their guarantees; the list is empty. */
+  suggestionsError?: string;
+}
+
+/** Work a scope left for somebody else to do. Not a failure. */
+export interface PendingTask {
+  title: string;
+  /** What it waits for. */
+  detail: string;
+  state: "pending" | "claimable";
+  chainId: number;
+}
+
+/** What one scope of a simulation did itself: the script around its forks,
+ *  or one `sim:fork`. What a fork inside it did is in `forks`. */
+export interface SimulationScope {
+  success: boolean;
+  error?: string;
+  /** In the order they ran, each with its chain. */
+  actions: Action[];
+  /** By chain id. A chain where nothing was sent has no entry. */
+  chains: Record<number, SimulatedChain>;
+  pendingTasks: PendingTask[];
+  /** One for each time a `sim:fork` directly inside this scope ran. */
+  forks: SimulationScope[];
+}
+
+/** The simulation the commands run in, as `module.context.simulation`. */
+export interface SimulationSession {
+  /** What it runs on ("revm", "anvil"…). */
+  readonly mode: string;
+  readonly scope: SimulationScope;
+  registerRelayHandler(handler: RelayHandler): void;
+  transferOf(txHash: Hex, handlerId?: string): SimulatedTransfer | undefined;
+  /**
+   * Does something on the fork of another chain, then comes back. The
+   * client points at that fork while `fn` runs; putting the caller's back is
+   * the caller's part. A chain the simulation has not been to is as it is
+   * upstream, so `fn` runs with the client it has.
+   *
+   * One visit at a time (a visit inside another is fine): the forks of
+   * anvil and hardhat share one node, which goes from chain to chain.
+   */
+  visitFork<T>(chainId: number, fn: () => Promise<T>): Promise<T>;
+}
+
+/** The simulation a whole script runs in, as the host drives it. */
+export interface RootSimulation {
+  execute(action: Action): Promise<unknown>;
+  /** Ends it, however the script ended, and puts back what was before. */
+  close(failure?: { error: unknown }): Promise<SimulationScope>;
+}
+
+/** What the `sim` module offers a host that simulates a whole script. */
+export interface SimulationProvider {
+  openSimulation(options: {
+    using?: string;
+    blockNumber?: number;
+    authToken?: string;
+    body: CommandExpressionNode[];
+    report: Report & Pick<CommandReport, "entry">;
+  }): Promise<RootSimulation>;
+}
+
+/** What the simulation around the command runs on ("revm", "anvil"…), or
+ *  null outside one. */
 export const activeSimMode = (module: Module): string | null =>
-  simOf(module)?.mode ?? null;
+  module.context.simulation?.mode ?? null;
 
 /** Deliver what the command sends to another chain, or leaves to an off-chain
  *  service, when a simulation is running. Does nothing outside one. */
@@ -29,7 +110,7 @@ export function registerRelayHandler(
   module: Module,
   handler: RelayHandler,
 ): void {
-  if (activeSimMode(module)) simOf(module)?.registerRelayHandler?.(handler);
+  module.context.simulation?.registerRelayHandler(handler);
 }
 
 /** A transfer a transaction of the running simulation sent. */
@@ -55,7 +136,7 @@ export const simulatedTransfer = (
   txHash: Hex,
   handlerId?: string,
 ): SimulatedTransfer | undefined =>
-  simOf(module)?.transferOf?.(txHash, handlerId);
+  module.context.simulation?.transferOf(txHash, handlerId);
 
 /**
  * Log shape shared by real receipts (viem) and the synthetic receipts the

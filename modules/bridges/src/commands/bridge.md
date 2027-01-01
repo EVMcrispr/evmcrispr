@@ -109,7 +109,7 @@ sim:fork --using anvil (
 )
 ```
 
-What is left to claim is said when the fork ends. A transfer that needs no claim, and whose destination chain the script never switches to, is reported as never delivered, so a forgotten `switch` doesn't pass silently. The one exception is the chain the fork started on: the fork returns to it when its block ends, like any block does, so such a transfer bridged back to it is delivered then.
+What is left to claim is said when the fork ends. A transfer that needs no claim, and whose destination chain the script never switches to, is said to be waiting to be delivered there; that is no failure. The one exception is the chain the fork started on: the fork returns to it when its block ends, like any block does, so such a transfer bridged back to it is delivered then.
 
 ## See Also
 

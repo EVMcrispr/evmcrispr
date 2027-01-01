@@ -340,11 +340,13 @@ describe("EntryRegistry", () => {
     });
   });
 
-  it("endSimulated ends only live simulated boxes", async () => {
+  it("ends only the live simulated boxes of the simulation that is over", async () => {
     const { open, boxes, snapshots } = setup();
     open({ title: "Real" });
+    open({ title: "Around" }, true);
+    const end = boxes.simulationBoxes();
     open({ title: "Sim" }, true);
-    await boxes.endSimulated("Simulation ended");
+    await end("Simulation ended");
     const last = (title: string) =>
       snapshots.filter((s) => s.title === title).at(-1);
     expect(last("Sim")).toMatchObject({
@@ -352,6 +354,7 @@ describe("EntryRegistry", () => {
       detail: "Simulation ended",
     });
     expect(last("Real")!.state).toBe("active");
+    expect(last("Around")!.state).toBe("active");
   });
 });
 

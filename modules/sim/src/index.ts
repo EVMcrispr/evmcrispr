@@ -1,9 +1,7 @@
-import type { RelayHandler, SimulatedTransfer } from "@evmcrispr/sdk";
+import type { RootSimulation, SimulationProvider } from "@evmcrispr/sdk";
 import { defineModule } from "@evmcrispr/sdk";
-import type { Hex } from "viem";
 import { commands } from "./_generated";
 import { type SIMULATION_MODES, types } from "./argTypes";
-import type { PendingDelivery } from "./lib/relay";
 
 export type SimMode = (typeof SIMULATION_MODES)[number];
 
@@ -22,6 +20,7 @@ export async function preloadSimulation(
 ): Promise<void> {
   await Promise.allSettled([
     import("./commands/fork"),
+    import("./lib/session"),
     backend === "revm"
       ? import("./lib/revm-backend")
       : backend === "rpc"
@@ -36,51 +35,24 @@ export default class Sim extends defineModule({
   commands,
   types,
 }) {
-  #mode: SimMode | null = null;
-
+  /** What the simulation running now runs on; null outside one. */
   get mode(): SimMode | null {
-    return this.#mode;
+    return (this.context.simulation?.mode as SimMode | undefined) ?? null;
   }
 
-  set mode(value: SimMode | null) {
-    this.#mode = value;
-  }
-
-  /** Chain id of the fork currently receiving actions; null outside forks. */
-  activeChainId: number | null = null;
-
-  /**
-   * Cross-chain relay handlers, registered by bridge modules
-   * (`registerRelayHandler`). Instance state — reset on every interpreter run.
-   */
-  readonly relayHandlers: RelayHandler[] = [];
-
-  /** In-flight cross-chain transfers awaiting their destination leg. */
-  readonly pendingDeliveries: PendingDelivery[] = [];
-
-  /** The transfer a transaction of the fork sent, for `simulatedTransfer`.
-   *  Null outside forks. */
-  transferOf:
-    | ((txHash: Hex, handlerId?: string) => SimulatedTransfer | undefined)
-    | null = null;
-
-  /**
-   * Does something on the fork of another chain, then comes back: what a
-   * module that reads a chain other than the script's uses inside
-   * `sim:fork` (found structurally, as `forkComposer` is). The client
-   * points at that fork while `fn` runs; putting the caller's back is the
-   * caller's part. A chain the simulation has not been to is as it is
-   * upstream, so `fn` runs with the client it has. Null outside forks.
-   *
-   * One visit at a time (a visit inside another is fine): the forks of
-   * anvil and hardhat share one node, which goes from chain to chain.
-   */
-  visitFork: (<T>(chainId: number, fn: () => Promise<T>) => Promise<T>) | null =
-    null;
-
-  registerRelayHandler(handler: RelayHandler): void {
-    if (!this.relayHandlers.some((h) => h.id === handler.id)) {
-      this.relayHandlers.push(handler);
-    }
+  /** Runs a whole script in a simulation: what `simulate()` is made of. */
+  async openSimulation(
+    options: Parameters<SimulationProvider["openSimulation"]>[0],
+  ): Promise<RootSimulation> {
+    const [{ openScope }, { scopeOptions }] = await Promise.all([
+      import("./lib/session"),
+      import("./lib/options"),
+    ]);
+    const { using, authToken, ...rest } = options;
+    return openScope(
+      this,
+      { ...rest, ...scopeOptions(using, authToken) },
+      { lazy: true },
+    );
   }
 }

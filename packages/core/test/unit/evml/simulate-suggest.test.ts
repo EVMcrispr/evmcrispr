@@ -1,5 +1,10 @@
 import { beforeEach, expect, it } from "bun:test";
-import { defineCommand, defineModule, type Suggestion } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  defineModule,
+  type SimulationScope,
+  type Suggestion,
+} from "@evmcrispr/sdk";
 import { createEvml } from "../../../src/evml/tag";
 
 const SUGGESTION: Suggestion = {
@@ -11,27 +16,38 @@ const SUGGESTION: Suggestion = {
   emitter: "0x00000000000000000000000000000000000a0001",
 };
 
-let seen: unknown;
-let truncated = false;
-let error: string | undefined;
+/** What each simulation was asked, as the sim module sees it. */
+let opened: { options: object; suggest: unknown }[] = [];
 beforeEach(() => {
-  seen = undefined;
-  truncated = false;
-  error = undefined;
+  opened = [];
+});
+const scope = (): SimulationScope => ({
+  success: true,
+  actions: [],
+  chains: {
+    1: {
+      transactions: [],
+      gas: { used: 0n, paid: 0n, byPayer: {} },
+      suggestions: [SUGGESTION],
+    },
+  },
+  pendingTasks: [],
+  forks: [],
 });
 const fork = defineCommand({
   name: "fork",
   description: "stand-in",
   args: [{ name: "block", type: "block", description: "" }],
   async run(module, { block }, { interpreters }) {
-    await interpreters.interpretNode(block as never, { simulation: true });
-    seen = module.context.suggest && {
-      tolerance: module.context.suggest.tolerance,
-      executor: module.context.suggest.executor,
-      ...(module.context.suggest.exact ? { exact: true } : {}),
-    };
-    if (error) module.context.suggest?.report([], { error });
-    else module.context.suggest?.report([SUGGESTION], { truncated });
+    const around = module.context.simulation!;
+    const inside = scope();
+    around.scope.forks.push(inside);
+    module.context.simulation = { ...around, scope: inside };
+    await interpreters.interpretNode(block as never, {
+      simulation: true,
+      actionCallback: async () => undefined,
+    });
+    module.context.simulation = around;
   },
 });
 class Sim extends defineModule({
@@ -39,87 +55,117 @@ class Sim extends defineModule({
   commands: {
     fork: { load: async () => ({ default: fork }) },
   },
-}) {}
+}) {
+  async openSimulation({ body: _, report: __, ...options }: never) {
+    const root = scope();
+    opened.push({ options, suggest: this.context.suggest });
+    this.context.simulation = { mode: "stub", scope: root } as never;
+    return {
+      execute: async () => undefined,
+      close: async () => root,
+    };
+  }
+}
 
 const evml = createEvml();
 evml.use(Sim);
 
-it("runs one fork for a snippet, a sim import or an explicit renamed fork", async () => {
-  for (const script of [
-    "# load sim\n# sim:fork\nprint hi",
-    'print "load sim and sim:fork"',
-    "print hi\nload sim [fork>try]\nprint ok",
-    "std:load   sim [fork>try]\ntry (\n print hi\n)",
-    'load "sim"\nsim:fork (\n print hi\n)',
-  ]) {
+it("runs the script as it is written in one simulation, whatever it loads", async () => {
+  for (const [script, forks] of [
+    ["# load sim\n# sim:fork\nprint hi", 0],
+    ['print "load sim and sim:fork"', 0],
+    ["print hi\nload sim [fork>try]\nprint ok", 0],
+    ["std:load   sim [fork>try]\ntry (\n print hi\n)", 1],
+    ['load "sim"\nsim:fork (\n print hi\n)', 1],
+  ] as const) {
+    opened = [];
     const result = await evml.script(script).simulate({ suggest: true });
     expect(result.error).toBeUndefined();
-    expect(result.suggestions).toEqual([SUGGESTION]);
+    expect(opened).toHaveLength(1);
+    expect(result.forks).toHaveLength(forks);
+    expect(result.chains[1].suggestions).toEqual([SUGGESTION]);
   }
 });
 
-it("passes the option to the fork and returns what it reports", async () => {
+it("names a line as the script has it", async () => {
   const result = await evml
-    .script("print hi")
-    .simulate({ suggest: { tolerance: 5, executor: SUGGESTION.emitter } });
-  expect(result.error).toBeUndefined();
-  expect(seen).toEqual({ tolerance: 5, executor: SUGGESTION.emitter });
-  expect(result.suggestions).toEqual([SUGGESTION]);
-});
-
-it("defaults the tolerance to 1 for suggest: true", async () => {
-  await evml.script("print hi").simulate({ suggest: true });
-  expect(seen).toEqual({ tolerance: 1, executor: undefined });
-});
-
-it("is off by default", async () => {
-  const result = await evml.script("print hi").simulate();
-  expect(seen).toBeUndefined();
-  expect(result.suggestions).toBeUndefined();
-});
-
-it("returns none when the run fails", async () => {
-  const result = await evml
-    .script("nonsense-command")
-    .simulate({ suggest: true });
+    .script("# a comment\n\nprint $missing")
+    .simulate({ blockNumber: 5 });
   expect(result.success).toBe(false);
-  expect(result.suggestions).toBeUndefined();
+  expect(result.error).toContain("(3:");
 });
 
-it("keeps the tolerance a percentage: finite, between 0 and 100", async () => {
+it("gives each scope its own actions", async () => {
+  const send = (who: number) =>
+    `send 0x${String(who).padStart(40, "0")} --value 1`;
+  const result = await evml
+    .with({ account: SUGGESTION.emitter })
+    .script(`load sim\n${send(1)}\nsim:fork (\n ${send(2)}\n)\n${send(3)}`)
+    .simulate();
+  expect(result.error).toBeUndefined();
+  const to = (actions: readonly object[]) =>
+    actions.map((a) => Number((a as { to: string }).to));
+  expect(to(result.actions)).toEqual([1, 3]);
+  expect(to(result.forks[0].actions)).toEqual([2]);
+});
+
+it("passes what the host asks, and refuses what it cannot mean", async () => {
+  await evml
+    .script("print hi")
+    .simulate({ blockNumber: 0, using: "ethereumjs", authToken: "a/b/c" });
+  expect(opened[0].options).toEqual({
+    blockNumber: 0,
+    using: "ethereumjs",
+    authToken: "a/b/c",
+  });
+  for (const [options, says] of [
+    [{ from: "0x" }, "from"],
+    [{ from: `${SUGGESTION.emitter} --on gnosis` }, "from"],
+    [{ using: "unknown" }, "using"],
+    [{ blockNumber: 1.5 }, "blockNumber"],
+    [{ blockNumber: -1 }, "blockNumber"],
+  ] as const) {
+    const result = await evml.script("print hi").simulate(options as never);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(says);
+  }
+  expect(opened).toHaveLength(1);
+});
+
+it("asks for suggestions only when told to, with a sane tolerance", async () => {
+  await evml.script("print hi").simulate();
+  expect(opened[0].suggest).toBeUndefined();
   for (const [given, used] of [
     [Number.NaN, 1],
     [-1, 0],
     [250, 100],
     [5, 5],
+    [undefined, 1],
   ]) {
-    await evml.script("print hi").simulate({ suggest: { tolerance: given } });
-    expect(seen).toEqual({ tolerance: used, executor: undefined });
+    opened = [];
+    await evml.script("print hi").simulate({
+      suggest: { tolerance: given, executor: SUGGESTION.emitter },
+    });
+    expect(opened[0].suggest).toEqual({
+      tolerance: used,
+      executor: SUGGESTION.emitter,
+    });
   }
-});
-
-it("says when the suggestions were cut short", async () => {
-  truncated = true;
-  const cut = await evml.script("print hi").simulate({ suggest: true });
-  expect(cut.suggestionsTruncated).toBe(true);
-  truncated = false;
-  const whole = await evml.script("print hi").simulate({ suggest: true });
-  expect(whole.suggestionsTruncated).toBeUndefined();
-});
-
-it("passes exact on to the fork", async () => {
+  opened = [];
   await evml.script("print hi").simulate({ suggest: { exact: true } });
-  expect(seen).toEqual({ tolerance: 1, executor: undefined, exact: true });
+  expect(opened[0].suggest).toMatchObject({ tolerance: 1, exact: true });
 });
 
-it("says why there are no suggestions when they could not be given with their guarantees", async () => {
-  error = "the node did not trace";
-  const result = await evml.script("print hi").simulate({ suggest: true });
-  // The run itself succeeded.
+it("`exit` ends a simulation well", async () => {
+  const result = await evml.script("print hi\nexit\nprint no").simulate();
   expect(result.success).toBe(true);
   expect(result.error).toBeUndefined();
-  expect(result.suggestions).toEqual([]);
-  expect(result.suggestionsError).toBe("the node did not trace");
+});
+
+it("reports a script that fails", async () => {
+  const result = await evml.script("nonsense-command").simulate();
+  expect(result.success).toBe(false);
+  expect(result.error).toContain("nonsense-command");
 });
 
 it("simulates off-chain effects before and after an explicit fork too", async () => {
