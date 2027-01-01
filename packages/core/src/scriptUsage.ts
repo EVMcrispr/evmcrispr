@@ -4,7 +4,12 @@ import type {
   HelperFunctionNode,
   Node,
 } from "@evmcrispr/sdk";
-import { NodeType, parseConfigVarName, parseImportList } from "@evmcrispr/sdk";
+import {
+  NodeType,
+  parseConfigVarName,
+  parseImportList,
+  signatureNodes,
+} from "@evmcrispr/sdk";
 import { parseScript } from "./parsers/script";
 
 export interface ScriptUsage {
@@ -137,6 +142,8 @@ export function collectScriptUsage(script: string): ScriptUsage | null {
       for (const a of call.args) visit(a);
     } else if (node.type === NodeType.NamedArg) {
       visit((node as any).value as Node);
+    } else if (node.type === NodeType.Signature) {
+      for (const value of signatureNodes(node)) visit(value);
     }
   };
 

@@ -47,6 +47,8 @@ export async function buildEvmlModule(
   alias: string,
   canonicalName: string,
   interpreters: NodesInterpreters,
+  /** The file it comes from, when it is not of the script. */
+  source?: string,
 ): Promise<EvmlModule> {
   for (const node of blockNode.body) {
     if (node.name !== "def" || (node.module && node.module !== "std")) {
@@ -99,7 +101,7 @@ export async function buildEvmlModule(
     bm.exitScope();
   }
 
-  return new EvmlModule(alias, canonicalName, defs, module.context);
+  return new EvmlModule(alias, canonicalName, defs, module.context, source);
 }
 
 /** Register a built EVML module for execution: publish its metadata to the
@@ -170,6 +172,12 @@ export async function loadExternalEvmlModule(
     );
   }
 
+  try {
+    await module.context.checkRules?.(ast.body);
+  } catch (err) {
+    throw new ErrorException(`module file ${from}: ${(err as Error).message}`);
+  }
+
   const commands = ast.body.filter(
     (n): n is CommandExpressionNode => n?.type === NodeType.CommandExpression,
   );
@@ -202,5 +210,12 @@ export async function loadExternalEvmlModule(
     );
   }
 
-  return buildEvmlModule(module, blockNode, alias, declaredName, interpreters);
+  return buildEvmlModule(
+    module,
+    blockNode,
+    alias,
+    declaredName,
+    interpreters,
+    `ipfs://${m[1]}`,
+  );
 }

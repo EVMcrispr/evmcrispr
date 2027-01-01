@@ -1,8 +1,10 @@
 import type {
   DocumentSymbol as CoreDocumentSymbol,
+  DiagnosticFix,
   HoverRef,
   ParseDiagnostic,
 } from "@evmcrispr/core";
+import { signatureRewrites } from "@evmcrispr/core";
 import type { Monaco } from "@monaco-editor/react";
 import MonacoEditorBase, { loader } from "@monaco-editor/react";
 
@@ -28,6 +30,7 @@ import { lineRuns } from "../lineRuns";
 import { toMonacoCompletionItem } from "./autocompletion";
 import { registerCircomLanguage } from "./circom-language";
 import { conf, contribution, createLanguage } from "./evml";
+import { fixesAt } from "./fixes";
 import {
   findIpfsGetCallAt,
   getIpfsPreview,
@@ -250,6 +253,13 @@ function Editor({
             startColumn,
             endColumn: model.getWordAtPosition(pos)?.endColumn ?? endColumn,
           };
+          // A `!` is part of the name, and Monaco's words end before it.
+          const line = model.getLineContent(pos.lineNumber);
+          if (
+            /[$@]/.test(line[startColumn - 1] ?? "") &&
+            line[range.endColumn - 1] === "!"
+          )
+            range.endColumn += 1;
 
           const items = await evm.getCompletions(model.getValue(), {
             line: pos.lineNumber,
@@ -269,6 +279,60 @@ function Editor({
       completionProvider.dispose();
     };
   }, [monaco, evm]);
+
+  /** The last script that was checked in full, and what was found. */
+  const checkedRef = useRef<{ script: string; found: ParseDiagnostic[] }>({
+    script: "",
+    found: [],
+  });
+
+  // ── Quick fixes ──
+  // From the diagnostics and not from their markers, which are hidden on the
+  // line being edited.
+  useEffect(() => {
+    if (!monaco || readOnly) return;
+
+    const provider = monaco.languages.registerCodeActionProvider("evml", {
+      provideCodeActions: (model, range) => {
+        const { script, found } = checkedRef.current;
+        const text = model.getValue();
+        const isMain = model === editorRef.current?.getModel();
+        const action =
+          (kind: "quickfix" | "refactor.rewrite") =>
+          ({ title, edits }: DiagnosticFix) => ({
+            title,
+            kind,
+            isPreferred: kind === "quickfix",
+            edit: {
+              edits: edits.map(({ line, col, endCol, text }) => ({
+                resource: model.uri,
+                versionId: model.getVersionId(),
+                textEdit: {
+                  range: new monaco.Range(line, col + 1, line, endCol + 1),
+                  text,
+                },
+              })),
+            },
+          });
+        const actions = [
+          ...(isMain && text === script
+            ? fixesAt(found, range).map(action("quickfix"))
+            : []),
+          ...signatureRewrites(text)
+            .filter(
+              ({ line }) =>
+                range.startLineNumber <= line && line <= range.endLineNumber,
+            )
+            .map(action("refactor.rewrite")),
+        ];
+        return { actions, dispose: () => {} };
+      },
+    });
+
+    return () => {
+      provider.dispose();
+    };
+  }, [monaco, readOnly]);
 
   // ── Hover provider ──
   // Commands/helpers get a trailing "Open in docs" command link so the
@@ -700,6 +764,7 @@ function Editor({
       .then((diagnostics: ParseDiagnostic[]) => {
         if (cancelled) return;
         diagnosticsRef.current = diagnostics;
+        checkedRef.current = { script: debouncedScript, found: diagnostics };
         applyMarkers();
       })
       .catch(() => {

@@ -33,7 +33,12 @@ export default defineHelper<Token>({
       type: "token-symbol",
       description: "Token symbol (e.g. `DAI`) or address",
     },
-    { name: "amount", type: "number", description: "Human-readable amount" },
+    {
+      name: "amount",
+      type: "number",
+      fractional: true,
+      description: "Human-readable amount",
+    },
   ],
   async run(module, { tokenSymbolOrAddress, amount }) {
     const tokenAddr = await resolveToken(module, tokenSymbolOrAddress);
@@ -63,7 +68,7 @@ export default defineHelper<Token>({
     );
     const decimalsOf = () =>
       targetCallParam(ctx, token, toFunctionSelector("function decimals()"));
-    if (isLiveArg(node.args[1])) {
+    if (isLiveArg(ctx, node.args[1])) {
       // A live amount is a whole number of tokens read when the assertion
       // runs: base units are mul(amount, exp(10, decimals)).
       const live = await compileOperand(ctx, node.args[1]);

@@ -68,6 +68,7 @@ export {
   payloadParam,
   requireBytesLike,
   scaleOf,
+  signedAlike,
   stringDigest,
   variadicOperands,
   walkNavPath,
@@ -112,6 +113,7 @@ export {
   type LambdaTemplate,
   splitComparison,
 } from "./lambda";
+export { mapNodes, plainForm, variablesOf } from "./nodes";
 export { FOLD_EXIT, OPERATIONS_ABI, REDUCE, REDUCE_CMP } from "./operators";
 export {
   calldataArgsParam,
@@ -157,4 +159,9 @@ export {
   deserializeSmartBatchPlan,
   serializeSmartBatchPlan,
 } from "./smart-serialization";
-export { hasSmartCondition, type SmartLoopFrame } from "./smart-types";
+export {
+  hasSmartCondition,
+  isLiveInDefinition,
+  type SmartLoopFrame,
+  smartBranchScope,
+} from "./smart-types";

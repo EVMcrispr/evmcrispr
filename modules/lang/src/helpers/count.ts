@@ -47,7 +47,7 @@ export default defineHelper<Lang>({
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {
       throw new ErrorException(
-        '@count! expects (call predicate), e.g. @count!($vault::caps() @ge100!) with def @ge100! "$x: number -> bool" @bool!($x >= 100)',
+        "@count! expects (call predicate), e.g. @count!($vault::!{caps()(uint256[])} @ge100!) with def @ge100! [x!: number] bool @bool!($x! >= 100)",
       );
     }
     const array = await typedArrayArg(ctx, node.args[0], "count!");

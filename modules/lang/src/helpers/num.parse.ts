@@ -25,6 +25,7 @@ export default defineHelper<Lang>({
     {
       name: "value",
       type: ["string", "number"],
+      fractional: true,
       description: "Input decimal string",
     },
     {

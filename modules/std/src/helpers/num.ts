@@ -15,5 +15,6 @@ export default defineHelper<Std>({
       description: "Arithmetic expression (e.g. `$a / $b * 2`)",
     },
   ],
-  run: async (_, { tokens }) => evaluateArithmeticExpr(tokens ?? []),
+  run: async (_, { tokens }, { node }) =>
+    evaluateArithmeticExpr(tokens ?? [], node.args),
 });

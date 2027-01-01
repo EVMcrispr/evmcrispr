@@ -55,17 +55,17 @@ test("map, filter and sort accept homogeneous literals and preserve signedness",
     await execute(
       "@map!([1 -2 3] @twice!)",
       { type: "int256[]" },
-      'def @twice! "$x: number -> number" @calc!($x * 2)',
+      'def @twice! "$x!: number -> number" @calc!($x! * 2)',
     ),
   ).toEqual([2n, -4n, 6n]);
   expect(
     await execute(
       '@filter!(["" "a" "long"] @nonempty!)',
       { type: "string[]" },
-      'def @nonempty! "$x: string -> bool" @bool!(@str.len!($x) > 0)',
+      'def @nonempty! "$x!: string -> bool" @bool!(@str.len!($x!) > 0)',
     ),
   ).toEqual(["a", "long"]);
-  const cmp = 'def @cmp! "$a: number $b: number -> int256" @calc!($a - $b)';
+  const cmp = 'def @cmp! "$a!: number $b!: number -> int256" @calc!($a! - $b!)';
   expect(
     await execute("@sort!([1 -2 3] @cmp!)", { type: "int256[]" }, cmp),
   ).toEqual([-2n, 1n, 3n]);
@@ -87,7 +87,7 @@ test("fixed arrays normalize words and dynamic elements", async () => {
     await execute(
       `@map!(${words} @twice!)`,
       { type: "int256[]" },
-      'def @twice! "$x: number -> number" @calc!($x * 2)',
+      'def @twice! "$x!: number -> number" @calc!($x! * 2)',
     ),
   ).toEqual([2n, -4n, 6n]);
   expect(await execute(`@unique!(${words})`, { type: "int256[]" })).toEqual([
@@ -105,7 +105,7 @@ test("fixed arrays normalize words and dynamic elements", async () => {
     await execute(
       `@filter!(${strings} @nonempty!)`,
       { type: "string[]" },
-      'def @nonempty! "$x: string -> bool" @bool!(@str.len!($x) > 0)',
+      'def @nonempty! "$x!: string -> bool" @bool!(@str.len!($x!) > 0)',
     ),
   ).toEqual(["a", "a"]);
   expect(await execute(`@unique!(${strings})`, { type: "string[]" })).toEqual([
@@ -165,7 +165,7 @@ test("custom equality still controls generic unique", async () => {
     await execute(
       '@unique!(["a" "A" "b"] @same!)',
       { type: "string[]" },
-      'def @same! "$a: string $b: string -> bool" @bool!(@str.lower!($a) == @str.lower!($b))',
+      'def @same! "$a!: string $b!: string -> bool" @bool!(@str.lower!($a!) == @str.lower!($b!))',
     ),
   ).toEqual(["a", "b"]);
 });
@@ -175,7 +175,7 @@ test("empty and incompatible literals have consistent typing", async () => {
     await execute(
       "@map!([] @twice!)",
       { type: "uint256[]" },
-      'def @twice! "$x: number -> number" @calc!($x * 2)',
+      'def @twice! "$x!: number -> number" @calc!($x! * 2)',
     ),
   ).toEqual([]);
   expect(await execute("@unique!([])", { type: "uint256[]" })).toEqual([]);
@@ -183,7 +183,7 @@ test("empty and incompatible literals have consistent typing", async () => {
     await expect(
       compileExpression(expr, {
         module: "lang",
-        preamble: 'def @twice! "$x: number -> number" @calc!($x * 2)',
+        preamble: 'def @twice! "$x!: number -> number" @calc!($x! * 2)',
       }),
     ).rejects.toThrow("ABI-compatible type");
   }
@@ -312,7 +312,7 @@ test("collection lenses accept fixed arrays and arrays of dynamic elements", asy
     await execute(
       `@map!(${pair} @twice!)`,
       { type: "int256[]" },
-      'def @twice! "$x: number -> number" @calc!($x * 2)',
+      'def @twice! "$x!: number -> number" @calc!($x! * 2)',
     ),
   ).toEqual([-6n, 8n]);
 });

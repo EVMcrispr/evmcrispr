@@ -347,11 +347,11 @@ describe("Analysis > semantic diagnostics", () => {
       expect(d!.message).to.match(/Valid options: --foo/);
     });
 
-    it("warns on a duplicate option", async () => {
+    it("refuses a duplicate option", async () => {
       const ds = await semantic("load stub\nstub:optone --foo a --foo b");
       const d = ds.find((x) => x.code === "duplicate-option");
       expect(d).to.exist;
-      expect(d!.severity).to.equal("warning");
+      expect(d!.severity).to.equal("error");
     });
 
     it("does not flag a valid option", async () => {
@@ -839,6 +839,35 @@ describe("Analysis > semantic diagnostics", () => {
     it("flags a return destructure without a $ marker", async () => {
       const ds = await semantic("set $x $dao::getInfo()[_ _]\nset $dao 1");
       expect(codes(ds)).to.include("return-capture-marker");
+    });
+
+    it("flags one with more than one place to read from", async () => {
+      for (const lens of ["[$ $]", "[$ [_ $]]", "[... $ ...]"]) {
+        const ds = await semantic(`set $dao 1\nset $x $dao::getInfo()${lens}`);
+        expect(codes(ds), lens).to.include("return-capture-marker");
+      }
+    });
+
+    it("flags an arrow with nothing after it", async () => {
+      expect(codes(await semantic("set $x -!>"))).to.include("empty-capture");
+      // Inside a helper it is a word, as in `@reverts(... -!> Error(string))`.
+      expect(codes(await semantic("set $x @bool(-!> == a)"))).to.not.include(
+        "empty-capture",
+      );
+      expect(codes(await semantic('set $x "-!>"'))).to.not.include(
+        "empty-capture",
+      );
+    });
+
+    it("warns that a command gives no result", async () => {
+      const result = 'def f "$a: number -> number" (\n  set $x 1\n)';
+      expect(codes(await semantic(result))).to.include("def-signature");
+      expect(codes(await semantic('def f "hello" (\n)'))).to.include(
+        "def-signature",
+      );
+      expect(codes(await semantic('def @f "hello" 1'))).to.not.include(
+        "def-signature",
+      );
     });
 
     it("does not flag a return destructure with a $ marker", async () => {

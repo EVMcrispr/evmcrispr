@@ -141,7 +141,7 @@ export async function wordReduction(
   if (!WORD.test(element.type)) return undefined;
   if (node.type !== NodeType.HelperFunctionExpression) return undefined;
   const call = node as HelperFunctionNode;
-  const def = lookupOnchainDef(ctx, call.name);
+  const def = lookupOnchainDef(ctx, call);
   if (def?.argDefs.length !== 1 || call.args.length) return undefined;
   // A bare call returning bool has no comparison to lift, and its result
   // must stay a validated bool.

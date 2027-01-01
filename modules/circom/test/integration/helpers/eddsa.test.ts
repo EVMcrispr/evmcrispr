@@ -62,7 +62,7 @@ describeHelper(
       {
         name: "should fail on a non-integer message",
         input: '@circom:eddsa.sign("s" 1.5)',
-        error: "<message> must be a field element",
+        error: "takes a whole number",
       },
     ],
     sampleArgs: ['"secret"', "42"],

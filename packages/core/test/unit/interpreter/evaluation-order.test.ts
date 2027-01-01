@@ -12,7 +12,7 @@ async function order(array: string): Promise<{ log: string[]; value: any }> {
     chainId: 1,
     client: undefined,
     onError: "throw",
-    mayChangeChain: (h) => h.name === "far",
+    runsAlone: (h) => h.name === "far",
     resolveHelper: async (h, { interpretNodes }) => {
       log.push(`${h.name} starts`);
       await interpretNodes(h.args);

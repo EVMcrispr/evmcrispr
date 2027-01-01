@@ -994,7 +994,13 @@ describeCommand("assert", {
         const { param } = decodeAssert(actions);
         const args = opReadOf(param, "balance(address)");
         expect(args).to.have.lengthOf(1);
-        expect(staticCallOf(args[0]).target).to.equal(TOKEN);
+        const holder = core(args[0]);
+        expect(holder.functionName).to.equal("nav");
+        expect(holder.args[1]).to.equal("(address)");
+        expect(holder.args[2]).to.deep.equal([0n]);
+        expect(
+          staticCallOf(holder.args[0] as unknown as Param).target,
+        ).to.equal(TOKEN);
         expectConstraint(param, "Gte", 10n ** 18n);
       },
     },
@@ -1645,7 +1651,7 @@ describeCommand("assert", {
     {
       name: "rejects a lens with two rest markers on one level",
       script: `assert ${TOKEN}::!{getReserves()(uint112,uint112,uint32)}[... $ ...] >= 1000`,
-      error: "at most one ... per nesting level",
+      error: "Return destructure has more than one",
     },
     {
       name: "rejects an end-anchored index past the start of the returns",

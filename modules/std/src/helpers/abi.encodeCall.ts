@@ -1,10 +1,10 @@
 import { defineHelper, ErrorException, encodeCalldata } from "@evmcrispr/sdk";
-import { concatParam } from "@evmcrispr/sdk/onchain";
+import { concatParam, isLiveArg } from "@evmcrispr/sdk/onchain";
 import { payloadParam } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction } from "viem";
 import { parseAbiItem, toFunctionSelector } from "viem";
 import type Std from "..";
-import { buildStandardEncoding, isLiveNode } from "../utils/abiParts";
+import { buildStandardEncoding } from "../utils/abiParts";
 
 export default defineHelper<Std>({
   name: "abi.encodeCall",
@@ -35,7 +35,7 @@ export default defineHelper<Std>({
   // Canonical argument encoding plus the constant function selector.
   compile: async (ctx, node) => {
     const [sigNode, ...paramNodes] = node.args;
-    if (!sigNode || isLiveNode(sigNode)) {
+    if (!sigNode || isLiveArg(ctx, sigNode)) {
       throw new ErrorException(
         "@abi.encodeCall! signature must be a constant string",
       );
@@ -57,7 +57,7 @@ export default defineHelper<Std>({
         `@abi.encodeCall! expected ${fnABI.inputs.length} argument(s), got ${paramNodes.length}`,
       );
     }
-    if (!paramNodes.some(isLiveNode)) {
+    if (!paramNodes.some((n) => isLiveArg(ctx, n))) {
       const values: unknown[] = [];
       for (const n of paramNodes)
         values.push(await ctx.interpreters.interpretNode(n));

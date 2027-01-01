@@ -1,5 +1,10 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  nativeValue,
+  words,
+} from "@evmcrispr/sdk";
 
 import {
   isRuntimeValue,
@@ -81,14 +86,16 @@ export default defineCommand<Std>({
       ? smartRawAction(
           to,
           data ?? "0x",
-          isRuntimeValue(opts.value) ? opts.value : BigInt(opts.value ?? 0),
+          isRuntimeValue(opts.value)
+            ? opts.value
+            : nativeValue(opts.value ?? 0),
         )
       : {};
     if (to && !symbolic) action.to = to;
     if (!symbolic && data && data !== "0x") action.data = data as `0x${string}`;
 
     if (!symbolic && opts.value !== undefined) {
-      action.value = BigInt(opts.value);
+      action.value = nativeValue(opts.value);
     }
     if (opts.from) {
       action.from = opts.from;
@@ -111,7 +118,7 @@ export default defineCommand<Std>({
         ? "data"
         : words.amount(
             zeroAddress,
-            isRuntimeValue(opts.value) ? opts.value : BigInt(opts.value),
+            isRuntimeValue(opts.value) ? opts.value : nativeValue(opts.value),
           );
     return report
       .task(

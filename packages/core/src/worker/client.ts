@@ -333,6 +333,7 @@ function makeWorkerEvml(
     chainId: config.chainId,
     rpcUrls: config.rpcUrls,
     follow: config.follow,
+    details: config.details,
   });
 
   const script = (source: string): WorkerEvmlScript => ({

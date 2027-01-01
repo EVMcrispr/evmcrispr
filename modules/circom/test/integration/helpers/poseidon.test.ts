@@ -42,7 +42,7 @@ describeHelper(
       {
         name: "should fail on a non-integer input",
         input: "@circom:poseidon(1.5)",
-        error: "<inputs[0]> must be a field element",
+        error: "takes a whole number",
       },
     ],
     // Rest-arg helpers have unbounded arity — the 1..16 bound is enforced

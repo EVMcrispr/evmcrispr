@@ -38,6 +38,12 @@ const tag = createEvml().use(Safe);
 const onlyHolding = (holds: SafeDeployment | null) =>
   custom({
     request: async ({ method, params }) => {
+      if (method === "eth_getBlockByNumber")
+        return {
+          number: "0x10",
+          hash: `0x${"ab".repeat(32)}`,
+          timestamp: "0x65000000",
+        };
       if (method !== "eth_getCode") throw new Error("RPC forbidden");
       const [address] = params as [string];
       return holds && address.toLowerCase() === holds.singleton.toLowerCase()
@@ -153,13 +159,17 @@ print @safe:address(${other} 42)`;
   });
 
   it("rejects invalid deployment nonces instead of truncating them", async () => {
-    for (const nonce of ["-1", "1.5", String(1n << 256n)]) {
+    for (const [nonce, message] of [
+      ["-1", "salt nonce"],
+      ["1.5", "takes a whole number"],
+      [String(1n << 256n), "salt nonce"],
+    ]) {
       await expect(
         compile(`print @safe:address(${owner} ${nonce})`),
-      ).rejects.toThrow("salt nonce");
+      ).rejects.toThrow(message);
       await expect(
         compile(`safe:new ${owner} --salt ${nonce}`),
-      ).rejects.toThrow("salt nonce");
+      ).rejects.toThrow(message);
     }
   });
 
@@ -179,6 +189,12 @@ print @safe:address(${other} 42)`;
         transports: {
           1: custom({
             request: async ({ method, params }) => {
+              if (method === "eth_getBlockByNumber")
+                return {
+                  number: "0x10",
+                  hash: `0x${"ab".repeat(32)}`,
+                  timestamp: "0x65000000",
+                };
               if (method === "eth_getCode")
                 return (params as [string])[0].toLowerCase() ===
                   CANONICAL_DEPLOYMENT.singleton.toLowerCase()

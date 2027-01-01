@@ -130,6 +130,8 @@ export interface RunDeps {
   now(): number;
   me(): Author;
   createWorker(): WorkerEvml;
+  /** Whether a run that starts now says what each transaction does. */
+  details?(): boolean;
   wallet(): Promise<Wallet>;
   /** How long a cancelled run may take to stop before it is ended anyway
    *  (default 3 s: past the worker's own kill grace). */
@@ -384,6 +386,7 @@ export function createRunManager(deps: RunDeps): RunManager {
     /** The page's side of the run: everything the worker reports. */
     const listeners: WorkerEvmlClientConfig = {
       stdin: options.stdin,
+      details: deps.details?.() ?? false,
       onEntry: (entry) => {
         if (entry.permanent) feed({ kind: "entry", entry });
         else if (!over)

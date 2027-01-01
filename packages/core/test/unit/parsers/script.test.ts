@@ -626,22 +626,14 @@ print @helper(
       });
     });
 
-    it("reports a byte order mark as it always did", () => {
+    it("ignores a byte order mark at the start, and refuses one after it", () => {
       expect(outcome("\uFEFFset $a 1")).to.deep.equal({
-        commands: [],
-        errors: [
-          `CommandParserError(1:3): Expected a command name like "set" or "aragonos:connect" (letters and dashes, with an optional trailing !), got 'set $...'`,
-        ],
+        commands: [["set", 1]],
+        errors: [],
       });
-      expect(outcome('set $a "x"\n# é\uFEFF\nprint 1')).to.deep.equal({
-        commands: [
-          ["set", 1],
-          ["print", 4],
-        ],
-        errors: [
-          `CommandParserError(3:0): Expected a command name like "set" or "aragonos:connect" (letters and dashes, with an optional trailing !), got '\uFFFD\uFFFD\npr...'`,
-        ],
-      });
+      expect(outcome('set $a "x"\n# é\uFEFF\nprint 1').errors[0]).to.include(
+        "HiddenCharacterError(2:4): U+FEFF",
+      );
     });
   });
 });

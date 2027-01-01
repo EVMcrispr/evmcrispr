@@ -4,6 +4,7 @@ import type {
   ArrayExpressionNode,
   BarewordNode,
   BatchContext,
+  BindingOrigin,
   BlockExpressionNode,
   CallExpressionNode,
   CommandExpressionNode,
@@ -25,6 +26,7 @@ import {
   ControlFlowSignal,
   checkConfigAccess,
   ErrorException,
+  EvmlModule,
   ExitSignal,
   fetchAbi,
   HelperFunctionError,
@@ -35,7 +37,6 @@ import {
   parseConfigVarName,
   preserveAbiReturnNumbers,
   readConfigValue,
-  timeUnits,
 } from "@evmcrispr/sdk";
 import type {
   ActionReport,
@@ -49,6 +50,7 @@ import type {
   NamedArgNode,
   NodeInterpreter,
   NodesInterpreter,
+  NumericLiteralNode,
   ProvenanceFrame,
   TxCaptureNode,
   VariableIdentifierNode,
@@ -58,6 +60,8 @@ import {
   captureListRequiresFailure,
   ExpressionError,
   NodeError,
+  noPlainFormMessage,
+  resolveCommand,
   resolveErrorCaptures,
   resolveEventCaptures,
   resolveHelper as resolveHelperFn,
@@ -71,7 +75,6 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { Abi, AbiFunction, Address, PublicClient } from "viem";
 import { getAbiItem, isAddress, parseAbiItem } from "viem";
-
 import {
   captureStructureIssues,
   runsBlockInline,
@@ -82,7 +85,9 @@ import {
   checkCaptureNames,
   collectLineDeclaredErrors,
 } from "../errors/declarations";
+import { literalNumber } from "../literals";
 import { runtimeDeclarationLookup } from "./declarations";
+import { CommandBox } from "./definition-box";
 import type { EntryRegistry } from "./entries";
 import type { NameRegistry } from "./names";
 import type { OutcomeRegistry } from "./outcomes";
@@ -113,6 +118,9 @@ export interface InterpretCtx {
   /** Bindings available for variable lookups, ABI lookups, etc. */
   bindings: BindingsManager;
 
+  /** Told what each variable that is read was computed from. */
+  onVariable?: (origin: BindingOrigin | undefined) => void;
+
   /** Active chain id (0 if none). Used for helper cache keys. */
   chainId: number;
   /** Active client (undefined if none). Resolvers may consult it. */
@@ -134,9 +142,9 @@ export interface InterpretCtx {
     options?: any,
   ) => Promise<any>;
 
-  /** Whether evaluating a helper may point the script at another chain:
-   *  what is beside it is then evaluated one after another. */
-  mayChangeChain?: (h: HelperFunctionNode) => boolean;
+  /** Whether what is beside a helper is evaluated one after another, and not
+   *  at once: it may point the script at another chain, or has a scope. */
+  runsAlone?: (h: HelperFunctionNode) => boolean;
 
   /** Resolve a command invocation. Required for execution; omit in prewarm
    *  (the walker handles the small set of commands it cares about). */
@@ -228,20 +236,23 @@ export function helperCacheKey(
 /** Build a `HelperFunctionNode` whose args are already-resolved values
  *  wrapped in `StringLiteral` nodes — named args keep their `NamedArg`
  *  wrapper (with the resolved value inside) so the binder still sees the
- *  name. Combine with `passthroughInterpreters` so the helper's
+ *  name, and the args `words` marks stay barewords, since only those can be
+ *  the operators of an expression. Combine with `passthroughInterpreters` so the helper's
  *  `interpretNode(arg)` calls just unwrap the value. */
 export function syntheticHelperNode(
   name: string,
   resolvedArgs: unknown[],
   module?: string,
   argNames?: (string | undefined)[],
+  words?: boolean[],
 ): HelperFunctionNode {
   return {
     type: NodeType.HelperFunctionExpression,
     ...(module ? { module } : {}),
     name,
     args: resolvedArgs.map((value, i) => {
-      const literal = { type: NodeType.StringLiteral, value } as any;
+      const type = words?.[i] ? NodeType.Bareword : NodeType.StringLiteral;
+      const literal = { type, value } as any;
       const argName = argNames?.[i];
       return argName
         ? ({ type: NodeType.NamedArg, name: argName, value: literal } as any)
@@ -282,6 +293,7 @@ const {
   Bareword,
   VariableIdentifier,
   NamedArg,
+  Signature,
 } = NodeType;
 
 /** Build a `{ interpretNode, interpretNodes }` pair closed over `ctx`. */
@@ -318,6 +330,10 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
           }
           return await interpretNodes(elements);
         }
+
+        // `def` reads the list from the node.
+        case Signature:
+          return n.value;
 
         case DestructurePattern:
           return await interpretDestructurePattern(
@@ -395,28 +411,28 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
     }
   };
 
-  /** Whether a helper anywhere in `node` may change the chain. */
-  const changesChain = (node: unknown): boolean => {
-    if (Array.isArray(node)) return node.some(changesChain);
+  /** Whether a helper anywhere in `node` runs alone. */
+  const hasAlone = (node: unknown): boolean => {
+    if (Array.isArray(node)) return node.some(hasAlone);
     if (typeof node !== "object" || node === null) return false;
     const { type } = node as Node;
     if (
       type === NodeType.HelperFunctionExpression &&
-      ctx.mayChangeChain?.(node as HelperFunctionNode)
+      ctx.runsAlone?.(node as HelperFunctionNode)
     )
       return true;
     return Object.entries(node).some(
-      ([key, value]) => key !== "loc" && changesChain(value),
+      ([key, value]) => key !== "loc" && hasAlone(value),
     );
   };
 
-  /** All at once, unless one of them may change the chain the others read:
-   *  the current chain is one for the whole script. */
+  /** All at once, unless one of them runs alone: the current chain and the
+   *  current scope are one for the whole script. */
   const evaluateAll = async <N extends Node, T>(
     nodes: readonly N[],
     evaluate: (n: N) => Promise<T>,
   ): Promise<T[]> => {
-    if (nodes.length < 2 || !ctx.mayChangeChain || !changesChain(nodes))
+    if (nodes.length < 2 || !ctx.runsAlone || !hasAlone(nodes))
       return Promise.all(nodes.map((n) => evaluate(n)));
     const values: T[] = [];
     for (const n of nodes) values.push(await evaluate(n));
@@ -466,15 +482,8 @@ function interpretLiteral(n: LiteralExpressionNode): unknown {
     case NodeType.BytesLiteral:
     case NodeType.StringLiteral:
       return n.value;
-    case NodeType.NumberLiteral: {
-      let r = Num.fromDecimalString(String(n.value));
-      if (n.power) {
-        r = r.mul(Num(10n ** BigInt(n.power), 1n));
-      }
-      const seconds = Num.fromBigInt(BigInt(timeUnits[n.timeUnit ?? "s"]));
-      r = n.perTime ? r.div(seconds) : r.mul(seconds);
-      return r;
-    }
+    case NodeType.NumberLiteral:
+      return literalNumber(n as NumericLiteralNode);
     default:
       panic(n, "unknown literal expression node");
   }
@@ -485,9 +494,10 @@ async function interpretDestructurePattern(
   ctx: InterpretCtx,
 ): Promise<unknown[]> {
   const resolveSlot = async (slot: DestructureSlot): Promise<unknown> => {
-    if (slot === null) return undefined;
+    if (slot === null)
+      panic(n, '"_" skips a value that is assigned, and this list is a value');
     if (Array.isArray(slot)) return Promise.all(slot.map(resolveSlot));
-    const binding = ctx.bindings.getBindingValue(slot, USER);
+    const binding = readVariable(slot, ctx);
     if (isRuntimeValue(binding))
       panic(
         n,
@@ -497,6 +507,12 @@ async function interpretDestructurePattern(
     panic(n, `${slot} not defined`);
   };
   return Promise.all(n.slots.map(resolveSlot));
+}
+
+function readVariable(name: string, ctx: InterpretCtx): unknown {
+  const binding = ctx.bindings.getBinding(name, USER);
+  ctx.onVariable?.(binding?.origin);
+  return binding?.value ?? undefined;
 }
 
 function interpretVariableIdentifier(
@@ -526,7 +542,7 @@ function interpretVariableIdentifier(
     panic(n, `${n.value} is not set and has no default`);
   }
 
-  const binding = ctx.bindings.getBindingValue(n.value, USER);
+  const binding = readVariable(n.value, ctx);
   if (isRuntimeValue(binding))
     panic(
       n,
@@ -583,6 +599,7 @@ async function interpretHelperFunction(
     resolvedArgs,
     h.module,
     argNames,
+    h.args.map((a) => a.type === NodeType.Bareword),
   );
   const result = await ctx.resolveHelper(synthetic, passthroughInterpreters);
   if (result !== undefined) {
@@ -605,7 +622,7 @@ function withInheritedOptions(
   options:
     | Pick<
         InterpretOptions,
-        "batchContext" | "origin" | "simulation" | "provenance"
+        "batchContext" | "origin" | "simulation" | "provenance" | "box"
       >
     | undefined,
 ): NodesInterpreters {
@@ -613,16 +630,18 @@ function withInheritedOptions(
   const origin = options?.origin;
   const simulation = options?.simulation;
   const provenance = options?.provenance;
-  if (!batchContext && !origin && !simulation && !provenance)
+  const box = options?.box;
+  if (!batchContext && !origin && !simulation && !provenance && !box)
     return interpreters;
   const inherited: Pick<
     InterpretOptions,
-    "batchContext" | "origin" | "simulation" | "provenance"
+    "batchContext" | "origin" | "simulation" | "provenance" | "box"
   > = {};
   if (batchContext) inherited.batchContext = batchContext;
   if (origin) inherited.origin = origin;
   if (simulation) inherited.simulation = simulation;
   if (provenance) inherited.provenance = provenance;
+  if (box) inherited.box = box;
   return {
     ...interpreters,
     interpretNode: (n, options) =>
@@ -652,6 +671,8 @@ export interface ExecutionResolversInput extends ResolutionInput {
     actionCallback: ActionCallback | undefined,
     revert: ErrorCaptureNode[],
     simulated?: boolean,
+    /** The command's definition has sent `res`, but the one that failed. */
+    sent?: { failed?: FailedSend },
   ) => Promise<Action[] | void>;
   /** Getters: the registries are replaced at the start of every run. */
   outcomes: () => OutcomeRegistry;
@@ -697,7 +718,8 @@ export function makeExecutionResolveHelper(
 
     try {
       const target = locateHelper(h, input);
-      if (target.kind === "missing") panic(h, target.message);
+      if (target.kind === "missing")
+        panic(h, h.wasOnchain ? noPlainFormMessage(h) : target.message);
       switch (target.kind) {
         case "def":
           // A `def @name!` is an on-chain definition: its body compiles to
@@ -805,6 +827,34 @@ export function makeExecutionResolveCommand(
     const target = locateCommand(c, input);
     if (target.kind === "missing") panic(c, target.message);
 
+    // The box of the definition whose body this line is of.
+    const around = options?.box as CommandBox | undefined;
+    const shares = around?.command(
+      target.kind === "module" && target.module === input.std()
+        ? target.localName
+        : undefined,
+    );
+    // One of a bundled module written in EVML: a definition, that a script
+    // uses as any other command.
+    const ofModule =
+      target.kind === "module" &&
+      !!(await resolveCommand(target.module.commands[target.localName]))
+        .definition;
+    const defines =
+      ofModule || target.kind === "def" || target.module instanceof EvmlModule;
+    const box = defines
+      ? new CommandBox({
+          name: c.module ? `${c.module}:${c.name}` : c.name,
+          module: input.std(),
+          entries: input.entries(),
+          names: input.names(),
+          realRun: input.realRun,
+          simulation: simulated,
+        })
+      : shares
+        ? around
+        : undefined;
+
     // A line whose captures cannot work does not run at all — the same
     // rules the analyzer reports, for callers that bypass it.
     if (hasAnyCaptures(c)) {
@@ -909,8 +959,10 @@ export function makeExecutionResolveCommand(
       const commandInterpreters: NodesInterpreters = {
         ...withInheritedOptions(rawInterpreters, {
           ...options,
+          box,
           provenance: frame,
         }),
+        box,
         actionCallback,
         dispatch: async (actions: Action[]) => {
           const results: unknown[] = [];
@@ -950,6 +1002,7 @@ export function makeExecutionResolveCommand(
             interpreters: commandInterpreters,
             realRun: input.realRun,
             carry,
+            box: defines ? undefined : box,
           });
           try {
             const actions = await module.interpretCommand(localNode, {
@@ -964,9 +1017,26 @@ export function makeExecutionResolveCommand(
           }
         });
       }
+      if (defines) box?.close();
     } catch (err) {
+      if (defines) box?.fail(err);
       if (err instanceof ControlFlowSignal) throw err;
-      if (await captureCommandFailure(err)) return trackBatchActions([]);
+      // A revert of a call that the command has sent.
+      const failed = ofModule ? failedSend(err) : undefined;
+      if (failed && revert.length > 0) {
+        await input.executeWithCaptures(
+          c,
+          [],
+          actionCallback,
+          revert,
+          simulated,
+          { failed },
+        );
+        setBoolVarsFalse(refusal, input.bindings);
+        return trackBatchActions([]);
+      }
+      if (!failed && (await captureCommandFailure(err)))
+        return trackBatchActions([]);
       if (err instanceof NodeError) throw err;
       panic(c, (err as Error).message, err);
     }
@@ -992,6 +1062,7 @@ export function makeExecutionResolveCommand(
           actionCallback,
           revert,
           simulated,
+          ofModule && actionCallback ? {} : undefined,
         ),
       );
     } catch (err) {
@@ -1000,6 +1071,26 @@ export function makeExecutionResolveCommand(
       panic(c, (err as Error).message, err);
     }
   };
+}
+
+interface FailedSend {
+  error: unknown;
+  action: Action;
+}
+
+/** The action whose sending failed with an error. */
+const failedSends = new WeakMap<object, Action>();
+
+/** The failed sending that an error comes from. */
+function failedSend(from: unknown): FailedSend | undefined {
+  const seen = new Set<unknown>();
+  for (let error = from; error && typeof error === "object"; ) {
+    if (seen.has(error)) return;
+    seen.add(error);
+    const action = failedSends.get(error);
+    if (action) return { error, action };
+    error = (error as { cause?: unknown }).cause;
+  }
 }
 
 function applyReturnLens(
@@ -1032,9 +1123,14 @@ export function makeExecutionResolveCallExpression(
     // `::!` hops construct their call on-chain at assertion time — there
     // is nothing to eth_call at composition time.
     if (chainHasBangHop(n)) {
+      if (!n.bang)
+        panic(
+          n,
+          `${n.method}() would be read now, from an address known only when the transaction runs: write \`::!{${n.method}(argTypes)(returnTypes) args…}\``,
+        );
       panic(
         n,
-        "`::!` evaluates on-chain and is only valid inside an on-chain expression",
+        "a live call (`::!`, or `$x!::`) evaluates on-chain and is only valid inside an on-chain expression",
       );
     }
     // Inline calls are read-only `eth_call`s: inside a batch they run at
@@ -1066,7 +1162,24 @@ export function makeExecutionResolveCallExpression(
         | Abi
         | undefined;
       if (!targetAbi) panic(n, `no ABI found for ${targetAddress}`);
-      abi = targetAbi;
+      const named = targetAbi.filter(
+        (item) => item.type === "function" && item.name === n.method,
+      );
+      const fits = (named as AbiFunction[]).filter(
+        (item) => item.inputs.length === args.length,
+      );
+      if (fits.length !== 1) {
+        const advice = `write its types: ::{${n.method}(argTypes)(returnTypes) args…}`;
+        panic(
+          n,
+          fits.length
+            ? `${targetAddress} has ${fits.length} functions ${n.method}() with ${args.length} arguments, so ${advice}`
+            : named.length
+              ? `${n.method}() of ${targetAddress} does not take ${args.length} arguments`
+              : `${targetAddress} has no function ${n.method}() in its ABI. If it does exist, ${advice}`,
+        );
+      }
+      abi = fits;
     }
 
     try {
@@ -1093,7 +1206,7 @@ export function makeExecutionResolveCallExpression(
       const err_ = err as Error;
       panic(
         n,
-        `error occured whe calling ${n.target.value ?? targetAddress}: ${err_.message}`,
+        `calling ${n.target.value ?? targetAddress} failed: ${err_.message}`,
         err,
       );
     }
@@ -1209,6 +1322,7 @@ export function makeExecuteWithCaptures(
   actionCallback: ActionCallback | undefined,
   revert: ErrorCaptureNode[],
   simulated?: boolean,
+  sent?: { failed?: FailedSend },
 ) => Promise<Action[] | void> {
   const { bindings, getClient, interpretNode, onActionDispatch, aroundSend } =
     input;
@@ -1299,9 +1413,15 @@ export function makeExecuteWithCaptures(
     executed.add(action);
     onActionDispatch?.(action);
     const send = (report?: ActionReport) => actionCallback(action, report);
-    const receipt = await (aroundSend
-      ? aroundSend(action, send, simulated)
-      : send());
+    let receipt: unknown;
+    try {
+      receipt = await (aroundSend
+        ? aroundSend(action, send, simulated)
+        : send());
+    } catch (error) {
+      if (error && typeof error === "object") failedSends.set(error, action);
+      throw error;
+    }
     receiptByAction.set(action, receipt);
     return receipt;
   };
@@ -1309,7 +1429,7 @@ export function makeExecuteWithCaptures(
   // `revert` is the line's revert-capture family only (`-!>`, `-?!>`):
   // refusal captures were settled by the command resolver before the line
   // reached this point.
-  return async (c, res, actionCallback, revert, simulated = false) => {
+  return async (c, res, actionCallback, revert, simulated = false, sent) => {
     const hasEventCaptures =
       c.eventCaptures != null && c.eventCaptures.length > 0;
     const hasErrorCaptures = revert.length > 0;
@@ -1340,6 +1460,7 @@ export function makeExecuteWithCaptures(
       hasErrorCaptures &&
       !hasEventCaptures &&
       !hasTxCaptures &&
+      !sent?.failed &&
       (!res || res.length === 0)
     ) {
       if (requiresFailure) {
@@ -1371,11 +1492,12 @@ export function makeExecuteWithCaptures(
       );
     }
 
-    if (!res || res.length === 0) {
+    if (!sent?.failed && (!res || res.length === 0)) {
       throw new ErrorException(
         "captures require a command that produces transaction actions",
       );
     }
+    res ??= [];
 
     for (const action of res) {
       if (
@@ -1435,13 +1557,11 @@ export function makeExecuteWithCaptures(
         for (const capture of c.txCaptures as TxCaptureNode[]) {
           // `$> $var` binds the last (primary) tx's hash; `$*> $var`
           // binds every hash as an array.
-          bindings.setBinding(
+          bindings.assignAt(
+            bindings.callDepth ?? 0,
             `$${capture.variable}`,
             capture.all ? hashes : hashes[hashes.length - 1],
             BindingsSpace.USER,
-            true,
-            undefined,
-            true,
           );
         }
       }
@@ -1453,8 +1573,9 @@ export function makeExecuteWithCaptures(
     // Error captures observe the send itself, so they can't apply to
     // actions that already executed inside an `if`/`loop`/def body — a
     // revert there would have propagated before reaching this boundary.
+    // (The command of a module, written in EVML, says which of them failed.)
     for (const action of res) {
-      if (executed.has(action)) {
+      if (executed.has(action) && !sent) {
         throw new ErrorException(
           "error captures are not supported on block commands (if/loop/def) — their transactions execute inside the block; capture on the inner commands instead",
         );
@@ -1464,7 +1585,7 @@ export function makeExecuteWithCaptures(
     // Send in order and stop at the first failure: that action's revert
     // is the line's failure. Whatever was sent before it stays sent — a
     // capture handles the failure, it does not roll the line back.
-    let failure: { error: unknown; action: Action } | undefined;
+    let failure: FailedSend | undefined = sent?.failed;
     for (const action of res) {
       try {
         // Through `executeOnce`, so the send gets its transaction box and

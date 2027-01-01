@@ -54,7 +54,7 @@ assert $pool::!{getReserves()(uint112,uint112,uint32)}[_ $ _] >= 1000 "low reser
 set $safe 0xc0dbDcA66a0636236fAbe1B3C16B1bD4C84bB1E2
 assert $safe::!{getOwners()(address[])}[[_ $]] == @me "second owner changed"
 assert $safe::!{proposals()((address,uint256,bool)[])}[[_ [_ _ $]]] == true
-assert @len!($safe::!{matrix()(address[][])}[[$]]) >= 3
+assert @lang:len!($safe::!{matrix()(address[][])}[[$]]) >= 3
 
 # Approximate comparison with an allowed delta
 assert $oracle::!{price()(uint256)} ~= 2000e8 --delta 50e8 "price out of range"
@@ -72,8 +72,8 @@ assert $pool::!{poolInfo()(uint112,uint112,address)}[_ _ $]::!{symbol()(string)}
 # core read primitive splicing operands into Operations calls
 assert @calc!(@balance!(ETH @me) + @token(WETH)::!{balanceOf(address)(uint256) @me}) > @token(WETH)::!{balanceOf(address)(uint256) @ens(evmcrispr.eth)}
 assert @bool!(($gov::!{quorum()(uint256)} > 0) or ($gov::!{paused()(bool)} == false))
-assert @len!($gov::!{voters()(address[])}) >= 3 "not enough voters"
-assert @str.split!($pool::!{name()(string)} " " 1) == "LP"
+assert @lang:len!($gov::!{voters()(address[])}) >= 3 "not enough voters"
+assert @lang:str.split!($pool::!{name()(string)} " " 1) == "LP"
 
 # Nested live calls as arguments: inner calls resolve at assertion time and
 # splice into the enclosing call's calldata (any nesting depth)
@@ -121,12 +121,11 @@ assert $a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} == 
   the arguments splice like nested live calls. The head must still resolve
   to a clean address word on-chain, and the inline ABI form is mandatory:
   a `::!` hop has no composition-time address to fetch an ABI from.
-- The `!` trails the `::` so it never sits against the head. Written the
-  other way it would be indistinguishable from the trailing `!` of an
-  on-chain helper face: `@name!::{…}` splits as `@name!` before a plain
-  hop or as `@name` before a read hop, and nothing in the text says
-  which. After the operator there is nothing to collide with, so
-  `@me::!{…}` and `@name!::!{…}` both read one way only.
+- A `!` is on one side of the `::`. After a name that already ends in `!`,
+  that one is enough: `$owner!::{…}` in a smart batch or a definition, and
+  `@name!::{…}`. What is read from a live address is live. Anything else
+  takes `::!{…}`: `$vault::!{…}`, `@name!(…)::!{…}`, and every later hop of a
+  chain.
 - Nested live calls as call arguments compile to the core's `read`
   primitive: the enclosing call becomes an on-chain-constructed operand
   whose calldata segments (literal spans + live values) the judge

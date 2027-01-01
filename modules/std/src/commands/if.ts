@@ -57,6 +57,7 @@ export default defineCommand<Std>({
       );
       interpreters.batchContext!.hasActions = true;
       const parent = state.condition;
+      const branch = state.branch;
       for (const [block, truth] of [
         [thenBlock, true],
         [elseBlock, false],
@@ -83,11 +84,13 @@ export default defineCommand<Std>({
           condition.batchId,
         );
         module.bindingsManager.enterScope();
+        state.branch = module.bindingsManager.depth;
         try {
           await interpretNode(block as BlockExpressionNode, blockOpts);
         } finally {
           module.bindingsManager.exitScope();
           state.condition = parent;
+          state.branch = branch;
         }
       }
       return;

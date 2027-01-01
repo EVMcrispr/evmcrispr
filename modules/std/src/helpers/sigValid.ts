@@ -4,6 +4,7 @@ import {
   compileOperand,
   encodeOrElse,
   encodePick,
+  isLiveArg,
   rawParam,
   staticCallParam,
   toWord,
@@ -26,7 +27,6 @@ import {
   verifyTypedData,
 } from "viem";
 import type Std from "..";
-import { isLiveNode } from "../utils/abiParts";
 
 interface TypedDataPayload {
   types: Record<string, unknown>;
@@ -128,7 +128,7 @@ export default defineHelper<Std>({
     if (!addrNode || !dataNode || !sigNode) {
       throw new ErrorException("@sigValid! expects (signer message signature)");
     }
-    if (isLiveNode(addrNode) || isLiveNode(dataNode)) {
+    if (isLiveArg(ctx, addrNode) || isLiveArg(ctx, dataNode)) {
       throw new ErrorException(
         "@sigValid! signer and message must be constants",
       );
@@ -149,7 +149,7 @@ export default defineHelper<Std>({
 
     let sigParam: InputParam | null = null;
     let sigConst: Hex | null = null;
-    if (isLiveNode(sigNode)) {
+    if (isLiveArg(ctx, sigNode)) {
       const o = await compileOperand(ctx, sigNode);
       if (o.kind !== "call" || (o.cat !== "Bytes" && o.cat !== "String")) {
         throw new ErrorException(

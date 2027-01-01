@@ -51,7 +51,8 @@ describe("the approvals a command adds", () => {
   });
 });
 
-it("drops decimals that hardly count, and refuses the rest", () => {
+it("cuts the decimals of a number, and refuses a text with any", () => {
   expect(parseAmount(Num("1000000.1"))).toBe(1000000n);
-  expect(() => parseAmount(Num("2.5"))).toThrow("@token:amount(<token> 2.5)");
+  expect(parseAmount(Num("2.5"))).toBe(2n);
+  expect(() => parseAmount("2.5")).toThrow("must be a whole number, got 2.5");
 });

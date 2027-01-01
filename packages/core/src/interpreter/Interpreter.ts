@@ -3,6 +3,7 @@ import type {
   Action,
   ActionOutcome,
   Binding,
+  CommandExpressionNode,
   EntryHandle,
   Module,
   ModuleContext,
@@ -19,8 +20,10 @@ import {
   ExitSignal,
   ExperimentalDisabledError,
   isBatchedAction,
+  isRpcAction,
   isSmartBatchAction,
   isTransactionAction,
+  isWalletAction,
   outsideText,
   resolveChain,
 } from "@evmcrispr/sdk";
@@ -44,6 +47,11 @@ import type { Address, Chain, PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
 import { mainnet } from "viem/chains";
 
+import { firstBrokenRule } from "../analysis/rules";
+import { actionDetails } from "../clear-signing/details";
+import { namesFrom } from "../clear-signing/names";
+import { clearSigningCopy } from "../clear-signing/registry";
+import type { NameSource } from "../clear-signing/types";
 import type { ModuleRegistry } from "../evml/registry";
 import type { EvmlConfig } from "../evml/types";
 import { parseScript } from "../parsers/script";
@@ -60,20 +68,29 @@ import {
   makeExecutionResolveHelper,
   makeResolveBlockExpression,
 } from "./index";
+import { readDefinition } from "./moduleFiles";
 import {
   type Asked,
   type NamedSend,
   NameRegistry,
   sendsTransaction,
+  waitOf,
   words,
 } from "./names";
+import { Origins } from "./origins";
 import { OutcomeRegistry } from "./outcomes";
 import { prefetchScript, scriptNeeds } from "./prefetch";
 import { createReport } from "./report";
-import { mayChangeChain } from "./resolution";
+import { runsAlone } from "./resolution";
 import { SourceRegistry } from "./sources";
+import { ReadWindow } from "./window";
 
 type LogListener = (line: string) => void;
+
+const blockOf = (receipt: unknown): bigint | undefined => {
+  const { blockNumber } = (receipt ?? {}) as { blockNumber?: unknown };
+  return typeof blockNumber === "bigint" ? blockNumber : undefined;
+};
 
 const isTxHash = (value: unknown): value is `0x${string}` =>
   typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value);
@@ -129,13 +146,27 @@ export class Interpreter {
   #sources = new SourceRegistry();
   /** Wait for holding entries before `interpret()` resolves. */
   #follow: boolean;
+  /** Say what each transaction does. */
+  #details: boolean;
+  /** Per run: the names of the tokens that those say. */
+  #tokenNames!: NameSource;
   /** The current run sends to a host (an action callback exists). */
   #realRun = false;
 
   #client: PublicClient | undefined;
+  /** The client is the one of a fork (`sim:fork`). */
+  #simulated = false;
 
   #ipfsResolver: IPFSResolver;
   #transports?: Record<number, Transport>;
+  /** The block the script's reads are made from. */
+  readonly #window = new ReadWindow({
+    onRead: (block) => this.#origins.read(block),
+  });
+  /** The blocks that each variable and action comes from. */
+  #origins = new Origins();
+  /** Every statement ran: nothing is read for a transaction any more. */
+  #scriptOver = false;
   /** Captures wrapper bound to this instance — used by the execution-mode
    *  command resolver. Built lazily once `interpretNode` is available. */
   #executeWithCaptures!: ReturnType<typeof makeExecuteWithCaptures>;
@@ -143,6 +174,7 @@ export class Interpreter {
   constructor(registry: ModuleRegistry, config: EvmlConfig = {}) {
     this.registry = registry;
     this.bindingsManager = new BindingsManager();
+    this.bindingsManager.origin = () => this.#origins.current();
     this.#modules = [];
     this.#nonces = {};
     this.#offchain = createOffchainOverlay();
@@ -150,14 +182,13 @@ export class Interpreter {
     // Before the first client: the host's transports decide where the
     // initial chain is read from (a test's anvil, a proxied RPC, ...).
     this.#transports = config.transports;
-    const initialTransport = this.#transportFor(this.#chainId);
-    this.#chain = resolveChain(this.#chainId, initialTransport);
+    this.#chain = this.#chainFor(this.#chainId);
     if (!this.#chain) {
       throw new ErrorException(`Unknown chain id ${this.#chainId}`);
     }
     this.#client = createPublicClient({
       chain: this.#chain,
-      transport: initialTransport ?? http(),
+      transport: this.#transportFor(this.#chainId),
     }) as PublicClient;
     this.#account = config.account;
     this.#sender = config.sender;
@@ -168,6 +199,8 @@ export class Interpreter {
     this.#actionObservers = [];
     this.#onEntry = config.onEntry;
     this.#follow = config.follow ?? true;
+    this.#details = config.details ?? false;
+    this.#tokenNames = this.#newTokenNames();
     this.#entries = this.#newEntries();
     this.#ipfsResolver = new IPFSResolver();
 
@@ -179,6 +212,7 @@ export class Interpreter {
     const liveChainId = () => this.#chainId;
     const ctx: InterpretCtx = {
       bindings: this.bindingsManager,
+      onVariable: (origin) => this.#origins.use(origin),
       // resolveCallExpression/resolveHelper read live state via closures;
       // chainId is also live so config-var default templates substitute the
       // active chain.
@@ -195,8 +229,8 @@ export class Interpreter {
         modules: () => this.#modules,
         entries: () => this.#entries,
       }),
-      mayChangeChain: (h) =>
-        mayChangeChain(h, {
+      runsAlone: (h) =>
+        runsAlone(h, {
           bindings: this.bindingsManager,
           std: () => this.#std,
           modules: () => this.#modules,
@@ -252,13 +286,14 @@ export class Interpreter {
       getClient: () => this.#getClient(),
       interpretNode: this.interpretNode,
       onActionDispatch: (action) => {
+        this.#origins.made(action);
         for (const observer of this.#actionObservers) observer(action);
       },
       aroundSend: (action, send, simulated) =>
         this.#aroundSend(action, send, simulated),
     });
 
-    ctx.resolveCommand = makeExecutionResolveCommand({
+    const runCommand = makeExecutionResolveCommand({
       bindings: this.bindingsManager,
       std: () => this.#std,
       modules: () => this.#modules,
@@ -269,6 +304,10 @@ export class Interpreter {
       names: () => this.#names,
       realRun: () => this.#realRun,
     });
+    ctx.resolveCommand = (c, interpreters, options) =>
+      this.#origins.line(!options?.actionCallback, () =>
+        runCommand!(c, interpreters, options),
+      );
   }
 
   #newEntries(): EntryRegistry {
@@ -276,13 +315,43 @@ export class Interpreter {
       outcomes: this.#outcomes,
       emit: (entry) => this.show(entry),
       aborted: () => this.#signal?.aborted === true,
+      // Time passes between two readings, so each is of a new block. One in
+      // the background leaves the script's own reads where they are.
+      onPoll: (background) =>
+        this.#window.closeAll(
+          background && !this.#scriptOver ? this.#chainId : undefined,
+        ),
     });
   }
 
-  #openBox(title: string, detail: string): EntryHandle {
+  #newTokenNames(): NameSource {
+    return namesFrom(
+      (id) => this.#chainFor(id),
+      (id) => this.#transportFor(id),
+    );
+  }
+
+  /** Below the box of what is sent, what each of its calls does. It never
+   *  stops a send: without an answer in time there is less to read. */
+  async #describe(action: Action): Promise<void> {
+    const details = await this.#untilCancelled(
+      actionDetails(action, clearSigningCopy, this.#tokenNames),
+    ).catch((err) => {
+      if (this.#signal?.aborted) throw err;
+      return [];
+    });
+    for (const each of details) this.#entries.describe(each);
+  }
+
+  #openBox(
+    title: string,
+    detail: string,
+    fields?: [name: string, value: string][],
+  ): EntryHandle {
     return this.#entries.open({
       title,
       detail,
+      fields,
       simulated: false,
       realRun: () => this.#realRun,
     });
@@ -338,10 +407,11 @@ export class Interpreter {
       : await this.#openSendBox(action);
     const held = {
       waiting: this.#waitingFor(action),
-      paused: "Paused",
-      declined: "Declined in wallet",
+      paused: this.#withBlocks(action, "Paused"),
+      declined: this.#withBlocks(action, "Declined in wallet"),
     };
     if (box) this.#outcomes.attachBox(action, box.id);
+    if (!simulated && this.#details) await this.#describe(action);
     const chainId = "chainId" in action ? action.chainId : undefined;
     const tell = (status: string, update: EntryUpdate = {}) => {
       const detail = say(status);
@@ -352,6 +422,7 @@ export class Interpreter {
       }
     };
     let reported: `0x${string}` | undefined;
+    let sentIn: bigint | undefined;
     const report: ActionReport = {
       sent: (hash) => {
         reported = hash;
@@ -400,6 +471,7 @@ export class Interpreter {
         } else tell(detail, over);
       } else if (!asked) box?.done(await say(detail));
       this.#outcomes.settle(action, outcome);
+      if (outcome.kind === "confirmed") sentIn = blockOf(outcome.receipt);
       return result;
     } catch (err) {
       // Cancelled mid-send. Before the host reported a hash nothing went
@@ -427,6 +499,15 @@ export class Interpreter {
       }
       this.#outcomes.settle(action, outcome);
       throw err;
+    } finally {
+      // Also after a failure: the transaction may have been mined, or be
+      // about to.
+      if (!simulated) {
+        if (waitOf(action) !== undefined) this.#window.closeAll();
+        else if (isRpcAction(action)) this.#window.closeAll();
+        else if (sendsTransaction(action))
+          this.#window.close(chainId ?? this.#chainId, sentIn);
+      }
     }
   }
 
@@ -471,11 +552,14 @@ export class Interpreter {
       : undefined;
     const say = held?.together
       ? (status: string) =>
-          `${held.together} together: ${status.charAt(0).toLowerCase()}${status.slice(1)}`
+          `${held.together}: ${status.charAt(0).toLowerCase()}${status.slice(1)}`
       : held?.holds
         ? (status: string) => `${status}\n\n${held.holds}`
         : plain;
-    return { box: this.#openBox(held?.title ?? title, say(waiting)), say };
+    return {
+      box: this.#openBox(held?.title ?? title, say(waiting), held?.fields),
+      say,
+    };
   }
 
   /** How a send the host returned from ended. Only a mined receipt
@@ -541,11 +625,11 @@ export class Interpreter {
     };
   }
 
-  /** A public client on `chainId` (the current one when omitted). */
-  async #clientFor(chainId?: number): Promise<PublicClient> {
-    if (chainId === undefined || chainId === this.#chainId)
-      return this.#getClient();
-    const transport = this.#transportFor(chainId);
+  /** A public client for what goes on after a send, on `chainId` (the current
+   *  one when omitted): it reads the latest block, not the window's. */
+  async #clientFor(chainId = this.#chainId): Promise<PublicClient> {
+    if (this.#simulated) return this.#getClient();
+    const transport = this.#liveTransport(chainId);
     const chain = resolveChain(chainId, transport);
     return createPublicClient({
       chain,
@@ -577,6 +661,18 @@ export class Interpreter {
   /** The first detail of a transaction box: the wallet, or the other
    *  signer a send from someone else waits for. */
   #waitingFor(action: Action): string {
+    return this.#withBlocks(action, this.#awaited(action));
+  }
+
+  /** Until it is signed, an action says which blocks its values come from. */
+  #withBlocks(action: Action, status: string): string {
+    if (!sendsTransaction(action) && !isWalletAction(action)) return status;
+    const blocks = this.#origins
+      .describe(action, (chainId) => this.#window.sentIn(chainId));
+    return blocks ? `${status}\n\n${blocks}` : status;
+  }
+
+  #awaited(action: Action): string {
     // Already signed: it goes to the chain's node, not to a wallet.
     if (!isTransactionAction(action) && action.type === "rpc")
       return "Sending…";
@@ -616,7 +712,7 @@ export class Interpreter {
   #txUrl(hash: `0x${string}`, chainId?: number): string | undefined {
     const chain =
       chainId !== undefined && chainId !== this.#chainId
-        ? resolveChain(chainId, this.#transportFor(chainId))
+        ? this.#chainFor(chainId)
         : this.#chain;
     const explorer = chain?.blockExplorers?.default.url;
     return explorer ? `${explorer.replace(/\/$/, "")}/tx/${hash}` : undefined;
@@ -643,12 +739,13 @@ export class Interpreter {
       ipfsResolver: this.#ipfsResolver,
       modules: this.#modules,
       getClient: () => this.getClient(),
+      getLiveClient: () => this.#clientFor(),
       getChainId: () => this.getChainId(),
       getChain: () => this.getChain(),
       switchChainId: (chainId) => this.switchChainId(chainId),
       getConnectedAccount: (retreiveInjected) =>
         this.getConnectedAccount(retreiveInjected),
-      getTransport: (chainId) => this.#transportFor(chainId) ?? http(),
+      getTransport: (chainId) => this.#transportFor(chainId),
       setClient: (client) => this.setClient(client),
       setConnectedAccount: (account) => this.setConnectedAccount(account),
       getSender: () => this.getSender(),
@@ -671,13 +768,48 @@ export class Interpreter {
         this.#sources.add(script, parsed.ast);
         return parsed;
       },
+      readDefinition: (module, source) =>
+        readDefinition(module, source, (ast) => this.#sources.add(source, ast)),
+      checkRules: (body) => this.#checkRules(body as CommandExpressionNode[]),
       getSource: () => this.#source,
       textOf: (node) => this.#sources.textOf(node),
+      commentAbove: (node) => this.#sources.commentAbove(node),
       endSimulatedBoxes: (detail) => this.#entries.endSimulated(detail),
       get suggest() {
         return self.#suggest;
       },
     };
+  }
+
+  #moduleLoader(name: string) {
+    return this.registry.isExperimental(name) && !isExperimentalEnabled()
+      ? undefined
+      : this.registry.get(name);
+  }
+
+  /** Rejects a script, or a module file, that breaks a rule of the language
+   *  its text already shows, before any line of it runs. A module that cannot
+   *  be loaded is left to its own `load`. */
+  async #checkRules(body: CommandExpressionNode[]): Promise<void> {
+    const loaded = await Promise.all(
+      [...scriptNeeds(body).modules].map(async (name) => {
+        try {
+          const loading = this.#moduleLoader(name)?.();
+          if (!loading) return [];
+          const { default: Constructor } = await loading;
+          const module = new Constructor(this.#std.context);
+          return [[name, module.toModuleData()] as const];
+        } catch {
+          return [];
+        }
+      }),
+    );
+    const broken = await firstBrokenRule(body, [
+      ["std", this.#std.toModuleData()],
+      ...loaded.flat(),
+    ]);
+    if (broken)
+      throw new ErrorException(`Line ${broken.line}: ${broken.message}`);
   }
 
   #initStd(): void {
@@ -694,6 +826,8 @@ export class Interpreter {
     options: { signal?: AbortSignal } = {},
   ): Promise<Action[]> {
     this.#signal = options.signal;
+    this.#scriptOver = false;
+    this.#window.closeAll();
     this.#source = script;
     const { ast, errors } = parseScript(script);
 
@@ -705,10 +839,12 @@ export class Interpreter {
     this.#modules = [];
     this.#nonces = {};
     this.#offchain = createOffchainOverlay();
+    this.#origins = new Origins();
     this.#outcomes = new OutcomeRegistry();
     this.#names = new NameRegistry();
     this.#entries = this.#newEntries();
     this.#assertions = this.#newAssertions();
+    this.#tokenNames = this.#newTokenNames();
     this.#sources = new SourceRegistry();
     this.#sources.add(script, ast);
     this.#realRun = actionCallback !== undefined;
@@ -718,13 +854,11 @@ export class Interpreter {
     // once, rather than each when the run reaches it.
     prefetchScript(scriptNeeds(ast.body), {
       std: this.#std,
-      moduleLoader: (name) =>
-        this.registry.isExperimental(name) && !isExperimentalEnabled()
-          ? undefined
-          : this.registry.get(name),
+      moduleLoader: (name) => this.#moduleLoader(name),
     });
 
     try {
+      await this.#checkRules(ast.body);
       const results = await this.interpretNodes(ast.body, true, {
         actionCallback,
       });
@@ -770,6 +904,7 @@ export class Interpreter {
   /** Every statement ran (or `exit` stopped the script): settle what was
    *  never sent, wait for holding boxes, then end the rest. */
   async #finishRun(): Promise<void> {
+    this.#scriptOver = true;
     this.#assertions.close();
     // Actions the host never dispatched (a dry run, or returned actions
     // the host did not send) end their followers as not-sent.
@@ -809,6 +944,8 @@ export class Interpreter {
 
   setClient(client: PublicClient): void {
     this.#client = client;
+    // A fork has no window: only the script changes its state.
+    this.#simulated = true;
     // Track the client's chain so subsequent helpers / commands see the
     // right chain id. Used by `sim:fork` to swap the active client to a
     // forked chain mid-execution.
@@ -857,22 +994,34 @@ export class Interpreter {
     return this.#chain;
   }
 
-  /** Host-configured transport for a chain, else the transport a module
-   *  declared for it (`ChainDef.rpcUrl`). Undefined for unknown chains. */
-  #transportFor(chainId: number): Transport | undefined {
+  /** Only a configured transport can make an unknown chain reachable. */
+  #chainFor(chainId: number): Chain | undefined {
+    return resolveChain(chainId, this.#liveTransport(chainId));
+  }
+
+  /** The window also covers viem's default RPC for a known chain. */
+  #transportFor(chainId: number): Transport {
+    return this.#window.transport(
+      chainId,
+      this.#liveTransport(chainId) ?? http(),
+    );
+  }
+
+  /** The host's transport or a module's declared RPC, without the window. */
+  #liveTransport(chainId: number): Transport | undefined {
     return this.#transports?.[chainId] ?? defaultTransport(chainId);
   }
 
   switchChainId(chainId: number): PublicClient {
     this.#chainId = chainId;
+    this.#simulated = false;
 
-    const transport = this.#transportFor(chainId);
-    const chain = resolveChain(chainId, transport);
+    const chain = this.#chainFor(chainId);
     this.#chain = chain;
     const client = chain
       ? (createPublicClient({
           chain,
-          transport: transport ?? http(),
+          transport: this.#transportFor(chainId),
         }) as PublicClient)
       : undefined;
     this.#client = client;

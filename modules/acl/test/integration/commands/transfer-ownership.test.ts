@@ -26,7 +26,7 @@ describeCommand("transfer-ownership", {
     {
       name: "should fail with an invalid address",
       script: `acl:transfer-ownership of ${GNO} to not-an-address`,
-      error: "must be a valid address",
+      error: "<newOwner> is not a value for address",
     },
   ],
 });

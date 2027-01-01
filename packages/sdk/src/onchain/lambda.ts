@@ -31,7 +31,7 @@ import type { HelperFunctionNode, Node } from "../types";
 import { NodeType } from "../types";
 import { operandNode, PRECOMPILED_OPERAND } from "./compile";
 import { CORE_ABI } from "./core";
-import { lookupOnchainDef } from "./defs";
+import { lookupOnchainDef, requireLiveParameters } from "./defs";
 import { compileOnchainHelper } from "./dispatch";
 import type { InputParam } from "./erc8211";
 import { FETCHER_TYPE, rawParam } from "./erc8211";
@@ -40,8 +40,8 @@ import type { Category, CompileCtx, Operand } from "./types";
 
 /** Shown when a face is handed something that is not a definition. */
 const DEF_EXAMPLE: Record<number, string> = {
-  1: 'def @big! "$x: number -> bool" @bool!($x >= 100)',
-  2: 'def @sum! "$acc: number $x: number -> number" @calc!($acc + $x)',
+  1: "def @big! [x!: number] bool @bool!($x! >= 100)",
+  2: "def @sum! [acc!: number  x!: number] number @calc!($acc! + $x!)",
 };
 
 /** The marker word standing in for the fold element while the predicate
@@ -423,7 +423,7 @@ export function splitComparison(
  * template.
  *
  * The lambda is a NAMED on-chain definition, taken by name with no
- * arguments: `def @big! "$x: number -> bool" @bool!($x >= 100)` applied as
+ * arguments: `def @big! [x!: number] bool @bool!($x! >= 100)` applied as
  * `@all!(caps @big!)`. The face supplies what the definition declares, as
  * precompiled marker operands, so each parameter substitutes wherever the
  * body names it — including more than once, which is how a body like
@@ -457,7 +457,7 @@ export async function compileLambdaTemplate(
     );
   }
 
-  const def = lookupOnchainDef(ctx, lambda.name);
+  const def = lookupOnchainDef(ctx, lambda);
   if (!def) {
     throw new ErrorException(
       `${label} needs a \`def @name!\` definition, and @${lambda.name} is not one. Name the operation first: ${DEF_EXAMPLE[arity] ?? DEF_EXAMPLE[1]}`,
@@ -465,6 +465,7 @@ export async function compileLambdaTemplate(
   }
 
   const params = def.argDefs ?? [];
+  requireLiveParameters(lambda.name, params);
   if (params.length !== arity) {
     throw new ErrorException(
       `${label} applies a definition of ${arity} parameter(s), and @${lambda.name} declares ${params.length} — ${supplies}`,

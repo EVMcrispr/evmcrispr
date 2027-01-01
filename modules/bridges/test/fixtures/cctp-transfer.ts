@@ -92,6 +92,12 @@ export function claimTransports(usedNonce: UsedNonce) {
         switch (method) {
           case "eth_chainId":
             return toHex(chainId);
+          case "eth_getBlockByNumber":
+            return {
+              number: "0x10",
+              hash: `0x${"ab".repeat(32)}`,
+              timestamp: "0x65000000",
+            };
           case "eth_getTransactionReceipt":
             return chainId === mainnet.id && params?.[0] === BURN_HASH
               ? sourceReceipt

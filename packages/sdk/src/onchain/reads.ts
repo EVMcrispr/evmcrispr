@@ -10,8 +10,8 @@
 import type { AbiFunction, Address, Hex } from "viem";
 import { getAddress } from "viem";
 import { ErrorException } from "../errors";
-import type { Node } from "../types";
-import { NodeType } from "../types";
+import type { DestructurePatternNode, DestructureSlot, Node } from "../types";
+import { BindingsSpace, NodeType } from "../types";
 import { encodeCalldata } from "../utils/encoders";
 import {
   compileOperand,
@@ -22,19 +22,50 @@ import {
 import type { ArgSpec } from "./construct";
 import { buildCall, callParam } from "./construct";
 import { encodePick, encodeRead } from "./core";
+import { isBangHelperNode } from "./dispatch";
 import type { InputParam } from "./erc8211";
 import { rawParam, staticCallParam, toWord } from "./erc8211";
+import { hasRuntimeValue } from "./smart-types";
 import type { Category, CompileCtx, Operand } from "./types";
 
 /** The contract a read face reads: an address fixed at composition time,
  *  or a parameter resolving to one when the assertion runs. */
 export type ReadTarget = Address | InputParam;
 
-const isLiveNode = (node: Node): boolean =>
+const isLiveSlot = (ctx: CompileCtx, slot: DestructureSlot): boolean =>
+  Array.isArray(slot)
+    ? slot.some((inner) => isLiveSlot(ctx, inner))
+    : slot !== null &&
+      isLiveNode(ctx, { type: NodeType.VariableIdentifier, value: slot });
+
+/** A value that exists only when the batch or the assertion runs: a `::!`
+ *  call, a `!` helper, a variable of the smart batch that holds one, or a
+ *  list with one inside. */
+const isLiveNode = (ctx: CompileCtx, node: Node): boolean =>
+  // A list written only with variables is read as a pattern.
+  (node.type === NodeType.DestructurePattern &&
+    (node as DestructurePatternNode).slots.some((slot) =>
+      isLiveSlot(ctx, slot),
+    )) ||
   node.type === NodeType.CallExpression ||
-  (node.type === NodeType.HelperFunctionExpression &&
-    !!(node as { name?: string }).name?.endsWith("!")) ||
-  PRECOMPILED_OPERAND in (node as unknown as Record<string, unknown>);
+  isBangHelperNode(node) ||
+  PRECOMPILED_OPERAND in (node as unknown as Record<string, unknown>) ||
+  (node.type === NodeType.VariableIdentifier &&
+    hasRuntimeValue(
+      ctx.module.bindingsManager.getBindingValue(
+        String(node.value),
+        BindingsSpace.USER,
+      ),
+    )) ||
+  (node.type === NodeType.ArrayExpression &&
+    ((node as { elements?: Node[] }).elements ?? []).some((element) =>
+      isLiveNode(
+        ctx,
+        element.type === NodeType.NamedArg
+          ? (element as unknown as { value: Node }).value
+          : element,
+      ),
+    ));
 
 /**
  * The target of a read face from its argument node. A `::!` call or an
@@ -48,7 +79,7 @@ export async function readTarget(
   node: Node,
   resolve?: (value: unknown) => Address | Promise<Address>,
 ): Promise<ReadTarget> {
-  if (isLiveNode(node)) {
+  if (isLiveNode(ctx, node)) {
     const o = await compileOperand(ctx, node);
     if (o.kind !== "const") {
       if (o.cat !== "Address") {
@@ -66,8 +97,8 @@ export async function readTarget(
 
 /** Whether a read-face argument is resolved when the assertion runs (a
  *  `::!` call or an on-chain helper) and not when the script is built. */
-export const isLiveArg = (node: Node | undefined): boolean =>
-  node !== undefined && isLiveNode(node);
+export const isLiveArg = (ctx: CompileCtx, node: Node | undefined): boolean =>
+  node !== undefined && isLiveNode(ctx, node);
 
 /**
  * `target.<data>` as a parameter, for complete calldata built at
@@ -110,7 +141,7 @@ async function argSpec(
   // An operand a caller already compiled (operandNode) is a value like any
   // other; without this it would fall through to the interpreter, which
   // sees only the synthetic bareword.
-  if (isLiveNode(node)) {
+  if (isLiveNode(ctx, node)) {
     const o = await compileOperand(ctx, node);
     if (o.kind === "const") {
       return { kind: "value", value: o.value as never };

@@ -19,7 +19,7 @@ import {
   loadFunctionAbi,
 } from "./compile";
 import { type ArgSpec, wholeArguments } from "./construct";
-import { lookupOnchainDef } from "./defs";
+import { lookupOnchainDef, requireLiveParameters } from "./defs";
 import { rawParam, toWord } from "./erc8211";
 import type { BytesPart } from "./recipes";
 import type { CompileCtx } from "./types";
@@ -38,7 +38,7 @@ export async function compileDirectCollectionCallback(
     throw new ErrorException(
       "Generic collection callback must be a named definition",
     );
-  const def = lookupOnchainDef(ctx, (node as HelperFunctionNode).name);
+  const def = lookupOnchainDef(ctx, node as HelperFunctionNode);
   if (
     !def ||
     def.bodyNode.type !== NodeType.CallExpression ||
@@ -47,6 +47,7 @@ export async function compileDirectCollectionCallback(
     throw new ErrorException(
       "Generic collection callback needs a named definition containing one direct ABI call with matching parameter count",
     );
+  requireLiveParameters((node as HelperFunctionNode).name, def.argDefs);
   const body = def.bodyNode as CallExpressionNode;
   if (body.returnDestructure)
     throw new ErrorException(

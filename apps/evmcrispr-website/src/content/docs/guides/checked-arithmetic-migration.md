@@ -14,8 +14,8 @@ EVMcrispr separates exact off-chain calculations from checked integer calculatio
 | `calcFloor`, `calcFloor!` | Checked integer operands; explicit full-width quotient | Integer rounded toward negative infinity |
 | `calcCeil`, `calcCeil!` | Checked integer operands; explicit full-width quotient | Integer rounded toward positive infinity |
 
-`num` rounds nothing: `@num(5 / 2)` is 2.5, and decimals that
-hardly count are dropped when the number goes into a contract call. `floor` and `ceil` check only their final rounded
+`num` rounds nothing: `@num(5 / 2)` is 2.5, and its decimals are
+cut when the number goes into a contract call. `floor` and `ceil` check only their final rounded
 result: nonnegative values must fit uint256 and negative values must fit int256. Intermediate numerators and denominators
 remain arbitrary precision. A nested helper call is a separate rounding boundary.
 The SDK's `Num` utility remains arbitrary precision.

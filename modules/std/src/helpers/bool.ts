@@ -26,15 +26,15 @@ export default defineHelper<Std>({
       description: "Boolean expression (e.g. `$a > 0 and $b < 100`)",
     },
   ],
-  async run(_, { tokens }) {
+  async run(_, { tokens }, { node }) {
     if (!tokens || tokens.length === 0) {
       throw new ErrorException("@bool requires at least one argument");
     }
     if (tokens.length === 1) {
       validateNoEmbeddedOps(tokens[0], "boolean");
-      return fromText(tokens[0]) ?? evaluateBoolExpr(tokens);
+      return fromText(tokens[0]) ?? evaluateBoolExpr(tokens, node.args);
     }
-    return evaluateBoolExpr(tokens);
+    return evaluateBoolExpr(tokens, node.args);
   },
   // On-chain face: syntax entry point into the expression engine, which
   // stays central — the shunting-yard over raw nodes is shared with

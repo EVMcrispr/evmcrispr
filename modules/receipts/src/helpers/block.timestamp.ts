@@ -9,6 +9,8 @@ export default defineHelper<Receipts>({
   description:
     "Timestamp of a sealed block, addressed by number or tag (default: latest).",
   compileDescription: "Reads the block being written, and takes no arguments.",
+  facesDiffer:
+    "off-chain it reads a block that is sealed, and on-chain the one being written",
   returnType: "number",
   args: [
     {

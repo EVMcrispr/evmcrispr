@@ -547,7 +547,11 @@ export function createNodeResolver(
       // call `getClient()`) and we swallow it via `onError: "undefined"`.
       const resolvedArgs = await interpreters.interpretNodes(h.args);
       return resolveHelper(
-        { module: h.module, name: h.name },
+        {
+          module: h.module,
+          name: h.name,
+          words: h.args.map((a) => a.type === NodeType.Bareword),
+        },
         resolvedArgs.map(String),
         state.chainId,
         state.client as PublicClient,

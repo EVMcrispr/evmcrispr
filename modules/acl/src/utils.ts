@@ -3,11 +3,6 @@ import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Hex } from "viem";
 import { isHex, keccak256, parseAbi, toHex } from "viem";
 
-export const ownableAbi = parseAbi([
-  "function owner() view returns (address)",
-  "function pendingOwner() view returns (address)",
-]);
-
 export const accessControlAbi = parseAbi([
   "function hasRole(bytes32 role, address account) view returns (bool)",
   "function getRoleAdmin(bytes32 role) view returns (bytes32)",

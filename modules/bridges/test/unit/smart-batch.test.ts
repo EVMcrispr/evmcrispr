@@ -22,6 +22,12 @@ const compile = async (body: string) =>
         1: custom({
           request: async ({ method, params }) => {
             if (method === "eth_chainId") return "0x1";
+            if (method === "eth_getBlockByNumber")
+              return {
+                number: "0x10",
+                hash: `0x${"ab".repeat(32)}`,
+                timestamp: "0x65000000",
+              };
             if (method === "eth_call") {
               const data = (params as any)[0].data as string;
               if (data.startsWith(toFunctionSelector("oftVersion()")))

@@ -71,6 +71,7 @@ export default defineCommand<Giveth>({
     {
       name: "tip",
       type: "number",
+      fractional: true,
       description:
         "Extra donation to Giveth itself as a percentage of the total amount (0-100), added on top",
     },

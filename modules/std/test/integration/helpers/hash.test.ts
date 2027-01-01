@@ -97,7 +97,7 @@ describeHelper(
       {
         name: "refuse an odd-length hex value in bytes mode",
         input: "@hash(0x123 bytes)",
-        error: "hashes a hex bytes value, got 0x123",
+        error: "0x123 has an odd number of digits",
       },
     ],
     docCases: [

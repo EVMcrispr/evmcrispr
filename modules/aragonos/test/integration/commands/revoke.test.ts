@@ -126,12 +126,12 @@ describeCommand("revoke", {
     },
     {
       name: "should fail when receiving an invalid hash role",
-      script: `revoke 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c366 on @app(acl) from @app(kernel)\n)`,
+      script: `revoke 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c36 on @app(acl) from @app(kernel)\n)`,
       error: (interpreter) => {
         const c = findAragonOSCommandNode(interpreter.ast, "revoke")!;
         return new CommandError(
           c,
-          `<role> must be a valid role hash (bytes32), got 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c366`,
+          `<role> must be a valid role hash (bytes32), got 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c36`,
         );
       },
     },

@@ -3,10 +3,10 @@ import {
   ErrorException,
   HelperFunctionError,
 } from "@evmcrispr/sdk";
-import { concatParam } from "@evmcrispr/sdk/onchain";
+import { concatParam, isLiveArg } from "@evmcrispr/sdk/onchain";
 import { encodePacked } from "viem";
 import type Std from "..";
-import { buildAbiParts, isLiveNode, toPackedValue } from "../utils/abiParts";
+import { buildAbiParts, toPackedValue } from "../utils/abiParts";
 
 export default defineHelper<Std>({
   name: "abi.encodePacked",
@@ -57,7 +57,7 @@ export default defineHelper<Std>({
   // single hex runs — one concat call total, the way @str.join! composes.
   compile: async (ctx, node) => {
     const [typesNode, ...valueNodes] = node.args;
-    if (!typesNode || isLiveNode(typesNode)) {
+    if (!typesNode || isLiveArg(ctx, typesNode)) {
       throw new ErrorException(
         "@abi.encodePacked! type list must be a constant string",
       );
@@ -70,7 +70,7 @@ export default defineHelper<Std>({
         `@abi.encodePacked! expected ${types.length} value(s), got ${valueNodes.length}`,
       );
     }
-    if (!valueNodes.some(isLiveNode)) {
+    if (!valueNodes.some((n) => isLiveArg(ctx, n))) {
       const values: unknown[] = [];
       for (const n of valueNodes)
         values.push(await ctx.interpreters.interpretNode(n));

@@ -2,7 +2,7 @@
 title: "acl:cancel-default-admin-transfer"
 ---
 
-Cancel a pending default admin transfer. Must be sent by the current default admin.
+Cancel the admin transfer of `contract`. Must be sent by the current default admin, while the transfer is pending.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 

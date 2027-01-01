@@ -47,6 +47,21 @@ set $x @str(@dbl(5))`,
       },
     },
     {
+      name: "should compile the on-chain helpers of the file, by any name",
+      script: `load math>m --from ipfs://${MODULE_CID} [@skip!>@jump!]
+batch (
+  assert @m:skip!(@balance!(XDAI @me)) >= 7
+  assert @jump!(@balance!(XDAI @me)) >= 7
+  assert @calc!(@balance!(XDAI @me) + 1 + 1) >= 7
+)`,
+      validate: (actions) => {
+        const [batch] = actions as { actions: { data: string }[] }[];
+        const [qualified, imported, written] = batch.actions;
+        expect(qualified.data).to.equal(written.data);
+        expect(imported.data).to.equal(written.data);
+      },
+    },
+    {
       name: "should load modules from bare {title, script} share pins",
       script: `load math>q --from ipfs://${BARE_PIN_CID}
 set $x @str(@q:triple(4))`,
@@ -83,6 +98,11 @@ set $second @str(@b:double(2))`,
     },
   ],
   errorCases: [
+    {
+      name: "should refuse an address that is computed",
+      script: `set $from "ipfs://${MODULE_CID}"\nload math --from $from`,
+      error: "--from must be written in the script, not computed",
+    },
     {
       name: "should validate the declared name against the load line",
       script: `load wrongname --from ipfs://${MODULE_CID}`,

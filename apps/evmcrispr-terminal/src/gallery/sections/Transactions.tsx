@@ -19,7 +19,7 @@ const box = (
   id: string,
   state: EntryState,
   title: string,
-  detail: string,
+  detail: string | undefined,
   more: Partial<Entry> = {},
 ): Entry => ({
   id,
@@ -136,13 +136,13 @@ const ASSERTS = [
   `@acl:owner!(${SAFE}) == @me`,
 ];
 const passed = (titles: string[]) =>
-  titles.map((title): Step => ({ state: "done", title }));
+  titles.map((title): Step => ({ state: "done", title, code: true }));
 const ASSERTIONS = [
   box("assert-live", "active", "Assertions", "Checking", {
     listed: true,
     steps: [
       ...passed(ASSERTS.slice(0, 2)),
-      { state: "active", title: ASSERTS[2] },
+      { state: "active", title: ASSERTS[2], code: true },
     ],
   }),
   box("assert-done", "done", "Assertions", "3 passed", {
@@ -157,7 +157,7 @@ const ASSERTIONS = [
     listed: true,
     steps: [
       ...passed(ASSERTS.slice(0, 1)),
-      { state: "failed", title: ASSERTS[1] },
+      { state: "failed", title: ASSERTS[1], code: true },
     ],
   }),
   box("assert-many", "done", "Assertions", "24 passed", {
@@ -168,6 +168,41 @@ const ASSERTIONS = [
         (_, i) => `@token:balance!(USDC $recipients[${i}]) >= 100`,
       ),
     ),
+  }),
+];
+
+const CONTRACT = "0x2222222222222222222222222222222222222222";
+const OWNER = "0x3333333333333333333333333333333333333333";
+const DEFINED = [
+  box(
+    "defined-live",
+    "active",
+    `Transfer the ownership of ${CONTRACT} to ${OWNER}`,
+    "Waiting for wallet…",
+    {
+      listed: true,
+      fields: [
+        ["note", "agreed in the call of Monday"],
+        ["admin", OWNER],
+      ],
+      steps: [
+        { state: "done", title: `call pause on ${CONTRACT}` },
+        { state: "active", title: `call transferOwnership on ${CONTRACT}` },
+      ],
+    },
+  ),
+  box("defined-done", "done", "Transfer 100 USDC to grants.eth", "Confirmed", {
+    listed: true,
+    links: { Call: TX },
+    steps: [{ state: "done", title: `call transfer on ${CONTRACT}` }],
+  }),
+  box("defined-failed", "failed", "Claim the rewards", "The call reverted", {
+    listed: true,
+    fields: [["written in", "the module rewards, ipfs://bafkreiexample"]],
+    steps: [
+      { state: "done", title: `call update on ${CONTRACT}` },
+      { state: "failed", title: `call claim on ${CONTRACT}` },
+    ],
   }),
 ];
 
@@ -465,6 +500,45 @@ Text:          "I agree to the terms of [example.org](https://example.org)"
 Domain hash:   ${HASH}
 Message hash:  ${HASH}`;
 
+/** What a transaction does: by clear signing, and by its ABI. */
+const DETAILS: Entry[] = [
+  box(
+    "clear",
+    "done",
+    "Repay loan",
+    "Described by Aave DAO in the clear signing registry",
+    {
+      describes: true,
+      fields: [
+        ["Amount to repay", `997 USDC (${SAFE})`],
+        ["Interest rate mode", "variable"],
+        ["For debt holder", SAFE],
+      ],
+    },
+  ),
+  box("abi", "done", `setFee(uint256,address) on ${SAFE}`, undefined, {
+    describes: true,
+    fields: [
+      ["value", "0.1 ETH"],
+      ["fee", "300"],
+      ["address", SAFE],
+    ],
+  }),
+  box(
+    "unknown",
+    "done",
+    `Call a function that is not known on ${SAFE}`,
+    undefined,
+    {
+      describes: true,
+      fields: [
+        ["function", "0x69fe0e2d"],
+        ["data", `0x69fe0e2d${"0".repeat(61)}12c`],
+      ],
+    },
+  ),
+];
+
 /** What is said without a box: a note, a warning, a text to the letter. */
 const LINES: Entry[] = [
   line("note", `Safe ${SAFE} is already on v1.5.0`),
@@ -530,6 +604,12 @@ export function Transactions() {
         </Example>
         <Example label="assertions in a row: one box, each as the script writes it">
           <Boxes boxes={ASSERTIONS} />
+        </Example>
+        <Example label="a command written in EVML: its comment, the other values and its calls">
+          <Boxes boxes={DEFINED} />
+        </Example>
+        <Example label="what a transaction does: by clear signing, by its ABI, and when neither is known">
+          <Boxes boxes={DETAILS} />
         </Example>
         <Example label="what a server is told after the transaction: a line per record">
           <Boxes boxes={SAVES} />

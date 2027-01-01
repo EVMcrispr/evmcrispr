@@ -262,6 +262,9 @@ export default defineCommand<Std>({
         throw new ErrorException(`<value> must be an array, got ${items}`);
       }
 
+      if (items.length > MAX_ITERATIONS)
+        throw new ErrorException("loop: exceeded 10,000 iterations");
+
       if (smart) items = await snapshotSmartValue(module, items);
 
       module.bindingsManager.enterScope();

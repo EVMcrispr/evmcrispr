@@ -19,6 +19,7 @@ import {
 import type { AbiParameter } from "viem";
 import { decodeAbiParameters, parseAbiParameters } from "viem";
 import type Std from "..";
+import { checkAbiData } from "../utils/abiData";
 
 const LENS_CONTEXT =
   'selecting one decoded value, e.g. @abi.decode!("uint256,address" $data [_ $])';
@@ -78,6 +79,7 @@ export default defineHelper<Std>({
     let decoded: readonly unknown[];
     try {
       decoded = decodeAbiParameters(params, data);
+      checkAbiData(params, data);
     } catch (err) {
       throw new HelperFunctionError(
         node,

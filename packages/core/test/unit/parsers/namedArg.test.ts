@@ -66,10 +66,17 @@ describe("Parsers - named args", () => {
       expect(parseHelperArgs("@h(via-:1)")[0].type).to.equal("Bareword");
       // no value (colon at end)
       expect(parseHelperArgs("@h(a:)")[0].value).to.equal("a:");
-      // space after colon
-      const spaced = parseHelperArgs("@h(a: 1)");
-      expect(spaced[0].value).to.equal("a:");
-      expect(spaced[1].type).to.equal("NumberLiteral");
+      // the value on another line
+      const apart = parseHelperArgs("@h(a:\n1)");
+      expect(apart[0].value).to.equal("a:");
+      expect(apart[1].type).to.equal("NumberLiteral");
+    });
+
+    it("takes a space after the colon", () => {
+      const [spaced] = parseHelperArgs("@h(a:  1)");
+      expect(spaced.type).to.equal("NamedArg");
+      expect(spaced.name).to.equal("a");
+      expect(spaced.value.type).to.equal("NumberLiteral");
     });
 
     it("does not swallow call expressions", () => {

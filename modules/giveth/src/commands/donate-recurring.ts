@@ -100,6 +100,7 @@ export default defineCommand<Giveth>({
     {
       name: "tip",
       type: "number",
+      fractional: true,
       description:
         "Extra stream to Giveth itself as a percentage of <rate> (0-100), added on top (only with `total`)",
     },

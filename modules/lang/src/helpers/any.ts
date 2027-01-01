@@ -55,13 +55,13 @@ export default defineHelper<Lang>({
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {
       throw new ErrorException(
-        '@any! expects (call predicate), e.g. @any!($vault::caps() @isZero!) with def @isZero! "$x: number -> bool" @bool!($x == 0)',
+        "@any! expects (call predicate), e.g. @any!($vault::!{caps()(uint256[])} @isZero!) with def @isZero! [x!: number] bool @bool!($x! == 0)",
       );
     }
     const array = await arrayArg(ctx, node.args[0], "any!");
     const def =
       node.args[1].type === NodeType.HelperFunctionExpression
-        ? lookupOnchainDef(ctx, node.args[1].name)
+        ? lookupOnchainDef(ctx, node.args[1])
         : undefined;
     if (!array.words || def?.bodyNode.type === NodeType.CallExpression) {
       const { callbackSpec, output } = await compileCollectionCallback(

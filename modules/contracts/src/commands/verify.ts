@@ -322,12 +322,14 @@ export default defineCommand<Contracts>({
     {
       name: "timeout",
       type: "number",
+      fractional: true,
       description:
         "Maximum time to wait for verification to complete, in time units (default 60s).",
     },
     {
       name: "poll-interval",
       type: "number",
+      fractional: true,
       description: "Time between status polls, in time units (default 3s).",
     },
   ],

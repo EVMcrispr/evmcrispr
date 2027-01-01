@@ -62,8 +62,8 @@ where `//` drops the remainder and an overflow is an error.
 
 ## When it reaches a contract
 
-Contracts only take whole numbers, so decimals that hardly count are dropped at
-the last moment, when the number goes into a contract call:
+Contracts only take whole numbers, so the decimals are cut at the last moment,
+when the number goes into a contract call:
 
 ```evml
 set $balance 1000e6
@@ -75,11 +75,10 @@ The call sends 666666666, as Solidity would, and `$part` is still exact for any
 other calculation. In the rare case where the direction matters, such as the
 most you are willing to pay, [@ceil](ceil.md) rounds up.
 
-Decimals that do count are an error, wherever the number comes from:
-`token:transfer 2.5 $usdc` and `token:transfer @num(5 / 2) $usdc` both stop,
-because 2 is not 2.5, and 2.5 tokens were most likely meant. Write
-`@token:amount($usdc 2.5)`, or round on purpose with [@floor](floor.md). The
-limit is one part in 100,000: 1000000.1 goes through as 1000000.
+A number you **write** with decimals is an error where a whole one is needed,
+before anything of the script runs: `token:transfer 2.5 $usdc` most likely meant
+2.5 tokens and would send 2 base units. Write `@token:amount($usdc 2.5)`. It is
+the same for `@num(2.5)` and for a variable set to `2.5`, while `1.5e18` is whole.
 
 A fraction that does not end, such as `1 / 3`, is written with 18 decimals when
 it is printed or turned into text. The value keeps all of it.

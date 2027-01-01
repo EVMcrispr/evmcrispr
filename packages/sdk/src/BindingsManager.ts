@@ -1,7 +1,8 @@
 import { SymbolTable } from "jsymbol";
 
 import { ErrorException } from "./errors";
-import type { Binding, BindingsSpace, RelativeBinding } from "./types";
+import type { Binding, BindingOrigin, RelativeBinding } from "./types";
+import { BindingsSpace } from "./types";
 
 type AllBindingsOpts = Partial<{
   onlyLocal: boolean;
@@ -17,6 +18,12 @@ const defaultOpts: AllBindingsOpts = {
 export class BindingsManager {
   #bindings: SymbolTable<Binding>;
   #metadata: Map<string, string>;
+  /** Asked at each assignment of a variable what its value comes from. */
+  origin?: () => BindingOrigin | undefined;
+  /** The symbols of the scopes around the current one, outermost first. */
+  #outer: Map<string, Binding[]>[] = [];
+  /** The depths of the scopes that calls of definitions of a module run in. */
+  #calls: number[] = [];
 
   constructor(initialBindings: Binding[] = []) {
     this.#bindings = new SymbolTable<Binding>((b) => b.identifier);
@@ -26,12 +33,80 @@ export class BindingsManager {
     });
   }
 
-  enterScope(): void {
+  /** `module`: a definition of a module is called, and the scope holds the
+   *  module's names. The one its body runs in is the next. */
+  enterScope(kind?: "module"): void {
+    this.#outer.push(this.#bindings.symbols);
     this.#bindings.enterScope();
+    if (kind) this.#calls.push(this.depth + 1);
   }
 
   exitScope(): void {
+    if (this.#calls.at(-1) === this.depth + 1) this.#calls.pop();
+    this.#outer.pop();
     this.#bindings.exitScope();
+  }
+
+  /** How many scopes are around the current one: 0 is the script's own. */
+  get depth(): number {
+    return this.#outer.length;
+  }
+
+  /** The depth of the scope the running definition of a module keeps its
+   *  variables in. Undefined in the script's own code. */
+  get callDepth(): number | undefined {
+    return this.#calls.at(-1);
+  }
+
+  /** The depth of the innermost scope that holds a name. */
+  depthOf(name: string, space: BindingsSpace): number | undefined {
+    const scopes = [...this.#outer, this.#bindings.symbols];
+    const at = scopes.findLastIndex((symbols) =>
+      symbols.get(name)?.some((b) => b.type === space),
+    );
+    return at < 0 ? undefined : at;
+  }
+
+  /** Assign a name in the scope at a depth, whatever scope is current. */
+  assignAt<BSpace extends BindingsSpace>(
+    depth: number,
+    name: string,
+    value: RelativeBinding<BSpace>["value"],
+    space: BSpace,
+  ): void {
+    const symbols = this.#outer[depth] ?? this.#bindings.symbols;
+    const known = symbols.get(name) ?? [];
+    const same = known.find((b) => b.type === space);
+    if (same) {
+      same.value = value;
+      this.#mark(same);
+    } else
+      symbols.set(name, [
+        ...known,
+        this.#mark({ identifier: name, value, type: space } as Binding),
+      ]);
+  }
+
+  /** Runs `body` with these names as the script has them, whatever the scopes
+   *  around the current one say. */
+  async asInScript<T>(
+    names: Iterable<string>,
+    body: () => Promise<T>,
+  ): Promise<T> {
+    const { USER } = BindingsSpace;
+    const script = this.#outer[0] ?? this.#bindings.symbols;
+    this.enterScope();
+    try {
+      for (const name of names) {
+        const own = script.get(name)?.find((b) => b.type === USER);
+        if (own) this.#bindings.symbols.set(name, [own]);
+        else if (this.depthOf(name, USER) !== undefined)
+          throw new ErrorException(`${name} is not defined`);
+      }
+      return await body();
+    } finally {
+      this.exitScope();
+    }
   }
 
   getBindingValue<BSpace extends BindingsSpace>(
@@ -137,7 +212,14 @@ export class BindingsManager {
     });
   }
 
+  #mark(binding: Binding): Binding {
+    if (this.origin && binding.type === BindingsSpace.USER)
+      binding.origin = this.origin();
+    return binding;
+  }
+
   #setBinding(binding: Binding, isGlobal: boolean, overwrite: boolean): void {
+    this.#mark(binding);
     try {
       if (isGlobal) {
         this.#bindings.addToGlobalScope(binding);
@@ -149,6 +231,7 @@ export class BindingsManager {
         const b = this.#bindings.lookup(binding.identifier, binding.type);
         if (b?.length) {
           b[0]!.value = binding.value;
+          b[0]!.origin = binding.origin;
           return;
         }
       }

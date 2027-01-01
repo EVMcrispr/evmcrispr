@@ -1,0 +1,751 @@
+{
+  "account": "0x1111111111111111111111111111111111111111",
+  "parse": [
+    {
+      "source": "print 1.5gwei/h 0x 0x01 1e-2 [] [$x _ [$y]]",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "print",
+          "args": [
+            {
+              "type": "NumberLiteral",
+              "value": "1.5",
+              "power": 9,
+              "timeUnit": "h",
+              "perTime": true
+            },
+            {
+              "type": "Bareword",
+              "value": "0x"
+            },
+            {
+              "type": "BytesLiteral",
+              "value": "0x01"
+            },
+            {
+              "type": "Bareword",
+              "value": "1e-2"
+            },
+            {
+              "type": "DestructurePattern",
+              "slots": []
+            },
+            {
+              "type": "DestructurePattern",
+              "slots": ["$x", null, ["$y"]]
+            }
+          ],
+          "opts": []
+        }
+      ]
+    },
+    {
+      "source": "load foo [do-it>go @min!>@small!]",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "load",
+          "args": [
+            {
+              "type": "Bareword",
+              "value": "foo"
+            },
+            {
+              "type": "ArrayExpression",
+              "elements": [
+                {
+                  "type": "Bareword",
+                  "value": "do-it>go"
+                },
+                {
+                  "type": "HelperFunctionExpression",
+                  "name": "min!",
+                  "rename": "small!",
+                  "args": []
+                }
+              ]
+            }
+          ],
+          "opts": []
+        }
+      ]
+    },
+    {
+      "source": "go --x @h(k:1) -?/> Bad $b -!> Panic(uint256) [$code]",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "go",
+          "args": [],
+          "opts": [
+            {
+              "type": "CommandOpt",
+              "name": "x",
+              "value": {
+                "type": "HelperFunctionExpression",
+                "name": "h",
+                "args": [
+                  {
+                    "type": "NamedArg",
+                    "name": "k",
+                    "value": {
+                      "type": "NumberLiteral",
+                      "value": "1"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "errorCaptures": [
+            {
+              "type": "ErrorCapture",
+              "timing": "refusal",
+              "optional": true,
+              "captures": [],
+              "errorName": "Bad",
+              "boolVar": "b"
+            },
+            {
+              "type": "ErrorCapture",
+              "timing": "revert",
+              "optional": false,
+              "captures": ["code"],
+              "errorName": "Panic",
+              "errorParams": ["uint256"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "go -> $c:Foo(uint256)#1 [$x]",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "go",
+          "args": [],
+          "opts": [],
+          "eventCaptures": [
+            {
+              "type": "EventCapture",
+              "eventName": "Foo",
+              "captures": ["x"],
+              "contractFilter": {
+                "type": "VariableIdentifier",
+                "value": "$c"
+              },
+              "eventParams": ["uint256"],
+              "occurrence": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "batch !(\n  exec $c \"f() returns (uint256)\" -> [$x]\n) $> $id",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "batch",
+          "args": [
+            {
+              "type": "BlockExpression",
+              "smart": true,
+              "body": [
+                {
+                  "type": "CommandExpression",
+                  "name": "exec",
+                  "args": [
+                    {
+                      "type": "VariableIdentifier",
+                      "value": "$c"
+                    },
+                    {
+                      "type": "StringLiteral",
+                      "value": "f() returns (uint256)"
+                    }
+                  ],
+                  "opts": [],
+                  "returnCapture": ["x"]
+                }
+              ]
+            }
+          ],
+          "opts": [],
+          "txCaptures": [
+            {
+              "type": "TxCapture",
+              "variable": "id",
+              "all": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "set $r @me::!{value()(uint256)}[$]",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "set",
+          "args": [
+            {
+              "type": "VariableIdentifier",
+              "value": "$r"
+            },
+            {
+              "type": "CallExpression",
+              "target": {
+                "type": "HelperFunctionExpression",
+                "name": "me",
+                "args": []
+              },
+              "method": "value",
+              "args": [],
+              "bang": true,
+              "inputTypes": "()",
+              "outputTypes": "(uint256)",
+              "returnDestructure": ["$"]
+            }
+          ],
+          "opts": []
+        }
+      ]
+    },
+    {
+      "source": "print $x::a(1)::b()[... $]",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "print",
+          "args": [
+            {
+              "type": "CallExpression",
+              "target": {
+                "type": "CallExpression",
+                "target": {
+                  "type": "VariableIdentifier",
+                  "value": "$x"
+                },
+                "method": "a",
+                "args": [
+                  {
+                    "type": "NumberLiteral",
+                    "value": "1"
+                  }
+                ]
+              },
+              "method": "b",
+              "args": [],
+              "returnDestructure": ["...", "$"]
+            }
+          ],
+          "opts": []
+        }
+      ]
+    },
+    {
+      "source": "print @num((1 + 2) * 3)",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "print",
+          "args": [
+            {
+              "type": "HelperFunctionExpression",
+              "name": "num",
+              "args": [
+                {
+                  "type": "Bareword",
+                  "value": "("
+                },
+                {
+                  "type": "NumberLiteral",
+                  "value": "1"
+                },
+                {
+                  "type": "Bareword",
+                  "value": "+"
+                },
+                {
+                  "type": "NumberLiteral",
+                  "value": "2"
+                },
+                {
+                  "type": "Bareword",
+                  "value": ")"
+                },
+                {
+                  "type": "Bareword",
+                  "value": "*"
+                },
+                {
+                  "type": "NumberLiteral",
+                  "value": "3"
+                }
+              ]
+            }
+          ],
+          "opts": []
+        }
+      ]
+    },
+    {
+      "source": "print <<<RAW\n# raw\\n\nRAW",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "print",
+          "args": [
+            {
+              "type": "StringLiteral",
+              "value": "# raw\\n",
+              "heredoc": "RAW"
+            }
+          ],
+          "opts": []
+        }
+      ]
+    },
+    {
+      "source": "print\t1",
+      "body": [
+        {
+          "type": "CommandExpression",
+          "name": "print",
+          "args": [
+            {
+              "type": "NumberLiteral",
+              "value": "1"
+            }
+          ],
+          "opts": []
+        }
+      ]
+    }
+  ],
+  "syntaxErrors": [
+    "print [1, 2]",
+    "if true ( print 3 )",
+    "batch ! (\n)",
+    "if true (\nprint 1",
+    "print @me::!foo()",
+    "print <<<RAW\nraw",
+    "print \"unclosed",
+    "go -> [$x] -> [$y]",
+    "print 0x1",
+    "set $x [1 _]",
+    "set $x\u200b 1",
+    "print 1 # \u202e"
+  ],
+  "runs": [
+    {
+      "source": "# comment\r\nprint \"a\" 42 true # tail\r\n",
+      "output": ["a42true"]
+    },
+    {
+      "source": "print \"a\\n\\u{41}\\q\" 'b'",
+      "output": ["a\nA\\qb"]
+    },
+    {
+      "source": "print <<<RAW\n# raw\\n\nRAW",
+      "output": ["# raw\\n"]
+    },
+    {
+      "source": "print 1.5gwei \"/\" 2mo \"/\" 1y \"/\" 60/m",
+      "output": ["1500000000/5184000/31536000/1"]
+    },
+    {
+      "source": "print @num(1 / 3) \"/\" @num(1 / 3 * 3)",
+      "output": ["0.333333333333333333/1"]
+    },
+    {
+      "source": "print @num(2 ^ 3 ^ 2) \"/\" @num(-5 // 2) \"/\" @num(-5 % 2)",
+      "output": ["512/-2/-1"]
+    },
+    {
+      "source": "print @num(\n (1 + 2) * 3\n)",
+      "output": ["9"]
+    },
+    {
+      "source": "print @calcFloor(-5 / 2) \"/\" @calcCeil(-5 / 2) \"/\" @calc(-5 // 2)",
+      "output": ["-3/-2/-2"]
+    },
+    {
+      "source": "print @bool(not 1 == 2 and false or true) \"/\" @bool(\"false\")",
+      "output": ["true/false"]
+    },
+    {
+      "source": "print @ifElse(false ? $missing : 7)",
+      "output": ["7"]
+    },
+    {
+      "source": "set [$a [_ $b]] [1 [2 3]]\nprint $a $b",
+      "output": ["13"]
+    },
+    {
+      "source": "set [[$k $v] _] [a:1 a:2]\nprint $k $v",
+      "output": ["a1"]
+    },
+    {
+      "source": "set $x 7\nif true (\n set $x 9\n) (\n print $missing\n)\nprint $x",
+      "output": ["9"]
+    },
+    {
+      "source": "set $x 9\nloop $x of [1 2 3 4] (\n if @bool($x == 2) (\n  loop continue\n )\n if @bool($x == 4) (\n  loop break\n )\n print $x\n)\nprint $x",
+      "output": ["1", "3", "9"]
+    },
+    {
+      "source": "set $i 0\nloop until @bool($i >= 2) (\n print $i\n set $i @num($i + 1)\n)",
+      "output": ["0", "1"]
+    },
+    {
+      "source": "def @diff \"$a: number $b: number -> number\" @num($a - $b)\nprint @diff(b:2 a:9)",
+      "output": ["7"]
+    },
+    {
+      "source": "def @f \"number\" $x\nset $x 2\nprint @f\nset $x 3\nprint @f()",
+      "output": ["2", "3"]
+    },
+    {
+      "source": "def foo \"\" (\n print 1\n def return\n print 2\n)\nfoo\nprint 3",
+      "output": ["1", "3"]
+    },
+    {
+      "source": "def module demo (\n def @n \"number\" 6\n def @double \"number\" @num(@n * 2)\n)\nprint @demo:double",
+      "output": ["12"]
+    },
+    {
+      "source": "print [[1 2] [3 4]] --headers [a b]",
+      "output": ["| a | b |\n| --- | --- |\n| 1 | 3 |\n| 2 | 4 |"]
+    },
+    {
+      "source": "send -/> $bad\nprint $bad",
+      "output": ["true"]
+    },
+    {
+      "source": "set $n 2 -?/> $bad\nprint $bad",
+      "output": ["false"]
+    },
+    {
+      "source": "print $missing",
+      "error": "not defined"
+    },
+    {
+      "source": "print [a:1 2]",
+      "error": "cannot mix"
+    },
+    {
+      "source": "set [$a $b] [1]",
+      "error": "out of bounds"
+    },
+    {
+      "source": "print @num(1+2)",
+      "error": "Missing spaces"
+    },
+    {
+      "source": "print @bool(1 == \"1\")",
+      "error": "cannot compare"
+    },
+    {
+      "source": "print @calc(0 - 1)",
+      "error": "overflow"
+    },
+    {
+      "source": "print @calc(5 / 2)",
+      "error": "only accepts //"
+    },
+    {
+      "source": "print @calc(1.5)",
+      "error": "fractional"
+    },
+    {
+      "source": "print @num(1 / 0) -/> $bad",
+      "error": "Division by zero"
+    },
+    {
+      "source": "if 1 (\n print bad\n)",
+      "error": "boolean"
+    },
+    {
+      "source": "print @me::!{a()(uint256)}",
+      "error": "on-chain"
+    },
+    {
+      "source": "assert 1 == 1",
+      "error": "build-time constants"
+    },
+    {
+      "source": "exec @me \"f(uint256)\" 2.5",
+      "error": "decimals"
+    },
+    {
+      "source": "exec @me \"f(uint8)\" 256",
+      "error": "does not fit"
+    },
+    {
+      "source": "send @me $> $tx -?!> $bad",
+      "error": "cannot be combined"
+    },
+    {
+      "source": "send @me -/> $bad",
+      "error": "expected the line to refuse"
+    },
+    {
+      "source": "batch (\n send @me\n print @me::{a()(uint256)}\n)",
+      "error": "cannot observe"
+    },
+    {
+      "source": "batch !(\n send @me -!> $bad\n)",
+      "error": "cannot observe"
+    },
+    {
+      "source": "exec @me \"f() returns (uint256)\" -> [$x]",
+      "error": "only valid inside"
+    },
+    {
+      "source": "batch !(\n exec @me \"f() returns (string)\" -> [$x]\n)",
+      "error": "static ABI"
+    },
+    {
+      "source": "exec @me \"transfer(address,uint256)\" @me 1000000.1",
+      "error": "written with decimals",
+      "before": {
+        "actions": [
+          {
+            "to": "0x1111111111111111111111111111111111111111",
+            "data": "0xa9059cbb000000000000000000000000111111111111111111111111111111111111111100000000000000000000000000000000000000000000000000000000000f4240"
+          }
+        ]
+      }
+    },
+    {
+      "source": "batch (\n send @me --value 1\n send @me --value 2\n)",
+      "actions": [
+        {
+          "type": "batched",
+          "chainId": 1,
+          "from": "0x1111111111111111111111111111111111111111",
+          "actions": [
+            {
+              "to": "0x1111111111111111111111111111111111111111",
+              "value": "1"
+            },
+            {
+              "to": "0x1111111111111111111111111111111111111111",
+              "value": "2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "assert @me::!{a()(uint256)} ~= @me::!{b()(uint256)} --delta 1",
+      "actions": [
+        {
+          "type": "assert",
+          "readOnly": true
+        }
+      ]
+    },
+    {
+      "source": "batch !(\n exec @me \"f() returns (uint256)\" -> [$x]\n exec @me \"g(uint256)\" $x\n)",
+      "actions": [
+        {
+          "type": "smartBatch",
+          "steps": 2,
+          "captures": [
+            {
+              "name": "x",
+              "step": 0,
+              "word": 0,
+              "type": "uint256"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "if true (\n send @me\n) $> $tx\nprint $tx",
+      "receipts": [
+        {
+          "transactionHash": "0xabababababababababababababababababababababababababababababababab"
+        }
+      ],
+      "output": [
+        "0xabababababababababababababababababababababababababababababababab"
+      ],
+      "actions": [
+        {
+          "to": "0x1111111111111111111111111111111111111111",
+          "chainId": 1
+        }
+      ]
+    },
+    {
+      "source": "def @twice \"$n: number -> number\" @num($n * 2)\nset $total 0\nloop $n of [1 2 3] (\n  if @bool($n == 2) (\n    loop continue\n  )\n  set $total @num($total + @twice($n))\n)\nprint \"total=\" $total",
+      "output": ["total=8"]
+    },
+    {
+      "source": "set $x 10\ndef @second \"$x: number $y: number -> number\" $y\nprint @second(1 $x)",
+      "output": ["1"]
+    },
+    {
+      "source": "def @id \"$x: number -> number\" $x\nprint @id(hello)",
+      "output": ["hello"]
+    },
+    {
+      "source": "set $x 1 --bogus 2\nprint $x",
+      "error": "Unknown option --bogus",
+      "before": {
+        "output": ["1"]
+      }
+    },
+    {
+      "source": "send @me --value 1 --value 2",
+      "error": "given twice",
+      "before": {
+        "actions": [
+          {
+            "to": "0x1111111111111111111111111111111111111111",
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "source": "exec @me \"f(uint256)\" 1 2",
+      "error": "expects 1 argument, got 2",
+      "before": {
+        "actions": [
+          {
+            "to": "0x1111111111111111111111111111111111111111",
+            "data": "0xb3de648b0000000000000000000000000000000000000000000000000000000000000001"
+          }
+        ]
+      }
+    },
+    {
+      "source": "send @me -> Amount(uint256) [$amount]\nprint @bool($amount > 41)",
+      "receipts": [
+        {
+          "logs": [
+            {
+              "address": "0x1111111111111111111111111111111111111111",
+              "topics": [
+                "0xee0e21a0909c175792d67fa4e7c4f99d844405993e69b1ac9985af378f4cda4b"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000002a"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "to": "0x1111111111111111111111111111111111111111",
+          "chainId": 1
+        }
+      ],
+      "output": ["true"]
+    },
+    {
+      "source": "send @me -> Amount(uint256) [$amount] -!> $failed\nprint $amount",
+      "error": "cannot go with a revert capture",
+      "before": {
+        "receipts": [
+          {
+            "logs": [
+              {
+                "address": "0x1111111111111111111111111111111111111111",
+                "topics": [
+                  "0xee0e21a0909c175792d67fa4e7c4f99d844405993e69b1ac9985af378f4cda4b"
+                ],
+                "data": "0x000000000000000000000000000000000000000000000000000000000000002a"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "to": "0x1111111111111111111111111111111111111111",
+            "chainId": 1
+          }
+        ],
+        "output": ["42"]
+      }
+    },
+    {
+      "source": "send @me -!> Panic(uint256) [$code] -?!> Error(string) $other\nprint $code \"/\" $other",
+      "receipts": [
+        {
+          "revertData": "0x4e487b710000000000000000000000000000000000000000000000000000000000000011"
+        }
+      ],
+      "actions": [
+        {
+          "to": "0x1111111111111111111111111111111111111111",
+          "chainId": 1
+        }
+      ],
+      "output": ["17/false"]
+    },
+    {
+      "source": "loop $i of [1 2] (\n send @me\n) $*> $ids\nset [$first $second] $ids\nprint $first $second",
+      "receipts": [
+        {
+          "transactionHash": "0xabababababababababababababababababababababababababababababababab"
+        },
+        {
+          "transactionHash": "0xabababababababababababababababababababababababababababababababab"
+        }
+      ],
+      "actions": [
+        {
+          "to": "0x1111111111111111111111111111111111111111",
+          "chainId": 1
+        },
+        {
+          "to": "0x1111111111111111111111111111111111111111",
+          "chainId": 1
+        }
+      ],
+      "output": [
+        "0xabababababababababababababababababababababababababababababababab0xabababababababababababababababababababababababababababababababab"
+      ]
+    },
+    {
+      "source": "print @calc(-1 + 1 - 1)",
+      "output": ["-1"]
+    },
+    {
+      "source": "print @bool(false and $missing)",
+      "error": "not defined"
+    },
+    {
+      "source": "print @num(7) --typo 1",
+      "error": "Unknown option --typo"
+    },
+    {
+      "source": "def @f \"$x: number -> number\" $x\nprint @f(1 x:2)",
+      "error": "both positionally"
+    },
+    {
+      "source": "print @num(1 / 3 * 3)\nexit\nprint 2",
+      "output": ["1"],
+      "exit": true
+    },
+    {
+      "source": "set $x @me::{pair()(uint256,int256)}[_ $]\nprint @calc($x - 8)",
+      "reads": [
+        {
+          "to": "0x1111111111111111111111111111111111111111",
+          "data": "0xa8aa1b31",
+          "result": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000007"
+        }
+      ],
+      "output": ["-1"]
+    }
+  ]
+}

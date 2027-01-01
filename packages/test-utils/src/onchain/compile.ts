@@ -54,7 +54,7 @@ function interpreterFor(env: CompileEnv): Interpreter {
  *  (`runExpression` and `compileExpression`) writes the build-time
  *  spelling and lets the on-chain face translate. */
 export function readHops(expression: string): string {
-  return expression.replaceAll("::{", "::!{");
+  return expression.replace(/(?<!!)::\{/g, "::!{");
 }
 
 /**

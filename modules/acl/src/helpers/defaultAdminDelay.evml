@@ -1,0 +1,6 @@
+def module acl (
+  # Delay in seconds applied to default admin transfers of an AccessControlDefaultAdminRules contract.
+  def @defaultAdminDelay! [
+    contract!: address    # AccessControlDefaultAdminRules contract address
+  ] uint48 $contract!::{defaultAdminDelay()(uint48)}
+)

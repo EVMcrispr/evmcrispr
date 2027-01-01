@@ -203,7 +203,9 @@ export async function compileAssertion(
   if (spec.operator === undefined) {
     if (lhs.kind !== "call" || lhs.cat !== "Bool") {
       throw new ErrorException(
-        "assert requires an operator and expected value, e.g. `assert <call> >= <value>` (a bare assert needs a boolean call)",
+        lhs.kind === "const" && typeof lhs.value === "boolean"
+          ? `this is ${lhs.value} whatever the chain says, so the assertion would check nothing`
+          : "assert requires an operator and expected value, e.g. `assert <call> >= <value>` (a bare assert needs a boolean call)",
       );
     }
     const bare = { subject: lhs };

@@ -1,5 +1,9 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import {
+  persistDetailsSetting,
+  readDetailsSetting,
+} from "../utils/details-setting";
 import { resolveInitialViewMode } from "../utils/view-mode";
 
 /** What a new space holds. Its first comment is its title, so it starts
@@ -41,6 +45,8 @@ export interface UiState {
   /** A revision shown in the main area without loading it. */
   previewRevisionId: string | null;
   viewMode: ViewMode;
+  /** Runs say what each transaction does (experimental). */
+  details: boolean;
   docsRequest: DocsRequest | null;
   /** A request to show a chat in the Agents tab (from a revision's row).
    *  `ts` is a nonce, as in `DocsRequest`. */
@@ -62,6 +68,7 @@ export const uiStore = createStore<UiState>(() => ({
   spaceView: "timeline",
   previewRevisionId: null,
   viewMode: resolveInitialViewMode(),
+  details: readDetailsSetting(),
   docsRequest: null,
   chatRequest: null,
   timelineSince: Date.now(),
@@ -71,3 +78,8 @@ export const uiStore = createStore<UiState>(() => ({
 export const useUi = <T>(selector: (state: UiState) => T): T =>
   useStore(uiStore, selector);
 export const setUi = (patch: Partial<UiState>) => uiStore.setState(patch);
+
+export function setDetails(on: boolean): void {
+  persistDetailsSetting(on);
+  setUi({ details: on });
+}

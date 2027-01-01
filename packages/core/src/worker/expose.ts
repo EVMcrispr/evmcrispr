@@ -4,6 +4,7 @@ import type { ActionReport } from "@evmcrispr/sdk/host";
 import type { Transport } from "viem";
 import { http } from "viem";
 
+import { withSignatures } from "../clear-signing/details";
 import type { EvmlTag } from "../evml/tag";
 import {
   deserializeError,
@@ -63,6 +64,7 @@ export function exposeEvmlWorker(tag: EvmlTag): void {
       sender: config.sender,
       chainId: config.chainId,
       follow: config.follow,
+      details: config.details,
       transports,
       onEntry: (entry) => post({ kind: "entry", id, entry }),
       onOutput: (message) => post({ kind: "output", id, message }),
@@ -91,7 +93,11 @@ export function exposeEvmlWorker(tag: EvmlTag): void {
         run(msg.id, () =>
           configuredTag(msg.id, msg.config)
             .script(msg.source)
-            .simulate({ ...msg.options, signal: controller.signal }),
+            .simulate({ ...msg.options, signal: controller.signal })
+            .then((result) => ({
+              ...result,
+              actions: result.actions.map(withSignatures),
+            })),
         );
         break;
       }
@@ -106,7 +112,12 @@ export function exposeEvmlWorker(tag: EvmlTag): void {
           new Promise<unknown>((resolve, reject) => {
             const actionId = nextActionId++;
             pending.set(actionId, { resolve, reject, report });
-            post({ kind: "action", id: msg.id, actionId, action });
+            post({
+              kind: "action",
+              id: msg.id,
+              actionId,
+              action: withSignatures(action),
+            });
           });
         run(msg.id, () =>
           configuredTag(msg.id, msg.config)

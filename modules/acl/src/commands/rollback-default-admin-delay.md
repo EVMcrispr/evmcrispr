@@ -2,7 +2,7 @@
 title: "acl:rollback-default-admin-delay"
 ---
 
-Cancel a scheduled default admin delay change.
+Cancel the change of the admin transfer delay of `contract`. The change is scheduled and does not apply yet.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 

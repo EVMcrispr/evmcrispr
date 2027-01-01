@@ -22,6 +22,7 @@ export default defineHelper<Governor>({
     "State of a TimelockController operation: Unset, Waiting, Ready or Done.",
   compileDescription:
     "Returns the numeric OperationState (0 Unset, 1 Waiting, 2 Ready, 3 Done), not the name.",
+  facesDiffer: "off-chain it is the name of the state, and on-chain its number",
   returnType: "string",
   args: [
     {
@@ -62,7 +63,7 @@ export default defineHelper<Governor>({
       node.args[0],
     );
     let id: ReadArg = node.args[1];
-    if (!isLiveArg(node.args[1])) {
+    if (!isLiveArg(ctx, node.args[1])) {
       const rawId = String(await ctx.interpreters.interpretNode(node.args[1]));
       if (!isHex(rawId) || rawId.length !== 66) {
         throw new ErrorException(

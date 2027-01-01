@@ -62,6 +62,14 @@ export const checkOpts = (
     .filter((o) => !validOpts.includes(o.name))
     .map((o) => o.name);
 
+  const repeated = c.opts.find(
+    (o, i) => c.opts.findIndex((other) => other.name === o.name) !== i,
+  );
+  if (repeated)
+    throw new ErrorException(
+      `--${repeated.name} is given twice; an option is written once`,
+    );
+
   if (invalidOpts.length) {
     throw new ErrorException(
       `the following provided options are not defined: ${commaListItems(

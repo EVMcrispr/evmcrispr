@@ -24,6 +24,8 @@ export interface WorkerEvmlConfig {
   rpcUrls?: Record<number, string>;
   /** `EvmlConfig.follow`: wait for status boxes that hold the run. */
   follow?: boolean;
+  /** `EvmlConfig.details`: say what each transaction does. */
+  details?: boolean;
 }
 
 export interface SerializedError {

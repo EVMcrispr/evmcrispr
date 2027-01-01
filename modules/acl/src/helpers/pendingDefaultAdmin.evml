@@ -1,0 +1,7 @@
+def module acl (
+  # Pending default admin of an AccessControlDefaultAdminRules contract (the zero address when no transfer is in progress).
+  # It is the pending admin alone, without the accept schedule.
+  def @pendingDefaultAdmin! [
+    contract!: address    # AccessControlDefaultAdminRules contract address
+  ] address $contract!::{pendingDefaultAdmin()(address,uint48)}[$ _]
+)

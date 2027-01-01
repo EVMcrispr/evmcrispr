@@ -106,6 +106,7 @@ export {
   smartRead,
   smartReadLens,
   smartReadOutput,
+  smartValueAs,
   smartValueElement,
   snapshotSmartAmount,
   snapshotSmartValue,

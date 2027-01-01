@@ -80,6 +80,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     {
       name: "price-protection",
       type: "number",
+      fractional: true,
       description:
         "Maximum decrease from a fresh per-part quote, in percent (0 to 99.99, exact basis points); freezes a fixed price limit",
     },

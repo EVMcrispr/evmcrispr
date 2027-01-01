@@ -94,6 +94,7 @@ export function defineModule({
     helperOnchain: {} as Record<string, boolean>,
     helperBatchable: {} as Record<string, boolean>,
     helperSwitchesChain: {} as Record<string, boolean>,
+    helperCountsOwnArgs: {} as Record<string, boolean>,
   };
 
   for (const [k, entry] of Object.entries(commandImports)) {
@@ -114,7 +115,9 @@ export function defineModule({
     if (entry.onchain) data.helperOnchain[k] = true;
     if (entry.batchable !== undefined)
       data.helperBatchable[k] = entry.batchable;
-    if (entry.switchesChain) data.helperSwitchesChain[k] = true;
+    // One written in EVML has a scope that the others would be read in.
+    if (entry.switchesChain || entry.evml) data.helperSwitchesChain[k] = true;
+    if (entry.countsOwnArgs) data.helperCountsOwnArgs[k] = true;
     if (entry.returnType) data.helperReturnTypes[k] = entry.returnType;
     if (entry.hasArgs !== undefined) data.helperHasArgs[k] = entry.hasArgs;
     if (entry.argDefs) data.helperArgDefs[k] = entry.argDefs;

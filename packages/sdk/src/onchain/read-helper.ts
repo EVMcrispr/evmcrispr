@@ -97,7 +97,7 @@ export function defineReadHelper<M extends Module>({
     const module = ctx.module as M;
     if (!node) return { value: await defaultOf(module, name) };
     if (!resolve[name]) return node;
-    if (!isLiveArg(node))
+    if (!isLiveArg(ctx, node))
       return {
         value: await resolved(
           module,

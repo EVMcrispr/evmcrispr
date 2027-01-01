@@ -1,4 +1,7 @@
 #!/usr/bin/env bun
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { sortModuleNames } from "../packages/modules/src/order";
 /**
  * Documentation generator for EVMcrispr.
  *
@@ -14,9 +17,7 @@
  * Also generates:
  *   llms-full.txt  — all reference docs concatenated
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { sortModuleNames } from "../packages/modules/src/order";
+import { namesIn, readEvmlFile } from "../packages/sdk/scripts/evml-files";
 import type { NormalizedDeclaredErrors } from "../packages/sdk/src/types/declaredErrors";
 import {
   loadDeclaredErrors,
@@ -133,14 +134,6 @@ interface HelperMeta {
 
 // ── Parse metadata directly from source .ts files ────────────────────
 
-function getNames(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".ts") && !f.startsWith("_"))
-    .map((f) => f.replace(/\.ts$/, ""))
-    .sort();
-}
-
 async function parseModuleSource(modDir: string): Promise<{
   commands: CommandMeta[];
   helpers: HelperMeta[];
@@ -149,13 +142,56 @@ async function parseModuleSource(modDir: string): Promise<{
   const helpersDir = join(modDir, "src/helpers");
 
   const commands = await Promise.all(
-    getNames(commandsDir).map((name) => extractCommandMeta(modDir, name)),
+    namesIn(commandsDir).map(({ name, evml }) =>
+      evml ? evmlCommandMeta(modDir, name) : extractCommandMeta(modDir, name),
+    ),
   );
   const helpers = await Promise.all(
-    getNames(helpersDir).map((name) => extractHelperMeta(modDir, name)),
+    namesIn(helpersDir).map(({ name, evml }) =>
+      evml ? evmlHelperMeta(modDir, name) : extractHelperMeta(modDir, name),
+    ),
   );
 
   return { commands, helpers };
+}
+
+async function evmlCommandMeta(
+  modDir: string,
+  name: string,
+): Promise<CommandMeta> {
+  const file = await readEvmlFile(join(modDir, "src"), "commands", name);
+  const [{ description, argDefs, optDefs }] = file.definitions;
+  return {
+    name,
+    ...(argDefs.some((arg) => arg.runtime) ? { smartKind: "runtime" } : {}),
+    smartReason: null,
+    description,
+    argDefs,
+    optDefs,
+    experimental: false,
+    errors: undefined,
+  };
+}
+
+async function evmlHelperMeta(
+  modDir: string,
+  name: string,
+): Promise<HelperMeta> {
+  const file = await readEvmlFile(join(modDir, "src"), "helpers", name);
+  const [first] = file.definitions;
+  const plain = file.definitions.find((d) => d.name === name) ?? first;
+  return {
+    name,
+    // `def @x!` gives `@x` too.
+    declaredName: name,
+    description: plain.description,
+    compileDescription: "",
+    returnType: plain.returnType ?? "any",
+    hasArgs: plain.argDefs.length > 0,
+    argDefs: plain.argDefs,
+    experimental: false,
+    errors: undefined,
+  };
 }
 
 async function extractCommandMeta(

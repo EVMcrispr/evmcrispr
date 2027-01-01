@@ -456,9 +456,11 @@ function describeSmartBatch(
         ? call.target
         : "a target resolved at execution"
       : undefined;
-    const signature = call
-      ? `${call.abi.name}(${call.abi.inputs.map((input) => input.type).join(", ")})`
-      : undefined;
+    const signature = call?.rawData
+      ? call.rawData.slice(0, 10)
+      : call
+        ? `${call.abi.name}(${call.abi.inputs.map((input) => input.type).join(", ")})`
+        : undefined;
     return {
       label: step.label,
       note: [

@@ -50,10 +50,13 @@ export {
   type HelperFunctionNode,
   type Node,
   NodeType,
+  type SignatureNode,
 } from "./types/ast";
 export {
   type Binding,
+  type BindingOrigin,
   BindingsSpace,
+  type DefHelperValue,
   type DefValue,
   type ImportValue,
   type Nullable,
@@ -97,6 +100,7 @@ export {
 export { fetchAddressTransactions } from "./utils/address-transactions";
 export { AddressMap, AddressSet, sameAddress } from "./utils/addresses";
 export {
+  checkOpts,
   getOptValue,
   isBoolean,
   isHexString,
@@ -138,6 +142,7 @@ export {
   INT256_MAX,
   isSignedInteger,
   markSignedInteger,
+  mayBeOperator,
   parseCheckedExpression,
   roundExactInteger,
 } from "./utils/checkedArithmetic";
@@ -186,6 +191,7 @@ export {
   encodeParams,
   encodeSignatureCall,
   getEncodedCall,
+  nativeValue,
   normalizeSignature,
   type Param,
 } from "./utils/encoders";
@@ -194,6 +200,7 @@ export { describeRevertData, extractRevertData } from "./utils/error-capture";
 export { errorAbiFromSignature, errorSelector } from "./utils/error-signatures";
 export { type EventLog, fetchEventLogs } from "./utils/eventLogs";
 export { decodeNativeLog, NATIVE_LOG_ADDRESS } from "./utils/events";
+export { evmlCommand, evmlHelper } from "./utils/evmlDefinition";
 export { failureText } from "./utils/failure";
 export { chargedFees, unpaidFeeError } from "./utils/fees";
 export { expWad, lnWad, log2, rpow } from "./utils/fixed";
@@ -218,7 +225,17 @@ export { Num } from "./utils/Num";
 export { isNamedArgNode, partitionHelperArgs } from "./utils/namedArgs";
 export { fetchVerifiedNpmFile } from "./utils/npmRegistry";
 export { overlaid } from "./utils/offchain";
-export { type ParsedSignature, parseSignature } from "./utils/parseSignature";
+export { conformToAbi } from "./utils/paramTypes";
+export {
+  isSignature,
+  type ParsedSignature,
+  parseSignature,
+  signatureIssues,
+  signatureItems,
+  signatureNodes,
+  signatureOf,
+  unknownType,
+} from "./utils/parseSignature";
 export { type PassedOn, passOn } from "./utils/passOn";
 export { fetchImplementationAddress } from "./utils/proxies";
 export {

@@ -4,7 +4,6 @@ import {
   encodeFunctionData,
   getAbiItem,
   parseAbiItem,
-  toHex,
 } from "viem";
 
 import { ErrorInvalid } from "../errors";
@@ -14,7 +13,9 @@ import {
   type RuntimeValue,
 } from "../onchain/smart-types";
 import type { Address, TransactionAction } from "../types";
+import { isHexString, isNum } from "./args";
 import { Num } from "./Num";
+import { coerceArgType } from "./schema";
 
 export type Param =
   | string
@@ -26,7 +27,27 @@ export type Param =
   | Param[]
   | { [key: string]: Param };
 
-/** Convert recursively without silently truncating rational ABI integers. */
+/** The value of each field of a tuple, given as a list or by name. Fields
+ *  that are missing or left over are an error, never dropped. */
+export function tupleValues(
+  fields: readonly AbiParameter[],
+  value: unknown,
+): unknown[] {
+  if (Array.isArray(value)) {
+    if (value.length !== fields.length)
+      throw new ErrorInvalid(
+        `Expected a tuple of ${count(fields.length, "value")}, got ${value.length}`,
+      );
+    return value;
+  }
+  if (typeof value !== "object" || value === null)
+    throw new ErrorInvalid("Expected a tuple");
+  return fields.map(
+    (field, i) => (value as Record<string, unknown>)[field.name ?? String(i)],
+  );
+}
+
+/** Convert recursively to what the ABI encoder takes. */
 export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
   const array = type.type.match(/\[(\d*)\]$/);
   if (array) {
@@ -41,21 +62,15 @@ export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
   }
   if (type.type === "tuple") {
     const fields = (type as { components: readonly AbiParameter[] }).components;
-    if (!Array.isArray(value) && (typeof value !== "object" || value === null))
-      throw new ErrorInvalid("Expected a tuple");
-    return fields.map((field, i) =>
-      coerceAbiValue(
-        field,
-        Array.isArray(value)
-          ? value[i]
-          : (value as Record<string, unknown>)[field.name ?? String(i)],
-      ),
-    );
+    const values = tupleValues(fields, value);
+    return fields.map((field, i) => coerceAbiValue(field, values[i]));
   }
   const integer = /^(u?int)(\d*)$/.exec(type.type);
   if (integer) {
     if (typeof value === "boolean" || value === undefined || value === null)
       throw new ErrorInvalid("Invalid integer value");
+    if (!isNum(value) || (typeof value === "string" && value.includes(".")))
+      throw new ErrorInvalid(`must be a number, got ${value}`);
     const number = Num(value);
     const result = number.toBigInt();
     const bits = BigInt(integer[2] || "256");
@@ -66,16 +81,23 @@ export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
       throw new ErrorInvalid(`Integer does not fit ${type.type}`);
     return result;
   }
-  if (
-    /^bytes\d*$/.test(type.type) &&
-    typeof value === "string" &&
-    !value.startsWith("0x")
-  ) {
-    const size = type.type.slice(5);
-    return toHex(value, { size: size ? Number(size) : undefined });
+  if (/^bytes\d*$/.test(type.type)) {
+    // A whole number is 32 bytes for a bytes32, in a list or tuple too.
+    const bytes =
+      type.type === "bytes32" ? coerceArgType(value, "bytes32") : value;
+    if (!isHexString(bytes))
+      throw new ErrorInvalid(`must be bytes, got ${value}`);
+    return bytes;
   }
+  if (
+    type.type === "string" &&
+    (value === true || value === false || Array.isArray(value))
+  )
+    throw new ErrorInvalid(`must be a string, got ${value}`);
   return value;
 }
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /**
  * Per-parameter validation + coercion shared by `encodeCalldata` and
@@ -87,6 +109,10 @@ function coerceAndValidateParams(
   params: Param[],
   contextLabel: string,
 ): unknown[] {
+  if (inputs.length !== params.length)
+    throw new ErrorInvalid(
+      `${contextLabel} expects ${count(inputs.length, "argument")}, got ${params.length}`,
+    );
   const errors: string[] = [];
   const encodedParams: unknown[] = [];
 
@@ -135,6 +161,14 @@ export const encodeSignatureCall = (
   }
   return encodeCalldata(fnABI, params);
 };
+
+/** The native currency a call sends, in wei. */
+export function nativeValue(value: unknown): bigint {
+  const wei = Num(value as Num).truncBigInt();
+  if (wei < 0n || wei >> 256n)
+    throw new ErrorInvalid(`the value to send does not fit uint256: ${wei}`);
+  return wei;
+}
 
 export const encodeAction = (
   target: Address | RuntimeValue,

@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, nativeValue } from "@evmcrispr/sdk";
 import { isRuntimeValue, smartSignatureCall } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
 import { named } from "../named";
@@ -49,7 +49,9 @@ export default defineCommand<AccessControl>({
       [target, smartSignatureCall(module, signature, params ?? [])],
       opts.value !== undefined
         ? {
-            value: isRuntimeValue(opts.value) ? opts.value : BigInt(opts.value),
+            value: isRuntimeValue(opts.value)
+              ? opts.value
+              : nativeValue(opts.value),
           }
         : undefined,
     );

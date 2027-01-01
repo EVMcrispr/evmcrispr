@@ -20,6 +20,7 @@ export default defineReadHelper<Governor>({
     "Current state of a Governor proposal: Pending, Active, Canceled, Defeated, Succeeded, Queued, Expired or Executed.",
   compileDescription:
     "Returns the raw uint8 enum (0 Pending, 1 Active, 2 Canceled, 3 Defeated, 4 Succeeded, 5 Queued, 6 Expired, 7 Executed), not the name.",
+  facesDiffer: "off-chain it is the name of the state, and on-chain its number",
   returnType: "string",
   args: [
     { name: "governor", type: "address", description: "Governor address" },

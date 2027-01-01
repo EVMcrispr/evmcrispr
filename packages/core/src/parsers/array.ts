@@ -1,4 +1,4 @@
-import type { ArrayExpressionNode } from "@evmcrispr/sdk";
+import type { ArrayExpressionNode, Node } from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
 import type { NodeParser } from "@evmcrispr/sdk/host";
 import { buildParserError } from "@evmcrispr/sdk/host";
@@ -13,12 +13,26 @@ import { argumentExpressionParser } from "./expression";
 import { namedArgParser } from "./namedArg";
 
 import {
+  addNewError,
   createNodeLocation,
   locate,
   optionalMultilineWhitespace,
 } from "./utils";
 
 export const ARRAY_PARSER_ERROR = "ArrayParserError";
+
+const isWord = (node: Node, word: string): boolean =>
+  node.type === NodeType.Bareword && node.value === word;
+
+/** Whether a list says what to take out of a value, as `[_ $]` in
+ *  `@abi.decode(...)`: it has a `$` in it. */
+const isLens = (elements: readonly Node[]): boolean =>
+  elements.some(
+    (el) =>
+      isWord(el, "$") ||
+      (el.type === NodeType.ArrayExpression &&
+        isLens((el as ArrayExpressionNode).elements)),
+  );
 
 export const arrayExpressionParser: NodeParser<ArrayExpressionNode> =
   recursiveParser(() =>
@@ -40,6 +54,15 @@ export const arrayExpressionParser: NodeParser<ArrayExpressionNode> =
         }
 
         run(char("]"));
+        const skipped = elements.find((el) => isWord(el, "_"));
+        if (skipped && !isLens(elements)) {
+          const { line, col } = skipped.loc!.start;
+          run(
+            addNewError(
+              `${ARRAY_PARSER_ERROR}(${line}:${col}): "_" skips a value that is assigned, and this list is a value`,
+            ),
+          );
+        }
         return [elements];
       }).errorMap((err) =>
         buildParserError(

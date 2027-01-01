@@ -58,7 +58,8 @@ export const createLanguage: (
     { open: "(", close: ")", token: "delimiter.parenthesis" },
   ],
 
-  commands: [...commands],
+  // `else` is a word of `if`, not a command of its own.
+  commands: [...commands, "else"],
 
   helpers: [...helpers],
 
@@ -216,7 +217,7 @@ export const createLanguage: (
       // `name:` of a named argument / record entry (never `://` or `::`).
       // Mirrored by `variable.parameter.evml` in the TextMate grammar.
       {
-        regex: /[a-zA-Z][a-zA-Z0-9\-]*(?=:(?![/:]))/,
+        regex: /[a-zA-Z][a-zA-Z0-9\-]*!?(?=:(?![/:]))/,
         action: { token: "namedArg" },
       },
 
@@ -253,7 +254,7 @@ export const createLanguage: (
       { regex: /--[a-zA-Z][a-zA-Z0-9-]*/, action: { token: "option" } },
       { regex: /!(?=\()/, action: { token: "operator" } },
       // Before the plain `::` rule, so a read hop colours as one token.
-      { regex: /::!/, action: { token: "operator" } },
+      { regex: /::!|!::/, action: { token: "operator" } },
       { regex: /::/, action: { token: "operator" } },
       // Longest first: `-?/>` must not tokenize as `-?` plus `/>`.
       { regex: /-\?\/>/, action: { token: "operator" } },

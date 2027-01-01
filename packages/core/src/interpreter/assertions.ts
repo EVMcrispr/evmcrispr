@@ -27,10 +27,10 @@ export class AssertionBox {
     const before = this.#steps;
     this.#box ??= this.#open("Assertions", "Checking");
     const box = this.#box;
-    this.#steps = [...before, { title: label, state: "active" }];
+    this.#steps = [...before, { title: label, state: "active", code: true }];
     box.update({ steps: this.#steps, listed: true });
     const result = await run();
-    this.#steps = [...before, { title: label, state: "done" }];
+    this.#steps = [...before, { title: label, state: "done", code: true }];
     box.update({ steps: this.#steps, listed: true });
     return result;
   }

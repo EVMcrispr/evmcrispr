@@ -19,7 +19,7 @@ export default defineHelper<Std>({
       description: "Arithmetic expression (e.g. `$a + $b * 2`)",
     },
   ],
-  async run(_, { tokens }) {
+  async run(_, { tokens }, { node }) {
     if (!tokens || tokens.length === 0) {
       throw new ErrorException("@floor requires at least one argument");
     }
@@ -27,6 +27,9 @@ export default defineHelper<Std>({
       validateNoEmbeddedOps(tokens[0], "arithmetic");
       return roundExactInteger(toNum(tokens[0]), "floor");
     }
-    return roundExactInteger(evaluateArithmeticExpr(tokens), "floor");
+    return roundExactInteger(
+      evaluateArithmeticExpr(tokens, node.args),
+      "floor",
+    );
   },
 });

@@ -1,16 +1,11 @@
 import type { Node } from "@evmcrispr/sdk";
-import {
-  coerceAbiValue,
-  ErrorException,
-  encodeParams,
-  NodeType,
-} from "@evmcrispr/sdk";
+import { coerceAbiValue, ErrorException, encodeParams } from "@evmcrispr/sdk";
 import type { BytesPart, CompileCtx } from "@evmcrispr/sdk/onchain";
 import {
   canonicalBytesParam,
   compileOperand,
   guardAbiInteger,
-  isBangHelperNode,
+  isLiveArg,
   wordPartParam,
 } from "@evmcrispr/sdk/onchain";
 import {
@@ -61,9 +56,6 @@ export function packedWidth(t: string): { start: bigint; len: bigint } | null {
 
 const isDynamicBytesLike = (t: string) => t === "string" || t === "bytes";
 
-export const isLiveNode = (n: Node): boolean =>
-  n.type === NodeType.CallExpression || isBangHelperNode(n);
-
 /** Coerce an interpreted constant for viem's encoders. */
 export function toPackedValue(type: string, v: unknown): unknown {
   return coerceAbiValue({ type } as AbiParameter, v);
@@ -98,7 +90,7 @@ export async function buildAbiParts(
     const t = types[i];
     const width = packedWidth(t);
     const node = valueNodes[i];
-    const live = isLiveNode(node);
+    const live = isLiveArg(ctx, node);
 
     if (mode === "head" && width === null) {
       throw new ErrorException(

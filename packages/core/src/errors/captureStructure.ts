@@ -39,6 +39,8 @@ export type CaptureIssueCode =
   | "tx-capture-with-error-capture"
   | "duplicate-tx-capture"
   | "mixed-required-capture-timing"
+  | "event-capture-with-failure"
+  | "event-capture-in-block"
   | "revert-capture-in-block"
   | "revert-capture-in-smart-batch"
   | "revert-capture-without-transaction";
@@ -154,6 +156,25 @@ export function captureStructureIssues(
         "a line cannot both refuse before sending (-/>) and revert after (-!>); keep one required timing",
     });
   }
+
+  // An event is read from a line that went through. With `-/>` nothing was
+  // sent, and with a revert there is none; checking the event first would
+  // leave a required failure unchecked.
+  const [event] = c.eventCaptures ?? [];
+  if (event && (requiredRefusal || revert.length > 0))
+    issues.push({
+      node: event,
+      code: "event-capture-with-failure",
+      message:
+        "an event capture (->) cannot go with a revert capture (-!>, -?!>) or a required refusal (-/>): a line that fails emits no event",
+    });
+  if (event && context === "collecting")
+    issues.push({
+      node: event,
+      code: "event-capture-in-block",
+      message:
+        "a line inside a block sends nothing by itself, so it has no events; capture them on the block command instead",
+    });
 
   // A revert capture is only meaningful where the line sends its own
   // transaction. Each offending clause is reported where it is written.

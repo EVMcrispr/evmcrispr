@@ -4,6 +4,7 @@
 // which is built on Base UI.
 import { Menu as BaseMenu } from "@base-ui/react/menu";
 
+import { Check } from "../icons";
 import { cn } from "../utils";
 
 const Menu = BaseMenu.Root;
@@ -45,18 +46,32 @@ function Content({
   );
 }
 
+const item = cn(
+  "relative flex cursor-pointer select-none items-center gap-2 px-3 py-2 text-body outline-hidden transition-colors touch:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0",
+  "hover:bg-primary hover:text-primary-foreground",
+  "data-highlighted:bg-primary data-highlighted:text-primary-foreground",
+  "data-disabled:pointer-events-none data-disabled:opacity-50",
+);
+
 function MenuItem({ className, ...props }: BaseMenu.Item.Props) {
+  return <BaseMenu.Item className={cn(item, className)} {...props} />;
+}
+
+/** Something that is on or off. The menu stays open as it changes. */
+function MenuCheckItem({
+  className,
+  children,
+  ...props
+}: BaseMenu.CheckboxItem.Props) {
   return (
-    <BaseMenu.Item
-      className={cn(
-        "relative flex cursor-pointer select-none items-center gap-2 px-3 py-2 text-body outline-hidden transition-colors touch:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0",
-        "hover:bg-primary hover:text-primary-foreground",
-        "data-highlighted:bg-primary data-highlighted:text-primary-foreground",
-        "data-disabled:pointer-events-none data-disabled:opacity-50",
-        className,
-      )}
-      {...props}
-    />
+    <BaseMenu.CheckboxItem className={cn(item, className)} {...props}>
+      <span className="flex size-4 shrink-0 items-center justify-center rounded-(--radius) border-2 border-current">
+        <BaseMenu.CheckboxItemIndicator className="block [&_svg]:size-3">
+          <Check aria-hidden />
+        </BaseMenu.CheckboxItemIndicator>
+      </span>
+      {children}
+    </BaseMenu.CheckboxItem>
   );
 }
 
@@ -64,6 +79,7 @@ const MenuComponent = Object.assign(Menu, {
   Trigger,
   Content,
   Item: MenuItem,
+  CheckItem: MenuCheckItem,
 });
 
 export { MenuComponent as Menu };

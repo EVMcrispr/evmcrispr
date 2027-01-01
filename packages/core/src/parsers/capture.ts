@@ -18,9 +18,12 @@ import {
   sequenceOf,
   str,
 } from "arcsecond";
+import { withoutMarks } from "./destructure";
 import { helperFunctionParser } from "./helper";
 import {
+  addNewError,
   createNodeLocation,
+  currentContexDataParser,
   locate,
   optionalWhitespace,
   whitespace,
@@ -87,9 +90,24 @@ const eventParamsParser = coroutine((run) => {
 /**
  * Matches `$variableName` and returns just the name (without $).
  */
-const captureVariableParser = regex(/^\$[a-zA-Z_][a-zA-Z0-9_-]*/).map(
+const captureVariableParser = regex(/^\$[a-zA-Z_][a-zA-Z0-9_-]*!?/).map(
   (v: string) => v.slice(1),
 );
+
+/** What an event, an error or a transaction leaves is known once the
+ *  transaction is included, so it is not live. */
+const knownNames = (run: (parser: any) => any, slots: DestructureSlot[]) => {
+  const { slots: names, live } = withoutMarks(slots);
+  if (live.length) {
+    const { line, index, offset } = run(currentContexDataParser)!;
+    run(
+      addNewError(
+        `${CAPTURE_PARSER_ERROR}(${line}:${index - offset}): $${live[0]}! is not live here: only \`-> [...]\` captures live values, so write $${live[0]}`,
+      ),
+    );
+  }
+  return names;
+};
 
 const captureHoleParser = char("_").map(() => null);
 
@@ -274,7 +292,7 @@ export const eventCaptureParser: NodeParser<EventCaptureNode> = recursiveParser(
 
         // Capture destructure pattern [...]
         run(whitespace);
-        const captures: DestructureSlot[] = run(captureSlotsParser);
+        const captures = knownNames(run, run(captureSlotsParser));
 
         return [filter, eventName, eventParams, occurrence, captures];
       }).errorMap((err) =>
@@ -422,6 +440,8 @@ export const errorCaptureParser: NodeParser<ErrorCaptureNode> = recursiveParser(
           }
         }
 
+        captures = knownNames(run, captures);
+        if (boolVar) [boolVar] = knownNames(run, [boolVar]) as string[];
         return [timing, optional, errorName, errorParams, captures, boolVar];
       }).errorMap((err) =>
         buildParserError(

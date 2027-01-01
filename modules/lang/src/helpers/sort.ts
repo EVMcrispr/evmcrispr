@@ -32,10 +32,9 @@ async function asyncMergeSort(
 ): Promise<any[]> {
   if (arr.length <= 1) return arr;
   const mid = Math.floor(arr.length / 2);
-  const [left, right] = await Promise.all([
-    asyncMergeSort(arr.slice(0, mid), cmp),
-    asyncMergeSort(arr.slice(mid), cmp),
-  ]);
+  // One after the other: `cmp` may be a definition, which has a scope.
+  const left = await asyncMergeSort(arr.slice(0, mid), cmp);
+  const right = await asyncMergeSort(arr.slice(mid), cmp);
   return asyncMerge(left, right, cmp);
 }
 

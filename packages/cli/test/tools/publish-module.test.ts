@@ -57,6 +57,12 @@ describe("publishModule", () => {
     expect(await file.text()).toBe(MODULE_SOURCE);
     const metadata = JSON.parse(pinnedBody?.get("pinataMetadata") as string);
     expect(metadata.keyvalues.type).toBe("evmcrispr/module");
+    // It is published all the same.
+    expect(result.warnings?.map((w) => w.split(" ")[0])).toEqual([
+      "math",
+      "@double",
+      "pause",
+    ]);
   });
 
   it("rejects files without exactly one module command", async () => {

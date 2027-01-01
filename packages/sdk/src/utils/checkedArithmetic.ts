@@ -1,4 +1,5 @@
 import { ErrorException } from "../errors";
+import { NodeType } from "../types";
 import { modularPower } from "./modular";
 import { Num } from "./Num";
 
@@ -227,13 +228,25 @@ export function roundedExpressionParts<T>(
       "Rounded checked arithmetic only supports root /; // is not supported",
     );
 }
+/** Whether the `i`-th token of an expression may be an operator: only one
+ *  written in the script without quotes is. A text that reads `-`, quoted or
+ *  out of a variable, is a value. Without nodes every token may be. */
+export function mayBeOperator(
+  nodes: readonly { type: string }[] | undefined,
+  i: number,
+): boolean {
+  return !nodes || nodes[i]?.type === NodeType.Bareword;
+}
+
 export function evaluateCheckedExpression(
   tokens: unknown[],
   mode: CheckedRounding = "trunc",
+  nodes?: readonly { type: string }[],
 ): Num {
   const tree = parseCheckedExpression(
-    tokens.map((value) =>
+    tokens.map((value, i) =>
       typeof value === "string" &&
+      mayBeOperator(nodes, i) &&
       (value in precedence || ["(", ")"].includes(value))
         ? { op: value }
         : { value },

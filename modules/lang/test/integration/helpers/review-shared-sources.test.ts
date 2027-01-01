@@ -70,7 +70,7 @@ test("find resolves its source once for search and extraction", async () => {
     await execute(
       `@find!(${SOURCE}::{items()(uint256[])} @matches!)`,
       { type: "uint256" },
-      `def @matches! "$x: uint256 -> bool" @bool!($x == 2)`,
+      `def @matches! "$x!: uint256 -> bool" @bool!($x! == 2)`,
     ),
   ).toBe(2n);
 });
@@ -118,7 +118,7 @@ test("a callback parameter can supply both target and argument", async () => {
     await execute(
       `@map!(${SOURCE}::{items()(address[])} @identity!)`,
       { type: "address[]" },
-      `def @identity! "$x: address -> address" $x::!{echo(address)(address) $x}`,
+      `def @identity! "$x!: address -> address" $x!::{echo(address)(address) $x!}`,
     ),
   ).toEqual([getAddress(A), getAddress(B)]);
 });

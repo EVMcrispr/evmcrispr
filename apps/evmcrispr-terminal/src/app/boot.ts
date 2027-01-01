@@ -13,6 +13,7 @@ import { openBroadcastChannel, openSilentChannel } from "../storage/channel";
 import { openStorage, type Storage } from "../storage/index";
 import { type Locks, localLocks, webLocks } from "../storage/locks";
 import { migrate, migrateChats } from "../storage/migrate";
+import { uiStore } from "./ui-store";
 
 /** Everything the app shares, built once. React reads it from
  *  `<AppProvider>`; the rest receives what it needs as a parameter. */
@@ -83,6 +84,7 @@ export async function boot(): Promise<App> {
     now: Date.now,
     me,
     createWorker: createRunWorker,
+    details: () => uiStore.getState().details,
     wallet: async () => {
       const { address, connector } = getConnection(wagmiConfig);
       return {

@@ -16,6 +16,7 @@ bunx evmcrispr <command>   # or: npm i -g evmcrispr
 
 ```
 Commands:
+  run <file>                             Execute EVML (--details says what each transaction does)
   simulate <file>                        Simulate an EVML script
   validate <file>                        Validate an EVML script (offline, no RPC)
   create-link <title> <file> [base-url]  Pin script to IPFS and print a shareable link

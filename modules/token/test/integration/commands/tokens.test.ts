@@ -34,14 +34,14 @@ describeCommand("burn", {
       ],
     },
     {
-      name: "should drop decimals that hardly count",
+      name: "should cut the decimals of a calculation",
       script: `set $part @num(1000e6 * 2 / 3)\ntoken:burn $part ${GNO}`,
       expectedActions: [encodeAction(GNO, "burn(uint256)", [666666666n])],
     },
   ],
   errorCases: [
-    ...["2.5", "@num(2.5)", '@num("2.5")', "@num(5 / 2)"].map((amount) => ({
-      name: `should refuse ${amount}, whose decimals count`,
+    ...["2.5", "@num(2.5)", '@num("2.5")'].map((amount) => ({
+      name: `should refuse ${amount}, written with decimals`,
       script: `token:burn ${amount} ${GNO}`,
       error: "@token:amount(<token> 2.5)",
     })),

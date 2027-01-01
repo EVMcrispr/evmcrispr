@@ -189,7 +189,7 @@
       "patterns": [
         { "match": "!(?=\\()", "name": "keyword.operator.smart-block.evml" },
         {
-          "match": "!::",
+          "match": "::!|!::",
           "name": "keyword.operator.namespace.evml"
         },
         {
@@ -232,11 +232,11 @@
     },
     "command": {
       "comment": "Auto-generated from modules/std/src/commands by scripts/codegen-grammar.ts — do not edit by hand.",
-      "match": "\\b(?:assert|switch|batch|print|exec|exit|load|loop|send|sign|wait|def|set|if)(?![a-zA-Z0-9_!:-])",
+      "match": "\\b(?:assert|switch|batch|print|else|exec|exit|load|loop|send|sign|wait|def|set|if)(?![a-zA-Z0-9_!:-])",
       "name": "keyword.control.evml"
     },
     "named-arg": {
-      "match": "\\b([a-zA-Z][a-zA-Z0-9-]*)(:)(?![/:])",
+      "match": "\\b([a-zA-Z][a-zA-Z0-9-]*!?)(:)(?![/:])",
       "captures": {
         "1": {
           "name": "variable.parameter.evml"

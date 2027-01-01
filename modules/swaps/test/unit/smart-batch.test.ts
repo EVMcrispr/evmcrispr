@@ -65,6 +65,12 @@ const compile = async (body: string, chainId = 1, factory?: Address) =>
         [chainId]: custom({
           request: async ({ method, params }) => {
             if (method === "eth_chainId") return `0x${chainId.toString(16)}`;
+            if (method === "eth_getBlockByNumber")
+              return {
+                number: "0x10",
+                hash: `0x${"ab".repeat(32)}`,
+                timestamp: "0x65000000",
+              };
             if (method === "eth_getCode") return "0x6000";
             if (method === "eth_call") {
               const { to, data } = (params as any)[0];

@@ -66,9 +66,9 @@ loop $i of [1 2 3 4] (
 
 - Two forms share one command: `loop $x of $array ( ... )` iterates an array, and `loop until <condition> ( ... )` repeats while the condition is false.
 - The until form checks the condition *before* each iteration and stops as soon as it becomes true — an initially-true condition runs zero iterations.
-- The loop variable (`$item`, `$i`, ...) is scoped to the block.
+- The loop variable (`$item`, `$i`, ...) is scoped to the block. When the list is live, in a smart batch, so is the variable: `loop $item! of $items! ( ... )`.
 - Empty arrays result in zero iterations.
-- A build-time until loop that never terminates fails after 10,000 iterations. In a smart batch, runtime conditions or runtime-dependent loop exits use `--max-iterations` (default 32, maximum 256); reaching the bound without finishing or breaking reverts the batch.
+- A build-time until loop that never terminates fails after 10,000 iterations, and a list of more than 10,000 items is refused. In a smart batch, runtime conditions or runtime-dependent loop exits use `--max-iterations` (default 32, maximum 256); reaching the bound without finishing or breaking reverts the batch.
 
 ## break and continue
 

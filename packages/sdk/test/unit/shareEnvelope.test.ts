@@ -8,6 +8,7 @@ import {
   encryptScript,
   fromBase64url,
   isEncryptedEnvelope,
+  LANGUAGE_VERSION,
   SHARE_FALLBACK_SCRIPT,
   SHARE_FALLBACK_TITLE,
   SHARE_MIN_VERSION,
@@ -36,6 +37,38 @@ const CONTENT = {
 };
 
 describe("shareEnvelope", () => {
+  it("R3: says the language version of the script, and refuses a newer one", async () => {
+    const seal = async (payload: object) => {
+      const { envelope, key } = await encryptScript(CONTENT);
+      const iv = fromBase64url(envelope.iv);
+      const aes = await crypto.subtle.importKey(
+        "raw",
+        fromBase64url(key),
+        { name: "AES-GCM" },
+        false,
+        ["encrypt"],
+      );
+      const data = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        aes,
+        new TextEncoder().encode(JSON.stringify(payload)),
+      );
+      return decryptPayload(
+        { ...envelope, data: toBase64url(new Uint8Array(data)) },
+        key,
+      );
+    };
+    const { envelope, key } = await encryptScript(CONTENT);
+    expect((await decryptPayload(envelope, key)).language).to.equal(
+      LANGUAGE_VERSION,
+    );
+    expect((await seal(CONTENT)).language).to.equal(undefined);
+    await expectRejection(
+      seal({ ...CONTENT, language: LANGUAGE_VERSION + 1 }),
+      "needs a newer EVMcrispr",
+    );
+  });
+
   it("roundtrips encrypt -> decrypt", async () => {
     const { envelope, key } = await encryptScript(CONTENT);
     const decrypted = await decryptScript(envelope, key);
@@ -159,7 +192,10 @@ describe("shareEnvelope", () => {
       const { envelope, key } = await encryptPayload(payload);
       expect(envelope.minVersion).to.equal(SHARE_MIN_VERSION);
       expect(envelope.script).to.equal(SHARE_FALLBACK_SCRIPT);
-      expect(await decryptPayload(envelope, key)).to.deep.equal(payload);
+      expect(await decryptPayload(envelope, key)).to.deep.equal({
+        ...payload,
+        language: LANGUAGE_VERSION,
+      });
     });
 
     it("an envelope made before payloads had a kind is a script", async () => {
@@ -207,7 +243,10 @@ describe("shareEnvelope", () => {
       expect(envelope.minVersion).to.equal(SPACE_MIN_VERSION);
       expect(envelope.script).to.equal(SPACE_FALLBACK_SCRIPT);
       expect(JSON.stringify(envelope)).to.not.include("exec 1");
-      expect(await decryptPayload(envelope, key)).to.deep.equal(SPACE);
+      expect(await decryptPayload(envelope, key)).to.deep.equal({
+        ...SPACE,
+        language: LANGUAGE_VERSION,
+      });
       // Anything that only wants the script needs no Yjs.
       expect(await decryptScript(envelope, key)).to.deep.equal({
         title: "T",

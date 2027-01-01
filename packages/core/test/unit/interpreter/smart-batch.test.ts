@@ -226,12 +226,16 @@ send ${target} --value 1
     ).rejects.toThrow("short calldata");
   });
   it("validates runtime loop bounds and array element types", async () => {
-    for (const limit of [0, 257, 1.5]) {
+    for (const [limit, message] of [
+      [0, "between 1 and 256"],
+      [257, "between 1 and 256"],
+      [1.5, "--max-iterations takes a whole number"],
+    ] as const) {
       await expect(
         compile(`loop $x of ${target}::!{values()(uint256[])} --max-iterations ${limit} (
 exec ${target} "g(uint256)" $x
 )`),
-      ).rejects.toThrow("between 1 and 256");
+      ).rejects.toThrow(message);
     }
     await expect(
       compile(`loop $x of ${target}::!{f()(uint256)} (
@@ -344,5 +348,35 @@ exec ${target} "g(uint256)" $v
     ).rejects.toThrow(
       "inner receipt-dependent captures are unsupported in a smart batch; capture the outer command instead",
     );
+  });
+
+  it("takes a variable of the batch wherever a live value can be given", async () => {
+    for (const line of [
+      `exec ${target} "g(uint256)" ${target}::!{add(uint256)(uint256) $x!}`,
+      `exec ${target} "h(bytes)" @abi.encode!("uint256" $x!)`,
+      `exec ${target} "h(bytes)" @abi.encode!("uint256[]" [$x! 1])`,
+      `exec ${target} "h(bytes)" @abi.encode!("uint256[]" [$k $x!])`,
+      `exec ${target} "h(bytes)" @abi.encodePacked!("uint256" $x!)`,
+      `exec ${target} "g(uint256)" ${target}::!{sum(uint256[])(uint256) [$k $x!]}`,
+      `send ${target} --data @abi.encodeCall!("g(uint256)" $x!)`,
+    ]) {
+      const action = await compile(
+        `set $k 3\nset $x! ${target}::!{n()(uint256)}\n${line}`,
+      );
+      expect(action.plan.steps.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("checks an integer of the other sign when it runs, inside a call too", async () => {
+    const action = await compile(
+      `exec ${target} "g(uint256)" ${target}::!{add(uint256)(uint256) ${target}::!{neg()(int256)}}`,
+    );
+    expect(action.plan.steps).toHaveLength(1);
+  });
+
+  it("says when an assertion is decided before it reads anything", async () => {
+    await expect(
+      compile(`assert @bool!(1 == 1 or ${target}::!{ok()(bool)})`),
+    ).rejects.toThrow("would check nothing");
   });
 });

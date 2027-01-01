@@ -103,6 +103,20 @@ export async function snapshotSmartValue(
   }
   return value;
 }
+
+/** A live value as the EVM type a definition declares. One that may not fit is
+ *  checked when the batch runs, which reverts if it does not. */
+export function smartValueAs(
+  module: Module,
+  type: AbiParameter,
+  value: RuntimeValue,
+): RuntimeValue {
+  if (formatParamType(type) === formatParamType(value.abiType)) return value;
+  const ctx = getSmartCompileContext(module);
+  if (!ctx) throw new ErrorException("runtime values require a smart batch");
+  return runtimeValue(smartValueParam(ctx, type, value), type, value.batchId);
+}
+
 export function positiveRuntimeAmount(
   module: Module,
   value: RuntimeValue,
@@ -170,6 +184,8 @@ function amountOf(
   } catch {
     throw new ErrorException(`${name} must be ${expected}, got ${value}`);
   }
+  if (typeof value === "string" && !number.isInteger())
+    throw new ErrorException(`${name} must be a whole number, got ${value}`);
   const amount = number.toBigInt();
   if (amount <= 0n)
     throw new ErrorException(`${name} must be greater than zero`);

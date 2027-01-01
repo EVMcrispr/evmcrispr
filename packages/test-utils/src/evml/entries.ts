@@ -28,6 +28,11 @@ export const boxListener =
       listen(entry);
   };
 
+/** What a box says, without the blocks its values come from: they are said
+ *  while it waits for the wallet, and change with the test node. */
+export const withoutBlocks = (detail?: string): string | undefined =>
+  detail?.replace(/\n\nValues from [^\n]*/g, "");
+
 /** How many of its steps, or of its amount, an entry has done. */
 export const progressOf = ({
   amount,
@@ -82,6 +87,7 @@ export async function runBoxes(
           const latest = block.timestamp?.() ?? Math.floor(Date.now() / 1000);
           return {
             number: toHex(asked),
+            hash: toHex(asked, { size: 32 }),
             // Twelve seconds each.
             timestamp: toHex(BigInt(latest) - (number - asked) * 12n),
             transactions: [],
@@ -90,7 +96,12 @@ export async function runBoxes(
         const view =
           method === "eth_call" &&
           views.get(String(params[0].data).slice(0, 10) as Hex);
-        if (!view) return node.request({ method, params } as any);
+        // The node does not know the block made up above.
+        if (!view)
+          return node.request({
+            method,
+            params: params?.map((p: any) => (p?.blockHash ? "latest" : p)),
+          } as any);
         const { args = [] } = decodeFunctionData({
           abi: [view.abi],
           data: params[0].data,

@@ -19,7 +19,7 @@ import type {
   TransactionAction,
 } from "../types";
 import { BindingsSpace, isTransactionAction, NodeType } from "../types";
-import { coerceAbiValue, getEncodedCall } from "../utils/encoders";
+import { coerceAbiValue, getEncodedCall, tupleValues } from "../utils/encoders";
 import { evaluateAll } from "../utils/evaluateAll";
 import { Num } from "../utils/Num";
 import { withSender } from "../utils/sender";
@@ -309,16 +309,11 @@ export function smartValueParam(
   }
   if (type.type === "tuple") {
     const fields = (type as any).components as AbiParameter[];
+    const values = tupleValues(fields, value);
     const body = encodeArgumentsParam(
       ctx,
       `(${fields.map(formatParamType).join(",")})`,
-      fields.map((f, i) =>
-        smartValueParam(
-          ctx,
-          f,
-          Array.isArray(value) ? value[i] : value[f.name ?? ""],
-        ),
-      ),
+      fields.map((f, i) => smartValueParam(ctx, f, values[i])),
     );
     return isDynamicParam(type)
       ? concatParams(ctx, [rawParam(toWord(32n)), body])
@@ -640,7 +635,9 @@ export function createSmartBatchState(
                   );
                 bind(name, fields, offset);
               } else if (name) {
-                module.bindingsManager.setBinding(
+                const bindings = module.bindingsManager;
+                bindings.assignAt(
+                  Math.max(bindings.callDepth ?? 0, state.scope ?? 0),
                   `$${name}`,
                   capturedValue(
                     ctx,
@@ -651,9 +648,6 @@ export function createSmartBatchState(
                     plan.steps.length,
                   ) as any,
                   BindingsSpace.USER,
-                  false,
-                  undefined,
-                  true,
                 );
                 plan.captures.push({
                   name,
@@ -873,6 +867,7 @@ export async function compileSmartBatch(
   };
   const state = createSmartBatchState(plan, interpreters);
   module.bindingsManager.enterScope();
+  state.scope = module.bindingsManager.depth;
   try {
     await withSender(module, options.account, async () => {
       await interpreters.interpretNode(block, {

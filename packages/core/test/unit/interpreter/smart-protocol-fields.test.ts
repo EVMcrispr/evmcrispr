@@ -50,6 +50,12 @@ const answers: [string, string, unknown[]][] = [
 const transport = custom({
   request: async ({ method, params }) => {
     if (method === "eth_chainId") return "0x1";
+    if (method === "eth_getBlockByNumber")
+      return {
+        number: "0x10",
+        hash: `0x${"ab".repeat(32)}`,
+        timestamp: "0x65000000",
+      };
     if (method === "eth_getCode") return "0x6000";
     if (method === "eth_blockNumber") return "0x10";
     if (method === "eth_call") {

@@ -43,6 +43,12 @@ const chainHolding = (
   createPublicClient({
     transport: custom({
       request: async ({ method, params }) => {
+        if (method === "eth_getBlockByNumber")
+          return {
+            number: "0x10",
+            hash: `0x${"ab".repeat(32)}`,
+            timestamp: "0x65000000",
+          };
         const [address] = params as [string];
         const is = (a: string) => a.toLowerCase() === address.toLowerCase();
         if (method === "eth_getCode")

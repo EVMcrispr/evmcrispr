@@ -46,7 +46,7 @@ export const words = async (
 ): Promise<string> =>
   typeof text === "string" ? text : readInTime(text, otherwise);
 
-const lowerFirst = (text: string) =>
+export const lowerFirst = (text: string) =>
   text.charAt(0).toLowerCase() + text.slice(1);
 export const upperFirst = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
@@ -62,6 +62,7 @@ interface Step extends ActionStep {
   text: string;
   state: "pending" | "done" | "sent";
   href?: string;
+  read?: Promise<void>;
 }
 
 /** The entry the actions of one command show in. */
@@ -72,6 +73,10 @@ export interface Shared {
   open(title: string, detail: string): EntryHandle;
   /** The command ends it itself. */
   readonly owned: boolean;
+  /** More actions may follow: they are listed, and not counted. */
+  readonly grows?: boolean;
+  /** What is shown beside its title, once that is read. */
+  fields?(): [name: string, value: string][];
   /** What it ends with when its last action went well, in place of how
    *  that one ended. */
   said?(): string | undefined;
@@ -85,7 +90,7 @@ export class NamedCommand {
   readonly steps: Step[];
   readonly shared: Shared;
   #title: ActionText;
-  #ready?: Promise<void>;
+  #named?: Promise<void>;
 
   constructor(title: ActionText, shared: Shared, steps: Step[]) {
     this.#title = title;
@@ -94,20 +99,22 @@ export class NamedCommand {
   }
 
   /** Reads the words, once. */
-  ready(): Promise<void> {
-    this.#ready ??= (async () => {
-      const [title] = await Promise.all([
-        words(
-          this.#title,
-          upperFirst(this.steps.at(-1)?.noun ?? "Transaction"),
-        ),
-        ...this.steps.map(async (step) => {
-          step.text = await words(step.does, step.noun);
-        }),
-      ]);
+  async ready(): Promise<void> {
+    this.#named ??= words(
+      this.#title,
+      upperFirst(this.steps.at(-1)?.noun ?? "Transaction"),
+    ).then((title) => {
       this.title = title;
-    })();
-    return this.#ready;
+    });
+    await Promise.all([
+      this.#named,
+      ...this.steps.map((step) => {
+        step.read ??= words(step.does, step.noun).then((text) => {
+          step.text = text;
+        });
+        return step.read;
+      }),
+    ]);
   }
 }
 
@@ -127,11 +134,18 @@ export class NamedSend {
   get #single(): boolean {
     return this.command.steps.length === 1;
   }
+  get #grows(): boolean {
+    return this.command.shared.grows === true;
+  }
   /** Whether the box shows a step per segment: the command's own steps
    *  before and after its transactions count too, and a wait fills its
    *  segment even alone. */
   get #stepped(): boolean {
-    return this.#steps().length > 1 || waitOf(this.#step.action) !== undefined;
+    return (
+      this.#grows ||
+      this.#steps().length > 1 ||
+      waitOf(this.#step.action) !== undefined
+    );
   }
   get last(): boolean {
     return this.#index === this.command.steps.length - 1;
@@ -142,6 +156,7 @@ export class NamedSend {
   say(status: string): string {
     const waits = waitOf(this.#step.action) !== undefined;
     if (this.#single) return waits ? "Before the next action" : status;
+    if (this.#grows) return waits ? upperFirst(this.#step.text) : status;
     const place = `${this.#index + 1} of ${this.command.steps.length}, ${this.#step.text}`;
     return waits ? place : `${place}: ${lowerFirst(status)}`;
   }
@@ -275,17 +290,28 @@ export class NameRegistry {
     actions: readonly Action[],
     { title, step: own }: { title: ActionText; step: ActionStep },
     shared: Shared,
+  ): NamedCommand {
+    const command = new NamedCommand(title, shared, []);
+    this.more(command, actions, own);
+    return command;
+  }
+
+  /** Adds actions to a command. */
+  more(
+    command: NamedCommand,
+    actions: readonly Action[],
+    own: ActionStep,
   ): void {
-    const shown = actions.filter(isShown);
-    const command = new NamedCommand(
-      title,
-      shared,
-      shown.map((action) => {
-        const step = this.#steps.get(action) ?? own;
-        return { ...step, action, text: step.noun, state: "pending" };
-      }),
-    );
-    for (const action of shown) this.#commands.set(action, command);
+    for (const action of actions.filter(isShown)) {
+      const step = this.#steps.get(action) ?? own;
+      command.steps.push({
+        ...step,
+        action,
+        text: step.noun,
+        state: "pending",
+      });
+      this.#commands.set(action, command);
+    }
   }
 
   request(action: object, entry: EntryHandle, words: Asked = {}): void {
@@ -306,10 +332,14 @@ export class NameRegistry {
   /** What a batch holds. One command and nothing else: the batch is that
    *  command (`title`), done at once (`together`). Otherwise `holds` lists
    *  its commands, and how many calls are of none. */
-  async inBatch(
-    actions: readonly Action[],
-  ): Promise<
-    { title?: string; together?: string; holds?: string } | undefined
+  async inBatch(actions: readonly Action[]): Promise<
+    | {
+        title?: string;
+        together?: string;
+        holds?: string;
+        fields?: [name: string, value: string][];
+      }
+    | undefined
   > {
     const commands = new Set<NamedCommand>();
     let others = 0;
@@ -326,20 +356,33 @@ export class NameRegistry {
       others += actions.filter(
         (action) => this.#commands.get(action) === command,
       ).length;
-    await Promise.all(listed.map((command) => command.ready()));
+    await Promise.all([...commands].map((command) => command.ready()));
+    // The title of a definition is of whoever wrote it, so what is sent is
+    // always said with it.
+    const fields = [...commands].flatMap(
+      (command) => command.shared.fields?.() ?? [],
+    );
+    const calls = (command: NamedCommand) =>
+      list(command.steps.map((step) => step.text));
     if (commands.size === 1 && others === 0)
       return {
         title: only.title,
         together:
-          actions.length > 1
-            ? upperFirst(list(only.steps.map((step) => step.text)))
+          actions.length > 1 || only.shared.grows
+            ? upperFirst(calls(only)) + (actions.length > 1 ? " together" : "")
             : undefined,
+        fields,
       };
     return {
       holds: list([
-        ...listed.map((command) => command.title),
+        ...listed.map((command) =>
+          command.shared.grows
+            ? `${command.title} (${calls(command)})`
+            : command.title,
+        ),
         ...(others ? [`${others} more`] : []),
       ]),
+      fields,
     };
   }
 }

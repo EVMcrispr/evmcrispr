@@ -213,7 +213,7 @@ set $items [1 2 3]
 loop of $items (
   print $item
 )`,
-      error: "<variable> must be a $variable",
+      error: '"loop of" expects a loop variable and an array',
     },
     {
       name: "should fail when the until form has a loop variable",
@@ -221,7 +221,7 @@ loop of $items (
 loop $i until true (
   print 1
 )`,
-      error: "until form takes no loop variable",
+      error: '"loop until" expects a condition',
     },
     {
       name: "should fail when iterating a non-array value",
@@ -245,7 +245,7 @@ loop until 42 (
 loop until true extra (
   print 1
 )`,
-      error: "too many arguments",
+      error: '"loop until" expects a condition',
     },
   ],
 });

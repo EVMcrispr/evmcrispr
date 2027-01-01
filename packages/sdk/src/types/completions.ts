@@ -49,7 +49,8 @@ export type CompletionOverrides = Record<string, ArgCompletionFn>;
 
 /** Callback that executes a helper with pre-resolved arguments and returns its result. */
 export type HelperResolver = (
-  helper: { module?: string; name: string },
+  /** `words`: which arguments are barewords, and so may be operators. */
+  helper: { module?: string; name: string; words?: boolean[] },
   resolvedArgs: string[],
   chainId: number,
   client: PublicClient,

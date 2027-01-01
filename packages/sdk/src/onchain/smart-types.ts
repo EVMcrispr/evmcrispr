@@ -116,6 +116,27 @@ export interface SmartLoopFrame {
   active?: RuntimeValue;
   iteration?: RuntimeValue;
   runtimeControl?: boolean;
+  /** The depth of the scope of its passes. */
+  scope?: number;
+}
+
+/** The depth of the scope a live branch opened: what is assigned in the
+ *  branch ends with it. Undefined outside one. */
+export function smartBranchScope(state: SmartBatchState): number | undefined {
+  let scope = state.condition ? state.branch : undefined;
+  for (let loop = state.loop; loop; loop = loop.parent)
+    if (loop.active || loop.iteration)
+      scope = Math.max(scope ?? 0, loop.scope ?? 0);
+  return scope;
+}
+
+/** Whether a line of a definition may be skipped by a condition of the
+ *  definition itself, and not only by one around its call. */
+export function isLiveInDefinition(state: SmartBatchState): boolean {
+  if (state.condition !== state.entry) return true;
+  for (let loop = state.loop; loop; loop = loop.parent)
+    if (loop.active || loop.iteration) return true;
+  return false;
 }
 
 export function hasSmartCondition(state: SmartBatchState): boolean {
@@ -129,6 +150,12 @@ export function hasSmartCondition(state: SmartBatchState): boolean {
 export interface SmartBatchState {
   plan: SmartBatchPlan;
   condition?: RuntimeValue;
+  /** The condition around the call of the definition being run. */
+  entry?: RuntimeValue;
+  /** The depth of the scope that depends on `condition`. */
+  branch?: number;
+  /** The depth of the scope of the smart block. */
+  scope?: number;
   loop?: SmartLoopFrame;
   snapshots: WeakMap<RuntimeValue, RuntimeValue>;
   append(

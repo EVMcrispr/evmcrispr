@@ -19,6 +19,7 @@ import type {
   CompletionContext,
   HelperResolver,
   ModuleBinding,
+  ModuleData,
   NoNullableBinding,
   Position,
 } from "@evmcrispr/sdk/host";
@@ -37,6 +38,8 @@ import {
 } from "@evmcrispr/sdk/host";
 import type { PublicClient, Transport } from "viem";
 import { mainnet } from "viem/chains";
+import { livePlaceAtCursor } from "./analysis";
+import { definitionsAt } from "./definitions";
 import type { EvmlAST } from "./EvmlAST";
 import { collectLineDeclaredErrors } from "./errors/declarations";
 import {
@@ -90,6 +93,8 @@ const helperNodeKey = (h: { module?: string; name: string }): string =>
 
 const buildModuleCompletionItems = (
   bindings: BindingsManager,
+  /** What the script defines, called by its bare name. */
+  own?: ModuleData,
 ): {
   commandItems: CompletionItem[];
   helperItems: CompletionItem[];
@@ -118,13 +123,19 @@ const buildModuleCompletionItems = (
   const helperItems: CompletionItem[] = [];
   const helperArgDefsMap: Record<string, HelperArgDefEntry[]> = {};
 
+  /** Of a description of several lines, the first says what it is. */
+  const summary = (text: string | undefined, mod: ModuleData) =>
+    mod.synthetic ? text?.split("\n")[0] : text;
+
   const pushHelperItem = (
-    mod: (typeof dedupedBindings)[number]["value"],
+    mod: ModuleData,
     localName: string,
     spelled: string,
   ) => {
     const hasArgs = mod.helperHasArgs?.[localName] ?? false;
     const returnType = mod.helperReturnTypes?.[localName];
+    const result = mod.helperResults?.[localName] ?? returnType;
+    const documentation = summary(mod.helperDescriptions?.[localName], mod);
     helperItems.push({
       label: `@${spelled}`,
       insertText: hasArgs ? `@${spelled}($0)` : `@${spelled} `,
@@ -132,8 +143,12 @@ const buildModuleCompletionItems = (
       sortPriority: 3,
       returnType,
       isSnippet: hasArgs,
-      detail: returnType ? `→ ${returnType}` : undefined,
-      documentation: mod.helperDescriptions?.[localName],
+      detail:
+        [
+          ...(result ? [`→ ${result}`] : []),
+          ...(mod.synthetic && documentation ? [documentation] : []),
+        ].join("  ") || undefined,
+      documentation,
     });
     if (mod.helperArgDefs?.[localName]) {
       helperArgDefsMap[spelled] = mod.helperArgDefs[localName];
@@ -162,7 +177,7 @@ const buildModuleCompletionItems = (
         label,
         insertText: label,
         kind: "command",
-        documentation: mod.commandDescriptions?.[commandName],
+        documentation: summary(mod.commandDescriptions?.[commandName], mod),
       });
     }
     for (const helperName of Object.keys(mod.helpers)) {
@@ -181,7 +196,7 @@ const buildModuleCompletionItems = (
         label: identifier,
         insertText: identifier,
         kind: "command",
-        documentation: mod.commandDescriptions?.[imp.name],
+        documentation: summary(mod.commandDescriptions?.[imp.name], mod),
       });
     } else if (imp.kind === "helper") {
       // identifier is `@boundName`
@@ -190,6 +205,17 @@ const buildModuleCompletionItems = (
       pushConstantItem(identifier.slice(1), mod.constants[imp.name]);
     }
   }
+
+  for (const name of Object.keys(own?.commands ?? {})) {
+    commandItems.push({
+      label: name,
+      insertText: name,
+      kind: "command",
+      documentation: summary(own?.commandDescriptions?.[name], own!),
+    });
+  }
+  for (const name of Object.keys(own?.helpers ?? {}))
+    pushHelperItem(own!, name, name);
 
   return { commandItems, helperItems, helperArgDefsMap };
 };
@@ -349,7 +375,73 @@ function isInsideHeredoc(lines: string[], cursorLine: number): boolean {
   return sentinel !== null;
 }
 
+/** What starts with `!` or ends with it is offered only where it can be used:
+ *  live variables and on-chain helpers where a value may be live. */
 export async function getCompletions(
+  ...input: Parameters<typeof completionsAt>
+): Promise<CompletionItem[]> {
+  const [script, { line, col }, moduleCache] = input;
+  const items = await completionsAt(...input);
+  if (!items.length) return items;
+  const lines = script.split("\n").slice(0, line);
+  lines.push((lines.pop() ?? "").slice(0, col));
+  const place = await livePlaceAtCursor(lines.join("\n"), moduleCache);
+  const live = new Set(place.live);
+  return [
+    ...items.filter(({ label }) =>
+      label.startsWith("@")
+        ? place.helpers || !label.endsWith("!")
+        : !live.has(label),
+    ),
+    ...place.names.map((name) => variableItem(`${name}!`)),
+  ];
+}
+
+const SIGNATURE_TYPES = [
+  "number",
+  "address",
+  "bool",
+  "string",
+  "bytes",
+  "bytes32",
+  "uint256",
+  "int256",
+  "array",
+  "any",
+  "helper",
+];
+
+const PARAMETER = String.raw`(?:^|[\s[.-])[a-zA-Z][a-zA-Z0-9-]*!?: *`;
+/** `amount: |` */
+const AT_TYPE = new RegExp(String.raw`${PARAMETER}\w*$`);
+/** `amount: uint256 |` */
+const AFTER_NUMBER = new RegExp(
+  String.raw`${PARAMETER}(?:number|u?int\d*) +o?f?$`,
+);
+/** `amount: uint256 of |` */
+const AT_TOKEN = new RegExp(
+  String.raw`${PARAMETER}(?:number|u?int\d*) +of +\$?[a-zA-Z0-9-]*$`,
+);
+
+/** The signature of a definition up to the cursor, when that is in the list:
+ *  `def @share! [amount!: |`. */
+function openSignature(above: string[], line: string): string | undefined {
+  const start = [...above, line].findLastIndex((l) =>
+    /^\s*(std:)?def\s+\S+\s+\[/.test(l),
+  );
+  if (start < 0) return undefined;
+  const text = [...above, line]
+    .slice(start)
+    .map((l) => l.replace(/#.*$/, ""))
+    .join("\n");
+  let open = 0;
+  for (const c of text.slice(text.indexOf("[")))
+    if (c === "[") open++;
+    else if (c === "]" && --open === 0) return undefined;
+  return open === 1 ? text : undefined;
+}
+
+async function completionsAt(
   script: string,
   position: Position,
   moduleCache: BindingsManager,
@@ -391,6 +483,39 @@ export async function getCompletions(
   // Inside an open <<<TAG heredoc block the content is foreign code
   // (e.g. Solidity) — EVML suggestions there are pure noise.
   if (isInsideHeredoc(scriptLines, position.line)) return [];
+
+  // After the `:` of a parameter comes its type, and after the type of a
+  // number, the token it is an amount of.
+  const before = currentLineContent.slice(0, position.col);
+  if (
+    AT_TYPE.test(before) ||
+    AFTER_NUMBER.test(before) ||
+    AT_TOKEN.test(before)
+  ) {
+    const above = scriptLines.slice(
+      Math.max(0, position.line - 50),
+      position.line - 1,
+    );
+    const signature = openSignature(above, before);
+    if (signature !== undefined) {
+      if (AT_TYPE.test(before)) return SIGNATURE_TYPES.map(fieldItem);
+      if (AFTER_NUMBER.test(before)) return [fieldItem("of")];
+      const below = scriptLines
+        .slice(position.line, position.line + 50)
+        .join("\n")
+        .split("]")[0];
+      const rest = currentLineContent.slice(position.col);
+      return [
+        ...new Set(
+          [
+            ...`${signature}${rest}\n${below}`.matchAll(
+              /(?<![\w-])([a-zA-Z][a-zA-Z0-9-]*!?): *address\b(?!\[)/g,
+            ),
+          ].map(([, name]) => name),
+        ),
+      ].map((name) => variableItem(`$${name}`));
+    }
+  }
 
   // An error name being typed after one of the four capture arrows on this
   // line. The clause does not parse while its name is missing, so the
@@ -670,8 +795,9 @@ export async function getCompletions(
   const effectiveClient = state.client;
 
   // 4. Build completion items
+  const own = definitionsAt(script, position.line, moduleCache);
   const { commandItems, helperItems, helperArgDefsMap } =
-    buildModuleCompletionItems(bindings);
+    buildModuleCompletionItems(bindings, own);
   const emptyLine = !currentLineContent.trim().length;
 
   const displayCommandSuggestions =
@@ -826,7 +952,10 @@ export async function getCompletions(
   }
 
   if (currentCommandNode) {
-    const command = await resolveCommandNode(currentCommandNode, bindings);
+    const command = currentCommandNode.module
+      ? await resolveCommandNode(currentCommandNode, bindings)
+      : ((own.commands[currentCommandNode.name] as ICommand | undefined) ??
+        (await resolveCommandNode(currentCommandNode, bindings)));
 
     if (command) {
       const argIndex = calculateCurrentArgIndex(currentCommandNode, position);

@@ -1,11 +1,12 @@
 import type { CommandExpressionNode } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
 import type { NodeParserState } from "@evmcrispr/sdk/host";
-import type { Parser } from "arcsecond";
-import { coroutine, setData } from "arcsecond";
+import { coroutine, Parser, setData, updateParserState } from "arcsecond";
 import { EvmlAST } from "../EvmlAST";
+import { readable } from "./characters";
 import { commandExpressionParser } from "./command";
-import { createParserState, linesParser } from "./utils";
+import { type Place, referenceReader } from "./reference";
+import { createParserState, lineOrError, linesParser } from "./utils";
 
 export const scriptParser: Parser<EvmlAST, string, NodeParserState> = coroutine(
   (run) => {
@@ -14,6 +15,41 @@ export const scriptParser: Parser<EvmlAST, string, NodeParserState> = coroutine(
       linesParser(commandExpressionParser),
     );
     return new EvmlAST(lines);
+  },
+);
+
+const oneLine = lineOrError(commandExpressionParser);
+
+/** `scriptParser`, with the parser of the reference implementation for the
+ *  commands without errors. */
+const fastScriptParser: Parser<EvmlAST, string, NodeParserState> = new Parser(
+  (state) => {
+    const { buffer, byteOffset, byteLength } = state.dataView;
+    const lines: CommandExpressionNode[] = [];
+    let at = updateParserState(
+      { ...state, data: createParserState() },
+      null,
+      0,
+    ) as Parameters<typeof oneLine.p>[0];
+    try {
+      const read = referenceReader(
+        new Uint8Array(buffer, byteOffset, byteLength),
+      );
+      if (!read) return scriptParser.p(state);
+      for (let place: Place | null = [0, 1, 0]; place; ) {
+        const { body, stop } = read(place);
+        for (const command of body) lines.push(command);
+        if (!stop) break;
+        const [index, line, offset] = stop;
+        at = oneLine.p({ ...at, index, data: { ...at.data, line, offset } });
+        const command = at.result as CommandExpressionNode | null;
+        if (command) lines.push(command);
+        place = [at.index, at.data.line, at.data.offset];
+      }
+    } catch {
+      return scriptParser.p(state);
+    }
+    return updateParserState(at, new EvmlAST(lines), byteLength);
   },
 );
 
@@ -53,7 +89,14 @@ export const parseScript = (
   const known = parsed.get(script);
   if (known) return { ast: known.ast, errors: [...known.errors] };
 
-  const res = scriptParser.run(script);
+  const { text, errors } = readable(script);
+  let res: ReturnType<typeof fastScriptParser.run>;
+  try {
+    res = fastScriptParser.run(text);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    throw new ErrorException("The script is nested too deeply to be read");
+  }
 
   if (res.isError) {
     throw new ErrorException(
@@ -63,7 +106,7 @@ export const parseScript = (
 
   const result = {
     ast: res.result,
-    errors: res.data.errors.map(withCommaHint(script)),
+    errors: [...errors, ...res.data.errors.map(withCommaHint(text))],
   };
   if (parsed.size >= PARSED_KEPT)
     parsed.delete(parsed.keys().next().value as string);

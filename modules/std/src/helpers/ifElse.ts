@@ -18,6 +18,7 @@ import {
   branchCompatible,
   compileCheckedExpr,
   scaleOf,
+  signedAlike,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
@@ -167,7 +168,7 @@ export default defineHelper<Std>({
         validateNoEmbeddedOps(value, "boolean");
         return asCondition(value, "the condition");
       }
-      return evaluateBoolExpr(await interpretNodes(condition));
+      return evaluateBoolExpr(await interpretNodes(condition), condition);
     };
 
     const evalPart = async (part: Ternary): Promise<Param> => {
@@ -177,8 +178,8 @@ export default defineHelper<Std>({
         }
         const values = await interpretNodes(part.nodes);
         return exprMode(part.nodes) === "bool"
-          ? evaluateBoolExpr(values)
-          : evaluateCheckedExpression(values);
+          ? evaluateBoolExpr(values, part.nodes)
+          : evaluateCheckedExpression(values, "trunc", part.nodes);
       }
       // Only the winning branch is evaluated — the loser may be a read
       // that reverts, which is often the point of branching.
@@ -227,8 +228,10 @@ async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
     }
     return o;
   };
-  const thenOp = await branch(part.then_, "then");
-  const elseOp = await branch(part.else_, "else");
+  const [thenOp, elseOp] = signedAlike(
+    await branch(part.then_, "then"),
+    await branch(part.else_, "else"),
+  );
   if (
     (thenOp.cat === "Int" && elseOp.cat === "Uint") ||
     (thenOp.cat === "Uint" && elseOp.cat === "Int")

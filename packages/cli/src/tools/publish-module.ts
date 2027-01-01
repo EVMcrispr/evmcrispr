@@ -1,4 +1,10 @@
-import { evml, NodeType, parseScript, pinToIpfs } from "@evmcrispr/core";
+import {
+  evml,
+  NodeType,
+  parseScript,
+  pinToIpfs,
+  undescribedDefinitions,
+} from "@evmcrispr/core";
 
 /**
  * Validate and pin a plain (unencrypted) EVML module file to IPFS byte-exact,
@@ -13,6 +19,8 @@ export async function publishModule(args: { source: string }): Promise<{
   loadLine?: string;
   error?: string;
   diagnostics?: unknown[];
+  /** What whoever loads the module will miss. */
+  warnings?: string[];
 }> {
   // Structural validation: exactly one `module <name> ( ...defs )` command.
   let moduleName: string | undefined;
@@ -79,8 +87,13 @@ export async function publishModule(args: { source: string }): Promise<{
       // One block, so whoever opens it can check the plain file.
       singleBlock: true,
     });
+    const warnings = undescribedDefinitions(args.source).map(
+      (name) =>
+        `${name} has no description: say what it is for in a comment on the line above its def`,
+    );
     return {
       success: true,
+      ...(warnings.length ? { warnings } : {}),
       cid,
       uri: `ipfs://${cid}`,
       moduleName,

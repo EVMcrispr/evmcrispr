@@ -29,6 +29,7 @@ export default defineHelper<Ens>({
   description: "Read the decoded content hash of an ENS name (e.g. ipfs://…).",
   compileDescription:
     "Mainnet only; reads the raw content hash bytes (compare against @ens:contenthash) rather than the decoded URI, and a missing record reads as empty bytes.",
+  facesDiffer: "off-chain it is a URI, and on-chain its bytes",
   returnType: "string",
   args: [
     {

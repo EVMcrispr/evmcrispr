@@ -37,6 +37,8 @@ export default defineHelper<Receipts>({
   description:
     "Blob base fee in wei: the live value with no arguments, or the EIP-4844 value of a sealed block computed from its excess blob gas (blocks predating EIP-4844 error).",
   compileDescription: "Reads the block being written, and takes no arguments.",
+  facesDiffer:
+    "off-chain it reads a block that is sealed, and on-chain the one being written",
   returnType: "number",
   args: [
     {

@@ -12,18 +12,21 @@ import { registerAllModules } from "../lib/modules";
 import { progressLine } from "../lib/progress-line";
 import { readScriptSource, readStdin } from "../lib/read-source";
 
-const USAGE = `Usage: evmcrispr run <file|-> [--wallet-rpc URL --account ADDRESS]
+const USAGE = `Usage: evmcrispr run <file|-> [--wallet-rpc URL --account ADDRESS] [--details]
 
 Pipe data to @fetch(stdin:) with a script file; run - reads EVML source instead.
 Printed output goes to stdout; status messages go to stderr.
 With a wallet, a run whose status boxes are still live after the last line
-keeps following them (a Safe proposal, a TWAP order); Ctrl-C stops following.`;
+keeps following them (a Safe proposal, a TWAP order); Ctrl-C stops following.
+--details (experimental) says what each transaction does, by the clear signing
+registry when it describes it and by its ABI when not.`;
 export async function runScript(args: string[]) {
   if (args.includes("--help") || args.includes("-h")) {
     console.log(USAGE);
     return;
   }
-  const [file, ...rest] = args;
+  const details = args.includes("--details");
+  const [file, ...rest] = args.filter((arg) => arg !== "--details");
   if (!file) throw new Error(USAGE);
   const opts: Record<string, string> = {};
   for (let i = 0; i < rest.length; i += 2) {
@@ -82,6 +85,7 @@ export async function runScript(args: string[]) {
         stdin,
         account,
         transports,
+        details,
         onLog: status,
         onOutput: (line) =>
           progress.print(() => process.stdout.write(`${line}\n`)),

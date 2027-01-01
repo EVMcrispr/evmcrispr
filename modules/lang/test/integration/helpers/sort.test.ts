@@ -37,6 +37,15 @@ def @cmpDesc "$a: number $b: number -> number" @num($b - $a)
         },
       },
       {
+        name: "should compare each pair with its own values in a longer list",
+        input: `@sort([5 3 8 1 9 2 7] @cmpAsc)`,
+        validate(result) {
+          expect(result.map((n: Num) => n.toNumber())).to.deep.equal([
+            1, 2, 3, 5, 7, 8, 9,
+          ]);
+        },
+      },
+      {
         name: "should return empty array for empty input",
         input: `@sort([] @cmpAsc)`,
         validate(result) {

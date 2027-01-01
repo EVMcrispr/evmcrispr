@@ -216,13 +216,11 @@ export function setBoolVarsFalse(
 ): void {
   for (const c of captures) {
     if (c.boolVar) {
-      bindingsManager.setBinding(
+      bindingsManager.assignAt(
+        bindingsManager.callDepth ?? 0,
         `$${c.boolVar}`,
         false,
         USER,
-        true,
-        undefined,
-        true,
       );
     }
   }
@@ -370,13 +368,11 @@ function applyClause(
 ): void {
   const { capture, matched } = outcome;
   if (capture.boolVar) {
-    bindingsManager.setBinding(
+    bindingsManager.assignAt(
+      bindingsManager.callDepth ?? 0,
       `$${capture.boolVar}`,
       matched,
       USER,
-      true,
-      undefined,
-      true,
     );
     return;
   }

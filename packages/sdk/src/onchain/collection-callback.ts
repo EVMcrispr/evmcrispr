@@ -6,11 +6,11 @@ import { guardAbiInteger } from "./abi-guards";
 import type { CollectionCallback } from "./collections";
 import {
   categoryFromAbiType,
-  compileCallValue,
-  compileOperand,
+  compileTypedOperand,
   PRECOMPILED_OPERAND,
 } from "./compile";
 import type { ArgSpec } from "./construct";
+import { convertible } from "./def-types";
 import { compileDefCall, lookupOnchainDef } from "./defs";
 import { compileDirectCollectionCallback } from "./direct-callback";
 import { rawParam } from "./erc8211";
@@ -37,7 +37,7 @@ export async function compileCollectionCallback(
       "Generic collection callback must be a named definition",
     );
   const call = node as HelperFunctionNode,
-    def = lookupOnchainDef(ctx, call.name);
+    def = lookupOnchainDef(ctx, call);
   if (!def || def.argDefs.length !== inputs.length)
     throw new ErrorException(
       "Generic collection callback needs a named definition with matching parameter count",
@@ -47,7 +47,11 @@ export async function compileCollectionCallback(
       "Collection callbacks do not accept arguments at the reference site",
     );
   // Retain the compact direct-call path when no expression graph is required.
-  if (def.bodyNode.type === NodeType.CallExpression) {
+  const converts = inputs.some((type, i) => {
+    const { abiType } = def.argDefs[i];
+    return abiType && abiDescriptor(abiType) !== abiDescriptor(type);
+  });
+  if (!converts && def.bodyNode.type === NodeType.CallExpression) {
     const body = def.bodyNode as import("../types").CallExpressionNode;
     const names = def.argDefs.map((p) => `$${p.name}`);
     const seen = new Set<string>();
@@ -81,7 +85,7 @@ export async function compileCollectionCallback(
   const markers = new Map<string, { index: number; type: AbiParameter }>();
   const args = inputs.map((type, index) => {
     const annotation = def.argDefs[index].abiType;
-    if (annotation && abiDescriptor(annotation) !== abiDescriptor(type))
+    if (annotation && !convertible(type, annotation))
       throw new ErrorException(
         `Callback annotation for $${def.argDefs[index].name} does not match ${abiDescriptor(type)}`,
       );
@@ -119,25 +123,8 @@ export async function compileCollectionCallback(
     ctx,
     def,
     { ...call, args: args as HelperFunctionNode["args"] },
-    async (innerCtx, body) => {
-      if (body.type === NodeType.CallExpression) {
-        const value = await compileCallValue(
-          innerCtx,
-          body as import("../types").CallExpressionNode,
-        );
-        return {
-          kind: "call",
-          param: value.param,
-          abiType: value.terminal,
-          cat:
-            value.terminal.type.startsWith("tuple") ||
-            value.terminal.type.includes("[")
-              ? "Bytes"
-              : categoryFromAbiType(value.terminal.type),
-        } as Operand;
-      }
-      return compileOperand(innerCtx, body);
-    },
+    compileTypedOperand,
+    compileTypedOperand,
   )) as Operand;
   const output = def.returnAbiType ??
     (operand.kind === "call" ? operand.abiType : undefined) ?? {

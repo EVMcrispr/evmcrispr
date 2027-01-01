@@ -31,6 +31,10 @@ export interface EvmlConfig {
   /** Wait for entries that hold the run (default true). False ends
    *  them as "Stopped following" when the script ends. */
   follow?: boolean;
+  /** Say what each transaction does, in an entry of its own: by the registry
+   *  of clear signing (ERC-7730) if it describes it, and by its ABI if not.
+   *  Experimental; off unless asked for. */
+  details?: boolean;
   /** Printed text, without its terminating newline. When absent, it is an
    *  entry like any other. */
   onOutput?: (message: string) => void;

@@ -1,25 +1,23 @@
 /** Every command must have an explicit atomic/runtime classification. */
 import { readdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { namesIn } from "../packages/sdk/scripts/evml-files";
 import inventory from "./smart-command-inventory.json";
 
 const seen = new Set<string>();
 for (const module of await readdir(new URL("../modules", import.meta.url))) {
   const dir = new URL(`../modules/${module}/src/commands/`, import.meta.url);
-  let files: string[];
-  try {
-    files = await readdir(dir);
-  } catch {
-    continue;
-  }
-  for (const file of files.filter(
-    (name) => name.endsWith(".ts") && !name.startsWith("_"),
-  )) {
-    const name = `${module}/${file.slice(0, -3)}`;
+  for (const { name: file, evml } of namesIn(fileURLToPath(dir))) {
+    const name = `${module}/${file}`;
     seen.add(name);
     const entry = inventory[name as keyof typeof inventory];
     if (!entry)
       throw new Error(`Classify ${name} in smart-command-inventory.json`);
-    const { default: command } = await import(new URL(file, dir).href);
+    const { default: command } = evml
+      ? await (await import(new URL("../_generated.ts", dir).href)).commands[
+          file
+        ].load()
+      : await import(new URL(`${file}.ts`, dir).href);
     if (command.smartSupport?.kind !== entry.kind)
       throw new Error(`${name}: inventory does not match command metadata`);
     if (entry.kind !== "runtime" && !command.smartSupport.reason)

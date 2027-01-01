@@ -10,8 +10,18 @@ export default defineHelper<MathModule>({
     "Never underflows, so `@absDiff!(a b) <= d` is the composable approximate-equality.",
   returnType: "number",
   args: [
-    { name: "a", type: "number", description: "First numeric operand" },
-    { name: "b", type: "number", description: "Second numeric operand" },
+    {
+      name: "a",
+      type: "number",
+      fractional: true,
+      description: "First numeric operand",
+    },
+    {
+      name: "b",
+      type: "number",
+      fractional: true,
+      description: "Second numeric operand",
+    },
   ],
   async run(_module, args) {
     const a = Num(args.a);

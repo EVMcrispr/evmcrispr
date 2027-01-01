@@ -1,4 +1,5 @@
 import { Module } from "./Module";
+import { definitionOfModule } from "./onchain/nodes";
 import type {
   Commands,
   DefValue,
@@ -26,18 +27,40 @@ import type { ArgType } from "./utils/schema";
  */
 export class EvmlModule extends Module {
   readonly canonicalName: string;
+  override readonly onchainDefs: ReadonlyMap<string, DefValue>;
 
   constructor(
     alias: string,
     canonicalName: string,
     defs: Map<string, DefValue>,
     context: ModuleContext,
+    /** Where it was loaded from, when that is a file of its own. */
+    source?: string,
   ) {
-    const origin: ExecutionOrigin = { kind: "module", module: canonicalName };
+    const origin: ExecutionOrigin = {
+      kind: "module",
+      module: canonicalName,
+      ...(source ? { source } : {}),
+    };
+
+    const siblings = new Set(
+      [...defs.keys()].filter((k) => k.startsWith("@")).map((k) => k.slice(1)),
+    );
+    const onchainDefs = new Map<string, DefValue>();
+    for (const [key, def] of defs) {
+      if (def.kind !== "helper" || !key.endsWith("!")) continue;
+      onchainDefs.set(key.slice(1), definitionOfModule(def, alias, siblings));
+    }
 
     /** Run a def with the module's sibling defs bound scope-locally (so
      *  unqualified sibling names resolve, shadowing the caller's) and the
      *  module execution origin propagated into every nested interpretation. */
+    // `@x` from `@x!`, for those that have no `def @x`.
+    const offered = new Map(defs);
+    for (const [key, def] of defs)
+      if (def.kind === "helper" && def.plain && !defs.has(key.slice(0, -1)))
+        offered.set(key.slice(0, -1), def.plain);
+
     const wrapRun =
       (def: DefValue) =>
       async (
@@ -46,12 +69,18 @@ export class EvmlModule extends Module {
         interpreters: NodesInterpreters,
       ): Promise<any> => {
         const bm = module.bindingsManager;
-        bm.enterScope();
+        bm.enterScope("module");
         try {
-          for (const [key, sibling] of defs) {
+          const std = context.getStd?.();
+          for (const [key, sibling] of offered) {
+            // Its own come before what the script defines or imports, but a
+            // plain form after a helper of std.
+            const name = key.slice(1);
+            if (!defs.has(key) && (std?.helpers[name] || std?.constants[name]))
+              continue;
             bm.setBinding(
               key,
-              sibling,
+              (key.startsWith("@") && onchainDefs.get(key.slice(1))) || sibling,
               BindingsSpace.DEF,
               false,
               undefined,
@@ -70,7 +99,7 @@ export class EvmlModule extends Module {
     const helperHasArgs: Record<string, boolean> = {};
     const helperArgDefs: Record<string, HelperArgDefEntry[]> = {};
 
-    for (const [key, def] of defs) {
+    for (const [key, def] of offered) {
       if (def.kind === "command") {
         const command: ICommand = {
           run: wrapRun(def),
@@ -105,10 +134,14 @@ export class EvmlModule extends Module {
         helperReturnTypes,
         helperHasArgs,
         helperArgDefs,
+        helperOnchain: Object.fromEntries(
+          [...onchainDefs.keys()].map((name) => [name, true]),
+        ),
       },
       context,
     );
     this.canonicalName = canonicalName;
+    this.onchainDefs = onchainDefs;
   }
 }
 

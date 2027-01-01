@@ -33,8 +33,8 @@ describeHelper(
         },
       },
       {
-        name: "should coerce non-hex strings to bytes",
-        input: `@abi.encode("bool,bytes" true hello)`,
+        name: "should encode text as bytes when it is converted",
+        input: `@abi.encode("bool,bytes" true @bytes(hello))`,
         validate: (result) => {
           const expected = encodeAbiParameters(
             parseAbiParameters("bool,bytes"),

@@ -12,7 +12,7 @@ import { useStore } from "zustand";
 import { useApp } from "../../app/AppContext";
 import { morph, TITLE_MORPH } from "../../app/morph";
 import { useScript, useSpace, useTimeline } from "../../app/SpaceContext";
-import { setUi } from "../../app/ui-store";
+import { setDetails, setUi, useUi } from "../../app/ui-store";
 import ShareScriptButton from "../../components/scripts/ShareScriptButton";
 import { clearTimeline, removeImported } from "../../space/cleaning";
 import { Confirm, LeftBehind } from "./Confirm";
@@ -39,6 +39,7 @@ export function TimelineHeader() {
       index.filter((meta) => meta.run === "paused" && meta.id !== space.id)
         .length,
   );
+  const details = useUi((state) => state.details);
   const toChat = useToChat();
   const toSpaces = () =>
     morph(() => setUi({ spaceView: "list" }), undefined, "closing");
@@ -109,6 +110,9 @@ export function TimelineHeader() {
                 <Menu.Item onClick={() => setAsking("clear")}>
                   Clear timeline…
                 </Menu.Item>
+                <Menu.CheckItem checked={details} onCheckedChange={setDetails}>
+                  Transaction details (experimental)
+                </Menu.CheckItem>
                 {imported > 0 && (
                   <Menu.Item onClick={() => setAsking("imported")}>
                     Remove imported records…

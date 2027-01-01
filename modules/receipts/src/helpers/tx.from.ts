@@ -11,6 +11,8 @@ export default defineHelper<Receipts>({
   description: "Sender of a transaction, addressed by hash.",
   compileDescription:
     "Reads the origin of the transaction being written (the ORIGIN opcode), and takes no arguments.",
+  facesDiffer:
+    "off-chain it is the sender of a transaction by its hash, and on-chain of the one being written",
   returnType: "address",
   args: [
     { name: "hash", type: "bytes32", description: "Transaction hash" },

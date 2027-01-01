@@ -11,7 +11,7 @@ import {
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
 import type { Action, TransactionAction } from "@evmcrispr/sdk";
-import { BindingsSpace, isTransactionAction } from "@evmcrispr/sdk";
+import { BindingsSpace, isTransactionAction, Num } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import {
   getPublicClient,
@@ -755,7 +755,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
         "$parts",
         BindingsSpace.USER,
       ),
-    ).toBe("3");
+    ).toEqual(Num.fromBigInt(3n));
     const flagged = await run(
       inSafe(`${tooSmall} -?/> Unfunded $skipped`),
       false,
@@ -791,9 +791,9 @@ describe("Cow > TWAP on a Gnosis fork", () => {
         "Exactly one of --min or --price-protection",
       ],
       [script().replace(total.toString(), "2"), "at least --parts"],
-      [script().replace("--parts 3", "--parts 2.5"), "integer"],
-      [script().replace("--every 3600", "--every 0.5"), "integer"],
-      [script().replace(total.toString(), "12.5"), "integer"],
+      [script().replace("--parts 3", "--parts 2.5"), "whole number"],
+      [script().replace("--every 3600", "--every 0.5"), "whole number"],
+      [script().replace(total.toString(), "12.5"), "whole number"],
     ])
       await expect(run(inSafe(source), false)).rejects.toThrow(message);
   });

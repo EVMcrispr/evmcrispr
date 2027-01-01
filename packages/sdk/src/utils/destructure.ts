@@ -2,28 +2,24 @@ import type { BindingsManager } from "../BindingsManager";
 import { ErrorException } from "../errors";
 import type { DestructureSlot } from "../types";
 import { BindingsSpace } from "../types";
+import { Num } from "./Num";
 
 const { USER } = BindingsSpace;
 
-export function valueToString(value: unknown): string {
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (typeof value === "boolean") {
-    return value.toString();
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  if (typeof value === "number") {
-    return value.toString();
-  }
-  if (Array.isArray(value)) {
-    return JSON.stringify(value, (_key, v) =>
-      typeof v === "bigint" ? v.toString() : v,
-    );
-  }
-  return String(value);
+/** A decoded value as the language has it: a number is a number, as in what
+ *  a call returns. Inside a list or a tuple numbers are left as `bigint`. */
+export function capturedValue(value: unknown): unknown {
+  const inside = (each: unknown): unknown => {
+    if (typeof each === "number") return BigInt(each);
+    if (Array.isArray(each)) return each.map(inside);
+    if (each && typeof each === "object")
+      return Object.fromEntries(
+        Object.entries(each).map(([name, v]) => [name, inside(v)]),
+      );
+    return each;
+  };
+  const read = inside(value);
+  return typeof read === "bigint" ? Num.fromBigInt(read) : read;
 }
 
 /**
@@ -66,13 +62,11 @@ export function applyDestructure(
       );
     }
     if (typeof slot === "string") {
-      bindingsManager.setBinding(
+      bindingsManager.assignAt(
+        bindingsManager.callDepth ?? 0,
         `$${slot}`,
-        valueToString(arr[i]),
+        capturedValue(arr[i]) as any,
         USER,
-        true,
-        undefined,
-        true,
       );
     } else {
       applyDestructure(slot, arr[i], contextName, bindingsManager);

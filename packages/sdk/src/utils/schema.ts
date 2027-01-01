@@ -70,6 +70,11 @@ export function wrongKeyword(name: string, node: Node): string {
 }
 
 export interface ArgDef {
+  /** A parameter of a definition written `$name!`: it accepts a live value. */
+  live?: boolean;
+  /** A number with decimals makes sense here, such as a percentage. Without
+   *  it a `number` is whole, and one written with decimals is refused. */
+  fractional?: boolean;
   /** This block argument accepts an explicit smart payload (`!(...)`). */
   supportsSmartBlock?: boolean;
   /** This field can be compiled from an explicit on-chain expression. */
@@ -78,6 +83,12 @@ export interface ArgDef {
   snapshot?: boolean;
   /** Optional concrete ABI type for typed callback definitions. */
   abiType?: import("viem").AbiParameter;
+  /** What a parameter of a definition is when it is not given. */
+  defaultNode?: Node;
+  /** The token it is an amount of, in the signature of a definition. */
+  tokenNode?: Node;
+  /** How a parameter of a definition is written: `fee!: uint256 = 1`. */
+  written?: string;
   name: string;
   /** `keyword` is a word that has to be written as it is, the argument's
    *  name: `{ name: "to", type: "keyword" }`. */
@@ -141,8 +152,18 @@ export function buildRuntimeResolver(
 }
 
 export interface OptDef {
+  /** As in `ArgDef`: the number may have decimals. */
+  fractional?: boolean;
   /** This field can be compiled from an explicit on-chain expression. */
   runtime?: boolean;
+  /** The EVM type of an option of a definition. */
+  abiType?: import("viem").AbiParameter;
+  /** What an option of a definition is when it is not given. */
+  defaultNode?: Node;
+  /** The token it is an amount of, in the signature of a definition. */
+  tokenNode?: Node;
+  /** How an option of a definition is written: `--to: address = @me`. */
+  written?: string;
   name: string;
   type: ArgType;
   /** Human-readable description for documentation. */
@@ -268,6 +289,23 @@ export function coerceArgType(value: any, type: ArgType): any {
     return value;
   }
   return toHex(BigInt.asUintN(256, big), { size: 32 });
+}
+
+/**
+ * What a command gets for a number it declares whole: the decimals of a
+ * calculation are cut towards zero. A number written with decimals was
+ * refused before the script started.
+ */
+export function wholeArg(
+  value: any,
+  { type, fractional }: { type: ArgType; fractional?: boolean },
+): any {
+  return type === "number" &&
+    !fractional &&
+    value instanceof Num &&
+    !value.isInteger()
+    ? Num(value.truncBigInt())
+    : value;
 }
 
 /**

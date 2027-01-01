@@ -7,7 +7,7 @@ import {
   safeFactoryAbi,
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
-import { BindingsSpace, isTransactionAction } from "@evmcrispr/sdk";
+import { BindingsSpace, isTransactionAction, Num } from "@evmcrispr/sdk";
 import { findDeclaredError } from "@evmcrispr/sdk/host";
 import {
   getPublicClient,
@@ -171,7 +171,7 @@ describe("TWAP > creation preflight", () => {
         "$minimum",
         BindingsSpace.USER,
       ),
-    ).toBe("1000000");
+    ).toEqual(Num.fromBigInt(1000000n));
   }, 120000);
 
   it("creates an order with parts below the minimum under --allow-small-parts, keeping the live quote", async () => {

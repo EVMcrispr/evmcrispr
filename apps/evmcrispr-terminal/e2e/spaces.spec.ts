@@ -209,3 +209,64 @@ test("text inserted all at once, however long, raises no error in the editor", a
   );
   expect(errors).toEqual([]);
 });
+
+test("a signature between quotes is written as a list, and described", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(lines(page)).toContainText("Untitled");
+  await typeAtEnd(
+    page,
+    '\n\n# Twice a number.\ndef @double "$n: number -> number" @num($n * 2)',
+  );
+  await page.keyboard.press("Escape");
+  const rewrite = page.getByText("Write the signature as a list");
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+.");
+    await expect(rewrite).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await page.keyboard.press("Enter");
+  await expect(lines(page)).toContainText(
+    "def @double [n: number] number @num",
+  );
+
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\nprint @dou");
+  const suggested = page.locator(".suggest-widget .monaco-list-row");
+  await expect(suggested.first()).toContainText("Twice a number.");
+});
+
+test("a missing ! is added where a live variable is written", async ({
+  page,
+}) => {
+  const contract = "0x2222222222222222222222222222222222222222";
+  await page.goto("/");
+  await expect(lines(page)).toContainText("Untitled");
+  await typeAtEnd(
+    page,
+    `\nbatch !(\nset $live ${contract}::!{n()(uint256)}\nexec ${contract} "f(uint256)" $live\n)`,
+  );
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("End");
+  const fix = page.getByText("Write $live! in its 2 places");
+  // The script is checked a moment after the last key.
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+.");
+    await expect(fix).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await page.keyboard.press("Enter");
+  await expect(lines(page)).toContainText("set $live! 0x");
+  await expect(lines(page)).toContainText('"f(uint256)" $live!');
+
+  // It is suggested with its `!` from here on.
+  await page.keyboard.press("End");
+  await page.keyboard.type(" $li");
+  const suggested = page.locator(".suggest-widget .monaco-list-row");
+  await expect(suggested.first()).toContainText("$live!");
+  await page.keyboard.press("Enter");
+  // The line wraps, and the page may hold its rows in another order.
+  await expect
+    .poll(async () => (await lines(page).innerText()).split("$live!").length)
+    .toBe(4);
+});

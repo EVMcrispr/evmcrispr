@@ -46,7 +46,7 @@ describeHelper(
       {
         name: "rejects fractional indexes",
         input: `@at([1 2] 0.5)`,
-        error: "Checked arithmetic",
+        error: "takes a whole number",
       },
       {
         name: "rejects indexes outside int256",

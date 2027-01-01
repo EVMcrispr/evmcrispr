@@ -40,7 +40,7 @@ export default defineHelper<Lang>({
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {
       throw new ErrorException(
-        '@map! expects (call transform), e.g. @map!($vault::caps() @dbl!) with def @dbl! "$x: number -> number" @calc!($x * 2)',
+        "@map! expects (call transform), e.g. @map!($vault::!{caps()(uint256[])} @dbl!) with def @dbl! [x!: number] number @calc!($x! * 2)",
       );
     }
     const array = await typedArrayArg(ctx, node.args[0], "map!");

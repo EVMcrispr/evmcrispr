@@ -1,14 +1,12 @@
-import { defineHelper, ErrorException, NodeType, Num } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
   callReadOperand,
-  chainParam,
   coreCall,
   encodeOpRead,
   isLiveArg,
   OP_SELECTORS,
   readTarget,
-  requireChainArg,
 } from "@evmcrispr/sdk/onchain";
 import { balanceParam } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction } from "viem";
@@ -76,41 +74,32 @@ export default defineHelper<Std>({
     // A live token, or a live account of an ERC-20: the BALANCE fetcher
     // takes both as literals, so the read is the token's own
     // balanceOf(account), constructed when the assertion runs.
-    if (typeof token !== "string" || (!native && isLiveArg(accountNode))) {
+    if (typeof token !== "string" || (!native && isLiveArg(ctx, accountNode))) {
       return callReadOperand(ctx, token, BALANCE_OF_ABI, [accountNode], "Uint");
     }
-    const tokenAddr = token;
-
-    if (accountNode.type === NodeType.CallExpression) {
-      const chain = await requireChainArg(ctx, "balance!", accountNode);
-      const out = chain.lastAbi.outputs?.[0];
-      if (chain.lastAbi.outputs?.length !== 1 || out?.type !== "address") {
+    const account = await readTarget(ctx, "balance!", accountNode, (value) => {
+      if (typeof value !== "string" || !isAddress(value)) {
         throw new ErrorException(
-          "@balance! account call must return a single address",
+          `@balance! account must resolve to an address, got ${value}`,
         );
       }
+      return getAddress(value);
+    });
+    if (typeof account !== "string") {
       // Runtime account: the core's read splices the resolved address
       // word into balance(address).
       return coreCall(
         ctx,
-        encodeOpRead(ctx.operators, OP_SELECTORS.balance, [
-          chainParam(ctx, chain),
-        ]),
+        encodeOpRead(ctx.operators, OP_SELECTORS.balance, [account]),
         "Uint",
       );
     }
 
-    const account = await ctx.interpreters.interpretNode(accountNode);
-    if (typeof account !== "string" || !isAddress(account)) {
-      throw new ErrorException(
-        `@balance! account must resolve to an address, got ${account}`,
-      );
-    }
     // Native and ERC-20 both map onto the ERC-8211 BALANCE fetcher
     // (token == 0 reads the native balance).
     return {
       kind: "call",
-      param: balanceParam(tokenAddr, getAddress(account)),
+      param: balanceParam(token, account),
       cat: "Uint",
     };
   },

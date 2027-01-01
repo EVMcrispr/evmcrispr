@@ -5,13 +5,14 @@ import {
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
+import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   coreCall,
   encodeOrElse,
   materializeWord,
 } from "@evmcrispr/sdk/onchain";
-import { branchCompatible } from "@evmcrispr/sdk/onchain/compiler";
+import { branchCompatible, signedAlike } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
 /** The first branch has to be something that can fail — a constant cannot,
@@ -74,13 +75,16 @@ export default defineHelper<Std>({
         "@orElse! expects two branches, e.g. @orElse!($vault::!{previewRedeem(uint256)(uint256) 1e18} $vault::!{convertToAssets(uint256)(uint256) 1e18})",
       );
     }
-    const first = await compileOperand(ctx, node.args[0]);
-    if (first.kind !== "call") {
+    const read = await compileOperand(ctx, node.args[0]);
+    if (read.kind !== "call") {
       throw new ErrorException(
         "@orElse! needs a live read as its first branch, got a build-time constant — a constant cannot revert, so the fallback would be unreachable",
       );
     }
-    const second = await compileOperand(ctx, node.args[1]);
+    const [first, second] = signedAlike(
+      read,
+      await compileOperand(ctx, node.args[1]),
+    ) as [typeof read, Operand];
     if (
       (first.cat === "Int" && second.cat === "Uint") ||
       (first.cat === "Uint" && second.cat === "Int")

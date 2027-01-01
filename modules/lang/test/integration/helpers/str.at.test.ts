@@ -44,7 +44,7 @@ describeHelper(
       {
         name: "rejects fractional byte indexes",
         input: `@str.at("abc" 0.5)`,
-        error: "fractional",
+        error: "takes a whole number",
       },
       {
         name: "should fail on out-of-bounds index",

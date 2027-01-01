@@ -22,6 +22,12 @@ const migrate = (name: string, status: number) =>
     transports: {
       1: custom({
         request: async ({ method, params }) => {
+          if (method === "eth_getBlockByNumber")
+            return {
+              number: "0x10",
+              hash: `0x${"ab".repeat(32)}`,
+              timestamp: "0x65000000",
+            };
           const data = (params as any)?.[0]?.data as string | undefined;
           if (!data?.startsWith(toFunctionSelector(getState)))
             throw new Error(`asked further: ${method}`);

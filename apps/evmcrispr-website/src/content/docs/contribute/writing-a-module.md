@@ -89,6 +89,35 @@ export default defineHelper<MyModule>({
 });
 ```
 
+## Writing One in EVML
+
+A command that makes plain calls, or a helper that reads a contract, can be written in
+EVML: `src/commands/<name>.evml` or `src/helpers/<name>.evml` in place of the `.ts`. A
+file is one `def module` with one definition, named like the file:
+
+```evml novalidate
+def module acl (
+  # Transfer the ownership of $contract to $newOwner.
+  # On Ownable2Step contracts this stages the pending owner, who must then accept.
+  def transfer-ownership [
+    of contract!: address    # Ownable contract address
+    to newOwner!: address    # New owner address
+  ] (
+    exec $contract! "transferOwnership(address)" $newOwner!
+  )
+)
+```
+
+- The first line of the comment is the title of the command's box, with the values of
+  its parameters. The whole comment is its description.
+- Every parameter has a comment beside it.
+- `def @owner!` gives `@owner` too.
+- A name without a module is one of the same module, or of `std`.
+
+Codegen reads these files like the others, and stops when one is wrong. What talks to a
+service, waits for something or chooses between kinds of contract is written in
+TypeScript.
+
 ## Argument Types
 
 | Type | Description |

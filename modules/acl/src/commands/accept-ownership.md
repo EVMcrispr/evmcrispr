@@ -2,7 +2,7 @@
 title: "acl:accept-ownership"
 ---
 
-Accept a pending ownership transfer of an Ownable2Step contract. Must be sent by the pending owner.
+Accept the ownership of `contract`. Must be sent by the pending owner of an Ownable2Step contract.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 

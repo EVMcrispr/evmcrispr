@@ -19,6 +19,8 @@ const transferCalldata = (to: string, amount: bigint) =>
     functionName: "transfer",
     args: [to as `0x${string}`, amount],
   });
+/** A transfer whose recipient is a whole word, not an address. */
+const dirtyTransfer = `0xa9059cbb${"01".repeat(32)}${"7".padStart(64, "0")}`;
 const approveCalldata = encodeFunctionData({
   abi: [parseAbiItem("function approve(address,uint256)")],
   args: [burnAddr, 1500000000000000000n],
@@ -95,6 +97,16 @@ describeHelper(
         name: "should fail when the calldata has no selector",
         input: `@abi.decodeCall(${wxdai} 0x01)`,
         error: "too short",
+      },
+      {
+        name: "should fail when an address has other bytes before it",
+        input: `@abi.decodeCall(${wxdai} ${dirtyTransfer})`,
+        error: "is not of type address",
+      },
+      {
+        name: "should fail for it with an explicit ABI too",
+        input: `@abi.decodeCall(${wxdai} ${dirtyTransfer} ${JSON.stringify(JSON.stringify(transferAbi))})`,
+        error: "is not of type address",
       },
     ],
     // All three args, so the arg-length check overflows past the optional abi.

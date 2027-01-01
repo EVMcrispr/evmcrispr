@@ -31,7 +31,7 @@ import {
   payloadParam,
   requireBytesLike,
 } from "@evmcrispr/sdk/onchain/compiler";
-import type { AbiFunction } from "viem";
+import type { AbiFunction, AbiParameter } from "viem";
 import {
   decodeFunctionData,
   getAddress,
@@ -40,6 +40,7 @@ import {
   toFunctionSignature,
 } from "viem";
 import type Std from "..";
+import { checkAbiData } from "../utils/abiData";
 
 const BANG_HINT =
   "e.g. @abi.decodeCall!($queue::!{txData()(bytes)} transfer(address,uint256) [_ $])";
@@ -74,8 +75,20 @@ export default defineHelper<Std>({
     },
   ],
   async run(module, { contract, calldata, abi }, { node }) {
+    /** The arguments, after the 4 bytes of the selector. */
+    const checkArgs = (inputs: readonly AbiParameter[]) =>
+      checkAbiData(inputs, `0x${calldata.slice(10)}`);
+
     if (abi !== undefined) {
       const decoded = decodeLocalCall(JSON.parse(abi), calldata);
+      try {
+        checkArgs(decoded.inputs);
+      } catch (err) {
+        throw new HelperFunctionError(
+          node,
+          `failed to decode calldata: ${(err as Error).message}`,
+        );
+      }
       const args = await Promise.all(
         decoded.inputs.map((param, i) =>
           renderAbiValue(param, decoded.args[i], async (address) => address),
@@ -123,6 +136,7 @@ export default defineHelper<Std>({
     let args: readonly unknown[];
     try {
       ({ args = [] } = decodeFunctionData({ abi: [fnAbi], data: calldata }));
+      checkArgs(fnAbi.inputs);
     } catch (err) {
       throw new HelperFunctionError(
         node,

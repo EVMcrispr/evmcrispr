@@ -14,7 +14,7 @@ import { evml, Interpreter } from "../../../src/index";
 describe("Interpreter - error captures on command failures", () => {
   const ACCOUNT = "0x000000000000000000000000000000000000dEaD";
   const TOKEN = "0x4f4F9b8D5B4d0Dc10506e5551B0513B61fD59e75";
-  // One argument short: exec fails while encoding, before any action exists.
+  // One argument short: exec fails before any action exists.
   const FAILING = `exec ${TOKEN} "transfer(address,uint256)" ${ACCOUNT}`;
   const WORKING = `exec ${TOKEN} "transfer(address,uint256)" ${ACCOUNT} 1`;
 
@@ -63,7 +63,7 @@ describe("Interpreter - error captures on command failures", () => {
 
   it("-?/> [$reason] binds the failure message", async () => {
     const { binding } = await run(`${FAILING} -?/> [$reason]`);
-    expect(String(binding("$reason"))).toMatch(/encoding|Invalid integer/);
+    expect(String(binding("$reason"))).toMatch(/expects 2 arguments, got 1/);
   });
 
   it("-/> $var accepts a command failure as the expected error", async () => {
@@ -78,11 +78,11 @@ describe("Interpreter - error captures on command failures", () => {
     const { binding, exec } = session();
     await expect(
       exec(`${FAILING} -?/> Unauthorized() $denied`),
-    ).rejects.toThrow(/Invalid integer value/);
+    ).rejects.toThrow(/expects 2 arguments, got 1/);
     expect(binding("$denied")).toBeUndefined();
 
     await expect(run(`${FAILING} -/> Unauthorized()`)).rejects.toThrow(
-      /Invalid integer value/,
+      /expects 2 arguments, got 1/,
     );
   });
 
@@ -96,7 +96,7 @@ describe("Interpreter - error captures on command failures", () => {
     expect(thrown).toBeInstanceOf(CommandError);
     expect((thrown as Error).message).toMatch(/^exec\(1:0/);
     expect(String(((thrown as Error).cause as Error)?.message)).toMatch(
-      /Invalid integer value/,
+      /expects 2 arguments, got 1/,
     );
   });
 
@@ -114,13 +114,13 @@ describe("Interpreter - error captures on command failures", () => {
   it("a revert capture never sees a pre-send failure", async () => {
     const { binding, exec } = session();
     await expect(exec(`${FAILING} -?!> $failed`)).rejects.toThrow(
-      /Invalid integer value/,
+      /expects 2 arguments, got 1/,
     );
     expect(binding("$failed")).toBeUndefined();
 
     const generic = session();
     await expect(generic.exec(`${FAILING} -!> [$reason]`)).rejects.toThrow(
-      /Invalid integer value/,
+      /expects 2 arguments, got 1/,
     );
     expect(generic.binding("$reason")).toBeUndefined();
   });

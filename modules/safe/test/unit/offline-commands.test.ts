@@ -48,6 +48,12 @@ let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 const transport = custom({
   async request({ method, params }) {
     if (method === "eth_chainId") return toHex(chainId);
+    if (method === "eth_getBlockByNumber")
+      return {
+        number: "0x10",
+        hash: `0x${"ab".repeat(32)}`,
+        timestamp: "0x65000000",
+      };
     // Every Safe is an official v1.5.0 proxy on the official singleton; a
     // contract in `notSafes` has code, but not a Safe's.
     const [address, slot] = params as [unknown, string?];
@@ -765,7 +771,7 @@ safe:propose-offline $approval ${ownerSafe} (
       [`set $r @safe:verify(${safe} ${hash} no-rpc:true)`, "no-rpc:true needs"],
       [
         `safe:propose-offline $x ${safe} ${block} --nonce 1.5`,
-        "unsigned integer",
+        "--nonce takes a whole number",
       ],
       [`safe:propose-offline $x ${safe} '{"a":1}'`, "unrecognized JSON"],
     ])

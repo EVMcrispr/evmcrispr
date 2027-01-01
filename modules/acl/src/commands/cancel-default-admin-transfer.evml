@@ -1,0 +1,9 @@
+def module acl (
+  # Cancel the admin transfer of $contract.
+  # Must be sent by the current default admin, while the transfer is pending.
+  def cancel-default-admin-transfer [
+    contract!: address    # AccessControlDefaultAdminRules contract address
+  ] (
+    exec $contract! "cancelDefaultAdminTransfer()"
+  )
+)

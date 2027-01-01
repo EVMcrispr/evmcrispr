@@ -1,5 +1,13 @@
 import { parseScript } from "./parsers/script";
 
+/** A change that puts a diagnostic right. */
+export interface DiagnosticFix {
+  title: string;
+  /** Texts to put in place of others, each within a line (1-indexed, with
+   *  0-indexed columns). */
+  edits: { line: number; col: number; endCol: number; text: string }[];
+}
+
 export type ParseDiagnostic = {
   /** 1-indexed line number (start). */
   line: number;
@@ -15,6 +23,7 @@ export type ParseDiagnostic = {
   code?: string;
   /** Which phase produced the diagnostic. */
   source?: "parser" | "semantic";
+  fix?: DiagnosticFix;
 };
 
 /** Turn a parser error `type` label (`CommandParserError`) into a stable,

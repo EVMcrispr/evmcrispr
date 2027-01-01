@@ -1,4 +1,4 @@
-import { progressOf } from "@evmcrispr/test-utils/evml";
+import { progressOf, withoutBlocks } from "@evmcrispr/test-utils/evml";
 import "../../setup";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
@@ -67,7 +67,7 @@ function runOn(
 }
 const ids = (snapshots: Entry[]) => new Set(snapshots.map((s) => s.id));
 const details = (snapshots: Entry[]) => [
-  ...new Set(snapshots.map((s) => s.detail)),
+  ...new Set(snapshots.map((s) => withoutBlocks(s.detail))),
 ];
 
 const BRIDGE = `bridges:bridge 100e6 ${USDC_MAINNET} to base --using CCTPv2`;
@@ -178,8 +178,8 @@ describe("Bridges > following a transfer", () => {
     expect(ids(snapshots).size).toBe(1);
     expect(snapshots[0]).toMatchObject({
       title: "Claim 100 USDC Ethereum → Base (CCTP)",
-      detail: "Waiting for wallet…",
     });
+    expect(withoutBlocks(snapshots[0].detail)).toBe("Waiting for wallet…");
     expect(progressOf(snapshots[0])).toEqual([2, 3]);
     expect(snapshots.at(-1)).toMatchObject({
       state: "done",

@@ -50,10 +50,10 @@ load contracts
 set $proxy 0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb
 
 # The proxy's current implementation is the audited contract
-assert @codeHash!($proxy::!{implementation()(address)}) == 0xf5175b73708be1e8daf1aad42b8788d13ac9adbcc61a5945743c167a76ba7dc5 "implementation changed"
+assert @contracts:codeHash!($proxy::!{implementation()(address)}) == 0xf5175b73708be1e8daf1aad42b8788d13ac9adbcc61a5945743c167a76ba7dc5 "implementation changed"
 
 # Two deployments share the same runtime code
-assert @codeHash!(0xf8D1677c8a0c961938bf2f9aDc3F3CFDA759A9d9) == @codeHash!(0x1E80A006ce9B0F42a1E1AAf47e6e63e63aae60d5)
+assert @contracts:codeHash!(0xf8D1677c8a0c961938bf2f9aDc3F3CFDA759A9d9) == @contracts:codeHash!(0x1E80A006ce9B0F42a1E1AAf47e6e63e63aae60d5)
 ```
 
 ### See Also

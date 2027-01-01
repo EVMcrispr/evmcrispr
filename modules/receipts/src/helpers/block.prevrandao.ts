@@ -9,6 +9,8 @@ export default defineHelper<Receipts>({
   description:
     "RANDAO mix of a sealed block, as a number, addressed by number or tag (default: latest; pre-merge blocks carry proof-of-work difficulty semantics).",
   compileDescription: "Reads the block being written, and takes no arguments.",
+  facesDiffer:
+    "off-chain it reads a block that is sealed, and on-chain the one being written",
   returnType: "number",
   args: [
     {

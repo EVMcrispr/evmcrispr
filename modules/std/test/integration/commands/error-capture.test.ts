@@ -144,8 +144,8 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "withdraw(uint256)" 200 -!> InsufficientBalance(uint256,uint256) [$balance $required]`,
         actionCallback,
       );
-      expect(evm.getBinding("$balance", USER)).to.equal("50");
-      expect(evm.getBinding("$required", USER)).to.equal("200");
+      expect(String(evm.getBinding("$balance", USER))).to.equal("50");
+      expect(String(evm.getBinding("$required", USER))).to.equal("200");
     });
 
     it("A3: should match no-arg custom error with no capture (Unauthorized)", async () => {
@@ -162,7 +162,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "divideByZero()" -!> Panic(uint256) [$code]`,
         actionCallback,
       );
-      expect(evm.getBinding("$code", USER)).to.equal("18");
+      expect(String(evm.getBinding("$code", USER))).to.equal("18");
     });
 
     it("A5: should capture empty revert with generic catch-all", async () => {
@@ -197,7 +197,9 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "mint(uint256)" -?/> [$reason]`,
         actionCallback,
       );
-      expect(String(evm.getBinding("$reason", USER))).to.include("encoding");
+      expect(String(evm.getBinding("$reason", USER))).to.include(
+        "expects 1 argument, got 0",
+      );
     });
 
     // A named clause that does not match no longer swallows the failure:
@@ -212,7 +214,7 @@ describe("Std > commands > exec > error capture", () => {
         );
         throw new Error("Expected to throw");
       } catch (err: any) {
-        expect(err.message).to.include("encoding");
+        expect(err.message).to.include("expects 1 argument, got 0");
       }
       expect(evm.getBinding("$e", USER)).to.be.undefined;
 
@@ -223,7 +225,7 @@ describe("Std > commands > exec > error capture", () => {
         );
         throw new Error("Expected to throw");
       } catch (err: any) {
-        expect(err.message).to.include("encoding");
+        expect(err.message).to.include("expects 1 argument, got 0");
       }
     });
 
@@ -238,7 +240,7 @@ describe("Std > commands > exec > error capture", () => {
         );
         throw new Error("Expected to throw");
       } catch (err: any) {
-        expect(err.message).to.include("encoding");
+        expect(err.message).to.include("expects 1 argument, got 0");
       }
       expect(evm.getBinding("$e", USER)).to.be.undefined;
     });
@@ -420,7 +422,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "divideByZero()" -!> [$code]`,
         actionCallback,
       );
-      expect(evm.getBinding("$code", USER)).to.equal("18");
+      expect(String(evm.getBinding("$code", USER))).to.equal("18");
     });
 
     it("D3: should set generic boolVar to true on any revert", async () => {
@@ -451,7 +453,7 @@ describe("Std > commands > exec > error capture", () => {
         `exec ${contractAddress} "withdraw(uint256)" 200 -!> InsufficientBalance(uint256,uint256) [_ $required]`,
         actionCallback,
       );
-      expect(evm.getBinding("$required", USER)).to.equal("200");
+      expect(String(evm.getBinding("$required", USER))).to.equal("200");
       expect(evm.getBinding("$balance", USER)).to.be.undefined;
     });
 
@@ -476,9 +478,9 @@ describe("Std > commands > exec > error capture", () => {
         ].join("\n"),
         actionCallback,
       );
-      expect(evm.getBinding("$balance", USER)).to.equal("50");
-      expect(evm.getBinding("$required", USER)).to.equal("200");
-      expect(evm.getBinding("$copy", USER)).to.equal("50");
+      expect(String(evm.getBinding("$balance", USER))).to.equal("50");
+      expect(String(evm.getBinding("$required", USER))).to.equal("200");
+      expect(String(evm.getBinding("$copy", USER))).to.equal("50");
     });
   });
 

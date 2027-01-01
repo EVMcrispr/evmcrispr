@@ -3,6 +3,7 @@ import type {
   ActionOutcome,
   CommandReport,
   EntryHandle,
+  Module,
   NodesInterpreters,
   Reading,
   Report,
@@ -45,8 +46,10 @@ import {
   sendInline,
   stageEnd,
 } from "@evmcrispr/sdk/host";
+import type { CommandBox } from "./definition-box";
 import {
   isShown,
+  lowerFirst,
   type NameRegistry,
   type Shared,
   upperFirst,
@@ -59,6 +62,9 @@ export interface TaskInput extends ReportInput {
   names: NameRegistry;
   interpreters: NodesInterpreters;
   realRun(): boolean;
+  /** The box of the definition its command is written in, which shows its
+   *  transactions unless it has something else to say. */
+  box?: CommandBox;
   /** Numbers the calls of its tasks, in the order they begin. */
   turn(): number;
   /** `inner` ends as `outcome`, shown under the entry `id`. */
@@ -66,6 +72,10 @@ export interface TaskInput extends ReportInput {
 }
 
 type Text = Words | string;
+
+/** What a reading is given: it is made again and again, of a new block. */
+const liveClient = (module: Module) =>
+  module.context.getLiveClient?.() ?? module.getClient();
 
 const messageOf = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
@@ -239,7 +249,7 @@ class RunTask implements ReturnedTask {
     const run = async (place: Place | undefined): Promise<R> => {
       this.#titles(place!.at, steps);
       const next = this.#readText(
-        read(undefined, await this.#input.module.getClient()),
+        read(undefined, await liveClient(this.#input.module)),
       );
       // What is over already has nothing to show. A reading that fails is
       // tried again.
@@ -345,7 +355,9 @@ class RunTask implements ReturnedTask {
     await Promise.all(this.#reading);
     const actions = this.#sends.flatMap((sent) => sent.actions);
     const { names } = this.#input;
-    for (const { actions, options, ...sent } of this.#sends)
+    // In the box of a definition its one step is called by its title.
+    const box = this.#entry || this.#wait ? undefined : this.#input.box;
+    for (const { actions, options, ...sent } of box ? [] : this.#sends)
       for (const action of actions) {
         if (names.stepOf(action)) continue;
         const { does, noun, leaves } = descriptionOf(action) ?? {
@@ -358,7 +370,12 @@ class RunTask implements ReturnedTask {
           ...(leaves ? { leaves } : {}),
         });
       }
-    if (actions.length)
+    if (actions.length && box)
+      box.add(actions, {
+        does: async () => lowerFirst(await this.#readTitle()),
+        noun: this.#sends[0].options.noun ?? "transaction",
+      });
+    else if (actions.length)
       names.command(
         actions,
         {
@@ -714,7 +731,7 @@ class RunTask implements ReturnedTask {
     if (!this.#entry && actions.length && showWhenConfirmed && !simulation)
       await this.#warnAlone();
     await this.#readTitle();
-    const client = await module.getClient();
+    const client = await liveClient(module);
     if (!this.#entry)
       this.#open({
         ...this.#drawn(),

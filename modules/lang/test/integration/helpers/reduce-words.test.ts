@@ -82,17 +82,17 @@ const PREAMBLE = [
   'def @big "$x: number -> bool" @bool($x > 3)',
   'def @nonZero "$x: number -> bool" @bool(@num($x * 2) > 0)',
   // On-chain predicates, written independently of the ones above.
-  `def @rich! "$x: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x} >= 1000)`,
-  `def @richMirrored! "$x: address -> bool" @bool!(1000 <= ${TOKEN}::!{balanceOf(address)(uint256) $x})`,
-  `def @funded! "$x: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x} != 0)`,
-  `def @aboveStored! "$x: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x} > ${TOKEN}::!{getValue()(uint256)})`,
-  `def @bal! "$x: address -> uint256" ${TOKEN}::!{balanceOf(address)(uint256) $x}`,
-  'def @dbl! "$x: number -> number" @calc!($x * 2)',
-  'def @dblBig! "$x: number -> bool" @bool!(@calc!($x * 2) >= 8)',
-  'def @dblLow! "$x: int256 -> bool" @bool!(@calc!($x * 2) < -1)',
-  'def @dblInt! "$x: int256 -> int256" @calc!($x * 2)',
-  'def @big! "$x: number -> bool" @bool!($x > 3)',
-  'def @nonZero! "$x: number -> bool" @bool!(@calc!($x * 2) > 0)',
+  `def @rich! "$x!: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x!} >= 1000)`,
+  `def @richMirrored! "$x!: address -> bool" @bool!(1000 <= ${TOKEN}::!{balanceOf(address)(uint256) $x!})`,
+  `def @funded! "$x!: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x!} != 0)`,
+  `def @aboveStored! "$x!: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x!} > ${TOKEN}::!{getValue()(uint256)})`,
+  `def @bal! "$x!: address -> uint256" ${TOKEN}::!{balanceOf(address)(uint256) $x!}`,
+  'def @dbl! "$x!: number -> number" @calc!($x! * 2)',
+  'def @dblBig! "$x!: number -> bool" @bool!(@calc!($x! * 2) >= 8)',
+  'def @dblLow! "$x!: int256 -> bool" @bool!(@calc!($x! * 2) < -1)',
+  'def @dblInt! "$x!: int256 -> int256" @calc!($x! * 2)',
+  'def @big! "$x!: number -> bool" @bool!($x! > 3)',
+  'def @nonZero! "$x!: number -> bool" @bool!(@calc!($x! * 2) > 0)',
 ].join("\n");
 
 const source = (type: string, values: readonly unknown[]): Hex =>

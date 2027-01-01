@@ -24,6 +24,7 @@ import {
   isRuntimeValue,
   type RuntimeValue,
   type SmartLoopFrame,
+  smartBranchScope,
 } from "./smart-types";
 import { constrainWord } from "./word-constraints";
 
@@ -97,11 +98,14 @@ export async function withSmartCondition<T>(
           runtimeValue(param, { type: "bool" }, condition.batchId),
         );
   ctx.interpreters.batchContext!.hasActions = true;
+  const branch = state.branch;
   state.condition = predicate;
+  state.branch = module.bindingsManager.depth + 1;
   try {
     return await run();
   } finally {
     state.condition = parent;
+    state.branch = branch;
   }
 }
 
@@ -114,7 +118,11 @@ export async function withSmartLoop<T>(
     getSmartCompileContext(module)?.interpreters.batchContext?.smartState;
   if (!state) return run();
   const parent = state.loop;
-  const frame: SmartLoopFrame = { parent };
+  // The loop opens a scope for its variable, and each pass one inside it.
+  const frame: SmartLoopFrame = {
+    parent,
+    scope: module.bindingsManager.depth + 2,
+  };
   state.loop = frame;
   try {
     return await run(frame);
@@ -173,13 +181,19 @@ export async function withSmartLoopBoundary<T>(
   const { defaultCompileCtx } = await import("./assertion");
   const previousLoop = state.loop;
   const previousCondition = state.condition;
+  const previousBranch = state.branch;
+  const previousEntry = state.entry;
+  state.branch = smartBranchScope(state);
   state.condition = smartCondition(defaultCompileCtx(module, interpreters));
+  state.entry = state.condition;
   state.loop = undefined;
   try {
     return await run();
   } finally {
+    state.entry = previousEntry;
     state.loop = previousLoop;
     state.condition = previousCondition;
+    state.branch = previousBranch;
   }
 }
 

@@ -35,6 +35,7 @@ export default defineCommand<Swaps>({
     {
       name: "slippage",
       type: "number",
+      fractional: true,
       description: "Maximum slippage vs. the quote, in percent (default 0.5)",
     },
     {

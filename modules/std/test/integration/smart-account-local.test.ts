@@ -286,6 +286,19 @@ for (const kind of ["nexus", "kernel"] as const)
       const hash = await account.submit(calls);
       return client.waitForTransactionReceipt({ hash });
     };
+    it("reads native balances of a captured address and a live helper", async () => {
+      const holder = "0x3333333333333333333333333333333333333333";
+      await client.request({
+        method: "anvil_setBalance",
+        params: [holder, "0x2a"],
+      } as never);
+      const receipt = await submit(`
+exec ${target} "setAddress(address)" ${holder}
+exec ${target} "getAddress() returns (address)" -> [$who!]
+assert @balance!(ETH $who!) == 42
+assert @balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) == 42`);
+      expect(receipt.status).toBe("success");
+    });
     it("snapshots assignments and selects stable, lazy runtime branches", async () => {
       await submit(`
 exec ${target} "setValue(uint256)" 7
@@ -438,6 +451,17 @@ loop until @bool!(@calc!(10 // ${target}::!{getValue()(uint256)}) == 0) --max-it
 assert ${target}::!{getValue()(uint256)} == 0
 `);
       expect(await readValue()).toBe(0n);
+    });
+    it("reads the live argument of a definition once, where it is called (S26)", async () => {
+      await submit(`
+exec ${target} "setValue(uint256)" 5
+def twice "$n!: number" (
+  exec ${target} "setValue(uint256)" @calc!($n! + 1)
+  exec ${target} "setValue(uint256)" @calc!($n! + 1)
+)
+twice ${target}::!{getValue()(uint256)}
+`);
+      expect(await readValue()).toBe(6n);
     });
     it("snapshots runtime array elements before iteration and token transfers", async () => {
       await submit(`

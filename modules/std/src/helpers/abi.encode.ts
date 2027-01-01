@@ -4,10 +4,11 @@ import {
   encodeParams,
   HelperFunctionError,
 } from "@evmcrispr/sdk";
+import { isLiveArg } from "@evmcrispr/sdk/onchain";
 import type { AbiParameter } from "viem";
 import { parseAbiParameters } from "viem";
 import type Std from "..";
-import { buildStandardEncoding, isLiveNode } from "../utils/abiParts";
+import { buildStandardEncoding } from "../utils/abiParts";
 
 export default defineHelper<Std>({
   name: "abi.encode",
@@ -45,7 +46,7 @@ export default defineHelper<Std>({
   },
   compile: async (ctx, node) => {
     const [typesNode, ...valueNodes] = node.args;
-    if (!typesNode || isLiveNode(typesNode)) {
+    if (!typesNode || isLiveArg(ctx, typesNode)) {
       throw new ErrorException(
         "@abi.encode! type list must be a constant string",
       );
@@ -62,7 +63,7 @@ export default defineHelper<Std>({
         `@abi.encode! expected ${params.length} value(s), got ${valueNodes.length}`,
       );
     }
-    if (!valueNodes.some(isLiveNode)) {
+    if (!valueNodes.some((n) => isLiveArg(ctx, n))) {
       const values: unknown[] = [];
       for (const n of valueNodes)
         values.push(await ctx.interpreters.interpretNode(n));

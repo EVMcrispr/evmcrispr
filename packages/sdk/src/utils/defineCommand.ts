@@ -40,6 +40,7 @@ import {
   coerceArgType,
   type OptDef,
   validateArgType,
+  wholeArg,
   wrongKeyword,
 } from "./schema";
 import { silentReport } from "./silentReport";
@@ -210,6 +211,8 @@ export function defineCommand<
       if (
         smartState &&
         smartTypes!.hasSmartCondition(smartState) &&
+        // `def return` depends on the conditions inside its definition only.
+        !(config.name === "def" && c.args.length === 1) &&
         (config.smartSupport?.kind !== "runtime" ||
           (argDefs.some((arg) => arg.type === "variable") &&
             config.name !== "set" &&
@@ -272,12 +275,10 @@ export function defineCommand<
           );
         }
       }
-      if (optDefs.length > 0) {
-        checkOpts(
-          c,
-          optDefs.map((o) => o.name),
-        );
-      }
+      checkOpts(
+        c,
+        optDefs.map((o) => o.name),
+      );
 
       // 4. Interpret arguments by type. A cursor walks astArgs so optional
       // special-typed defs whose node doesn't match are skipped without
@@ -354,7 +355,7 @@ export function defineCommand<
         const value = parsedArgs[def.name];
         if (def.runtime && smartTypes?.hasRuntimeValue(value)) continue;
         if (value !== undefined && !def.rest) {
-          parsedArgs[def.name] = coerceArgType(value, def.type);
+          parsedArgs[def.name] = wholeArg(coerceArgType(value, def.type), def);
           validateArgType(
             formatted,
             parsedArgs[def.name],
@@ -379,7 +380,7 @@ export function defineCommand<
             }
           } else if (def.type !== "any") {
             for (let ri = 0; ri < value.length; ri++) {
-              value[ri] = coerceArgType(value[ri], def.type);
+              value[ri] = wholeArg(coerceArgType(value[ri], def.type), def);
               validateArgType(formatted, value[ri], def.type, module.types);
             }
           }
@@ -419,7 +420,7 @@ export function defineCommand<
           continue;
         }
         if (value !== undefined) {
-          const coerced = coerceArgType(value, optDef.type);
+          const coerced = wholeArg(coerceArgType(value, optDef.type), optDef);
           validateArgType(
             `--${optDef.name}`,
             coerced,
@@ -477,6 +478,7 @@ export function defineCommand<
     },
 
     smartSupport: config.smartSupport,
+    primaryCall: config.primaryCall,
     argDefs,
     optDefs,
     errors,

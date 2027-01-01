@@ -125,7 +125,7 @@ describeHelper(
       {
         name: "should reject a fractional index",
         input: "@contracts:slot.array(2 1.5)",
-        error: "non-negative integer",
+        error: "takes a whole number",
       },
     ],
     sampleArgs: ["2", "0"],

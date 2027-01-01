@@ -22,6 +22,8 @@ export default defineHelper<Ens>({
   description: "Burned fuse names of a wrapped ENS name.",
   compileDescription:
     "Mainnet only; reads the raw fuse bitmap (compare against @ens:fuses) rather than decoded names, and an unwrapped name reads as 0 instead of erroring.",
+  facesDiffer:
+    "off-chain it is the names of the fuses, and on-chain their bitmap",
   returnType: "array",
   args: [{ name: "name", type: "string", description: "Wrapped ENS name" }],
   async run(module, { name }, { node }) {

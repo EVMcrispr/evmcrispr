@@ -2,6 +2,7 @@ import {
   defineCommand,
   encodeAction,
   functionName,
+  nativeValue,
   words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
@@ -71,7 +72,7 @@ export default defineCommand<Std>({
           ? undefined
           : isRuntimeValue(opts.value)
             ? opts.value
-            : BigInt(opts.value),
+            : nativeValue(opts.value),
     });
 
     if (opts.from) {
@@ -100,7 +101,7 @@ export default defineCommand<Std>({
     const sent =
       value === undefined
         ? ""
-        : words` with ${words.amount(zeroAddress, isRuntimeValue(value) ? value : BigInt(value))}`;
+        : words` with ${words.amount(zeroAddress, isRuntimeValue(value) ? value : nativeValue(value))}`;
     return report
       .task(
         words`Call ${functionName(signature)} on ${words.or(contractAddress, "a contract")}${sent}`,

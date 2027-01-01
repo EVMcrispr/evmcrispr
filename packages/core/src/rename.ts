@@ -4,7 +4,7 @@ import type {
   HelperFunctionNode,
   Node,
 } from "@evmcrispr/sdk";
-import { NodeType, parseImportList } from "@evmcrispr/sdk";
+import { NodeType, parseImportList, signatureNodes } from "@evmcrispr/sdk";
 import type { Position } from "@evmcrispr/sdk/host";
 import { parseScript } from "./parsers/script";
 
@@ -151,6 +151,9 @@ function collectHelperNodes(node: Node, out: HelperFunctionNode[]): void {
       for (const a of call.args) collectHelperNodes(a, out);
       break;
     }
+    case NodeType.Signature:
+      for (const value of signatureNodes(node)) collectHelperNodes(value, out);
+      break;
     case NodeType.NamedArg:
       collectHelperNodes((node as any).value as Node, out);
       break;

@@ -32,7 +32,7 @@ export default defineHelper<Std>({
         "Value or arithmetic expression, optionally followed by a `left`/`right` padding direction (hex strings only)",
     },
   ],
-  async run(_, { tokens }) {
+  async run(_, { tokens }, { node }) {
     const parts: unknown[] = [...(tokens ?? [])];
     let direction: "left" | "right" | undefined;
     const last = parts[parts.length - 1];
@@ -44,7 +44,7 @@ export default defineHelper<Std>({
     }
 
     if (parts.length > 1) {
-      const num = evaluateArithmeticExpr(parts);
+      const num = evaluateArithmeticExpr(parts, node.args);
       if (direction === "right") {
         throw new ErrorException(
           "integers are always left-padded; right-padding only applies to hex strings",

@@ -5,6 +5,7 @@ import {
   ErrorException,
   isHexString,
   isNum,
+  mayBeOperator,
   modularPower,
   Num,
   parseCheckedExpression,
@@ -90,7 +91,8 @@ export function toNum(v: unknown): Num {
   if (v instanceof Num) return v;
   if (typeof v === "string" && isHexString(v)) return Num(BigInt(v));
   if (isNum(v)) return Num(v);
-  if (typeof v === "string") return Num(v);
+  if (typeof v === "string")
+    throw new ErrorException(`"${v}" is text, not a number`);
   throw new ErrorException("Cannot convert value to number");
 }
 
@@ -203,13 +205,21 @@ function evaluate(
   ops: Record<string, OpInfo>,
   validOps: Set<string>,
   label: string,
+  nodes?: Nodes,
 ): unknown {
   const output: unknown[] = [];
   const opStack: string[] = [];
 
   let prevWasValue = false;
 
-  for (const token of tokens) {
+  for (const [i, token] of tokens.entries()) {
+    if (!mayBeOperator(nodes, i)) {
+      if (typeof token === "string") detectMissingSpaces(token, validOps);
+      output.push(token);
+      prevWasValue = true;
+      continue;
+    }
+
     if (typeof token === "string" && token === "(") {
       opStack.push("(");
       prevWasValue = false;
@@ -299,12 +309,16 @@ export function validateNoEmbeddedOps(
   detectMissingSpaces(token, ops);
 }
 
-export function evaluateArithmeticExpr(tokens: unknown[]): Num {
+type Nodes = readonly { type: string }[];
+
+/** `nodes`: what each token is in the script, to tell an operator from a text
+ *  that reads like one. */
+export function evaluateArithmeticExpr(tokens: unknown[], nodes?: Nodes): Num {
   if (tokens.length === 0)
     throw new ErrorException("@num requires at least one argument");
 
-  for (const t of tokens) {
-    if (typeof t === "string" && ALL_BOOL.has(t)) {
+  for (const [i, t] of tokens.entries()) {
+    if (typeof t === "string" && ALL_BOOL.has(t) && mayBeOperator(nodes, i)) {
       throw new ErrorException(
         `Operator '${t}' is not valid in @num. Use @bool(...) for comparisons and logic.`,
       );
@@ -314,8 +328,8 @@ export function evaluateArithmeticExpr(tokens: unknown[]): Num {
   // Preserve the expression tree until a following % can recognize a power.
   // Evaluating ^ eagerly would build enormous integers or lose inverse intent.
   const tree = parseCheckedExpression(
-    tokens.map((value) => {
-      if (typeof value === "string") {
+    tokens.map((value, i) => {
+      if (typeof value === "string" && mayBeOperator(nodes, i)) {
         detectMissingSpaces(value, ALL_ARITH);
         if (ALL_ARITH.has(value) || value === "(" || value === ")")
           return { op: value };
@@ -340,18 +354,18 @@ export function evaluateArithmeticExpr(tokens: unknown[]): Num {
   return run(tree);
 }
 
-export function evaluateBoolExpr(tokens: unknown[]): boolean {
+export function evaluateBoolExpr(tokens: unknown[], nodes?: Nodes): boolean {
   if (tokens.length === 0)
     throw new ErrorException("@bool requires at least one argument");
 
-  for (const t of tokens) {
-    if (typeof t === "string" && ALL_ARITH.has(t) && !ALL_BOOL.has(t)) {
+  for (const [i, t] of tokens.entries()) {
+    if (typeof t === "string" && ALL_ARITH.has(t) && mayBeOperator(nodes, i)) {
       throw new ErrorException(
         `Operator '${t}' is not valid in @bool. Use @num(...) for arithmetic.`,
       );
     }
   }
 
-  const result = evaluate(tokens, BOOL_OPS, ALL_BOOL, "@bool");
+  const result = evaluate(tokens, BOOL_OPS, ALL_BOOL, "@bool", nodes);
   return asCondition(result, "@bool: the result");
 }

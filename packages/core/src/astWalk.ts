@@ -5,7 +5,7 @@ import type {
   HelperFunctionNode,
   Node,
 } from "@evmcrispr/sdk";
-import { NodeType } from "@evmcrispr/sdk";
+import { NodeType, signatureNodes } from "@evmcrispr/sdk";
 import type { NamedArgNode } from "@evmcrispr/sdk/host";
 
 /**
@@ -40,6 +40,9 @@ export function collectHelpers(node: Node, out: HelperFunctionNode[]): void {
       for (const a of call.args) collectHelpers(a, out);
       break;
     }
+    case NodeType.Signature:
+      for (const value of signatureNodes(node)) collectHelpers(value, out);
+      break;
     case NodeType.NamedArg:
       collectHelpers((node as NamedArgNode).value, out);
       break;

@@ -39,6 +39,7 @@ export default defineCommand<Cow>({
     {
       name: "slippage",
       type: "number",
+      fractional: true,
       description: "Maximum excess over CoW's quote, in percent (default 0.5)",
     },
     {

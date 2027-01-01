@@ -59,9 +59,10 @@ There are two kinds of arithmetic, and `@bool()` for boolean logic:
 - `@calc()` works as Solidity does, with whole numbers of 256 bits:
   `@calc(5 // 2)` is 2.
 
-Contracts take whole numbers only, so decimals that hardly count are dropped when
-a number goes into a contract call, and not before. 1000000.1 is sent as 1000000,
-while 2.5 is an error, because 2 is a different amount:
+Contracts take whole numbers only, so the decimals of a calculation are cut when
+it goes into a contract call, and not before. A number you write with decimals,
+such as `2.5` or `1000000.1`, is an error there, because it is most likely an
+amount without its unit: write `@token:amount(<token> 2.5)`.
 
 ```evml
 set $a 1

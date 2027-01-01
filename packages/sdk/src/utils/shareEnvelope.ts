@@ -19,12 +19,26 @@ export const SPACE_MIN_VERSION = "0.12.0";
 /** The newest envelope format this client reads. */
 export const SHARE_SUPPORTED_VERSION = SPACE_MIN_VERSION;
 
+/** The version of the EVML specification this client follows. A link carries
+ *  the one its script was written with, inside what is encrypted. */
+export const LANGUAGE_VERSION = 1;
+
+/** The script of a link is written in a language newer than this client's. */
+export class NewerLanguageError extends Error {
+  constructor() {
+    super("This script needs a newer EVMcrispr");
+    this.name = "NewerLanguageError";
+  }
+}
+
 export interface ShareableScript {
   title: string;
   script: string;
 }
 
-export type SharePayload =
+/** `language` is absent from the links made before the specification, and is
+ *  stamped by `encryptPayload`. */
+export type SharePayload = { language?: number } & (
   | ({ kind: "script" } & ShareableScript)
   | ({
       kind: "space";
@@ -32,7 +46,8 @@ export type SharePayload =
       /** The timeline records, as JSON. Opaque here: whoever restores
        *  the space checks them. */
       timeline: unknown;
-    } & ShareableScript);
+    } & ShareableScript)
+);
 
 /**
  * Plaintext fallback fields baked into every envelope so pre-0.11.0 clients
@@ -122,7 +137,9 @@ export async function encryptPayload(
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     cryptoKey,
-    new TextEncoder().encode(JSON.stringify(payload)),
+    new TextEncoder().encode(
+      JSON.stringify({ ...payload, language: LANGUAGE_VERSION }),
+    ),
   );
   const rawKey = await crypto.subtle.exportKey("raw", cryptoKey);
 
@@ -185,8 +202,14 @@ export async function decryptPayload(
     throw new Error("Invalid decryption key");
   }
 
+  const language =
+    typeof parsed?.language === "number" ? parsed.language : undefined;
+  if (language !== undefined && language > LANGUAGE_VERSION)
+    throw new NewerLanguageError();
+  const written = language === undefined ? {} : { language };
   if (parsed?.kind !== "space")
     return {
+      ...written,
       kind: "script",
       title: String(parsed?.title ?? ""),
       script: String(parsed?.script ?? ""),
@@ -195,6 +218,7 @@ export async function decryptPayload(
   if (typeof id !== "string" || typeof script !== "string")
     throw new Error("Malformed space export");
   return {
+    ...written,
     kind: "space",
     id,
     title: typeof title === "string" ? title : "",

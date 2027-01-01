@@ -13,6 +13,8 @@ export type { SmartBatchAction } from "../onchain/smart-types";
 export interface TransactionAction {
   /** Review-only compiler plan; never part of signed transaction fields. */
   executionPlan?: SmartBatchPlan;
+  /** Review-only: the signature it was written with. No part of what is sent. */
+  written?: string;
   /** Compiler-only call descriptor. Executors must reject unlowered calls. */
   plannedCall?: PlannedCall;
   /** Receipt event outcome required by the command that built this action. */

@@ -4,7 +4,7 @@ import type {
   HelperFunctionNode,
   Node,
 } from "@evmcrispr/sdk";
-import { NodeType, parseImportList } from "@evmcrispr/sdk";
+import { NodeType, parseImportList, signatureNodes } from "@evmcrispr/sdk";
 import type { ModuleData } from "@evmcrispr/sdk/host";
 import { parseScript } from "./parsers/script";
 import type { RenameEdit } from "./rename";
@@ -89,6 +89,8 @@ export function collectQualifiedModules(script: string): string[] {
       for (const a of call.args) visitHelpers(a);
     } else if (node.type === NodeType.NamedArg) {
       visitHelpers((node as any).value as Node);
+    } else if (node.type === NodeType.Signature) {
+      for (const value of signatureNodes(node)) visitHelpers(value);
     }
   };
   for (const c of commands) {
@@ -203,6 +205,8 @@ export function getAutoImportEdits(
       for (const a of call.args) collectHelperUsages(a);
     } else if (node.type === NodeType.NamedArg) {
       collectHelperUsages((node as any).value as Node);
+    } else if (node.type === NodeType.Signature) {
+      for (const value of signatureNodes(node)) collectHelperUsages(value);
     }
   };
 
@@ -266,6 +270,8 @@ export function getAutoImportEdits(
       for (const a of call.args) addHelperCandidates(a);
     } else if (node.type === NodeType.NamedArg) {
       addHelperCandidates((node as any).value as Node);
+    } else if (node.type === NodeType.Signature) {
+      for (const value of signatureNodes(node)) addHelperCandidates(value);
     }
   };
 

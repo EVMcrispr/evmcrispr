@@ -62,7 +62,7 @@ assert @token:symbol!($token) == "DAI" "unexpected token"
 
 # Composes with the lang string faces
 load lang
-assert @str.lower!(@token:symbol!($token)) == "dai"
+assert @lang:str.lower!(@token:symbol!($token)) == "dai"
 ```
 
 ## See Also

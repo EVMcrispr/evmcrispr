@@ -219,8 +219,8 @@ set $ownerSafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
 set $mySafe 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
 
 safe:execute $ownerSafe !(
-  exec @token(DAI) "balanceOf(address) returns (uint256)" $ownerSafe -> [$balance]
-  exec @token(DAI) "transfer(address,uint256)" $mySafe $balance
+  exec @token(DAI) "balanceOf(address) returns (uint256)" $ownerSafe -> [$balance!]
+  exec @token(DAI) "transfer(address,uint256)" $mySafe $balance!
   safe:execute $mySafe (
     safe:change-threshold 2
   ) --allow-change-threshold-to 2

@@ -119,6 +119,10 @@ export interface HelperConfigShared<
    *  values evaluated beside such a helper (array elements, a call's
    *  arguments) wait for each other instead of overlapping. */
   switchesChain?: boolean;
+  /** How the on-chain face means something else than the off-chain one, when
+   *  it does: "on-chain it is a number, and off-chain a name". A `def @x!` that
+   *  uses it gives no `@x`. */
+  facesDiffer?: string;
   /** Only available when `VITE_PUBLIC_EXPERIMENTAL` is enabled. */
   experimental?: boolean;
   /** Off-chain face: interpret the helper at composition time. Optional
@@ -130,6 +134,19 @@ export interface HelperConfigShared<
    *  argument interpretation is the face's own business. */
   compile?: HelperCompile;
 }
+
+export const noPlainFormMessage = (
+  h: Pick<HelperFunctionNode, "module" | "name">,
+): string =>
+  `@${h.module ? `${h.module}:` : ""}${h.name}! cannot be used without \`!\`, so the definition that has it is only for on-chain expressions`;
+
+export const facesDifferMessage = (
+  h: Pick<HelperFunctionNode, "module" | "name">,
+  how: string,
+): string => {
+  const name = `${h.module ? `${h.module}:` : ""}${h.name}`;
+  return `the definition uses @${name}!, and @${name} is not the same: ${how}. Define both forms`;
+};
 
 /** Helper config: at least one of `run` (off-chain face) / `compile`
  *  (on-chain face) is required — type-enforced here, re-checked at
@@ -185,6 +202,9 @@ export function defineHelper<
         `@${h.name} evaluates on-chain and is only valid inside an on-chain expression`,
       );
     }
+
+    if (h.wasOnchain && config.facesDiffer)
+      throw new ErrorException(facesDifferMessage(h, config.facesDiffer));
 
     // 1. Enforce batch compatibility: a non-batchable helper reads state
     // that the enclosing batch could change, but it would evaluate at
@@ -411,6 +431,7 @@ export function defineHelper<
   if (config.batchable !== undefined) {
     (fn as any).batchable = config.batchable;
   }
+  if (config.facesDiffer) (fn as any).facesDiffer = config.facesDiffer;
   if (config.experimental !== undefined) {
     (fn as any).experimental = config.experimental;
   }

@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, it } from "bun:test";
 import type { ErrorException, HelperArgDefEntry } from "@evmcrispr/sdk";
-import { NodeType, Num } from "@evmcrispr/sdk";
+import { Num } from "@evmcrispr/sdk";
 import { ComparisonType } from "@evmcrispr/sdk/host";
 import { expect } from "chai";
 import type { PublicClient } from "viem";
@@ -287,7 +287,6 @@ export function describeHelper(
       const comparison = computeComparison(argDefs);
 
       itChecksInvalidArgsLength(
-        NodeType.HelperFunctionExpression,
         atExpr,
         sampleArgs,
         comparison,

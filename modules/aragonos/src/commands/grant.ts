@@ -91,7 +91,7 @@ const _grant = (dao: DaoContext, permission: CompletePermission): Action[] => {
       encodeAction(
         aclAddress,
         "grantPermissionP(address,address,bytes32,uint256[])",
-        [granteeAddress, appAddress, roleHash, params],
+        [granteeAddress, appAddress, roleHash, params.map(BigInt)],
       ),
     );
   }

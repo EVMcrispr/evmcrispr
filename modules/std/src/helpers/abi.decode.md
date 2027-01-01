@@ -36,6 +36,11 @@ print $values
 
 <!-- HAND-WRITTEN -->
 
+Data that is not of the types you ask for is an error: an address with other
+bytes before it, a number too large for its type, or data that ends too early.
+Whatever comes after the last value is ignored. `@abi.decode!` checks the value
+it selects, and the assertion or the batch reverts.
+
 ## On-chain face
 
 `@abi.decode!` re-enters an encoded blob at judge time. The type list is

@@ -7,6 +7,7 @@ import {
   encodeConstructorParams,
   fetchContractCreation,
   hasEtherscanAccess,
+  nativeValue,
   resolveChainId,
   words,
 } from "@evmcrispr/sdk";
@@ -337,7 +338,7 @@ export default defineCommand<Contracts>({
               ? undefined
               : isRuntimeValue(opts.value)
                 ? opts.value
-                : BigInt(opts.value),
+                : nativeValue(opts.value),
         },
       );
     } else {
@@ -349,7 +350,7 @@ export default defineCommand<Contracts>({
     }
 
     if (opts.value !== undefined && !isRuntimeValue(opts.value)) {
-      action.value = BigInt(opts.value);
+      action.value = nativeValue(opts.value);
     }
     if (opts.gas !== undefined) {
       action.gas = BigInt(opts.gas);

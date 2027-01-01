@@ -30,8 +30,15 @@ function bothFacedHelpers(): { module: string; helper: string; md: string }[] {
       continue;
     }
     for (const entry of entries) {
-      if (!entry.endsWith(".ts")) continue;
+      if (!/\.(ts|evml)$/.test(entry)) continue;
       const src = readFileSync(join(dir, entry), "utf8");
+      if (entry.endsWith(".evml")) {
+        // `def @x!` is both.
+        const helper = entry.slice(0, -5);
+        if (src.includes(`@${helper}!`))
+          out.push({ module, helper, md: join(dir, `${helper}.md`) });
+        continue;
+      }
       // The same shape the codegen keys on: a face at config top level.
       const isRead = /\bdefineReadHelper\s*[<(]/.test(src);
       if (!isRead && !/^ {2}compile:/m.test(src)) continue;

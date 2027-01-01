@@ -5,6 +5,7 @@ import { commands, configs, events, helpers } from "./_generated";
 import { types } from "./argTypes";
 
 export { tokenSymbolArgType } from "./argTypes";
+export { definitionFrom } from "./commands/def";
 export { getChainNativeCurrency, resolveToken } from "./helpers/token";
 export { commands, helpers };
 export const constants = { ZERO_ADDRESS: zeroAddress };

@@ -64,6 +64,7 @@ export const isLine = (entry: Entry): boolean =>
   !entry.history?.length &&
   !entry.steps?.length &&
   !entry.amount &&
+  !entry.fields?.length &&
   !Object.keys(entry.links ?? {}).length;
 
 /**
@@ -86,6 +87,7 @@ export const CONSOLE_LIMITS = {
   title: 500,
   history: 200,
   steps: 200,
+  fields: 200,
   links: 20,
   /** Characters of a link's address. */
   href: 2_000,
@@ -105,6 +107,7 @@ function entrySize(entry: Entry): number {
     (entry.exact?.length ?? 0) +
     sum(entry.history ?? []) +
     sum(Object.entries(entry.links ?? {}).flat()) +
+    sum((entry.fields ?? []).flat()) +
     sum(steps.map((step) => step.href ?? "")) +
     sum(steps.map((step) => step.title ?? "")) +
     steps.length +
@@ -130,7 +133,7 @@ const cut = (text: string, max: number) =>
 /** An entry as a console of this page keeps it: every part of it within
  *  its limit, the latest of its history kept when there is too much. */
 function bound(entry: Entry): Entry {
-  const { detail, exact, history, links, steps } = entry;
+  const { detail, exact, fields, history, links, steps } = entry;
   const bounded: Entry = {
     ...entry,
     title: cut(
@@ -144,6 +147,16 @@ function bound(entry: Entry): Entry {
           history: history
             .slice(-CONSOLE_LIMITS.history)
             .map((line) => cut(line, CONSOLE_LIMITS.line)),
+        }
+      : {}),
+    ...(fields
+      ? {
+          fields: fields
+            .slice(0, CONSOLE_LIMITS.fields)
+            .map(([name, value]): [string, string] => [
+              cut(name, CONSOLE_LIMITS.title),
+              cut(value, CONSOLE_LIMITS.line),
+            ]),
         }
       : {}),
     ...(links
@@ -345,11 +358,16 @@ export function parseConsole(raw: unknown, detail: string): ConsoleState {
     });
   };
   const step = (x: unknown): Step => {
-    const { state, title } = record(x);
+    const { state, title, code } = record(x);
     return defined({
       state: one(state, STEP_STATES),
       title: maybe(title, (t) => text(t, CONSOLE_LIMITS.title)),
+      code: maybe(code, flag),
     });
+  };
+  const field = (x: unknown): [string, string] => {
+    const [name, value] = list(x, 2);
+    return [text(name, CONSOLE_LIMITS.title), text(value, CONSOLE_LIMITS.line)];
   };
   const entry = (id: string, x: unknown): Entry => {
     const e = record(x);
@@ -371,6 +389,8 @@ export function parseConsole(raw: unknown, detail: string): ConsoleState {
       amount: maybe(e.amount, amount),
       steps: maybe(e.steps, (s) => list(s, CONSOLE_LIMITS.steps).map(step)),
       listed: maybe(e.listed, flag),
+      fields: maybe(e.fields, (f) => list(f, CONSOLE_LIMITS.fields).map(field)),
+      describes: maybe(e.describes, flag),
       simulated: maybe(e.simulated, flag),
     });
     if (

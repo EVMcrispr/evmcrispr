@@ -603,9 +603,6 @@ describe("Parsers - call expression (::! read hops)", () => {
     expect(String(error)).to.include("inline ABI form");
   });
 
-  // The marker trails the operator so it never sits against a name. A
-  // leading one could not be told apart from the trailing `!` of an
-  // on-chain helper face, which is what `::!` exists to avoid.
   it("reads a bare helper head without swallowing the marker", () => {
     const result = runParser(
       callExpressionParser,
@@ -618,25 +615,35 @@ describe("Parsers - call expression (::! read hops)", () => {
     });
   });
 
-  it("keeps a bang helper head distinct from the read marker", () => {
-    const result = runParser(callExpressionParser, `@name!::!{fee()(uint24)}`);
-    expect(result).to.deep.include({ method: "fee", bang: true });
-    expect(result.target).to.deep.include({
-      type: "HelperFunctionExpression",
-      name: "name!",
-    });
+  it("G16a: is marked on one side of the ::", () => {
+    for (const [source, live] of [
+      ["$x!::{fee()(uint24)}", true],
+      ["@name!::{fee()(uint24)}", true],
+      ["$x::!{fee()(uint24)}", true],
+      ["@name!()::!{fee()(uint24)}", true],
+      ["$x::{fee()(uint24)}", undefined],
+      ["@name!()::{fee()(uint24)}", undefined],
+    ] as const)
+      expect(runParser(callExpressionParser, source).bang).to.equal(live);
+
+    // Each hop has its own.
+    const chain = runParser(
+      callExpressionParser,
+      "$x!::{pool()(address)}::{fee()(uint24)}",
+    );
+    expect(chain.bang).to.equal(undefined);
+    expect(chain.target.bang).to.equal(true);
+
+    for (const source of ["$x!::!{fee()(uint24)}", "@name!::!{fee()(uint24)}"])
+      expect(String(runParser(callExpressionParser, source))).to.include(
+        "write one `!`, as in $x!::{",
+      );
+    expect(String(runParser(callExpressionParser, "$x!::fee()"))).to.include(
+      "the signature must be written inline",
+    );
   });
 
-  it("leaves a bang helper head on a plain hop unmarked", () => {
-    const result = runParser(callExpressionParser, `@name!::{fee()(uint24)}`);
-    expect(result.bang).to.equal(undefined);
-    expect(result.target).to.deep.include({
-      type: "HelperFunctionExpression",
-      name: "name!",
-    });
-  });
-
-  // The retired `!::` spelling must not quietly mean something else. In a
+  // After a hop, `!::` was once a spelling, and must not quietly mean something else. In a
   // chain it used to mark the hop that FOLLOWS it, so a silent re-parse
   // would invert which hop reads on-chain. Checked through the command
   // parser because the call parser alone just stops early, leaving the

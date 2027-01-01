@@ -16,6 +16,7 @@ export default defineHelper<Std>({
       description: "Integer arithmetic expression",
     },
   ],
-  run: async (_, { tokens }) => evaluateCheckedExpression(tokens, "trunc"),
+  run: async (_, { tokens }, { node }) =>
+    evaluateCheckedExpression(tokens, "trunc", node.args),
   compile: (ctx, node) => compileCheckedExpr(ctx, node.args, "trunc"),
 });

@@ -152,7 +152,7 @@ export default defineHelper<Lang>({
     const array = await arrayArg(ctx, node.args[0], "reduce!");
     const named =
       node.args[1]?.type === NodeType.HelperFunctionExpression
-        ? lookupOnchainDef(ctx, node.args[1].name)
+        ? lookupOnchainDef(ctx, node.args[1])
         : undefined;
     if (!array.words || named) {
       let accumulator: AbiParameter | undefined =

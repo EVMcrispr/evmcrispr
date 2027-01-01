@@ -9,11 +9,18 @@ section goes deeper into each part of the language.
 
 ## Comments
 
-Lines starting with `#` are comments:
+A comment is `#` and the rest of the line. It goes at the end of any line, also
+after the `(` of a block and between the items of a list:
 
 ```evml
 # This is a comment
 set $x 42  # Inline comments work too
+if @bool($x > 1) ( # only when there is something
+  set [$a $b] [
+    1 # first
+    2 # second
+  ]
+)
 ```
 
 ## Commands

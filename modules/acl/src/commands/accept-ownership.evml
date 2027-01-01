@@ -1,0 +1,9 @@
+def module acl (
+  # Accept the ownership of $contract.
+  # Must be sent by the pending owner of an Ownable2Step contract.
+  def accept-ownership [
+    contract!: address    # Ownable2Step contract address
+  ] (
+    exec $contract! "acceptOwnership()"
+  )
+)

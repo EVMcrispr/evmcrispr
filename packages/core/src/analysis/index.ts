@@ -1,5 +1,6 @@
 import type {
   ArgDef,
+  ArrayExpressionNode,
   BindingsManager,
   BlockExpressionNode,
   CallExpressionNode,
@@ -12,29 +13,38 @@ import type {
 } from "@evmcrispr/sdk";
 import {
   NodeType,
+  Num,
   parseConfigVarName,
   parseImportList,
-  parseSignature,
   partitionHelperArgs,
+  signatureNodes,
+  signatureOf,
   validateArgType,
 } from "@evmcrispr/sdk";
-import type { ArgType, ModuleData } from "@evmcrispr/sdk/host";
+import type { ArgType, NamedArgNode } from "@evmcrispr/sdk/host";
 import {
   buildArgsLengthErrorMsg,
   commandBlockArguments,
   computeCommandArity,
   errorSignature,
   experimentalDisabledMessage,
+  facesDifferMessage,
+  findAbiArgForRest,
   isExperimentalEnabled,
   isSpecialArgType,
   nodeMatchesSpecialType,
+  noPlainFormMessage,
   resolveArgDefIndex,
   selectCaptureErrorAbis,
   unsupportedSmartBlockMessage,
   wrongKeyword,
 } from "@evmcrispr/sdk/host";
+import { mapNodes } from "@evmcrispr/sdk/onchain/compiler";
 
+import type { AbiParameter } from "viem";
 import { isLoadCommand, lineHelpers } from "../astWalk";
+import { plainName, strangersIn } from "../comments";
+import { synthesizeModuleData } from "../definitions";
 import type { ParseDiagnostic } from "../diagnostics";
 import {
   captureStructureIssues,
@@ -43,6 +53,7 @@ import {
 import type { DeclarationLookup } from "../errors/declarations";
 import { collectLineDeclaredErrors } from "../errors/declarations";
 import { parseScript } from "../parsers/script";
+import { closeAtCursor } from "./cursor";
 import type { StaticImportRef } from "./declarations";
 import { staticDeclarationLookup } from "./declarations";
 import type { Kinds, TypeIssue } from "./expressionTypes";
@@ -55,7 +66,16 @@ import {
   kindsOfReturn,
   numberIssue,
 } from "./expressionTypes";
+import { markFix } from "./fixes";
 import { ModuleSchemaProvider } from "./moduleSchemas";
+import { type LivePlace, NameChecker, parts, type Site } from "./names";
+import type { Written } from "./writtenDecimals";
+import {
+  abiInputs,
+  decimalsMessage,
+  misplacedDecimals,
+  WrittenScope,
+} from "./writtenDecimals";
 
 /** One enclosing batch context (batch / connect / forward) on the walk
  *  stack. `smart` marks a smart batch: its compile-faced reads evaluate
@@ -70,6 +90,12 @@ interface BatchFrame {
 /** Literal builtin scalar types we can validate statically against a literal
  *  argument node with high confidence (value == runtime value). */
 const CHECKABLE_LITERAL_TYPES = new Set(["address", "number", "bool"]);
+
+/** The numbers of the next version that are not numbers yet: with a `_`
+ *  between digits, or a negative scale. */
+const ERROR_ARROW_RE = /^-\??[/!]>$/;
+const NEW_NUMBER_RE =
+  /^(?=.*(?:_|e-))-?\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?(?:e-?\d+|eth|gwei|wei)?(?:\/?(?:mo|[smhdwy]))?$/;
 
 const LITERAL_NODE_TYPES = new Set<NodeType>([
   NodeType.AddressLiteral,
@@ -182,6 +208,9 @@ function collectVariableUses(node: Node, out: string[]): void {
       for (const a of call.args) collectVariableUses(a, out);
       break;
     }
+    case NodeType.Signature:
+      for (const value of signatureNodes(node)) collectVariableUses(value, out);
+      break;
     case NodeType.NamedArg:
       collectVariableUses((node as any).value as Node, out);
       break;
@@ -205,6 +234,9 @@ function collectCalls(node: Node, out: CallExpressionNode[]): void {
       break;
     case NodeType.ArrayExpression:
       for (const el of (node as any).elements as Node[]) collectCalls(el, out);
+      break;
+    case NodeType.Signature:
+      for (const value of signatureNodes(node)) collectCalls(value, out);
       break;
     case NodeType.NamedArg:
       collectCalls((node as any).value as Node, out);
@@ -234,6 +266,9 @@ function collectBarewords(node: Node, out: Node[]): void {
       for (const a of call.args) collectBarewords(a, out);
       break;
     }
+    case NodeType.Signature:
+      for (const value of signatureNodes(node)) collectBarewords(value, out);
+      break;
     case NodeType.NamedArg:
       collectBarewords((node as any).value as Node, out);
       break;
@@ -249,13 +284,21 @@ function slotNames(slots: DestructureSlot[], out: string[]): void {
   }
 }
 
-/** Whether a return-destructure tree contains a `$` capture marker. */
-function hasCaptureMarker(slots: DestructureSlot[]): boolean {
-  for (const s of slots) {
-    if (s === "$") return true;
-    if (Array.isArray(s) && hasCaptureMarker(s)) return true;
-  }
-  return false;
+/** The `$` markers of a return destructure, its inner lists included. */
+function captureMarkers(slots: DestructureSlot[]): number {
+  return slots.reduce(
+    (n: number, s) =>
+      n + (Array.isArray(s) ? captureMarkers(s) : s === "$" ? 1 : 0),
+    0,
+  );
+}
+
+/** Whether a list, or one inside it, has two gaps of any size. */
+function hasTwoRests(slots: DestructureSlot[]): boolean {
+  return (
+    slots.filter((s) => s === "...").length > 1 ||
+    slots.some((s) => Array.isArray(s) && hasTwoRests(s))
+  );
 }
 
 function isDefCommand(c: CommandExpressionNode): boolean {
@@ -310,62 +353,6 @@ function splitLoadTarget(
 const MODULE_NAME_RE = /^[a-zA-Z][a-zA-Z-]{0,62}$/;
 const IPFS_FROM_RE = /^ipfs:\/\/[a-zA-Z0-9]+$/;
 
-/** Barebones ICommand for a def inside a `module` block: enough for arity,
- *  option and literal-type checks of `alias:cmd` call sites. */
-function defToCommandSchema(sig: string): ICommand | undefined {
-  try {
-    const { params, opts } = parseSignature(sig);
-    return { run: async () => [], argDefs: params, optDefs: opts };
-  } catch {
-    return undefined;
-  }
-}
-
-/** Synthesize a ModuleData schema from an inline `module` block's defs so
- *  qualified calls (`alias:cmd`, `@alias:helper`) validate like any loaded
- *  module. Best-effort: malformed defs are skipped (they get their own
- *  diagnostics in the check pass). Also used by the Workspace to seed the
- *  editor cache for inline and external EVML modules. */
-export function synthesizeModuleData(block: BlockExpressionNode): ModuleData {
-  const data: ModuleData = {
-    commands: {},
-    helpers: {},
-    helperReturnTypes: {},
-    helperHasArgs: {},
-    helperArgDefs: {},
-    synthetic: true,
-  };
-  for (const node of block.body) {
-    if (!isDefCommand(node)) continue;
-    const nameNode = node.args[0];
-    const sigNode = node.args[1];
-    const sig =
-      sigNode?.type === NodeType.StringLiteral ? String(sigNode.value) : "";
-    if (nameNode?.type === NodeType.Bareword) {
-      if (nameNode.value === "return") continue; // `def return` is control flow
-      const cmd = defToCommandSchema(sig);
-      if (cmd) data.commands[nameNode.value as string] = cmd;
-    } else if (nameNode?.type === NodeType.HelperFunctionExpression) {
-      const name = (nameNode as HelperFunctionNode).name;
-      try {
-        const { params, returnType } = parseSignature(sig);
-        data.helpers[name] = (async () => undefined) as any;
-        if (returnType) data.helperReturnTypes![name] = returnType;
-        data.helperHasArgs![name] = params.length > 0;
-        data.helperArgDefs![name] = params.map((p) => ({
-          name: p.name,
-          type: p.type,
-          ...(p.optional ? { optional: true } : {}),
-          ...(p.rest ? { rest: true } : {}),
-        }));
-      } catch {
-        // Malformed signature — diagnosed in the check pass.
-      }
-    }
-  }
-  return data;
-}
-
 function isVariableDef(type: ArgType): boolean {
   return Array.isArray(type) ? type.includes("variable") : type === "variable";
 }
@@ -383,6 +370,8 @@ interface AnalyzerMeta {
   defCommands: Set<string>;
   /** user helper names (without `@`) defined via `def`. */
   defHelpers: Set<string>;
+  /** the bodies of those that are on-chain, by name. */
+  onchainBodies: Map<string, Node>;
   /** every variable name defined anywhere in the script. */
   everDefined: Set<string>;
   /** every value `set` gives a variable, or null when something else also
@@ -394,7 +383,7 @@ interface AnalyzerMeta {
   collidingModules: Set<string>;
 }
 
-class SemanticAnalyzer {
+export class SemanticAnalyzer {
   #schemas: ModuleSchemaProvider;
   #diagnostics: ParseDiagnostic[] = [];
   /** Variables defined earlier in document order (monotonic — never popped,
@@ -405,6 +394,7 @@ class SemanticAnalyzer {
     importedHelpers: new Map(),
     defCommands: new Set(),
     defHelpers: new Set(),
+    onchainBodies: new Map(),
     everDefined: new Set(),
     assigned: new Map(),
     inlineModules: new Set(),
@@ -415,17 +405,31 @@ class SemanticAnalyzer {
    *  `analysis/declarations.ts`). Reads `#meta` as it fills up. */
   #declarations: DeclarationLookup;
 
+  /** What is given to a definition as an EVM type it declares. */
+  #takes = new Map<Node, AbiParameter>();
+
   constructor(schemas: ModuleSchemaProvider) {
     this.#schemas = schemas;
     this.#declarations = staticDeclarationLookup(schemas, this.#meta);
   }
 
-  async analyze(body: CommandExpressionNode[]): Promise<ParseDiagnostic[]> {
+  async analyze(
+    body: CommandExpressionNode[],
+    script?: string,
+  ): Promise<ParseDiagnostic[]> {
     await this.#collectMeta(body);
     await this.#check(body, []);
     await this.#checkControlFlow(body, { loopDepth: 0, inDefBody: false });
+    await this.#checkNames(body, script);
+    await this.#checkDecimals(body, new WrittenScope());
     this.#diagnostics.sort((a, b) => a.line - b.line || a.col - b.col);
     return this.#diagnostics;
+  }
+
+  /** What may be live where a text ends. */
+  async placeAtEnd(body: CommandExpressionNode[]): Promise<LivePlace> {
+    await this.#collectMeta(body);
+    return this.#checkNames(body);
   }
 
   // --- Pass 1: metadata (imports, def names, all variable definitions) -----
@@ -447,7 +451,7 @@ class SemanticAnalyzer {
           } else if (
             !this.#schemas.addSyntheticModule(
               name,
-              synthesizeModuleData(blockNode),
+              synthesizeModuleData(blockNode.body),
             )
           ) {
             this.#meta.collidingModules.add(name);
@@ -505,7 +509,10 @@ class SemanticAnalyzer {
         if (nameNode?.type === NodeType.Bareword && !isReturnDef(c)) {
           this.#meta.defCommands.add(nameNode.value as string);
         } else if (nameNode?.type === NodeType.HelperFunctionExpression) {
-          this.#meta.defHelpers.add((nameNode as HelperFunctionNode).name);
+          const { name } = nameNode as HelperFunctionNode;
+          this.#meta.defHelpers.add(name);
+          if (name.endsWith("!") && c.args[2])
+            this.#meta.onchainBodies.set(name, c.args[2]);
         }
         this.#collectUnknownVariables(c.args);
         continue; // don't descend into def bodies
@@ -737,7 +744,7 @@ class SemanticAnalyzer {
       const sigNode = node.args[1];
       if (sigNode?.type === NodeType.StringLiteral) {
         try {
-          parseSignature(String(sigNode.value));
+          signatureOf(sigNode);
         } catch (e: any) {
           this.#diagnostics.push(
             diag(sigNode, e.message, "invalid-def-signature"),
@@ -884,9 +891,9 @@ class SemanticAnalyzer {
             node.name.endsWith("!")) ||
           (node.type === NodeType.CallExpression && node.bang) ||
           (node.type === NodeType.DestructurePattern &&
-            this.#patternRuntime(node.slots)) ||
+            (node.live || this.#patternRuntime(node.slots))) ||
           (node.type === NodeType.VariableIdentifier &&
-            this.#runtimeNames.has(node.value)) ||
+            (node.live || this.#runtimeNames.has(node.value))) ||
           Object.entries(node).some(
             ([key, value]) =>
               key !== "loc" && key !== "type" && this.#containsRuntime(value),
@@ -1119,7 +1126,7 @@ class SemanticAnalyzer {
     }
 
     // 7. Helpers anywhere in the args (module-agnostic resolution).
-    await this.#checkHelpers(c, batchStack);
+    await this.#checkHelpers(c, cmd, batchStack);
 
     this.#checkExpressionTypes(c, cmd);
 
@@ -1132,6 +1139,9 @@ class SemanticAnalyzer {
 
     // 7b. Malformed hex/address literals anywhere in the args.
     this.#checkMalformedHexLiterals(c);
+
+    this.#checkNumberForms(c);
+    this.#checkEmptyCaptures(c);
 
     // 7c. Structural named-arg checks (mixed record arrays, named args in
     // inline calls) anywhere in the args/opt values.
@@ -1201,7 +1211,13 @@ class SemanticAnalyzer {
         this.#runtimeNames = beforeRuntime;
       }
     }
-    if (c.name === "loop" && batchStack.some((frame) => frame.smart)) {
+    // What a pass assigns is lost only when the pass itself is conditional.
+    if (
+      c.name === "loop" &&
+      loopConnector(c) === "until" &&
+      batchStack.some((frame) => frame.smart) &&
+      this.#containsRuntime(c.args[1])
+    ) {
       for (const name of this.#runtimeNames)
         if (!beforeCommandRuntime.has(name) && !beforeCommandDefined.has(name))
           this.#definedSoFar.delete(name);
@@ -1330,9 +1346,8 @@ class SemanticAnalyzer {
         this.#diagnostics.push(
           diag(
             opt,
-            `Duplicate option --${opt.name}.`,
+            `--${opt.name} is given twice; an option is written once.`,
             "duplicate-option",
-            "warning",
           ),
         );
       } else {
@@ -1550,6 +1565,40 @@ class SemanticAnalyzer {
       const def = cmd.optDefs.find((o) => o.name === opt.name);
       if (def && wantsRecord(def.type)) check(opt.value, `--${def.name}`);
     }
+  }
+
+  /** `1e-3` and `1_000` are text today and will be numbers. */
+  /** An error arrow with nothing to capture is a word like any other to the
+   *  grammar. Inside a helper it may be one: `@reverts(... -!> Error(string))`. */
+  #checkEmptyCaptures(c: CommandExpressionNode): void {
+    for (const node of c.args)
+      if (
+        node.type === NodeType.Bareword &&
+        ERROR_ARROW_RE.test(String(node.value))
+      )
+        this.#diagnostics.push(
+          diag(
+            node,
+            `Nothing follows ${node.value}: write the name of an error, [$values] or a $variable after it, or quote it if it is a text.`,
+            "empty-capture",
+          ),
+        );
+  }
+
+  #checkNumberForms(c: CommandExpressionNode): void {
+    const barewords: Node[] = [];
+    for (const arg of c.args) collectBarewords(arg, barewords);
+    for (const opt of c.opts) collectBarewords(opt.value, barewords);
+    for (const node of barewords)
+      if (NEW_NUMBER_RE.test(String(node.value)))
+        this.#diagnostics.push(
+          diag(
+            node,
+            `${node.value} is text for now, and will be a number in the next version. Quote it if it is a text.`,
+            "number-form",
+            "warning",
+          ),
+        );
   }
 
   /** A bareword that starts with `0x` can never be a valid value: a real
@@ -1911,8 +1960,20 @@ class SemanticAnalyzer {
 
   async #checkHelpers(
     c: CommandExpressionNode,
+    cmd: ICommand | undefined,
     batchStack: BatchFrame[],
   ): Promise<void> {
+    // A helper given as an argument gets the rest of its own where it is
+    // called: `@map($list @str.upper)`.
+    const callbacks = new Set<Node>();
+    const given = (args: readonly Node[], defs: readonly ArgDef[]) => {
+      const { positional, named } = partitionHelperArgs(args, defs);
+      defs.forEach((def, i) => {
+        const node = named.get(def.name)?.value ?? positional[i];
+        if (node && [def.type].flat().includes("helper")) callbacks.add(node);
+      });
+    };
+    given(c.args, cmd?.argDefs ?? []);
     for (const h of lineHelpers(c)) {
       if (h.rename) {
         this.#diagnostics.push(
@@ -1967,8 +2028,18 @@ class SemanticAnalyzer {
         // declares it.
         const owner = this.#schemas
           .loadedModuleNames()
-          .find((m) => this.#schemas.hasHelper(m, h.name));
-        if (owner) continue;
+          .find((m) => m !== "std" && this.#schemas.hasHelper(m, h.name));
+        if (owner) {
+          this.#diagnostics.push(
+            diag(
+              h,
+              `@${h.name} is of the module ${owner}: write @${owner}:${h.name}. In the next version a helper of a module needs its name, as @${h.name.slice(0, -1)} does.`,
+              "unqualified-helper",
+              "warning",
+            ),
+          );
+          continue;
+        }
         owningModule = "std";
       } else {
         owningModule = "std";
@@ -1979,6 +2050,11 @@ class SemanticAnalyzer {
       const exists =
         this.#schemas.hasHelper(owningModule, localName) ||
         this.#schemas.hasConstant(owningModule, localName);
+      if (!exists && !h.module && this.#meta.onchainBodies.has(`${h.name}!`)) {
+        const why = await this.#noPlainForm(`${h.name}!`);
+        if (why) this.#diagnostics.push(diag(h, why, "no-plain-form"));
+        continue;
+      }
       if (!exists) {
         const known = [
           ...this.#schemas.helperNames(h.module ?? "std"),
@@ -2022,8 +2098,13 @@ class SemanticAnalyzer {
           }
           this.#diagnostics.push(diag(issue.node, message, issue.code));
         }
+        given(h.args, argDefs as ArgDef[]);
         const arity = computeCommandArity(argDefs as ArgDef[], h.args);
-        if (arity.isError) {
+        if (
+          arity.isError &&
+          !callbacks.has(h) &&
+          !this.#schemas.countsOwnArgs(owningModule, localName)
+        ) {
           this.#diagnostics.push(
             diag(
               h,
@@ -2075,6 +2156,51 @@ class SemanticAnalyzer {
     }
   }
 
+  /** Why `@x` cannot be had from `def @x!`, if it cannot. */
+  async #noPlainForm(
+    name: string,
+    seen = new Set<string>(),
+  ): Promise<string | undefined> {
+    const body = this.#meta.onchainBodies.get(name);
+    if (!body || seen.has(name)) return undefined;
+    seen.add(name);
+    const called: HelperFunctionNode[] = [];
+    mapNodes(body, (node) => {
+      if (
+        node.type === NodeType.HelperFunctionExpression &&
+        (node as HelperFunctionNode).name.endsWith("!")
+      )
+        called.push(node as HelperFunctionNode);
+      return node;
+    });
+    for (const h of called) {
+      const plain = { ...h, name: h.name.slice(0, -1) };
+      if (!h.module && this.#meta.defHelpers.has(plain.name)) continue;
+      const owner = this.#helperOwner(plain);
+      if (owner) {
+        if (
+          this.#schemas.isOpaque(owner.module) ||
+          !this.#schemas.isLoaded(owner.module)
+        )
+          continue;
+        if (this.#schemas.hasHelper(owner.module, owner.name)) {
+          const how = await this.#schemas.getFacesDiffer(
+            owner.module,
+            owner.name,
+          );
+          if (how) return facesDifferMessage(plain, how);
+          continue;
+        }
+      } else if (this.#meta.onchainBodies.has(h.name)) {
+        const why = await this.#noPlainForm(h.name, seen);
+        if (why) return why;
+        continue;
+      }
+      return noPlainFormMessage(plain);
+    }
+    return undefined;
+  }
+
   #displayHelperName(h: HelperFunctionNode): string {
     return h.module ? `${h.module}:${h.name}` : h.name;
   }
@@ -2084,15 +2210,18 @@ class SemanticAnalyzer {
     for (const arg of c.args) collectCalls(arg, calls);
     for (const opt of c.opts) collectCalls(opt.value, calls);
     for (const call of calls) {
-      if (call.returnDestructure && !hasCaptureMarker(call.returnDestructure)) {
-        this.#diagnostics.push(
-          diag(
-            call,
-            "Return destructure has no $ capture marker (use $ to mark which value to keep).",
-            "return-capture-marker",
-          ),
-        );
-      }
+      if (!call.returnDestructure) continue;
+      const markers = captureMarkers(call.returnDestructure);
+      const issue =
+        markers === 0
+          ? "Return destructure has no $ capture marker (use $ to mark which value to keep)."
+          : markers > 1
+            ? "Return destructure has more than one $: it gives one value, so mark only one."
+            : hasTwoRests(call.returnDestructure)
+              ? "Return destructure has more than one ... in the same list, so the place of the value is not known."
+              : undefined;
+      if (issue)
+        this.#diagnostics.push(diag(call, issue, "return-capture-marker"));
     }
   }
 
@@ -2250,6 +2379,233 @@ class SemanticAnalyzer {
         );
       }
     }
+  }
+
+  // --- Pass 5: names of variables --------------------------------------------
+
+  async #checkNames(
+    body: CommandExpressionNode[],
+    script?: string,
+  ): Promise<LivePlace> {
+    const fixes: [ParseDiagnostic, Site[]][] = [];
+    const checker = new NameChecker({
+      isStd: (c, name) => this.#isStd(c, name),
+      resolve: (c) => this.#resolveCommand(c),
+      variables: (c, cmd) => {
+        const names = new Set<string>();
+        this.#collectVariableDefs(c, cmd, names);
+        return names;
+      },
+      report: (at, message, code, severity, fix) => {
+        const found = diag(at, message, code, severity);
+        if (fix) fixes.push([found, fix]);
+        // It says why the name is not there, which the general message of
+        // its line does not.
+        const { value } = at as { value?: unknown };
+        if (severity !== "warning" && typeof value === "string")
+          this.#diagnostics = this.#diagnostics.filter(
+            (d) =>
+              d.code !== "undefined-variable" ||
+              d.line !== found.line ||
+              !d.message.startsWith(`Variable ${value} `),
+          );
+        this.#diagnostics.push(found);
+      },
+      takes: (node, type) => this.#takes.set(node, type),
+      customTypes: () => this.#schemas.customTypes(),
+    });
+    await checker.check(body);
+    if (script !== undefined) this.#checkTitles(body, script.split("\n"));
+    if (script !== undefined)
+      for (const [found, sites] of fixes) {
+        const fix = markFix(script, sites);
+        if (fix) found.fix = fix;
+      }
+    return checker.place;
+  }
+
+  /** The comment above a command that is defined is the title of its box, and
+   *  a `$name` in it that is no parameter is shown as it is written. */
+  #checkTitles(body: CommandExpressionNode[], lines: string[]): void {
+    for (const c of body) {
+      for (const arg of c.args)
+        if (arg.type === NodeType.BlockExpression)
+          this.#checkTitles((arg as BlockExpressionNode).body, lines);
+      const [name, signature] = c.args;
+      if (!this.#isStd(c, "def") || name?.type !== NodeType.Bareword) continue;
+      let found: ReturnType<typeof signatureOf>;
+      try {
+        found = signatureOf(signature);
+      } catch {
+        // Said elsewhere.
+      }
+      if (!found) continue;
+      const names = [...found.params, ...found.opts].map((p) =>
+        plainName(p.name),
+      );
+      for (const { name, line, col, length } of strangersIn(lines, c, names))
+        this.#diagnostics.push({
+          line,
+          col,
+          endLine: line,
+          endCol: col + length,
+          message: `$${name} is not a parameter of this command, so the title of its box shows it as it is written`,
+          severity: "warning",
+          code: "unknown-name-in-title",
+          source: "semantic",
+        });
+    }
+  }
+
+  // --- Pass 4: numbers written with decimals -------------------------------
+  //
+  // Where a whole number is needed, `2.5` is most likely an amount without
+  // its unit, and the call would cut it to 2 base units. A walk of its own
+  // because it enters the bodies of definitions, with nothing known of the
+  // values they are given.
+
+  async #checkDecimals(
+    body: CommandExpressionNode[],
+    scope: WrittenScope,
+  ): Promise<void> {
+    for (const c of body) {
+      const definition = isDefCommand(c);
+      const lineScope = definition ? new WrittenScope() : scope;
+      const own = !c.module && this.#meta.defCommands.has(c.name);
+      const synthetic = !!c.module && this.#schemas.isSynthetic(c.module);
+      const cmd =
+        definition || own || synthetic
+          ? undefined
+          : await this.#resolveCommand(c);
+
+      for (const h of lineHelpers(c)) {
+        const owner = this.#helperOwner(h);
+        if (!owner || this.#schemas.isSynthetic(owner.module)) continue;
+        const defs = this.#schemas.getHelperArgDefs(owner.module, owner.name);
+        if (defs) this.#checkWholeArgs(defs as ArgDef[], h.args, lineScope);
+      }
+      for (const value of [...c.args, ...c.opts.map((o) => o.value)])
+        for (const node of parts(value)) {
+          const type = this.#takes.get(node);
+          if (type) this.#checkAbi(type, node, lineScope.written(node));
+        }
+      const calls: CallExpressionNode[] = [];
+      for (const node of [...c.args, ...c.opts.map((o) => o.value)])
+        collectCalls(node, calls);
+      for (const call of calls)
+        if (call.inputTypes)
+          this.#checkAbiArgs(`f${call.inputTypes}`, call.args, lineScope);
+
+      if (cmd) {
+        this.#checkWholeArgs(cmd.argDefs, c.args, lineScope);
+        for (const opt of c.opts) {
+          const def = cmd.optDefs.find((o) => o.name === opt.name);
+          if (def) this.#checkWhole(def, `--${def.name}`, opt.value, lineScope);
+        }
+        const types = c.opts.find((o) => o.name === "constructor")?.value;
+        const values = c.opts.find((o) => o.name === "constructor-args")?.value;
+        if (types && values) {
+          const args = lineScope.written(values);
+          const items =
+            values.type === NodeType.ArrayExpression
+              ? (values as ArrayExpressionNode).elements
+              : undefined;
+          if (Array.isArray(args))
+            abiInputs(lineScope.text(types)).forEach((type, i) =>
+              this.#checkAbi(type, items?.[i] ?? values, args[i]),
+            );
+        }
+
+        if (this.#isStd(c, "set")) {
+          const [target, value] = c.args;
+          if (target?.type === NodeType.VariableIdentifier)
+            scope.set(String(target.value), value);
+          else if (target?.type === NodeType.DestructurePattern)
+            scope.set((target as DestructurePatternNode).slots, value);
+        } else {
+          const assigned = new Set<string>();
+          this.#collectVariableDefs(c, cmd, assigned);
+          for (const variable of assigned) scope.set(variable);
+        }
+      }
+      const captured = new Set<string>();
+      this.#collectCaptureDefs(c, captured);
+      for (const variable of captured) scope.set(variable);
+
+      for (const block of this.#blocks(c))
+        await this.#checkDecimals(
+          block.body,
+          definition ? new WrittenScope() : new WrittenScope(scope),
+        );
+    }
+  }
+
+  #checkWholeArgs(
+    defs: readonly ArgDef[],
+    args: readonly Node[],
+    scope: WrittenScope,
+  ): void {
+    args.forEach((node, i) => {
+      if (node.type === NodeType.NamedArg) {
+        const { name, value } = node as NamedArgNode;
+        const named = defs.find((d) => d.name === name);
+        if (named) this.#checkWhole(named, `<${name}>`, value, scope);
+        return;
+      }
+      const at = resolveArgDefIndex(defs, args, i);
+      const def = defs[at];
+      if (!def) return;
+      const label = `<${def.name}>`;
+      if (!def.rest) return this.#checkWhole(def, label, node, scope);
+      // The values of a rest argument have the types written before it.
+      if (i > at) return;
+      const abi = findAbiArgForRest(defs, at);
+      const typed = abi?.sigIndex ?? defs.findIndex((d) => d.name === "types");
+      if (typed < 0) {
+        for (const each of args.slice(i))
+          this.#checkWhole(def, label, each, scope);
+        return;
+      }
+      const text = args[typed] && scope.text(args[typed]);
+      this.#checkAbiArgs(
+        abi ? text : text && `f(${text})`,
+        args.slice(i),
+        scope,
+      );
+    });
+  }
+
+  #checkWhole(
+    def: Pick<ArgDef, "type" | "fractional">,
+    label: string,
+    node: Node,
+    scope: WrittenScope,
+  ): void {
+    const types = [def.type].flat();
+    if (def.fractional || !types.includes("number")) return;
+    this.#reportDecimals(node, label, [scope.written(node)].flat());
+  }
+
+  #checkAbiArgs(
+    signature: string | undefined,
+    args: readonly Node[],
+    scope: WrittenScope,
+  ): void {
+    abiInputs(signature).forEach((type, i) => {
+      if (args[i]) this.#checkAbi(type, args[i], scope.written(args[i]));
+    });
+  }
+
+  #checkAbi(type: AbiParameter, node: Node, written: Written): void {
+    this.#reportDecimals(node, type.type, [misplacedDecimals(type, written)]);
+  }
+
+  #reportDecimals(node: Node, taker: string, found: Written[]): void {
+    const value = found.find((v) => v instanceof Num);
+    if (value)
+      this.#diagnostics.push(
+        diag(node, decimalsMessage(value, taker), "decimals-without-unit"),
+      );
   }
 
   // --- Shared helpers ------------------------------------------------------
@@ -2466,8 +2822,30 @@ export async function getSemanticDiagnostics(
       registeredModuleNames,
       experimentalModuleNames,
     );
-    return await new SemanticAnalyzer(schemas).analyze(body);
+    return await new SemanticAnalyzer(schemas).analyze(body, script);
   } catch {
     return [];
+  }
+}
+
+/** What may be live at the end of `text`, which is a script up to the cursor.
+ *  Offline, and it never throws. */
+export async function livePlaceAtCursor(
+  text: string,
+  moduleCache: BindingsManager,
+): Promise<LivePlace> {
+  const nowhere: LivePlace = { helpers: false, names: [], live: [] };
+  try {
+    const cursor = closeAtCursor(text);
+    if (!cursor) return nowhere;
+    const parsed = cursor.scripts.map((script) => parseScript(script));
+    const fewest = Math.min(...parsed.map(({ errors }) => errors.length));
+    const { ast } = parsed.find(({ errors }) => errors.length === fewest)!;
+    const place = await new SemanticAnalyzer(
+      new ModuleSchemaProvider(moduleCache, [], []),
+    ).placeAtEnd(ast.body);
+    return cursor.known ? { ...nowhere, live: place.live } : place;
+  } catch {
+    return nowhere;
   }
 }

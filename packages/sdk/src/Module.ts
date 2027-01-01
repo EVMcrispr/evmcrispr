@@ -6,6 +6,7 @@ import type {
   CommandExpressionNode,
   CommandFunction,
   Commands,
+  DefValue,
   HelperArgDefEntry,
   HelperFunction,
   HelperFunctionNode,
@@ -44,6 +45,10 @@ export abstract class Module {
   readonly helperBatchable: Record<string, boolean>;
   /** Helpers declared `switchesChain` (only true values recorded). */
   readonly helperSwitchesChain: Record<string, boolean>;
+  /** On-chain faces that check the number of their arguments themselves. */
+  readonly helperCountsOwnArgs: Record<string, boolean>;
+  /** The `def @name!` of a module defined in EVML, by `name!`. */
+  readonly onchainDefs: ReadonlyMap<string, DefValue> = new Map();
 
   constructor(data: ModuleData & { name: string }, context: ModuleContext) {
     this.name = data.name;
@@ -63,6 +68,7 @@ export abstract class Module {
     this.helperOnchain = data.helperOnchain ?? {};
     this.helperBatchable = data.helperBatchable ?? {};
     this.helperSwitchesChain = data.helperSwitchesChain ?? {};
+    this.helperCountsOwnArgs = data.helperCountsOwnArgs ?? {};
   }
 
   // --- Convenience accessors delegating to context ---
@@ -107,6 +113,7 @@ export abstract class Module {
       helperOnchain: this.helperOnchain,
       helperBatchable: this.helperBatchable,
       helperSwitchesChain: this.helperSwitchesChain,
+      helperCountsOwnArgs: this.helperCountsOwnArgs,
     };
   }
 

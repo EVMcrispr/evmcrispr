@@ -136,6 +136,18 @@ describe("a narrow word out of its declared range", () => {
     expect(await holds(`assert ${read("validI8", i8)} < -127 "m"`)).toBe(true);
   });
 
+  it("fails through a definition too, for its result and its argument", async () => {
+    const result = (name: keyof typeof SOURCES) =>
+      `def @f! [c!: address] uint8 $c!::{number()(uint8)}\nassert @calc!(@f!(${at(name)}) * 2) >= 510 "m"`;
+    const argument = (name: keyof typeof SOURCES) =>
+      `def @f! [n!: uint8] number @calc!($n! * 2)\nassert @f!(${read(name)}) >= 510 "m"`;
+    for (const line of [result, argument]) {
+      expect(await holds(line("valid8"))).toBe(true);
+      // The malformed 0x100 would give 512.
+      expect(await holds(line("dirty8"))).toBe(false);
+    }
+  });
+
   it("fails a bool or address comparison", async () => {
     expect(
       await holds(`assert ${read("dirtyBool", "flag()(bool)")} == true "m"`),

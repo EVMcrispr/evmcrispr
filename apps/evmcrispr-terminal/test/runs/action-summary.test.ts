@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createEvml, Interpreter } from "@evmcrispr/core";
 import type { Action } from "@evmcrispr/sdk";
 import type { SmartBatchAction } from "@evmcrispr/sdk/host";
 import { hashTypedData, stringToHex } from "viem";
@@ -368,6 +369,25 @@ describe("a wallet request", () => {
 });
 
 describe("a smart batch", () => {
+  test("names raw calldata by selector and a typed call by signature", async () => {
+    const interpreter = new Interpreter(createEvml().registry, {
+      account: to,
+      chainId: 1,
+    });
+    const [batch] = await interpreter.interpret(`batch !(
+      send @me --data @abi.encodeCall!("transfer(address,uint256)" @me @me::!{totalSupply()(uint256)})
+      send @me::!{owner()(address)} --data 0x12345678abcd
+      exec @me::!{owner()(address)} "raw()"
+    )`);
+    const notes = actionSummary(batch).steps?.map((step) => step.note);
+    expect(notes?.[0]).toContain("0xa9059cbb");
+    expect(notes?.[0]).toContain("resolved at execution: data");
+    expect(notes?.[0]).not.toContain("raw()");
+    expect(notes?.[1]).toContain("0x12345678");
+    expect(notes?.[1]).not.toContain("raw()");
+    expect(notes?.[2]).toContain("raw()");
+  });
+
   const smart: SmartBatchAction = {
     type: "smartBatch",
     chainId: 100,

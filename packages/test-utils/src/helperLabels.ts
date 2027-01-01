@@ -8,6 +8,9 @@
  * instead of importing it, so that logic stays independently tested:
  * a helper appears in a typed bucket iff its returnType includes that type
  * or "any"; constants carry no returnType and appear only in `all`.
+ *
+ * On-chain helpers (`@calc!`) are left out: they are suggested only where a
+ * value may be live, which packages/core tests (live-editing.test.ts).
  */
 
 export interface HelperLabelLists {
@@ -65,6 +68,7 @@ export function helperLabels(
   };
 
   for (const [name, entry] of Object.entries(helpers)) {
+    if (name.endsWith("!")) continue;
     const l = label(name);
     lists.all.push(l);
     if (entry.hasArgs === false) lists.noArgs.push(l);

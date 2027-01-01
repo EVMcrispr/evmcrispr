@@ -44,7 +44,7 @@ export const heredocParser: EnclosingNodeParser<StringLiteralNode> = (
       const body: string = run(
         regex(
           new RegExp(
-            `^[ \\t]*\\n(?:[\\s\\S]*?\\n)??${sentinel}(?![A-Za-z0-9_])`,
+            `^[ \\t]*\\r?\\n(?:[\\s\\S]*?\\n)??${sentinel}(?![A-Za-z0-9_])`,
           ),
         ),
       );
@@ -52,7 +52,7 @@ export const heredocParser: EnclosingNodeParser<StringLiteralNode> = (
       const inner = body.slice(body.indexOf("\n") + 1);
       const value = inner
         .slice(0, inner.length - sentinel.length)
-        .replace(/\n$/, "");
+        .replace(/\r?\n$/, "");
 
       // Multi-line loc bookkeeping (same contract as stringParser):
       // advance `state.line` and reset `state.offset` so subsequent locs

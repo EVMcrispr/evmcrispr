@@ -16,6 +16,8 @@ export interface Step {
   fill?: number;
   /** What completed it. */
   href?: string;
+  /** Its title is code of the script, shown as it was written. */
+  code?: boolean;
 }
 
 /** Time left until something happens, which hosts can show ticking: the
@@ -56,6 +58,11 @@ export interface Entry {
   steps?: Step[];
   /** The steps are drawn as a list of their titles, not as a bar. */
   listed?: boolean;
+  /** Values with their names, in a table. */
+  fields?: [name: string, value: string][];
+  /** It only says what something does: that nothing was done yet, or that it
+   *  went well, is not said by it. */
+  describes?: boolean;
   links?: Record<string, string>;
   simulated?: boolean;
   /** Text to be read or copied to the letter: shown whole, never as
@@ -88,6 +95,7 @@ export interface EntryOptions {
   showWhenConfirmed?: boolean;
   /** It is about a simulation the command runs itself. */
   simulated?: boolean;
+  fields?: [name: string, value: string][];
   links?: Record<string, string>;
   listed?: boolean;
   steps?: Step[];

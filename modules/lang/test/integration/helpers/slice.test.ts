@@ -55,7 +55,7 @@ describeHelper(
       {
         name: "rejects fractional slice bounds",
         input: `@slice([1 2] 0 1.5)`,
-        error: "Checked arithmetic",
+        error: "takes a whole number",
       },
       {
         name: "rejects slice bounds outside int256",

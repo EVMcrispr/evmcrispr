@@ -92,7 +92,9 @@ import {
   wordLeaf,
   wordRange,
 } from "./narrow-words";
+import { operandNode, PRECOMPILED_OPERAND } from "./nodes";
 import { OP_SELECTORS, opSelector } from "./operators";
+import { isLiveArg } from "./reads";
 import { interpretSmartValue, runtimeBinding, smartValueParam } from "./smart";
 import { hasRuntimeValue } from "./smart-types";
 import type { Category, CompileCtx, Operand } from "./types";
@@ -107,6 +109,7 @@ export { isDynamicParam } from "./construct";
 /** Re-exported from the pure-types module and the composition table (the
  *  single source of truth for categories and operator acceptance). */
 export type { Category, CompileCtx, CompileHints, Operand } from "./types";
+export { operandNode, PRECOMPILED_OPERAND };
 
 export function categoryFromAbiType(abiType: string): Category {
   if (/^uint\d*$/.test(abiType)) return "Uint";
@@ -319,6 +322,19 @@ export function operandWord(
   );
 }
 
+/** Beside a signed number, a known one that is not negative is signed too:
+ *  `@ifElse!($ok ? $vault::!{pnl()(int256)} : 0)`. */
+export function signedAlike(a: Operand, b: Operand): [Operand, Operand] {
+  const beside = (one: Operand, other: Operand): Operand =>
+    one.kind === "const" &&
+    one.cat === "Uint" &&
+    other.cat === "Int" &&
+    Num(one.value as Num).lt(Num(2n ** 255n))
+      ? { ...one, cat: "Int" }
+      : one;
+  return [beside(a, b), beside(b, a)];
+}
+
 /** Whether two operands can stand in for one another as branches of a
  *  merge point (`orElse`'s fallback, `cond`'s then/else): both travel as
  *  raw words through the core and the judge compares whichever one
@@ -470,7 +486,8 @@ export async function compileArgSpecs(
         canonicalArgSpec(ctx, input, smartValueParam(ctx, input, bound)),
       );
     } else if (
-      arg.type === NodeType.ArrayExpression &&
+      (arg.type === NodeType.ArrayExpression ||
+        arg.type === NodeType.DestructurePattern) &&
       ctx.interpreters.batchContext?.smart
     ) {
       const value = await interpretSmartValue(ctx, arg);
@@ -510,10 +527,7 @@ async function compileHopArgs(
   hop: CallExpressionNode,
   fnAbi: AbiFunction,
 ): Promise<CompiledHop> {
-  const liveIdx = hop.args.findIndex(
-    (a) => a.type === NodeType.CallExpression || isBangHelperNode(a),
-  );
-  if (liveIdx === -1) {
+  if (!hop.args.some((arg) => isLiveArg(ctx, arg))) {
     if (hop.args.length !== fnAbi.inputs.length) {
       throw new ErrorException(
         `${hop.method} expects ${fnAbi.inputs.length} argument(s), got ${hop.args.length}`,
@@ -1048,7 +1062,12 @@ export async function compileCallValue(
 // ---------------------------------------------------------------------------
 
 function wordTypesCompatible(declared: string, actual: string): boolean {
-  return categoryFromAbiType(declared) === categoryFromAbiType(actual);
+  const integer = (type: string) => /^u?int\d*$/.test(type);
+  // An integer of the other sign is checked when it runs, by its value.
+  return (
+    categoryFromAbiType(declared) === categoryFromAbiType(actual) ||
+    (integer(declared) && integer(actual))
+  );
 }
 
 /** Compile a nested `::` call used as a call ARGUMENT into a live segment:
@@ -1148,7 +1167,10 @@ async function compileLiveHelperArg(
       );
     return canonicalArgSpec(ctx, input, array.param);
   }
-  if (o.abiType) {
+  // An integer goes into any other, and is checked if it may not fit.
+  const integers =
+    /^u?int\d*$/.test(o.abiType?.type ?? "") && /^u?int\d*$/.test(input.type);
+  if (o.abiType && !integers) {
     if (formatParamType(o.abiType) !== formatParamType(input))
       throw new ErrorException(
         `@${node.name} returns ${formatParamType(o.abiType)}, expected ${formatParamType(input)}`,
@@ -1213,21 +1235,6 @@ export async function compileTopCall(
   return { kind: "call", param, cat: categoryFromAbiType(terminal.type) };
 }
 
-/** Property carrying a pre-compiled operand on a synthetic node: the
- *  fold-lambda machinery substitutes the element placeholder this way
- *  (see `onchain/lambda.ts`). {@link compileOperand} short-circuits on it
- *  before any node-type dispatch. */
-export const PRECOMPILED_OPERAND = "__evmcrisprOperand";
-
-/** A synthetic bareword node that compiles to a fixed operand. */
-export function operandNode(operand: Operand): Node {
-  return {
-    type: NodeType.Bareword,
-    value: "element",
-    [PRECOMPILED_OPERAND]: operand,
-  } as unknown as Node;
-}
-
 /** Compile any node into a nested-expression operand. */
 export async function compileOperand(
   ctx: CompileCtx,
@@ -1247,6 +1254,25 @@ export async function compileOperand(
   }
   const value = await ctx.interpreters.interpretNode(node);
   return constOperand(value);
+}
+
+/** As `compileOperand`, with the type of what a call returns, lists and tuples
+ *  included. */
+export async function compileTypedOperand(
+  ctx: CompileCtx,
+  node: Node,
+): Promise<Operand> {
+  if (node.type !== NodeType.CallExpression) return compileOperand(ctx, node);
+  const { param, terminal } = await compileCallValue(
+    ctx,
+    node as CallExpressionNode,
+  );
+  const cat = /^tuple|\[/.test(terminal.type)
+    ? "Bytes"
+    : /^bytes\d+$/.test(terminal.type)
+      ? "Bytes32"
+      : categoryFromAbiType(terminal.type);
+  return { kind: "call", param, abiType: terminal, cat };
 }
 
 /** Compile the argument of a chain-call slot (@balance!, @codeHash!, …) — must
@@ -2253,7 +2279,7 @@ export async function loadFunctionAbi(
 // A user-defined on-chain helper is inlined by compiling its body, and the
 // dispatcher is where that is noticed — but it cannot import this module
 // without closing a cycle. Hand it the entry point instead.
-setOperandCompiler(compileOperand);
+setOperandCompiler(compileOperand, compileTypedOperand);
 
 /** Checked integer expression compiler. Kept separate from fixed-point recipes. */
 export async function compileCheckedExpr(

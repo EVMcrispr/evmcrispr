@@ -2,9 +2,7 @@
 title: "@acl:pendingDefaultAdmin"
 ---
 
-Pending default admin of an AccessControlDefaultAdminRules contract (the zero address when no transfer is in progress).
-
-**On-chain (`@acl:pendingDefaultAdmin!`)**: Reads the pending admin of the pair, not the accept schedule.
+Pending default admin of an AccessControlDefaultAdminRules contract (the zero address when no transfer is in progress). It is the pending admin alone, without the accept schedule.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -54,5 +52,5 @@ load acl
 
 set $registry 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 
-assert @pendingDefaultAdmin!($registry) == 0x0000000000000000000000000000000000000000 "transfer pending"
+assert @acl:pendingDefaultAdmin!($registry) == 0x0000000000000000000000000000000000000000 "transfer pending"
 ```

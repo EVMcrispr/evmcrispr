@@ -19,7 +19,7 @@ loop $i of @arr(0 5) (
 set $x 10
 if @bool($x > 0) (
   print "positive"
-) (
+) else (
   print "non-positive"
 )
 ```

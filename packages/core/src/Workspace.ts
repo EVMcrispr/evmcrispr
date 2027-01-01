@@ -32,10 +32,7 @@ import {
 import type { Chain, PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
 import { mainnet } from "viem/chains";
-import {
-  getSemanticDiagnostics as getSemanticDiagnosticsImpl,
-  synthesizeModuleData,
-} from "./analysis";
+import { getSemanticDiagnostics as getSemanticDiagnosticsImpl } from "./analysis";
 import {
   collectQualifiedModules,
   getAutoImportEdits as getAutoImportEditsImpl,
@@ -45,6 +42,7 @@ import {
   getCompletions as getCompletionsImpl,
   getKeywords as getKeywordsImpl,
 } from "./completions";
+import { synthesizeModuleData } from "./definitions";
 import {
   getDiagnostics as getDiagnosticsImpl,
   type ParseDiagnostic,
@@ -57,6 +55,7 @@ import type { EvmlAST } from "./EvmlAST";
 import type { ModuleRegistry } from "./evml/registry";
 import type { EvmlConfig } from "./evml/types";
 import { getHoverInfo as getHoverInfoImpl, type HoverInfo } from "./hover";
+import { readDefinition } from "./interpreter/moduleFiles";
 import { parseScript } from "./parsers/script";
 import {
   getRenameEdits as getRenameEditsImpl,
@@ -195,6 +194,8 @@ export class EvmlWorkspace {
       },
       getAvailableModuleNames: () => this.registry.names(),
       parseEvml: (script) => parseScript(script),
+      readDefinition: (module, source) =>
+        readDefinition(module, source, () => {}),
       getSource: () => undefined,
     };
   }
@@ -318,7 +319,7 @@ export class EvmlWorkspace {
         current.add(name);
         this.#moduleCache.setBinding(
           name,
-          synthesizeModuleData(block),
+          synthesizeModuleData(block.body, lines),
           BindingsSpace.MODULE,
           false,
           undefined,
@@ -398,7 +399,7 @@ export class EvmlWorkspace {
         (a) => a.type === NodeType.BlockExpression,
       ) as BlockExpressionNode | undefined;
       if (!block) return undefined;
-      return synthesizeModuleData(block);
+      return synthesizeModuleData(block.body, source.split("\n"));
     } catch {
       return undefined;
     }
@@ -452,7 +453,7 @@ export class EvmlWorkspace {
    */
   #createHelperResolver(): HelperResolver {
     return async (
-      helper: { module?: string; name: string },
+      helper: { module?: string; name: string; words?: boolean[] },
       resolvedArgs: string[],
       chainId: number,
       client: PublicClient,
@@ -546,18 +547,22 @@ export class EvmlWorkspace {
         },
         getAvailableModuleNames: () => this.registry.names(),
         parseEvml: (script) => parseScript(script),
+        readDefinition: (module, source) =>
+          readDefinition(module, source, () => {}),
         getSource: () => undefined,
       };
 
       const instance = new Ctor(ctx);
 
-      // Build a synthetic HelperFunctionNode with StringLiteral args,
+      // Build a synthetic HelperFunctionNode with the resolved args,
       // dispatching on the module-local name.
       const syntheticNode: HelperFunctionNode = {
         type: NodeType.HelperFunctionExpression,
         name: localName,
-        args: resolvedArgs.map((value) => ({
-          type: NodeType.StringLiteral as any,
+        args: resolvedArgs.map((value, i) => ({
+          type: (helper.words?.[i]
+            ? NodeType.Bareword
+            : NodeType.StringLiteral) as any,
           value,
         })),
       };

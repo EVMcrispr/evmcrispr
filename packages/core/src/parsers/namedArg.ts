@@ -10,14 +10,15 @@ import { createNodeLocation, locate } from "./utils";
  * inside an array literal. Guards keep existing barewords untouched:
  *
  * - name is letters/digits/dashes, starts with a letter, doesn't end in `-`
- * - the colon must be immediately followed by the value (no whitespace)
+ * - the value follows the colon, on the same line, with or without a space
  * - the value must not start with `/` (`https://x`, `ipfs://Qm…` stay
  *   barewords) or `:` (`x::method()` stays a call expression)
  *
  * On any mismatch the parser fails without consuming, so callers wrap it
  * in `possibly()` and fall through to the regular expression parsers.
  */
-const NAMED_ARG_PREFIX_REGEX = /^[a-zA-Z][a-zA-Z0-9-]*(?<!-):(?![/:\s]|$)/;
+const NAMED_ARG_PREFIX_REGEX =
+  /^[a-zA-Z][a-zA-Z0-9-]*(?<!-):(?: +(?=[^\s\])#])|(?![/:\s]|$))/;
 
 export const namedArgParser: EnclosingNodeParser<NamedArgNode> = (
   enclosingParsers = [],
@@ -26,7 +27,7 @@ export const namedArgParser: EnclosingNodeParser<NamedArgNode> = (
     locate<NamedArgNode>(
       coroutine((run) => {
         const prefix = run(regex(NAMED_ARG_PREFIX_REGEX)) as string;
-        const name = prefix.slice(0, -1);
+        const name = prefix.slice(0, prefix.indexOf(":"));
         const value = run(argumentExpressionParser(enclosingParsers));
         return [name, value];
       }),

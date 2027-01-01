@@ -66,6 +66,9 @@ export type {
 export {
   type CommandFunction,
   type Commands,
+  type DefinitionBox,
+  type ExecutionOrigin,
+  type GivenValue,
   type HelperFunctions,
   type InterpretOptions,
   type ModuleExports,
@@ -148,6 +151,7 @@ export {
   findDeclaredError,
   MAX_CAUSE_DEPTH,
 } from "./utils/declaredErrors";
+export { facesDifferMessage, noPlainFormMessage } from "./utils/defineHelper";
 export { type BatchCall, delegatedBatch } from "./utils/delegated-batch";
 export { endEntry } from "./utils/endEntry";
 export {
@@ -211,6 +215,8 @@ export {
   encryptScript,
   fromBase64url,
   isEncryptedEnvelope,
+  LANGUAGE_VERSION,
+  NewerLanguageError,
   SHARE_FALLBACK_SCRIPT,
   SHARE_FALLBACK_TITLE,
   SHARE_MIN_VERSION,

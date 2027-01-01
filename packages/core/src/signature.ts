@@ -1,12 +1,13 @@
-import type { HelperArgDefEntry, ICommand } from "@evmcrispr/sdk";
-import { type BindingsManager, BindingsSpace } from "@evmcrispr/sdk";
+import type {
+  BindingsManager,
+  HelperArgDefEntry,
+  ICommand,
+} from "@evmcrispr/sdk";
 import type { Position } from "@evmcrispr/sdk/host";
-import { resolveArgDefIndex, resolveCommand } from "@evmcrispr/sdk/host";
+import { resolveArgDefIndex } from "@evmcrispr/sdk/host";
 
+import { lookupAt } from "./definitions";
 import { parseScript } from "./parsers/script";
-import { collectScriptImports } from "./scriptWalk";
-
-const { MODULE } = BindingsSpace;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -60,11 +61,13 @@ function findEnclosingHelper(
       if (depth === 0) {
         // Found our opening paren — check if preceded by @[module:]helperName
         const before = text.slice(0, i);
-        const match = before.match(/@(?:([\w-]+):)?([\w.]+)$/);
+        const match = before.match(/@(?:([\w-]+):)?([\w.-]+!?)$/);
         if (match) {
           // Named arg under the cursor: `… name:partial|`
           const inParens = text.slice(i + 1, offset);
-          const named = inParens.match(/(?:^|[\s(])([a-zA-Z][\w-]*):[^\s)]*$/);
+          const named = inParens.match(
+            /(?:^|[\s(])([a-zA-Z][\w-]*): *[^\s)]*$/,
+          );
           return {
             module: match[1],
             name: match[2],
@@ -96,68 +99,6 @@ function positionToOffset(text: string, pos: Position): number {
 }
 
 // ---------------------------------------------------------------------------
-// Module cache lookups  (shared pattern with hover.ts)
-// ---------------------------------------------------------------------------
-
-async function resolveCommandFromCache(
-  commandName: string,
-  moduleName: string | undefined,
-  moduleCache: BindingsManager,
-  imports: Map<string, { module: string; name: string }>,
-): Promise<{ command: ICommand; resolvedModule: string } | null> {
-  // Same resolution order as the runtime: qualified module → the script's
-  // import list → std prelude. No cross-module search.
-  let owner = moduleName;
-  let localName = commandName;
-  if (!owner) {
-    const imported = imports.get(commandName);
-    if (imported) {
-      owner = imported.module;
-      localName = imported.name;
-    } else {
-      owner = "std";
-    }
-  }
-
-  const moduleData = moduleCache.getBindingValue(owner, MODULE);
-  const entry = moduleData?.commands[localName];
-  if (!entry) return null;
-  return {
-    command: await resolveCommand(entry),
-    resolvedModule: owner,
-  };
-}
-
-/** Resolve a helper the way the runtime does: qualified module → the
- *  script's import list → std prelude. */
-function findHelperInCache(
-  helper: { module?: string; name: string },
-  moduleCache: BindingsManager,
-  imports: Map<string, { module: string; name: string }>,
-): {
-  argDefs?: HelperArgDefEntry[];
-  returnType?: string | string[];
-  description?: string;
-} | null {
-  let owner = helper.module ?? "std";
-  let localName = helper.name;
-  if (!helper.module) {
-    const imported = imports.get(`@${helper.name}`);
-    if (imported) {
-      owner = imported.module;
-      localName = imported.name;
-    }
-  }
-  const mod = moduleCache.getBindingValue(owner, BindingsSpace.MODULE);
-  if (!mod?.helpers[localName]) return null;
-  return {
-    argDefs: mod.helperArgDefs?.[localName],
-    returnType: mod.helperReturnTypes?.[localName],
-    description: mod.helperDescriptions?.[localName],
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Signature builders
 // ---------------------------------------------------------------------------
 
@@ -168,6 +109,7 @@ function buildHelperSignature(
   description: string | undefined,
 ): SignatureInfo {
   const params: ParameterInfo[] = argDefs.map((a) => {
+    if (a.written) return { label: a.written, documentation: a.description };
     const typeLabel = Array.isArray(a.type) ? a.type.join(" | ") : a.type;
     // namedOnly defs render in call syntax: they can only be spelled
     // `name:value`.
@@ -197,6 +139,11 @@ function buildCommandSignature(
   const prefix = moduleName && moduleName !== "std" ? `${moduleName}:` : "";
 
   const params: ParameterInfo[] = command.argDefs.map((a) => {
+    if (a.written)
+      return {
+        label: a.optional ? `[${a.written}]` : a.written,
+        documentation: a.description,
+      };
     const suffix = a.rest ? "..." : "";
     const typeLabel = Array.isArray(a.type) ? a.type.join(" | ") : a.type;
     const label = `${a.name}: ${typeLabel}${suffix}`;
@@ -206,7 +153,10 @@ function buildCommandSignature(
   });
 
   for (const o of command.optDefs) {
-    params.push({ label: `[--${o.name} ${o.type}]` });
+    params.push({
+      label: `[${o.written ?? `--${o.name} ${o.type}`}]`,
+      ...(o.written ? { documentation: o.description } : {}),
+    });
   }
 
   const label = `${prefix}${commandName} ${params
@@ -235,16 +185,15 @@ export async function getSignatureHelp(
   //    incomplete input where the parser may not produce a node)
   const helper = findEnclosingHelper(script, offset);
   if (helper) {
-    const info = findHelperInCache(
-      helper,
-      moduleCache,
-      collectScriptImports(script),
+    const info = lookupAt(script, position.line, moduleCache).helper(
+      helper.name,
+      helper.module,
     );
     if (info?.argDefs && info.argDefs.length > 0) {
       const sig = buildHelperSignature(
         helper.module ? `${helper.module}:${helper.name}` : helper.name,
         info.argDefs,
-        info.returnType,
+        info.result ?? info.returnType,
         info.description,
       );
       // A `name:` under the cursor targets its def directly.
@@ -273,11 +222,9 @@ export async function getSignatureHelp(
   const commandNode = ast.getCommandAtLine(position.line);
   if (!commandNode) return null;
 
-  const resolved = await resolveCommandFromCache(
+  const resolved = await lookupAt(script, position.line, moduleCache).command(
     commandNode.name,
     commandNode.module,
-    moduleCache,
-    collectScriptImports(script),
   );
   if (!resolved) return null;
 
