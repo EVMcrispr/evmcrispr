@@ -1,4 +1,4 @@
-import type { CommandImportMap, Module } from "@evmcrispr/sdk";
+import type { CommandImportMap, Module, TaskReference } from "@evmcrispr/sdk";
 import {
   addNative,
   defineCommand,
@@ -23,6 +23,8 @@ export const service = {
     "open" | "filled" | "expired" | "ready" | "far" | "dated" | "down"
   >(),
   reads: 0,
+  /** How many were bought, simulated or not. */
+  sent: 0,
   every: 5,
 };
 
@@ -130,6 +132,47 @@ const place = defineCommand({
   },
 });
 
+/** Sends a transaction, and then waits for its order unless it is told not
+ *  to. */
+const buy = defineCommand({
+  name: "buy",
+  description: "Buys.",
+  waits: "until it is filled",
+  errors: { Expired: { description: "Nobody filled it" } },
+  outputs: [
+    { name: "order", type: "task", description: "The order" },
+    { name: "received", waited: true, description: "What it got" },
+  ],
+  args: [{ name: "id", type: "number", description: "Its number" }],
+  opts: [
+    { name: "async", type: "bool", description: "Go on at once" },
+    { name: "signed", type: "bool", description: "With nothing to send" },
+  ],
+  async run(module: Module, { id }, { opts, waits, output, report }) {
+    const placed: TaskReference = reference(module, order, {
+      id: String(id),
+      title: phrase("Buy $id", { id: String(id) }),
+      chainId: 100,
+      data: { id: String(id), limit: 7n },
+      value: Num(id),
+      started: () => openTask(placed),
+    });
+    output("order", placed);
+    service.sent++;
+    const task = report.task(phrase("Buy $id", { id: String(id) }));
+    if (opts.signed) {
+      openTask(placed);
+      await task.work("post it", async () => {});
+    } else task.send("send it", { to: zeroAddress, data: "0x" });
+    return task.wait(1, {
+      ...placed.reading(),
+      simulated: () => phrase("Placed"),
+      of: placed,
+      holds: waits,
+    });
+  },
+});
+
 const same = defineHelper({
   name: "limit",
   description: "The limit of an order.",
@@ -145,6 +188,7 @@ const commands: CommandImportMap = {
     load: async () => ({ default: place }),
     description: "Places an order.",
   },
+  buy: { load: async () => ({ default: buy }), description: "Buys." },
 };
 
 export const shop = {

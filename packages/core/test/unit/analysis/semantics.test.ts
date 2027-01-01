@@ -74,6 +74,19 @@ class StubModule extends Module {
             batchable: false,
             run: async () => [],
           }),
+          waiter: defineCommand({
+            name: "waiter",
+            args: [],
+            opts: [{ name: "async", type: "bool" }],
+            waits: "until it is over",
+            run: async () => {},
+          }),
+          carrier: defineCommand({
+            name: "carrier",
+            args: [{ name: "body", type: "block" }],
+            sendsTogether: true,
+            run: async () => {},
+          }),
           openbatch: defineCommand({
             name: "openbatch",
             args: [{ name: "body", type: "block" }],
@@ -695,6 +708,35 @@ describe("Analysis > semantic diagnostics", () => {
       const d = ds.find((x) => x.code === "not-batchable");
       expect(d).to.exist;
       expect(d!.message).to.match(/cannot be used inside batch/);
+    });
+
+    it("tells by its options a command that only some of them keep out", async () => {
+      const flagged = async (line: string) =>
+        codes(await semantic(`load stub\nbatch (\n  ${line}\n)`)).includes(
+          "not-batchable",
+        );
+      expect(await flagged("stub:waiter")).to.equal(true);
+      expect(await flagged("stub:waiter --async false")).to.equal(true);
+      expect(await flagged("stub:waiter --async true")).to.equal(false);
+      // Also in a block that is no batch, and sends all its calls as one.
+      const carried = async (line: string) =>
+        codes(
+          await semantic(`load stub [@hnob]\nstub:carrier (\n  ${line}\n)`),
+        );
+      expect(await carried("stub:waiter")).to.include("not-batchable");
+      for (const line of [
+        "stub:waiter --async true",
+        "stub:nob",
+        "set $z @hnob",
+      ])
+        expect(await carried(line)).to.not.include("not-batchable");
+      // Known when it runs.
+      expect(await flagged("set $x true\n  stub:waiter --async $x")).to.equal(
+        false,
+      );
+      expect(codes(await semantic("load stub\nstub:waiter"))).to.not.include(
+        "not-batchable",
+      );
     });
 
     it("takes a non-batchable helper in the set commands a batch opens with", async () => {

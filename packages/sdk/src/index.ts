@@ -380,6 +380,7 @@ export {
 export {
   asTask,
   checkReal,
+  complete,
   defineTaskKind,
   detailOf,
   endLive,
@@ -396,6 +397,7 @@ export {
   type TaskOutcome,
   TaskReference,
   taskOf,
+  taskValues,
 } from "./utils/taskReference";
 export { timeText, timeUnits } from "./utils/time";
 export { fetchTokenHoldings } from "./utils/token-holdings";

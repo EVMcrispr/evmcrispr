@@ -318,7 +318,21 @@ The command declares it in `outputs`, makes it with `reference`, gives it with
 `output(name, task)`, and passes it as `of` to `task.wait`. Call `openTask` once
 what starts it was done. A stage that ends its box while the task goes on says
 so with `next`: `"yours"` when the script has the next step (claim it), `"later"`
-when it is too far to wait for, which `wait for` does not take for a good end. What somebody outside does for a transaction, found
+when it is too far to wait for, which `wait for` does not take for a good end. 
+
+A command that starts such a task should end when the task does, so that the
+next line can use what it gave. Declare `waits: "until the order is filled"`
+and the option `async` (`bool`), pass the `waits` that `run` is given as
+`holds` to `task.wait`, and list what the task gives in `outputs` after the
+task, each with `waited: true`. Its `errors` are the refusals of its task. The
+framework waits, in a run and in a simulation, refuses the command in an atomic
+block without `--async true`, and names the values. Refuse what can take more
+than an hour (`LONGEST_WAIT_SECONDS`) before anything is signed. A command that
+waits by other means calls `report.passed()` after it, so that the script's next
+reads are of a new block. One whose block is no batch but goes out as one
+transaction declares `sendsTogether: true`.
+
+What somebody outside does for a transaction, found
 by its events, is a `defineRelay` in the module's `relays`.
 
 What others would have done on the chain is done on the fork with

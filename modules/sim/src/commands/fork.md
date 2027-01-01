@@ -189,7 +189,6 @@ load bridges
 
 sim:fork --using anvil (
   bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 => [$transfer]
-  wait for $transfer
   switch base
   sim:set-balance @me 1e18
   bridges:claim $transfer
@@ -198,11 +197,11 @@ sim:fork --using anvil (
 )
 ```
 
-When a transaction sends a bridge transfer, the fork finds it in its receipt, whoever sent it. The transfer then stays on its way until the script makes something of it: changing chain, reading or letting time pass do not deliver it. `wait for $transfer` ([wait](../../../std/src/commands/wait.md)) makes it arrive, or makes it claimable if it has to be claimed with [`bridges:claim`](../../../bridges/src/commands/claim.md) on the destination chain. [`sim:trigger`](./trigger.md) says something else of it.
+When a transaction sends a bridge transfer, the fork finds it in its receipt, whoever sent it. `bridges:bridge` makes it arrive before the next line runs, or makes it claimable if it has to be claimed with [`bridges:claim`](../../../bridges/src/commands/claim.md) on the destination chain. With `--async true`, or sent by another command, it stays on its way: changing chain, reading or letting time pass do not deliver it. `wait for $transfer` ([wait](../../../std/src/commands/wait.md)) does. [`sim:trigger`](./trigger.md) says something else of it.
 
 The simulation stands in for what only the real chains can give: a mocked Circle attestation drives the real `receiveMessage` mint for CCTP, a withdrawal to Ethereum is finalized as its portal does once it accepts the proof, and there is an impersonated relayer fill for Across, an impersonated endpoint calling `lzReceive` for LayerZero and a replayed deposit for the canonical bridges. What is still on its way or left to claim is reported when the block ends.
 
-An order of [`cow:sell`](../../../cow/src/commands/sell.md) is open in the same way until the script fills it, or lets it expire.
+An order of [`cow:sell`](../../../cow/src/commands/sell.md) is filled in the same way before the next line runs, and with `--async true` it is open until the script fills it, or lets it expire.
 
 On a fork of Arbitrum, `ArbSys` (`0x64`) is a stand-in: the real one is part of Arbitrum's node, not a contract that can be forked. It sends messages to Ethereum, which is what withdrawals use, and answers `arbBlockNumber`, `arbBlockHash` and `arbChainID`. Arbitrum's other built-in contracts (`ArbGasInfo`, `ArbRetryableTx`…) are not there. The `rpc` and Tenderly backends run on nodes of their own, and get no stand-in.
 

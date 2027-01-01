@@ -18,6 +18,7 @@ import type {
 import {
   asWritten,
   ControlFlowSignal,
+  complete,
   descriptionOf,
   ErrorException,
   endLive,
@@ -28,6 +29,7 @@ import {
   isTransactionAction,
   openTask,
   outsideText,
+  phrase,
 } from "@evmcrispr/sdk";
 import type {
   AskOptions,
@@ -135,7 +137,18 @@ class RunTask implements ReturnedTask {
   /** The steps of its transactions. */
   #sendAt: number[] = [];
   #sends: Sent[] = [];
-  #wait?: { at: number; reading: AnyReading; of?: TaskReference };
+  #wait?: {
+    at: number;
+    reading: AnyReading;
+    of?: TaskReference;
+    holds?: boolean;
+  };
+  /** Why it is not known whether its transactions were confirmed. */
+  #unknown?: string;
+  /** In a simulation: what it waits for was started, and its box goes on
+   *  until `release`. */
+  #placed = Promise.withResolvers<void>();
+  #release = Promise.withResolvers<void>();
   #carried?: { inner: Action[]; notExecuted?: string };
 
   /** One of its actions is a `wait`. */
@@ -351,14 +364,18 @@ class RunTask implements ReturnedTask {
 
   wait(
     steps: number | Text[],
-    { of, ...reading }: AnyReading & { of?: TaskReference },
+    {
+      of,
+      holds,
+      ...reading
+    }: AnyReading & { of?: TaskReference; holds?: boolean },
   ): this {
     if (this.#wait) throw new ErrorException("a task waits once, at its end");
     const { at } = this.#take({
       steps: typeof steps === "number" ? steps : steps.length,
     });
     this.#titles(at, steps);
-    this.#wait = { at, reading, of };
+    this.#wait = { at, reading, of, holds };
     return this;
   }
 
@@ -451,6 +468,46 @@ class RunTask implements ReturnedTask {
     return actions;
   }
 
+  held(): TaskReference | undefined {
+    const { of, holds } = this.#wait ?? {};
+    const { simulation, realRun } = this.#input;
+    return holds && (simulation || realRun()) ? of : undefined;
+  }
+
+  async hold(report: CommandReport): Promise<TaskEnd | undefined> {
+    const of = this.held()!;
+    const { module, simulation } = this.#input;
+    if (!simulation) {
+      const end = await untilCancelled(
+        module.context.signal,
+        async () => of.followed,
+      );
+      report.passed();
+      if (this.#unknown !== undefined)
+        throw new ErrorException(
+          `nobody can tell when the ${of.kind.noun} ends: ${lowerFirst(this.#unknown)}. With --async true the script goes on once it is sent`,
+        );
+      return end;
+    }
+    await this.#placed.promise;
+    const entry = this.#lazy();
+    try {
+      const end = await complete(of, report);
+      entry.done(
+        await readPhrase(
+          phrase("$outcome (simulated)", { outcome: end.detail as Phrase }),
+          module,
+        ),
+      );
+      return end;
+    } catch (err) {
+      entry.fail(failureText(err));
+      throw err;
+    } finally {
+      this.#release.resolve();
+    }
+  }
+
   /** Its command is over, and went well. */
   async end(): Promise<void> {
     if (this.#hasMore()) {
@@ -493,6 +550,9 @@ class RunTask implements ReturnedTask {
       this.#endNow();
     } else if (this.#input.module.context.signal?.aborted)
       this.#entry.stop("Cancelled");
+    // Another of its command, which went on at the same time, failed.
+    else if (this.#busy && !this.#failed)
+      this.#entry.stop("No longer waited for");
     else if (err instanceof ControlFlowSignal) this.#entry.stop("Stopped");
     else {
       const why = failureText(err);
@@ -804,6 +864,12 @@ class RunTask implements ReturnedTask {
         of.started?.(outcome.receipt);
         if (!simulation) openTask(of);
       }
+      if (simulation && this.held()) {
+        settle(outcome);
+        this.#show({ detail: await readPhrase(reading.simulated!(), module) });
+        this.#placed.resolve();
+        return this.#release.promise;
+      }
       if (simulation) {
         settle(outcome);
         return entry.done(await readPhrase(reading.simulated!(), module));
@@ -872,6 +938,7 @@ class RunTask implements ReturnedTask {
     { kind, reason }: Exclude<ActionOutcome, { kind: "confirmed" }>,
     said = reason,
   ): void {
+    if (kind !== "reverted") this.#unknown = reason;
     if (kind === "unknown" || (kind === "not-sent" && said !== reason))
       this.#finish(said);
     // Where it stood stays said: "Signed. Not sent (dry run)".
@@ -931,6 +998,7 @@ export function createCommandReport(given: Omit<TaskInput, "turn">): {
     report: {
       ...createReport(input),
       simulation,
+      passed: () => entries.passed(),
       task: (title, options = {}) => {
         const task = new RunTask(input, title, options);
         tasks.push(task);

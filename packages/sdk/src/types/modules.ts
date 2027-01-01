@@ -322,7 +322,11 @@ export type NodesInterpreters = {
    *  beside their options. Absent where no script runs. */
   report?: CommandReport;
   /** Where the command leaves what it gives, in the order it declares. */
-  outputs?: { values: Value[] };
+  outputs?: {
+    values: Value[];
+    /** What the line still waits for once its actions were sent. */
+    after?(report: CommandReport): Promise<void>;
+  };
 };
 
 export type CommandFunction<T extends Module = Module> = (
@@ -410,6 +414,10 @@ export interface ICommand<
   description?: string;
   /** Whether this command may run inside an atomic batch context. */
   batchable?: BatchableSpec;
+  /** When the script goes on after it, if that is once its task ended. */
+  waits?: string;
+  /** Its block is no batch, but its calls go out as one transaction. */
+  sendsTogether?: boolean;
   /** Whether this command opens an atomic batch context around its block
    *  body (`batch`, `connect`, `forward`). */
   createsBatchContext?: boolean;

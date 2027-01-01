@@ -1,10 +1,10 @@
 import type { PublicClient } from "viem";
 import type { ExpressionInput, StepValue } from "../onchain/value";
 import type { Phrase, Said } from "../utils/phrase";
-import type { TaskReference } from "../utils/taskReference";
+import type { TaskEnd, TaskReference } from "../utils/taskReference";
 import type { Action } from "./actions";
 import type { ActionOutcome } from "./outcomes";
-import type { Report } from "./report";
+import type { CommandReport, Report } from "./report";
 
 /** What a command does, as steps. The runtime counts them, shows them in
  *  one entry and ends it, also when the command throws or the run is
@@ -107,6 +107,8 @@ export interface Task {
       /** The task it follows, which a script can wait for: the two share
        *  this reading. */
       of?: TaskReference;
+      /** The script goes on once it ended well: `waits` of the command. */
+      holds?: boolean;
     },
   ): this;
 
@@ -266,4 +268,8 @@ export const returned: unique symbol = Symbol("returned");
 export interface ReturnedTask extends Task {
   /** Its command returned it: gives the actions to send. */
   [returned](): Promise<Action[]>;
+  /** What the script waits for once its actions are sent, and how that
+   *  ended. Undefined when it goes on at once. */
+  held?(): TaskReference | undefined;
+  hold?(report: CommandReport): Promise<TaskEnd | undefined>;
 }

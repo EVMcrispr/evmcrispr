@@ -13,5 +13,6 @@ export const silentReport: CommandReport = {
   busy() {},
   task: notRunning,
   entry: notRunning,
+  passed() {},
   simulation: false,
 };

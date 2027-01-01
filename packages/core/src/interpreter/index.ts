@@ -7,6 +7,7 @@ import type {
   BlockExpressionNode,
   CallExpressionNode,
   CommandExpressionNode,
+  CommandReport,
   Data,
   DestructurePatternNode,
   DestructureSlot,
@@ -1023,10 +1024,14 @@ export function makeExecutionResolveCommand(
      * matches. Revert clauses never see any of this: a line carrying only
      * `-!>` / `-?!>` propagates its pre-send failure untouched.
      */
-    const captureCommandFailure = async (err: unknown): Promise<boolean> => {
+    const captureCommandFailure = async (
+      err: unknown,
+      /** It was sent, and then did not end well: nothing is undone. */
+      sent = false,
+    ): Promise<boolean> => {
       // A refused composition leaves no calls, predicted addresses or
       // assignments behind. An actual dispatch cannot be rolled back.
-      if (checkpoint) {
+      if (checkpoint && !sent) {
         if (input.dispatchCount() !== dispatchCount) return false;
         checkpoint.restoreBindings();
         restoreReservations();
@@ -1072,7 +1077,11 @@ export function makeExecutionResolveCommand(
     // itself through `carry`).
     const frame: ProvenanceFrame = { collected: [], carried: false };
     let res: Action[] | void;
-    const outputs: { values: Value[] } = { values: [] };
+    /** Runs a part of the command with a report of its own. */
+    let reported:
+      | ((run: (report: CommandReport) => Promise<unknown>) => Promise<unknown>)
+      | undefined;
+    const outputs: NonNullable<NodesInterpreters["outputs"]> = { values: [] };
     /** Names what the command gave. One that failed gave nothing, whatever
      *  the names had before. */
     const nameOutputs = (given: readonly Value[] | undefined) => {
@@ -1135,31 +1144,35 @@ export function makeExecutionResolveCommand(
           target.localName === c.name ? c : { ...c, name: target.localName };
         const { module } = target;
         const entries = input.entries();
-        res = await entries.during(async (busy) => {
-          const tasks = createCommandReport({
-            entries,
-            module,
-            busy,
-            simulation: simulated,
-            names: input.names(),
-            interpreters: commandInterpreters,
-            realRun: input.realRun,
-            of: input.placeOf(c),
-            carry,
-            box: defines ? undefined : box,
-          });
-          try {
-            const actions = await module.interpretCommand(localNode, {
-              ...commandInterpreters,
-              report: tasks.report,
+        reported = (run) =>
+          entries.during(async (busy) => {
+            const tasks = createCommandReport({
+              entries,
+              module,
+              busy,
+              simulation: simulated,
+              names: input.names(),
+              interpreters: commandInterpreters,
+              realRun: input.realRun,
+              of: input.placeOf(c),
+              carry,
+              box: defines ? undefined : box,
             });
-            await tasks.end();
-            return actions;
-          } catch (err) {
-            await tasks.fail(err);
-            throw err;
-          }
-        });
+            try {
+              const given = await run(tasks.report);
+              await tasks.end();
+              return given;
+            } catch (err) {
+              await tasks.fail(err);
+              throw err;
+            }
+          });
+        res = (await reported((report) =>
+          module.interpretCommand(localNode, {
+            ...commandInterpreters,
+            report,
+          }),
+        )) as Action[] | void;
       }
       if (defines) box?.close();
     } catch (err) {
@@ -1194,15 +1207,17 @@ export function makeExecutionResolveCommand(
     options?.provenance?.collected.push(...produced);
     try {
       // The line composed: a required refusal is an assertion failure
-      // before anything is sent, an optional one reads `false`.
-      if (refusal.length > 0) {
-        if (captureListRequiresFailure(refusal)) {
+      // before anything is sent, an optional one reads `false`. One that
+      // waits for its task can still be refused by how that ends.
+      const notRefused = (over: boolean) => {
+        if (refusal.length === 0) return;
+        if (over && captureListRequiresFailure(refusal))
           throw new ErrorException(
             "expected the line to refuse, but it succeeded",
           );
-        }
         setBoolVarsFalse(refusal, input.bindings);
-      }
+      };
+      notRefused(!outputs.after);
       let reverted = false;
       const nothingSent = input.dispatchCount() === dispatchCount;
       const actions = await input.executeWithCaptures(
@@ -1217,6 +1232,17 @@ export function makeExecutionResolveCommand(
           if (first && nothingSent) restoreReservations();
         },
       );
+      const { after } = outputs;
+      if (after) {
+        try {
+          if (!reverted) await reported!(after);
+        } catch (err) {
+          if (!(await captureCommandFailure(err, true))) throw err;
+          nameOutputs(undefined);
+          return trackBatchActions(actions);
+        }
+        notRefused(true);
+      }
       nameOutputs(reverted ? undefined : outputs.values);
       if (
         actions &&

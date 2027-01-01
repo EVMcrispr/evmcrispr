@@ -9,4 +9,6 @@ export interface OutputDef {
   description?: string;
   /** Any number of values, which depend on the arguments. */
   rest?: boolean;
+  /** What its task gave: there is none with `--async true`. */
+  waited?: boolean;
 }

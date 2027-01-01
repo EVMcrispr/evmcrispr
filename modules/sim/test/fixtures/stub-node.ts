@@ -26,7 +26,7 @@ export function stubNode(accounts: Record<string, StubAccount>) {
   const byAddress = new Map(
     Object.entries(accounts).map(([a, account]) => [a.toLowerCase(), account]),
   );
-  const answer = ({ id, method, params }: any) => {
+  const answer = ({ id, method, params = [] }: any) => {
     asked.push({ method, params });
     if (method === "eth_getStorageAt" && failing.has(BigInt(params[1])))
       return {
@@ -44,6 +44,7 @@ export function stubNode(accounts: Record<string, StubAccount>) {
         ...head,
         hash: numberToHex(0x64, { size: 32 }),
       }),
+      eth_chainId: () => answers.eth_chainId ?? "0x64",
       eth_getBalance: () => numberToHex(account?.balance ?? 0n),
       eth_getTransactionCount: () => numberToHex(account?.nonce ?? 0),
       eth_getCode: () => account?.code ?? "0x",

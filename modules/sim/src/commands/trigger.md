@@ -36,7 +36,7 @@ sim:trigger <task> <event>
 load sim
 load cow
 sim:fork --on gnosis (
-  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.1e18 => [$order]
+  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.1e18 --async true => [$order]
   sim:trigger $order expire
   wait for $order -/> Expired
 )
@@ -44,7 +44,9 @@ sim:fork --on gnosis (
 
 ## Notes
 
-- Nothing happens to a task by itself in a simulation: switching chains,
+- It is for the task of a line with `--async true`: without it the line
+  itself makes its task end well before the next one runs.
+- Nothing else happens to a task by itself in a simulation: switching chains,
   reading or waiting for a duration leave it pending. `wait for $task` makes
   it end well, and `sim:trigger` says something else.
 - An event can leave its task pending. It never makes the next one happen.

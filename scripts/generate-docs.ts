@@ -865,9 +865,9 @@ function generateCommandDoc(mod: ModuleInfo, cmd: CommandMeta): string {
     lines.push("");
     lines.push("| Name | Type | Description |");
     lines.push("|------|------|-------------|");
-    for (const { name, type = "any", rest, description } of cmd.outputs)
+    for (const { name, type = "any", rest, waited, description } of cmd.outputs)
       lines.push(
-        `| \`${rest ? "..." : ""}${name}\` | \`${Array.isArray(type) ? type.join(" \\| ") : type}\` | ${description ?? ""} |`,
+        `| \`${rest ? "..." : ""}${name}\` | \`${Array.isArray(type) ? type.join(" \\| ") : type}\` | ${description ?? ""}${waited ? ". Not with `--async true`" : ""} |`,
       );
     lines.push("");
   }

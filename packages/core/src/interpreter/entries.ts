@@ -365,6 +365,11 @@ export class EntryRegistry {
     }
   }
 
+  /** The script waited: what it reads next is of a new block. */
+  passed(): void {
+    this.#input.onPoll?.(false);
+  }
+
   async #poll(
     open: Open,
     step: () => Promise<"continue" | "stop">,

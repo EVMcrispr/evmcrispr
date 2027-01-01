@@ -55,7 +55,7 @@ import {
   wrongKeyword,
 } from "./schema";
 import { silentReport } from "./silentReport";
-import { asTask, TaskReference } from "./taskReference";
+import { asTask, TaskReference, taskValues } from "./taskReference";
 import { type Data, text, type Value } from "./value";
 
 type ExtractResult = { ok: true; value: any } | { ok: false };
@@ -122,6 +122,9 @@ export interface CommandContext<
   report: CommandReport;
   /** Leaves one of the command's `outputs`, for `=> [$name]`. */
   output(name: string, value: Data | TaskReference): void;
+  /** Whether the script waits for its task here (see `waits` of the
+   *  command): give it to `holds` of `task.wait`. */
+  waits: boolean;
 }
 
 export interface CommandConfig<
@@ -163,6 +166,13 @@ export interface CommandConfig<
    *  (batch / connect / forward). Default true. A function receives the
    *  parsed args and opts; return true, false, or a string reason. */
   batchable?: BatchableSpec;
+  /** The script goes on once its task ended well, and this says when that
+   *  is: "until the transfer arrives". It takes the option `async`
+   *  (bool), and needs it where nothing is sent before the block is over. */
+  waits?: string;
+  /** Its block is no batch, but all its calls go out as one transaction
+   *  once it is over: a command that waits cannot do it there. */
+  sendsTogether?: boolean;
   /** Whether this command opens an atomic batch context around its block
    *  body (`batch`, `connect`, `forward`). Commands nested in that block
    *  with `batchable: false` are rejected. Used by the static analyzer to
@@ -187,6 +197,44 @@ export function checkOutputs(
   );
 }
 
+const ASYNC = "async";
+
+/** What a line may name and capture of a command that waits for its task:
+ *  how that ends is not known to one that does not wait. */
+function checkWaited(
+  { outputCapture, errorCaptures = [] }: CommandExpressionNode,
+  name: string,
+  outputs: readonly OutputDef[] = [],
+  errors: object,
+  waits: boolean,
+  runs: boolean,
+): void {
+  const refusal = errorCaptures.find(
+    ({ timing, errorName }) =>
+      timing === "refusal" && errorName && Object.hasOwn(errors, errorName),
+  );
+  const task = outputs[0]?.name;
+  if (refusal && !waits)
+    throw new ErrorException(
+      `with --async true the line is over before its ${task} can end: capture ${refusal.errorName} in \`wait for $${task}\``,
+    );
+  if (refusal && !refusal.optional && !runs)
+    throw new ErrorException(
+      `whether ${name} ends as ${refusal.errorName} is known when the script runs`,
+    );
+  if (!outputCapture || (waits && runs)) return;
+  const known = outputs.filter(({ waited }) => !waited);
+  if (outputCapture.length <= known.length) return;
+  if (waits)
+    throw new ErrorException(
+      `what ${name} gives after \`${known.map((o) => `$${o.name}`).join(" ")}\` is known when the script runs`,
+    );
+  const rest = outputs.filter(({ waited }) => waited);
+  throw new ErrorException(
+    `with --async true only the task of ${name} can be named: \`wait for $${known[0]?.name} => [${rest.map((o) => `$${o.name}`).join(" ")}]\` gives the rest`,
+  );
+}
+
 export function defineCommand<
   M extends Module,
   const E extends DeclaredErrors = NoDeclaredErrors,
@@ -201,6 +249,12 @@ export function defineCommand<
   );
 
   const arityMeta = prepareCommandArity(argDefs);
+  const batchableSpec: BatchableSpec =
+    config.waits === undefined
+      ? (config.batchable ?? true)
+      : (_args, given) =>
+          given[ASYNC] === true ||
+          `${config.name} waits ${config.waits}, and nothing is sent before this block is over: add --async true`;
 
   // Validated (and deeply frozen) once, when the command is defined: a
   // malformed declaration must not wait for a failing run to be noticed.
@@ -455,8 +509,10 @@ export function defineCommand<
       // 8. Enforce batch compatibility before the user's run function, so
       // non-batchable commands can't mutate interpreter state (e.g. switch
       // changing the active chain) before being rejected.
-      if (interpreters.batchContext) {
-        const batchable = config.batchable ?? true;
+      const apart =
+        interpreters.batchContext ?? (config.waits && interpreters.carried);
+      if (apart) {
+        const batchable = batchableSpec;
         const verdict =
           typeof batchable === "function"
             ? batchable(parsedArgs, parsedOpts)
@@ -465,10 +521,21 @@ export function defineCommand<
           throw new ErrorException(
             typeof verdict === "string"
               ? verdict
-              : `command "${config.name}" cannot be used inside ${interpreters.batchContext.name}`,
+              : `command "${config.name}" cannot be used inside ${interpreters.batchContext?.name ?? "this block"}`,
           );
         }
       }
+
+      const waits = config.waits !== undefined && parsedOpts[ASYNC] !== true;
+      if (config.waits !== undefined)
+        checkWaited(
+          c,
+          config.name,
+          config.outputs,
+          errors,
+          waits,
+          interpreters.simulation || interpreters.actionCallback !== undefined,
+        );
 
       // 9. Call user's run function
       const invoke = async (): Promise<Action[] | void> => {
@@ -500,14 +567,28 @@ export function defineCommand<
           interpreters,
           report: interpreters.report ?? silentReport,
           output,
+          waits,
         });
         if (smartApi && c.outputCapture && config.outputs && !given.size)
           throw new ErrorException(
             `${config.name} gives nothing to name in a smart batch`,
           );
-        return result && returned in result
-          ? (result as ReturnedTask)[returned]()
-          : (result as Action[] | void);
+        if (!result || !(returned in result)) return result as Action[] | void;
+        const task = result as ReturnedTask;
+        const actions = await task[returned]();
+        const held = task.held?.();
+        if (held && interpreters.outputs)
+          interpreters.outputs.after = async (report) => {
+            const values = await taskValues(
+              held,
+              await task.hold!(report),
+              (refusal, why) => fail(refusal as never, why as never),
+            );
+            held.kind.outputs?.forEach(({ name }, i) => {
+              if (values[i] !== undefined) output(name, values[i]);
+            });
+          };
+        return actions;
       };
       const result = smartApi
         ? await smartApi.withSmartCompileContext(module, compileCtx!, invoke)
@@ -532,7 +613,9 @@ export function defineCommand<
     errors,
     completions: config.completions,
     description: config.description,
-    batchable: config.batchable,
+    waits: config.waits,
+    sendsTogether: config.sendsTogether,
+    batchable: config.waits === undefined ? config.batchable : batchableSpec,
     createsBatchContext: config.createsBatchContext,
     experimental: config.experimental,
   };

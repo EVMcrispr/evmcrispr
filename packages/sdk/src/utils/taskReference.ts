@@ -212,6 +212,45 @@ export function endLive(task: TaskReference, end: TaskEnd | undefined): void {
     task.live = { outcome: { detail, value: end.value ?? [] } };
 }
 
+/** What a task gives to a script that waited for it. When it did not end
+ *  well it says why, through `fail` if that is one of the refusals of the
+ *  command. */
+export async function taskValues(
+  task: TaskReference,
+  end: TaskEnd | undefined,
+  fail: (refusal: TaskRefusal, why: string) => never,
+  /** Said before why, to tell it from others. */
+  which = "",
+): Promise<Data[]> {
+  const { noun } = task.kind;
+  if (!end?.end)
+    throw new ErrorException(
+      `${which}how the ${noun} ends is not known: nobody follows it any more`,
+    );
+  const why = `${which}${await detailOf(task, end.detail)}`;
+  if (end.next === "later")
+    throw new ErrorException(
+      `the ${noun} is too far from its end to wait for it: ${why}`,
+    );
+  if (end.end === "done") return end.value ?? [];
+  if (end.refusal) fail(end.refusal, why);
+  throw new ErrorException(why);
+}
+
+/** Makes the task end well in a simulation, unless it ended already. */
+export async function complete(
+  task: TaskReference,
+  report: CommandReport,
+): Promise<TaskEnd> {
+  const outcome =
+    simulatedOutcome(task) ??
+    (await happen(task, task.kind.completes, {}, report));
+  if (!outcome)
+    throw new ErrorException(`the ${task.kind.noun} is still pending`);
+  const { detail, value, refusal } = outcome;
+  return { detail, value, refusal, end: refusal ? "failed" : "done" };
+}
+
 /** A task of a fork that is over, or of another run, is nowhere. */
 export function checkReal(task: TaskReference): void {
   if (task.simulated && !task.module.context.simulation)

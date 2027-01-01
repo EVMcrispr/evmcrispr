@@ -6,6 +6,7 @@ import {
 import type {
   ArgDef,
   ArrayExpressionNode,
+  BatchableSpec,
   BindingsManager,
   BlockExpressionNode,
   CallExpressionNode,
@@ -102,6 +103,41 @@ import {
  *  stack. `smart` marks a smart batch: its compile-faced reads evaluate
  *  on-chain, so the non-batchable-helper gate is lifted for helpers with
  *  a `name!` sibling. */
+/** What a command that looks at its options says of a batch, when those it
+ *  looks at are written in the line. */
+function batchableAsWritten(
+  c: CommandExpressionNode,
+  batchable: Extract<BatchableSpec, (...given: any[]) => unknown>,
+): boolean | string | undefined {
+  let unknown = false;
+  const opts = new Proxy(Object.create(null), {
+    get(_, name) {
+      const value = c.opts.find((opt) => opt.name === name)?.value;
+      if (!value) return undefined;
+      if (value.type === NodeType.BoolLiteral) return value.value;
+      if (
+        value.type === NodeType.Bareword ||
+        value.type === NodeType.StringLiteral
+      )
+        return value.value;
+      unknown = true;
+      return undefined;
+    },
+  });
+  const args = new Proxy(Object.create(null), {
+    get() {
+      unknown = true;
+      return undefined;
+    },
+  });
+  try {
+    const verdict = batchable(args, opts);
+    return unknown ? undefined : verdict;
+  } catch {
+    return undefined;
+  }
+}
+
 interface BatchFrame {
   name: string;
   smart?: boolean;
@@ -381,6 +417,8 @@ interface AnalyzerMeta {
 export class SemanticAnalyzer {
   #schemas: ModuleSchemaProvider;
   #diagnostics: ParseDiagnostic[] = [];
+  /** The blocks around that are no batch and send their calls as one. */
+  #together: BatchFrame[] = [];
   /** Variables defined earlier in document order (monotonic — never popped,
    *  so cross-scope references stay lenient). */
   #definedSoFar = new Set<string>();
@@ -1103,6 +1141,8 @@ export class SemanticAnalyzer {
       this.#checkKeywords(c, cmd);
       this.#checkLiteralTypes(c, cmd);
       if (batchStack.length > 0) this.#checkBatchable(c, cmd, batchStack);
+      else if (cmd.waits && this.#together.length)
+        this.#checkBatchable(c, cmd, this.#together);
       this.#checkVariableUses(c, cmd);
       this.#checkOnchainReadHops(c, cmd);
       this.#checkConfigDefPositions(c, cmd);
@@ -1246,7 +1286,9 @@ export class SemanticAnalyzer {
           : batchStack;
       const beforeRuntime = new Set(this.#runtimeNames);
       const beforeDefined = new Set(this.#definedSoFar);
+      if (cmd?.sendsTogether) this.#together.push({ name: c.name });
       await this.#check(blk.body, nextStack);
+      if (cmd?.sendsTogether) this.#together.pop();
       if (c.name === "if" && this.#containsRuntime(c.args[0])) {
         this.#runtimeNames = beforeRuntime;
         this.#definedSoFar = beforeDefined;
@@ -1750,11 +1792,16 @@ export class SemanticAnalyzer {
     cmd: ICommand,
     batchStack: BatchFrame[],
   ): void {
-    if (cmd.batchable === false) {
+    const verdict =
+      typeof cmd.batchable === "function"
+        ? batchableAsWritten(c, cmd.batchable)
+        : cmd.batchable;
+    if (verdict === false || typeof verdict === "string") {
+      const why = verdict ? `: ${verdict}` : ".";
       this.#diagnostics.push(
         diag(
           c,
-          `"${c.name}" cannot be used inside ${batchStack[batchStack.length - 1].name}.`,
+          `"${c.name}" cannot be used inside ${batchStack[batchStack.length - 1].name}${why}`,
           "not-batchable",
         ),
       );
