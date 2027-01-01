@@ -592,6 +592,14 @@ ${script("$second")}
     );
     expect(await allowance(outer)).toBe(5n * total);
     expect(replaced(covered)).toEqual([]);
+    // So it is in a smart block, which decides when it runs.
+    await run(
+      `load safe\nsafe:execute ${outer} !(\n${script("$smart")}\n)`,
+      true,
+      covered,
+    );
+    expect(await allowance(outer)).toBe(5n * total);
+    expect(replaced(covered)).toEqual([]);
 
     // A short one is set to the order's total, not raised by it, and the
     // allowance it replaces is named.

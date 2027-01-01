@@ -561,7 +561,10 @@ function describeSmartBatch(
       const fixed = step.condition
         ? conditionalCallFields(step.execution, step.condition.operand?.param)
         : fixedCallFields(step.execution);
-      if (!step.condition && fixed?.to && fixed.value !== null && fixed.data)
+      const runs =
+        step.condition &&
+        `Runs only ${step.onlyIf ?? "if its condition holds"}.`;
+      if (fixed?.to && fixed.value !== null && fixed.data)
         return {
           label: step.label,
           call: describeCall(
@@ -569,6 +572,7 @@ function describeSmartBatch(
             chains,
             plan.chainId,
           ),
+          ...(runs ? { note: runs } : {}),
         };
       const call = step.call;
       const target = fixed
@@ -592,6 +596,7 @@ function describeSmartBatch(
         label: step.label,
         ...(warnings.length ? { warnings } : {}),
         note: [
+          runs,
           [
             target,
             signature,

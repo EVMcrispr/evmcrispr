@@ -1,5 +1,6 @@
 import { type Address, type Hex, numberToHex } from "viem";
 import type {
+  Live,
   PlannedCall,
   SmartBatchAction,
   SmartBatchPlan,
@@ -29,6 +30,9 @@ export interface TransactionAction {
   written?: string;
   /** Compiler-only call descriptor. Executors must reject unlowered calls. */
   plannedCall?: PlannedCall;
+  /** Compiler-only: a smart batch makes this call only when `holds` is true
+   *  at its turn. `says` is that in words: "if the allowance is too low". */
+  onlyIf?: { holds: Live; says: string };
   /** Plain CREATE address bound in the script. Check the mined address
    *  before later commands use it. Never a field of the signed request. */
   expectedContractAddress?: Address;

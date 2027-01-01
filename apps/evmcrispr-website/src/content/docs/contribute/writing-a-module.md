@@ -375,7 +375,7 @@ same way:
 | `parseAmountOrMax(value, module)` | `@evmcrispr/sdk/onchain` | The same, or the word `max` |
 | `defineReadHelper({ …, read })` | `@evmcrispr/sdk/onchain` | A helper that returns what one function of a contract answers, with both its faces |
 | `defineValueHelper({ …, value })` | `@evmcrispr/sdk/onchain` | A helper that returns a value made of a few reads, written once for both its faces with `read`, `add`, `sub`, `div`, `pow`, `mulDiv`, `gt`, `eq`, `ne`, `when` and `orElse` |
-| `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first; none with `--no-approve` |
+| `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first; none with `--no-approve`. In a smart batch each runs only if the allowance is too low then |
 | `tokenSymbolCompletions(ctx, { cacheKey, url })` | `@evmcrispr/sdk` | The symbols of a token list, for an argument that takes one |
 | `pctToBps`, `applySlippageDown`, `applySlippageUp`, `defaultDeadline` | `@evmcrispr/sdk` | What `--slippage` and a missing `--deadline` mean for a trade |
 | `isContract(client, address)` | `@evmcrispr/sdk` | Whether an address is a contract; an account that delegates (EIP-7702) is not |

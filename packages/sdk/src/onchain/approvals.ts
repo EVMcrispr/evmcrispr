@@ -1,14 +1,14 @@
 import type { Address, PublicClient } from "viem";
 import { erc20Abi, parseAbiItem, zeroAddress } from "viem";
 import type { Module } from "../Module";
-import type { Action } from "../types";
+import type { Action, TransactionAction } from "../types";
 import { described } from "../utils/described";
 import { encodeAction } from "../utils/encoders";
 import { Num } from "../utils/Num";
 import { phrase, tokenAmount } from "../utils/phrase";
-import { getSmartCompileContext } from "./smart";
-import { type SmartAmount, smartArithmetic } from "./smart-amounts";
-import { isRuntimeValue } from "./smart-types";
+import { getSmartCompileContext, smartAnd } from "./smart";
+import { type SmartAmount, smartArithmetic, smartRead } from "./smart-amounts";
+import { isRuntimeValue, type Live } from "./smart-types";
 
 const allowanceAbi = parseAbiItem(
   "function allowance(address owner, address spender) view returns (uint256)",
@@ -156,8 +156,8 @@ export async function withoutReservations<T>(
  * nothing when the current allowance suffices, an exact-amount approve when
  * it does not, plus a zero-reset first when there is an allowance to replace
  * and the token refuses to (see `approvalNeedsReset`). A smart batch learns
- * the allowance only when it runs, so it always approves, and resets first
- * whenever the token is one that needs it. What open orders may still spend
+ * the allowance only when it runs: it has the same calls, and each is made
+ * only if the allowance asks for it at that moment. What open orders may still spend
  * (`reserveAllowance`) is approved with it. In "exact" mode the allowance
  * itself is requested, so even a higher allowance must be replaced.
  */
@@ -182,11 +182,49 @@ export async function buildApprovalActions(
     const total = isRuntimeValue(needed)
       ? await ctx.interpreters.batchContext!.smartState!.snapshot(ctx, needed)
       : needed;
-    const approve = (value: SmartAmount) =>
-      encodeAction(token, "approve(address,uint256)", [spender, value]);
+    // Read at the turn of each call: what comes before it may change it.
+    const allowance = smartRead(
+      module,
+      token,
+      "allowance(address,address) view returns (uint256)",
+      [owner, spender],
+    );
+    const is = (name: "lt" | "gt", value: SmartAmount) =>
+      smartRead(
+        module,
+        ctx.operators,
+        `${name}(uint256,uint256) returns (bool)`,
+        [allowance, value],
+        { type: "bool" },
+      );
+    const exact = mode === "exact";
+    const approve = (value: SmartAmount, holds: Live): TransactionAction => ({
+      ...encodeAction(token, "approve(address,uint256)", [spender, value]),
+      ...(exact
+        ? {}
+        : { onlyIf: { holds, says: "if the allowance is too low" } }),
+    });
+    const lacks = is("lt", total);
+    const amount = { amount: tokenAmount(token, total) };
+    const approval = described(
+      approve(total, lacks),
+      exact
+        ? phrase("approve $amount", amount)
+        : phrase("approve $amount if the allowance is too low", amount),
+      { noun: "approval" },
+    );
     return (await approvalNeedsReset(client, token, spender))
-      ? [approve(0n), approve(total)]
-      : [approve(total)];
+      ? [
+          described(
+            approve(0n, smartAnd(ctx, is("gt", 0n), lacks)),
+            exact
+              ? "clear the old allowance"
+              : "clear the old allowance if it is too low",
+            { noun: "reset" },
+          ),
+          approval,
+        ]
+      : [approval];
   }
   if (isRuntimeValue(needed))
     throw new Error("runtime approval requires a smart batch");

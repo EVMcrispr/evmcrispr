@@ -800,7 +800,8 @@ assert @balance!(ETH $child) == 7
             data: encodeFunctionData({
               abi: protocolArtifact.abi,
               functionName: "approve",
-              args: [protocol, 50n],
+              // Too low for the 7 it deposits, so it is replaced.
+              args: [protocol, 5n],
             }),
           },
         ]),

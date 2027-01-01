@@ -476,9 +476,9 @@ describe("a smart batch", () => {
     const conditional = review.steps?.find((step) =>
       step.label.includes("conditional exec"),
     );
-    expect(conditional?.note).toContain(UNLIMITED);
-    expect(conditional?.note).toContain("0.000000000000000012 ETH");
-    expect(conditional?.note).toContain("condition");
+    expect(conditional?.call?.data).toBe(UNLIMITED);
+    expect(conditional?.call?.value).toContain("0.000000000000000012 ETH");
+    expect(conditional?.note).toBe("Runs only if its condition holds.");
   });
 
   test("a live spender cannot hide a fixed allowance or a fixed transfer recipient", async () => {

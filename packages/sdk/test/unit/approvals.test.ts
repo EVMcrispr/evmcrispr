@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Address, PublicClient } from "viem";
 import { decodeFunctionData, erc20Abi } from "viem";
 import type { Module } from "../../src/Module";
+import { CORE_ADDRESS, OPERATIONS_ADDRESS } from "../../src/onchain/addresses";
 import { buildApprovalActions } from "../../src/onchain/approvals";
 import { withSmartCompileContext } from "../../src/onchain/smart";
 import type { CompileCtx } from "../../src/onchain/types";
@@ -41,19 +42,35 @@ async function approved(
   const build = () =>
     buildApprovalActions(module, TOKEN, OWNER, SPENDER, 100n, mode);
   const actions = smart
-    ? await withSmartCompileContext(module, {} as CompileCtx, build)
+    ? await withSmartCompileContext(
+        module,
+        {
+          core: CORE_ADDRESS,
+          operators: OPERATIONS_ADDRESS,
+          interpreters: {
+            batchContext: {
+              smartState: { plan: { salt: "0x01" }, snapshots: new Map() },
+            },
+          },
+        } as unknown as CompileCtx,
+        build,
+      )
     : await build();
   const amounts = (actions as TransactionAction[]).map((action) => {
     const { args } = decodeFunctionData({ abi: erc20Abi, data: action.data! });
     return args![1] as bigint;
   });
-  return { amounts, probes };
+  const conditional = (actions as TransactionAction[]).map((a) => !!a.onlyIf);
+  return { amounts, probes, conditional };
 }
 
 describe("SDK > buildApprovalActions", () => {
   it("lowers a larger allowance only for an exact approval, respecting reset requirements", async () => {
     const probe = async () => [accepted, accepted];
-    expect(await approved(500n, probe)).toEqual({ amounts: [], probes: 0 });
+    expect(await approved(500n, probe)).toMatchObject({
+      amounts: [],
+      probes: 0,
+    });
     expect((await approved(500n, probe, false, "exact")).amounts).toEqual([
       100n,
     ]);
@@ -94,11 +111,26 @@ describe("SDK > buildApprovalActions", () => {
 
   it("asks nothing when there is no allowance to replace, or it suffices", async () => {
     const probe = async () => [accepted, accepted];
-    expect(await approved(0n, probe)).toEqual({ amounts: [100n], probes: 0 });
-    expect(await approved(100n, probe)).toEqual({ amounts: [], probes: 0 });
+    expect(await approved(0n, probe)).toMatchObject({
+      amounts: [100n],
+      probes: 0,
+    });
+    expect(await approved(100n, probe)).toMatchObject({
+      amounts: [],
+      probes: 0,
+    });
   });
 
-  it("approves once in a smart batch, and resets first only for a token that needs it", async () => {
+  it("leaves the decision to the chain in a smart batch, except for an exact approval", async () => {
+    const probe = async () => [accepted, refused];
+    expect((await approved(0n, probe, true)).conditional).toEqual([true, true]);
+    expect((await approved(0n, probe, true, "exact")).conditional).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it("has one approval in a smart batch, and a reset only for a token that needs it", async () => {
     // The allowance the batch will find is not known: 0 now says nothing.
     for (const allowance of [0n, 64n, 100n]) {
       expect(

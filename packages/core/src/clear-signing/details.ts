@@ -8,9 +8,11 @@ import {
   type TransactionAction,
 } from "@evmcrispr/sdk";
 import {
+  conditionalCallFields,
   fixedCallFields,
   hasRuntimeValue,
   isPlanRead,
+  type SmartBatchPlan,
 } from "@evmcrispr/sdk/onchain";
 import {
   type AbiFunction,
@@ -53,6 +55,8 @@ export interface SentCall {
   abi?: AbiFunction;
   /** Its arguments, when some are known only when it runs. */
   live?: readonly unknown[];
+  /** When it is made, if the chain decides whether it is. */
+  onlyIf?: string;
 }
 
 const LIVE = "a value known when it runs";
@@ -116,56 +120,67 @@ export function sentCalls(action: Action): SentCall[] {
   const plan = planOf(action);
   if (plan)
     return plan.steps.flatMap((step): SentCall[] => {
-      if (step.kind === "transaction")
-        return [
-          one(step.action, { chainId: plan.chainId, from: plan.account }),
-        ];
-      const { call } = step;
-      const fixed = fixedCallFields(step.execution);
-      if (fixed) {
-        const { to, value, data, selector } = fixed;
-        const sent = { chainId: plan.chainId, from: plan.account, to, value };
-        const abi = call?.rawData ? undefined : call?.abi;
-        if (data) return [{ ...sent, data, abi }];
-        // A live input may have a useful typed description, but a stale
-        // signature or fixed argument list cannot describe live bytes.
-        if (!step.condition) {
-          if (
-            call &&
-            abi &&
-            toFunctionSelector(abi) === selector.toLowerCase() &&
-            hasRuntimeValue(call.args)
-          )
-            return [{ ...sent, selector, abi, live: call.args }];
-          return [{ ...sent, selector }];
-        }
-      }
-      if (!call) return [];
-      const sent = {
-        chainId: plan.chainId,
-        from: plan.account,
-        to: isPlanRead(call.target) ? null : call.target,
-        value: isPlanRead(call.value) ? null : call.value,
-      };
-      // The ABI on a raw call is a compiler placeholder. A selector alone
-      // must never reach the registry as if it were the complete calldata.
-      if (call.rawInput) return [{ ...sent, selector: call.rawData }];
-      if (call.rawData) return [{ ...sent, data: call.rawData }];
-      return [
-        {
-          ...sent,
-          abi: call.abi,
-          ...(hasRuntimeValue(call.args)
-            ? { live: call.args }
-            : { data: encoded(call.abi, call.args) }),
-        },
-      ];
+      const calls = stepCalls(step, plan);
+      if (step.kind === "transaction" || !step.condition) return calls;
+      const onlyIf = step.onlyIf ?? "if its condition holds";
+      return calls.map((call) => ({ ...call, onlyIf }));
     });
   // A standalone assertion runs as eth_call. In a batch it is sent
   // atomically with the other calls, so it belongs in the review.
   if (isBatchedAction(action))
     return action.actions.map((inner) => one(inner, action));
   return isTransactionAction(action) && !action.readOnly ? [one(action)] : [];
+}
+
+/** The call of one step of a smart batch. */
+function stepCalls(
+  step: SmartBatchPlan["steps"][number],
+  plan: SmartBatchPlan,
+): SentCall[] {
+  if (step.kind === "transaction")
+    return [one(step.action, { chainId: plan.chainId, from: plan.account })];
+  const { call } = step;
+  const fixed = step.condition
+    ? conditionalCallFields(step.execution, step.condition.operand?.param)
+    : fixedCallFields(step.execution);
+  if (fixed) {
+    const { to, value, data, selector } = fixed;
+    const sent = { chainId: plan.chainId, from: plan.account, to, value };
+    const abi = call?.rawData ? undefined : call?.abi;
+    if (data) return [{ ...sent, data, abi }];
+    // A live input may have a useful typed description, but a stale
+    // signature or fixed argument list cannot describe live bytes.
+    if (!step.condition) {
+      if (
+        call &&
+        abi &&
+        toFunctionSelector(abi) === selector.toLowerCase() &&
+        hasRuntimeValue(call.args)
+      )
+        return [{ ...sent, selector, abi, live: call.args }];
+      return [{ ...sent, selector }];
+    }
+  }
+  if (!call) return [];
+  const sent = {
+    chainId: plan.chainId,
+    from: plan.account,
+    to: isPlanRead(call.target) ? null : call.target,
+    value: isPlanRead(call.value) ? null : call.value,
+  };
+  // The ABI on a raw call is a compiler placeholder. A selector alone
+  // must never reach the registry as if it were the complete calldata.
+  if (call.rawInput) return [{ ...sent, selector: call.rawData }];
+  if (call.rawData) return [{ ...sent, data: call.rawData }];
+  return [
+    {
+      ...sent,
+      abi: call.abi,
+      ...(hasRuntimeValue(call.args)
+        ? { live: call.args }
+        : { data: encoded(call.abi, call.args) }),
+    },
+  ];
 }
 
 const encoded = (abi: AbiFunction, args: readonly unknown[]) => {
@@ -328,11 +343,17 @@ export async function actionDetails(
   if (!calls.length) return [];
   const registry = await inTime(copy);
   return Promise.all(
-    calls.map(
-      async (call) =>
+    calls.map(async (call) => {
+      const details =
         (registry && (await clearDetails(call, registry, names))) ??
-        abiDetails(call, names),
-    ),
+        (await abiDetails(call, names));
+      return call.onlyIf
+        ? {
+            ...details,
+            fields: [...details.fields, ["Runs", `Only ${call.onlyIf}`]],
+          }
+        : details;
+    }),
   );
 }
 

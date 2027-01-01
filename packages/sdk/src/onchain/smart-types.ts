@@ -109,6 +109,9 @@ export type SmartBatchStep =
       dynamicFields?: string[];
       /** A snapshotted predicate; false skips the call and its input reads. */
       condition?: PlanRead;
+      /** When the call is made, if its command says so: "if the allowance is
+       *  too low". Only text. */
+      onlyIf?: string;
       reads?: { name: string; step: number; word: number }[];
       label: string;
       line?: number;

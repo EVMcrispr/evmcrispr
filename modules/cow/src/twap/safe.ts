@@ -166,7 +166,9 @@ export async function prepareOwnSafe(
   calls.push(...approvals);
   // What the chain allowed beyond this run's orders, which may belong to
   // an order of the Safe this script does not know.
-  if (!approvals.length || allowance <= reserved) return { calls };
+  // A smart block has the approval always, and skips it when the allowance
+  // covers the order.
+  if (allowance <= reserved || allowance >= reserved + total) return { calls };
   const fmt = await tokenAmountFormatter(module, token);
   return {
     calls,

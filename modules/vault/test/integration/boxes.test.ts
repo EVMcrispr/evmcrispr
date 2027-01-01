@@ -88,4 +88,18 @@ describe("Vault > boxes", () => {
       detail: "No longer pending: claimed or cancelled",
     });
   });
+
+  it("says in the box of a smart batch that an approval may not be needed", async () => {
+    const { last } = await runBoxes(
+      `load vault\nbatch !(\n  vault:deposit 80e18 into ${VAULT} --to @me\n)`,
+      {
+        reads: reads({
+          "supportsInterface(bytes4) view returns (bool)": false,
+        }),
+      },
+    );
+    expect(JSON.stringify(last)).toContain(
+      "pprove 80 WXDAI if the allowance is too low",
+    );
+  });
 });

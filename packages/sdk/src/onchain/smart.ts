@@ -336,6 +336,17 @@ function rejectEnvelope(action: TransactionAction, plan: SmartBatchPlan): void {
   assertCallOptions(action, "smart batch");
 }
 
+/** `value` where `condition` holds, and false where it does not, unread. */
+export const smartAnd = (ctx: CompileCtx, condition: Live, value: Live): Live =>
+  runtimeValue(
+    staticCallParam(
+      ctx.core,
+      encodeCond(condition.param, value.param, rawParam(toWord(0n))),
+    ),
+    { type: "bool" },
+    value.batchId,
+  );
+
 /** Combine lexical branches with all enclosing loop continuation flags. */
 export function smartCondition(ctx: CompileCtx): Live | undefined {
   const state = ctx.interpreters.batchContext?.smartState;
@@ -344,16 +355,7 @@ export function smartCondition(ctx: CompileCtx): Live | undefined {
   for (let loop = state.loop; loop; loop = loop.parent) {
     for (const flag of [loop.active, loop.iteration]) {
       if (!flag) continue;
-      condition = condition
-        ? runtimeValue(
-            staticCallParam(
-              ctx.core,
-              encodeCond(flag.param, condition.param, rawParam(toWord(0n))),
-            ),
-            { type: "bool" },
-            state.plan.salt,
-          )
-        : flag;
+      condition = condition ? smartAnd(ctx, flag, condition) : flag;
     }
   }
   return condition;
@@ -362,6 +364,8 @@ export function smartCondition(ctx: CompileCtx): Live | undefined {
 /** Which action of a command each step makes, for the box of the batch. Apart
  *  from the plan, which is only data. */
 const actionOf = new WeakMap<SmartBatchStep, Action>();
+/** The steps that a condition of the script may skip. */
+const inBranch = new WeakSet<SmartBatchStep>();
 
 /** The actions a plan makes, in order, and whether each waits for a condition
  *  that is decided on chain. */
@@ -374,7 +378,7 @@ export const plannedActions = (
       ? [
           {
             action,
-            conditional: step.kind === "composable" && !!step.condition,
+            conditional: inBranch.has(step),
           },
         ]
       : [];
@@ -513,8 +517,8 @@ export function createSmartBatchState(
           smartState: state,
         },
       });
-      const condition = smartCondition(ctx);
-      if (condition && node.returnCapture)
+      const branch = smartCondition(ctx);
+      if (branch && node.returnCapture)
         throw new ErrorException(IN_A_CONDITION);
       // Check the whole command before publishing any steps or captures.
       if (!actions.every(isTransactionAction))
@@ -527,7 +531,13 @@ export function createSmartBatchState(
       for (const [i, action] of actions.entries()) {
         const call = getEncodedCall(action);
         const capture = i === primaryCall ? node.returnCapture : undefined;
-        const label = `${condition ? "conditional " : ""}${node.module ? `${node.module}:` : ""}${node.name}`;
+        const own = action.onlyIf;
+        if (own && capture) throw new ErrorException(IN_A_CONDITION);
+        const condition =
+          own && branch
+            ? smartAnd(ctx, branch, own.holds)
+            : (own?.holds ?? branch);
+        const label = `${branch ? "conditional " : ""}${node.module ? `${node.module}:` : ""}${node.name}`;
         let execution: ComposableExecution;
         if (call && (action.plannedCall || capture)) {
           if (action.receiptCheck)
@@ -751,11 +761,19 @@ export function createSmartBatchState(
           ...(typedCall ? { call: typedCall } : {}),
           dynamicFields,
           ...(condition ? { condition: planRead(condition) } : {}),
+          ...(own
+            ? {
+                onlyIf: branch
+                  ? `if its condition holds and ${own.says.replace(/^if /, "")}`
+                  : own.says,
+              }
+            : {}),
           reads,
           label,
           line: node.loc?.start.line,
         };
         actionOf.set(step, action);
+        if (branch) inBranch.add(step);
         steps.push(step);
       }
       // Only the primary call can bind outputs. Validate every action
