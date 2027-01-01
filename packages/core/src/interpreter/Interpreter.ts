@@ -162,6 +162,12 @@ export class Interpreter {
   #tokenNames!: NameSource;
   /** The current run sends to a host (an action callback exists). */
   #realRun = false;
+  /** The host simulates the whole run. */
+  #simulation = false;
+  /** Lines under way that are of a fork. */
+  #forkLines = 0;
+  /** The clients made here, which read the real chain. */
+  readonly #ownClients = new WeakSet<object>();
 
   #client: PublicClient | undefined;
   /** The client is the one of a fork (`sim:fork`). */
@@ -311,8 +317,22 @@ export class Interpreter {
     });
     ctx.resolveCommand = (c, interpreters, options) =>
       this.#origins.line(!options?.actionCallback, () =>
-        runCommand!(c, interpreters, options),
+        this.#inFork(options?.simulation === true, () =>
+          runCommand!(c, interpreters, options),
+        ),
       );
+  }
+
+  /** Counts the lines under way that are of a fork. The client says nothing
+   *  of it: a command may change it and put it back in the middle of one. */
+  async #inFork<T>(simulated: boolean, run: () => Promise<T>): Promise<T> {
+    if (!simulated) return run();
+    this.#forkLines++;
+    try {
+      return await run();
+    } finally {
+      this.#forkLines--;
+    }
   }
 
   #newCaptures() {
@@ -819,6 +839,9 @@ export class Interpreter {
     return {
       stdin: this.#stdin,
       dryRun: !this.#realRun,
+      get simulated() {
+        return self.#simulation || self.#forkLines > 0;
+      },
       signal: this.#signal,
       bindingsManager: this.bindingsManager,
       nonces: this.#nonces,
@@ -982,6 +1005,7 @@ export class Interpreter {
     this.#tokenNames = this.#newTokenNames();
     this.#sources = new SourceRegistry();
     this.#realRun = actionCallback !== undefined;
+    this.#simulation = options.simulation === true;
     this.#initStd();
     this.bindingsManager.setBindings(this.#buildStdBinding());
     try {
@@ -1086,8 +1110,9 @@ export class Interpreter {
 
   setClient(client: PublicClient): void {
     this.#client = client;
-    // A fork has no window: only the script changes its state.
-    this.#simulated = true;
+    // A fork has no window: only the script changes its state. One made here
+    // is being put back.
+    this.#simulated = !this.#ownClients.has(client);
     // Track the client's chain so subsequent helpers / commands see the
     // right chain id. Used by `sim:fork` to swap the active client to a
     // forked chain mid-execution.
@@ -1165,6 +1190,7 @@ export class Interpreter {
       chain,
       transport: this.#transportFor(chainId),
     }) as PublicClient;
+    this.#ownClients.add(client);
     this.#chainId = chainId;
     this.#simulated = false;
     this.#chain = chain;

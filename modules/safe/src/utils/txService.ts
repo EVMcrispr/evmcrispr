@@ -1,4 +1,9 @@
-import { chainLabel, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  ErrorException,
+  ErrorNotFound,
+  requireLive,
+} from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { getAddress, isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
@@ -65,9 +70,11 @@ const serviceFetch = async (
   const url = `${getServiceBaseUrl(module, chainId)}${path}`;
   const signal = module.context?.signal;
   signal?.throwIfAborted();
-  if (init?.method && module.context?.dryRun)
-    throw new ErrorException(
-      "A dry run cannot write to the Safe Transaction Service. Execute the script to submit it.",
+  if (init?.method)
+    requireLive(
+      module,
+      "Writing to the Safe Transaction Service",
+      "Execute the script to submit it",
     );
   const timeout = AbortSignal.timeout(30_000);
   const res = await fetch(url, {

@@ -6,6 +6,7 @@ import {
   ErrorException,
   encodeAction,
   phrase,
+  requireLive,
   wholeBytes,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, type Live } from "@evmcrispr/sdk/onchain";
@@ -347,6 +348,7 @@ const cctp: BridgeAdapter = {
         throw new ErrorException(
           "Circle's attestation expired. Run the claim directly outside a batch to request a new one.",
         );
+      requireLive(module, "Asking Circle to sign a transfer again");
       await requestReattestation(transfer.nonce, module.context?.signal);
       throw new ErrorException(
         "Circle's attestation for this transfer expired before it was received, so Circle was asked to sign it again. Claim again once @bridges:status reports claimable.",

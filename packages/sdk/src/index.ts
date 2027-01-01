@@ -226,6 +226,7 @@ export { commaListItems, listItems, lowerFirst } from "./utils/formatters";
 export { isCrossChainProxy } from "./utils/gateway";
 export { parseImportList } from "./utils/imports";
 export { assertTypedDataIntegers, mapJsonNumbers } from "./utils/json";
+export { requireLive } from "./utils/live";
 export { decodeLocalCall } from "./utils/localAbi";
 export {
   checkLogOrigin,

@@ -285,15 +285,21 @@ writes and `module.offchain` to record their effects for subsequent reads.
 
 Use `module.getClient()` for values going into one transaction, which share
 a block. To check a deadline or nonce after a wallet prompt, use
-`module.getLiveClient()`. Check `module.context.dryRun` and
-`interpreters.simulation` before writing to external services. An action
-callback can be missing inside a batch even during execution.
+`module.getLiveClient()`. An action callback can be missing inside a batch
+even during execution, so it does not say whether the run is live.
+
+Call `requireLive(module, "Writing to the service")` right before a command
+writes to an external service or sends a transaction with a key of its own.
+It throws in an editor preview, a simulation, a dry run and a cancelled run.
+Call it again after anything slow, such as filling the transaction, and
+before signing. What a simulation does instead comes before that call.
 
 Use these instead of writing them again, so that every module behaves the
 same way:
 
 | Name | From | What it does |
 |------|------|--------------|
+| `requireLive(module, does, instead?)` | `@evmcrispr/sdk` | Stops what the real world would see in a run that is not live or was cancelled |
 | `module.setVariable(name, value)` | the module | Stores what a command made in its `variable` argument |
 | `collectBlock(module, block, interpreters, { name, sender })` | `@evmcrispr/sdk` | Runs the block of a command that sends its calls itself, and returns its transactions |
 | `asCalls(actions, name)` | `@evmcrispr/sdk` | Those transactions as `(to, value, data)`, refusing deployments and delegatecalls |

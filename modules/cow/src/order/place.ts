@@ -13,6 +13,7 @@ import {
   isContract,
   lowerFirst,
   phrase,
+  requireLive,
   tokenAmount,
   tokenMeta,
 } from "@evmcrispr/sdk";
@@ -426,6 +427,7 @@ export async function placeOrder(
     },
   );
   await checkDeadline(module, validTo);
+  requireLive(module, "Placing a CoWSwap order");
   const uid = await postOrder(
     req.chainId,
     order,

@@ -1,4 +1,9 @@
-import { defineHelper, ErrorException, text as evmlText } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  text as evmlText,
+  requireLive,
+} from "@evmcrispr/sdk";
 import type Http from "..";
 
 const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH"]);
@@ -36,7 +41,6 @@ export default defineHelper({
   async run(
     module: Http,
     { url: { value: url }, method: methodArg, body: bodyArg, auth: authArg },
-    { interpreters },
   ) {
     const method = methodArg?.value;
     const body = bodyArg?.value;
@@ -73,13 +77,11 @@ export default defineHelper({
       throw new ErrorException(
         "@fetch: only unauthenticated reads are available while editing",
       );
-    if (interpreters.simulation && !read)
-      throw new ErrorException(
-        `@fetch: ${httpMethod} would send a real request during simulation. Use GET, HEAD or stdin: instead.`,
-      );
-    if (module.context.dryRun && !read)
-      throw new ErrorException(
-        `@fetch: ${httpMethod} cannot run during a dry run. Supply the response through stdin: or execute the script.`,
+    if (!read)
+      requireLive(
+        module,
+        `@fetch: ${httpMethod}`,
+        "Use GET or HEAD, or supply the response through stdin:",
       );
 
     const headers: Record<string, string> = {

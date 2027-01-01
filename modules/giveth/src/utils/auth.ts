@@ -1,5 +1,5 @@
 import type { CommandReport, Module } from "@evmcrispr/sdk";
-import { ErrorException, fetchJson } from "@evmcrispr/sdk";
+import { ErrorException, fetchJson, requireLive } from "@evmcrispr/sdk";
 
 import { getAddress, stringToHex } from "viem";
 import { CORS_PROXY_PREFIX, GIVETH_AUTH_URL } from "../addresses";
@@ -53,6 +53,7 @@ export async function givethLogin(
     params: [stringToHex(message), account],
   });
 
+  requireLive(module, "Signing in to Giveth");
   const authRes = await fetchJson(
     `${CORS_PROXY_PREFIX}${GIVETH_AUTH_URL}/authentication`,
     {

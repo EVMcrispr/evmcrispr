@@ -1,4 +1,9 @@
-import { defineHelper, ErrorException, text as evmlText } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  text as evmlText,
+  requireLive,
+} from "@evmcrispr/sdk";
 import type Std from "..";
 
 const IPFS_VAR_NAME = "ipfsJwt";
@@ -24,10 +29,11 @@ export default defineHelper({
       module.offchain.set(`std:ipfs:${cid}`, text);
       return evmlText(cid);
     }
-    if (module.context.dryRun)
-      throw new ErrorException(
-        "An IPFS upload cannot run during a dry run. Use simulate() for a local CID or execute the script to upload.",
-      );
+    requireLive(
+      module,
+      "An IPFS upload",
+      "Use simulate() for a local CID or execute the script to upload",
+    );
     const jwt = module.getConfigBinding(IPFS_VAR_NAME);
 
     if (!jwt) {

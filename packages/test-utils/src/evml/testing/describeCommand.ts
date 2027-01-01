@@ -74,6 +74,9 @@ export interface CommandTestConfig {
   /** Start the interpreter on this chain instead of gnosis. For faces that
    *  are chain-specific, e.g. the mainnet-only `@ens:*!` reads. */
   chainId?: number;
+  /** Runs the cases and the examples live, for a command that acts by
+   *  itself: this answers what they send. Without it they are prepared. */
+  onAction?: NonNullable<Parameters<typeof createInterpreter>[2]>["onAction"];
   /** Custom describe name override. */
   describeName?: string;
   /** Skip the entire describe block. */
@@ -128,6 +131,7 @@ export function describeCommand(
             : c.script;
           const interpreter = createInterpreter(fullScript, client, {
             chainId: config.chainId,
+            onAction: config.onAction,
           });
           const actions = await interpreter.interpret();
 
@@ -165,6 +169,7 @@ export function describeCommand(
           const fullScript = preamble ? `${preamble}\n${doc.code}` : doc.code;
           const interpreter = createInterpreter(fullScript, client, {
             chainId: config.chainId,
+            onAction: config.onAction,
           });
           await interpretDoc(interpreter);
         };

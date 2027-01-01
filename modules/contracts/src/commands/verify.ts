@@ -11,6 +11,7 @@ import {
   outsideText,
   phrase,
   registeredChain,
+  requireLive,
   resolveChainId,
   viemChainById,
   wholeBytes,
@@ -605,9 +606,11 @@ export default defineCommand({
       constructorArgsHex = mirrorCtorArgsHex;
     }
 
-    if (!simulation && module.context.dryRun)
-      throw new ErrorException(
-        "verify: a dry run cannot publish source. Use simulate() to compare runtime code or execute the script to submit it.",
+    if (!simulation)
+      requireLive(
+        module,
+        "verify: publishing source",
+        "Use simulate() to compare runtime code or execute the script to submit it",
       );
     const endpoint = simulation ? undefined : verifyEndpoint(targetChainId);
     const task = report.task(

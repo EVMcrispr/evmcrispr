@@ -49,6 +49,8 @@ export interface ModuleContext {
   /** The host is only collecting actions, even inside a batch that would
    *  also collect actions during execution. Skip external writes. */
   readonly dryRun?: boolean;
+  /** What is read and sent now is of a fork, not of the real chain. */
+  readonly simulated?: boolean;
   /** Text explicitly supplied by the host; never opens files or streams. */
   readonly stdin?: string;
   readonly bindingsManager: BindingsManager;

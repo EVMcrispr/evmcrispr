@@ -3,6 +3,7 @@ import {
   fetchGraphql,
   type Module,
   overlaid,
+  requireLive,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { getAddress, isAddress, zeroAddress } from "viem";
@@ -37,6 +38,7 @@ export async function postGraphql(
   variables: Record<string, unknown>,
   headers: Record<string, string> = {},
 ): Promise<any> {
+  if (/^\s*mutation\b/.test(query)) requireLive(module, "Writing to Giveth");
   return fetchGraphql(
     CORS_PROXY_PREFIX + GIVETH_GRAPHQL_URL,
     { query, variables },

@@ -27,6 +27,8 @@ describeCommand("faucet", {
   module: "eez",
   preamble: `load eez\nset $eez:faucetKey ${FUNDED_KEY}`,
   chainId: L1_ID,
+  // It sends with its own key, and only in a live run.
+  onAction: async () => ({ status: "success" }),
   cases: [
     {
       name: "funds a fresh account from the key in $eez:faucetKey",
