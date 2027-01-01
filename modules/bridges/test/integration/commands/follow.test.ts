@@ -9,7 +9,7 @@ import { base, mainnet } from "viem/chains";
 import native from "../../../src/adapters/native";
 import type { TransferStage } from "../../../src/adapters/types";
 import { claimTiming } from "../../../src/commands/claim";
-import { holdsSeveral, transferTiming } from "../../../src/utils/follow";
+import { ambiguousTransfer, transferTiming } from "../../../src/utils/follow";
 import { NotClaimableYet } from "../../../src/utils/wait";
 import { USDC_MAINNET } from "../../fixtures";
 import {
@@ -189,7 +189,11 @@ describe("Bridges > following a transfer", () => {
   });
 
   it("does not guess when a transaction holds several transfers", () => {
-    const log = (topic: string) => ({ topics: [topic] }) as unknown as Log;
+    const log = (topic: string) =>
+      ({
+        topics: [topic],
+        address: "0x4200000000000000000000000000000000000016",
+      }) as unknown as Log;
     const passed =
       "0x02a52367d10742d8032712c1bb8e0144ff1ec5ffda1ed7d70bb05a2744955054";
     const src = (logs: Log[]) => ({
@@ -197,8 +201,10 @@ describe("Bridges > following a transfer", () => {
       hash: BURN_HASH,
       logs,
     });
-    expect(holdsSeveral(native, src([log(passed)]))).toBe(false);
-    expect(holdsSeveral(native, src([log(passed), log(passed)]))).toBe(true);
+    expect(ambiguousTransfer(native, src([log(passed)]))).toBe(false);
+    expect(ambiguousTransfer(native, src([log(passed), log(passed)]))).toBe(
+      true,
+    );
   });
 });
 

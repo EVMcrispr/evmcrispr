@@ -1,5 +1,6 @@
 import { createCustomCommon, Hardfork, Mainnet } from "@ethereumjs/common";
 import { RPCBlockChain, RPCStateManager } from "@ethereumjs/statemanager";
+import { createLegacyTx } from "@ethereumjs/tx";
 import type { Account, Address as EthjsAddress } from "@ethereumjs/util";
 import {
   bigIntToHex,
@@ -10,7 +11,7 @@ import {
   hexToBytes,
 } from "@ethereumjs/util";
 import type { VM } from "@ethereumjs/vm";
-import { createVM } from "@ethereumjs/vm";
+import { createVM, estimateTxGasDimensions } from "@ethereumjs/vm";
 import {
   type Action,
   chargedFees,
@@ -25,8 +26,11 @@ import { custom, getAddress, keccak256 } from "viem";
 import {
   type BalanceChange,
   checkTxGas,
+  estimateForkGas,
+  type ForkCall,
   type ForkRules,
   fetchForkBlock,
+  forkBlocks,
   padToBytes32,
   rawTransactionAction,
   rpcFetch,
@@ -72,14 +76,30 @@ class ProofFreeStateManager extends RPCStateManager {
     return super.deleteAccount(address);
   }
 
-  /** RPCStateManager's commit (ethereumjs 10.1.3) commits only the account
-   *  cache: the storage and code caches keep every committed checkpoint's
-   *  diff, so a later revert pops an inner call's diff instead of its own
-   *  and keeps what it should undo (the writes of a call that reverts after
-   *  a call of its own committed). Commit every cache, as checkpoint and
-   *  revert do. */
-  override async commit(): Promise<void> {
-    this._caches.commit();
+  // An upstream exception can interrupt runCall inside any number of
+  // nested calls, before EthereumJS closes their checkpoints.
+  #depth = 0;
+
+  override async checkpoint() {
+    await super.checkpoint();
+    this.#depth++;
+  }
+
+  override async commit() {
+    await super.commit();
+    this.#depth--;
+  }
+
+  override async revert() {
+    await super.revert();
+    this.#depth--;
+  }
+
+  async discardOpenCalls() {
+    if (!this.#depth) return false;
+    this.recording = undefined;
+    while (this.#depth > 0) await this.revert();
+    return true;
   }
 
   override async getAccountFromProvider(
@@ -126,19 +146,6 @@ class ProofFreeStateManager extends RPCStateManager {
   }
 }
 
-/** The runs on each state, one after another: a run opens a checkpoint on
- *  it and reverts or commits it, so two at once (the views a
- *  suggestion reads together) would close each other's. */
-const queues = new WeakMap<object, Promise<unknown>>();
-function oneAtATime<T>(state: object, run: () => Promise<T>): Promise<T> {
-  const result = (queues.get(state) ?? Promise.resolve()).then(run, run);
-  queues.set(
-    state,
-    result.catch(() => {}),
-  );
-  return result;
-}
-
 /** The hardfork ethereumjs runs each of a fork's rules as. */
 const HARDFORKS: Record<ForkRules, Hardfork> = {
   prague: Hardfork.Prague,
@@ -146,23 +153,46 @@ const HARDFORKS: Record<ForkRules, Hardfork> = {
   amsterdam: Hardfork.Amsterdam,
 };
 
-/** What a transaction pays before it runs, its calldata aside: 21,000
- *  until Amsterdam, then the base cost of EIP-2780 (12,000), with the
- *  recipient's access (3,000) and the value it is sent (6,000) when it is
- *  another account. */
-function baseTxGas(
-  rules: ForkRules,
-  action: { from?: string; to?: string; value?: bigint },
-): bigint {
-  if (rules !== "amsterdam") return 21_000n;
-  const other =
-    action.to !== undefined &&
-    action.to.toLowerCase() !== action.from?.toLowerCase();
-  return (
-    12_000n +
-    (other ? 3_000n : 0n) +
-    (other && (action.value ?? 0n) > 0n ? 6_000n : 0n)
-  );
+/** runCall only meters execution. Charge the intrinsic cost before
+ * entry, then apply the refund cap and calldata floor on exit. */
+async function transactionGas(
+  vm: VM,
+  sender: EthjsAddress,
+  tx: { to?: ForkCall["to"]; data?: ForkCall["data"]; value?: bigint },
+) {
+  const { to, data, value } = tx;
+  const unsigned = createLegacyTx({ to, data, value }, { common: vm.common });
+  const { intrinsicRegular, minimumGasLimit, floor } =
+    await estimateTxGasDimensions(vm, unsigned, { sender });
+  return {
+    available(limit: bigint) {
+      if (limit < minimumGasLimit)
+        throw new RevertError("gas below the transaction cost");
+      return limit - intrinsicRegular;
+    },
+    used(result: { executionGasUsed: bigint; gasRefund?: bigint }) {
+      const cost = intrinsicRegular + result.executionGasUsed;
+      const cap = cost / vm.common.param("maxRefundQuotient");
+      const refund = result.gasRefund ?? 0n;
+      const charged = cost - (refund < cap ? refund : cap);
+      return charged < floor ? floor : charged;
+    },
+  };
+}
+
+/** We use runCall directly, so perform the transaction setup normally
+ * done by runTx. A previous read or estimate cannot warm a later call's
+ * storage or determine its original values for SSTORE. */
+function beginCall(vm: VM, from: EthjsAddress, to?: EthjsAddress) {
+  const { journal, precompiles, stateManager } = vm.evm;
+  journal.cleanJournal();
+  stateManager.originalStorageCache.clear();
+  for (const address of precompiles.keys())
+    journal.addAlwaysWarmAddress(address);
+  journal.addAlwaysWarmAddress(from.toString());
+  if (to) journal.addAlwaysWarmAddress(to.toString());
+  // The backend's block context uses the zero address as coinbase.
+  journal.addAlwaysWarmAddress(createZeroAddress().toString());
 }
 
 export async function createEthereumJSBackend(
@@ -172,13 +202,14 @@ export async function createEthereumJSBackend(
 
   const forkBlock = await fetchForkBlock(
     upstreamRpcUrl,
-    opts.blockNumber ? BigInt(opts.blockNumber) : "latest",
+    opts.blockNumber !== undefined ? BigInt(opts.blockNumber) : "latest",
     signal,
   );
   const blockTag = forkBlock.number;
   let currentBlockNumber = blockTag;
   let timestampOffset = 0n;
   const { timestamp: baseTimestamp, baseFee } = forkBlock;
+  const blocks = forkBlocks(forkBlock, upstreamRpcUrl, signal);
   const rulesAt = rulesOverTime(upstreamRpcUrl, forkBlock, signal);
   let { rules, defaultGas } = forkBlock;
   const prevRandao = hexToBytes(forkBlock.prevRandao);
@@ -215,6 +246,28 @@ export async function createEthereumJSBackend(
 
   let vm = await createVM({ common, stateManager, blockchain });
 
+  // Reads must also queue behind calls. Otherwise a simultaneous storage
+  // or balance request can observe a write an estimate is about to undo.
+  let tail = Promise.resolve();
+  function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
+    const result = tail.then(async () => {
+      try {
+        return await run();
+      } finally {
+        if (await stateManager.discardOpenCalls()) {
+          // A call was interrupted. Its EVM also holds transient storage,
+          // warm addresses and the unfinished call stack.
+          vm = await createVM({ common, stateManager, blockchain });
+        }
+      }
+    });
+    tail = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+
   function getCurrentTimestamp(): bigint {
     return baseTimestamp + timestampOffset;
   }
@@ -245,20 +298,18 @@ export async function createEthereumJSBackend(
       const seconds = BigInt(params[0] as string);
       timestampOffset += seconds;
       const now = await rulesAt(getCurrentTimestamp());
-      if (now.rules !== rules)
-        // A new VM over the same state, between runs: the EVM sets up what
-        // a hardfork needs (Amsterdam's access list) only when created.
-        await oneAtATime(stateManager, async () => {
-          common.setHardfork(HARDFORKS[now.rules]);
-          vm = await createVM({ common, stateManager, blockchain });
-          ({ rules, defaultGas } = now);
-        });
+      if (now.rules !== rules) {
+        // The EVM sets up what a hardfork needs only when created.
+        common.setHardfork(HARDFORKS[now.rules]);
+        vm = await createVM({ common, stateManager, blockchain });
+        ({ rules, defaultGas } = now);
+      }
       return;
     }
 
     if (method.endsWith("_mine") || method === "evm_increaseBlocks") {
-      const blocks = BigInt(params[0] as string);
-      currentBlockNumber += blocks;
+      currentBlockNumber += BigInt((params[0] as string | undefined) ?? "0x1");
+      blocks.remember(currentBlockNumber, getCurrentTimestamp());
       return;
     }
 
@@ -303,6 +354,15 @@ export async function createEthereumJSBackend(
 
     const toAddr = action.to ? createAddressFromString(action.to) : undefined;
 
+    // Checked before anything runs, as a node checks it.
+    const fees = chargedFees(action, baseFee);
+
+    const gas = await transactionGas(vm, senderAddr, action);
+    const gasLimit = gas.available(action.gas ?? defaultGas);
+    beginCall(vm, senderAddr, toAddr);
+    await vm.evm.journal.checkpoint();
+    stateManager.recording = new Map();
+
     // Honor an explicit nonce override (--nonce): adopt it as the account
     // nonce so CREATE addresses derive from it. Real nodes reject gaps; the
     // sim instead accepts whatever the user pinned.
@@ -312,19 +372,13 @@ export async function createEthereumJSBackend(
       });
     }
 
-    // Checked before anything runs, as a node checks it.
-    const fees = chargedFees(action, baseFee);
-
-    await vm.evm.journal.checkpoint();
-    stateManager.recording = new Map();
-
     const result = await vm.evm.runCall({
       gasPrice: fees?.gasPrice ?? 0n,
       caller: senderAddr,
       to: toAddr,
       data: action.data ? hexToBytes(action.data) : undefined,
       value: action.value ?? 0n,
-      gasLimit: action.gas ?? defaultGas,
+      gasLimit,
       block: makeBlockContext(),
       skipBalance: true,
     });
@@ -348,12 +402,7 @@ export async function createEthereumJSBackend(
       );
     }
 
-    // A call's execution gas, plus what a transaction pays before it
-    // runs: the base cost and its calldata, counted at the dearer rate.
-    const gasUsed =
-      result.execResult.executionGasUsed +
-      baseTxGas(rules, action) +
-      16n * BigInt(action.data ? (action.data.length - 2) / 2 : 0);
+    const gasUsed = gas.used(result.execResult);
 
     // runCall charges no fee: one that the transaction gives is what its
     // gas used costs, taken here, before the commit.
@@ -395,7 +444,7 @@ export async function createEthereumJSBackend(
     return {
       status: "success",
       blockNumber: currentBlockNumber,
-      transactionHash: syntheticTxHash(action, txCounter++),
+      transactionHash: syntheticTxHash(action, chainId, txCounter++),
       contractAddress: result.createdAddress
         ? (result.createdAddress.toString() as `0x${string}`)
         : undefined,
@@ -413,7 +462,7 @@ export async function createEthereumJSBackend(
   }
 
   const handleTransaction = (action: Action) =>
-    oneAtATime(stateManager, () => handleTransactionAction(action));
+    oneAtATime(() => handleTransactionAction(action));
 
   async function handleAction(
     action: Action,
@@ -421,7 +470,7 @@ export async function createEthereumJSBackend(
     if (isRpcAction(action)) {
       if (action.method === "eth_sendRawTransaction")
         return handleTransaction(await rawTransactionAction(action.params[0]));
-      await handleRpcAction(action.method, action.params);
+      await oneAtATime(() => handleRpcAction(action.method, action.params));
       return undefined;
     }
     if (isTransactionAction(action)) {
@@ -435,30 +484,55 @@ export async function createEthereumJSBackend(
       const p = params ?? [];
       switch (method) {
         case "eth_call":
-          return await oneAtATime(stateManager, () =>
-            handleEthCall(vm, stateManager, p, makeBlockContext(), defaultGas),
-          );
+        case "eth_estimateGas":
+          return await oneAtATime(async () => {
+            const call = p[0] ?? {};
+            const limit = BigInt(call.gas ?? defaultGas);
+            const block = makeBlockContext();
+            if (method === "eth_call")
+              return bytesToHex(
+                (await readCall(vm, stateManager, call, block, limit))
+                  .returnValue,
+              );
+            const sender = call.from
+              ? createAddressFromString(call.from)
+              : createZeroAddress();
+            const gas = await transactionGas(vm, sender, {
+              ...call,
+              value: BigInt(call.value ?? 0n),
+            });
+            return estimateForkGas(limit, async (candidate) => {
+              const result = await readCall(
+                vm,
+                stateManager,
+                call,
+                block,
+                gas.available(candidate),
+              );
+              return gas.used(result);
+            });
+          });
         case "eth_getBalance":
-          return await handleGetBalance(stateManager, p);
+          return oneAtATime(() => handleGetBalance(stateManager, p));
         case "eth_getCode":
-          return await handleGetCode(stateManager, p);
+          return oneAtATime(() => handleGetCode(stateManager, p));
         case "eth_getStorageAt":
-          return await handleGetStorageAt(stateManager, p);
+          return oneAtATime(() => handleGetStorageAt(stateManager, p));
+        case "eth_blobBaseFee":
+          return bigIntToHex(forkBlock.blobBaseFee);
+        case "eth_getBlockByNumber":
+          return blocks.read(p, currentBlockNumber, getCurrentTimestamp());
         case "eth_blockNumber":
           return bigIntToHex(currentBlockNumber);
         case "eth_chainId":
           return bigIntToHex(BigInt(chainId));
         case "eth_getTransactionCount":
-          // Pin to the fork block: upstream may have advanced past it, and
-          // CREATE-address predictions must match the nonce the fork's state
-          // was seeded with. Deliberately frozen (in-fork txs don't show up) —
-          // callers layer their own offset for queued deployments.
-          return await rpcFetch(
-            upstreamRpcUrl,
-            method,
-            [p[0], bigIntToHex(blockTag)],
-            signal,
-          );
+          return oneAtATime(async () => {
+            const account = await stateManager.getAccount(
+              createAddressFromString(p[0]),
+            );
+            return bigIntToHex(account?.nonce ?? 0n);
+          });
         default:
           return await rpcFetch(upstreamRpcUrl, method, p, signal);
       }
@@ -468,24 +542,26 @@ export async function createEthereumJSBackend(
   return { transport, handleAction };
 }
 
-async function handleEthCall(
+async function readCall(
   vm: VM,
   stateManager: RPCStateManager,
-  params: any[],
+  callObj: ForkCall,
   blockContext: ReturnType<() => { header: any }>,
-  defaultGas: bigint,
-): Promise<string> {
-  const callObj = params[0] ?? {};
+  gasLimit: bigint,
+) {
+  const caller = callObj.from
+    ? createAddressFromString(callObj.from)
+    : createZeroAddress();
+  const to = callObj.to ? createAddressFromString(callObj.to) : undefined;
+  beginCall(vm, caller, to);
   await stateManager.checkpoint();
   try {
     const result = await vm.evm.runCall({
-      caller: callObj.from
-        ? createAddressFromString(callObj.from)
-        : createZeroAddress(),
-      to: callObj.to ? createAddressFromString(callObj.to) : undefined,
+      caller,
+      to,
       data: callObj.data ? hexToBytes(callObj.data) : undefined,
       value: callObj.value ? BigInt(callObj.value) : 0n,
-      gasLimit: callObj.gas ? BigInt(callObj.gas) : defaultGas,
+      gasLimit,
       block: blockContext,
       skipBalance: true,
     });
@@ -502,7 +578,7 @@ async function handleEthCall(
         revertData,
       );
     }
-    return bytesToHex(result.execResult.returnValue);
+    return result.execResult;
   } finally {
     await stateManager.revert();
   }
@@ -533,5 +609,6 @@ async function handleGetStorageAt(
   const addr = createAddressFromString(params[0]);
   const key = padToBytes32(hexToBytes(params[1]));
   const value = await stateManager.getStorage(addr, key);
-  return bytesToHex(value);
+  // SSTORE keeps only the significant bytes. RPC exposes a full word.
+  return bytesToHex(padToBytes32(value));
 }

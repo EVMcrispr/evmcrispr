@@ -1,10 +1,19 @@
 import type { Module } from "@evmcrispr/sdk";
-import { clientFor, rethrowUnanswered } from "@evmcrispr/sdk";
+import { clientFor, matchingLogs } from "@evmcrispr/sdk";
 import type { Address, Hex, Log } from "viem";
-import { hexToBigInt, hexToNumber, size, slice, toEventSelector } from "viem";
+import {
+  decodeAbiParameters,
+  hexToBigInt,
+  hexToNumber,
+  size,
+  slice,
+  toEventSelector,
+} from "viem";
 import { mainnet } from "viem/chains";
 import { getL2TransactionHashes } from "viem/op-stack";
 import { OP_ROUTES } from "../../addresses";
+import { destinationReceipt } from "../../utils/receipts";
+import { L2_MESSENGER, messageDelivered, relayCheck } from "./opMessenger";
 
 /**
  * Codec for the OptimismPortal's `TransactionDeposited` opaqueData blob:
@@ -52,28 +61,46 @@ export async function getOpDepositStatus(
   module: Module,
   src: { chainId: number; logs: Log[] },
 ): Promise<"pending" | "done" | "failed" | "unknown"> {
-  const deposit = src.logs.find(
-    (l) => l.topics?.[0]?.toLowerCase() === TRANSACTION_DEPOSITED,
-  );
+  const [deposit, other] = matchingLogs(src.logs, {
+    address: Object.values(OP_ROUTES).map((route) => route.portal),
+    topics: [TRANSACTION_DEPOSITED],
+  });
+  if (other) return "unknown";
   const l2ChainId = Object.entries(OP_ROUTES).find(
     ([, route]) =>
       route.portal.toLowerCase() === deposit?.address.toLowerCase(),
   )?.[0];
   if (src.chainId !== mainnet.id || !deposit || !l2ChainId) return "unknown";
   try {
-    const [hash] = getL2TransactionHashes({ logs: src.logs });
+    const [hash] = getL2TransactionHashes({ logs: [deposit] });
     const l2 = await clientFor(module, Number(l2ChainId));
-    const receipt = await l2.getTransactionReceipt({ hash }).catch((err) => {
-      // Not mined yet, unless nobody answered: then it is not known.
-      rethrowUnanswered(err);
-      return undefined;
-    });
+    const receipt = await destinationReceipt(l2, hash);
     if (!receipt) return "pending";
-    const failed = receipt.logs.some(
-      (l) => l.topics?.[0]?.toLowerCase() === FAILED_RELAYED_MESSAGE,
-    );
-    return receipt.status === "success" && !failed ? "done" : "failed";
+    if (receipt.status !== "success") return "failed";
+    if (
+      deposit.topics[2] &&
+      topicToAddress(deposit.topics[2]).toLowerCase() === L2_MESSENGER
+    ) {
+      const [opaque] = decodeAbiParameters([{ type: "bytes" }], deposit.data);
+      const check = relayCheck(L2_MESSENGER, decodeOpaqueData(opaque).data);
+      const emitted = (topic: Hex) =>
+        matchingLogs(receipt.logs, {
+          address: check.address,
+          topics: [topic, check.eventIdentifier],
+        }).length > 0;
+      // The original receipt never changes when a later replay succeeds.
+      if (emitted(check.successTopic) || (await messageDelivered(l2, check)))
+        return "done";
+      return emitted(check.failureTopic) ? "failed" : "unknown";
+    }
+    const failed =
+      matchingLogs(receipt.logs, {
+        address: L2_MESSENGER,
+        topics: [FAILED_RELAYED_MESSAGE],
+      }).length > 0;
+    return failed ? "failed" : "done";
   } catch {
+    module.context?.signal?.throwIfAborted();
     return "unknown";
   }
 }

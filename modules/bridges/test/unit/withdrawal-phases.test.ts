@@ -106,6 +106,7 @@ const said = async (stage: Promise<{ detail: any; over?: number }>) => {
 describe("Bridges > a withdrawal from Base, at each point", () => {
   const abi = parseAbi([
     "function finalizedWithdrawals(bytes32) view returns (bool)",
+    "function successfulMessages(bytes32) view returns (bool)",
     "function numProofSubmitters(bytes32) view returns (uint256)",
     "function proofSubmitters(bytes32, uint256) view returns (address)",
     "function provenWithdrawals(bytes32, address) view returns (address, uint64)",
@@ -151,6 +152,7 @@ describe("Bridges > a withdrawal from Base, at each point", () => {
   ]);
   const receipt = {
     transactionHash: HASH,
+    blockHash: HASH,
     blockNumber: "0x10",
     status: "0x1",
     type: "0x2",
@@ -200,6 +202,105 @@ describe("Bridges > a withdrawal from Base, at each point", () => {
       [mainnet.id]: chain(abi, answers),
       [base.id]: chain([], {}, { eth_getTransactionReceipt: receipt }),
     });
+
+  it.each([
+    { transactionHash: withdrawalHash },
+    { status: "0x0" },
+    { logs: [{ ...receipt.logs[0], address: GAME }] },
+    { logs: [receipt.logs[0], { ...receipt.logs[0], logIndex: "0x1" }] },
+  ])(
+    "does not finalize an inconsistent or ambiguous withdrawal %#",
+    async (change) => {
+      const module = moduleOn({
+        [mainnet.id]: chain(abi, { ...proven, checkWithdrawal: undefined }),
+        [base.id]: chain(
+          [],
+          {},
+          { eth_getTransactionReceipt: { ...receipt, ...change } },
+        ),
+      });
+      expect(await getOpWithdrawalStatus(module, base.id, HASH)).toBe(
+        "unknown",
+      );
+      await expect(
+        buildOpWithdrawalClaim(module, base.id, HASH),
+      ).rejects.toThrow();
+    },
+  );
+
+  it("distinguishes finalization from successful cross-domain delivery", async () => {
+    const sender = "0x4200000000000000000000000000000000000007";
+    const data = "0xd764ad0b1234";
+    const hash = keccak256(
+      encodeAbiParameters(tuple, [
+        1n,
+        sender,
+        ALICE,
+        withdrawal.value,
+        withdrawal.gasLimit,
+        data,
+      ]),
+    );
+    const message = {
+      ...receipt.logs[0],
+      topics: encodeEventTopics({
+        abi: passed,
+        args: { nonce: 1n, sender, target: ALICE },
+      }),
+      data: encodeAbiParameters(
+        [
+          { type: "uint256" },
+          { type: "uint256" },
+          { type: "bytes" },
+          { type: "bytes32" },
+        ],
+        [withdrawal.value, withdrawal.gasLimit, data, hash],
+      ),
+    };
+    const withRelay = (answers: Answers) =>
+      moduleOn({
+        [mainnet.id]: chain(abi, { ...proven, ...answers }),
+        [base.id]: chain(
+          [],
+          {},
+          { eth_getTransactionReceipt: { ...receipt, logs: [message] } },
+        ),
+      });
+    const module = withRelay({
+      finalizedWithdrawals: true,
+      successfulMessages: false,
+    });
+    expect(await getOpWithdrawalStatus(module, base.id, HASH)).toBe("failed");
+    expect(
+      await said(opWithdrawalStage(module, base.id, HASH, sent)),
+    ).toMatchObject({ end: "failed" });
+    expect(
+      await getOpWithdrawalStatus(
+        withRelay({ finalizedWithdrawals: true }),
+        base.id,
+        HASH,
+      ),
+    ).toBe("unknown");
+    expect(
+      await getOpWithdrawalStatus(
+        withRelay({
+          finalizedWithdrawals: true,
+          successfulMessages: ([id]: readonly unknown[]) =>
+            id === keccak256(data),
+        }),
+        base.id,
+        HASH,
+      ),
+    ).toBe("done");
+    const plan = await buildOpWithdrawalClaim(
+      withRelay({ checkWithdrawal: undefined }),
+      base.id,
+      HASH,
+    );
+    expect(plan.actions[0]).toMatchObject({
+      receiptCheck: { address: ALICE, eventIdentifier: keccak256(data) },
+    });
+  });
 
   it("finalized: done, with what was received", async () => {
     const module = on({ ...proven, finalizedWithdrawals: true });

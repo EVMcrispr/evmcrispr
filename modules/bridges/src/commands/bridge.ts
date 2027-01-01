@@ -14,10 +14,10 @@ import {
   approvalsFor,
   getSmartCompileContext,
   isRuntimeValue,
-  positiveRuntimeAmount,
+  parseAmount,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
-import { parseAbiItem, zeroAddress } from "viem";
+import { maxUint256, parseAbiItem, zeroAddress } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
 import type { BridgeFeeQuote } from "../adapters/types";
@@ -58,6 +58,7 @@ export default defineCommand({
     {
       name: "receiver",
       runtime: true,
+      snapshot: true,
       type: "address",
       description:
         "Recipient on the destination chain (defaults to the connected account)",
@@ -89,11 +90,9 @@ export default defineCommand({
   batchable: true,
   async run(
     module: Bridges,
-    { amount, token: { value: token }, destChain: destChainArg },
+    { amount, token: { value: token }, destChain },
     { opts, interpreters, report },
   ) {
-    const destChain = String(destChainArg);
-
     const srcChainId = await module.getChainId();
     const dstChainId = resolveChainId(destChain);
     if (srcChainId === dstChainId) {
@@ -102,12 +101,13 @@ export default defineCommand({
       );
     }
 
-    const amountIn = isRuntimeValue(amount)
-      ? positiveRuntimeAmount(module, amount)
-      : Num(amount).toBigInt();
-    if (!isRuntimeValue(amountIn) && amountIn <= 0n) {
-      throw new ErrorException("<amount> must be greater than zero");
-    }
+    const amountIn = parseAmount(amount, module);
+    const maxFee =
+      opts["max-fee"] === undefined
+        ? undefined
+        : Num(opts["max-fee"]).toBigInt();
+    if (maxFee !== undefined && (maxFee < 0n || maxFee > maxUint256))
+      throw new ErrorException("--max-fee must be a non-negative uint256");
 
     const owner = await module.getSender();
     const recipient = unwrap(opts.receiver) ?? owner;
@@ -137,7 +137,7 @@ export default defineCommand({
             from: owner,
             recipient,
           },
-          { interpreters, opts, report },
+          { interpreters, opts, report, maxFee },
         );
         const approvals = await approvalsFor(
           module,
@@ -221,15 +221,14 @@ export default defineCommand({
     }
 
     let quote: BridgeFeeQuote | undefined;
-    if (!interpreters.batchContext?.hasActions) {
+    // A plain batch still has to enforce the user's bound on the quote
+    // used for calldata. A smart batch checks the live quote above.
+    if (!interpreters.batchContext?.hasActions || maxFee !== undefined) {
       quote = await adapter.quote(module, req, report);
-      if (opts["max-fee"] !== undefined) {
-        const maxFee = Num(opts["max-fee"]).toBigInt();
-        if (quote.tokenFee > maxFee) {
-          throw new ErrorException(
-            `${adapter.name} charges ${fmt(quote.tokenFee)} but --max-fee is ${fmt(maxFee)}`,
-          );
-        }
+      if (maxFee !== undefined && quote.tokenFee > maxFee) {
+        throw new ErrorException(
+          `${adapter.name} charges ${fmt(quote.tokenFee)} but --max-fee is ${fmt(maxFee)}`,
+        );
       }
     }
 

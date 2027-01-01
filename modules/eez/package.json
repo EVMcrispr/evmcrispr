@@ -27,6 +27,8 @@
     "@evmcrispr/sdk": "workspace:^"
   },
   "devDependencies": {
+    "@evmcrispr/module-circom": "workspace:*",
+    "@evmcrispr/module-contracts": "workspace:*",
     "@evmcrispr/module-safe": "workspace:*",
     "@evmcrispr/test-utils": "workspace:*"
   },

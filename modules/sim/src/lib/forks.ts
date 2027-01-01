@@ -3,11 +3,13 @@ import type {
   CommandExpressionNode,
 } from "@evmcrispr/sdk";
 import {
-  chainIdForName,
+  BindingsManager,
   chainLabel,
   ErrorException,
   resolveChain,
+  resolveChainNode,
   synthesizeChain,
+  trackChainAssignment,
 } from "@evmcrispr/sdk";
 import {
   type Chain,
@@ -16,10 +18,12 @@ import {
   http,
   numberToHex,
   type PublicClient,
+  toFunctionSelector,
   type WalletClient,
 } from "viem";
 import type Sim from "..";
 import type { SimMode } from "..";
+import { ARB_SYS, needsArbSys } from "./arb-sys";
 import type { SimBackend } from "./backend";
 import { rpcPrefix } from "./modes";
 
@@ -160,19 +164,6 @@ function chainForId(chainId: number): Chain {
   return resolveChain(chainId) ?? synthesizeChain(chainId);
 }
 
-function tryResolveChainId(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
-    return value;
-  }
-  if (typeof value === "string") {
-    const n = Number(value);
-    if (Number.isInteger(n) && n > 0) return n;
-    const named = chainIdForName(value);
-    if (named !== undefined) return named;
-  }
-  return undefined;
-}
-
 /**
  * Statically collect the chain ids of literal `switch` targets inside a fork
  * block (recursing into nested blocks). Used by tenderly-multichain, whose
@@ -180,10 +171,12 @@ function tryResolveChainId(value: unknown): number | undefined {
  */
 export function collectSwitchTargets(block: BlockExpressionNode): number[] {
   const targets = new Set<number>();
+  const bindings = new BindingsManager();
 
   const visitCommand = (cmd: CommandExpressionNode) => {
-    if (cmd.name === "switch" && cmd.args.length > 0) {
-      const id = tryResolveChainId((cmd.args[0] as { value?: unknown }).value);
+    trackChainAssignment(cmd, bindings);
+    if (cmd.name === "switch" && (cmd.module ?? "std") === "std") {
+      const id = resolveChainNode(cmd.args[0], bindings);
       if (id !== undefined) targets.add(id);
     }
     for (const arg of cmd.args) {
@@ -198,6 +191,41 @@ export function collectSwitchTargets(block: BlockExpressionNode): number[] {
   return [...targets];
 }
 
+interface VirtualNetwork {
+  network_id?: number | string;
+  chain_id?: number | string;
+  fork_config?: { network_id?: number | string };
+  admin_rpc_url?: string;
+  rpcs?: { name?: string; url?: string }[];
+}
+
+function networkId(network: VirtualNetwork) {
+  return (
+    network?.network_id ?? network?.fork_config?.network_id ?? network?.chain_id
+  );
+}
+
+/** Never let a missing fork URL select the chain's default RPC. */
+function tenderlyRpc(
+  network: VirtualNetwork | undefined,
+  chainId: number,
+): string {
+  const rpcs = Array.isArray(network?.rpcs) ? network.rpcs : [];
+  const url =
+    network?.admin_rpc_url ||
+    rpcs.find((r) => /admin/i.test(r?.name ?? ""))?.url ||
+    rpcs[0]?.url;
+  if (
+    typeof url !== "string" ||
+    !URL.canParse(url) ||
+    !/^https?:\/\//i.test(url)
+  )
+    throw new ErrorException(
+      `Tenderly returned no RPC for ${chainLabel(chainId)}`,
+    );
+  return url;
+}
+
 export interface TenderlyAuth {
   user: string;
   project: string;
@@ -208,9 +236,9 @@ export interface ForkHandle {
   chainId: number;
   chain: Chain;
   publicClient: PublicClient;
-  /** Present for anvil/hardhat/tenderly modes; in-process modes have no wallet. */
+  /** Present when the node mines transactions. */
   walletClient?: WalletClient;
-  /** Present for the in-process modes (ethereumjs, revm) and rpc. */
+  /** Present for in-process execution and eth_simulateV1. */
   backend?: SimBackend;
 }
 
@@ -229,6 +257,8 @@ interface LocalNodeChainState {
    *  was started on, which a reset keeps when it names no URL. */
   ownFork?: boolean;
   forkBlockNumber?: bigint;
+  /** Replay history survives a chain switch independently of the node. */
+  replay?: ForkHandle;
   /** What the node itself was started with, for the chain it forks: an id
    *  or a gas limit of its own is kept. */
   started?: { chainId?: number; gasLimit?: bigint };
@@ -303,7 +333,8 @@ export class ForkManager {
           chainId,
           this.#opts.blockNumber,
         );
-        break;
+        // The local node keeps its own handle for resets, even during replay.
+        return this.#active;
     }
     this.#handles.set(chainId, this.#active);
     return this.#active;
@@ -429,15 +460,21 @@ export class ForkManager {
 
   async #tenderlyPost(url: string, body: unknown): Promise<any> {
     const { accessKey } = this.#requireAuth();
-    return fetch(url, {
+    const response = await fetch(url, {
       method: "POST",
+      signal: this.#module.context.signal,
       headers: {
         "X-Access-Key": accessKey,
         Accept: "application/json",
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
-    }).then((res) => res.json());
+    });
+    if (!response.ok)
+      throw new ErrorException(
+        `Tenderly could not create the fork (HTTP ${response.status})`,
+      );
+    return response.json();
   }
 
   async #createTenderlyVnet(
@@ -452,7 +489,7 @@ export class ForkManager {
       display_name: `EVMcrispr Virtual TestNet`,
       fork_config: {
         network_id: chainId,
-        block_number: blockNumber ? Number(blockNumber) : "latest",
+        block_number: blockNumber ?? "latest",
       },
       virtual_network_config: {
         chain_config: {
@@ -472,14 +509,9 @@ export class ForkManager {
       },
     });
 
-    if (!vnetResponse.id) {
-      throw new ErrorException(
-        `Failed to create Virtual TestNet: ${JSON.stringify(vnetResponse)}`,
-      );
-    }
-
-    const rpcUrl =
-      vnetResponse.rpcs?.[0]?.url || (vnetResponse.admin_rpc_url as string);
+    if (!vnetResponse?.id)
+      throw new ErrorException("Tenderly returned no Virtual TestNet ID");
+    const rpcUrl = tenderlyRpc(vnetResponse, chainId);
     const chain = chainForId(chainId);
     this.#tenderlyLinks.push(
       `https://dashboard.tenderly.co/${user}/${project}/testnet/${vnetResponse.id}`,
@@ -519,37 +551,29 @@ export class ForkManager {
       network_configs: chainIds.map((id) => ({
         network_id: String(id),
         block_number:
-          id === initialChainId && this.#opts.blockNumber
+          id === initialChainId && this.#opts.blockNumber !== undefined
             ? String(this.#opts.blockNumber)
             : "latest",
         chain_config_overrides: { chain_id: String(id) },
       })),
     });
 
-    const vnets = response?.active_instance?.vnets;
-    if (!response?.id || !Array.isArray(vnets)) {
+    const vnets: VirtualNetwork[] = response?.active_instance?.vnets;
+    if (!response?.id || !Array.isArray(vnets))
       throw new ErrorException(
-        `Failed to create multichain Virtual Environment: ${JSON.stringify(response)}`,
+        "Tenderly returned no multichain Virtual Environment",
       );
-    }
 
-    for (let i = 0; i < chainIds.length; i++) {
-      const chainId = chainIds[i];
-      const vnet =
-        vnets.find(
-          (v: any) =>
-            Number(
-              v.network_id ?? v.fork_config?.network_id ?? v.chain_id ?? NaN,
-            ) === chainId,
-        ) ?? vnets[i];
-      const rpcs: { name?: string; url: string }[] = vnet?.rpcs ?? [];
-      const rpcUrl =
-        rpcs.find((r) => /admin/i.test(r.name ?? ""))?.url ?? rpcs[0]?.url;
-      if (!rpcUrl) {
-        throw new ErrorException(
-          `multichain Virtual Environment returned no RPC for ${chainLabel(chainId)}: ${JSON.stringify(vnet)}`,
-        );
-      }
+    // A provider that names the networks can return them in any order.
+    // Only use positions when no network has an ID and all are present.
+    const positional =
+      vnets.length === chainIds.length &&
+      vnets.every((v) => networkId(v) === undefined);
+    for (const [i, chainId] of chainIds.entries()) {
+      const vnet = positional
+        ? vnets[i]
+        : vnets.find((v) => Number(networkId(v)) === chainId);
+      const rpcUrl = tenderlyRpc(vnet, chainId);
       const chain = chainForId(chainId);
       this.#handles.set(chainId, {
         chainId,
@@ -708,6 +732,34 @@ export class ForkManager {
       state.forkBlockNumber = BigInt(blockNumberHex);
     }
 
+    if (state.replay) return state.replay;
+    if (
+      prefix === "anvil" &&
+      needsArbSys(chainId, this.mode) &&
+      (await hasPartialArbSys(handle.publicClient))
+    ) {
+      // anvil_setCode cannot replace this precompile in mined transactions.
+      // Replay on the same local fork, where a per-block override can.
+      const { createRpcBackend } = await import("./rpc-backend");
+      const backend = await createRpcBackend({
+        upstreamRpcUrl: node,
+        blockNumber: Number(state.forkBlockNumber),
+        chainId,
+        signal: this.#module.context.signal,
+        repeatCodeAt: ARB_SYS,
+      });
+      state.replay = {
+        chainId,
+        chain,
+        backend,
+        publicClient: createPublicClient({
+          chain,
+          transport: backend.transport,
+        }) as PublicClient,
+      };
+      return state.replay;
+    }
+
     if (state.stateBlob) {
       await handle.walletClient!.request({
         method: `${prefix}_loadState` as any,
@@ -736,7 +788,7 @@ export class ForkManager {
     const prefix = rpcPrefix(this.mode);
     const current = this.#active;
     const state = this.#local.get(current.chainId);
-    if (!state) return;
+    if (!state || state.replay) return;
     try {
       state.stateBlob = (await current.walletClient!.request({
         method: `${prefix}_dumpState` as any,
@@ -749,5 +801,22 @@ export class ForkManager {
           `(Anvil supports both; plain Hardhat does not): ${(e as Error).message}`,
       );
     }
+  }
+}
+
+/** Some Anvil builds implement only arbBlockNumber at the native address.
+ *  Older nodes can return empty data or revert on Arbitrum's stub code. */
+async function hasPartialArbSys(client: PublicClient): Promise<boolean> {
+  try {
+    await client.request({
+      method: "eth_call",
+      params: [
+        { to: ARB_SYS, data: toFunctionSelector("arbChainID()") },
+        "latest",
+      ],
+    });
+    return false;
+  } catch (error) {
+    return error instanceof Error && /\bPrecompileError\b/.test(error.message);
   }
 }

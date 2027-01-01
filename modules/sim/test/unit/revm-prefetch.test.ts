@@ -19,7 +19,7 @@ const COUNTER = getAddress("0x00000000000000000000000000000000c0fe0001");
 const COUNTER_CODE = "0x60015454506000546001018060005560005260206000f3";
 
 /** The node: the counter holds `onChain` in slot 0 and 2 in slot 1; it
- *  lists slots 0 to 2 for every transaction; it records each method asked. */
+ *  lists slots 0 to 3 for every transaction; it records each method asked. */
 function node(onChain: bigint, listing = true) {
   const asked: string[] = [];
   const answer = ({ id, method, params }: any) => {
@@ -49,7 +49,12 @@ function node(onChain: bigint, listing = true) {
                 accessList: [
                   {
                     address: COUNTER,
-                    storageKeys: [pad("0x0"), pad("0x1"), pad("0x2")],
+                    storageKeys: [
+                      pad("0x0"),
+                      pad("0x1"),
+                      pad("0x2"),
+                      pad("0x3"),
+                    ],
                   },
                 ],
                 gasUsed: "0x5208",
@@ -161,6 +166,11 @@ describe("revm prefetch", () => {
       asked.indexOf("eth_getStorageAt"),
     );
     asked.length = 0;
+    // Slot 3 was listed but never read by the contract. Only the access
+    // list can have warmed it on the already fetched account.
+    expect(
+      await client.getStorageAt({ address: COUNTER, slot: "0x3" }),
+    ).toEqual(pad("0x0"));
     await call();
     expect(asked).toEqual([]);
   });

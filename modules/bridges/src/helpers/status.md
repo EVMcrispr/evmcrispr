@@ -24,6 +24,18 @@ Progress of a bridge transfer: pending, claimable, done, failed (arrived but did
 
 <!-- HAND-WRITTEN -->
 
+If the transaction appears on several chains, specify the adapter and the source chain. For transfers made in a simulation, both arguments must match the simulated transfer when supplied.
+
+If a transaction uses several bridges, specify the adapter. When several transfers on the same bridge share a hash, the status can be `unknown`. Use a separate transaction for each transfer that needs an individual claim. An unavailable status service can also return `unknown`.
+
+For a group of Ethereum deposits to Arbitrum in one transaction, `done`
+means every deposit arrived. A failed deposit takes priority over an open
+ticket. Use `bridges:claim` on Arbitrum to redeem any open tickets.
+
+On OP Stack chains, the messenger can fail to deliver a payment even when
+the transaction succeeds. The status checks the message and recognizes a
+later successful replay. When the check is unavailable it returns `unknown`.
+
 ## Examples
 
 ```evml

@@ -15,6 +15,8 @@ import {
   findArbDeposits,
 } from "../../src/adapters/lib/arbDeposit";
 import native from "../../src/adapters/native";
+import { ARB_INBOX } from "../../src/addresses";
+import { ambiguousTransfer } from "../../src/utils/follow";
 import fixtures from "../fixtures/arb-deposits.json";
 
 // Two real deposits from Ethereum (December 2026) and the Arbitrum
@@ -75,6 +77,11 @@ const receipt = (hash: Hex, status: "0x1" | "0x0", logs: unknown[] = []) => ({
 /** Arbitrum as the deposit's phases see it. */
 function arbitrumWith(state: {
   creation?: "0x1" | "0x0";
+  ethReceipt?: "0x1" | "0x0";
+  otherTicket?: boolean;
+  timeoutError?: Hex;
+  removed?: boolean;
+  wrongRetry?: boolean;
   autoRedeem?: "0x1" | "0x0";
   /** The ticket's timeout; undefined = no ticket (NoTicketWithID). */
   timeout?: bigint;
@@ -91,14 +98,21 @@ function arbitrumWith(state: {
           return toHex(arbitrum.id);
         case "eth_getTransactionReceipt": {
           const [hash] = params as [Hex];
+          if (hash === eth.arbitrumTx && state.ethReceipt)
+            return receipt(hash, state.ethReceipt);
           if (hash === TICKET && state.creation)
             return receipt(
-              TICKET,
+              state.otherTicket ? RETRY : TICKET,
               state.creation,
-              state.autoRedeem ? [scheduled] : [],
+              state.autoRedeem
+                ? [{ ...scheduled, removed: state.removed ?? false }]
+                : [],
             );
           if (hash === RETRY && (state.autoRedeem ?? state.laterRedeem))
-            return receipt(RETRY, (state.autoRedeem ?? state.laterRedeem)!);
+            return receipt(
+              state.wrongRetry ? TICKET : RETRY,
+              (state.autoRedeem ?? state.laterRedeem)!,
+            );
           return null;
         }
         case "eth_call": {
@@ -108,7 +122,7 @@ function arbitrumWith(state: {
             // NoTicketWithID()
             throw Object.assign(new Error("execution reverted"), {
               code: 3,
-              data: "0x80698456",
+              data: state.timeoutError ?? "0x80698456",
             });
           }
           return encodeAbiParameters([{ type: "uint256" }], [state.timeout]);
@@ -183,6 +197,92 @@ describe("Bridges > Arbitrum deposits > ids", () => {
 describe("Bridges > Arbitrum deposits > status and claim", () => {
   const statusWith = (state: Parameters<typeof arbitrumWith>[0]) =>
     native.status(moduleOn(arbitrumWith(state)), tokenSrc as any);
+
+  it("can identify all Arbitrum deposits and redeem only the open tickets", async () => {
+    const src = { ...tokenSrc, logs: [...token.logs, ...eth.logs] };
+    expect(ambiguousTransfer(native, src)).toBe(false);
+    const module = moduleOn(
+      arbitrumWith({ creation: "0x1", ethReceipt: "0x1", timeout: NOW + 100n }),
+    );
+    expect(await native.status(module, src)).toBe("claimable");
+    expect(
+      (await native.buildClaim?.(module, src, arbitrum.id))?.actions,
+    ).toHaveLength(1);
+    expect(
+      await native.status(
+        moduleOn(arbitrumWith({ creation: "0x1", autoRedeem: "0x1" })),
+        src,
+      ),
+    ).toBe("pending");
+    expect(
+      await native.status(
+        moduleOn(
+          arbitrumWith({
+            creation: "0x1",
+            autoRedeem: "0x1",
+            ethReceipt: "0x1",
+          }),
+        ),
+        src,
+      ),
+    ).toBe("done");
+  });
+
+  it("cannot group repeated or incomplete inbox evidence", () => {
+    const inbox = eth.logs.find(
+      (log) => log.address.toLowerCase() === ARB_INBOX.toLowerCase(),
+    )!;
+    for (const extra of [token.logs, [inbox]]) {
+      expect(
+        ambiguousTransfer(native, {
+          ...tokenSrc,
+          logs: [...token.logs, ...extra],
+        }),
+      ).toBe(true);
+    }
+  });
+
+  it("refuses an inbox body that contradicts the Bridge event", async () => {
+    const logs = eth.logs.map((log) =>
+      log.address.toLowerCase() === ARB_INBOX.toLowerCase()
+        ? { ...log, data: `${log.data.slice(0, 130)}${"00".repeat(64)}` as Hex }
+        : log,
+    );
+    expect(
+      await native.status(moduleOn(arbitrumWith({})), { ...tokenSrc, logs }),
+    ).toBe("unknown");
+    expect(() => findArbDeposits(logs)).toThrow("message data");
+  });
+
+  it("requires a successful receipt on Arbitrum for an ETH deposit", async () => {
+    for (const [ethReceipt, expected] of [
+      ["0x0", "failed"],
+      ["0x1", "done"],
+    ] as const) {
+      expect(
+        await native.status(moduleOn(arbitrumWith({ ethReceipt })), {
+          chainId: 1,
+          hash: eth.hash,
+          logs: eth.logs,
+        }),
+      ).toBe(expected);
+    }
+  });
+
+  it.each([{ otherTicket: true }, { removed: true }, { wrongRetry: true }])(
+    "does not report success for inconsistent ticket evidence %j",
+    async (change) => {
+      expect(
+        await statusWith({ creation: "0x1", autoRedeem: "0x1", ...change }),
+      ).toBe("unknown");
+    },
+  );
+
+  it("keeps a failed timeout lookup distinct from an absent ticket", async () => {
+    expect(
+      await statusWith({ creation: "0x1", timeoutError: "0xdeadbeef" }),
+    ).toBe("unknown");
+  });
 
   it("is pending until Arbitrum creates the ticket", async () => {
     expect(await statusWith({})).toBe("pending");

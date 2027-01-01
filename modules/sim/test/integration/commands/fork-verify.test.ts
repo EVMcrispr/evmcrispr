@@ -62,7 +62,9 @@ ${body}
   contracts:verify $c --source @contracts:solidity('${SRC}')`,
       );
       await done;
-      expect(logs.some((m) => m.includes("would verify"))).toBe(true);
+      expect(logs.join("\n")).toMatch(
+        /runtime code at .* matches .* in the simulation/i,
+      );
     });
 
     it("fails the dry-run when the source does not match the deployed code", async () => {
@@ -86,7 +88,9 @@ ${body}
   contracts:verify $c --source @contracts:solidity('${IMMUT_SRC}')`,
       );
       await done;
-      expect(logs.some((m) => m.includes("would verify"))).toBe(true);
+      expect(logs.join("\n")).toMatch(
+        /runtime code at .* matches .* in the simulation/i,
+      );
     });
   });
 }

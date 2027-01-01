@@ -2,7 +2,9 @@ import "../setup";
 import { afterAll, describe, expect, it } from "bun:test";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { http } from "viem";
+import { ARB_SYS } from "../../src/lib/arb-sys";
 import { LOCAL_RPC, localNodeUrl } from "../../src/lib/forks";
+import TestComposer, { BLOCK_GATED } from "../fixtures/test-composer";
 
 // `sim:fork --using anvil` swaps the state of one anvil. Which anvil: the
 // one the script's chain already reads from, when that is a local anvil;
@@ -40,7 +42,12 @@ describe("the anvil a fork swaps", () => {
 // `anvil_nodeInfo`; later versions redact it to its origin.
 const COMPLETE = "https://upstream.invalid/gnosis/secret";
 const REDACTED = "https://upstream.invalid/";
-const fake = { forkUrl: COMPLETE, chainId: 100, gasLimit: 17_000_000 };
+const fake = {
+  forkUrl: COMPLETE,
+  chainId: 100,
+  gasLimit: 17_000_000,
+  partialArbSys: false,
+};
 // The block each upstream ends at, as the fake reports it after a reset.
 const GNOSIS_BLOCK = {
   number: "0x10",
@@ -75,6 +82,26 @@ const node = Bun.serve({
       params?: unknown[];
     }) => {
       calls.push(method);
+      const rejectedProbe =
+        fake.partialArbSys &&
+        method === "eth_call" &&
+        (params?.[0] as { to?: string })?.to === ARB_SYS;
+      if (
+        rejectedProbe ||
+        method === "eth_estimateGas" ||
+        method === "eth_sendTransaction"
+      )
+        return {
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: -32003,
+            message:
+              rejectedProbe || method === "eth_estimateGas"
+                ? "EVM error PrecompileError"
+                : "Insufficient funds for gas * price + value",
+          },
+        };
       if (method === "anvil_reset") {
         resets.push(params ?? []);
         onMainnet = !!forkedFrom(params ?? [])?.includes("mainnet");
@@ -126,6 +153,7 @@ const run = (script: string, forkUrl: string, declared?: string) => {
     chainId: 100,
     transports: {
       100: http(url()),
+      42161: http("https://arbitrum.invalid"),
       1: http("https://mainnet.invalid/secret"),
     },
   });
@@ -136,6 +164,26 @@ const forkedFrom = (params: unknown[]) =>
     ?.jsonRpcUrl;
 
 describe("sim:fork --using anvil", () => {
+  it("refuses an unsafe or fractional pin before resetting the node", async () => {
+    for (const pin of ["9007199254740993", "-1", "1.5"]) {
+      await expect(
+        run(
+          `load sim\nsim:fork --using anvil --block-number ${pin} (\n)`,
+          COMPLETE,
+        ),
+      ).rejects.toThrow("block-number");
+      expect(resets).toHaveLength(0);
+    }
+  });
+
+  it("uses the whole number of a calculation as other numeric options do", async () => {
+    await run(
+      "load sim\nsim:fork --using anvil --block-number @num(10 / 3) (\n)",
+      COMPLETE,
+    );
+    expect(resets[0]).toEqual([{ forking: { blockNumber: 3 } }]);
+  });
+
   it("resets the anvil the chain's RPC points at", async () => {
     await run("load sim\nsim:fork --using anvil (\n)", COMPLETE).catch(
       () => {},
@@ -207,6 +255,48 @@ describe("sim:fork --using anvil", () => {
     fake.chainId = chainId;
     fake.gasLimit = gasLimit;
   };
+
+  it("reports an incompatible ArbSys precompile before submitting a doomed withdrawal", async () => {
+    started(100, 17_000_000);
+    await expect(
+      run(
+        `load sim
+sim:fork --using anvil (
+  switch 42161
+  exec ${ARB_SYS} "withdrawEth(address)" @me --value 1
+)`,
+        COMPLETE,
+      ),
+    ).rejects.toThrow(/ArbSys.*revm/);
+    expect(calls).toContain("eth_estimateGas");
+    expect(calls).toContain("anvil_setCode");
+    expect(calls).not.toContain("eth_simulateV1");
+    expect(calls).not.toContain("eth_sendTransaction");
+  });
+
+  it("explains why a composer cannot mine a trial on an ArbSys replay", async () => {
+    evml.use(TestComposer);
+    started(100, 17_000_000);
+    fake.partialArbSys = true;
+    try {
+      await expect(
+        run(
+          `load sim
+load testcomposer
+sim:fork --using anvil (
+  switch 42161
+  exec ${BLOCK_GATED} ping()
+)`,
+          COMPLETE,
+        ),
+      ).rejects.toThrow(/Arbitrum.*eth_simulateV1/);
+      expect(calls).not.toContain("anvil_setCode");
+      expect(calls).not.toContain("evm_snapshot");
+      expect(calls).not.toContain("eth_sendTransaction");
+    } finally {
+      fake.partialArbSys = false;
+    }
+  });
 
   it("gives each chain its own id, base fee and gas limit, which a reset keeps from the last one", async () => {
     started(100, 17_000_000);

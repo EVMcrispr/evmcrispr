@@ -9,9 +9,9 @@ import native from "./native";
 import type { BridgeAdapter } from "./types";
 
 /** All adapters, keyed by lowercased name (--using is case-insensitive). */
-export const ADAPTERS: Record<string, BridgeAdapter> = Object.fromEntries(
-  [cctp, across, native, layerzero, ccip].map((a) => [a.name.toLowerCase(), a]),
-);
+export const ADAPTERS: Record<string, BridgeAdapter> = Object.create(null);
+for (const adapter of [cctp, across, native, layerzero, ccip])
+  ADAPTERS[adapter.name.toLowerCase()] = adapter;
 
 /**
  * Preference order for implicit selection: canonical USDC first, then the

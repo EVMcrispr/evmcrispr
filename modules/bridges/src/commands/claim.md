@@ -58,17 +58,20 @@ bridges:claim $transferId
 
 | Adapter | Claim |
 |---------|-------|
-| `CCTPv2` | Fetches Circle's attestation and calls `receiveMessage` on the destination MessageTransmitter. When the attestation expired before anyone claimed it, asks Circle to sign it again (claim again once it has) |
+| `CCTPv2` | Matches Circle’s attestation to the source burn and calls `receiveMessage` on the destination MessageTransmitter. If it has expired, a direct live claim asks Circle to sign it again. Retry the claim once the new signature is available. Preparing transactions, simulating and building batches never request renewal |
 | `NativeBridge` (OP Stack) | Proves the withdrawal, then finalizes it once the portal accepts the proof (run `claim` twice). How long that takes is the chain's own rule, read from its contracts on Ethereum: about 7 days on OP Mainnet, 1 to 5 days on Base. Any proof counts, so a withdrawal someone else proved is finalized from the first `claim` |
 | `NativeBridge` (Arbitrum) | Once the rollup has confirmed an assertion that holds the withdrawal (about 6.4 days), builds the outbox proof and executes it on the L1 Outbox |
 | `NativeBridge` (Ethereum → Arbitrum) | A token deposit is a retryable ticket that Arbitrum redeems by itself. When that automatic redeem fails, the ticket stays open for 7 days and `@bridges:status` reports `claimable`: run `claim` on Arbitrum to redeem it (`ArbRetryableTx.redeem`) |
 | `Across` / `LayerZero` / `CCIP` | Nothing to claim — relayers, executors and the DON deliver these. A LayerZero or CCIP message that arrived but did not execute (`@bridges:status` reports `failed`) is retried from LayerZero Scan or the CCIP Explorer, which the error links to |
 
+When one transaction deposits several times from Ethereum to Arbitrum,
+the claim redeems each open ticket. Each ticket takes a separate call.
+
 A withdrawal that can be proven or finalized within the hour is waited for: `claim` shows the time left and goes on when it is over. Claiming earlier than that, or inside a batch, fails with the reason, and with a date when the chain gives one (attestation pending; no dispute game covering the withdrawal yet; proven, and finalizable from a given time). Claim again then, or poll `@bridges:status` until it reports `claimable`.
 
 ## In a simulation
 
-A transfer made inside `sim:fork` is claimed there as the real one is, so the same script works in both. The simulation stands in for what only the real chains can give, Circle's attestation or the proof of a withdrawal, and waits for nothing: `@bridges:status` is `claimable` at once.
+For a transfer made inside `sim:fork`, the simulation supplies Circle's attestation or the proof of a withdrawal. The transfer becomes `claimable` immediately. As with a real receipt, specify `--using` if one transaction used several bridges. Send separate transactions for separate CCTP transfers so that each claim has a unique source hash.
 
 ```evml
 load bridges
@@ -84,6 +87,12 @@ sim:fork --using anvil (
 ```
 
 The claim is a transaction of yours on the destination chain, so you need gas there, as you will for the real one. An OP Stack withdrawal takes one `claim` in a simulation, which finalizes it: it has no proof to make first. One from Arbitrum is executed on the real Outbox contract, as it will be.
+
+For an OP Stack withdrawal in a batch, the fork funds a temporary escrow
+for the message. The batch calls the escrow, which pays out through a
+stand-in for the portal. If a later call reverts the batch, the recipient
+keeps their original balance and the withdrawal stays `claimable`. You
+can retry the claim directly or in another batch.
 
 A transfer that was really sent can be claimed inside `sim:fork` too, to see what its claim does before you sign it. That one uses its real attestation or proof, and takes only the step that is due now: a claim before its time, or with an expired attestation, fails with the reason.
 

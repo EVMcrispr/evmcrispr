@@ -7,14 +7,17 @@ gas or affecting real state.
 
 ## Basic Usage
 
+Give the simulated account 100 xDAI on Gnosis, wrap 1 xDAI, and check
+the remaining native balance. The default backend charges no gas fee
+unless the script sets one.
+
 ```evml
 load sim
-load token
 
-sim:fork (
-  # Everything inside runs on a simulated fork
+sim:fork --on gnosis (
   sim:set-balance @me 100e18
-  exec @token(DAI) "transfer(address,uint256)" 0x4F2083f5fBede34C2714aFfb3105539775f7FE64 @token:amount(DAI 50)
+  exec 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d "deposit()" --value 1e18
+  sim:expect @bool(@balance(XDAI @me) == 99e18)
 )
 ```
 
@@ -50,7 +53,7 @@ sim:fork --using tenderly --auth-token "your-token" (
 ```evml
 load sim
 
-sim:fork --block-number 18000000 (
+sim:fork --on mainnet --block-number 18000000 (
   print @get(@token(DAI) "totalSupply()(uint256)")
 )
 ```
@@ -58,40 +61,40 @@ sim:fork --block-number 18000000 (
 ## Impersonating Accounts
 
 Use `--as` to run the whole fork as a specific address. Inside it, `@me` is
-that address and every transaction is sent from it:
+that address and transactions use it as their default sender.
 
 ```evml
 load sim
-load token
+set $donor 0x0000000000000000000000000000000000001234
 
-# A well-stocked account whose balance we borrow for the simulation
-set $whale 0x40ec5B33f54e0E8A33A975908C5BA1c14e5BbbDf
-set $recipient 0x44fA8E6f47987339850636F88629646662444217
-
-sim:fork --as $whale (
-  exec @token(DAI) "transfer(address,uint256)" $recipient @token:amount(DAI 1000)
+sim:fork --on gnosis --as $donor (
+  sim:set-balance @me 5e18
+  send 0x0000000000000000000000000000000000005678 --value 1e18
+  sim:expect @bool(@balance(XDAI $donor) == 4e18)
 )
 ```
 
 To act as someone else for a few steps only, use
-[`switch --as`](/reference/std/commands/switch/) with a block. The account is
-put back when the block ends:
+[`switch --as`](/reference/std/commands/switch/) with a block. Save the
+recipient before switching. Inside the block, `@sender` refers to the donor.
 
 ```evml
 load sim
-load token
+set $donor 0x0000000000000000000000000000000000001234
 
-set $whale 0x40ec5B33f54e0E8A33A975908C5BA1c14e5BbbDf
-
-sim:fork (
-  # The whale funds us...
-  switch --as $whale (
-    exec @token(DAI) "transfer(address,uint256)" @sender @token:amount(DAI 1000)
+sim:fork --on gnosis (
+  set $recipient @me
+  sim:set-balance $recipient 0
+  sim:set-balance $donor 5e18
+  switch --as $donor (
+    send $recipient --value 1e18
   )
-  # ...and we are ourselves again
-  print @balance(DAI @me)
+  sim:expect @bool(@me == $recipient)
+  sim:expect @bool(@balance(XDAI @me) == 1e18)
 )
 ```
+
+## Choosing a Chain
 
 `--on` names the chain to fork, whatever chain the script is on, and ties
 `--block-number` to it:
@@ -128,21 +131,32 @@ sim:fork (
 
 ### Set Contract Bytecode
 
+Use runtime bytecode. This example installs a function that always returns 1.
+
 ```evml
 load sim
 
 sim:fork (
-  sim:set-code 0x44fA8E6f47987339850636F88629646662444217 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe
+  set $target 0x0000000000000000000000000000000000001234
+  sim:set-code $target 0x600160005260206000f3
+  sim:expect @bool(@get($target "read()(uint256)") == 1)
 )
 ```
 
 ### Set Storage Slots
 
+Encode the slot as a 32-byte word. Short hexadecimal values are padded
+on the left before the write.
+
 ```evml
 load sim
+load contracts
 
 sim:fork (
-  sim:set-storage-at 0x44fA8E6f47987339850636F88629646662444217 0x00 0x01
+  set $target 0x0000000000000000000000000000000000001234
+  set $slot @abi.encode("uint256" 0)
+  sim:set-storage-at $target $slot 0x01
+  sim:expect @bool(@contracts:storageAt($target $slot) == @abi.encode("uint256" 1))
 )
 ```
 

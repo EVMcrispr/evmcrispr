@@ -1,4 +1,9 @@
-import { defineCommand, ErrorException, passOn } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  nativeValue,
+  passOn,
+} from "@evmcrispr/sdk";
 import { numberToHex } from "viem";
 import type Sim from "..";
 import { rpcPrefix } from "../lib/modes";
@@ -31,7 +36,7 @@ export default defineCommand({
       {
         type: "rpc",
         method: `${rpcPrefix(module.mode)}_setBalance`,
-        params: [address, numberToHex(BigInt(String(amount)))],
+        params: [address, numberToHex(nativeValue(amount))],
       },
     ]);
   },

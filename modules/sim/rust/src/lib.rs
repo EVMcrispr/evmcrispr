@@ -95,6 +95,11 @@ impl RevmFork {
         self.inner.get_balance(addr)
     }
 
+    #[wasm_bindgen(js_name = getNonce)]
+    pub fn get_nonce(&mut self, addr: &str) -> String {
+        self.inner.get_nonce(addr)
+    }
+
     #[wasm_bindgen(js_name = getCode)]
     pub fn get_code(&mut self, addr: &str) -> String {
         self.inner.get_code(addr)

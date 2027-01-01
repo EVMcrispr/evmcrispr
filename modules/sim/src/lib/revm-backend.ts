@@ -12,8 +12,11 @@ import { custom, getAddress, keccak256, numberToHex } from "viem";
 import {
   checkTxGas,
   createBatchFetcher,
+  estimateForkGas,
   type ForkBlock,
+  type ForkCall,
   fetchForkBlock,
+  forkBlocks,
   rawTransactionAction,
   rpcFetch,
   rulesOverTime,
@@ -83,11 +86,12 @@ export async function createRevmBackend(
 
   const forkBlock = await fetchForkBlock(
     upstreamRpcUrl,
-    opts.blockNumber ? BigInt(opts.blockNumber) : "latest",
+    opts.blockNumber !== undefined ? BigInt(opts.blockNumber) : "latest",
     signal,
   );
   const baseBlockNumber = forkBlock.number;
   const { timestamp: baseTimestamp, baseFee } = forkBlock;
+  const blocks = forkBlocks(forkBlock, upstreamRpcUrl, signal);
 
   const fork = new revm.RevmFork(
     BigInt(chainId),
@@ -107,11 +111,12 @@ export async function createRevmBackend(
     ) as Envelope;
     if (set.kind === "error") throw new ErrorException(set.message);
   }
-  let { rules } = forkBlock;
+  let { rules, defaultGas } = forkBlock;
   const setRules = (to: Pick<ForkBlock, "rules" | "defaultGas">) => {
     const set = JSON.parse(fork.setRules(to.rules, to.defaultGas)) as Envelope;
     if (set.kind === "error") throw new ErrorException(set.message);
     rules = to.rules;
+    defaultGas = to.defaultGas;
   };
   setRules(forkBlock);
   const rulesAt = rulesOverTime(upstreamRpcUrl, forkBlock, signal);
@@ -438,7 +443,8 @@ export async function createRevmBackend(
       return;
     }
     if (method.endsWith("_mine") || method === "evm_increaseBlocks") {
-      fork.mine(BigInt(params[0] as string));
+      fork.mine(BigInt((params[0] as string | undefined) ?? "0x1"));
+      blocks.remember(fork.blockNumber(), now);
       return;
     }
     if (method.endsWith("_setBalance")) {
@@ -528,7 +534,7 @@ export async function createRevmBackend(
     return {
       status: "success",
       blockNumber: fork.blockNumber(),
-      transactionHash: syntheticTxHash(action, txCounter++),
+      transactionHash: syntheticTxHash(action, chainId, txCounter++),
       contractAddress: env.contractAddress ?? undefined,
       gasUsed: BigInt(env.gasUsed),
       logs: env.logs.map((log, logIndex) => ({ ...log, logIndex })),
@@ -540,8 +546,7 @@ export async function createRevmBackend(
     };
   }
 
-  async function handleEthCall(params: any[]): Promise<string> {
-    const callObj = params[0] ?? {};
+  async function readCall(callObj: ForkCall, estimating = false) {
     const from = callObj.from ?? `0x${"0".repeat(40)}`;
     const reads = readsOf({ ...callObj, from });
     await prefetchAccounts([callObj.from, callObj.to]);
@@ -558,14 +563,15 @@ export async function createRevmBackend(
       throw new RevertError(reason ?? "execution reverted", env.revertData);
     }
     if (env.kind === "halt") {
-      throw new Error(`execution halted: ${env.reason}`);
+      const message = `execution halted: ${env.reason}`;
+      throw estimating ? new RevertError(message) : new Error(message);
     }
     if (env.kind !== "success") {
       throw new ErrorException(
         `unexpected revm result: ${JSON.stringify(env)}`,
       );
     }
-    return env.returnData;
+    return env;
   }
 
   async function readValue(run: () => string): Promise<`0x${string}`> {
@@ -583,7 +589,18 @@ export async function createRevmBackend(
       const p = params ?? [];
       switch (method) {
         case "eth_call":
-          return await handleEthCall(p);
+          return (await readCall(p[0] ?? {})).returnData;
+        case "eth_estimateGas":
+          return estimateForkGas(
+            BigInt(p[0]?.gas ?? defaultGas),
+            async (gas) => {
+              const result = await readCall(
+                { ...p[0], gas: numberToHex(gas) },
+                true,
+              );
+              return BigInt(result.gasUsed);
+            },
+          );
         case "eth_getBalance":
           return await readValue(() => fork.getBalance(p[0]));
         case "eth_getCode":
@@ -593,21 +610,16 @@ export async function createRevmBackend(
           // eth_getStorageAt returns a full 32-byte word.
           return `0x${BigInt(value).toString(16).padStart(64, "0")}`;
         }
+        case "eth_blobBaseFee":
+          return numberToHex(forkBlock.blobBaseFee);
+        case "eth_getBlockByNumber":
+          return blocks.read(p, fork.blockNumber(), now);
         case "eth_blockNumber":
           return numberToHex(fork.blockNumber());
         case "eth_chainId":
           return numberToHex(chainId);
         case "eth_getTransactionCount":
-          // Pin to the fork block: upstream may have advanced past it, and
-          // CREATE-address predictions must match the nonce the fork's state
-          // was seeded with. Deliberately frozen (in-fork txs don't show up) —
-          // callers layer their own offset for queued deployments.
-          return await rpcFetch(
-            upstreamRpcUrl,
-            method,
-            [p[0], blockTag],
-            signal,
-          );
+          return await readValue(() => fork.getNonce(p[0]));
         default:
           return await rpcFetch(upstreamRpcUrl, method, p, signal);
       }

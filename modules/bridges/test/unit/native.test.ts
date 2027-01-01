@@ -6,30 +6,31 @@ import {
   custom,
   decodeFunctionData,
   encodeAbiParameters,
+  getAddress,
   type Hex,
+  keccak256,
   type Log,
   pad,
   parseAbi,
+  toEventSelector,
   toHex,
   zeroAddress,
 } from "viem";
 import { arbitrum, base, gnosis, mainnet } from "viem/chains";
 import { getL2TransactionHashes } from "viem/op-stack";
 import native, {
-  DEPOSIT_INITIATED_TOPIC,
   INBOX_MESSAGE_DELIVERED_TOPIC,
   TRANSACTION_DEPOSITED_TOPIC,
 } from "../../src/adapters/native";
 import {
   ARB_INBOX,
-  ARB_L1_ERC20_GATEWAY,
-  ARB_L2_ERC20_GATEWAY,
   ARB_L2_GATEWAY_ROUTER,
-  arbAliasL1Address,
   OP_L2_STANDARD_BRIDGE,
   OP_ROUTES,
   OP_TOKEN_PAIRS,
 } from "../../src/addresses";
+
+import fixtures from "../fixtures/arb-deposits.json";
 
 const ALICE = "0x00000000000000000000000000000000000a11ce";
 const BOB = "0x0000000000000000000000000000000000000b0b";
@@ -78,7 +79,7 @@ describe("Bridges > canonical withdrawals to mainnet", () => {
   });
 
   it("takes a token out to the one it is paired with, which the bridge pulls", async () => {
-    const [token, pair] = Object.entries(OP_TOKEN_PAIRS[base.id])[0];
+    const [pair, token] = Object.entries(OP_TOKEN_PAIRS[base.id])[0];
     const call = await build(base.id, token as Address);
     expect(call).toMatchObject({
       to: OP_L2_STANDARD_BRIDGE,
@@ -94,6 +95,13 @@ describe("Bridges > canonical withdrawals to mainnet", () => {
       200_000,
       "0x",
     ]);
+  });
+
+  it("does not mistake the L1 token for its L2 counterpart on withdrawal", async () => {
+    const [mainnetToken] = Object.keys(OP_TOKEN_PAIRS[base.id]);
+    await expect(build(base.id, mainnetToken as Address)).rejects.toThrow(
+      "--remote-token",
+    );
   });
 
   it("asks for the counterpart of a token it does not know", async () => {
@@ -149,12 +157,17 @@ describe("Bridges > canonical withdrawals to mainnet", () => {
 
 /** Ethereum's log of a deposit to Base: `mint` and `value` wei, and a call. */
 const deposited = (
-  { mint = AMOUNT, value = AMOUNT, data = "0x1234" as Hex } = {},
+  {
+    mint = AMOUNT,
+    value = AMOUNT,
+    data = "0x1234" as Hex,
+    to = BOB as Address,
+  } = {},
   address: Address = OP_ROUTES[base.id].portal,
 ) =>
   ({
     address,
-    topics: [TRANSACTION_DEPOSITED_TOPIC, pad(ALICE), pad(BOB), pad("0x00")],
+    topics: [TRANSACTION_DEPOSITED_TOPIC, pad(ALICE), pad(to), pad("0x00")],
     data: encodeAbiParameters(
       [{ type: "bytes" }],
       [
@@ -179,8 +192,12 @@ describe("Bridges > a deposit to an OP Stack chain, as its box follows it", () =
   const logs = [deposited()];
   const [l2Hash] = getL2TransactionHashes({ logs: logs as any });
   const stage = async (
-    receipt: { status: string; logs?: unknown[] } | null | Error,
+    receipt:
+      | { status: string; logs?: unknown[]; transactionHash?: Hex }
+      | null
+      | Error,
     sent = {},
+    sourceLogs = logs,
   ) => {
     const { detail, ...rest } = await native.stage!(
       {
@@ -204,7 +221,7 @@ describe("Bridges > a deposit to an OP Stack chain, as its box follows it", () =
             },
           }),
       } as any,
-      { chainId: mainnet.id, hash: "0x12", logs },
+      { chainId: mainnet.id, hash: "0x12", logs: sourceLogs },
       { dstChainId: base.id, ...sent },
     );
     return { ...rest, detail: await readPhrase(detail as any, {} as any) };
@@ -226,6 +243,75 @@ describe("Bridges > a deposit to an OP Stack chain, as its box follows it", () =
     expect((await stage({ status: "0x1" })).detail).toBe("Received on Base");
   });
 
+  it("rejects a receipt for another transaction", async () => {
+    await expect(
+      stage({ status: "0x1", transactionHash: pad("0x01") }),
+    ).rejects.toThrow("could not read the deposit");
+  });
+
+  it("ignores a deposit event from another contract before the portal", async () => {
+    expect(
+      (
+        await stage({ status: "0x1" }, {}, [
+          deposited({ data: "0xfeed" }, BOB),
+          ...logs,
+        ])
+      ).end,
+    ).toBe("done");
+  });
+
+  it("checks the exact message and recognizes a successful replay", async () => {
+    const messenger = "0x4200000000000000000000000000000000000007";
+    const data = "0xd764ad0b1234";
+    const deposits = [deposited({ data, to: messenger })];
+    const [hash] = getL2TransactionHashes({ logs: deposits as any });
+    const message = keccak256(data);
+    const status = (id: Hex, delivered: boolean) =>
+      native.status(
+        {
+          getChainId: async () => mainnet.id,
+          getTransport: () =>
+            custom(
+              {
+                async request({ method, params }: any) {
+                  if (method === "eth_call") {
+                    expect(params[0].to.toLowerCase()).toBe(messenger);
+                    expect(params[0].data.slice(10)).toBe(message.slice(2));
+                    return toHex(delivered ? 1 : 0, { size: 32 });
+                  }
+                  if (method !== "eth_getTransactionReceipt")
+                    throw new Error(method);
+                  return {
+                    transactionHash: hash,
+                    status: "0x1",
+                    blockNumber: "0x1",
+                    logs: [
+                      {
+                        address: messenger,
+                        transactionHash: hash,
+                        blockNumber: "0x1",
+                        data: "0x",
+                        logIndex: "0x0",
+                        transactionIndex: "0x0",
+                        topics: [
+                          toEventSelector("FailedRelayedMessage(bytes32)"),
+                          id,
+                        ],
+                      },
+                    ],
+                  };
+                },
+              },
+              { retryCount: 0 },
+            ),
+        } as any,
+        { chainId: mainnet.id, hash: "0x12", logs: deposits },
+      );
+    expect(await status(message, false)).toBe("failed");
+    expect(await status(message, true)).toBe("done");
+    expect(await status(pad("0xaa"), false)).toBe("unknown");
+  });
+
   it("has failed when it, or the message it carried, did not run", async () => {
     const failed = {
       over: 0,
@@ -234,7 +320,8 @@ describe("Bridges > a deposit to an OP Stack chain, as its box follows it", () =
     };
     expect(await stage({ status: "0x0" })).toEqual(failed as any);
     const relayed = {
-      address: BOB,
+      address: "0x4200000000000000000000000000000000000007",
+      transactionHash: l2Hash,
       topics: [
         // FailedRelayedMessage(bytes32)
         "0x99d0e048484baa1b1540b1367cb128acd7ab2946d1ed91ec10e3c85e4bf51b8f",
@@ -245,6 +332,10 @@ describe("Bridges > a deposit to an OP Stack chain, as its box follows it", () =
       blockNumber: "0x1",
       transactionIndex: "0x0",
     };
+    expect(
+      (await stage({ status: "0x1", logs: [{ ...relayed, address: BOB }] }))
+        .end,
+    ).toBe("done");
     expect(await stage({ status: "0x1", logs: [relayed] })).toEqual(
       failed as any,
     );
@@ -263,16 +354,11 @@ describe("Bridges > a deposit to an OP Stack chain, as its box follows it", () =
 
 describe("Bridges > canonical deposits delivered on a simulated chain", () => {
   const relay = native.relayHandler!;
-  const notes: string[] = [];
-  const deliver = (log: Log) =>
-    relay.buildDelivery({} as any, log, {
-      report: { note: (n: string) => notes.push(n) },
-    } as any) as Promise<any[]>;
-  const inbox = {
-    address: ARB_INBOX,
-    topics: [INBOX_MESSAGE_DELIVERED_TOPIC, pad("0x01")],
-    data: "0x",
-  } as unknown as Log;
+  const deliver = (log: Log, txLogs: Log[] = []) =>
+    relay.buildDelivery({} as any, log, { txLogs } as any) as Promise<any[]>;
+  const eth = fixtures.ethDeposit.logs as unknown as Log[];
+  const token = fixtures.tokenDeposit.logs as unknown as Log[];
+  const inbox = eth.find((l) => l.topics[0] === INBOX_MESSAGE_DELIVERED_TOPIC)!;
 
   it("knows where each deposit goes by the contract that logged it", async () => {
     const chains = await Promise.all(
@@ -283,14 +369,15 @@ describe("Bridges > canonical deposits delivered on a simulated chain", () => {
     );
     for (const [id, to] of chains) expect(to).toBe(id);
     expect(await relay.parse(deposited({}, BOB), {} as any)).toBeNull();
-    expect((await relay.parse(inbox, {} as any))?.dstChainId).toBe(arbitrum.id);
+    expect((await relay.parse(inbox, { txLogs: eth } as any))?.dstChainId).toBe(
+      arbitrum.id,
+    );
     expect(
       await relay.parse({ ...inbox, topics: [pad("0x01")] } as Log, {} as any),
     ).toBeNull();
     expect(relay.sourceEvents(gnosis.id)).toEqual([]);
     expect(relay.sourceEvents(mainnet.id).map((e) => e.address)).toEqual([
       ...Object.values(OP_ROUTES).map((r) => r.portal),
-      ARB_L1_ERC20_GATEWAY,
       ARB_INBOX,
     ]);
   });
@@ -317,32 +404,44 @@ describe("Bridges > canonical deposits delivered on a simulated chain", () => {
     ]);
   });
 
-  it("finalizes an Arbitrum token deposit as the gateway's alias", async () => {
-    const [fund, call] = await deliver({
-      address: ARB_L1_ERC20_GATEWAY,
-      topics: [DEPOSIT_INITIATED_TOPIC, pad(ALICE), pad(BOB), pad("0x07")],
-      data: encodeAbiParameters(
-        [{ type: "address" }, { type: "uint256" }],
-        [TOKEN, AMOUNT],
-      ),
-    } as unknown as Log);
-    const alias = arbAliasL1Address(ARB_L1_ERC20_GATEWAY);
-    expect(fund.params[0]).toBe(alias);
-    expect(call).toMatchObject({ from: alias, to: ARB_L2_ERC20_GATEWAY });
+  it("replays the actual Arbitrum gateway call including its alias and token data", async () => {
+    const ticket = token.find(
+      (l) => l.topics[0] === INBOX_MESSAGE_DELIVERED_TOPIC,
+    )!;
+    expect(
+      (await relay.parse(ticket, { txLogs: token } as any))?.dstChainId,
+    ).toBe(arbitrum.id);
+    const [fund, call] = await deliver(ticket, token);
+    expect(fund.params[0]).toBe(call.from);
+    expect(call).toMatchObject({
+      from: getAddress("0x7253f1c8bbf02e6a6bd074e8d564c9a5420a1787"),
+      to: getAddress("0x6d2457a4ad276000a615295f7a80f79e48ccd318"),
+      value: 0n,
+    });
     const { functionName, args } = decodeFunctionData({
       abi: bridgeAbi,
       data: call.data,
     });
     expect(functionName).toBe("finalizeInboundTransfer");
-    expect(
-      (args as unknown as any[])
-        .slice(0, 4)
-        .map((x) => String(x).toLowerCase()),
-    ).toEqual([TOKEN, ALICE, BOB, String(AMOUNT)]);
+    expect(args.slice(0, 4)).toEqual([
+      "0x58b6A8A3302369DAEc383334672404Ee733aB239",
+      "0xFfa8d935Aa69273bBdE0628D428104b88Dd1331f",
+      "0xFfa8d935Aa69273bBdE0628D428104b88Dd1331f",
+      12718716804690000000000n,
+    ]);
   });
 
-  it("says that an Arbitrum ether deposit is credited, and runs nothing", async () => {
-    expect(await deliver(inbox)).toEqual([]);
-    expect(notes).toEqual([expect.stringContaining("credited to the sender")]);
+  it("credits only the ETH deposit matching the inbox message number", async () => {
+    expect(await relay.parse(inbox, { txLogs: token } as any)).toBeNull();
+    expect(await deliver(inbox, [...token, ...eth])).toEqual([
+      {
+        type: "rpc",
+        method: "sim_addNativeBalance",
+        params: [
+          getAddress("0xce017f4dea974dcfe41701c22cc359276b13eb16"),
+          "0x34d1f36e8ac89f810",
+        ],
+      },
+    ]);
   });
 });

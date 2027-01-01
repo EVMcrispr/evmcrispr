@@ -1,9 +1,9 @@
 import "../../setup";
-import { beforeEach } from "bun:test";
+import { afterEach, beforeEach, expect as check, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
 import { isTransactionAction } from "@evmcrispr/sdk";
-import { expect } from "@evmcrispr/test-utils";
-import { describeCommand } from "@evmcrispr/test-utils/evml";
+import { expect, getPublicClient } from "@evmcrispr/test-utils";
+import { createInterpreter, describeCommand } from "@evmcrispr/test-utils/evml";
 import { decodeFunctionData, parseAbi } from "viem";
 import {
   ACROSS_SPOKE_MAINNET,
@@ -35,7 +35,9 @@ function txs(actions: Action[]) {
   }[];
 }
 
+// A fee lookup in another file can leave a request in the shared MSW log.
 beforeEach(() => acrossState.reset());
+afterEach(() => acrossState.reset());
 
 describeCommand("bridge --using Across", {
   describeName: "Bridges > commands > bridge > Across",
@@ -116,4 +118,41 @@ describeCommand("bridge --using Across", {
       error: "Across doesn't bridge",
     },
   ],
+});
+
+for (const [field, quote] of [
+  ["output amount", { outputAmount: "1" }],
+  ["output token", { outputToken: DAI_MAINNET }],
+  ["spoke pool", { spokePoolAddress: ZERO_ADDRESS }],
+  ["relay fee", { totalRelayFee: { total: "-1" } }],
+  ["relay fee", { totalRelayFee: { total: Number(FEE) } }],
+  ["fill deadline", { timestamp: "5", fillDeadline: "6" }],
+  ["quote timestamp", { timestamp: "4294967296" }],
+  ["exclusive relayer", { exclusiveRelayer: "bad" }],
+] as const) {
+  it(`refuses an inconsistent Across ${field} before building a deposit (${JSON.stringify(quote)})`, async () => {
+    acrossState.quote = quote;
+    const run = createInterpreter(
+      `load bridges
+switch mainnet
+bridges:bridge ${AMOUNT} ${DAI_MAINNET} to optimism --max-fee ${FEE}`,
+      getPublicClient(),
+    );
+    await check(run.interpret()).rejects.toThrow(
+      `Across quote has an invalid ${field}`,
+    );
+  });
+}
+
+it("checks that the fee and output agree in the fee helper too", async () => {
+  acrossState.quote = { totalRelayFee: { total: "0" } };
+  const run = createInterpreter(
+    `load bridges
+switch mainnet
+print @bridges:fee(${AMOUNT} ${DAI_MAINNET} optimism)`,
+    getPublicClient(),
+  );
+  await check(run.interpret()).rejects.toThrow(
+    "Across quote has an invalid output amount",
+  );
 });

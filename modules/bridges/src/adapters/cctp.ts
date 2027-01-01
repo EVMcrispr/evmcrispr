@@ -6,6 +6,7 @@ import {
   ErrorException,
   encodeAction,
   phrase,
+  wholeBytes,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, type Live } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
@@ -17,6 +18,7 @@ import {
   parseAbi,
   toEventSelector,
   toHex,
+  zeroHash,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
@@ -36,6 +38,7 @@ import {
   decodeCctpMessage,
   decodeMessageSentLog,
   patchCctpMessage,
+  sameCctpBurn,
 } from "./lib/cctpMessage";
 import {
   fetchIrisMessages,
@@ -61,8 +64,9 @@ const transmitterAbi = parseAbi([
 
 const GAS_STIPEND = toHex(10n ** 18n);
 
-/** Uniquifies mock-attested nonces within a simulation run. */
-let mockNonceCounter = 0;
+const MESSAGE_RECEIVED_TOPIC = toEventSelector(
+  "MessageReceived(address,uint32,bytes32,bytes32,uint32,bytes)",
+);
 
 function assertUsdcLane(
   srcChainId: number,
@@ -128,21 +132,28 @@ async function readCctpTransfer(
     );
   }
   const decoded = decodeCctpMessage(sent);
+  if (decoded.sourceDomain !== CCTP_DOMAINS[src.chainId])
+    throw new ErrorException("CCTP message does not match the source chain");
   const dstChainId = CCTP_DOMAIN_TO_CHAIN[decoded.destinationDomain];
   if (dstChainId === undefined) {
     throw new ErrorException(
       `this CCTP transfer goes to domain ${decoded.destinationDomain}, which has no chain here`,
     );
   }
-  const messages = await fetchIrisMessages(decoded.sourceDomain, src.hash);
-  // A transaction may burn more than once: the message whose body is ours.
-  const iris =
-    messages.find(
-      (m) =>
-        m.message &&
-        m.message !== ("0x" as Hex) &&
-        decodeCctpMessage(m.message).messageBody === decoded.messageBody,
-    ) ?? messages[0];
+  const signal = module.context?.signal;
+  const messages = await fetchIrisMessages(
+    decoded.sourceDomain,
+    src.hash,
+    signal,
+  );
+  const matches = messages.filter((m) => sameCctpBurn(sent, m.message));
+  if (matches.length > 1)
+    throw new ErrorException("Several CCTP messages match this burn");
+  const [iris] = matches;
+  if (!iris && messages.some((m) => m.status === "complete"))
+    throw new ErrorException(
+      "Circle's attestation does not match the source burn",
+    );
   if (
     iris?.status !== "complete" ||
     !iris.attestation ||
@@ -156,6 +167,16 @@ async function readCctpTransfer(
   }
 
   const attested = decodeCctpMessage(iris.message);
+  if (attested.nonce === zeroHash || wholeBytes(iris.attestation) === "0x")
+    throw new ErrorException("Circle returned an incomplete CCTP attestation");
+  const burn = decodeCctpBurnBody(attested.messageBody);
+  if (
+    burn.feeExecuted > burn.maxFee ||
+    attested.finalityThresholdExecuted < attested.minFinalityThreshold
+  )
+    throw new ErrorException(
+      "Circle's attestation does not meet the burn's fee and finality limits",
+    );
   const { clientFor } = await import("@evmcrispr/sdk");
   const dst = await clientFor(module, dstChainId);
   const used = await dst.readContract({
@@ -166,7 +187,7 @@ async function readCctpTransfer(
   });
   if (used !== 0n) return { kind: "received", dstChainId };
 
-  const { expirationBlock } = decodeCctpBurnBody(attested.messageBody);
+  const { expirationBlock } = burn;
   let expired = false;
   if (expirationBlock !== 0n) {
     // On Arbitrum it is an Ethereum block: what `block.number` is there.
@@ -263,6 +284,7 @@ const cctp: BridgeAdapter = {
       if (transfer.kind === "received") return "done";
       return transfer.kind === "attested" ? "claimable" : "pending";
     } catch {
+      module.context?.signal?.throwIfAborted();
       return "unknown";
     }
   },
@@ -295,7 +317,7 @@ const cctp: BridgeAdapter = {
     };
   },
 
-  async buildClaim(module, src, dstChainId) {
+  async buildClaim(module, src, dstChainId, options) {
     const transfer = await readCctpTransfer(module, src);
     if (transfer.dstChainId !== dstChainId) {
       throw new ErrorException(
@@ -321,7 +343,11 @@ const cctp: BridgeAdapter = {
         throw new ErrorException(
           "Circle's attestation for this transfer expired before it was received. Claim it outside the simulation: that asks Circle to sign it again.",
         );
-      await requestReattestation(transfer.nonce);
+      if (!options?.allowReattestation)
+        throw new ErrorException(
+          "Circle's attestation expired. Run the claim directly outside a batch to request a new one.",
+        );
+      await requestReattestation(transfer.nonce, module.context?.signal);
       throw new ErrorException(
         "Circle's attestation for this transfer expired before it was received, so Circle was asked to sign it again. Claim again once @bridges:status reports claimable.",
       );
@@ -370,14 +396,24 @@ const cctp: BridgeAdapter = {
      * off-chain attester would (nonce, executed finality), sign the message
      * locally, and drive the REAL receiveMessage verify → mint path.
      */
-    async buildDelivery(module, log): Promise<Action[]> {
+    async buildDelivery(module, log, { claim }): Promise<Action[]> {
       const sourceMessage = decodeMessageSentLog(log.data);
       const source = decodeCctpMessage(sourceMessage);
+      if (!claim) throw new ErrorException("CCTP delivery requires a claim");
+      // A retry is the same burn. Give it the same nonce, including when
+      // two copies are prepared before the first one is sent.
+      const nonce = keccak256(
+        concatHex([sourceMessage, toHex(claim.sequence, { size: 8 })]),
+      );
+      claim.confirmedBy(
+        (event) =>
+          event.address.toLowerCase() ===
+            CCTP_MESSAGE_TRANSMITTER_V2.toLowerCase() &&
+          event.topics[0]?.toLowerCase() === MESSAGE_RECEIVED_TOPIC &&
+          event.topics[2]?.toLowerCase() === nonce,
+      );
       const message = patchCctpMessage(sourceMessage, {
-        // v2 nonces are assigned off-chain; derive a unique one per delivery.
-        nonce: keccak256(
-          `0x${sourceMessage.slice(2)}${(mockNonceCounter++).toString(16).padStart(8, "0")}`,
-        ),
+        nonce,
         finalityThresholdExecuted: Math.max(
           source.minFinalityThreshold,
           CCTP_FINALITY_FINALIZED,

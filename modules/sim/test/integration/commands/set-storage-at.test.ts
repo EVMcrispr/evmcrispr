@@ -19,6 +19,11 @@ describeCommand("set-storage-at", {
     },
   ],
   errorCases: [
+    ...["0x", "oops", `0x01${"00".repeat(32)}`].map((data) => ({
+      name: `rejects an invalid storage word ${data}`,
+      script: `sim:fork --using ethereumjs (\n  sim:set-storage-at ${addr} ${slot} "${data}"\n)`,
+      error: /storage value must be/,
+    })),
     {
       name: "should fail when used outside a fork block",
       script: `sim:set-storage-at ${addr} ${slot} ${value}`,
@@ -30,6 +35,15 @@ describeCommand("set-storage-at", {
 describeCommand("set-storage-at", {
   describeName: "Sim > commands > set-storage-at > action generation",
   cases: [
+    {
+      name: "left-pads short hex storage values before sending them to Anvil",
+      script: `load sim\nsim:fork --using anvil (\n  sim:set-storage-at ${addr} ${slot} 0x0f\n)`,
+      validate: async () => {
+        const client = getPublicClient();
+        const stored = await client.getStorageAt({ address: addr, slot });
+        expect(stored).to.equal(`0x${"0".repeat(63)}f`);
+      },
+    },
     {
       name: "should set storage inside a fork block",
       script: `load sim\nsim:fork --using anvil (\n  sim:set-storage-at ${addr} ${slot} ${value}\n)`,

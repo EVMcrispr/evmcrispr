@@ -15,7 +15,7 @@ import {
 } from "viem";
 import { ACROSS_SPOKE_POOL, USDC } from "../addresses";
 import { txLink } from "../utils/phrases";
-import type { SourceTx } from "../utils/receipts";
+import { type SourceTx, statusReading } from "../utils/receipts";
 import { creditToken } from "../utils/sim";
 import { fetchDepositStatus, fetchSuggestedFees } from "./lib/acrossApi";
 import type {
@@ -152,7 +152,7 @@ const across: BridgeAdapter = {
     );
     if (!outputToken) {
       throw new ErrorException(
-        `no known equivalent of ${req.token} on ${chainLabel(req.dstChainId)} for Across; pass --remote-token <address>`,
+        `no known equivalent of ${req.token} on ${chainLabel(req.dstChainId)} for Across`,
       );
     }
 
@@ -182,31 +182,37 @@ const across: BridgeAdapter = {
       };
     }
 
-    const fees = await fetchSuggestedFees({
-      inputToken: req.token,
-      outputToken,
-      originChainId: req.srcChainId,
-      destinationChainId: req.dstChainId,
-      amount: req.amount,
-      recipient: req.recipient,
-    });
-    const tokenFee = BigInt(fees.totalRelayFee.total);
+    const fees = await fetchSuggestedFees(
+      {
+        inputToken: req.token,
+        outputToken,
+        originChainId: req.srcChainId,
+        destinationChainId: req.dstChainId,
+        amount: req.amount,
+        recipient: req.recipient,
+      },
+      module.context?.signal,
+    );
     const client = await module.getClient();
     const block = await client.getBlock();
+    const fillDeadline =
+      fees.fillDeadline ?? block.timestamp + FILL_DEADLINE_BUFFER;
+    if (
+      fillDeadline <= block.timestamp ||
+      fillDeadline <= fees.quoteTimestamp ||
+      fillDeadline > 0xffffffffn
+    )
+      throw new ErrorException("Across quote has an invalid fill deadline");
     return {
-      tokenFee,
+      tokenFee: fees.tokenFee,
       nativeFee: 0n,
-      amountOut: fees.outputAmount
-        ? BigInt(fees.outputAmount)
-        : req.amount - tokenFee,
+      amountOut: fees.amountOut,
       route: {
-        outputToken: fees.outputToken ?? outputToken,
-        quoteTimestamp: BigInt(fees.timestamp),
-        fillDeadline: fees.fillDeadline
-          ? BigInt(fees.fillDeadline)
-          : block.timestamp + FILL_DEADLINE_BUFFER,
-        exclusiveRelayer: fees.exclusiveRelayer ?? zeroAddress,
-        exclusivityDeadline: BigInt(fees.exclusivityDeadline ?? 0),
+        outputToken,
+        quoteTimestamp: fees.quoteTimestamp,
+        fillDeadline,
+        exclusiveRelayer: fees.exclusiveRelayer,
+        exclusivityDeadline: fees.exclusivityDeadline,
       },
     };
   },
@@ -250,11 +256,15 @@ const across: BridgeAdapter = {
     };
   },
 
-  async status(_module, src): Promise<BridgeTransferStatus> {
+  async status(module, src): Promise<BridgeTransferStatus> {
     const log = findDepositLog(src);
     if (!log) return "unknown";
     const { depositId, fillDeadline } = decodeDeposit(log as any);
-    const deposit = await fetchDepositStatus(src.chainId, depositId);
+    const deposit = await statusReading(
+      module,
+      fetchDepositStatus(src.chainId, depositId, module.context?.signal),
+    );
+    if (!deposit?.status && !deposit?.depositRefundTxHash) return "unknown";
     if (deposit.status === "filled") return "done";
     // Across refunds a deposit no relayer filled before its deadline, on
     // the source chain, in its next settlement bundle.
@@ -262,7 +272,7 @@ const across: BridgeAdapter = {
       deposit.depositRefundTxHash ||
       deposit.status === "expired" ||
       deposit.status === "refunded" ||
-      fillDeadline * 1000 < Date.now()
+      (deposit.status === "pending" && fillDeadline * 1000 < Date.now())
     ) {
       return "refunded";
     }
@@ -273,11 +283,20 @@ const across: BridgeAdapter = {
     return 1;
   },
 
-  async stage(_module, src, { dstChainId, format }) {
+  async stage(module, src, { dstChainId, format }) {
     const log = findDepositLog(src);
     if (!log) throw new ErrorException("no Across deposit in the transaction");
     const { depositId, fillDeadline, outputAmount } = decodeDeposit(log as any);
-    const deposit = await fetchDepositStatus(src.chainId, depositId);
+    const deposit = await fetchDepositStatus(
+      src.chainId,
+      depositId,
+      module.context?.signal,
+    );
+    if (!deposit?.status && !deposit?.depositRefundTxHash)
+      return {
+        over: 0,
+        detail: phrase("Waiting for Across to report the deposit"),
+      };
     if (deposit.status === "filled") {
       return {
         over: 1,
@@ -302,7 +321,7 @@ const across: BridgeAdapter = {
     if (
       deposit.status === "expired" ||
       deposit.status === "refunded" ||
-      fillDeadline * 1000 < Date.now()
+      (deposit.status === "pending" && fillDeadline * 1000 < Date.now())
     ) {
       return {
         over: 0,

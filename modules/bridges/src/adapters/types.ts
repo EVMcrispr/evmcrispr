@@ -1,6 +1,7 @@
 import type {
   Action,
   NodesInterpreters,
+  ReceiptLog,
   RelayHandler,
   Report,
   Stage,
@@ -8,7 +9,7 @@ import type {
 import type { Live, SmartAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Bridges from "..";
-import type { SourceTx } from "../utils/receipts";
+import type { SourceEvents, SourceTx } from "../utils/receipts";
 
 /**
  * How an adapter derives its quotes and calldata:
@@ -111,6 +112,7 @@ export interface ClaimPlan {
 export interface BuildContext {
   interpreters: NodesInterpreters;
   opts: Record<string, unknown>;
+  maxFee?: bigint;
   report: Report;
 }
 
@@ -146,7 +148,10 @@ export interface BridgeAdapter {
     module: Bridges,
     src: SourceTx,
     dstChainId: number,
+    options?: { allowReattestation: boolean },
   ): Promise<ClaimPlan>;
+  /** Can both status and claim account for every matching transfer together? */
+  groupsTransfers?(src: SourceEvents, transfers: ReceiptLog[]): boolean;
   status(module: Bridges, src: SourceTx): Promise<BridgeTransferStatus>;
   /** Steps a transfer has after its send on the source chain. */
   stepsAfterSend(srcChainId: number, dstChainId: number): number;

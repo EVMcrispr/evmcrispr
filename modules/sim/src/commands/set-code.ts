@@ -1,4 +1,10 @@
-import { defineCommand, ErrorException, passOn } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  passOn,
+  validateArgType,
+  wholeBytes,
+} from "@evmcrispr/sdk";
 import type Sim from "..";
 import { rpcPrefix } from "../lib/modes";
 
@@ -27,11 +33,12 @@ export default defineCommand({
       throw new ErrorException("set-code can only be used inside a fork block");
     }
 
+    validateArgType("address", address, "address");
     return passOn([
       {
         type: "rpc",
         method: `${rpcPrefix(module.mode)}_setCode`,
-        params: [address, bytecode],
+        params: [address, wholeBytes(bytecode)],
       },
     ]);
   },

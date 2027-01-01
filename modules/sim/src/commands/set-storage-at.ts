@@ -1,4 +1,5 @@
 import { defineCommand, ErrorException, passOn } from "@evmcrispr/sdk";
+import { isHex, pad } from "viem";
 import type Sim from "..";
 import { rpcPrefix } from "../lib/modes";
 
@@ -30,11 +31,20 @@ export default defineCommand({
       );
     }
 
+    if (
+      !isHex(value) ||
+      value.length === 2 ||
+      value.length > 66 ||
+      value.length % 2
+    )
+      throw new ErrorException(
+        "storage value must be 1 to 32 whole bytes in hexadecimal",
+      );
     return passOn([
       {
         type: "rpc",
         method: `${rpcPrefix(module.mode)}_setStorageAt`,
-        params: [address, slot, value],
+        params: [address, slot, pad(value, { size: 32 })],
       },
     ]);
   },

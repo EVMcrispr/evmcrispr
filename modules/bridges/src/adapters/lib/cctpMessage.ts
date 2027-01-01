@@ -3,6 +3,7 @@ import {
   decodeAbiParameters,
   hexToBigInt,
   hexToNumber,
+  isHex,
   size,
   slice,
 } from "viem";
@@ -75,6 +76,28 @@ export function decodeCctpBurnBody(body: Hex): CctpBurnMessageV2 {
     expirationBlock:
       size(body) >= 228 ? hexToBigInt(slice(body, 196, 228)) : 0n,
   };
+}
+
+/** Match what the source fixed, including hook data. Circle fills in the
+ * nonce, executed finality, executed fee and optional expiration block. */
+export function sameCctpBurn(sent: Hex, candidate: unknown): candidate is Hex {
+  if (!isHex(candidate, { strict: true }) || candidate.length % 2 !== 0)
+    return false;
+  const fixed = (message: Hex) => {
+    const bytes = size(message);
+    // 148 header bytes and 196 burn bytes before the expiration word.
+    if (bytes < 344 || (bytes > 344 && bytes < 376)) return;
+    return [
+      slice(message, 0, 12),
+      slice(message, 44, 144),
+      slice(message, 148, 148 + 164),
+      bytes > 376 ? slice(message, 376) : "0x",
+    ]
+      .join("")
+      .toLowerCase();
+  };
+  const key = fixed(sent);
+  return key !== undefined && key === fixed(candidate);
 }
 
 /**

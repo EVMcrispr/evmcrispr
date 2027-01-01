@@ -9,6 +9,7 @@ import {
   pad,
   toEventSelector,
 } from "viem";
+import { ARB_SYS, ARB_SYS_BYTECODE } from "../../src/lib/arb-sys";
 import { createRpcBackend } from "../../src/lib/rpc-backend";
 import { server } from "../setup";
 
@@ -46,7 +47,7 @@ const SLOT_READER = "0x6000355460005260206000f3";
 /** A node answering the engine's setup reads and `simulate` for
  *  eth_simulateV1, alone or in a JSON-RPC batch. Records each method asked
  *  and the size of each batch posted. */
-function node(simulate: Simulate, delayMs = 0) {
+function node(simulate: Simulate, delayMs = 0, mixHash?: string) {
   const calls: string[] = [];
   const posts: number[] = [];
   const answer = (id: unknown, method: string, params: any) => {
@@ -56,7 +57,9 @@ function node(simulate: Simulate, delayMs = 0) {
       case "eth_blockNumber":
         return reply({ result: "0x64" });
       case "eth_getBlockByNumber":
-        return reply({ result: { number: "0x64", timestamp: "0x1000" } });
+        return reply({
+          result: { number: "0x64", timestamp: "0x1000", mixHash },
+        });
       case "eth_simulateV1": {
         const result = simulate(params[0].blockStateCalls);
         return reply(
@@ -139,6 +142,244 @@ const send = (value: bigint): Action =>
   ({ from: ALICE, to: VAULT, data: "0x", value }) as Action;
 
 describe("Rpc engine against a node", () => {
+  for (const anvilArbSys of [true, false]) {
+    it(`repeats only ArbSys code across blocks and reads on affected Anvil forks (enabled=${anvilArbSys})`, async () => {
+      const requests = chain([]);
+      const backend = await createRpcBackend({
+        upstreamRpcUrl: NODE,
+        chainId: 42161,
+        repeatCodeAt: anvilArbSys ? ARB_SYS : undefined,
+      });
+      const rpc = (method: string, ...params: unknown[]) =>
+        backend.handleAction({ type: "rpc", method, params });
+      await rpc("anvil_setCode", ARB_SYS, ARB_SYS_BYTECODE);
+      await rpc("anvil_setBalance", ARB_SYS, "0x1");
+      await rpc("evm_mine");
+      await rpc("anvil_setBalance", ARB_SYS, "0x2");
+      const client = createPublicClient({ transport: backend.transport });
+      await client.call({ to: VAULT });
+      expect(requests.at(-1)?.map((b) => b.blockOverrides.number)).toEqual([
+        "0x65",
+        "0x66",
+        "0x67",
+      ]);
+      const code = anvilArbSys ? { code: ARB_SYS_BYTECODE } : {};
+      expect(requests.at(-1)?.map((b) => b.stateOverrides?.[ARB_SYS])).toEqual([
+        { code: ARB_SYS_BYTECODE, balance: "0x1" },
+        { ...code, balance: "0x2" },
+        anvilArbSys ? code : undefined,
+      ]);
+    });
+  }
+
+  const randao = pad("0x1234");
+  const zero = pad("0x00");
+
+  for (const count of [1, 2]) {
+    it(`recovers PREVRANDAO when a node silently ignores the override for ${count} concurrent reads`, async () => {
+      const fields: string[] = [];
+      node(
+        (blocks) =>
+          blocks.map(({ blockOverrides, calls }) => {
+            fields.push(blockOverrides.random ? "random" : "prevRandao");
+            const mixHash = blockOverrides.random ?? zero;
+            return { mixHash, calls: calls.map(() => ok([], mixHash)) };
+          }),
+        0,
+        randao,
+      );
+      const backend = await createRpcBackend({
+        upstreamRpcUrl: NODE,
+        chainId: 100,
+      });
+      const client = createPublicClient({ transport: backend.transport });
+      const replies = await Promise.all(
+        Array.from({ length: count }, (_, i) =>
+          client.call({ to: ALICE, data: numberToHex(i, { size: 1 }) }),
+        ),
+      );
+      expect(replies.map((reply) => reply.data)).toEqual(
+        Array(count).fill(randao),
+      );
+      expect(fields).toContain("prevRandao");
+      expect(fields).toContain("random");
+    });
+  }
+
+  it("refuses a simulation when neither override reproduces the pinned PREVRANDAO", async () => {
+    const requests: string[][] = [];
+    let ignore = true;
+    const calls = node(
+      (blocks) => {
+        requests.push(
+          blocks.flatMap((block) =>
+            block.calls.map((call: { data: string }) => call.data),
+          ),
+        );
+        return blocks.map((block) => ({
+          mixHash: ignore ? zero : randao,
+          calls: block.calls.map(() => ok([], zero)),
+        }));
+      },
+      0,
+      randao,
+    );
+    const backend = await createRpcBackend({
+      upstreamRpcUrl: NODE,
+      chainId: 100,
+    });
+    await expect(
+      backend.handleAction({ from: ALICE, to: VAULT, data: "0x11" }),
+    ).rejects.toThrow("PREVRANDAO");
+    expect(calls.filter((method) => method === "eth_simulateV1")).toHaveLength(
+      2,
+    );
+    ignore = false;
+    await backend.handleAction({ from: ALICE, to: VAULT, data: "0x22" });
+    expect(requests.at(-1)).toContain("0x22");
+    expect(requests.at(-1)).not.toContain("0x11");
+  });
+
+  for (const fault of [
+    "missing result",
+    "truncated history",
+    "balance lookup",
+  ] as const) {
+    it(`rolls back the call and nonce on RPC failure (${fault})`, async () => {
+      const requests: string[][] = [];
+      const other = getAddress("0x0000000000000000000000000000000000000012");
+      let fail = false;
+      node((blocks) => {
+        requests.push(blocks.flatMap((b) => b.calls.map((c: any) => c.data)));
+        if (fail && fault === "missing result") return [];
+        if (fail && fault === "truncated history")
+          return results(blocks.slice(1), () => ok([], zero));
+        const last = blocks.at(-1);
+        if (fail && last.calls.every((c: any) => c.to.toLowerCase() === READER))
+          return new Error("balance lookup failed");
+        return results(blocks, (c) =>
+          c.data === "0x22"
+            ? ok([transferLog(TRACED, VAULT, other, 1n)])
+            : ok([], zero),
+        );
+      });
+      const backend = await createRpcBackend({
+        upstreamRpcUrl: NODE,
+        chainId: 100,
+      });
+      const client = createPublicClient({ transport: backend.transport });
+      await backend.handleAction({
+        from: ALICE,
+        to: VAULT,
+        data: "0x11",
+        nonce: 4,
+      });
+      fail = true;
+      await expect(
+        backend.handleAction({
+          from: ALICE,
+          to: VAULT,
+          data: "0x22",
+          nonce: 9,
+        }),
+      ).rejects.toThrow();
+      fail = false;
+      const nonce = await client.getTransactionCount({ address: ALICE });
+      await backend.handleAction({ from: ALICE, to: VAULT, data: "0x33" });
+      expect(requests.at(-1)).toContain("0x11");
+      expect(requests.at(-1)).toContain("0x33");
+      expect(requests.at(-1)).not.toContain("0x22");
+      expect(nonce).toBe(5);
+    });
+  }
+
+  for (const batch of [false, true]) {
+    it(`does not cache a reader's revert data as state (batch=${batch})`, async () => {
+      let failed = true;
+      node((blocks) =>
+        blocks.map((b) => ({
+          calls: b.calls.map((c: any) =>
+            failed && c.data !== pad(VAULT)
+              ? { ...ok([], pad("0xdead")), status: "0x0" }
+              : ok([], pad("0x2a")),
+          ),
+        })),
+      );
+      const backend = await createRpcBackend({
+        upstreamRpcUrl: NODE,
+        chainId: 100,
+      });
+      const { request } = backend.transport({ retryCount: 0 });
+      const reads = [
+        () => request({ method: "eth_getBalance", params: [ALICE, "latest"] }),
+        () => request({ method: "eth_getCode", params: [ALICE, "latest"] }),
+        () =>
+          request({
+            method: "eth_getStorageAt",
+            params: [ALICE, "0x01", "latest"],
+          }),
+      ];
+      if (batch) {
+        const results = await Promise.allSettled([
+          ...reads.map((read) => read()),
+          request({ method: "eth_getBalance", params: [VAULT, "latest"] }),
+        ]);
+        expect(results.at(-1)).toEqual({ status: "fulfilled", value: "0x2a" });
+        expect(results.slice(0, 3).map((r) => r.status)).toEqual([
+          "rejected",
+          "rejected",
+          "rejected",
+        ]);
+      } else {
+        for (const read of reads)
+          await expect(read()).rejects.toThrow("reader");
+      }
+      failed = false;
+      expect(await Promise.all(reads.map((read) => read()))).toEqual([
+        "0x2a",
+        pad("0x2a"),
+        pad("0x2a"),
+      ]);
+    });
+  }
+
+  it("does not interpret a missing storage word as a zero slot", async () => {
+    node((blocks) => results(blocks, () => ok()));
+    const backend = await createRpcBackend({
+      upstreamRpcUrl: NODE,
+      chainId: 100,
+    });
+    const { request } = backend.transport({ retryCount: 0 });
+    await expect(
+      request({
+        method: "eth_getStorageAt",
+        params: [ALICE, "0x01", "latest"],
+      }),
+    ).rejects.toThrow("word");
+  });
+
+  it("isolates malformed read parameters from valid siblings", async () => {
+    chain([TRACED]);
+    const backend = await createRpcBackend({
+      upstreamRpcUrl: NODE,
+      chainId: 100,
+    });
+    const { request } = backend.transport({ retryCount: 0 });
+    const [bad, good] = await Promise.allSettled([
+      request({ method: "eth_getBalance", params: ["0x1234", "latest"] }),
+      request({ method: "eth_getBalance", params: [VAULT, "latest"] }),
+    ]);
+    expect(bad.status).toBe("rejected");
+    expect(good).toEqual({ status: "fulfilled", value: "0x32" });
+  });
+
+  it("refuses a block whose height differs from the requested pin", async () => {
+    node(() => []);
+    await expect(
+      createRpcBackend({ upstreamRpcUrl: NODE, chainId: 100, blockNumber: 99 }),
+    ).rejects.toThrow("block 100 instead of 99");
+  });
+
   it("asks again when a node fails a simulation another node answers", async () => {
     let failures = 1;
     const calls = node((blocks) => {
@@ -161,8 +402,8 @@ describe("Rpc engine against a node", () => {
     expect(calls.filter((m) => m === "eth_simulateV1")).toHaveLength(2);
   });
 
-  it("gives up after a few failures, with the node's words", async () => {
-    node(
+  it("gives up after three failures, with the node's words", async () => {
+    const calls = node(
       () => new Error("Object reference not set to an instance of an object."),
     );
     const backend = await createRpcBackend({
@@ -172,6 +413,7 @@ describe("Rpc engine against a node", () => {
     await expect(
       backend.handleAction({ from: ALICE, to: VAULT, data: "0x" } as Action),
     ).rejects.toThrow("Object reference not set");
+    expect(calls.filter((m) => m === "eth_simulateV1")).toHaveLength(3);
   });
 
   it("does not ask again for a method the node does not offer", async () => {

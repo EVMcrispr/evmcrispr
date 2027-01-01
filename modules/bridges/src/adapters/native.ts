@@ -1,4 +1,4 @@
-import type { Action, Module, ReceiptLog } from "@evmcrispr/sdk";
+import type { Action, Module, ReceiptLog, RelayHandler } from "@evmcrispr/sdk";
 import {
   chainLabel,
   clientFor,
@@ -9,24 +9,28 @@ import {
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, Log } from "viem";
 import {
+  concatHex,
   decodeAbiParameters,
   decodeEventLog,
   encodeAbiParameters,
   encodeFunctionData,
+  keccak256,
   pad,
   parseAbi,
+  size,
+  slice,
+  stringToHex,
   toEventSelector,
+  toFunctionSelector,
   toHex,
   zeroAddress,
 } from "viem";
 import { arbitrum, mainnet } from "viem/chains";
 import {
   ARB_INBOX,
-  ARB_L1_ERC20_GATEWAY,
   ARB_L1_GATEWAY_ROUTER,
-  ARB_L2_ERC20_GATEWAY,
   ARB_L2_GATEWAY_ROUTER,
-  arbAliasL1Address,
+  ARB_OUTBOX,
   OP_L2_MESSAGE_PASSER,
   OP_L2_STANDARD_BRIDGE,
   OP_ROUTES,
@@ -34,8 +38,10 @@ import {
 } from "../addresses";
 import { received } from "../utils/phrases";
 import {
+  arbDelivery,
   arbDepositStage,
   buildArbDepositClaim,
+  findArbDeposits,
   getArbDepositPhase,
 } from "./lib/arbDeposit";
 import {
@@ -51,16 +57,19 @@ import {
   getOpDepositStatus,
   topicToAddress,
 } from "./lib/opDeposit";
+import { L2_MESSENGER, relayCheck, withdrawalCheck } from "./lib/opMessenger";
 import {
   buildOpWithdrawalClaim,
   getOpWithdrawalStatus,
   opWithdrawalStage,
 } from "./lib/opWithdrawal";
+import { ESCROW_CODE, PORTAL_CODE } from "./lib/simulated-portal";
 import type {
   BridgeAdapter,
   BridgeFeeQuote,
   BridgeRequest,
   BridgeTransferStatus,
+  SmartBridgeRequest,
 } from "./types";
 
 const OP_L2_CHAINS = Object.keys(OP_ROUTES).map(Number);
@@ -78,6 +87,7 @@ const inboxAbi = parseAbi([
 const gatewayRouterAbi = parseAbi([
   "function outboundTransfer(address token, address to, uint256 amount, uint256 maxGas, uint256 gasPriceBid, bytes data) payable returns (bytes)",
   "function getGateway(address token) view returns (address)",
+  "function getOutboundCalldata(address token,address from,address to,uint256 amount,bytes data) view returns (bytes)",
 ]);
 
 const l2GatewayAbi = parseAbi([
@@ -87,8 +97,8 @@ const l2GatewayAbi = parseAbi([
 export const TRANSACTION_DEPOSITED_TOPIC = toEventSelector(
   "TransactionDeposited(address,address,uint256,bytes)",
 );
-export const DEPOSIT_INITIATED_TOPIC = toEventSelector(
-  "DepositInitiated(address,address,address,uint256,uint256)",
+const OUTBOX_EXECUTED_TOPIC = toEventSelector(
+  "OutBoxTransactionExecuted(address,address,uint256,uint256)",
 );
 export const INBOX_MESSAGE_DELIVERED_TOPIC = toEventSelector(
   "InboxMessageDelivered(uint256,bytes)",
@@ -116,6 +126,7 @@ async function finalizeUnproven(
   module: Module,
   l2ChainId: number,
   log: ReceiptLog,
+  claim: Parameters<RelayHandler["buildDelivery"]>[2]["claim"],
 ): Promise<Action[]> {
   const { portal } = OP_ROUTES[l2ChainId];
   const { args } = decodeEventLog({
@@ -132,6 +143,57 @@ async function finalizeUnproven(
     throw new ErrorException(
       `the simulation does not know this version of the portal of ${chainLabel(l2ChainId)}, so it cannot finalize the withdrawal`,
     );
+  if (claim?.collected) {
+    if (!claim.standIn)
+      throw new ErrorException(
+        "This simulator cannot batch a portal withdrawal",
+      );
+    const message = encodeFunctionData({
+      abi: parseAbi([
+        "function deliver(uint256,address,address,uint256,bytes)",
+      ]),
+      args: [
+        BigInt(claim.sequence),
+        args.sender,
+        args.target,
+        args.value,
+        args.data,
+      ],
+    });
+    const id = keccak256(concatHex([portal, message]));
+    const escrow = slice(id, 12);
+    const shadow = slice(
+      keccak256(concatHex([stringToHex("evmcrispr.sim.portal"), portal])),
+      12,
+    );
+    claim.standIn(
+      { address: portal, code: PORTAL_CODE, shadow },
+      { address: escrow, code: ESCROW_CODE, balance: args.value },
+    );
+    const check = withdrawalCheck(args);
+    const delivered = toEventSelector("Delivered(bytes32)");
+    claim.confirmedBy((event) =>
+      check
+        ? event.address.toLowerCase() === check.address.toLowerCase() &&
+          event.topics[0] === check.successTopic &&
+          event.topics[1] === check.eventIdentifier
+        : event.address.toLowerCase() === portal.toLowerCase() &&
+          event.topics[0] === delivered &&
+          event.topics[1] === id,
+    );
+    // Fund the message, never its recipient. The wallet calls the escrow
+    // inside its batch, so the EVM rolls back the payout and spent flag.
+    return [
+      {
+        to: escrow,
+        data: encodeFunctionData({
+          abi: parseAbi(["function forward(address,bytes)"]),
+          args: [portal, message],
+        }),
+        receiptCheck: check,
+      },
+    ];
+  }
   const setSender = (sender: Address): Action => ({
     type: "rpc",
     method: "sim_setStorageAt",
@@ -148,6 +210,7 @@ async function finalizeUnproven(
     {
       from: portal,
       to: args.target,
+      receiptCheck: withdrawalCheck(args),
       value: args.value,
       data: args.data,
       // Said, as the portal does: the messenger it calls takes a message
@@ -182,24 +245,51 @@ function routeFor(srcChainId: number, dstChainId: number): Route | undefined {
   return undefined;
 }
 
-async function arbRetryableFees(module: any): Promise<{
+async function arbRetryableFees(
+  module: Module,
+  req: SmartBridgeRequest,
+): Promise<{
+  gateway: Address;
   nativeFee: bigint;
   maxSubmissionCost: bigint;
   gasPriceBid: bigint;
 }> {
   const l1 = await module.getClient();
+  const gateway = await l1.readContract({
+    address: ARB_L1_GATEWAY_ROUTER,
+    abi: gatewayRouterAbi,
+    functionName: "getGateway",
+    args: [req.token],
+  });
+  if (gateway === zeroAddress)
+    throw new ErrorException(`No Arbitrum gateway for ${req.token}`);
+  // The ticket pays for the actual L2 call, including any token metadata
+  // the gateway appends. Live recipients and amounts each occupy one word.
+  const call = await l1.readContract({
+    address: gateway,
+    abi: gatewayRouterAbi,
+    functionName: "getOutboundCalldata",
+    args: [
+      req.token,
+      req.from,
+      isRuntimeValue(req.recipient) ? req.from : req.recipient,
+      isRuntimeValue(req.amount) ? 1n : req.amount,
+      "0x",
+    ],
+  });
   const block = await l1.getBlock();
   const baseFee = block.baseFeePerGas ?? 1_000_000_000n;
   const maxSubmissionCost = (await l1.readContract({
     address: ARB_INBOX,
     abi: inboxAbi,
     functionName: "calculateRetryableSubmissionFee",
-    args: [300n, baseFee],
+    args: [BigInt(size(call)), baseFee],
   })) as bigint;
 
   const l2 = await clientFor(module, arbitrum.id);
   const gasPriceBid = await l2.getGasPrice();
   return {
+    gateway,
     maxSubmissionCost,
     gasPriceBid,
     nativeFee: maxSubmissionCost + ARB_RETRYABLE_MAX_GAS * gasPriceBid,
@@ -207,19 +297,21 @@ async function arbRetryableFees(module: any): Promise<{
 }
 
 function remoteToken(
-  req: Pick<BridgeRequest, "token">,
+  req: Pick<BridgeRequest, "token" | "srcChainId" | "dstChainId">,
   l2ChainId: number,
   opts: Record<string, unknown>,
 ): Address {
   const override = opts["remote-token"] as Address | undefined;
   if (override) return override;
-  const paired = OP_TOKEN_PAIRS[l2ChainId]?.[req.token];
-  if (!paired) {
-    throw new ErrorException(
-      `unknown L2 counterpart of ${req.token} on ${chainLabel(l2ChainId)}; pass --remote-token <address>`,
-    );
+  const depositing = req.srcChainId === mainnet.id;
+  for (const [l1, l2] of Object.entries(OP_TOKEN_PAIRS[l2ChainId] ?? {})) {
+    const local = depositing ? l1 : l2;
+    if (local.toLowerCase() === req.token.toLowerCase())
+      return depositing ? l2 : (l1 as Address);
   }
-  return paired;
+  throw new ErrorException(
+    `unknown counterpart of ${req.token} on ${chainLabel(req.dstChainId)}; pass --remote-token <address>`,
+  );
 }
 
 const native: BridgeAdapter = {
@@ -251,7 +343,7 @@ const native: BridgeAdapter = {
     }
 
     if (route.kind === "arb-deposit" && req.token !== zeroAddress) {
-      const { nativeFee } = await arbRetryableFees(module);
+      const { nativeFee } = await arbRetryableFees(module, req);
       return { tokenFee: 0n, nativeFee, amountOut: req.amount };
     }
 
@@ -363,16 +455,8 @@ const native: BridgeAdapter = {
             ],
           };
         }
-        const { nativeFee, maxSubmissionCost, gasPriceBid } =
-          await arbRetryableFees(module);
-        const l1 = await module.getClient();
-        const gateway = (await l1.readContract({
-          address: ARB_L1_GATEWAY_ROUTER,
-          abi: gatewayRouterAbi,
-          functionName: "getGateway",
-          args: [req.token],
-        })) as Address;
-
+        const { gateway, nativeFee, maxSubmissionCost, gasPriceBid } =
+          await arbRetryableFees(module, req);
         return {
           // The gateway (not the router) pulls the tokens.
           approvalTarget: gateway,
@@ -422,6 +506,29 @@ const native: BridgeAdapter = {
           ],
         };
       }
+    }
+  },
+
+  groupsTransfers(src, transfers) {
+    // Only the Arbitrum deposit path computes a phase for each message
+    // and redeems every open ticket. Mixed destinations stay ambiguous.
+    if (
+      src.chainId !== mainnet.id ||
+      !transfers.every(
+        (log) => log.address.toLowerCase() === ARB_INBOX.toLowerCase(),
+      )
+    )
+      return false;
+    try {
+      const deposits = findArbDeposits(src.logs);
+      return (
+        deposits.length === transfers.length &&
+        new Set(
+          deposits.map((d) => (d.kind === "eth" ? d.l2TxHash : d.ticketId)),
+        ).size === transfers.length
+      );
+    } catch {
+      return false;
     }
   },
 
@@ -515,12 +622,7 @@ const native: BridgeAdapter = {
             topic: TRANSACTION_DEPOSITED_TOPIC,
             address: route.portal,
           })),
-          // Arbitrum ERC-20 deposits.
-          {
-            topic: DEPOSIT_INITIATED_TOPIC,
-            address: ARB_L1_ERC20_GATEWAY,
-          },
-          // Arbitrum ETH deposits.
+          // Both ETH deposits and token gateway tickets go through the Inbox.
           { topic: INBOX_MESSAGE_DELIVERED_TOPIC, address: ARB_INBOX },
         ];
       }
@@ -531,7 +633,7 @@ const native: BridgeAdapter = {
       return [];
     },
 
-    async parse(log) {
+    async parse(log, { txLogs }) {
       const topic = log.topics[0]?.toLowerCase();
       if (
         topic === MESSAGE_PASSED_TOPIC.toLowerCase() ||
@@ -546,10 +648,14 @@ const native: BridgeAdapter = {
         if (l2ChainId === undefined) return null;
         return { dstChainId: l2ChainId, note: "OP Stack deposit" };
       }
-      if (
-        topic === DEPOSIT_INITIATED_TOPIC.toLowerCase() ||
-        topic === INBOX_MESSAGE_DELIVERED_TOPIC.toLowerCase()
-      ) {
+      if (topic === INBOX_MESSAGE_DELIVERED_TOPIC.toLowerCase()) {
+        const delivery = arbDelivery(log, txLogs);
+        if (
+          !delivery ||
+          (delivery.kind === "retryable" &&
+            !delivery.data.startsWith(toFunctionSelector(l2GatewayAbi[0])))
+        )
+          return null;
         return { dstChainId: arbitrum.id, note: "Arbitrum deposit" };
       }
       return null;
@@ -560,9 +666,18 @@ const native: BridgeAdapter = {
       const topic = log.topics[0]?.toLowerCase();
 
       if (topic === MESSAGE_PASSED_TOPIC.toLowerCase())
-        return finalizeUnproven(module, ctx.srcChainId, log);
-      if (topic === L2_TO_L1_TX_TOPIC.toLowerCase())
+        return finalizeUnproven(module, ctx.srcChainId, log, ctx.claim);
+      if (topic === L2_TO_L1_TX_TOPIC.toLowerCase()) {
+        // L2ToL1Tx indexes the position. The Outbox logs it in the
+        // transactionIndex word when the claim actually executes.
+        ctx.claim?.confirmedBy(
+          (event) =>
+            event.address.toLowerCase() === ARB_OUTBOX.toLowerCase() &&
+            event.topics[0]?.toLowerCase() === OUTBOX_EXECUTED_TOPIC &&
+            event.data.toLowerCase() === log.topics[3].toLowerCase(),
+        );
         return claimUnconfirmed([log as Log]);
+      }
 
       if (topic === TRANSACTION_DEPOSITED_TOPIC.toLowerCase()) {
         // TransactionDeposited(address indexed from, address indexed to,
@@ -586,49 +701,34 @@ const native: BridgeAdapter = {
           value: deposit.value,
           data: deposit.data,
           gas: deposit.gasLimit,
+          ...(to.toLowerCase() === L2_MESSENGER
+            ? { receiptCheck: relayCheck(to, deposit.data) }
+            : {}),
         });
         return actions;
       }
 
-      if (topic === DEPOSIT_INITIATED_TOPIC.toLowerCase()) {
-        // DepositInitiated(address l1Token, address indexed from,
-        //                  address indexed to, uint256 indexed seq, uint256 amount)
-        const from = topicToAddress(log.topics[1]);
-        const to = topicToAddress(log.topics[2]);
-        const [l1Token, amount] = decodeDepositInitiated(log.data);
-        const aliased = arbAliasL1Address(ARB_L1_ERC20_GATEWAY);
+      const deposit = arbDelivery(log, ctx.txLogs);
+      if (!deposit) throw new ErrorException("No matching Arbitrum deposit");
+      if (deposit.kind === "eth") {
         return [
           {
             type: "rpc",
             method: "sim_addNativeBalance",
-            params: [aliased, toHex(10n ** 18n)],
-          },
-          {
-            from: aliased,
-            to: ARB_L2_ERC20_GATEWAY,
-            data: encodeFunctionData({
-              abi: l2GatewayAbi,
-              functionName: "finalizeInboundTransfer",
-              args: [
-                l1Token,
-                from,
-                to,
-                amount,
-                encodeAbiParameters(
-                  [{ type: "bytes" }, { type: "bytes" }],
-                  ["0x", "0x"],
-                ),
-              ],
-            }),
+            params: [deposit.to, toHex(deposit.value)],
           },
         ];
       }
 
-      // Arbitrum ETH deposit: the retryable credits the sender on L2.
-      ctx.report.note(
-        "Arbitrum ETH deposits are credited to the sender on the destination fork",
-      );
-      return [];
+      const { from, to, value, data } = deposit;
+      return [
+        {
+          type: "rpc",
+          method: "sim_addNativeBalance",
+          params: [from, toHex(value + 10n ** 18n)],
+        },
+        { from, to, value, data },
+      ];
     },
   },
 };
@@ -636,13 +736,6 @@ const native: BridgeAdapter = {
 /** abi.decode(data, (bytes)) for single-bytes event payloads. */
 function decodeAbiParametersBytes(data: Hex): [Hex] {
   return decodeAbiParameters([{ type: "bytes" }], data) as [Hex];
-}
-
-function decodeDepositInitiated(data: Hex): [Address, bigint] {
-  return decodeAbiParameters(
-    [{ type: "address" }, { type: "uint256" }],
-    data,
-  ) as [Address, bigint];
 }
 
 export default native;

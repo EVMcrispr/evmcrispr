@@ -15,7 +15,8 @@ import {
  *
  * No transaction can ask an account to delegatecall, so for the length of
  * one transaction the account's code is swapped for `delegatecallStub`, and
- * its own code is parked at `DELEGATECALL_SHADOW`. The account then sends
+ * its own code is parked at an empty address (normally
+ * `DELEGATECALL_SHADOW`). The account then sends
  * itself `DELEGATECALL_MAGIC ++ target ++ data`, which the stub turns into
  * the delegatecall. Any other call the account receives meanwhile (a
  * callback from the target, a self-call) is delegated to the parked code,

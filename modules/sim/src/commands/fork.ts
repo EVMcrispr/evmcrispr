@@ -12,6 +12,7 @@ import type {
 } from "@evmcrispr/sdk";
 import {
   chainLabel,
+  checkReceiptEvents,
   defineCommand,
   detectDelegation,
   ErrorException,
@@ -21,16 +22,19 @@ import {
   isTerminalAction,
   isTransactionAction,
   isWalletAction,
+  Num,
   RevertError,
   resolveChainId,
   timeText,
 } from "@evmcrispr/sdk";
+import { checkReadOnlyAssertion } from "@evmcrispr/sdk/onchain";
 import {
   type Address,
   encodeAbiParameters,
   type Hex,
   keccak256,
   numberToHex,
+  slice,
   toHex,
 } from "viem";
 import type Sim from "..";
@@ -138,7 +142,20 @@ export default defineCommand({
     const { interpretNode } = interpreters;
     const blockExpressionNode = block as BlockExpressionNode;
 
-    const blockNumber = opts["block-number"];
+    const pin = opts["block-number"];
+    let blockNumber: number | undefined;
+    if (pin !== undefined) {
+      const n = Num(pin);
+      blockNumber = Number(n.toBigInt());
+      if (
+        !n.isInteger() ||
+        !Number.isSafeInteger(blockNumber) ||
+        blockNumber < 0
+      )
+        throw new ErrorException(
+          "--block-number must be a non-negative safe integer",
+        );
+    }
     if (opts.as?.value && opts.from?.value) {
       throw new ErrorException(
         "--as and --from name the same thing: keep --as (--from is deprecated)",
@@ -155,9 +172,7 @@ export default defineCommand({
     const tenderlyOpt = opts["auth-token"]?.value as string | undefined;
 
     const chainId =
-      opts.on?.toString() === undefined
-        ? previousChainId
-        : resolveChainId(opts.on?.toString());
+      opts.on === undefined ? previousChainId : resolveChainId(opts.on);
 
     const mode: SimMode = using ?? (tenderlyOpt ? "tenderly" : "revm");
     if (!SIMULATION_MODES.includes(mode)) {
@@ -187,7 +202,7 @@ export default defineCommand({
     const switchTargets = collectSwitchTargets(blockExpressionNode);
     const entry = new ForkEntry(module, report, mode, chainId, switchTargets);
     const forkManager = new ForkManager(module, mode, {
-      blockNumber: blockNumber ? Number(blockNumber.toString()) : undefined,
+      blockNumber,
       auth,
       // The environments API needs every network at creation time, so scan
       // the block for literal switch targets upfront.
@@ -274,8 +289,27 @@ export default defineCommand({
 
     /** Transfers that reached their destination, for `transferOf`. */
     const delivered: PendingDelivery[] = [];
-    /** What the simulation undoes once the script sent a claim. */
-    const afterClaim = new Map<Action, Action[]>();
+    const confirmations = new Map<
+      PendingDelivery,
+      (log: ReceiptLog) => boolean
+    >();
+    const standIns = new Map<
+      PendingDelivery,
+      { address: Address; code: Hex; shadow?: Address; balance?: bigint }[]
+    >();
+    const markDelivered = (delivery: PendingDelivery) => {
+      confirmations.delete(delivery);
+      standIns.delete(delivery);
+      const at = module.pendingDeliveries.indexOf(delivery);
+      if (at === -1) return;
+      module.pendingDeliveries.splice(at, 1);
+      delivered.push(delivery);
+    };
+    /** Direct claims without a confirmation event, and their cleanup. */
+    const afterClaim = new WeakMap<
+      Action,
+      { delivery: PendingDelivery; undo: Action[] }
+    >();
 
     const scanAndQueue = async (receipt: {
       logs: readonly unknown[];
@@ -284,6 +318,9 @@ export default defineCommand({
       const logs = receipt.logs as ReceiptLog[];
       if (module.relayHandlers.length === 0 || logs.length === 0) return;
       const srcChainId = forkManager.active.chainId;
+      for (const [delivery, confirms] of confirmations)
+        if (delivery.dstChainId === srcChainId && logs.some(confirms))
+          markDelivered(delivery);
       for (const log of logs) {
         for (const handler of module.relayHandlers) {
           const events = handler.sourceEvents(srcChainId);
@@ -318,42 +355,63 @@ export default defineCommand({
 
     const deliveryActions = (
       handler: RelayHandler,
-      { log, srcChainId, dstChainId, txLogs }: PendingDelivery,
+      delivery: PendingDelivery,
       to: Report,
+      collected = false,
     ): Promise<Action[]> =>
-      handler.buildDelivery(module, log, {
-        srcChainId,
-        dstChainId,
-        txLogs,
+      handler.buildDelivery(module, delivery.log, {
+        srcChainId: delivery.srcChainId,
+        dstChainId: delivery.dstChainId,
+        txLogs: delivery.txLogs,
+        claim: delivery.claim
+          ? {
+              sequence: delivery.seq,
+              collected,
+              standIn(...contracts) {
+                standIns.set(delivery, contracts);
+              },
+              confirmedBy(matches) {
+                confirmations.set(delivery, matches);
+              },
+            }
+          : undefined,
         report: to,
       });
 
-    module.transferOf = (txHash) => {
-      const sent = (d: PendingDelivery) => d.txHash === txHash.toLowerCase();
+    module.transferOf = (txHash, handler) => {
+      const sent = (d: PendingDelivery) =>
+        d.txHash === txHash.toLowerCase() &&
+        (handler === undefined || handler === d.handlerId);
       const waiting = module.pendingDeliveries.find(sent);
       const found = waiting ?? delivered.find(sent);
       if (!found) return undefined;
       const { handlerId, srcChainId, dstChainId } = found;
       return {
         handlerId,
+        txLogs: found.txLogs,
         srcChainId,
         dstChainId,
         state: !waiting ? "done" : found.claim ? "claimable" : "pending",
         claim: async (to, { collected }) => {
           const handler = module.relayHandlers.find((h) => h.id === handlerId)!;
-          const actions = await deliveryActions(handler, found, to);
+          const actions = await deliveryActions(handler, found, to, collected);
           const at = actions.findLastIndex(isTransactionAction);
+          if (at === -1)
+            throw new ErrorException("No claim transaction was prepared");
           const claim = actions[at] as TransactionAction;
-          const own = collected && claim.from ? [] : [claim];
-          for (const action of own.length ? actions.slice(0, at) : actions)
+          const undo = actions.slice(at + 1);
+          if (collected && claim.from)
+            throw new ErrorException(
+              "An impersonated claim cannot be sent by a batch. Claim it separately.",
+            );
+          // A direct retry after a reverted batch confirms by its own
+          // receipt. It no longer needs the batch's stand-in or event.
+          if (claim.from && standIns.delete(found)) confirmations.delete(found);
+          for (const action of actions.slice(0, at))
             await execAction(action, { relayScan: false });
-          if (own.length) afterClaim.set(claim, actions.slice(at + 1));
-          module.pendingDeliveries.splice(
-            module.pendingDeliveries.indexOf(found),
-            1,
-          );
-          delivered.push(found);
-          return own;
+          if (!confirmations.has(found) || undo.length)
+            afterClaim.set(claim, { delivery: found, undo });
+          return [claim];
         },
       };
     };
@@ -364,12 +422,12 @@ export default defineCommand({
           (d) => d.dstChainId === dstChainId && !d.claim,
         );
         if (idx === -1) return;
-        const [delivery] = module.pendingDeliveries.splice(idx, 1);
-        delivered.push(delivery);
+        const delivery = module.pendingDeliveries[idx];
         const handler = module.relayHandlers.find(
           (h) => h.id === delivery.handlerId,
         );
-        if (!handler) continue;
+        if (!handler)
+          throw new ErrorException("No relay handler for a pending transfer");
         if (delivery.srcChainId !== dstChainId)
           entry.say(
             `Delivering the ${handler.name ?? handler.id} transfer from ${chainLabel(delivery.srcChainId)} to ${chainLabel(dstChainId)}`,
@@ -380,6 +438,7 @@ export default defineCommand({
         for (const action of actions) {
           await execAction(action, { relayScan: false });
         }
+        markDelivered(delivery);
       }
     };
 
@@ -529,7 +588,7 @@ export default defineCommand({
         publicClient: handle.publicClient,
         rpc,
         async send(tx) {
-          if (!localNode) throw new ComposeUnsupported(mode);
+          if (!localNode || handle.backend) throw new ComposeUnsupported(mode);
           const gas = tx.gas ?? (await gasFor(handle, tx));
           await coverGas(rpc, tx, gas);
           try {
@@ -604,6 +663,7 @@ export default defineCommand({
       rpc: ComposeFork["rpc"],
       tx: ComposeTx,
       gas: bigint,
+      balances?: Map<Address, Hex>,
     ): Promise<void> => {
       const [balance, price] = (await Promise.all([
         rpc("eth_getBalance", [tx.from, "latest"]),
@@ -611,11 +671,14 @@ export default defineCommand({
       ])) as [Hex, Hex];
       const perGas = tx.maxFeePerGas ?? BigInt(price) * 2n;
       const needed = gas * perGas + (tx.value ?? 0n);
-      if (BigInt(balance) < needed)
+      if (BigInt(balance) < needed) {
+        const address = tx.from.toLowerCase() as Address;
+        if (balances && !balances.has(address)) balances.set(address, balance);
         await rpc("anvil_setBalance", [
           tx.from,
           toHex(BigInt(balance) + needed),
         ]);
+      }
     };
 
     /** `before` priced to land before `tx`: the node fills a block with the
@@ -651,22 +714,30 @@ export default defineCommand({
         paid?: boolean;
       }[],
     ): Promise<Hex[]> => {
-      for (const { tx, gas, paid } of txs)
-        if (paid) await coverGas(rpc, tx, gas);
-      await rpc("evm_setAutomine", [false]);
+      const balances = new Map<Address, Hex>();
       const hashes: Hex[] = [];
+      let paused = false;
       try {
+        for (const { tx, gas, paid } of txs)
+          if (paid) await coverGas(rpc, tx, gas, balances);
+        await rpc("evm_setAutomine", [false]);
+        paused = true;
         for (const { tx, gas } of txs) hashes.push(await submit(rpc, tx, gas));
         await rpc("evm_mine", []);
       } catch (err) {
         for (const hash of hashes)
           await rpc("anvil_dropTransaction", [hash]).catch(() => {});
+        // A rejected submission never used the operator's gas. Preserve
+        // its original balance even if several calls needed funding.
+        for (const [from, balance] of balances)
+          await rpc("anvil_setBalance", [from, balance]);
         throw err;
       } finally {
-        // Each whatever the others do, and none hides why it failed.
-        await rpc("evm_setAutomine", [true]).catch(() => {});
-        for (const from of new Set(txs.map(({ tx }) => tx.from)))
-          await rpc("anvil_stopImpersonatingAccount", [from]).catch(() => {});
+        if (paused) {
+          await rpc("evm_setAutomine", [true]).catch(() => {});
+          for (const from of new Set(txs.map(({ tx }) => tx.from)))
+            await rpc("anvil_stopImpersonatingAccount", [from]).catch(() => {});
+        }
       }
       return hashes;
     };
@@ -676,12 +747,13 @@ export default defineCommand({
      *  as nothing of a cross-chain call stays when it fails. */
     const composeCtx = (kept: Map<number, SavedChain>): ComposeCtx => {
       const home = forkOf(forkManager.active);
+      const supported = localNode && !forkManager.active.backend;
       return {
         ...home,
-        supported: localNode,
+        supported,
         traces: !forkManager.active.backend,
         async trial(before, tx) {
-          if (!localNode) throw new ComposeUnsupported(mode);
+          if (!supported) throw new ComposeUnsupported(mode);
           const handle = forkManager.active;
           const gasLimit = await nextGasLimit(handle);
           // Each one fits its share of the block, whatever gas it came
@@ -690,6 +762,12 @@ export default defineCommand({
           const fit = (gas?: bigint) =>
             gas === undefined || gas > share ? share : gas;
           const snapshot = await home.rpc("evm_snapshot", []);
+          const restoreTrial = async () => {
+            if ((await home.rpc("evm_revert", [snapshot])) !== true)
+              throw new ErrorException(
+                "Could not restore the fork after a trial transaction",
+              );
+          };
           try {
             const hashes = await inOneBlock(home.rpc, [
               ...(await aheadOf(home.rpc, before, tx)).map((t) => ({
@@ -706,16 +784,17 @@ export default defineCommand({
               { tracer: "callTracer" },
             ])) as CallFrame;
           } finally {
-            await home.rpc("evm_revert", [snapshot]);
+            await restoreTrial();
           }
         },
         async onFork(chainId, fn) {
-          if (!localNode) throw new ComposeUnsupported(mode);
+          if (!supported) throw new ComposeUnsupported(mode);
           const back = forkManager.active.chainId;
           if (chainId === back) return fn(forkOf(forkManager.active));
           if (!kept.has(chainId)) kept.set(chainId, forkManager.saved(chainId));
           const handle = await forkManager.activate(chainId);
           try {
+            if (handle.backend) throw new ComposeUnsupported(mode);
             return await fn(forkOf(handle));
           } finally {
             await forkManager.activate(back);
@@ -824,6 +903,18 @@ export default defineCommand({
     // ── Action execution ─────────────────────────────────────────────────
 
     const execAction = async (
+      action: Action,
+      options: { relayScan: boolean },
+    ): Promise<unknown> => {
+      const receipt = await executeOnFork(action, options);
+      // Relays and impersonated claims can bypass the host interpreter.
+      // Verify them before committing the delivery to the fork's history.
+      if (isTransactionAction(action) && action.receiptCheck)
+        checkReceiptEvents(action.receiptCheck, receipt);
+      return receipt;
+    };
+
+    const executeOnFork = async (
       action: Action,
       { relayScan }: { relayScan: boolean },
     ): Promise<unknown> => {
@@ -974,6 +1065,8 @@ export default defineCommand({
 
       const composed = await compose(action, { relayScan });
       if (composed) return composed.result;
+      if (isTransactionAction(action) && action.readOnly)
+        return checkReadOnlyAssertion(forkManager.active.publicClient, action);
 
       const backend = forkManager.active.backend;
       if (backend) {
@@ -1016,7 +1109,20 @@ export default defineCommand({
                 value: action.value,
               });
               gas = (estimated * 125n) / 100n;
-            } catch {
+            } catch (error) {
+              // Some Anvil builds dispatch ArbSys as a native precompile
+              // even after setCode. Sending then hides the estimate failure
+              // behind a misleading insufficient-funds error.
+              if (
+                mode === "anvil" &&
+                needsArbSys(forkManager.active.chainId, mode) &&
+                action.to?.toLowerCase() === ARB_SYS &&
+                error instanceof Error &&
+                /\bPrecompileError\b/.test(error.message)
+              )
+                throw new ErrorException(
+                  "This Anvil build rejected the simulated ArbSys call. Use sim:fork --using revm or --using ethereumjs for Arbitrum withdrawals.",
+                );
               // Let the node estimate and surface its own error instead.
             }
           }
@@ -1088,6 +1194,67 @@ export default defineCommand({
       return undefined;
     };
 
+    const setCode = (address: Address, code: `0x${string}`) =>
+      execAction(
+        { type: "rpc", method: `${prefix}_setCode`, params: [address, code] },
+        { relayScan: false },
+      );
+
+    // Claims can be wrapped in another transaction. Keep the stand-in
+    // available until the destination event confirms delivery, restoring
+    // the fork's own code after each transaction, including reverts.
+    const withStandIns = async (action: Action) => {
+      if (
+        !standIns.size ||
+        !(
+          isTransactionAction(action) ||
+          isBatchedAction(action) ||
+          isSmartBatchAction(action)
+        )
+      )
+        return execAction(action, { relayScan: true });
+      const { chainId, publicClient } = forkManager.active;
+      const restore = new Map<Address, Hex>();
+      const balances = new Map<Address, bigint>();
+      const setBalance = (address: Address, value: bigint) =>
+        execAction(
+          {
+            type: "rpc",
+            method: `${prefix}_setBalance`,
+            params: [address, toHex(value)],
+          },
+          { relayScan: false },
+        );
+      try {
+        for (const [delivery, contracts] of standIns) {
+          if (delivery.dstChainId !== chainId) continue;
+          for (const { address, code, shadow, balance } of contracts) {
+            if (restore.has(address)) continue;
+            const own = (await publicClient.getCode({ address })) ?? "0x";
+            if (shadow) {
+              restore.set(
+                shadow,
+                (await publicClient.getCode({ address: shadow })) ?? "0x",
+              );
+              await setCode(shadow, own);
+            }
+            restore.set(address, own);
+            await setCode(address, code);
+            if (balance !== undefined) {
+              balances.set(address, await publicClient.getBalance({ address }));
+              await setBalance(address, balance);
+            }
+          }
+        }
+        return await execAction(action, { relayScan: true });
+      } finally {
+        for (const [address, code] of [...restore].reverse())
+          await setCode(address, code);
+        for (const [address, balance] of balances)
+          await setBalance(address, balance);
+      }
+    };
+
     /** A delegatecall from the sender, through `delegatecallStub` (see
      *  lib/delegatecall.ts): the sender's code is swapped for the stub
      *  for one self-call and put back whatever that call does. */
@@ -1110,14 +1277,21 @@ export default defineCommand({
           `can't delegatecall from ${sender}: only a contract account (a Safe) can`,
         );
       }
-      const setCode = (address: Address, code: `0x${string}`) =>
-        execAction(
-          { type: "rpc", method: `${prefix}_setCode`, params: [address, code] },
-          { relayScan: false },
-        );
-      await setCode(DELEGATECALL_SHADOW, own);
-      await setCode(sender, delegatecallStub());
+      // The usual parking address can itself be the library or hold code
+      // reached by a callback. Never replace that code, even temporarily.
+      let shadow = DELEGATECALL_SHADOW;
+      for (let attempt = 0; ; attempt++) {
+        if (attempt === 8)
+          throw new ErrorException("no free address for the delegatecall stub");
+        if (shadow.toLowerCase() !== action.to.toLowerCase()) {
+          const code = await publicClient.getCode({ address: shadow });
+          if (!code || code === "0x") break;
+        }
+        shadow = slice(keccak256(shadow), 12);
+      }
+      await setCode(shadow, own);
       try {
+        await setCode(sender, delegatecallStub(shadow));
         const { operation: _, ...call } = action;
         return await execAction(
           {
@@ -1129,20 +1303,23 @@ export default defineCommand({
           { relayScan },
         );
       } finally {
-        await setCode(sender, own);
-        await setCode(DELEGATECALL_SHADOW, "0x");
+        try {
+          await setCode(sender, own);
+        } finally {
+          await setCode(shadow, "0x");
+        }
       }
     };
 
     const simulateAction = async (action: Action) => {
       const after = afterClaim.get(action);
       afterClaim.delete(action);
-      const receipt = await execAction(action, {
-        relayScan: true,
-      }).finally(async () => {
-        for (const undo of after ?? [])
+      const receipt = await withStandIns(action).finally(async () => {
+        for (const undo of after?.undo ?? [])
           await execAction(undo, { relayScan: false });
       });
+      if (after && !confirmations.has(after.delivery))
+        markDelivered(after.delivery);
       if (
         suggest &&
         executor &&

@@ -1,7 +1,7 @@
-import "../../setup";
 import { beforeEach, describe, it } from "bun:test";
 import { readPhrase } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
+import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import type { Hex, Log } from "viem";
 import { encodeAbiParameters, encodeEventTopics, pad, parseAbi } from "viem";
 import { base } from "viem/chains";
@@ -11,6 +11,7 @@ import layerzero from "../../../src/adapters/layerzero";
 import type { TransferStage } from "../../../src/adapters/types";
 import { ACROSS_SPOKE_POOL, CCIP_SELECTORS } from "../../../src/addresses";
 import { acrossState, ccipState, lzState } from "../../fixtures/msw-handlers";
+import { server } from "../../setup";
 
 // What each bridge's own app shows, as the adapters' statuses: the APIs are
 // mocked, the mapping is what is tested.
@@ -70,6 +71,28 @@ const anHourAgo = Math.floor(Date.now() / 1000) - 3600;
 describe("Bridges > adapter statuses > Across", () => {
   beforeEach(() => acrossState.reset());
 
+  for (const code of [404, 503, 200]) {
+    it(`does not infer a refund from an unconfirmed deposit (HTTP ${code})`, async () => {
+      server.use(
+        http.get("https://app.across.to/api/deposit/status", () =>
+          HttpResponse.json({}, { status: code }),
+        ),
+      );
+      try {
+        const src = acrossDeposit(anHourAgo);
+        expect(await across.status(module, src)).to.eq("unknown");
+        if (code === 503)
+          await expectRejects(across.stage(module, src, sent), "HTTP 503");
+        else
+          expect((await across.stage(module, src, sent)).end).to.equal(
+            undefined,
+          );
+      } finally {
+        server.resetHandlers();
+      }
+    });
+  }
+
   it("is done once filled", async () => {
     acrossState.statuses[String(DEPOSIT_ID)] = "filled";
     expect(await across.status(module, acrossDeposit(inAnHour))).to.eq("done");
@@ -112,6 +135,28 @@ describe("Bridges > adapter statuses > LayerZero", () => {
       expect(await layerzero.status(module, src)).to.eq(status);
     });
   }
+
+  it("does not present the first of several LayerZero messages as the whole transfer", async () => {
+    server.use(
+      http.get("https://scan.layerzero-api.com/v1/messages/tx/:hash", () =>
+        HttpResponse.json({
+          data: [
+            { status: { name: "DELIVERED" } },
+            { status: { name: "FAILED" } },
+          ],
+        }),
+      ),
+    );
+    try {
+      expect(await layerzero.status(module, src)).to.equal("unknown");
+      await expectRejects(
+        layerzero.stage(module, src, sent),
+        "several LayerZero messages",
+      );
+    } finally {
+      server.resetHandlers();
+    }
+  });
 
   it("is unknown when Scan has not indexed the transaction", async () => {
     expect(await layerzero.status(module, src)).to.eq("unknown");
@@ -165,22 +210,41 @@ describe("Bridges > adapter statuses > CCIP", () => {
     });
   }
 
+  it("matches the CCIP message id before claiming success", async () => {
+    server.use(
+      http.get("https://api.ccip.chain.link/v2/messages", () =>
+        HttpResponse.json({
+          data: [
+            { messageId: HASH, status: "SUCCESS" },
+            { messageId: MESSAGE_ID, status: "FAILED" },
+          ],
+        }),
+      ),
+    );
+    try {
+      expect(await ccip.status(module, src)).to.eq("failed");
+      expect((await ccip.stage(module, src, sent)).end).to.eq("failed");
+    } finally {
+      server.resetHandlers();
+    }
+  });
+
   it("is unknown when the API does not know the transaction", async () => {
     expect(await ccip.status(module, src)).to.eq("unknown");
   });
 
-  it("points a failed message to manual execution in the explorer", async () => {
-    ccipState.message = { status: "FAILED", readyForManualExecution: true };
-    let error: Error | undefined;
-    try {
-      await ccip.buildClaim?.(module, src, 1);
-    } catch (err) {
-      error = err as Error;
-    }
-    expect(error?.message).to.include(
-      `execute it manually from https://ccip.chain.link/msg/${MESSAGE_ID}`,
-    );
-  });
+  for (const message of [
+    { status: "FAILED", readyForManualExecution: false },
+    { status: "VERIFIED", readyForManualExecution: true },
+  ]) {
+    it(`points ${message.status} to manual execution in the explorer`, async () => {
+      ccipState.message = message;
+      await expectRejects(
+        ccip.buildClaim!(module, src, 1),
+        `execute it manually from https://ccip.chain.link/msg/${MESSAGE_ID}`,
+      );
+    });
+  }
 });
 
 describe("Bridges > what a transfer's box says", () => {

@@ -33,6 +33,7 @@
         "@evmcrispr/module-swaps": "workspace:*",
         "@evmcrispr/module-token": "workspace:*",
         "@evmcrispr/module-vault": "workspace:*",
+        "@evmcrispr/modules": "workspace:*",
         "@evmcrispr/sdk": "workspace:*",
         "viem": "^2.56.8",
       },
@@ -265,6 +266,8 @@
         "@evmcrispr/sdk": "workspace:^",
       },
       "devDependencies": {
+        "@evmcrispr/module-circom": "workspace:*",
+        "@evmcrispr/module-contracts": "workspace:*",
         "@evmcrispr/module-safe": "workspace:*",
         "@evmcrispr/test-utils": "workspace:*",
       },
@@ -452,6 +455,7 @@
       "dependencies": {
         "@ethereumjs/common": "^10.2.0",
         "@ethereumjs/statemanager": "^10.2.0",
+        "@ethereumjs/tx": "^10.2.0",
         "@ethereumjs/util": "^10.2.0",
         "@ethereumjs/vm": "^10.2.0",
         "@evmcrispr/sdk": "workspace:^",

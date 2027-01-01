@@ -73,6 +73,49 @@ describe("Batch fetcher", () => {
     expect(posts.every((n) => n <= 10)).toBe(true);
   });
 
+  it("retries only the ambiguous read when two answers share an id", async () => {
+    const retried: unknown[] = [];
+    server.use(
+      http.post(NODE, async ({ request }) => {
+        const body = (await request.json()) as any;
+        if (Array.isArray(body))
+          return HttpResponse.json([
+            { jsonrpc: "2.0", id: 1, result: "0x1" },
+            { jsonrpc: "2.0", id: 0, result: "0x2" },
+            { jsonrpc: "2.0", id: 0, result: "0x3" },
+          ]);
+        retried.push(body.params[1]);
+        return HttpResponse.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: body.params[1],
+        });
+      }),
+    );
+    expect(await createBatchFetcher(NODE)(reads(2))).toEqual(["0x0", "0x1"]);
+    expect(retried).toEqual(["0x0"]);
+  });
+
+  it("rejects a single response for a different request", async () => {
+    server.use(
+      http.post(NODE, () =>
+        HttpResponse.json({ jsonrpc: "2.0", id: 2, result: "0x1234" }),
+      ),
+    );
+    await expect(createBatchFetcher(NODE)(reads(1))).rejects.toThrow(
+      "response",
+    );
+  });
+
+  it("rejects a single response missing both a result and an error", async () => {
+    server.use(
+      http.post(NODE, () => HttpResponse.json({ jsonrpc: "2.0", id: 1 })),
+    );
+    await expect(createBatchFetcher(NODE)(reads(1))).rejects.toThrow(
+      "response",
+    );
+  });
+
   it("asks an item again alone when the batch answered it with an error", async () => {
     node(1000, new Set(["0x3"]));
     const fetchMany = createBatchFetcher(NODE);

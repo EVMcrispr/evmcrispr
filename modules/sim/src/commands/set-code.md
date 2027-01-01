@@ -30,6 +30,9 @@ sim:fork --using anvil (
 
 <!-- HAND-WRITTEN -->
 
+Supply a valid account address and the deployed runtime bytecode in
+whole hexadecimal bytes starting with `0x`. Use `0x` alone to clear the code.
+
 ## See Also
 
 - [set-storage-at](set-storage-at.md) — override a storage slot

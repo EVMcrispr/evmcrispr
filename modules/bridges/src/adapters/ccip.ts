@@ -7,6 +7,7 @@ import {
   fetchJson,
   phrase,
   rethrowUnanswered,
+  WebRequestError,
 } from "@evmcrispr/sdk";
 import {
   smartAbiParameters,
@@ -29,7 +30,7 @@ import {
   CCIP_SELECTORS,
 } from "../addresses";
 import { received } from "../utils/phrases";
-import type { SourceTx } from "../utils/receipts";
+import { type SourceTx, statusReading } from "../utils/receipts";
 import { creditToken } from "../utils/sim";
 import { decodeCcipMessageSent } from "./lib/ccipMessage";
 import type {
@@ -62,15 +63,40 @@ export const CCIP_MESSAGE_SENT_TOPIC = toEventSelector(
 
 /** A message as Chainlink's CCIP API gives it, looked up by the
  *  transaction that sent it. */
+interface CcipMessage {
+  status?: string;
+  readyForManualExecution?: boolean;
+  messageId?: Hex;
+}
+
 async function fetchCcipMessage(
-  txHash: Hex,
-): Promise<{ status?: string; readyForManualExecution?: boolean } | undefined> {
-  const body = await fetchJson<{
-    data?: { status?: string; readyForManualExecution?: boolean }[];
-  }>(`${CCIP_API}/messages?sourceTransactionHash=${txHash}`, {
-    service: "Chainlink",
-  }).catch(() => undefined);
-  return body?.data?.[0];
+  src: SourceTx,
+  signal?: AbortSignal,
+): Promise<CcipMessage | undefined> {
+  const body = await fetchJson<{ data?: CcipMessage[] }>(
+    `${CCIP_API}/messages?sourceTransactionHash=${src.hash}`,
+    {
+      service: "Chainlink",
+      signal,
+    },
+  ).catch((err) => {
+    if (err instanceof WebRequestError && err.status === 404) return undefined;
+    throw err;
+  });
+  const messages = body?.data ?? [];
+  const id = findMessageId(src)?.toLowerCase();
+  if (id && messages.some((m) => m.messageId !== undefined)) {
+    const matches = messages.filter((m) => m.messageId?.toLowerCase() === id);
+    if (matches.length === 1) return matches[0];
+    throw new ErrorException(
+      "Chainlink did not identify a unique matching CCIP message",
+    );
+  }
+  if (messages.length > 1)
+    throw new ErrorException(
+      "The transaction has several CCIP messages. Check each on the CCIP Explorer.",
+    );
+  return messages[0];
 }
 
 function encodeExtraArgs(gasLimit: bigint): Hex {
@@ -204,11 +230,14 @@ const ccip: BridgeAdapter = {
     };
   },
 
-  async status(_module, src): Promise<BridgeTransferStatus> {
+  async status(module, src): Promise<BridgeTransferStatus> {
     // Chainlink's API answers for any lane, a destination this module
     // does not send to included.
     if (!findCcipSend(src)) return "unknown";
-    const message = await fetchCcipMessage(src.hash);
+    const message = await statusReading(
+      module,
+      fetchCcipMessage(src, module.context?.signal),
+    );
     if (!message) return "unknown";
     if (message.status === "SUCCESS") return "done";
     if (message.status === "FAILED" || message.readyForManualExecution) {
@@ -221,12 +250,12 @@ const ccip: BridgeAdapter = {
     return 1;
   },
 
-  async stage(_module, src, sent) {
+  async stage(module, src, sent) {
     if (!findCcipSend(src))
       throw new ErrorException("no CCIP message in the transaction");
     const links = { Message: explorerLink(src) };
     // Not in Chainlink's API yet: it is indexed a moment after it is sent.
-    const message = await fetchCcipMessage(src.hash);
+    const message = await fetchCcipMessage(src, module.context?.signal);
     if (message?.status === "SUCCESS")
       return { over: 1, end: "done", detail: received(sent), links };
     if (message?.status === "FAILED" || message?.readyForManualExecution)
@@ -239,9 +268,9 @@ const ccip: BridgeAdapter = {
     return { over: 0, detail: phrase("On its way"), links };
   },
 
-  async buildClaim(_module, src) {
+  async buildClaim(module, src) {
     const explorer = explorerLink(src);
-    const message = await fetchCcipMessage(src.hash);
+    const message = await fetchCcipMessage(src, module.context?.signal);
     if (message?.status === "FAILED" || message?.readyForManualExecution) {
       throw new ErrorException(
         `this CCIP message reached the destination but did not execute; execute it manually from ${explorer}`,

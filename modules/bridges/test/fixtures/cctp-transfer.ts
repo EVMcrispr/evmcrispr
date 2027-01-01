@@ -8,7 +8,11 @@ import {
   addressToBytes32,
   patchCctpMessage,
 } from "../../src/adapters/lib/cctpMessage";
-import { CCTP_MESSAGE_TRANSMITTER, USDC_MAINNET } from "../fixtures";
+import {
+  CCTP_MESSAGE_TRANSMITTER,
+  CCTP_TOKEN_MESSENGER,
+  USDC_MAINNET,
+} from "../fixtures";
 
 /**
  * A settled CCTP burn (mainnet → Base) served through a stub transport, so
@@ -46,8 +50,8 @@ function buildMessage(): Hex {
     u32(0) + // source domain: mainnet
     u32(DEST_DOMAIN) +
     "00".repeat(32) + // nonce: assigned off-chain in v2
-    addressToBytes32(ACCOUNT).slice(2) +
-    addressToBytes32(ACCOUNT).slice(2) +
+    addressToBytes32(CCTP_TOKEN_MESSENGER).slice(2) +
+    addressToBytes32(CCTP_TOKEN_MESSENGER).slice(2) +
     "00".repeat(32) + // destinationCaller: any
     u32(2000) +
     u32(0);
@@ -92,6 +96,8 @@ export function claimTransports(usedNonce: UsedNonce) {
         switch (method) {
           case "eth_chainId":
             return toHex(chainId);
+          case "eth_blockNumber":
+            return "0x10";
           case "eth_getBlockByNumber":
             return {
               number: "0x10",

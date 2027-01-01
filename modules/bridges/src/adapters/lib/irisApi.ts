@@ -37,12 +37,18 @@ export const IRIS_DELAY_REASONS: Record<string, string> = {
  * Ask Circle to sign a message again: an attestation whose
  * `expirationBlock` passed no longer works on the destination chain.
  */
-export async function requestReattestation(nonce: Hex): Promise<void> {
+export async function requestReattestation(
+  nonce: Hex,
+  signal?: AbortSignal,
+): Promise<void> {
+  signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(30_000);
   const res = await fetch(`${IRIS_API}/v2/reattest/${nonce}`, {
     method: "POST",
     headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(30_000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
+  signal?.throwIfAborted();
   if (!res.ok) {
     throw new ErrorException(
       `Circle refused to re-attest this transfer (${res.status}): ${await res.text()}`,
@@ -53,11 +59,12 @@ export async function requestReattestation(nonce: Hex): Promise<void> {
 export async function fetchIrisMessages(
   sourceDomain: number,
   txHash: Hex,
+  signal?: AbortSignal,
 ): Promise<IrisMessage[]> {
   const url = `${IRIS_API}/v2/messages/${sourceDomain}?transactionHash=${txHash}`;
   let body: { messages?: IrisMessage[] };
   try {
-    body = await fetchJson(url, { service: "Circle" });
+    body = await fetchJson(url, { service: "Circle", signal });
   } catch (err) {
     // Not listed yet.
     if (err instanceof WebRequestError && err.status === 404) return [];

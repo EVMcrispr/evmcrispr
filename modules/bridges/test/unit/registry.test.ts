@@ -56,6 +56,12 @@ describe("bridges > adapter registry (unit)", () => {
   describe("explicit --using", () => {
     it("rejects an unknown adapter, listing the known ones", async () => {
       await expect(
+        resolveAdapter(stubModule, "__proto__", {
+          srcChainId: 1,
+          dstChainId: 10,
+        }),
+      ).rejects.toThrow("unknown bridge adapter");
+      await expect(
         resolveAdapter(stubModule, "Hop", {
           srcChainId: 1,
           dstChainId: 10,

@@ -60,7 +60,9 @@ export default class Sim extends defineModule({
 
   /** The transfer a transaction of the fork sent, for `simulatedTransfer`.
    *  Null outside forks. */
-  transferOf: ((txHash: Hex) => SimulatedTransfer | undefined) | null = null;
+  transferOf:
+    | ((txHash: Hex, handlerId?: string) => SimulatedTransfer | undefined)
+    | null = null;
 
   /**
    * Does something on the fork of another chain, then comes back: what a

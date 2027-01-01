@@ -19,6 +19,7 @@
     "test:unit": "bun scripts/with-anvil.ts turbo run test:unit --continue && bun test ./scripts/test",
     "test:integration": "bun scripts/run-integration-tests.ts",
     "test:coverage": "bun scripts/run-coverage.ts",
+    "test:packages": "bun scripts/check-packages.ts",
     "test:check": "bun scripts/check-tests.ts",
     "dev:terminal": "bun --filter evmcrispr-terminal dev",
     "generate-docs": "bun scripts/generate-docs.ts",
@@ -78,6 +79,7 @@
     "@evmcrispr/module-swaps": "workspace:*",
     "@evmcrispr/module-token": "workspace:*",
     "@evmcrispr/module-vault": "workspace:*",
+    "@evmcrispr/modules": "workspace:*",
     "@evmcrispr/sdk": "workspace:*",
     "viem": "^2.56.8"
   }

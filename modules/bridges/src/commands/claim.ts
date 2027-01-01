@@ -8,14 +8,21 @@ import {
   phrase,
   resolveChainId,
   type SimulatedTransfer,
-  simulatedTransfer,
 } from "@evmcrispr/sdk";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
-import type { ClaimPlan } from "../adapters/types";
-import { adapterOfRelay, detectAdapter } from "../utils/detect";
-import { transferReading, transferTitle } from "../utils/follow";
-import { assertTxHash, findSourceReceipt } from "../utils/receipts";
+import type { BridgeAdapter, ClaimPlan } from "../adapters/types";
+import { detectAdapter, simulatedAdapter } from "../utils/detect";
+import {
+  ambiguousTransfer,
+  transferReading,
+  transferTitle,
+} from "../utils/follow";
+import {
+  assertTxHash,
+  findSourceReceipt,
+  type SourceEvents,
+} from "../utils/receipts";
 import { NotClaimableYet } from "../utils/wait";
 
 /** Mutable so tests can shorten it: how often a claim that is due soon is
@@ -58,27 +65,19 @@ const isSoon = (err: unknown): err is NotClaimableYet =>
  *  or proof outside it: the simulation stands in for those. */
 async function claimSimulated(
   transfer: SimulatedTransfer,
+  adapter: BridgeAdapter,
   {
     dstChainId,
-    using,
     collected,
     report,
   }: {
     dstChainId: number;
-    using?: string;
     /** The claim is not sent by itself: a batch or a proposal takes it. */
     collected: boolean;
     report: CommandReport;
   },
 ) {
   const { srcChainId } = transfer;
-  const adapter = adapterOfRelay(transfer.handlerId);
-  if (!adapter)
-    throw new ErrorException("the transaction is not a bridge transfer");
-  if (using && using.toLowerCase() !== adapter.name.toLowerCase())
-    throw new ErrorException(
-      `the transfer was made with ${adapter.name}, not ${using}`,
-    );
   if (!adapter.buildClaim)
     throw new ErrorException(
       `${adapter.name} transfers don't need a claim step`,
@@ -142,23 +141,30 @@ export default defineCommand({
   ) {
     const simulated = activeSimMode(module) !== null;
     const hash = assertTxHash(String(transferId));
-    const fromChain = opts["from-chain"]?.toString()
-      ? resolveChainId(opts["from-chain"]?.toString())
-      : undefined;
+    const fromChain =
+      opts["from-chain"] !== undefined
+        ? resolveChainId(opts["from-chain"])
+        : undefined;
     const dstChainId = await module.getChainId();
     const using = opts.using?.toString() as string | undefined;
 
-    const own = simulatedTransfer(module, hash);
-    if (own)
-      return claimSimulated(own, {
+    const own = simulatedAdapter(module, hash, fromChain, using);
+    const requireSingle = (adapter: BridgeAdapter, src: SourceEvents) => {
+      if (ambiguousTransfer(adapter, src))
+        throw new ErrorException(
+          `The transaction contains several ${adapter.name} transfers. Its hash alone cannot identify which one to claim.`,
+        );
+    };
+    if (own) {
+      requireSingle(own.adapter, own.src);
+      return claimSimulated(own.transfer, own.adapter, {
         dstChainId,
-        using,
         collected:
           !interpreters.actionCallback ||
           interpreters.batchContext !== undefined,
         report,
       });
-
+    }
     const src = await findSourceReceipt(module, hash, fromChain);
     const adapter = using
       ? await resolveAdapter(module, using, {
@@ -172,13 +178,20 @@ export default defineCommand({
         `couldn't tell which bridge produced ${hash}; pass --using <adapter>`,
       );
     }
+    requireSingle(adapter, src);
     if (!adapter.buildClaim) {
       throw new ErrorException(
         `${adapter.name} transfers don't need a claim step`,
       );
     }
 
-    const build = () => adapter.buildClaim!(module, src, dstChainId);
+    const build = () =>
+      adapter.buildClaim!(module, src, dstChainId, {
+        allowReattestation:
+          !simulated &&
+          !!interpreters.actionCallback &&
+          !interpreters.batchContext,
+      });
     let plan: ClaimPlan | undefined;
     let early: NotClaimableYet | undefined;
     try {
@@ -215,17 +228,17 @@ export default defineCommand({
     }
 
     const { actions, step, before } = plan;
-    return task
-      .send(step.does, actions, step)
-      .wait(
-        Math.max(0, total - before - actions.length),
-        transferReading(
-          module,
-          adapter,
-          src.chainId,
-          { dstChainId, amount },
-          { hash, over: before - 1 + actions.length },
-        ),
-      );
+    return task.send(step.does, actions, step).wait(
+      Math.max(0, total - before - actions.length),
+      transferReading(
+        module,
+        adapter,
+        src.chainId,
+        { dstChainId, amount },
+        // Redeeming several tickets takes one action each but still
+        // completes only one stage of the transfer.
+        { hash, over: Math.min(total - 1, before - 1 + actions.length) },
+      ),
+    );
   },
 });

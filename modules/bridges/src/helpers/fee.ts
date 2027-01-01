@@ -5,6 +5,7 @@ import {
   Num,
   resolveChainId,
 } from "@evmcrispr/sdk";
+import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
@@ -37,21 +38,12 @@ export default defineHelper({
   ],
   async run(
     module: Bridges,
-    {
-      amount,
-      token: { value: token },
-      destChain: destChainArg,
-      adapter: adapterArg,
-    },
+    { amount, token: { value: token }, destChain, adapter: adapterArg },
     { report },
   ) {
-    const destChain = String(destChainArg);
     const adapter = adapterArg?.toString();
 
-    const amountIn = Num(amount).toBigInt();
-    if (amountIn <= 0n) {
-      throw new ErrorException("<amount> must be greater than zero");
-    }
+    const amountIn = parseAmount(amount);
     const srcChainId = await module.getChainId();
     const dstChainId = resolveChainId(destChain);
     if (srcChainId === dstChainId) {
@@ -68,7 +60,7 @@ export default defineHelper({
 
     let from: Address | undefined;
     try {
-      from = await module.getConnectedAccount();
+      from = await module.getSender();
     } catch {
       // Fee quotes work without a connected account.
     }

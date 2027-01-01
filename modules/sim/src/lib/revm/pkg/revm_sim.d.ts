@@ -14,6 +14,7 @@ export class RevmFork {
     call(tx_json: string): string;
     getBalance(addr: string): string;
     getCode(addr: string): string;
+    getNonce(addr: string): string;
     getStorage(addr: string, slot: string): string;
     increaseTime(seconds: bigint): void;
     insertAccount(addr: string, balance: string, nonce: bigint, code: string): string;
@@ -38,6 +39,7 @@ export interface InitOutput {
     readonly revmfork_call: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_getBalance: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_getCode: (a: number, b: number, c: number, d: number) => void;
+    readonly revmfork_getNonce: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_getStorage: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly revmfork_increaseTime: (a: number, b: bigint) => void;
     readonly revmfork_insertAccount: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: number) => void;
@@ -49,8 +51,8 @@ export interface InitOutput {
     readonly revmfork_setBlockHeader: (a: number, b: number, c: bigint, d: number, e: number, f: bigint, g: number, h: number, i: bigint) => void;
     readonly revmfork_setCode: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly revmfork_setRules: (a: number, b: number, c: number, d: number, e: bigint) => void;
-    readonly revmfork_setStorage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly revmfork_transact: (a: number, b: number, c: number, d: number) => void;
+    readonly revmfork_setStorage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;

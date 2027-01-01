@@ -17,6 +17,16 @@ describeCommand("set-code", {
   ],
   errorCases: [
     {
+      name: "rejects a malformed address before dispatching the override",
+      script: `sim:fork --using ethereumjs (\n  sim:set-code 0x1234 ${bytecode}\n)`,
+      error: /must be a valid address/,
+    },
+    ...["0x123", "nonsense"].map((data) => ({
+      name: `refuses to pad or reinterpret invalid bytecode ${data}`,
+      script: `sim:fork --using ethereumjs (\n  sim:set-code ${addr} "${data}"\n)`,
+      error: /expected whole bytes/,
+    })),
+    {
       name: "should fail when used outside a fork block",
       script: `sim:set-code ${addr} ${bytecode}`,
       error: "set-code can only be used inside a fork block",
