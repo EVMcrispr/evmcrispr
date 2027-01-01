@@ -410,19 +410,23 @@ export async function openScope(
   const clientToCome = (chainId: number): PublicClient => {
     const client = createPublicClient({
       chain: resolveChain(chainId) ?? synthesizeChain(chainId),
-      transport: custom({
-        async request(args) {
-          if (args.method === "eth_chainId") return numberToHex(chainId);
-          await start();
-          const back = manager.active.chainId;
-          const { publicClient } = await manager.activate(chainId);
-          try {
-            return await publicClient.request(args as never);
-          } finally {
-            await manager.activate(back);
-          }
+      transport: custom(
+        {
+          async request(args) {
+            if (args.method === "eth_chainId") return numberToHex(chainId);
+            await start();
+            const back = manager.active.chainId;
+            const { publicClient } = await manager.activate(chainId);
+            try {
+              return await publicClient.request(args as never);
+            } finally {
+              await manager.activate(back);
+            }
+          },
         },
-      }),
+        // The fork's own client asks again when it has to.
+        { retryCount: 0 },
+      ),
     }) as PublicClient;
     waiting.add(client);
     return client;

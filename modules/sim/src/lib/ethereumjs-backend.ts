@@ -28,7 +28,7 @@ import {
   type TransactionAction,
   unpaidFeeError,
 } from "@evmcrispr/sdk";
-import { custom, getAddress, type Hex, keccak256, zeroAddress } from "viem";
+import { getAddress, type Hex, keccak256, zeroAddress } from "viem";
 import {
   type BalanceChange,
   checkTxGas,
@@ -37,6 +37,7 @@ import {
   type ForkCall,
   type ForkRules,
   fetchForkBlock,
+  forkTransport,
   padToBytes32,
   rawTransactionAction,
   rpcFetch,
@@ -547,62 +548,60 @@ export async function createEthereumJSBackend(
     return undefined;
   }
 
-  const transport = custom({
-    async request({ method, params }: { method: string; params?: any[] }) {
-      const p = params ?? [];
-      switch (method) {
-        case "eth_call":
-        case "eth_estimateGas":
-          return await oneAtATime(async () => {
-            const call = p[0] ?? {};
-            const limit = BigInt(call.gas ?? defaultGas);
-            const block = makeBlockContext();
-            if (method === "eth_call")
-              return bytesToHex(
-                (await readCall(vm, stateManager, call, block, limit))
-                  .returnValue,
-              );
-            const sender = call.from
-              ? createAddressFromString(call.from)
-              : createZeroAddress();
-            const gas = await transactionGas(vm, sender, {
-              ...call,
-              value: BigInt(call.value ?? 0n),
-            });
-            return estimateForkGas(limit, async (candidate) => {
-              const result = await readCall(
-                vm,
-                stateManager,
-                call,
-                block,
-                gas.available(candidate),
-              );
-              return gas.used(result);
-            });
-          });
-        case "eth_getBalance":
-          return oneAtATime(() => handleGetBalance(stateManager, p));
-        case "eth_getCode":
-          return oneAtATime(() => handleGetCode(stateManager, p));
-        case "eth_getStorageAt":
-          return oneAtATime(() => handleGetStorageAt(stateManager, p));
-        case "eth_blobBaseFee":
-          return bigIntToHex(forkBlock.blobBaseFee);
-        case "eth_chainId":
-          return bigIntToHex(BigInt(chainId));
-        case "eth_getTransactionCount":
-          return oneAtATime(async () => {
-            const account = await stateManager.getAccount(
-              createAddressFromString(p[0]),
+  const transport = forkTransport(async ({ method, params }) => {
+    const p = params ?? [];
+    switch (method) {
+      case "eth_call":
+      case "eth_estimateGas":
+        return await oneAtATime(async () => {
+          const call = p[0] ?? {};
+          const limit = BigInt(call.gas ?? defaultGas);
+          const block = makeBlockContext();
+          if (method === "eth_call")
+            return bytesToHex(
+              (await readCall(vm, stateManager, call, block, limit))
+                .returnValue,
             );
-            return bigIntToHex(account?.nonce ?? 0n);
+          const sender = call.from
+            ? createAddressFromString(call.from)
+            : createZeroAddress();
+          const gas = await transactionGas(vm, sender, {
+            ...call,
+            value: BigInt(call.value ?? 0n),
           });
-        default:
-          return await (history.read(method, p) ??
-            rpcFetch(upstreamRpcUrl, method, p, signal));
-      }
-    },
-  });
+          return estimateForkGas(limit, async (candidate) => {
+            const result = await readCall(
+              vm,
+              stateManager,
+              call,
+              block,
+              gas.available(candidate),
+            );
+            return gas.used(result);
+          });
+        });
+      case "eth_getBalance":
+        return oneAtATime(() => handleGetBalance(stateManager, p));
+      case "eth_getCode":
+        return oneAtATime(() => handleGetCode(stateManager, p));
+      case "eth_getStorageAt":
+        return oneAtATime(() => handleGetStorageAt(stateManager, p));
+      case "eth_blobBaseFee":
+        return bigIntToHex(forkBlock.blobBaseFee);
+      case "eth_chainId":
+        return bigIntToHex(BigInt(chainId));
+      case "eth_getTransactionCount":
+        return oneAtATime(async () => {
+          const account = await stateManager.getAccount(
+            createAddressFromString(p[0]),
+          );
+          return bigIntToHex(account?.nonce ?? 0n);
+        });
+      default:
+        return await (history.read(method, p) ??
+          rpcFetch(upstreamRpcUrl, method, p, signal));
+    }
+  }, signal);
 
   // The open transaction has an EVM of its own, whose journal and transient
   // storage its calls share: a read meanwhile uses the fork's.

@@ -8,11 +8,13 @@ import {
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Transport } from "viem";
 import {
+  custom,
   keccak256,
   numberToHex,
   parseTransaction,
   recoverTransactionAddress,
   toHex,
+  withRetry,
   zeroAddress,
 } from "viem";
 
@@ -74,6 +76,31 @@ export interface BalanceChange {
   address: `0x${string}`;
   before: bigint;
   after: bigint;
+}
+
+/** A call the EVM stopped (out of gas, an invalid opcode), with no revert. */
+export class CallHalted extends Error {}
+
+/**
+ * The viem transport of a fork that `request` answers. As viem does, it asks
+ * again when the chain's RPC fails; but not for a call that fails, which
+ * fails the same each time and viem would take for a broken connection.
+ */
+export function forkTransport(
+  request: (args: { method: string; params?: any[] }) => Promise<unknown>,
+  signal?: AbortSignal,
+): Transport {
+  return (config) =>
+    custom({
+      request: (args: { method: string; params?: any[] }) =>
+        withRetry(() => request(args), {
+          retryCount: config.retryCount ?? 3,
+          delay: ({ count }) => 150 * 2 ** count,
+          shouldRetry: ({ error }) =>
+            !signal?.aborted &&
+            !(error instanceof RevertError || error instanceof CallHalted),
+        }),
+    })({ ...config, retryCount: 0 });
 }
 
 /**

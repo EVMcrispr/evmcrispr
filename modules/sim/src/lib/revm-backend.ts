@@ -11,7 +11,6 @@ import {
   unpaidFeeError,
 } from "@evmcrispr/sdk";
 import {
-  custom,
   getAddress,
   type Hex,
   keccak256,
@@ -19,12 +18,14 @@ import {
   zeroAddress,
 } from "viem";
 import {
+  CallHalted,
   checkTxGas,
   createBatchFetcher,
   estimateForkGas,
   type ForkBlock,
   type ForkCall,
   fetchForkBlock,
+  forkTransport,
   type IncludedTransaction,
   rawTransactionAction,
   rpcFetch,
@@ -694,7 +695,7 @@ export async function createRevmBackend(
     }
     if (env.kind === "halt") {
       const message = `execution halted: ${env.reason}`;
-      throw estimating ? new RevertError(message) : new Error(message);
+      throw estimating ? new RevertError(message) : new CallHalted(message);
     }
     if (env.kind !== "success") {
       throw new ErrorException(
@@ -734,51 +735,46 @@ export async function createRevmBackend(
     return env.value;
   }
 
-  const transport = custom({
-    async request({ method, params }: { method: string; params?: any[] }) {
-      const p = params ?? [];
-      switch (method) {
-        case "eth_call":
-          return (await readCall(p[0] ?? {})).returnData;
-        case "debug_traceCall":
-          // The chain's node would trace the chain, which is not this fork.
-          if (p[2]?.tracer !== "callTracer")
-            throw new ErrorException(
-              "a revm fork traces a call with the callTracer only",
-            );
-          return traceCall(p[0] ?? {}, p[2].stateOverrides);
-        case "eth_estimateGas":
-          return estimateForkGas(
-            BigInt(p[0]?.gas ?? defaultGas),
-            async (gas) => {
-              const result = await readCall(
-                { ...p[0], gas: numberToHex(gas) },
-                true,
-              );
-              return BigInt(result.gasUsed);
-            },
+  const transport = forkTransport(async ({ method, params }) => {
+    const p = params ?? [];
+    switch (method) {
+      case "eth_call":
+        return (await readCall(p[0] ?? {})).returnData;
+      case "debug_traceCall":
+        // The chain's node would trace the chain, which is not this fork.
+        if (p[2]?.tracer !== "callTracer")
+          throw new ErrorException(
+            "a revm fork traces a call with the callTracer only",
           );
-        case "eth_getBalance":
-          return await readValue(() => fork.getBalance(p[0]));
-        case "eth_getCode":
-          return await readValue(() => fork.getCode(p[0]));
-        case "eth_getStorageAt": {
-          const value = await readValue(() => fork.getStorage(p[0], p[1]));
-          // eth_getStorageAt returns a full 32-byte word.
-          return `0x${BigInt(value).toString(16).padStart(64, "0")}`;
-        }
-        case "eth_blobBaseFee":
-          return numberToHex(forkBlock.blobBaseFee);
-        case "eth_chainId":
-          return numberToHex(chainId);
-        case "eth_getTransactionCount":
-          return await readValue(() => fork.getNonce(p[0]));
-        default:
-          return await (history.read(method, p) ??
-            rpcFetch(upstreamRpcUrl, method, p, signal));
+        return traceCall(p[0] ?? {}, p[2].stateOverrides);
+      case "eth_estimateGas":
+        return estimateForkGas(BigInt(p[0]?.gas ?? defaultGas), async (gas) => {
+          const result = await readCall(
+            { ...p[0], gas: numberToHex(gas) },
+            true,
+          );
+          return BigInt(result.gasUsed);
+        });
+      case "eth_getBalance":
+        return await readValue(() => fork.getBalance(p[0]));
+      case "eth_getCode":
+        return await readValue(() => fork.getCode(p[0]));
+      case "eth_getStorageAt": {
+        const value = await readValue(() => fork.getStorage(p[0], p[1]));
+        // eth_getStorageAt returns a full 32-byte word.
+        return `0x${BigInt(value).toString(16).padStart(64, "0")}`;
       }
-    },
-  });
+      case "eth_blobBaseFee":
+        return numberToHex(forkBlock.blobBaseFee);
+      case "eth_chainId":
+        return numberToHex(chainId);
+      case "eth_getTransactionCount":
+        return await readValue(() => fork.getNonce(p[0]));
+      default:
+        return await (history.read(method, p) ??
+          rpcFetch(upstreamRpcUrl, method, p, signal));
+    }
+  }, signal);
 
   async function handleAction(
     action: Action,

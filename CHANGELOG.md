@@ -25,6 +25,7 @@
 - A simulated transaction is refused when its `--nonce` is not its sender's next one, or when the sender lacks the value it sends. Both used to be adjusted without saying so. New: `sim:set-nonce`.
 - A simulated transaction that reverts uses its nonce and pays its fee, on every engine.
 - `SimulationResult` has `chains` (transactions, gas and suggestions by chain id), `pendingTasks` and `forks` (one result for each `sim:fork`). `actions` holds those of the script itself: a fork's are in `forks`. `suggestions`, `suggestionsTruncated` and `suggestionsError` moved to `chains[id]`.
+- A read that reverts in a fork run with `revm`, `ethereumjs` or `rpc` fails at once. It was tried four times, which took a second.
 - `@evmcrispr/sdk`: the running simulation is `module.context.simulation` (`SimulationSession`), and no longer fields of the `sim` module.
 
 ### Reads while a script is prepared
