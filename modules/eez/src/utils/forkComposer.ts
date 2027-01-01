@@ -268,7 +268,7 @@ export const eezRelay = defineRelay({
 
     // Where nothing can be traced, only a call made to a proxy directly can
     // be told apart beforehand; `explain` knows the others by their revert.
-    if (!ctx.traces) {
+    if (!(await ctx.supports("traces"))) {
       if (tx.to && (await isNearProxy(tx.to)))
         throw new ErrorException(NEEDS_BLOCKS);
       return undefined;
@@ -293,7 +293,7 @@ export const eezRelay = defineRelay({
       return undefined;
     }
     if ((await proxyCalls(first, isNearProxy)).length === 0) return undefined;
-    if (!ctx.supported) throw new ErrorException(NEEDS_BLOCKS);
+    if (!(await ctx.supports("blocks"))) throw new ErrorException(NEEDS_BLOCKS);
 
     const fromL1 = near.rollupId === 0n;
     const rollupId = fromL1 ? far.rollupId : near.rollupId;

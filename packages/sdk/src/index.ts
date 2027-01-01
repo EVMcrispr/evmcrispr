@@ -322,6 +322,7 @@ export {
   type Relay,
   type RelaySourceEvent,
   type RootSimulation,
+  type SimCapability,
   type SimulatedTransfer,
   type SimulationProvider,
   type SimulationScope,

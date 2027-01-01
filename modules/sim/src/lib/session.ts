@@ -35,6 +35,7 @@ import {
   phrase,
   RevertError,
   resolveChain,
+  type SimCapability,
   type SimulatedTransfer,
   simulatedTasks,
   synthesizeChain,
@@ -795,8 +796,21 @@ export async function openScope(
   // can fill; elsewhere it is told so through ComposeUnsupported.
 
   const localNode = mode === "anvil" || mode === "hardhat";
-  const canCompose = ({ backend }: typeof manager.active): boolean =>
-    backend ? !!backend.runBlock : localNode;
+  const can = (
+    { backend }: typeof manager.active,
+    capability: SimCapability,
+  ): boolean => {
+    switch (capability) {
+      case "blocks":
+        return backend ? !!backend.runBlock : localNode;
+      // `runBlock` gives the calls of each transaction.
+      case "traces":
+        return !backend || !!backend.runBlock;
+      // A node has a Revm fork of its own for it (`inProcess`).
+      case "openCalls":
+        return !backend || !!backend.simContext;
+    }
+  };
 
   const forkOf = (handle: typeof manager.active): ComposeFork => {
     const { backend } = handle;
@@ -816,7 +830,7 @@ export async function openScope(
       publicClient: handle.publicClient,
       rpc,
       async send(tx) {
-        if (!canCompose(handle)) throw new ComposeUnsupported(mode);
+        if (!can(handle, "blocks")) throw new ComposeUnsupported(mode);
         if (backend) {
           const [{ receipt }] = await runInBackend(handle, [tx]);
           return { status: receipt.status, hash: receipt.transactionHash };
@@ -1009,11 +1023,11 @@ export async function openScope(
    *  nothing of a cross-chain call stays when it fails. */
   const composeCtx = (kept: Map<number, () => unknown>): ComposeCtx => {
     const home = forkOf(manager.active);
-    const supported = canCompose(manager.active);
+    const own = manager.active;
+    const supported = can(own, "blocks");
     return {
       ...home,
-      supported,
-      traces: !manager.active.backend || supported,
+      supports: async (capability) => can(own, capability),
       async trial(before, tx) {
         if (!supported) throw new ComposeUnsupported(mode);
         const handle = manager.active;
@@ -1068,7 +1082,7 @@ export async function openScope(
         }
         const handle = await manager.activate(chainId);
         try {
-          if (!canCompose(handle)) throw new ComposeUnsupported(mode);
+          if (!can(handle, "blocks")) throw new ComposeUnsupported(mode);
           if (!kept.has(chainId) && handle.backend)
             kept.set(chainId, await handle.backend.snapshot());
           return await fn(forkOf(handle));
@@ -1920,6 +1934,10 @@ export async function openScope(
     forks: () => started,
     changed: () => changed,
     transfers,
+    async supports(capability) {
+      await start();
+      return can(manager.active, capability);
+    },
     openCalls,
     act,
     attempt,

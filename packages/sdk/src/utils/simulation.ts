@@ -88,6 +88,8 @@ export interface SimulationSession {
   /** What it runs on ("revm", "anvil"…). */
   readonly mode: string;
   readonly scope: SimulationScope;
+  /** Whether the fork it is on can do something: see {@link SimCapability}. */
+  supports(capability: SimCapability): Promise<boolean>;
   /** What its transactions sent that a relay carries, in that order. */
   transfers(): SimulatedTransfer[];
   /**
@@ -223,6 +225,19 @@ export interface DeliveryContext {
   report: Report;
 }
 
+/**
+ * What only some forks can do:
+ *
+ * - "traces": tell the calls a transaction makes (`debug_traceCall`).
+ * - "blocks": put several transactions in one block.
+ * - "openCalls": make the calls of one transaction one at a time, and be read
+ *   between them.
+ *
+ * Using one that is missing throws, and the error says which forks have it:
+ * ask only when there is something else to do.
+ */
+export type SimCapability = "traces" | "blocks" | "openCalls";
+
 /** A relay that works after a transaction, from the events it left. */
 interface RecognizingRelay<M extends Module> {
   /** Events to watch while a fork of `srcChainId` is active. */
@@ -326,12 +341,9 @@ export interface ComposeFork {
 }
 
 export interface ComposeCtx extends ComposeFork {
-  /** Whether this fork can compose (anvil, hardhat, revm): when false, `trial`
-   *  and `onFork` throw ComposeUnsupported. */
-  supported: boolean;
-  /** Whether `debug_traceCall` sees this fork. An in-process one that traces
-   *  nothing has no node to ask: the chain's would trace the chain as it is. */
-  traces: boolean;
+  /** Whether this fork can do something. Without "blocks", `trial` and
+   *  `onFork` throw ComposeUnsupported. */
+  supports(capability: SimCapability): Promise<boolean>;
   /** Run `before`, then `tx`, in one block, and undo all of it. The trace
    *  of `tx`, whose `error` says whether it failed. */
   trial(before: ComposeTx[], tx: ComposeTx): Promise<CallFrame>;
