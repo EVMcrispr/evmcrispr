@@ -5,6 +5,7 @@ import {
   type EntryHandle,
   failureText,
   type Module,
+  type PendingTask,
   type Step,
 } from "@evmcrispr/sdk";
 import type { SimMode } from "..";
@@ -85,7 +86,7 @@ export class ForkEntry {
 
   /** The block ended well. What is still on its way is no failure: it is
    *  for somebody else to do, or for a later script. */
-  ended(pending: PendingDelivery[]): void {
+  ended(pending: PendingDelivery[], open: PendingTask[] = []): void {
     const left = (claim: boolean) => pending.filter((d) => !!d.claim === claim);
     const undelivered = left(false);
     const waits = (transfers: PendingDelivery[], what: string) => {
@@ -107,6 +108,7 @@ export class ForkEntry {
         `All transactions succeeded ${RAN_ON[this.#mode]}`,
         ...waits(undelivered, "waiting to be delivered"),
         ...waits(left(true), "left to claim"),
+        ...open.map(({ title }) => `Still pending: ${title}`),
       ].join(". "),
     );
   }

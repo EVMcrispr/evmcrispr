@@ -98,6 +98,9 @@ export interface SimulationSession {
    * anvil and hardhat share one node, which goes from chain to chain.
    */
   visitFork<T>(chainId: number, fn: () => Promise<T>): Promise<T>;
+  /** Does what others do on the fork of `chainId`, and comes back: `prepare`
+   *  reads that fork and gives the actions. Gives their receipts. */
+  act(chainId: number, prepare: () => Promise<Action[]>): Promise<unknown[]>;
   /** Opens a transaction that `sender` sends to `to` on the fork it is on,
    *  to look at the state between its calls. */
   openCalls(sender: Address, to?: Address): Promise<OpenCalls>;

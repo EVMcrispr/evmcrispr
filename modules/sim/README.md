@@ -16,4 +16,5 @@ load sim
 | [sim:set-code](src/commands/set-code.md) | Set the bytecode at an address in a fork simulation. |
 | [sim:set-nonce](src/commands/set-nonce.md) | Set the nonce of an account in a fork simulation: the one its next transaction has. |
 | [sim:set-storage-at](src/commands/set-storage-at.md) | Set a storage slot value at an address in a fork simulation. |
+| [sim:trigger](src/commands/trigger.md) | Make something happen to a task in a fork simulation (an order is filled, or expires), as others would. Which events there are depends on the task: see the command that gives it. |
 

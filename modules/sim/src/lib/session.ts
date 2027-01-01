@@ -21,6 +21,7 @@ import {
   ControlFlowSignal,
   chainLabel,
   checkReceiptEvents,
+  detailOf,
   detectDelegation,
   ErrorException,
   isBatchedAction,
@@ -34,6 +35,7 @@ import {
   phrase,
   RevertError,
   resolveChain,
+  simulatedTasks,
   synthesizeChain,
   timeText,
 } from "@evmcrispr/sdk";
@@ -1705,7 +1707,21 @@ export async function openScope(
     context.setClient(client);
   };
 
-  const pendingTasks = (): PendingTask[] =>
+  /** Tasks somebody else would have gone on with. */
+  const openTasks = (): Promise<PendingTask[]> =>
+    Promise.all(
+      simulatedTasks(context.offchain)
+        .filter(({ outcome }) => !outcome)
+        .map(
+          async ({ task }): Promise<PendingTask> => ({
+            title: await detailOf(task, task.title),
+            detail: `Nothing happened to the ${task.kind.noun}`,
+            state: "pending",
+            chainId: task.chainId,
+          }),
+        ),
+    );
+  const transfersLeft = (): PendingTask[] =>
     relay.pending.map((delivery) => {
       const destination = chainLabel(delivery.dstChainId);
       return {
@@ -1768,6 +1784,26 @@ export async function openScope(
     changed: () => changed,
     transferOf,
     openCalls,
+    async act(chainId, prepare) {
+      await start();
+      await looking?.close();
+      const back = manager.active.chainId;
+      const client = await module.getClient();
+      try {
+        const { publicClient } = await manager.activate(chainId);
+        context.setClient(publicClient);
+        await prepareFork(chainId);
+        const receipts: unknown[] = [];
+        // What others do is no work of a relay, and no suggestion.
+        for (const action of await prepare())
+          receipts.push(await execAction(action, { relayScan: false }));
+        changed = true;
+        return receipts;
+      } finally {
+        await manager.activate(back);
+        context.setClient(client);
+      }
+    },
     async visitFork(chainId, fn) {
       if (!started) return fn();
       const back = manager.active.chainId;
@@ -1804,14 +1840,15 @@ export async function openScope(
       // `exit` and a loop's `break` are ways of ending well.
       const failed = failure && !(error instanceof ControlFlowSignal);
       try {
-        scope.pendingTasks = pendingTasks();
+        const open = await openTasks();
+        scope.pendingTasks = [...open, ...transfersLeft()];
         scope.success = !failed;
         if (failed) {
           scope.error = error instanceof Error ? error.message : String(error);
           entry?.stopped(error, relay.pending);
         } else {
           await suggestAll();
-          entry?.ended(relay.pending);
+          entry?.ended(relay.pending, open);
         }
       } finally {
         await putBack();

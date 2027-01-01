@@ -20,6 +20,7 @@ import type {
   NormalizedDeclaredErrorsOf,
 } from "./declaredErrors";
 import type { ActionReport } from "./outcomes";
+import type { OutputDef } from "./outputs";
 import type { CommandReport } from "./report";
 
 /**
@@ -274,6 +275,8 @@ export interface InterpretOptions {
   provenance?: ProvenanceFrame;
   /** The box of the command written in EVML whose body these nodes are. */
   box?: DefinitionBox;
+  /** A task is asked for: one that has no plain value yet will do. */
+  task?: boolean;
 }
 
 export type NodeInterpreter<T extends Node = Node> = (
@@ -318,6 +321,8 @@ export type NodesInterpreters = {
   /** Where this call says what it does: commands and helpers are given it
    *  beside their options. Absent where no script runs. */
   report?: CommandReport;
+  /** Where the command leaves what it gives, in the order it declares. */
+  outputs?: { values: Value[] };
 };
 
 export type CommandFunction<T extends Module = Module> = (
@@ -393,6 +398,8 @@ export interface ICommand<
   run: CommandFunction<M>;
   argDefs: ArgDef[];
   optDefs: OptDef[];
+  /** What `=> [...]` names of it. */
+  outputs?: OutputDef[];
   /** The command's declared errors, normalized and deeply frozen (an empty
    *  block when it declares none). Absent only on commands built by hand
    *  rather than by `defineCommand` (EVML-defined modules). */

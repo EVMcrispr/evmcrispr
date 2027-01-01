@@ -94,6 +94,7 @@ export type {
   PreparedActions,
 } from "./types/modules";
 export type { ActionOutcome, WatchContext } from "./types/outcomes";
+export type { OutputDef } from "./types/outputs";
 export type { CommandReport, Report } from "./types/report";
 export type { Reading, Stage, Task } from "./types/task";
 export {
@@ -187,6 +188,7 @@ export { defineErrors } from "./utils/declaredErrors";
 export {
   type CommandConfig,
   type CommandContext,
+  checkOutputs,
   defineCommand,
 } from "./utils/defineCommand";
 export {
@@ -375,6 +377,23 @@ export {
   type TokenRef,
   token,
 } from "./utils/suggestions";
+export {
+  asTask,
+  checkReal,
+  defineTaskKind,
+  detailOf,
+  endLive,
+  happen,
+  hasStarted,
+  openTask,
+  reference,
+  simulatedOutcome,
+  simulatedTasks,
+  type TaskEnd,
+  type TaskOutcome,
+  TaskReference,
+  taskOf,
+} from "./utils/taskReference";
 export { timeText, timeUnits } from "./utils/time";
 export { fetchTokenHoldings } from "./utils/token-holdings";
 export {

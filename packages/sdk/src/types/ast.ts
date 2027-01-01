@@ -202,6 +202,8 @@ export interface CommandExpressionNode extends Node {
   eventCaptures?: EventCaptureNode[];
   errorCaptures?: ErrorCaptureNode[];
   txCaptures?: TxCaptureNode[];
+  /** What `=> [...]` names of what the command gives; without the $. */
+  outputCapture?: DestructureSlot[];
   /** On-chain write-call outputs; names have no leading $. */
   returnCapture?: DestructureSlot[];
   /** The names of `returnCapture` written with a `!`. */

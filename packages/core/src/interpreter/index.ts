@@ -7,6 +7,7 @@ import type {
   BlockExpressionNode,
   CallExpressionNode,
   CommandExpressionNode,
+  Data,
   DestructurePatternNode,
   DestructureSlot,
   HelperFunctionNode,
@@ -21,6 +22,7 @@ import type {
 import {
   abiBindingKey,
   abiResult,
+  asTask,
   type BindingsManager,
   BindingsSpace,
   bytes,
@@ -39,6 +41,7 @@ import {
   Num,
   parseConfigVarName,
   readConfigValue,
+  taskOf,
   tupleNames,
 } from "@evmcrispr/sdk";
 import type {
@@ -59,6 +62,7 @@ import type {
   VariableIdentifierNode,
 } from "@evmcrispr/sdk/host";
 import {
+  applyDestructure,
   CommandError,
   captureListRequiresFailure,
   ExpressionError,
@@ -97,6 +101,7 @@ import {
   collectLineDeclaredErrors,
 } from "../errors/declarations";
 import { literalNumber, literalString } from "../literals";
+import { slotNames } from "../slots";
 import { runtimeDeclarationLookup } from "./declarations";
 import { CommandBox } from "./definition-box";
 import type { EntryRegistry } from "./entries";
@@ -552,6 +557,16 @@ function interpretVariableIdentifier(
       n,
       "runtime return values require a supported smart-command argument or an on-chain helper (!)",
     );
+  const task = taskOf(binding);
+  if (task) {
+    const plain = task.plain();
+    if (plain !== undefined) return asTask(plain, task);
+    if (!options?.task)
+      panic(
+        n,
+        `${n.value} has no value yet: the ${task.kind.noun} is known by a receipt, and it was not sent`,
+      );
+  }
   if (binding !== undefined) return binding;
   panic(n, `${n.value} not defined`);
 }
@@ -733,7 +748,9 @@ export interface ExecutionResolversInput extends ResolutionInput {
     /** A definition's earlier failure, or where an inline dispatch collects
      *  the settled results of its actions. */
     sent?: { failed?: FailedSend; results?: unknown[] },
-    onFirstRevert?: () => void,
+    /** The line reverted and captured it; `first` when nothing of it was
+     *  sent before. */
+    onRevert?: (first: boolean) => void,
   ) => Promise<Action[] | void>;
   /** Getters: the registries are replaced at the start of every run. */
   outcomes: () => OutcomeRegistry;
@@ -1052,6 +1069,26 @@ export function makeExecutionResolveCommand(
     // itself through `carry`).
     const frame: ProvenanceFrame = { collected: [], carried: false };
     let res: Action[] | void;
+    const outputs: { values: Value[] } = { values: [] };
+    /** Names what the command gave. One that failed gave nothing, whatever
+     *  the names had before. */
+    const nameOutputs = (given: readonly Value[] | undefined) => {
+      if (!c.outputCapture) return;
+      if (given)
+        return applyDestructure(
+          c.outputCapture,
+          given as Data[],
+          c.name,
+          input.bindings,
+        );
+      const names: string[] = [];
+      slotNames(c.outputCapture, names);
+      input.bindings.assignManyAt(
+        input.bindings.callDepth ?? 0,
+        names.map((name) => [`$${name}`, null]),
+        BindingsSpace.USER,
+      );
+    };
     const carry = (
       inner: Action[],
       outcome: Promise<ActionOutcome>,
@@ -1068,6 +1105,7 @@ export function makeExecutionResolveCommand(
           provenance: frame,
         }),
         box,
+        outputs,
         actionCallback,
         previewWallet: simulated ? input.previewWallet : undefined,
         dispatch: async (actions: Action[]) => {
@@ -1135,10 +1173,13 @@ export function makeExecutionResolveCommand(
           { failed },
         );
         setBoolVarsFalse(refusal, input.bindings);
+        nameOutputs(undefined);
         return trackBatchActions([]);
       }
-      if (!failed && (await captureCommandFailure(err)))
+      if (!failed && (await captureCommandFailure(err))) {
+        nameOutputs(undefined);
         return trackBatchActions([]);
+      }
       if (err instanceof NodeError) throw err;
       panic(c, (err as Error).message, err);
     }
@@ -1158,6 +1199,8 @@ export function makeExecutionResolveCommand(
         }
         setBoolVarsFalse(refusal, input.bindings);
       }
+      let reverted = false;
+      const nothingSent = input.dispatchCount() === dispatchCount;
       const actions = await input.executeWithCaptures(
         c,
         res,
@@ -1165,10 +1208,12 @@ export function makeExecutionResolveCommand(
         revert,
         simulated,
         ofModule && actionCallback ? {} : undefined,
-        input.dispatchCount() === dispatchCount
-          ? restoreReservations
-          : undefined,
+        (first) => {
+          reverted = true;
+          if (first && nothingSent) restoreReservations();
+        },
       );
+      nameOutputs(reverted ? undefined : outputs.values);
       if (
         actions &&
         !batchContext &&
@@ -1561,7 +1606,7 @@ export function makeExecuteWithCaptures(
     revert,
     simulated = false,
     sent,
-    onFirstRevert,
+    onRevert,
   ) => {
     const hasEventCaptures =
       c.eventCaptures != null && c.eventCaptures.length > 0;
@@ -1760,7 +1805,7 @@ export function makeExecuteWithCaptures(
     // A reverted first transaction created nothing. Drop this line's
     // predictions and let the next lookup read the actual account nonce.
     // Once an earlier transaction succeeded its creations must stay counted.
-    if (!sent?.failed && failure.action === res[0]) onFirstRevert?.();
+    onRevert?.(!sent?.failed && failure.action === res[0]);
     return [];
   };
 }

@@ -2,21 +2,46 @@
 title: "wait"
 ---
 
-Wait for a duration before executing the next action (fork simulations advance the chain's clock instead).
+Wait for a duration, or with `for` until a task that a command gave (an order, a transfer) has ended well. In a fork simulation a duration moves the chain's clock, and a task that is pending is made to end well.
 
 Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch.
 
 ## Syntax
 
 ```evml
-wait <duration>
+wait [for] <duration> [=> [...result]]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `duration` | `number` | Build time | Time to wait, in time units (e.g. 30s, 1d) |
+| `[for]` | `keyword` | Build time | Keyword `for` |
+| `duration` | `number \| task` | Build time | Time to wait, in time units (e.g. 30s, 1d), or after `for` the task |
+
+## Options
+
+| Name | Type | Evaluation | Description |
+|------|------|------------|-------------|
+| `--timeout` | `number` | Build time | Time after which to stop waiting for the task, which goes on |
+
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `...result` | `any` | What the task gives: see the command that starts it |
+
+## Errors
+
+Failures this command declares. Capture them by name with the refusal arrows `-?/>` or `-/>` — see [Refusal captures](/language/captures/#refusal-captures).
+
+| Error | Description |
+|-------|-------------|
+| `Expired()` | The task ended without happening in time |
+| `Cancelled()` | The task was cancelled by who started it |
+| `Timeout()` | --timeout passed first. The task goes on, and can still end |
 
 <!-- HAND-WRITTEN -->
 

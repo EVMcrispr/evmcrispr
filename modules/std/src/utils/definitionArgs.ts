@@ -14,6 +14,7 @@ import type {
 import {
   BindingsSpace,
   checkOpts,
+  checkOutputs,
   conformToAbi,
   ErrorException,
   NodeType,
@@ -120,6 +121,8 @@ export async function bindDefinitionArgs(
     throw new ErrorException(
       "capture the declared protocol call inside the user-defined command body",
     );
+
+  if ("opts" in callNode) checkOutputs(callNode, name);
 
   if ("opts" in callNode)
     checkOpts(

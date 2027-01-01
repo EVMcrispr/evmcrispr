@@ -19,6 +19,7 @@ import { sortModuleNames } from "../packages/modules/src/order";
  */
 import { namesIn, readEvmlFile } from "../packages/sdk/scripts/evml-files";
 import type { NormalizedDeclaredErrors } from "../packages/sdk/src/types/declaredErrors";
+import type { OutputDef } from "../packages/sdk/src/types/outputs";
 import {
   loadDeclaredErrors,
   renderDeclaredErrorsSection,
@@ -112,6 +113,8 @@ interface CommandMeta {
   experimental: boolean;
   /** Declared errors, read from the imported definition (spreads included). */
   errors: NormalizedDeclaredErrors | undefined;
+  /** What `=> [...]` names, read from the definition too. */
+  outputs?: OutputDef[];
 }
 
 interface HelperMeta {
@@ -216,6 +219,7 @@ async function extractCommandMeta(
     optDefs: extractOpts(content, modDir, filePath),
     experimental: hasTopLevelExperimental(content),
     errors: await loadDeclaredErrors(filePath),
+    outputs: (await import(filePath)).default.outputs,
   };
 }
 
@@ -807,6 +811,10 @@ function generateCommandDoc(mod: ModuleInfo, cmd: CommandMeta): string {
     else if (arg.optional) syntaxParts.push(`[${arg.name}]`);
     else syntaxParts.push(`<${arg.name}>`);
   }
+  if (cmd.outputs)
+    syntaxParts.push(
+      `[=> [${cmd.outputs.map((o) => (o.rest ? `...${o.name}` : `$${o.name}`)).join(" ")}]]`,
+    );
   lines.push(syntaxParts.join(" "));
   lines.push("```");
   lines.push("");
@@ -846,6 +854,21 @@ function generateCommandDoc(mod: ModuleInfo, cmd: CommandMeta): string {
         `| \`--${opt.name}\`${chip} | \`${Array.isArray(opt.type) ? opt.type.join(" \\| ") : opt.type}\` | ${opt.runtime ? "Runtime in smart blocks" : "Build time"} | ${opt.description ?? ""} |`,
       );
     }
+    lines.push("");
+  }
+
+  // Outputs
+  if (cmd.outputs) {
+    lines.push("## Outputs");
+    lines.push("");
+    lines.push("Name them after the line with `=> [$name]`.");
+    lines.push("");
+    lines.push("| Name | Type | Description |");
+    lines.push("|------|------|-------------|");
+    for (const { name, type = "any", rest, description } of cmd.outputs)
+      lines.push(
+        `| \`${rest ? "..." : ""}${name}\` | \`${Array.isArray(type) ? type.join(" \\| ") : type}\` | ${description ?? ""} |`,
+      );
     lines.push("");
   }
 

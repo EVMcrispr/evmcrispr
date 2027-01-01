@@ -165,6 +165,7 @@ export {
   delegatedBatch,
   walletBatchCalls,
 } from "./utils/delegated-batch";
+export { applyDestructure } from "./utils/destructure";
 export { endEntry } from "./utils/endEntry";
 export {
   captureListRequiresFailure,

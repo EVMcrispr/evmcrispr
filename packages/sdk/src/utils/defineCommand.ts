@@ -18,7 +18,11 @@ import type {
   Task,
 } from "../types";
 import { NodeType, returned } from "../types";
-import { isSpecialArgType as isSpecialType } from "./argAlignment";
+import type { OutputDef } from "../types/outputs";
+import {
+  isSpecialArgType as isSpecialType,
+  nodeMatchesSpecialType,
+} from "./argAlignment";
 import { buildArgsLengthErrorMsg, checkOpts, getOptValue } from "./args";
 import {
   commandBlockArguments,
@@ -51,6 +55,8 @@ import {
   wrongKeyword,
 } from "./schema";
 import { silentReport } from "./silentReport";
+import { asTask, TaskReference } from "./taskReference";
+import { type Data, text, type Value } from "./value";
 
 function typeIncludes(type: ArgType, target: string): boolean {
   return Array.isArray(type) ? type.includes(target) : type === target;
@@ -71,7 +77,11 @@ function extractSpecialArg(
   if (types.includes("expression") && astNode) {
     return { ok: true, value: astNode };
   }
-  if (types.includes("keyword") && astNode) {
+  if (
+    types.includes("keyword") &&
+    astNode &&
+    !(def.optional && !nodeMatchesSpecialType(def.type, astNode, def.name))
+  ) {
     if (astNode.type !== NodeType.Bareword || astNode.value !== def.name)
       throw new ErrorException(wrongKeyword(def.name, astNode));
     return { ok: true, value: astNode.value };
@@ -114,6 +124,8 @@ export interface CommandContext<
   interpreters: NodesInterpreters;
   /** Says what the command does. */
   report: CommandReport;
+  /** Leaves one of the command's `outputs`, for `=> [$name]`. */
+  output(name: string, value: Data | TaskReference): void;
 }
 
 export interface CommandConfig<
@@ -129,6 +141,9 @@ export interface CommandConfig<
   description?: string;
   args: A;
   opts?: O;
+  /** What it gives, for a script to name with `=> [$name]` after the line.
+   *  `run` leaves each with `output`. */
+  outputs?: OutputDef[];
   /**
    * The named ways this command refuses to run, raised with `fail` and
    * captured by scripts with `-?!> Name [$field]`. Validated and deeply
@@ -159,6 +174,21 @@ export interface CommandConfig<
   createsBatchContext?: boolean;
   /** Only available when `VITE_PUBLIC_EXPERIMENTAL` is enabled. */
   experimental?: boolean;
+}
+
+/** Whether a line may name what its command gives. */
+export function checkOutputs(
+  { outputCapture }: CommandExpressionNode,
+  name: string,
+  outputs: readonly OutputDef[] = [],
+): void {
+  if (!outputCapture) return;
+  if (!outputs.length)
+    throw new ErrorException(`${name} gives nothing that \`=>\` could name`);
+  if (outputs.at(-1)!.rest || outputCapture.length <= outputs.length) return;
+  throw new ErrorException(
+    `${name} gives ${outputs.length} value${outputs.length > 1 ? "s" : ""}, and \`=>\` names ${outputCapture.length}`,
+  );
 }
 
 export function defineCommand<
@@ -209,6 +239,7 @@ export function defineCommand<
             `${config.name} cannot run inside a smart batch`,
         );
       }
+      checkOutputs(c, config.name, config.outputs);
       const { interpretNode } = interpreters;
       const smartApi = smartState
         ? await import("../onchain/smart")
@@ -239,10 +270,11 @@ export function defineCommand<
         node: import("../types").Node,
         runtime = false,
         abiInput = false,
+        task = false,
       ) => {
         if (smartApi && runtime)
           return smartApi.interpretSmartValue(compileCtx!, node, abiInput);
-        const value = await interpretNode(node);
+        const value = await interpretNode(node, task ? { task } : undefined);
         if (smartTypes?.hasRuntimeValue(value))
           throw new ErrorException(
             "this field requires a build-time value; runtime outputs need a supported command field or an on-chain helper (!)",
@@ -349,7 +381,12 @@ export function defineCommand<
           );
           cursor = astArgs.length;
         } else if (astArgs[cursor]) {
-          parsedArgs[def.name] = await fieldValue(astArgs[cursor], def.runtime);
+          parsedArgs[def.name] = await fieldValue(
+            astArgs[cursor],
+            def.runtime,
+            false,
+            typeIncludes(def.type, "task"),
+          );
           cursor++;
         }
       }
@@ -443,13 +480,35 @@ export function defineCommand<
         for (const def of optDefs)
           if (def.name in parsedOpts)
             parsedOpts[def.name] = argument(def, parsedOpts[def.name]);
+        const given = new Map<string, Value[]>();
+        const output = (name: string, value: Data | TaskReference) => {
+          const def = config.outputs?.find((o) => o.name === name);
+          if (!def)
+            throw new ErrorException(`${config.name} declares no "${name}"`);
+          const values =
+            value instanceof TaskReference
+              ? [asTask(value.plain() ?? text(value.id), value)]
+              : def.rest
+                ? (value as Data[])
+                : [value];
+          given.set(name, values);
+          if (interpreters.outputs)
+            interpreters.outputs.values = (config.outputs ?? []).flatMap(
+              (o) => given.get(o.name) ?? [],
+            );
+        };
         const result = await run(module as M, parsedArgs as Arguments<A>, {
           opts: parsedOpts as Options<O>,
           fail,
           node: c,
           interpreters,
           report: interpreters.report ?? silentReport,
+          output,
         });
+        if (smartApi && c.outputCapture && config.outputs && !given.size)
+          throw new ErrorException(
+            `${config.name} gives nothing to name in a smart batch`,
+          );
         return result && returned in result
           ? (result as ReturnedTask)[returned]()
           : (result as Action[] | void);
@@ -473,6 +532,7 @@ export function defineCommand<
     primaryCall: config.primaryCall,
     argDefs,
     optDefs,
+    ...(config.outputs ? { outputs: config.outputs } : {}),
     errors,
     completions: config.completions,
     description: config.description,

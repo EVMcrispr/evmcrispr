@@ -339,6 +339,7 @@ export class NameChecker {
   /** The known variables the captures of a line assign. */
   #captured(c: CommandExpressionNode): string[] {
     return [
+      ...names(c.outputCapture ?? []),
       ...(c.eventCaptures ?? []).flatMap((e) => names(e.captures)),
       ...(c.errorCaptures ?? []).flatMap((e) => [
         ...names(e.captures),

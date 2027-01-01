@@ -1,5 +1,6 @@
 import type { PublicClient } from "viem";
 import type { Phrase, Said } from "../utils/phrase";
+import type { TaskReference } from "../utils/taskReference";
 import type { Action } from "./actions";
 import type { ActionOutcome } from "./outcomes";
 import type { Report } from "./report";
@@ -56,7 +57,11 @@ export interface Task {
    *  task, and last. The script does not wait for it, but the run does. */
   wait<T extends string = never, D extends string = never>(
     steps: number | (Phrase | Said<T>)[],
-    reading: Reading<unknown, D>,
+    reading: Reading<unknown, D> & {
+      /** The task it follows, which a script can wait for: the two share
+       *  this reading. */
+      of?: TaskReference;
+    },
   ): this;
 
   /** `inner` happens through this task, not by itself: it ends as the wait
@@ -163,6 +168,9 @@ export interface Reading<R = unknown, D extends string = never> {
   every?: number;
   /** Stop following after this many seconds: for what has no date. */
   atMost?: number;
+  /** Stop following at this time (ms), whatever it says and also when it
+   *  cannot be read. */
+  deadline?: number;
   /** What it says then, after "Stopped following". */
   stillThere?: string;
 }
@@ -180,6 +188,10 @@ export interface Stage<R = unknown, D extends string = never> {
    *  step is the user's (`done`), it failed or needs fixing (`failed`), it
    *  will not happen (`stopped`). */
   end?: "done" | "failed" | "stopped";
+  /** What it waits for is not over though this ends well: the next step is
+   *  the script's (`yours`: claim it) and there may be more after it, or it
+   *  is too far to wait for (`later`). */
+  next?: "yours" | "later";
   /** A failure that needs no second reading, as what says it cannot lag
    *  behind (an orderbook's own answer, an event that proves it). Without
    *  it a failure counts once two readings agree. */
@@ -193,6 +205,8 @@ export interface Stage<R = unknown, D extends string = never> {
   amount?: [number, number];
   /** The next step's time passed without it. */
   skipped?: boolean;
+  /** Why a task a script waits for gives nothing, as it captures it. */
+  refusal?: "Expired" | "Cancelled";
   links?: Record<string, string>;
   /** How the carried actions ended, when that is known before the wait is
    *  over or is not how it ends. */

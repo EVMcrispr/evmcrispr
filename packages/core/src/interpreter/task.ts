@@ -10,6 +10,8 @@ import type {
   RpcAction,
   Stage,
   Step,
+  TaskEnd,
+  TaskReference,
   TransactionAction,
 } from "@evmcrispr/sdk";
 import {
@@ -17,11 +19,13 @@ import {
   ControlFlowSignal,
   descriptionOf,
   ErrorException,
+  endLive,
   failureText,
   isBatchedAction,
   isRpcAction,
   isSmartBatchAction,
   isTransactionAction,
+  openTask,
   outsideText,
 } from "@evmcrispr/sdk";
 import type {
@@ -124,7 +128,7 @@ class RunTask implements ReturnedTask {
   /** The steps of its transactions. */
   #sendAt: number[] = [];
   #sends: Sent[] = [];
-  #wait?: { at: number; reading: AnyReading };
+  #wait?: { at: number; reading: AnyReading; of?: TaskReference };
   #carried?: { inner: Action[]; notExecuted?: string };
 
   /** One of its actions is a `wait`. */
@@ -306,13 +310,16 @@ class RunTask implements ReturnedTask {
     );
   }
 
-  wait(steps: number | Text[], reading: AnyReading): this {
+  wait(
+    steps: number | Text[],
+    { of, ...reading }: AnyReading & { of?: TaskReference },
+  ): this {
     if (this.#wait) throw new ErrorException("a task waits once, at its end");
     const { at } = this.#take({
       steps: typeof steps === "number" ? steps : steps.length,
     });
     this.#titles(at, steps);
-    this.#wait = { at, reading };
+    this.#wait = { at, reading, of };
     return this;
   }
 
@@ -714,7 +721,7 @@ class RunTask implements ReturnedTask {
   /** Goes on in the entry once its transactions confirm. */
   async #follow(actions: Action[]): Promise<void> {
     const { module, simulation } = this.#input;
-    const { at, reading } = this.#wait!;
+    const { at, reading, of } = this.#wait!;
     // A simulation has nothing to wait for: its transactions are all of it,
     // unless the command says how it goes on.
     if (simulation && !reading.simulated) {
@@ -753,6 +760,7 @@ class RunTask implements ReturnedTask {
           instead && (await readPhrase(instead, module)),
         );
       }
+      if (confirmed && of && !simulation) openTask(of);
       if (simulation) {
         settle(outcome);
         return entry.done(await readPhrase(reading.simulated!(), module));
@@ -766,18 +774,23 @@ class RunTask implements ReturnedTask {
       const next = this.#readText(
         reading.read(confirmed ? outcome.receipt : undefined, client),
       );
-      const { unread, every, atMost, stillThere } = reading;
+      const { unread, every, atMost, deadline, stillThere } = reading;
+      let last: TaskEnd | undefined;
       const ended = await readStages(entry, {
         unread,
         every,
         atMost,
+        deadline,
         stillThere,
         ...this.#around(at),
         read: next,
         onStage: (stage) => {
+          last = stage as TaskEnd;
           if (stage.outcome) settle(stage.outcome);
         },
       });
+      if (of) endLive(of, last);
+      told?.(last);
       if (ended?.end === "done") {
         settle(
           ended.unsure
@@ -793,15 +806,22 @@ class RunTask implements ReturnedTask {
       if (ended?.end === "failed") entry.fail(why);
       else if (ended) entry.stop(why);
     };
+    // Who waits for its task follows this reading.
+    let told: ((end: TaskEnd | undefined) => void) | undefined;
+    if (of && !simulation)
+      of.followed = new Promise((resolve) => {
+        told = resolve;
+      });
     // Its transactions may end it before it is watched.
     entry.signal.addEventListener("abort", () =>
       settle({ kind: "failed", reason: messageOf(entry.signal.reason) }),
     );
     entry.watch(({ outcome }) =>
       // What it carries ends with it, also when its reading is broken.
-      watch(outcome).finally(() =>
-        settle({ kind: "failed", reason: "Stopped following" }),
-      ),
+      watch(outcome).finally(() => {
+        told?.(undefined);
+        settle({ kind: "failed", reason: "Stopped following" });
+      }),
     );
   }
 

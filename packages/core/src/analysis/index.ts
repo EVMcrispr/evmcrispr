@@ -17,6 +17,7 @@ import type {
   Node,
 } from "@evmcrispr/sdk";
 import {
+  checkOutputs,
   NodeType,
   Num,
   parseConfigVarName,
@@ -45,7 +46,6 @@ import {
   wrongKeyword,
 } from "@evmcrispr/sdk/host";
 import { mapNodes } from "@evmcrispr/sdk/onchain/compiler";
-
 import type { AbiParameter } from "viem";
 import {
   collectHelpers,
@@ -72,6 +72,7 @@ import type { DeclarationLookup } from "../errors/declarations";
 import { collectLineDeclaredErrors } from "../errors/declarations";
 import { parseScript } from "../parsers/script";
 import { titleHelper } from "../parsers/title";
+import { slotNames } from "../slots";
 import { closeAtCursor } from "./cursor";
 import type { StaticImportRef } from "./declarations";
 import { staticDeclarationLookup } from "./declarations";
@@ -297,13 +298,6 @@ function collectBarewords(node: Node, out: Node[]): void {
       break;
     default:
       break;
-  }
-}
-
-function slotNames(slots: DestructureSlot[], out: string[]): void {
-  for (const s of slots) {
-    if (typeof s === "string") out.push(s);
-    else if (Array.isArray(s)) slotNames(s, out);
   }
 }
 
@@ -583,6 +577,7 @@ export class SemanticAnalyzer {
     }
     const returned: string[] = [];
     slotNames(c.returnCapture ?? [], returned);
+    slotNames(c.outputCapture ?? [], returned);
     for (const name of returned) into.add(`$${name}`);
     for (const cap of c.txCaptures ?? []) {
       into.add(`$${cap.variable}`);
@@ -690,6 +685,7 @@ export class SemanticAnalyzer {
     const cmd = await this.#resolveCommand(c);
     if (cmd) {
       this.#checkArity(c, cmd);
+      this.#checkOutputs(c, cmd);
       this.#checkOptions(c, cmd);
     }
 
@@ -1313,6 +1309,14 @@ export class SemanticAnalyzer {
           "switch-needs-target",
         ),
       );
+    }
+  }
+
+  #checkOutputs(c: CommandExpressionNode, cmd: ICommand): void {
+    try {
+      checkOutputs(c, c.name, cmd.outputs);
+    } catch (err) {
+      this.#diagnostics.push(diag(c, (err as Error).message, "outputs"));
     }
   }
 

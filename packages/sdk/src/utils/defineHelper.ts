@@ -321,7 +321,10 @@ export function defineHelper<
       } else {
         const node = nodeFor(def);
         if (node) {
-          parsedArgs[def.name] = await interpretNode(node);
+          parsedArgs[def.name] = await interpretNode(
+            node,
+            def.type === "task" ? { task: true } : undefined,
+          );
         }
       }
     }

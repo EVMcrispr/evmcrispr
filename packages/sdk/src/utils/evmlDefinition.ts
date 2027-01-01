@@ -12,6 +12,7 @@ import type {
 import { buildArgsLengthErrorMsg } from "./args";
 import { computeCommandArity } from "./arity";
 import { checkBatchRead } from "./batchRead";
+import { checkOutputs } from "./defineCommand";
 import { ofDefinition } from "./ofDefinition";
 import type { ArgDef, OptDef } from "./schema";
 
@@ -103,6 +104,7 @@ export function evmlCommand({
     definition,
     async run(module: Module, c: CommandExpressionNode, interpreters) {
       checkCount(argDefs, c.args);
+      checkOutputs(c, `${module.name}:${c.name}`);
       const smart = interpreters.batchContext?.smartState;
       const steps = smart?.plan.steps ?? [];
       const before = steps.length;

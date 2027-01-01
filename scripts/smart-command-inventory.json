@@ -445,6 +445,10 @@
     "kind": "incompatible",
     "reason": "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch."
   },
+  "sim/trigger": {
+    "kind": "incompatible",
+    "reason": "This command performs an immediate wallet, RPC, external-service or control-flow operation and cannot run inside an atomic batch."
+  },
   "std/assert": {
     "kind": "runtime"
   },
