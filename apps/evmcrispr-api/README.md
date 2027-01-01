@@ -37,7 +37,10 @@ Known API routes support OPTIONS. Contract/source accept `?sourcify` to try
 Sourcify first; `0`, `false`, `no` and `off` disable it. Verified source is
 cached for a year and unverified status for an hour when
 `CONTRACT_KV_CACHE=on`. ABI and token list caching are always enabled.
-Expired successful entries can be used during provider outages. Proxy
+An outage at one provider leaves the result open for a retry if the
+others find no verified contract. The API can serve an expired success
+during an outage with `Cache-Control: no-store`. A negative lookup
+without Sourcify still allows a later request to try Sourcify. Proxy
 implementation addresses are never retained in contract metadata.
 
 The port preserves the Rust response shapes, source lookup order, body

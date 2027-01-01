@@ -42,7 +42,10 @@ const runScript = async (script: string, boxes: Entry[] = []) => {
   evm.switchChainId(gnosis.id);
   const actionCallback = async (action: Action) => {
     if (isWalletAction(action) && action.method === "personal_sign") {
-      return walletClient.signMessage({ account, message: action.params[0] });
+      return walletClient.signMessage({
+        account,
+        message: { raw: action.params[0] },
+      });
     }
     return undefined;
   };

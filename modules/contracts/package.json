@@ -23,8 +23,8 @@
     },
     "./known": {
       "bun": "./src/known/install.ts",
-      "types": "./src/known/install.ts",
-      "import": "./src/known/install.ts"
+      "types": "./dist/known/install.d.ts",
+      "import": "./dist/known/install.js"
     }
   },
   "dependencies": {
@@ -43,7 +43,7 @@
   "scripts": {
     "lint": "biome check src",
     "type-check": "tsc -p tsconfig.json",
-    "build": "evmcrispr-build --bundle --splitting",
+    "build": "evmcrispr-build --bundle --splitting src/index.ts src/known/install.ts",
     "test:unit": "bun test --timeout 30000 ./test/unit",
     "test:integration": "bun test --timeout 30000 ./test/integration",
     "test:coverage": "bun test --timeout 30000 --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-skip-test-files ./test",

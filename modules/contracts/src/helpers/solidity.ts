@@ -73,6 +73,7 @@ export default defineHelper({
         report,
         fetchIpfs: (cidPath) => module.ipfsResolver.bytes(cidPath),
       },
+      module.compilations,
     );
     return toCompilation(result);
   },

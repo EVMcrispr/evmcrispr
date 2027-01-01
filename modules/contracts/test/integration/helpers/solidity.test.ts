@@ -1,11 +1,12 @@
-import "../../setup";
-import { beforeAll, expect } from "bun:test";
-import { describeHelper } from "@evmcrispr/test-utils/evml";
+import { beforeAll, expect, it } from "bun:test";
+import { BindingsSpace } from "@evmcrispr/sdk";
+import { getPublicClient } from "@evmcrispr/test-utils";
+import { createInterpreter, describeHelper } from "@evmcrispr/test-utils/evml";
+import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import { helpers } from "../../../src/_generated";
 import { fetchReleaseList, loadCompiler } from "../../../src/utils/solcLoader";
+import { server } from "../../setup";
 
-// One shared source across cases so the compile cache means a single real
-// solc run per (source, options) pair.
 const SRC =
   "pragma solidity 0.8.26; contract Counter { uint256 public n; function inc() public { n++; } }";
 const SRC_ARG = `'${SRC}'`;
@@ -22,11 +23,56 @@ beforeAll(async () => {
   await loadCompiler(releases["0.8.26"]);
 }, 120_000);
 
+it("reuses a URL within one run and reads it afresh on the next", async () => {
+  const url = "https://sources.example.com/Mutable.sol";
+  let requests = 0;
+  server.use(
+    http.get(
+      url,
+      () =>
+        new HttpResponse(
+          `pragma solidity 0.8.26; contract Revision${++requests} {}`,
+        ),
+    ),
+  );
+  const script = `load contracts
+set [_ _ $first] @contracts:solidity('${url}')
+set [_ _ $second] @contracts:solidity('${url}')`;
+  for (const revision of [1, 2]) {
+    const interp = createInterpreter(script, getPublicClient());
+    await interp.interpret();
+    expect(requests).toBe(revision);
+    for (const variable of ["$first", "$second"]) {
+      expect(interp.getBinding(variable, BindingsSpace.USER)).toBe(
+        `${url}:Revision${revision}`,
+      );
+    }
+  }
+});
+
 describeHelper(
   "@contracts:solidity",
   {
     module: "contracts",
     cases: [
+      {
+        name: "ignores imports and version directives in comments and strings",
+        input: `@contracts:solidity('/* pragma solidity ^0.5.0; import "./missing.sol"; */ pragma solidity >= 0.8.20; pragma solidity 0.8.26; contract Example { string public constant info = "import nothing"; }')`,
+        validate: ([, json, name, compiler]) => {
+          expect(Object.keys(JSON.parse(json).sources)).toEqual(["input.sol"]);
+          expect(name).toBe("input.sol:Example");
+          expect(compiler).toBe("0.8.26+commit.8a97fa7a");
+        },
+      },
+      {
+        name: "reads a real import after comments containing quoted examples",
+        input: `@contracts:solidity('pragma solidity 0.8.26; import /* "./not-imported.sol" */ { FakeLib } from "@fake/lib@1.0.0/contracts/FakeLib.sol"; contract UsesLib {}')`,
+        validate: ([, json]) => {
+          expect(Object.keys(JSON.parse(json).sources)).toContain(
+            "@fake/lib@1.0.0/contracts/FakeLib.sol",
+          );
+        },
+      },
       {
         name: "compiles inline source to [bytecode json name compiler]",
         input: `@contracts:solidity(${SRC_ARG})`,
@@ -103,6 +149,11 @@ describeHelper(
       },
     ],
     errorCases: [
+      {
+        name: "rejects unresolved library placeholders in creation bytecode",
+        input: `@contracts:solidity('pragma solidity 0.8.26; library Util { function n() external pure returns(uint) {return 1;} } contract Uses { function n() public pure returns(uint) {return Util.n();} }' contract:Uses)`,
+        error: "libraries:",
+      },
       {
         name: "should fail on a 404 source URL",
         input: `@contracts:solidity('https://sources.example.com/Missing.sol')`,

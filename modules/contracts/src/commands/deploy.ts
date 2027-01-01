@@ -4,6 +4,7 @@ import {
   applyTransactionOptions,
   chainLabel,
   chainName,
+  constructorInputs,
   defineCommand,
   ErrorException,
   encodeAction,
@@ -15,6 +16,7 @@ import {
   transactionFeeOpts,
   transactionValue,
   unwrap,
+  wholeBytes,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -34,8 +36,6 @@ import {
   isHex,
   keccak256,
   pad,
-  parseAbiItem,
-  size,
   slice,
   zeroAddress,
 } from "viem";
@@ -238,21 +238,19 @@ export default defineCommand({
           `deploy: Etherscan did not return creationBytecode for ${chainLabel(mirrorChain)} address ${mirrorAddress}`,
         );
       }
-      initCode = fetched as `0x${string}`;
+      initCode = wholeBytes(fetched);
     } else {
       initCode = bytecode as `0x${string}` | Live;
+      if (!isRuntimeValue(initCode)) {
+        wholeBytes(initCode);
+        if (initCode === "0x")
+          throw new ErrorException("deploy: bytecode must be non-empty");
+      }
       if (ctorSig) {
         if (hasRuntimeValue([initCode, ctorArgs])) {
-          const constructorAbi = parseAbiItem(ctorSig);
-          if (constructorAbi.type !== "constructor")
-            throw new ErrorException("expected a constructor signature");
-          if (constructorAbi.inputs.length !== ctorArgs!.length)
-            throw new ErrorException(
-              "constructor argument count does not match signature",
-            );
           const encoded = smartAbiParameters(
             module,
-            constructorAbi.inputs,
+            constructorInputs(ctorSig, ctorArgs!.length),
             ctorArgs!,
           );
           const ctx = getSmartCompileContext(module)!;
@@ -272,11 +270,11 @@ export default defineCommand({
 
     const from =
       (opts.from?.value as `0x${string}` | undefined) ??
-      (await module.getConnectedAccount());
+      (await module.getSender());
 
     const value = transactionValue(opts.value);
     let action: TransactionAction;
-    let predicted: `0x${string}`;
+    let predicted: `0x${string}` | undefined;
 
     if (opts.create2?.value) {
       const salt = pad(opts.create2?.value as `0x${string}`, { size: 32 });
@@ -334,18 +332,20 @@ export default defineCommand({
         { from, value },
       );
     } else {
-      predicted = await module.reserveNextAddress(
-        from,
-        opts.nonce !== undefined ? { nonce: BigInt(String(opts.nonce)) } : {},
-      );
       action = { data: initCode as `0x${string}`, from };
     }
 
     if (value !== undefined && !isRuntimeValue(value)) action.value = value;
     applyTransactionOptions(action, opts);
 
-    if (!isRuntimeValue(initCode) && size(initCode) === 0) {
-      throw new ErrorException("deploy: bytecode must be non-empty");
+    // A script can catch a refusal and deploy again. Only reserve the
+    // CREATE nonce after all options and the creation code have passed.
+    if (predicted === undefined) {
+      predicted = await module.reserveNextAddress(
+        from,
+        action.nonce === undefined ? {} : { nonce: BigInt(action.nonce) },
+      );
+      action.expectedContractAddress = predicted;
     }
 
     if (predicted === zeroAddress) {

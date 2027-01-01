@@ -6,8 +6,7 @@ import {
   phrase,
   unwrap,
 } from "@evmcrispr/sdk";
-import { smartFunctionData } from "@evmcrispr/sdk/onchain";
-import { type AbiFunction, parseAbiItem } from "viem";
+import { smartSignatureCall } from "@evmcrispr/sdk/onchain";
 import type Proxies from "..";
 import { ADMIN_SLOT, IMPLEMENTATION_SLOT, readSlotAddress } from "../utils";
 
@@ -53,17 +52,7 @@ export default defineCommand({
     const implementation = unwrap(implementationArg);
 
     const data = signature
-      ? smartFunctionData(module, {
-          abi: [
-            parseAbiItem(
-              String(signature).startsWith("function ")
-                ? String(signature)
-                : `function ${signature}`,
-            ) as AbiFunction,
-          ],
-          functionName: signature.replace(/^function\s+/, "").split("(")[0],
-          args: params ?? [],
-        })
+      ? smartSignatureCall(module, String(signature), params ?? [])
       : "0x";
 
     const client = await module.getClient();

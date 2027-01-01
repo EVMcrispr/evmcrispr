@@ -7,22 +7,29 @@ import {
   etherscanUrl,
   fetchJson,
   fetchVerifiedContractFull,
+  Num,
   outsideText,
   phrase,
   registeredChain,
   resolveChainId,
   viemChainById,
+  wholeBytes,
 } from "@evmcrispr/sdk";
 
 import { getAddress, isAddressEqual } from "viem";
 import type Contracts from "..";
 import { parseCompilation } from "../utils/compilation";
 import { etherscanLicenseType } from "../utils/license";
-import { buildCompileOptions } from "../utils/solc";
+import {
+  buildCompileOptions,
+  declaringFiles,
+  optimizerRuns,
+} from "../utils/solc";
 import { compileCached } from "../utils/solcLoader";
 import {
   compileStandardJson,
   matchesDeployedBytecode,
+  parseStandardInput,
   selectVerifyTarget,
   withDeployedBytecodeSelection,
   withExplorerSourceNames,
@@ -84,8 +91,7 @@ function verifyEndpoint(chainId: number): VerifyEndpoint {
  * Etherscan's `getsourcecode` `SourceCode` field comes back in three
  * possible shapes depending on how the source was originally verified:
  *
- *  1. `{{ ... }}` — a Standard JSON Input that Etherscan double-brace
- *     wraps. Strip the outer braces to recover the raw JSON.
+ *  1. Standard JSON Input, sometimes wrapped in an extra pair of braces.
  *  2. `{ "Foo.sol": { "content": "..." }, ... }` — a flat multi-file
  *     dict (legacy multi-file verification format).
  *  3. Plain Solidity text — single-file verification.
@@ -106,23 +112,24 @@ function normalizeMirrorSourceToStandardJson(
     return raw.slice(1, -1);
   }
 
-  const settings = buildSettings(entry);
-
   if (raw.startsWith("{")) {
     let sources: Record<string, { content: string }> | undefined;
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        if (typeof parsed.language === "string" && parsed.sources) return raw;
         sources = parsed as Record<string, { content: string }>;
       }
     } catch {
-      /* fall through to single-source wrap */
+      throw new ErrorException(
+        "verify: invalid Standard JSON from the explorer",
+      );
     }
     if (sources) {
       return JSON.stringify({
         language: "Solidity",
         sources,
-        settings,
+        settings: buildSettings(entry, Object.keys(sources)),
       });
     }
   }
@@ -130,56 +137,90 @@ function normalizeMirrorSourceToStandardJson(
   return JSON.stringify({
     language: "Solidity",
     sources: { [fileName]: { content: raw } },
-    settings,
+    settings: buildSettings(entry, [fileName]),
   });
 }
 
-function buildSettings(entry: EtherscanSourceResult): Record<string, unknown> {
-  const optimizer: Record<string, unknown> = {
-    enabled: entry.OptimizationUsed === "1",
-    runs:
-      entry.OptimizationUsed === "1" ? Number(entry.Runs ?? 200) || 200 : 200,
-  };
+function mirrorTarget(
+  sources: Record<string, { content?: string }>,
+  name: string,
+  file?: string,
+): string {
+  if (file && Object.hasOwn(sources, file)) return `${file}:${name}`;
+  const files = Object.keys(sources);
+  if (files.length === 1) return `${files[0]}:${name}`;
+  const matches = declaringFiles(sources, name);
+  if (matches.length !== 1)
+    throw new ErrorException(
+      `verify: cannot identify a unique source file for ${name}. Specify --contract-name "path/File.sol:${name}"`,
+    );
+  return `${matches[0]}:${name}`;
+}
 
-  const settings: Record<string, unknown> = { optimizer };
+function buildSettings(
+  entry: EtherscanSourceResult,
+  files: string[],
+): Record<string, unknown> {
+  const enabled = entry.OptimizationUsed === "1";
+  const runs =
+    enabled && String(entry.Runs ?? "").trim()
+      ? optimizerRuns(entry.Runs)
+      : 200;
+  if (runs === undefined)
+    throw new ErrorException(
+      "verify: invalid optimizer runs from the explorer",
+    );
+  const settings: Record<string, unknown> = { optimizer: { enabled, runs } };
 
   if (entry.EVMVersion && entry.EVMVersion !== "Default") {
     settings.evmVersion = entry.EVMVersion;
   }
 
   const libraries = parseLibraries(entry.Library);
-  if (libraries) settings.libraries = libraries;
+  if (libraries)
+    settings.libraries = Object.fromEntries(
+      files.map((file) => [file, libraries]),
+    );
 
   return settings;
 }
 
 /**
  * Etherscan's `Library` field is a comma-separated list of
- * `LibName:0xAddress` pairs. Map them under the conventional
- * `<sourceFile>` placeholder so the JSON is well-formed; if the user
- * cares about exact paths they can override via explicit mode.
+ * `LibName:0xAddress` pairs, without source file names.
  */
 function parseLibraries(
   raw: string | undefined,
-): Record<string, Record<string, string>> | undefined {
+): Record<string, string> | undefined {
   if (!raw?.trim()) return undefined;
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   for (const pair of raw.split(",")) {
-    const [name, addr] = pair.split(":").map((s) => s.trim());
-    if (name && addr) out[name] = addr;
+    if (!pair.trim()) continue;
+    const [name, addr, extra] = pair.split(":").map((s) => s.trim());
+    if (
+      !name ||
+      !/^0x[\da-f]{40}$/i.test(addr) ||
+      extra !== undefined ||
+      (out[name] && out[name] !== addr)
+    )
+      throw new ErrorException(
+        "verify: invalid or conflicting library from the explorer",
+      );
+    out[name] = addr;
   }
   if (Object.keys(out).length === 0) return undefined;
-  return { "": out };
+  return out;
 }
 
 function normalizeCompilerVersion(raw: string | undefined): string {
-  if (!raw) return "";
-  return raw.startsWith("v") ? raw : `v${raw}`;
+  const version = raw?.trim();
+  if (!version) return "";
+  return version.startsWith("v") ? version : `v${version}`;
 }
 
 function normalizeConstructorArgs(raw: string | undefined): string {
   if (!raw) return "";
-  return raw.startsWith("0x") ? raw.slice(2) : raw;
+  return wholeBytes(raw.startsWith("0x") ? raw : `0x${raw}`).slice(2);
 }
 
 /** "Counter" of "src/Counter.sol:Counter". */
@@ -208,49 +249,74 @@ interface SubmitVerifyResponse {
 /** Longest an explorer may take to accept a source, which can be megabytes. */
 const SUBMIT_TIMEOUT = 60_000;
 
-async function pollVerification(
+const alreadyVerified = (result: string) =>
+  /^(?:contract (?:source code )?)?already verified[.!]?$/i.test(result.trim());
+
+/** Submission, waiting for indexing and polling share the same deadline. */
+function verificationWindow(
   endpoint: VerifyEndpoint,
-  guid: string,
   timeoutSec: number,
   intervalSec: number,
-  busy: Report["busy"],
-): Promise<void> {
-  const deadline = Date.now() + timeoutSec * 1000;
-
-  while (Date.now() < deadline) {
-    const json = await fetchJson<SubmitVerifyResponse>(
-      endpoint.statusUrl(guid).toString(),
-      { service: endpoint.label },
-    );
-    const result = (json.result ?? "").toString();
-    const lower = result.toLowerCase();
-
-    if (lower.includes("pass") || lower.includes("already verified")) {
-      return;
+  signal?: AbortSignal,
+) {
+  const deadline = Date.now() + Math.ceil(timeoutSec * 1000);
+  function remaining() {
+    signal?.throwIfAborted();
+    const left = deadline - Date.now();
+    if (left <= 0)
+      throw new ErrorException(
+        `verify: timed out after ${timeoutSec}s waiting for ${endpoint.label} to finish verification`,
+      );
+    return left;
+  }
+  async function request(url: URL, form?: URLSearchParams) {
+    const timeout = Math.min(remaining(), SUBMIT_TIMEOUT);
+    try {
+      return await fetchJson<SubmitVerifyResponse>(url.toString(), {
+        service: endpoint.label,
+        form,
+        signal,
+        timeout,
+      });
+    } finally {
+      remaining();
     }
-    if (
-      lower.includes("fail") ||
-      lower.includes("unable") ||
-      json.status === "0"
-    ) {
-      // Pending shows up as `Pending in queue` with status "0" too — only
-      // bail when the message clearly indicates failure.
-      if (lower.includes("pending")) {
-        // keep polling
-      } else {
+  }
+  async function pause() {
+    const until = Date.now() + Math.ceil(intervalSec * 1000);
+    do {
+      const ms = Math.min(until - Date.now(), remaining(), 2_147_483_647);
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          signal?.removeEventListener("abort", cancel);
+          resolve();
+        }, ms);
+        function cancel() {
+          clearTimeout(timer);
+          reject(signal?.reason);
+        }
+        signal?.addEventListener("abort", cancel, { once: true });
+      });
+    } while (Date.now() < until);
+  }
+  async function poll(guid: string, busy: Report["busy"]) {
+    for (;;) {
+      const json = await request(endpoint.statusUrl(guid));
+      const result = String(json.result ?? "").trim();
+      if (
+        alreadyVerified(result) ||
+        (json.status === "1" && /^pass(?:\s*-\s*verified)?[.!]?$/i.test(result))
+      )
+        return;
+      if (!/^pending\b/i.test(result))
         throw new ErrorException(
           `verify: ${result || json.message || "failed"}`,
         );
-      }
+      busy(phrase("$result", { result }));
+      await pause();
     }
-
-    if (result) busy(phrase("$result", { result }));
-    await new Promise((r) => setTimeout(r, intervalSec * 1000));
   }
-
-  throw new ErrorException(
-    `verify: timed out after ${timeoutSec}s waiting for ${endpoint.label} to finish verification`,
-  );
+  return { request, pause, poll };
 }
 
 export default defineCommand({
@@ -343,6 +409,16 @@ export default defineCommand({
     // (Blockscout fallback); only the real Etherscan submission needs a key
     // or the host's proxy.
     const simulation = interpreters.simulation === true;
+    const timeoutSec = Num(opts.timeout ?? 60n).toNumber();
+    const intervalSec = Num(opts["poll-interval"] ?? 3n).toNumber();
+    if (timeoutSec <= 0 || !Number.isSafeInteger(Math.ceil(timeoutSec * 1000)))
+      throw new ErrorException(
+        "verify: --timeout must be a positive duration in range",
+      );
+    if (intervalSec < 0 || !Number.isSafeInteger(Math.ceil(intervalSec * 1000)))
+      throw new ErrorException(
+        "verify: --poll-interval must be a non-negative duration in range",
+      );
 
     const targetAddress = getAddress(address as `0x${string}`);
     const targetChainId = await module.getChainId();
@@ -401,6 +477,7 @@ export default defineCommand({
     }
 
     let sourceCode: string;
+    let standard: ReturnType<typeof parseStandardInput> | undefined;
     let contractName: string;
     let compilerVersion: string;
     let mirrorCtorArgsHex = "";
@@ -435,24 +512,24 @@ export default defineCommand({
         );
       }
 
-      const fileName = `${mirrorContractName}.sol`;
+      const file = mirror.ContractFileName?.trim();
+      const fileName = file || `${mirrorContractName}.sol`;
       sourceCode =
         explicitSource ?? normalizeMirrorSourceToStandardJson(mirror, fileName);
 
+      standard = parseStandardInput(sourceCode);
       contractName =
         explicitName ??
-        // For mirrored single-file or normalised wrappers we use the
-        // synthesised qualified name so Etherscan can pick the right
-        // contract out of the standard JSON.
-        (sourceCode.startsWith(`{`) && sourceCode.includes(`"sources"`)
-          ? `${fileName}:${mirrorContractName}`
-          : mirrorContractName);
+        mirrorTarget(standard.sources, mirrorContractName, file);
 
       compilerVersion = normalizeCompilerVersion(
         explicitCompiler ?? mirror.CompilerVersion,
       );
 
-      mirrorCtorArgsHex = normalizeConstructorArgs(mirror.ConstructorArguments);
+      if (ctorArgsHex === undefined && !ctorSig)
+        mirrorCtorArgsHex = normalizeConstructorArgs(
+          mirror.ConstructorArguments,
+        );
     } else {
       if (!explicitSource) {
         throw new ErrorException(
@@ -468,6 +545,7 @@ export default defineCommand({
           );
         }
         sourceCode = explicitSource;
+        standard = parseStandardInput(sourceCode);
         contractName = explicitName;
         compilerVersion = normalizeCompilerVersion(explicitCompiler);
       } else {
@@ -484,6 +562,7 @@ export default defineCommand({
             report,
             fetchIpfs: (cidPath) => module.ipfsResolver.bytes(cidPath),
           },
+          module.compilations,
         );
         report.busy(null);
         sourceCode = compiled.standardJson;
@@ -494,6 +573,26 @@ export default defineCommand({
       }
     }
 
+    if (!compilerVersion.trim() || compilerVersion === "v")
+      throw new ErrorException(
+        "verify: missing compiler version. Specify --compiler",
+      );
+    if (standard) {
+      const separator = contractName.lastIndexOf(":");
+      const file = contractName.slice(0, separator);
+      if (separator <= 0 || !contractName.slice(separator + 1).trim())
+        throw new ErrorException(
+          "verify: --contract-name must be a qualified path/File.sol:Name",
+        );
+      if (!Object.hasOwn(standard.sources, file))
+        throw new ErrorException(
+          `verify: source file "${file}" is missing from Standard JSON`,
+        );
+      if (!/^v\d+\.\d+\.\d+\+commit\.[0-9a-f]+$/i.test(compilerVersion))
+        throw new ErrorException(
+          "verify: --compiler must give the long version, e.g. 0.8.26+commit.8a97fa7a",
+        );
+    }
     let constructorArgsHex = "";
     if (ctorArgsHex !== undefined) {
       constructorArgsHex = normalizeConstructorArgs(ctorArgsHex);
@@ -506,6 +605,10 @@ export default defineCommand({
       constructorArgsHex = mirrorCtorArgsHex;
     }
 
+    if (!simulation && module.context.dryRun)
+      throw new ErrorException(
+        "verify: a dry run cannot publish source. Use simulate() to compare runtime code or execute the script to submit it.",
+      );
     const endpoint = simulation ? undefined : verifyEndpoint(targetChainId);
     const task = report.task(
       phrase("Verify $contract on $explorer", {
@@ -546,10 +649,13 @@ export default defineCommand({
         }
       });
       task.done(
-        phrase("Dry run: $address matches $contract, so it would verify", {
-          address: targetAddress,
-          contract: bareName(contractName),
-        }),
+        phrase(
+          "The runtime code at $address matches $contract in the simulation",
+          {
+            address: targetAddress,
+            contract: bareName(contractName),
+          },
+        ),
       );
       return;
     }
@@ -578,13 +684,15 @@ export default defineCommand({
       body.set("constructorArguements", constructorArgsHex);
     }
 
-    const timeoutSec = Number(opts.timeout ?? 60);
-    const intervalSec = Number(opts["poll-interval"] ?? 3);
-
     // A contract deployed moments ago may not be indexed yet: explorers
     // then answer "not a smart contract" / "unable to locate". Keep
     // resubmitting within the timeout before giving up.
-    const deadline = Date.now() + timeoutSec * 1000;
+    const window = verificationWindow(
+      endpoint,
+      timeoutSec,
+      intervalSec,
+      module.context.signal,
+    );
     task.plan([
       { title: "submit the source" },
       { title: "wait for it to be indexed" },
@@ -596,24 +704,20 @@ export default defineCommand({
         busy("Submitting the source");
         let submit: SubmitVerifyResponse;
         for (;;) {
-          submit = await fetchJson<SubmitVerifyResponse>(url.toString(), {
-            service: endpoint.label,
-            form: body,
-            timeout: SUBMIT_TIMEOUT,
-          });
+          submit = await window.request(url, body);
           const lower = (submit.result ?? "").toString().toLowerCase();
           const notIndexed =
             submit.status !== "1" &&
             (lower.includes("not a smart contract") ||
               lower.includes("unable to locate"));
-          if (!notIndexed || Date.now() >= deadline) break;
+          if (!notIndexed) break;
           busy(
             phrase(
               "Submitted. $explorer has not indexed $address yet, trying again",
               { explorer: endpoint.label, address: targetAddress },
             ),
           );
-          await new Promise((r) => setTimeout(r, intervalSec * 1000));
+          await window.pause();
         }
 
         // Etherscan replies with `status: "0"` and `result: "Contract source
@@ -621,7 +725,7 @@ export default defineCommand({
         // verified. The user's intent (have this address verified) is met, so
         // treat it as success and skip polling — there's no GUID to poll.
         const result = (submit.result ?? "").toString();
-        if (result.toLowerCase().includes("already verified")) return undefined;
+        if (alreadyVerified(result)) return undefined;
 
         if (submit.status !== "1" || !submit.result) {
           throw new ErrorException(
@@ -639,7 +743,7 @@ export default defineCommand({
           explorer: endpoint.label,
         }),
       );
-      await pollVerification(endpoint, guid, timeoutSec, intervalSec, busy);
+      await window.poll(guid, busy);
     });
     for (const [label, link] of Object.entries(
       sourceLink(targetChainId, targetAddress) ?? {},

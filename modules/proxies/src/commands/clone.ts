@@ -1,4 +1,10 @@
-import { address, defineCommand, phrase } from "@evmcrispr/sdk";
+import {
+  address,
+  defineCommand,
+  ErrorException,
+  phrase,
+  type TransactionAction,
+} from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { concatHex, getContractAddress, pad } from "viem";
 import type Proxies from "..";
@@ -54,13 +60,14 @@ export default defineCommand({
     { variable, implementation: { value: implementation } },
     { opts, report },
   ) {
+    if (opts.via !== undefined && opts.salt === undefined)
+      throw new ErrorException("proxies:clone --via requires --salt");
     const initCode = cloneInitCode(implementation as Address);
     const from =
-      (opts.from?.value as Address | undefined) ??
-      (await module.getConnectedAccount());
+      (opts.from?.value as Address | undefined) ?? (await module.getSender());
 
     let predicted: Address;
-    let action: { to?: Address; data: Hex; from: Address };
+    let action: TransactionAction;
 
     if (opts.salt?.value !== undefined) {
       const salt = pad(opts.salt?.value as Hex, { size: 32 });
@@ -75,7 +82,7 @@ export default defineCommand({
       action = { to: factory, data: concatHex([salt, initCode]), from };
     } else {
       predicted = await module.reserveNextAddress(from);
-      action = { data: initCode, from };
+      action = { data: initCode, from, expectedContractAddress: predicted };
     }
 
     module.setVariable(variable, address(predicted));

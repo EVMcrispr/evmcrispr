@@ -37,14 +37,19 @@ contracts:verify <address>
 
 ## Simulation dry-run
 
-Inside `sim:fork`, `verify` never talks to Etherscan. It performs a local
-dry-run instead: the Standard JSON Input is compiled with the pinned
-compiler and diffed against the bytecode deployed on the fork (metadata
-hashes and immutable values are ignored, exactly like a verifier would).
-A match says it would verify; a mismatch aborts the simulation
-naming the reason (wrong optimizer runs and a missing `via-ir` are the
-usual suspects). No `VITE_ETHERSCAN_API_KEY` is needed for the dry-run —
-mirror mode still needs one, since it reads the source from Etherscan.
+Calling `interpret()` without an action callback refuses to publish source.
+Use `simulate()` for a local comparison or `execute()` to submit the source.
+
+Inside `sim:fork`, `verify` compiles the source locally and compares it with
+the deployed runtime code on the fork. The comparison ignores recognized
+Solidity metadata and constructor-set immutable values. Supply any external
+library addresses in `settings.libraries`. A mismatch stops the simulation.
+Check the optimizer runs and `via-ir` setting first.
+
+A match only confirms this runtime comparison. The explorer may also check
+creation code, constructor arguments and other submission details. A dry run
+never submits source code. Mirror mode still fetches the source from an
+explorer.
 
 ```evml
 load sim
@@ -196,8 +201,9 @@ contracts:verify 0x44fA8E6f47987339850636F88629646662444217 --source '{
 - The license shown is the one the `// SPDX-License-Identifier:` header of
   the contract's source file names; without that header, or with a license
   Etherscan does not list, it is submitted as "No License (None)".
-- The poll loop waits up to `--timeout` seconds (default 60) and polls
-  every `--poll-interval` seconds (default 3). Increase `--timeout` for
+- Submission, indexing and verification share one positive `--timeout`
+  (default 60 seconds). The pause between attempts is `--poll-interval`
+  (default 3 seconds, zero for no pause). Increase `--timeout` for
   large standard JSONs that take Etherscan longer to compile.
 
 ## See Also

@@ -3,6 +3,7 @@ import {
   ErrorException,
   address as evmlAddress,
   HelperFunctionError,
+  Num,
 } from "@evmcrispr/sdk";
 import { toWord } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData, parseAbi } from "viem";
@@ -37,10 +38,16 @@ export default defineHelper({
     },
   ],
   async run(module: Ens, { name: { value: name }, coinType }, { node }) {
+    const coin = coinType === undefined ? undefined : Num(coinType);
+    if (coin && (!coin.isInteger() || coin.num < 0n))
+      throw new HelperFunctionError(
+        node,
+        "coin type must be a non-negative integer",
+      );
     const client = await ensClient(module);
     const address = await client.getEnsAddress({
       name: normalize(name),
-      ...(coinType !== undefined ? { coinType: BigInt(String(coinType)) } : {}),
+      coinType: coin?.toBigInt(),
     });
     if (!address) {
       throw new HelperFunctionError(node, `no address found for ${name}`);

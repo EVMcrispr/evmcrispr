@@ -1,4 +1,4 @@
-import { address, defineHelper } from "@evmcrispr/sdk";
+import { address, defineHelper, Num } from "@evmcrispr/sdk";
 import type Contracts from "..";
 
 export default defineHelper({
@@ -16,8 +16,6 @@ export default defineHelper({
     },
   ],
   async run(module: Contracts, { creator: { value: creator }, offset = 0 }) {
-    return address(
-      await module.predictNextAddress(creator, Number(offset ?? 0)),
-    );
+    return address(await module.predictNextAddress(creator, Num(offset)));
   },
 });
