@@ -3,6 +3,7 @@ import type { Module } from "../../src/Module";
 import { approvalsFor, skipsApproval } from "../../src/onchain/approvals";
 import { parseAmount, parseAmountOrMax } from "../../src/onchain/smart-amounts";
 import { Num } from "../../src/utils/Num";
+import { createOffchainOverlay } from "../../src/utils/offchain";
 import { text } from "../../src/utils/value";
 
 describe("an amount argument", () => {
@@ -40,6 +41,8 @@ describe("the approvals a command adds", () => {
   const owner = "0x2222222222222222222222222222222222222222";
   const module = {
     getClient: async () => ({ readContract: async () => 0n }),
+    getChainId: async () => 1,
+    context: { offchain: createOffchainOverlay() },
   } as unknown as Module;
   const needed = { token, owner, spender: owner, amount: 5n } as const;
 

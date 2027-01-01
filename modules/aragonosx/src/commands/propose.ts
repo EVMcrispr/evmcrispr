@@ -8,6 +8,7 @@ import {
   phrase,
   withReceiptChecks,
 } from "@evmcrispr/sdk";
+import { withoutReservations } from "@evmcrispr/sdk/onchain";
 
 import type AragonOSx from "..";
 import { executedAtOnce, proposalTitle, stageOf } from "../follow";
@@ -104,10 +105,12 @@ export default defineCommand({
     }
 
     // A passed proposal executes from the DAO: `@sender` inside the block.
-    const blockActions = await collectBlock(module, block, interpreters, {
-      name: "propose",
-      sender: dao.address,
-    });
+    const blockActions = await withoutReservations(module, () =>
+      collectBlock(module, block, interpreters, {
+        name: "propose",
+        sender: dao.address,
+      }),
+    );
 
     const osxActions = asCalls(blockActions, "propose");
     const allowFailureMap = failureMap(

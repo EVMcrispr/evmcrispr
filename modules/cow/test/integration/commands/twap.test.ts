@@ -185,7 +185,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
         abi: parseAbi(["function deposit() payable"]),
         functionName: "deposit",
       }),
-      value: 100n * 10n ** 18n,
+      value: 200n * 10n ** 18n,
     });
     await client.waitForTransactionReceipt({ hash });
     safe = await newSafe(4n * total);
@@ -529,6 +529,26 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       }),
     ).toBe(gnoHeld - (gnoHeld % 3n));
   }, 180000);
+
+  it("counts neither a proposed order nor a cancelled one in what it approves", async () => {
+    const outer = await newSafe();
+    await run(`load safe
+safe:propose-offline $later ${outer} (
+${script("$proposed")}
+)
+safe:execute ${outer} ${allowHandler} (
+${script()}
+)`);
+    expect(await allowance(outer)).toBe(total);
+    const other = await newSafe();
+    await run(`load safe
+safe:execute ${other} ${allowHandler} (
+${script()}
+cow:twap-cancel $order
+${script("$second")}
+)`);
+    expect(await allowance(other)).toBe(total);
+  });
 
   it("approves a Safe's own order exactly, keeping an allowance that covers it", async () => {
     const outer = await newSafe();

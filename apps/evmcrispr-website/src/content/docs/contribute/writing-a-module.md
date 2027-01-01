@@ -295,6 +295,9 @@ An order or a schedule that spends an allowance later calls
 `reserveAllowance(module, { token, owner, spender }, id, amount)` from
 `@evmcrispr/sdk/onchain` once it is prepared, and `releaseAllowance` when it is
 cancelled or filled. The approvals of later commands then leave room for it.
+It reserves too with `--no-approve`. A command that only proposes its block
+builds it inside `withoutReservations(module, ...)`: its orders do not exist
+until someone executes the proposal.
 
 Use `module.getClient()` for values going into one transaction, which share
 a block. To check a deadline or nonce after a wallet prompt, use

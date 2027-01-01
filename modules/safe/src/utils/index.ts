@@ -17,6 +17,7 @@ import {
   hasRuntimeValue,
   lowerSmartBatch,
   verifySmartDeployment,
+  withoutReservations,
   withoutSmartCompileContext,
 } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
@@ -153,7 +154,14 @@ export const toBigInt = (value: unknown): bigint => {
  * target Safe pushed as the module's current Safe context, and collect the
  * inner transaction actions.
  */
-export const interpretSafeBlock = async (
+export const interpretSafeBlock = (
+  ...args: Parameters<typeof buildSafeBlock>
+): Promise<TransactionAction[]> =>
+  args[5]?.sentWithEnclosing
+    ? buildSafeBlock(...args)
+    : withoutReservations(args[0], () => buildSafeBlock(...args));
+
+const buildSafeBlock = async (
   module: Safe,
   safe: Address,
   block: BlockExpressionNode,

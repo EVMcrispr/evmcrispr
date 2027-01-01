@@ -6,6 +6,7 @@ import { buildApprovalActions } from "../../src/onchain/approvals";
 import { withSmartCompileContext } from "../../src/onchain/smart";
 import type { CompileCtx } from "../../src/onchain/types";
 import type { TransactionAction } from "../../src/types";
+import { createOffchainOverlay } from "../../src/utils/offchain";
 
 const TOKEN: Address = "0x1111111111111111111111111111111111111111";
 const OWNER: Address = "0x2222222222222222222222222222222222222222";
@@ -32,7 +33,11 @@ async function approved(
       return probe();
     },
   } as unknown as PublicClient;
-  const module = { getClient: async () => client } as unknown as Module;
+  const module = {
+    getClient: async () => client,
+    getChainId: async () => 1,
+    context: { offchain: createOffchainOverlay() },
+  } as unknown as Module;
   const build = () =>
     buildApprovalActions(module, TOKEN, OWNER, SPENDER, 100n, mode);
   const actions = smart

@@ -124,6 +124,7 @@ export {
   type BlockOptions,
   collectBlock,
   type PlainCall,
+  passedOnContext,
   unseenBy,
 } from "./utils/block";
 export {

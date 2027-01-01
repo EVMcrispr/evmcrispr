@@ -75,8 +75,42 @@ sim:fork --using revm (
         expect((actions[0] as any).to).to.eq(AAVE_POOL);
       },
     },
+    {
+      name: "repays in a batch the debt that the batch itself takes",
+      setup: (client) =>
+        client.request({
+          method: "anvil_setBalance" as never,
+          params: [TEST_ACCOUNT_ADDRESS, "0x43c33c1937564800000"] as never,
+        }),
+      script: `batch (
+  exec ${WXDAI} deposit() --value 10000e18
+  lending:supply 5000e18 ${WXDAI}
+  lending:borrow 1000e18 ${WXDAI}
+  lending:repay max ${WXDAI}
+)`,
+      validate: (actions) => {
+        const calls = (actions[0] as any).actions;
+        const { args } = decodeFunctionData({
+          abi: erc20Abi,
+          data: calls.at(-2).data,
+        });
+        const debt = 1000n * 10n ** 18n;
+        expect(args[0]).to.eq(AAVE_POOL);
+        // The debt and a margin for its interest, never without end.
+        expect(args[1] >= debt && args[1] < 2n * debt).to.eq(true);
+        expect(decodeRepay(calls.at(-1)).args?.[1]).to.eq(maxUint256);
+      },
+    },
   ],
   errorCases: [
+    {
+      name: "should refuse in a batch a protocol that is not on the chain",
+      script: `batch (
+  exec ${WXDAI} "approve(address,uint256)" ${AAVE_POOL} 1
+  lending:repay max ${WXDAI} --using CompoundV3
+)`,
+      error: "CompoundV3 is not available on",
+    },
     {
       name: "checks decimal text before approving a partial repayment",
       script: `lending:repay "2.5" ${WXDAI}`,

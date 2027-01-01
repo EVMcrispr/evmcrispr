@@ -29,6 +29,8 @@ describe("AragonOS > forwarding fees", () => {
   function route(paid: Address, currency: Address, amount = 5n) {
     const module = {
       getSender: async () => zeroAddress,
+      getChainId: async () => 1,
+      context: { offchain: { get: () => undefined } },
       getClient: async () => ({
         readContract: async ({
           address,

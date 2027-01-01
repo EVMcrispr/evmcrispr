@@ -678,6 +678,31 @@ batch (
     expect(presign.args).to.eql([orderUid(order, CONTRACT_OWNER), true]);
   });
 
+  it("approves for every order that is still open, also one that approved nothing", async () => {
+    const { evm } = contractRunner();
+    const order = (amount: number, extra = "") =>
+      `  cow:sell ${amount}e18 ${WXDAI} to ${GNO} --min 5e17 ${extra}`;
+    const approved = async (...lines: string[]) =>
+      (
+        (await evm.interpret(
+          ["load cow", "batch (", ...lines, ")"].join("\n"),
+        )) as BatchedAction[]
+      )[0].actions
+        .filter(({ to }) => to === WXDAI)
+        .map(
+          ({ data }) =>
+            decodeFunctionData({ abi: erc20Abi, data: data! }).args[1] /
+            10n ** 18n,
+        );
+    expect(await approved(order(100), order(200))).to.eql([100n, 300n]);
+    expect(await approved(order(100, "--no-approve true"), order(200))).to.eql([
+      300n,
+    ]);
+    expect(await approved(order(200), order(100, "--no-approve true"))).to.eql([
+      200n,
+    ]);
+  });
+
   it("keeps a contract order local when a host simulates outside a fork", async () => {
     answerTrueUids();
     const { evm } = contractRunner();
@@ -931,6 +956,27 @@ sim:fork --using anvil (
     expect(box?.detail).to.eq(
       "Filled at its limit (simulated): 100 WXDAI → 0.5 GNO",
     );
+  });
+
+  it("leaves no room for an order that was already filled on the fork", async () => {
+    await simulate(`load sim
+load swaps\nload cow
+load safe
+sim:fork --using anvil (
+  sim:set-balance @me 1000e18
+  swaps:wrap 300e18
+  set $salt ${Date.now() + 1}
+  set $safe @safe:address(@me $salt)
+  safe:new @me --salt $salt
+  exec ${WXDAI} "transfer(address,uint256)" $safe 300e18
+  safe:execute $safe (
+    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17
+  )
+  safe:execute $safe (
+    cow:sell 200e18 ${WXDAI} to ${GNO} --min 5e17
+  )
+  sim:expect @bool(@get(${WXDAI} "allowance(address,address)(uint256)" $safe ${VAULT_RELAYER}) == 0)
+)`);
   });
 
   it("fills a Safe's native sell through EthFlow on the fork", async () => {

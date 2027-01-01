@@ -3,6 +3,7 @@ import { isAddressEqual } from "viem";
 import type Cow from "..";
 import { resolveReference } from "../twap/reference";
 import { resolveTwap } from "../twap/registry";
+import { releaseTwap } from "../twap/safe";
 
 export default defineCommand({
   smartSupport: {
@@ -30,6 +31,7 @@ export default defineCommand({
       throw new ErrorException(
         `TWAP is cancelled by the Safe that owns it, ${ref.owner}: run twap-cancel inside its safe:execute`,
       );
+    await releaseTwap(module, ref);
     return report
       .task(phrase("Cancel the TWAP $hash", { hash: ref.orderHash }))
       .send("cancel the order", provider.cancel(ref.orderHash), {

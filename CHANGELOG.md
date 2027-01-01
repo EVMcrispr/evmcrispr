@@ -26,8 +26,10 @@
 - Where that state cannot be had, the run stops at the line that reads it and names both lines: an earlier transaction fails, or a batch is sent by an account with no delegation to send it with. Scripts whose account lacks the funds they spend used to be prepared with reads of the wrong state.
 - A `sim:fork` in such a script starts after the actions before it.
 - Inside a `batch`, a Safe's block or a proposal, a command reads the state that the calls before it leave, in every kind of run: `ens:set-resolver` then `ens:set-text` writes to the new resolver, `vault:redeem max` counts a deposit made in the same batch, and an approval is added only when the earlier calls leave too little. A call that fails stops the run at the next read after it. The `rpc` backend cannot do this and refuses such a read, as does a read after a call to another chain.
-- Two CoW TWAPs of a Safe still approve for both. `@evmcrispr/sdk/onchain`: `reserveAllowance`, `releaseAllowance` and `reservedAllowance`, for orders that spend an allowance later; `buildApprovalActions` leaves room for them.
-- `@evmcrispr/sdk`: `BatchContext.route` and `outer`, `SimulationSession.openCalls`.
+- The same holds in an `aragonos:connect` or `aragonosx:connect` block.
+- Open CoW orders, TWAPs and the start amounts of Superfluid schedules share an allowance: an approval covers every one of this script that is still open, also those placed with `--no-approve`. One that was filled, cancelled or has expired no longer counts, and neither does one that is only proposed. `@evmcrispr/sdk/onchain`: `reserveAllowance`, `releaseAllowance`, `reservedAllowance`, `withoutReservations`.
+- `superfluid:stream --from` sets the stream with the forwarder's own setter, so it also works in a smart batch.
+- `@evmcrispr/sdk`: `BatchContext.route` and `outer`, `SimulationSession.openCalls`, `passedOnContext`.
 - `@evmcrispr/sdk`: `task.ask(…, { still })` rechecks a deadline or a nonce before a request and after its answer. `InterpretOptions.carried` and `unseenBy`, for a command that makes its block's actions into something else. `ModuleContext.prepared`.
 
 ### What each transaction does (experimental)

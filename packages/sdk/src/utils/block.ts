@@ -43,6 +43,29 @@ export interface BlockOptions {
 }
 
 /**
+ * The context for a block whose actions take the place of its command where
+ * that stands (`connect`): in the batch around it, or sent one by one from the
+ * current account. What is read in it shows its earlier actions.
+ */
+export async function passedOnContext(
+  module: Module,
+  interpreters: NodesInterpreters,
+  name: string,
+): Promise<BatchContext> {
+  const around = interpreters.batchContext;
+  if (around) return { ...around, name };
+  const account = await module.getSender().catch(() => undefined);
+  return {
+    name,
+    hasActions: false,
+    route:
+      account && !interpreters.carried
+        ? { chainId: await module.getChainId(), account, calls: [] }
+        : undefined,
+  };
+}
+
+/**
  * Run the block of a command that sends its calls itself (a proposal, a
  * Safe's transaction, a batch), and return them: transactions only.
  *

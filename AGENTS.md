@@ -132,12 +132,13 @@ general smart contract interaction. Scripts run in a web terminal
     route is not known. A command that makes its block's actions into something
     else, without a `batchContext`, interprets it with `carried: {}`, and a
     module keys what its commands did by `unseenBy(interpreters)`. Interpret a
-    block that is sent as one transaction with `collectBlock`, which gives it
-    its route (the account its calls are made by). The view has the calls and
+    block that is sent as one transaction with `collectBlock`, and one whose
+    actions are passed on with `passedOnContext`, which give it its route (the account its calls are made by). The view has the calls and
     not what carries them: a Safe's nonce in its own block is the old one.
   - An order that spends an allowance later says so with `reserveAllowance`
     once it is prepared, also with `--no-approve`, and `releaseAllowance` when
     it is cancelled or filled. `buildApprovalActions` adds what is reserved.
+    A command that only proposes its block builds it `withoutReservations`.
   - A command that proposes or schedules its block's calls says so with
     `carry(inner, "Proposed, not executed")`, or what follows them is told
     they were made.

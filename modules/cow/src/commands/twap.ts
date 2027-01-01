@@ -26,7 +26,7 @@ import {
 } from "../twap/preflight";
 import { rememberReference } from "../twap/reference";
 import { resolveTwap } from "../twap/registry";
-import { isSafeAccount, prepareOwnSafe } from "../twap/safe";
+import { isSafeAccount, prepareOwnSafe, reserveTwap } from "../twap/safe";
 import type { TwapReference, TwapSchedule } from "../twap/types";
 import { type TwapNote, watchTwap } from "../twap/watch";
 import { isNative, wrapAction, wrappedNative } from "../utils/wrap";
@@ -271,7 +271,7 @@ export default defineCommand({
     module.setVariable(variable, bytes(hash));
     const actions: Action[] = [...setup.calls, provider.create(params)];
     if (native) actions.unshift(wrapAction(chainId, total));
-    setup.commit();
+    await reserveTwap(module, ref);
     if (setup.replaced) report.warn(setup.replaced);
     // Follows the order until its schedule ends. `client` is the order's
     // chain, even if the script switches chains afterwards.

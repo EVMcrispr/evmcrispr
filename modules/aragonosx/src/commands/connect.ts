@@ -1,5 +1,10 @@
 import type { Action, BlockExpressionNode } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, passOn } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  passedOnContext,
+  passOn,
+} from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { loadDao } from "../dao";
 
@@ -49,13 +54,7 @@ export default defineCommand({
         blockInitializer: async () => {
           module.setCurrentDAO(dao);
         },
-        // Inherit hasActions from any enclosing batch context: reads
-        // inside this block can't see the outer batch's actions either.
-        batchContext: {
-          ...interpreters.batchContext,
-          name: "connect",
-          hasActions: interpreters.batchContext?.hasActions ?? false,
-        },
+        batchContext: await passedOnContext(module, interpreters, "connect"),
       })) as Action[];
     } finally {
       module.clearCurrentDAO();

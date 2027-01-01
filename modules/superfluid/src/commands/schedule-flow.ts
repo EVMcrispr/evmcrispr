@@ -10,7 +10,10 @@ import {
 import {
   assertSmartComparison,
   buildApprovalActions,
+  isRuntimeValue,
   parseAmount,
+  releaseAllowance,
+  reserveAllowance,
   skipsApproval,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
@@ -158,6 +161,13 @@ export default defineCommand({
 
     const account = await module.getSender();
     const actions: Action[] = [];
+    // It replaces the one there was, whose start amount nobody takes now.
+    if (!isRuntimeValue(superToken) && !isRuntimeValue(receiver))
+      await releaseAllowance(
+        module,
+        { token: superToken, owner: account, spender: scheduler },
+        receiver,
+      );
 
     if (!skipsApproval(opts)) {
       const permissions =
@@ -203,6 +213,17 @@ export default defineCommand({
         ],
       ),
     );
+    // The scheduler takes the start amount when it opens the stream.
+    if (typeof startAmount === "bigint" && startAmount > 0n)
+      await reserveAllowance(
+        module,
+        { token: superToken, owner: account, spender: scheduler },
+        `${receiver}`,
+        startAmount,
+        typeof start === "bigint" && typeof startWindow === "bigint"
+          ? start + startWindow
+          : undefined,
+      );
     return report
       .task(
         phrase("Schedule a stream of $superToken", {

@@ -109,6 +109,32 @@ superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --s
       },
     },
     {
+      name: "approves the start amount of every schedule that is still open",
+      script: `batch (
+  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --no-approve true
+  superfluid:schedule-flow 100 ${XDAIX} to ${SOME_ADDRESS} --start ${START} --start-amount 200e18
+  superfluid:unschedule-flow ${XDAIX} to ${RECEIVER}
+  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 400e18
+)`,
+      validate: (actions) => {
+        const amounts = (actions[0] as any).actions
+          .filter(({ data }: any) => data.startsWith("0x095ea7b3"))
+          .map(({ data }: any) => BigInt(`0x${data.slice(74)}`) / 10n ** 18n);
+        expect(amounts).to.eql([300n, 600n]);
+      },
+    },
+    {
+      name: "a schedule that replaces another frees its start amount",
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18
+superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 200e18`,
+      validate: (actions) => {
+        const amounts = (actions as any[])
+          .filter(({ data }) => data.startsWith("0x095ea7b3"))
+          .map(({ data }) => BigInt(`0x${data.slice(74)}`) / 10n ** 18n);
+        expect(amounts).to.eql([100n, 200n]);
+      },
+    },
+    {
       name: "schedules and unschedules on a fork",
       script: `load sim
 sim:fork --using revm (

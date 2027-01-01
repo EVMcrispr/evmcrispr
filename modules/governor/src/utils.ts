@@ -11,6 +11,7 @@ import {
   Num,
   rethrowUnanswered,
 } from "@evmcrispr/sdk";
+import { withoutReservations } from "@evmcrispr/sdk/onchain";
 
 import type { Address, Hex, PublicClient } from "viem";
 import { encodeAbiParameters, keccak256, parseAbi, toHex } from "viem";
@@ -138,10 +139,11 @@ export async function collectBlockActions(
   { module, sender }: { module: Module; sender: Address },
 ): Promise<BlockActions> {
   const name = `governor:${commandName}`;
-  const inner = await collectBlock(module, block, interpreters, {
-    name,
-    sender,
-  });
+  const collect = () =>
+    collectBlock(module, block, interpreters, { name, sender });
+  const inner = await (commandName.endsWith("execute")
+    ? collect()
+    : withoutReservations(module, collect));
   if (inner.length === 0)
     throw new ErrorException(`${name} block must contain at least one action`);
 

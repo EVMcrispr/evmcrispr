@@ -7,7 +7,7 @@ import { encodeAction } from "../utils/encoders";
 import { Num } from "../utils/Num";
 import { phrase, tokenAmount } from "../utils/phrase";
 import { getSmartCompileContext } from "./smart";
-import type { SmartAmount } from "./smart-amounts";
+import { type SmartAmount, smartArithmetic } from "./smart-amounts";
 import { isRuntimeValue } from "./smart-types";
 
 const allowanceAbi = parseAbiItem(
@@ -50,13 +50,115 @@ export async function approvalNeedsReset(
   }
 }
 
+/** An allowance: what `spender` may take of `owner`'s `token`. */
+export interface Allowance {
+  /** Its chain: the one the script is on by default. What ends later can
+   *  find it on another. */
+  chainId?: number;
+  token: Address;
+  owner: Address;
+  spender: Address;
+}
+
+/** What an open order may still spend, and the last moment it can. */
+interface Reservation {
+  amount: bigint;
+  until?: bigint;
+}
+type Reservations = ReadonlyMap<string, ReadonlyMap<string, Reservation>>;
+
+/** Kept with what else a simulation records off-chain: a fork inherits it and
+ *  what it changes of it ends with it. */
+const RESERVATIONS = "allowance reservations";
+
+const reservationsOf = (module: Module): Reservations =>
+  module.context.offchain.get<Reservations>(RESERVATIONS) ?? new Map();
+
+const reservationKey = async (
+  module: Module,
+  { chainId, token, owner, spender }: Allowance,
+) =>
+  [chainId ?? (await module.getChainId()), token, owner, spender]
+    .join(":")
+    .toLowerCase();
+
+async function changeReservations(
+  module: Module,
+  allowance: Allowance,
+  change: (orders: Map<string, Reservation>) => void,
+): Promise<void> {
+  const key = await reservationKey(module, allowance);
+  const all = reservationsOf(module);
+  const orders = new Map(all.get(key));
+  change(orders);
+  module.context.offchain.set(RESERVATIONS, new Map(all).set(key, orders));
+}
+
+/**
+ * Record what the order or schedule `id` may still spend of an allowance that
+ * it leaves untouched when it is registered, until the timestamp `until` when
+ * it has an end. The approvals added after it leave room for it. It changes
+ * nothing that is read of the chain.
+ */
+export const reserveAllowance = (
+  module: Module,
+  allowance: Allowance,
+  id: string,
+  amount: bigint,
+  until?: bigint,
+): Promise<void> =>
+  changeReservations(module, allowance, (orders) => {
+    orders.set(id.toLowerCase(), { amount, until });
+  });
+
+/** `id` spends no more of it: it was filled or cancelled. */
+export const releaseAllowance = (
+  module: Module,
+  allowance: Allowance,
+  id: string,
+): Promise<void> =>
+  changeReservations(module, allowance, (orders) => {
+    orders.delete(id.toLowerCase());
+  });
+
+/** What the open orders of this run may still spend of an allowance. */
+export async function reservedAllowance(
+  module: Module,
+  allowance: Allowance,
+): Promise<bigint> {
+  const key = await reservationKey(module, allowance);
+  let open = [...(reservationsOf(module).get(key)?.values() ?? [])];
+  if (open.some(({ until }) => until !== undefined)) {
+    const { timestamp } = await (await module.getClient()).getBlock();
+    open = open.filter(
+      ({ until }) => until === undefined || until >= timestamp,
+    );
+  }
+  return open.reduce((sum, { amount }) => sum + amount, 0n);
+}
+
+/** Runs what is only proposed: its orders exist once someone executes it, so
+ *  they reserve nothing for what comes after it in the script. */
+export async function withoutReservations<T>(
+  module: Module,
+  run: () => Promise<T>,
+): Promise<T> {
+  const before = reservationsOf(module);
+  try {
+    return await run();
+  } finally {
+    module.context.offchain.set(RESERVATIONS, before);
+  }
+}
+
 /**
  * Actions needed so `spender` can pull `needed` of `token` from `owner`:
  * nothing when the current allowance suffices, an exact-amount approve when
  * it does not, plus a zero-reset first when there is an allowance to replace
  * and the token refuses to (see `approvalNeedsReset`). A smart batch learns
  * the allowance only when it runs, so it always approves, and resets first
- * whenever the token is one that needs it. In "exact" mode the allowance
+ * whenever the token is one that needs it. What open orders may still spend
+ * (`reserveAllowance`) is approved with it. In "exact" mode the allowance
  * itself is requested, so even a higher allowance must be replaced.
  */
 export async function buildApprovalActions(
@@ -64,20 +166,27 @@ export async function buildApprovalActions(
   token: Address,
   owner: Address,
   spender: Address,
-  needed: SmartAmount,
+  amount: SmartAmount,
   mode: "at-least" | "exact" = "at-least",
 ): Promise<Action[]> {
+  const reserved =
+    mode === "exact"
+      ? 0n
+      : await reservedAllowance(module, { token, owner, spender });
+  const needed = reserved
+    ? await smartArithmetic(module, "+", amount, reserved)
+    : amount;
   const client = await module.getClient();
   const ctx = getSmartCompileContext(module);
   if (ctx) {
-    const amount = isRuntimeValue(needed)
+    const total = isRuntimeValue(needed)
       ? await ctx.interpreters.batchContext!.smartState!.snapshot(ctx, needed)
       : needed;
     const approve = (value: SmartAmount) =>
       encodeAction(token, "approve(address,uint256)", [spender, value]);
     return (await approvalNeedsReset(client, token, spender))
-      ? [approve(0n), approve(amount)]
-      : [approve(amount)];
+      ? [approve(0n), approve(total)]
+      : [approve(total)];
   }
   if (isRuntimeValue(needed))
     throw new Error("runtime approval requires a smart batch");

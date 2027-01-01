@@ -12,12 +12,17 @@ const encodeActCall = (signature: string, params: any[] = []): string =>
     args: params,
   });
 
-import { expect, getPublicClient } from "@evmcrispr/test-utils";
+import {
+  expect,
+  getPublicClient,
+  TEST_ACCOUNT_ADDRESS,
+} from "@evmcrispr/test-utils";
 import { createInterpreter, describeCommand } from "@evmcrispr/test-utils/evml";
 import { DAO } from "../../fixtures";
 import { APP } from "../../fixtures/mock-app";
 import { createTestAction } from "../../test-helpers/actions";
 import { findAragonOSCommandNode } from "../../test-helpers/aragonos";
+import { giveRole } from "../../test-helpers/roles";
 
 const {
   appId,
@@ -27,7 +32,7 @@ const {
   initializeUnresolvedParams,
   initializeSignature,
 } = APP;
-const preamble = `load aragonos [install @app]\naragonos:connect ${DAO.kernel} (`;
+const preamble = `load aragonos [install new-token @app @nextApp]\naragonos:connect ${DAO.kernel} (`;
 
 describeCommand("install", {
   describeName: "AragonOS > commands > install <$var> <repo> [initParams]",
@@ -88,12 +93,27 @@ describeCommand("install", {
     },
     {
       name: "should install a second instance of an already installed app",
-      script: `install $app1 ${appIdentifier} ${initializeUnresolvedParams.join(" ")}\ninstall $app2 ${appIdentifier} ${initializeUnresolvedParams.join(" ")}\nset $resolved1 @app(${appIdentifier})\nset $resolved2 @app(${appIdentifier} 1)\n)`,
+      setup: (client) =>
+        giveRole(
+          client,
+          DAO.acl,
+          TEST_ACCOUNT_ADDRESS,
+          DAO.kernel,
+          "APP_MANAGER_ROLE",
+        ),
+      script: `new-token $one "One" ONE @nextApp
+install $app1 ${appIdentifier} $one false 0
+new-token $two "Two" TWO @nextApp
+install $app2 ${appIdentifier} $two false 0
+set $resolved1 @app(${appIdentifier})
+set $resolved2 @app(${appIdentifier} 1)
+)`,
       validate: async (installationActions, interpreter) => {
         const binding = (name: string) =>
           interpreter.getBinding(name, BindingsSpace.USER);
 
-        expect(installationActions).to.have.lengthOf(2);
+        // Each token is created and given its controller.
+        expect(installationActions).to.have.lengthOf(6);
         expect(binding("$app1"), "first install variable mismatch").to.equal(
           binding("$resolved1"),
         );

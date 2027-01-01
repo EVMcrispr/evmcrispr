@@ -1,5 +1,6 @@
 import type { Action, Module } from "@evmcrispr/sdk";
 import { registerRelayHandler } from "@evmcrispr/sdk";
+import { releaseAllowance } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
   decodeEventLog,
@@ -12,7 +13,13 @@ import {
 } from "viem";
 import type Cow from "..";
 import type { CowOrder } from "./api";
-import { COW_NATIVE_BUY, COW_NETWORKS, COW_SETTLEMENT, ETH_FLOW } from "./api";
+import {
+  COW_NATIVE_BUY,
+  COW_NETWORKS,
+  COW_SETTLEMENT,
+  COW_VAULT_RELAYER,
+  ETH_FLOW,
+} from "./api";
 
 /**
  * Inside sim:fork nothing reaches the orderbook: a CoWSwap order is filled
@@ -33,6 +40,18 @@ export interface SimCowOrder {
    *  who created it, whose createOrder call makes it fillable. */
   ethFlow?: { owner: Address };
 }
+
+/** The order was filled or can no longer be: it spends no more of the
+ *  allowance it was placed with. */
+export const releaseOrder = (
+  module: Module,
+  { uid, owner, order }: Pick<SimCowOrder, "uid" | "owner" | "order">,
+) =>
+  releaseAllowance(
+    module,
+    { token: order.sellToken, owner, spender: COW_VAULT_RELAYER },
+    uid,
+  );
 
 const SIM_SOLVER: Address = getAddress(
   keccak256(toHex("evmcrispr.sim.cow-solver")).slice(0, 42),
@@ -247,6 +266,7 @@ export function registerSimCowSolver(module: Cow): void {
       const actions: Action[] = [];
       for (const order of pending(log, dstChainId)) {
         module.simCowOrders.delete(order.uid.toLowerCase());
+        await releaseOrder(module, order);
         actions.push(
           ...(await simCowFill(module, order, { standInSignature: false })),
         );

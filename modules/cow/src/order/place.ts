@@ -17,7 +17,7 @@ import {
   tokenAmount,
   tokenMeta,
 } from "@evmcrispr/sdk";
-import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
+import { buildApprovalActions, reserveAllowance } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   encodeFunctionData,
@@ -46,7 +46,7 @@ import {
   orderbookAmount,
   postOrder,
 } from "./api";
-import { registerSimCowSolver, simCowFill } from "./sim";
+import { registerSimCowSolver, releaseOrder, simCowFill } from "./sim";
 import { OPEN, orderReading, PRESIGNING } from "./watch";
 
 /** An order to place: the amounts, bounds and recipient are all known when
@@ -167,11 +167,15 @@ async function orderTask(
     return task.wait(
       1,
       orderReading({
-        read: () =>
-          fetchCowOrder(req.chainId, uid, {
+        read: async () => {
+          const reading = await fetchCowOrder(req.chainId, uid, {
             onchain,
             signal: module.context.signal,
-          }),
+          });
+          if (!["open", "presignaturePending"].includes(reading.status))
+            await releaseOrder(module, { uid, owner: req.from, order });
+          return reading;
+        },
         failure: onchain
           ? "Not placed"
           : presign
@@ -346,6 +350,20 @@ export async function placeOrder(
   };
 
   const { task, follow } = await orderTask(module, report, req);
+  const spending = {
+    token: req.tokenIn,
+    owner,
+    spender: COW_VAULT_RELAYER,
+  };
+  /** The order leaves the allowance untouched until it is filled. */
+  const open = (uid: Hex) =>
+    reserveAllowance(
+      module,
+      spending,
+      uid,
+      order.sellAmount,
+      BigInt(order.validTo),
+    );
   const approvals = req.skipApproval
     ? []
     : await buildApprovalActions(
@@ -394,6 +412,7 @@ export async function placeOrder(
         ]),
         { noun: "order" },
       );
+    await open(uid);
     return follow(order, uid, { presign: true });
   }
 
@@ -439,6 +458,7 @@ export async function placeOrder(
     signature as Hex,
     module.context.signal,
   );
+  await open(uid);
   // Nothing is left to send: the order settles off-chain.
   return follow(order, uid);
 }
