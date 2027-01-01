@@ -72,6 +72,7 @@ import {
 } from "../errors/captureStructure";
 import type { DeclarationLookup } from "../errors/declarations";
 import { collectLineDeclaredErrors } from "../errors/declarations";
+import { unmarkedLiveMessage } from "../parsers/outputs";
 import { parseScript } from "../parsers/script";
 import { titleHelper } from "../parsers/title";
 import { slotNames } from "../slots";
@@ -1143,6 +1144,7 @@ export class SemanticAnalyzer {
     if (cmd) {
       this.#checkArity(c, cmd);
       this.#checkOutputs(c, cmd);
+      if (batchStack.some(({ smart }) => smart)) this.#checkLiveOutputs(c, cmd);
       this.#checkOptions(c, cmd);
       this.#checkKeywords(c, cmd);
       this.#checkLiteralTypes(c, cmd);
@@ -1268,6 +1270,7 @@ export class SemanticAnalyzer {
     }
     const captured: string[] = [];
     slotNames(c.returnCapture ?? [], captured);
+    captured.push(...(c.outputLive ?? []));
     for (const name of captured) this.#runtimeNames.add(`$${name}`);
 
     // The payload selects smart compilation; plain nested blocks inherit.
@@ -1399,6 +1402,20 @@ export class SemanticAnalyzer {
     } catch (err) {
       this.#diagnostics.push(diag(c, (err as Error).message, "outputs"));
     }
+  }
+
+  /** One that an argument makes live is named with a `!`. */
+  #checkLiveOutputs(c: CommandExpressionNode, cmd: ICommand): void {
+    cmd.outputs?.forEach(({ live }, i) => {
+      const name = c.outputCapture?.[i];
+      if (!live || typeof name !== "string" || c.outputLive?.includes(name))
+        return;
+      const given = c.args[cmd.argDefs.findIndex((d) => d.name === live.arg)];
+      if (given?.value === live.is)
+        this.#diagnostics.push(
+          diag(c, unmarkedLiveMessage(`$${name}`), "outputs"),
+        );
+    });
   }
 
   #checkArity(c: CommandExpressionNode, cmd: ICommand): void {

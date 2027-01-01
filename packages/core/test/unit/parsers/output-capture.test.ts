@@ -42,12 +42,18 @@ describe("=> [...] after a command", () => {
     expect(command.errorCaptures).toHaveLength(1);
   });
 
+  it("says which names are live", () => {
+    const { command, errors } = read("print 1 => [$a! [_ $b]]");
+    expect(errors).toEqual([]);
+    expect(command.outputCapture).toEqual(["a", [null, "b"]]);
+    expect(command.outputLive).toEqual(["a"]);
+  });
+
   for (const [script, said] of [
     ["print 1 =>", "after `=>` come the names"],
     ["print 1 => $x", "after `=>` come the names"],
     ["print => [$a] 2", "`=>` comes after the arguments"],
     ["print 1 => [$a] --b 2", "`=>` comes after the arguments"],
-    ["print 1 => [$a!]", "is not live here"],
   ])
     it(`is refused in ${script}`, () => {
       const { errors } = read(script);

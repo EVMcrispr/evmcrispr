@@ -313,6 +313,10 @@ before signing. What a simulation does instead comes before that call.
 What a command makes (an address, a signature, an id) is declared in `outputs`
 and given with `output(name, value)`. A script names it at the end of the line:
 `contracts:deploy $code => [$contract]`. Never take the name as an argument.
+In a smart batch the value can be live: it is kept as it was before the command's
+calls, and the script names it `=> [$name!]`. When one word of an argument makes
+it live, declare it on the output (`live: { arg: "amount", is: "max" }`), and the
+editor asks for the `!` too.
 
 A command whose work goes on after its transaction (an order, a transfer) gives
 a task that the script can name with `=>`. Describe its kind once with

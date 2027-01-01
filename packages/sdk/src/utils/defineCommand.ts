@@ -1,5 +1,6 @@
 import { ErrorException, ExperimentalDisabledError } from "../errors";
 import type { Module } from "../Module";
+import type { Live } from "../onchain/smart-types";
 import type {
   Action,
   BatchableSpec,
@@ -122,7 +123,9 @@ export interface CommandContext<
   /** Says what the command does. */
   report: CommandReport;
   /** Leaves one of the command's `outputs`, for `=> [$name]`. */
-  output(name: string, value: Data | TaskReference): void;
+  /** A value a smart batch computes on-chain is named `$name!`, and is what
+   *  it was before the command's calls. */
+  output(name: string, value: Data | Live | TaskReference): void;
   /** Whether the script waits for its task here (see `waits` of the
    *  command): give it to `holds` of `task.wait`. */
   waits: boolean;
@@ -300,6 +303,9 @@ export function defineCommand<
         : undefined;
       const smartTypes = smartState
         ? await import("../onchain/smart-types")
+        : undefined;
+      const smartAmounts = smartState
+        ? await import("../onchain/smart-amounts")
         : undefined;
       const compileCtx = smartState
         ? (await import("../onchain/assertion")).defaultCompileCtx(
@@ -547,7 +553,7 @@ export function defineCommand<
           if (def.name in parsedOpts)
             parsedOpts[def.name] = argument(def, parsedOpts[def.name]);
         const given = new Map<string, Value[]>();
-        const output = (name: string, value: Data | TaskReference) => {
+        const output = (name: string, value: Data | Live | TaskReference) => {
           const def = config.outputs?.find((o) => o.name === name);
           if (!def)
             throw new ErrorException(`${config.name} declares no "${name}"`);
@@ -576,6 +582,19 @@ export function defineCommand<
           throw new ErrorException(
             `${config.name} gives nothing to name in a smart batch`,
           );
+        // What is computed on-chain is kept before the command's calls.
+        if (smartTypes && c.outputCapture)
+          for (const [name, values] of given)
+            if (values.some(smartTypes.hasRuntimeValue))
+              output(
+                name,
+                (await smartAmounts!.snapshotSmartValue(
+                  module,
+                  config.outputs?.find((o) => o.name === name)?.rest
+                    ? values
+                    : values[0],
+                )) as Data,
+              );
         if (!result || !(returned in result)) return result as Action[] | void;
         const task = result as ReturnedTask;
         const actions = await task[returned]();

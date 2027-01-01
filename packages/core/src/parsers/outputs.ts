@@ -14,6 +14,10 @@ const bare = (slot: DestructureSlot): DestructureSlot =>
       ? null
       : slot.replace(/^\$/, "");
 
+/** What the run and the editor say of a live value named without its `!`. */
+export const unmarkedLiveMessage = (name: string) =>
+  `${name} is live here, as it is known when the block runs: write ${name}!`;
+
 const startOf = ({ loc }: Node) => loc?.start ?? { line: 1, col: 0 };
 const isAfter = (a: Node, b: Node) => {
   const [at, from] = [startOf(a), startOf(b)];
@@ -53,9 +57,9 @@ export function liftOutputs(body: readonly CommandExpressionNode[]): string[] {
     const { slots, live } = pattern as DestructurePatternNode;
     if (rest.length || command.opts.some((opt) => isAfter(opt, arrow)))
       fail("`=>` comes after the arguments and the options");
-    else if (live?.length)
-      fail(`${live[0]}! is not live here: write ${live[0]}`);
     command.outputCapture = slots.map(bare);
+    if (live?.length)
+      command.outputLive = live.map((name) => name.replace(/^\$/, ""));
   }
   return errors;
 }

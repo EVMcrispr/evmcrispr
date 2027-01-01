@@ -11,4 +11,7 @@ export interface OutputDef {
   rest?: boolean;
   /** What its task gave: there is none with `--async true`. */
   waited?: boolean;
+  /** In a smart block it is live when this argument is this word, so its name
+   *  takes a `!`: the editor says so before the script runs. */
+  live?: { arg: string; is: string };
 }

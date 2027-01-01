@@ -316,6 +316,8 @@ export class NameChecker {
         for (const name of assigned)
           (loop ? this.#passing : this.#shared).add(name);
         for (const name of this.#captured(c)) this.#shared.add(name);
+        for (const name of names(c.outputCapture ?? []))
+          if (!c.outputLive?.includes(name)) this.#shared.add(`$${name}`);
         for (const name of names(c.returnCapture ?? []))
           this.#passing.add(`$${name}`);
       }
@@ -346,7 +348,6 @@ export class NameChecker {
   /** The known variables the captures of a line assign. */
   #captured(c: CommandExpressionNode): string[] {
     return [
-      ...names(c.outputCapture ?? []),
       ...(c.eventCaptures ?? []).flatMap((e) => names(e.captures)),
       ...(c.errorCaptures ?? []).flatMap((e) => [
         ...names(e.captures),
@@ -457,6 +458,10 @@ export class NameChecker {
       for (const name of assigned) this.#assign(c, name, KNOWN, place);
 
     for (const name of this.#captured(c)) this.#assign(c, name, KNOWN, place);
+    for (const name of names(c.outputCapture ?? [])) {
+      const marked = !!c.outputLive?.includes(name);
+      this.#assign(c, `$${name}`, { marked, live: marked }, place);
+    }
     for (const name of names(c.returnCapture ?? []))
       this.#assign(
         c,

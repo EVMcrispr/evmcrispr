@@ -89,6 +89,7 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import {
   applyValueLens,
+  assignInScope,
   type SmartLoopFrame,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { Abi, AbiFunction, Address, Log, PublicClient } from "viem";
@@ -104,6 +105,7 @@ import {
   collectLineDeclaredErrors,
 } from "../errors/declarations";
 import { literalNumber, literalString } from "../literals";
+import { unmarkedLiveMessage } from "../parsers/outputs";
 import { slotNames } from "../slots";
 import { runtimeDeclarationLookup } from "./declarations";
 import { CommandBox } from "./definition-box";
@@ -1101,14 +1103,38 @@ export function makeExecutionResolveCommand(
           given as Data[],
           c.name,
           input.bindings,
+          (assignments) => {
+            const state = batchContext?.smartState;
+            const marked = new Set(c.outputLive?.map((name) => `$${name}`));
+            const [first] = marked;
+            if (first && !state)
+              throw new ErrorException(
+                `${first}! is live, so it exists only in a smart block: write \`!(\`, or ${first} for a value known now`,
+              );
+            const known = assignments.filter(([name]) => !marked.has(name));
+            const unmarked = known.find(([, value]) => hasRuntimeValue(value));
+            if (unmarked)
+              throw new ErrorException(unmarkedLiveMessage(unmarked[0]));
+            assignInScope(input.bindings, state, known, false);
+            assignInScope(
+              input.bindings,
+              state,
+              assignments.filter(([name]) => marked.has(name)),
+              true,
+            );
+          },
         );
       const names: string[] = [];
       slotNames(c.outputCapture, names);
-      input.bindings.assignManyAt(
-        input.bindings.callDepth ?? 0,
-        names.map((name) => [`$${name}`, null]),
-        BindingsSpace.USER,
-      );
+      for (const live of [false, true])
+        assignInScope(
+          input.bindings,
+          batchContext?.smartState,
+          names
+            .filter((name) => !!c.outputLive?.includes(name) === live)
+            .map((name) => [`$${name}`, null]),
+          live,
+        );
     };
     const carry = (
       inner: Action[],

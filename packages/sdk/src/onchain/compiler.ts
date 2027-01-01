@@ -163,6 +163,7 @@ export {
   serializeSmartBatchPlan,
 } from "./smart-serialization";
 export {
+  assignInScope,
   hasSmartCondition,
   isLiveInDefinition,
   type SmartLoopFrame,

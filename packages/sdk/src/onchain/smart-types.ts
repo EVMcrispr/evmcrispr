@@ -1,4 +1,6 @@
 import type { AbiFunction, AbiParameter, Address, Hex } from "viem";
+import type { BindingsManager } from "../BindingsManager";
+import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import type {
   Action,
@@ -6,7 +8,8 @@ import type {
   DestructureSlot,
   TransactionAction,
 } from "../types";
-import type { Data } from "../utils/value";
+import { BindingsSpace } from "../types";
+import type { Data, Value } from "../utils/value";
 import type { ComposableExecution, InputParam } from "./erc8211";
 import type { CompileCtx, OperatorKind, ReadHints } from "./types";
 
@@ -166,6 +169,36 @@ export function smartBranchScope(state: SmartBatchState): number | undefined {
     if (loop.active || loop.iteration)
       scope = Math.max(scope ?? 0, loop.scope ?? 0);
   return scope;
+}
+
+/** Assigns what a line gives to names of the script. A known variable belongs
+ *  to the script and a live one to its smart block, wherever they are
+ *  assigned. What a definition of a module sets ends with its call, and what a
+ *  live branch sets, with the branch. */
+export function assignInScope(
+  bindings: BindingsManager,
+  state: SmartBatchState | undefined,
+  assignments: [string, Value | null][],
+  live: boolean,
+): void {
+  const branch = state && smartBranchScope(state);
+  for (const [name] of assignments) {
+    const held = bindings.depthOf(name, BindingsSpace.USER);
+    if (branch !== undefined && held !== undefined && held < branch)
+      throw new ErrorException(
+        `${name} is assigned outside this block, which may not run: that is decided on-chain. Use another name, or choose the value with @ifElse!`,
+      );
+  }
+  const scope = Math.max(
+    bindings.callDepth ?? 0,
+    live ? (state?.scope ?? bindings.depth) : 0,
+    branch ?? 0,
+  );
+  bindings.assignManyAt(
+    Math.min(scope, bindings.depth),
+    assignments,
+    BindingsSpace.USER,
+  );
 }
 
 /** Whether a line of a definition may be skipped by a condition of the
