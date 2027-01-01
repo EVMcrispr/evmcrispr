@@ -138,38 +138,41 @@ describe("EvmlModule", () => {
     expect(bm.getBindingValue("main", BindingsSpace.DEF)).toBeUndefined();
   });
 
-  it("propagates the module execution origin into nested interpretation", async () => {
+  it("propagates the module execution origin into its body, not into what the script gives it", async () => {
     const seen: any[] = [];
     const probing: NodesInterpreters = {
       interpretNode: async (_n, options) => {
         seen.push(options?.origin);
         return undefined;
       },
-      interpretNodes: async () => [],
+      interpretNodes: async (_n, _s, options) => {
+        seen.push(options?.origin);
+        return [];
+      },
     };
 
     const defs = new Map<string, DefValue>();
-    defs.set(
-      "main",
-      commandDef(async (_m: any, _c: any, interpreters: NodesInterpreters) => {
+    const def = commandDef(
+      async (_m: any, c: any, interpreters: NodesInterpreters) => {
         seen.push(interpreters.origin);
-        await interpreters.interpretNode({} as any);
-        await interpreters.interpretNode({} as any, {
+        await interpreters.interpretNode(def.bodyNode);
+        await interpreters.interpretNode(def.bodyNode, {
           blockInitializer: undefined,
         });
+        await interpreters.interpretNodes([def.bodyNode]);
+        await interpreters.interpretNode(c.args[0]);
+        await interpreters.interpretNodes(c.args);
         return [];
-      }),
+      },
     );
+    defs.set("main", def);
 
     const mod = new EvmlModule("aliased", "canonical", defs, fakeContext());
     const cmd = mod.commands.main as any;
-    await cmd.run(mod, { name: "main", args: [], opts: [] }, probing);
+    await cmd.run(mod, { name: "main", args: [{}], opts: [] }, probing);
 
-    expect(seen).toEqual([
-      { kind: "module", module: "canonical" },
-      { kind: "module", module: "canonical" },
-      { kind: "module", module: "canonical" },
-    ]);
+    const own = { kind: "module", module: "canonical" };
+    expect(seen).toEqual([own, own, own, own, undefined, undefined]);
   });
 });
 

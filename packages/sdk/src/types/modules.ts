@@ -169,15 +169,18 @@ export type ExecutionOrigin =
 
 /** State of an enclosing atomic batch context (`batch`, `connect`,
  *  `forward`). Non-batchable commands are rejected while it is set.
- *  Chain-state reads (non-batchable helpers, inline `addr::fn()` calls)
- *  are only rejected once the batch has collected actions: before that,
- *  build-time state equals execution-time state, so reading it into
- *  variables at the beginning of the batch is sound (and encouraged). */
+ *  A plain helper that reads the chain (`batchable: false`) gives a fixed
+ *  snapshot, so an ordinary batch takes it only in the consecutive `set`
+ *  commands it opens with: see `checkBatchRead`. Inline `addr::fn()` calls
+ *  are rejected once the batch has collected actions. */
 export interface BatchContext {
   /** Name of the batch-like command, used in error messages. */
   name: string;
   /** Whether the batch has already collected transaction actions. */
   hasActions: boolean;
+  /** An ordinary batch got past the `set` commands it opens with. It stays
+   *  so, also in the blocks inside it. */
+  openingOver?: boolean;
   /** Smart batch: the block compiles to a single on-chain composable
    *  execution instead of a build-time action list, so compile-faced
    *  helpers evaluate on-chain, in sequence — the non-batchable gate does

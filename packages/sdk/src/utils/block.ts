@@ -43,6 +43,7 @@ export async function collectBlock(
   const batchContext: BatchContext = {
     name,
     hasActions: interpreters.batchContext?.hasActions ?? false,
+    openingOver: interpreters.batchContext?.openingOver,
   };
   onContext?.(batchContext);
   const run = () =>

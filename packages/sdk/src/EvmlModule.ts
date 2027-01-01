@@ -11,6 +11,7 @@ import type {
   NodesInterpreters,
 } from "./types";
 import { BindingsSpace } from "./types";
+import { ofDefinition } from "./utils/ofDefinition";
 import type { ArgType } from "./utils/schema";
 
 /**
@@ -87,7 +88,11 @@ export class EvmlModule extends Module {
               true,
             );
           }
-          return await def.run(module, node, withOrigin(interpreters, origin));
+          return await def.run(
+            module,
+            node,
+            ofDefinition(def, interpreters, origin),
+          );
         } finally {
           bm.exitScope();
         }
@@ -144,21 +149,4 @@ export class EvmlModule extends Module {
     this.canonicalName = canonicalName;
     this.onchainDefs = onchainDefs;
   }
-}
-
-/** Wrap interpreters so `origin` propagates into every nested
- *  `interpretNode`/`interpretNodes` call of a module def body. Explicit
- *  per-call options keep precedence for other fields. */
-function withOrigin(
-  interpreters: NodesInterpreters,
-  origin: ExecutionOrigin,
-): NodesInterpreters {
-  return {
-    ...interpreters,
-    origin,
-    interpretNode: (n, options) =>
-      interpreters.interpretNode(n, { origin, ...options }),
-    interpretNodes: (nodes, sequentally, options) =>
-      interpreters.interpretNodes(nodes, sequentally, { origin, ...options }),
-  };
 }

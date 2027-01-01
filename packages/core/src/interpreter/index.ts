@@ -893,6 +893,18 @@ export function makeExecutionResolveCommand(
     const target = locateCommand(c, input);
     if (target.kind === "missing") panic(c, target.message);
 
+    // Before its arguments are evaluated, and for good: also when the line
+    // turns out to make no action, or is refused.
+    if (
+      batchContext &&
+      !(
+        target.kind === "module" &&
+        target.module === input.std() &&
+        target.localName === "set"
+      )
+    )
+      batchContext.openingOver = true;
+
     // The box of the definition whose body this line is of.
     const around = options?.box as CommandBox | undefined;
     const shares = around?.command(

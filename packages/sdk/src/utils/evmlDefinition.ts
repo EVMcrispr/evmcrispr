@@ -11,6 +11,8 @@ import type {
 } from "../types";
 import { buildArgsLengthErrorMsg } from "./args";
 import { computeCommandArity } from "./arity";
+import { checkBatchRead } from "./batchRead";
+import { ofDefinition } from "./ofDefinition";
 import type { ArgDef, OptDef } from "./schema";
 
 /**
@@ -60,26 +62,14 @@ async function runAs(
   interpreters: NodesInterpreters,
 ): Promise<any> {
   const origin: ExecutionOrigin = { kind: "module", module: module.name };
-  const fields: (ArgDef | OptDef)[] = [...def.argDefs, ...(def.optDefs ?? [])];
-  const ours = new Set<Node | undefined>([
-    def.bodyNode,
-    ...fields.flatMap((field) => [field.defaultNode, field.tokenNode]),
-  ]);
   const bindings = module.bindingsManager;
   bindings.enterScope("module");
   try {
-    return await def.run(module, node, {
-      ...interpreters,
-      origin,
-      interpretNode: async (n, options) => {
-        if (!ours.has(n)) return interpreters.interpretNode(n, options);
-        try {
-          return await interpreters.interpretNode(n, { origin, ...options });
-        } catch (error) {
-          throw asOfTheCall(error);
-        }
-      },
-    });
+    return await def.run(
+      module,
+      node,
+      ofDefinition(def, interpreters, origin, asOfTheCall),
+    );
   } finally {
     bindings.exitScope();
   }
@@ -166,12 +156,7 @@ export function evmlHelper({
       throw new ErrorException(
         `@${h.name} evaluates on-chain and is only valid inside an on-chain expression`,
       );
-    if (interpreters.batchContext?.hasActions && batchable === false) {
-      const batch = interpreters.batchContext.name;
-      throw new ErrorException(
-        `helper @${name} reads on-chain state at batch-build time and cannot observe the effects of earlier actions in the same ${batch}; read it into a variable with \`set\` at the beginning of the ${batch} and use the variable instead`,
-      );
-    }
+    if (batchable === false) checkBatchRead(interpreters, name);
     checkCount(argDefs, h.args);
     return runAs(face, module, h, interpreters);
   };

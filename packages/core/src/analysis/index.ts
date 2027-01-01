@@ -105,6 +105,9 @@ interface BatchFrame {
   name: string;
   smart?: boolean;
   conditional?: boolean;
+  /** A command other than `set` was seen: no plain read of the chain is
+   *  taken any more, as `BatchContext.openingOver` says when it runs. */
+  openingOver?: boolean;
 }
 
 /** Literal builtin scalar types we can validate statically against a literal
@@ -370,6 +373,8 @@ interface AnalyzerMeta {
   defHelpers: Set<string>;
   /** the bodies of those that are on-chain, by name. */
   onchainBodies: Map<string, Node>;
+  /** What each `def` has after its name; a helper's is under `@name`. */
+  defNodes: Map<string, Node[]>;
   /** every variable name defined anywhere in the script. */
   everDefined: Set<string>;
   /** every value `set` gives a variable, or null when something else also
@@ -391,6 +396,7 @@ export class SemanticAnalyzer {
     defCommands: new Set(),
     defHelpers: new Set(),
     onchainBodies: new Map(),
+    defNodes: new Map(),
     everDefined: new Set(),
     assigned: new Map(),
     inlineModules: new Set(),
@@ -497,9 +503,11 @@ export class SemanticAnalyzer {
         const nameNode = c.args[0];
         if (nameNode?.type === NodeType.Bareword && !isReturnDef(c)) {
           this.#meta.defCommands.add(nameNode.value as string);
+          this.#meta.defNodes.set(nameNode.value as string, c.args.slice(1));
         } else if (nameNode?.type === NodeType.HelperFunctionExpression) {
           const { name } = nameNode as HelperFunctionNode;
           this.#meta.defHelpers.add(name);
+          this.#meta.defNodes.set(`@${name}`, c.args.slice(1));
           if (name.endsWith("!") && c.args[2])
             this.#meta.onchainBodies.set(name, c.args[2]);
         }
@@ -640,6 +648,9 @@ export class SemanticAnalyzer {
         modules.add(name);
       }
 
+      if (!this.#isStdSet(c))
+        for (const frame of batchStack) frame.openingOver = true;
+
       // `def module` blocks get their own validation (and are NOT recursed
       // into generically — their defs are module-scoped).
       if (isModuleDef(c)) {
@@ -661,6 +672,16 @@ export class SemanticAnalyzer {
       if (isLoadCommand(c)) this.#checkLoadImports(c, imports);
       await this.#checkCommand(c, batchStack);
     }
+  }
+
+  /** The command is the `set` of std, however it is called. */
+  #isStdSet(c: CommandExpressionNode): boolean {
+    if (c.module) return c.module === "std" && c.name === "set";
+    if (this.#meta.defCommands.has(c.name)) return false;
+    const imported = this.#meta.importedCommands.get(c.name);
+    return imported
+      ? imported.module === "std" && imported.sourceName === "set"
+      : c.name === "set";
   }
 
   /** Validate a `def module <name> ( ... )` definition: name rules,
@@ -929,6 +950,7 @@ export class SemanticAnalyzer {
       : this.#meta.importedCommands.get(c.name);
     const owningModule = c.module ?? imported?.module ?? "std";
 
+    if (isDef) await this.#checkDefReads(c, c.name, batchStack);
     this.#checkCaptures(c, owningModule, batchStack);
     if (owningModule === "std" && c.name === "switch") this.#checkSwitch(c);
 
@@ -2051,7 +2073,10 @@ export class SemanticAnalyzer {
         );
       }
 
-      if (!h.module && this.#meta.defHelpers.has(h.name)) continue;
+      if (!h.module && this.#meta.defHelpers.has(h.name)) {
+        await this.#checkDefReads(h, `@${h.name}`, batchStack);
+        continue;
+      }
 
       // Resolve the helper to its owning module + local name.
       let owningModule: string;
@@ -2200,8 +2225,12 @@ export class SemanticAnalyzer {
       // Non-batchable helper inside a batch context. An on-chain face
       // (`name!`) is exempt: it compiles into the batch's transaction and
       // reads state when that executes, never at batch-build time — even
-      // though its file declares `batchable: false` for the run face. Ordinary helpers retain their build-time read restrictions.
-      if (batchStack.length > 0 && !localName.endsWith("!")) {
+      // though its file declares `batchable: false` for the run face. An
+      // ordinary batch takes a plain one in the `set` commands it opens with.
+      if (
+        batchStack.some((frame) => frame.smart || frame.openingOver) &&
+        !localName.endsWith("!")
+      ) {
         const frame = batchStack[batchStack.length - 1];
         const batchable = await this.#schemas.getHelperBatchable(
           owningModule,
@@ -2213,12 +2242,85 @@ export class SemanticAnalyzer {
               h,
               `Helper @${this.#displayHelperName(h)} reads on-chain state and cannot be used inside ${
                 frame.name
-              }; read it into a variable with \`set\` first.`,
+              } here; read it into a variable with \`set\` before it, or in the first lines of an ordinary one.`,
               "not-batchable",
             ),
           );
         }
       }
+    }
+  }
+
+  /** A definition of the script used past the opening of an ordinary batch:
+   *  what it reads plainly is refused there as if it was written there. */
+  async #checkDefReads(
+    node: Node,
+    name: string,
+    batchStack: BatchFrame[],
+  ): Promise<void> {
+    if (name.endsWith("!")) return;
+    if (!batchStack.some((frame) => frame.openingOver && !frame.smart)) return;
+    const read = await this.#plainReadOf(name);
+    if (read)
+      this.#diagnostics.push(
+        diag(
+          node,
+          `${name} reads on-chain state with @${read} and cannot be used inside ${
+            batchStack[batchStack.length - 1].name
+          } here; read it into a variable with \`set\` first, and give it that.`,
+          "not-batchable",
+        ),
+      );
+  }
+
+  /** The first plain read of the chain in a definition or in those it uses. */
+  async #plainReadOf(
+    name: string,
+    seen = new Set<string>(),
+  ): Promise<string | undefined> {
+    const nodes = this.#meta.defNodes.get(name);
+    if (!nodes || seen.has(name)) return undefined;
+    seen.add(name);
+    const params = String(nodes[0]?.value ?? "");
+    const helpers: HelperFunctionNode[] = [];
+    const commands: string[] = [];
+    const walk = (value: unknown): void => {
+      if (typeof value !== "object" || value === null) return;
+      const node = value as Node;
+      if (node.type === NodeType.HelperFunctionExpression)
+        helpers.push(node as HelperFunctionNode);
+      else if (node.type === NodeType.CommandExpression) {
+        const c = node as CommandExpressionNode;
+        // Defining something reads nothing.
+        if (isDefCommand(c)) return;
+        if (!c.module) commands.push(c.name);
+      }
+      Object.values(node).forEach(walk);
+    };
+    walk(nodes);
+    for (const h of helpers) {
+      // A helper it is given is looked at where it is given.
+      if (h.name.endsWith("!") || params.includes(`@${h.name}`)) continue;
+      if (!h.module && this.#meta.defHelpers.has(h.name)) {
+        const read = await this.#plainReadOf(`@${h.name}`, seen);
+        if (read) return read;
+        continue;
+      }
+      const imported = h.module
+        ? undefined
+        : this.#meta.importedHelpers.get(h.name);
+      const owner = h.module ?? imported?.module ?? "std";
+      if (!this.#schemas.isLoaded(owner) || this.#schemas.isOpaque(owner))
+        continue;
+      const batchable = await this.#schemas.getHelperBatchable(
+        owner,
+        imported?.sourceName ?? h.name,
+      );
+      if (batchable === false) return this.#displayHelperName(h);
+    }
+    for (const command of commands) {
+      const read = await this.#plainReadOf(command, seen);
+      if (read) return read;
     }
   }
 

@@ -23,6 +23,7 @@ import {
   type Result,
   validateFields,
 } from "./authoring";
+import { checkBatchRead } from "./batchRead";
 import { createFail, normalizeDeclaredErrors } from "./declaredErrors";
 import {
   experimentalDisabledMessage,
@@ -219,18 +220,9 @@ export function defineHelper<
     if (h.wasOnchain && config.facesDiffer)
       throw new ErrorException(facesDifferMessage(h, config.facesDiffer));
 
-    // 1. Enforce batch compatibility: a non-batchable helper reads state
-    // that the enclosing batch could change, but it would evaluate at
-    // batch-build time and only ever see pre-batch state. Before the batch
-    // collects its first action the read is still sound, so reading state
-    // into variables at the beginning of the batch is allowed. Explicit bang helpers compile separately; ordinary reads keep this gate
-    // inside smart batches too.
-    if (interpreters.batchContext?.hasActions && config.batchable === false) {
-      const { name } = interpreters.batchContext;
-      throw new ErrorException(
-        `helper @${config.name} reads on-chain state at batch-build time and cannot observe the effects of earlier actions in the same ${name}; read it into a variable with \`set\` at the beginning of the ${name} and use the variable instead`,
-      );
-    }
+    // 1. Enforce batch compatibility. Explicit bang helpers compile
+    // separately.
+    if (config.batchable === false) checkBatchRead(interpreters, config.name);
 
     // 2. Partition named args (`name:value`) from positional ones and
     // check the positional count. `computeCommandArity` applies the same

@@ -697,9 +697,16 @@ describe("Analysis > semantic diagnostics", () => {
       expect(d!.message).to.match(/cannot be used inside batch/);
     });
 
-    it("flags a non-batchable helper inside batch", async () => {
+    it("takes a non-batchable helper in the set commands a batch opens with", async () => {
       const ds = await semantic(
-        "load stub [@hnob]\nbatch (\n  set $x @hnob\n)",
+        "load stub [@hnob @hmeta]\nbatch (\n  set $x @hnob\n  set $y @hmeta\n  print $x $y\n)",
+      );
+      expect(codes(ds)).to.not.include("not-batchable");
+    });
+
+    it("flags a non-batchable helper after another command of the batch", async () => {
+      const ds = await semantic(
+        "load stub [@hnob]\nbatch (\n  print 1\n  set $x @hnob\n)",
       );
       const d = ds.find((x) => x.code === "not-batchable");
       expect(d).to.exist;
@@ -736,7 +743,7 @@ describe("Analysis > semantic diagnostics", () => {
       // hmeta's wrapper has no `.batchable`; the diagnostic can only come
       // from the ModuleData.helperBatchable map (registry-first read).
       const ds = await semantic(
-        "load stub [@hmeta]\nbatch (\n  set $x @hmeta\n)",
+        "load stub [@hmeta]\nbatch (\n  print 1\n  set $x @hmeta\n)",
       );
       const d = ds.find((x) => x.code === "not-batchable");
       expect(d).to.exist;

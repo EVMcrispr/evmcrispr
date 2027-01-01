@@ -167,9 +167,16 @@ intermediate state changes visible to ordinary reads.
 Track a `hasActions` flag inherited by nested collecting contexts. After
 the first contributed action, a plain inline call or a helper marked
 `batchable: false` fails because a build-time read cannot see the earlier
-writes. This gate also applies in smart blocks. To retain an earlier
-observation, assign it before the first action. For an observation after
-a call, compile a live operand.
+writes. This gate also applies in smart blocks.
+
+In an ordinary batch, a plain helper marked `batchable: false` is accepted
+only in the consecutive `set` commands that the batch opens with. The first
+other command ends this before its arguments are evaluated, also when it
+makes no action or is refused, and a nested block does not start it again.
+The body of a module's own command keeps the `hasActions` rule.
+
+To retain an earlier observation, assign it in those first lines. For an
+observation after a call, compile a live operand.
 
 ```evml
 set $token 0x1111111111111111111111111111111111111111
