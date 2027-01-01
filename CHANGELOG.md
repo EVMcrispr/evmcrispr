@@ -48,7 +48,7 @@
 - `@bridges:status` and `bridges:claim` take the transfer, or the transaction's hash with an index from 0 when it sent several with the same bridge. **Breaking:** the bridge and the source chain of `@bridges:status` are given by name: `@bridges:status($tx adapter:CCTPv2 fromChain:mainnet)`.
 - A simulated CCTP claim does what Circle's attesters would have done in the claim's own box, and puts the fork back if part of it fails.
 - Relays apply to a transfer whatever sent it, also an `exec`.
-- In the terminal, hovering over a command, or over the variable that names its task, shows its box in the last run, for as long as the script is the text that ran.
+- In the terminal, hovering over a command, or over the variable that names its task, shows its box in the last run, for as long as the script is the text that ran. The read-only script shows it too, on a phone with a tap.
 - A command that approves a token by itself inside a smart batch checks the allowance when the batch runs, right before it spends, and approves only if it is too low. A token that must be reset first is reset only then. The box, the transaction details and the review say so: "approve 80 DAI if the allowance is too low".
 - `@evmcrispr/sdk`: `defineTaskKind`, `reference`, `openTask`, `outputs` and `waits` of `defineCommand`, `defineRelay` and `relays` of `defineModule`, `addNative`, `addToken`, `writeStorage`, `task.prepare` with `compute`, `capture`, `onFork`, `when` and `forEach`, `SimulationSession.transfers`, `act` and `attempt`. `Entry.of`: the line of the command a box is of. `@evmcrispr/core`: `taskCommandAt`. `@evmcrispr/editor`: `EditorProps.run`.
 

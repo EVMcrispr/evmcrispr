@@ -6,7 +6,7 @@ import {
   useIsApprovedText,
   useScript,
 } from "../app/SpaceContext";
-import { useExecutingLine } from "../runs/useRun";
+import { useExecutingLine, useShownRun } from "../runs/useRun";
 
 /** The space on screen, read-only: view mode on desktop, always on mobile.
  *  There is no editor here, so whoever changes the script writes the
@@ -20,6 +20,7 @@ export function ScriptView({
 }) {
   const { text } = useScript();
   const executingLine = useExecutingLine();
+  const run = useShownRun();
   // While unreviewed: the lines that differ from the approved text.
   const changedLines = useChangedLines();
   // Showing a text nobody approved fetches nothing that text names:
@@ -32,6 +33,7 @@ export function ScriptView({
       changedLines={changedLines}
       remoteModules={isApproved}
       executingLine={executingLine}
+      run={run}
       onActivateEdit={onActivateEdit}
       onOpenDocs={onOpenDocs}
     />

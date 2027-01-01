@@ -9,6 +9,7 @@ import {
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { type ShownRun, TaskHover, tasksAt } from "../console/TaskHover";
 import { markdownComponents } from "../ui/MarkdownComponents";
 import { Popover } from "../ui/Popover";
 
@@ -23,6 +24,9 @@ type HoverPopoverProps = {
   /** Renders an "Open in docs" button in the popover when the hovered
    *  token is a command/helper (`info.ref` set). Omit to hide the button. */
   onOpenDocs?: (ref: HoverRef) => void;
+  script: string;
+  /** Its boxes go over the documentation of the command that made them. */
+  run?: ShownRun;
 };
 
 /**
@@ -84,12 +88,20 @@ export function HoverPopover({
   containerRef,
   getHoverInfo,
   onOpenDocs,
+  script,
+  run,
 }: HoverPopoverProps) {
   const { virtualRef, setActive, active } = useTokenAnchor();
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<HoverInfo | null>(null);
   const requestIdRef = useRef(0);
   const touchPrimaryRef = useRef(false);
+  /** The box that is shown: it stays while others start. */
+  const [selected, setSelected] = useState<string>();
+  const position = active && parseTarget(active)?.position;
+  const tasks = position ? tasksAt(run, script, position) : [];
+  const shownRef = useRef({ run, script });
+  shownRef.current = { run, script };
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -129,6 +141,10 @@ export function HoverPopover({
     const col = Number(active.dataset.hoverCol);
     if (!Number.isFinite(line) || !Number.isFinite(col)) return;
 
+    const closeUnlessTask = () => {
+      const { run, script } = shownRef.current;
+      if (tasksAt(run, script, { line, col }).length === 0) setOpen(false);
+    };
     const id = ++requestIdRef.current;
     setInfo(null);
     getHoverInfo({ line, col })
@@ -140,17 +156,14 @@ export function HoverPopover({
         // still in flight on a slow RPC). Quietly close instead of
         // flashing the empty state — the spinner stays up until Radix
         // finishes the exit transition.
-        if (!result || result.contents.length === 0) {
-          setOpen(false);
-          return;
-        }
+        if (!result || result.contents.length === 0) return closeUnlessTask();
         setInfo(result);
       })
       .catch(() => {
         if (id !== requestIdRef.current) return;
         // Same reasoning as the empty-result case: don't show an error
         // affordance on hover, just close.
-        setOpen(false);
+        closeUnlessTask();
       });
   }, [active, getHoverInfo]);
 
@@ -163,8 +176,9 @@ export function HoverPopover({
     const openAt = (target: HTMLElement, position: Position) => {
       cancelClose();
       setActive(target);
+      const { run, script } = shownRef.current;
+      setSelected(tasksAt(run, script, position).at(-1)?.id);
       setOpen(true);
-      void position;
     };
 
     const handlePointerOver = (e: PointerEvent) => {
@@ -241,14 +255,33 @@ export function HoverPopover({
           if (!touchPrimaryRef.current) scheduleClose();
         }}
       >
-        {sections.length === 0 ? (
-          // Either still resolving, or the result was empty and we're
-          // about to close. Either way, never flash an empty-state
-          // message — the spinner is the only acceptable transient UI.
-          <div className="flex items-center gap-2 text-foreground/60">
-            <span className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
-            Resolving…
+        {run && tasks.length > 0 && (
+          <div
+            className={
+              sections.length > 0
+                ? "mb-3 border-b-2 border-border pb-3"
+                : undefined
+            }
+          >
+            <TaskHover
+              run={run}
+              entries={tasks}
+              selected={selected}
+              onSelect={setSelected}
+              inside
+            />
           </div>
+        )}
+        {sections.length === 0 ? (
+          tasks.length === 0 && (
+            // Either still resolving, or the result was empty and we're
+            // about to close. Either way, never flash an empty-state
+            // message — the spinner is the only acceptable transient UI.
+            <div className="flex items-center gap-2 text-foreground/60">
+              <span className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
+              Resolving…
+            </div>
+          )
         ) : (
           <div className="prose prose-invert prose-sm max-w-none prose-headings:text-foreground prose-strong:text-foreground prose-code:text-evm-orange-300 prose-code:bg-foreground/10 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs prose-code:before:content-none prose-code:after:content-none prose-li:text-foreground/80 prose-hr:border-foreground/20 prose-a:text-evm-green-300 prose-p:my-1 prose-ul:my-1">
             {sections.map((md, i) => (

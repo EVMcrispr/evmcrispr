@@ -1,6 +1,7 @@
 import { taskCommandAt } from "@evmcrispr/core";
 import type { Entry } from "@evmcrispr/sdk/host";
 import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/solid";
+import { cn } from "../ui/cn";
 import { EntryCard } from "./EntryCard";
 
 /** The run whose boxes the hovers of a script show. */
@@ -36,6 +37,8 @@ interface TaskHoverProps {
   /** The one shown: the last one until another is chosen. */
   selected?: string;
   onSelect(id: string): void;
+  /** It is part of another card, which has the frame. */
+  inside?: boolean;
 }
 
 const MODES = { real: "Run", simulated: "Simulated run" };
@@ -46,6 +49,7 @@ export function TaskHover({
   entries,
   selected,
   onSelect,
+  inside,
 }: TaskHoverProps) {
   const found = entries.findIndex(({ id }) => id === selected);
   const at = found === -1 ? entries.length - 1 : found;
@@ -67,7 +71,13 @@ export function TaskHover({
     );
   };
   return (
-    <div className="flex max-h-80 w-96 max-w-[90vw] flex-col gap-1 overflow-y-auto border-2 border-edge bg-surface-1 p-1.5 font-sans text-fg">
+    <div
+      className={cn(
+        "flex flex-col gap-1 font-sans text-fg",
+        !inside &&
+          "max-h-80 w-96 max-w-[90vw] overflow-y-auto border-2 border-edge bg-surface-1 p-1.5",
+      )}
+    >
       <EntryCard entry={entry} markdown={run.markdown} />
       {(entries.length > 1 || run.endedAt !== undefined) && (
         <div className="flex items-center justify-between px-1 text-caption text-fg-muted">

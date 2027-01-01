@@ -244,3 +244,51 @@ test("hovering over a command shows the boxes of its run, and none once the scri
   await expect(page.locator(".monaco-hover:visible").first()).toBeVisible();
   await expect(hover).toHaveCount(0);
 });
+
+test("the read-only script, on a phone too, shows the boxes of its run with what a command does", async ({
+  context,
+  page,
+}) => {
+  await installWallet(context);
+  await page.goto("/");
+  await wallet(page).connected();
+  await setScript(
+    page,
+    `# Tap\nloop $i of [1 2] (\nexec ${TARGET} "ping()"\n)\nprint done`,
+  );
+  await execute(page).click();
+  for (const _ of [1, 2]) {
+    await expect.poll(() => wallet(page).waiting()).toBe(1);
+    await wallet(page).confirm();
+  }
+  await expect(card(page)).toContainText("Done");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open space" }).click();
+  await page.getByRole("button", { name: /Updated/ }).click();
+  const word = (text: string) =>
+    page
+      .locator(".evml-viewer .evml-hover-target")
+      .filter({ hasText: new RegExp(`^${text}$`) });
+  const hover = page.locator(".evml-hover-popover");
+
+  await word("exec").click();
+  await expect(hover.locator("[data-entry-state=done]")).toBeVisible();
+  await expect(hover).toContainText("2 of 2");
+  // Its documentation comes after it.
+  await expect(hover).toContainText("Open in docs");
+  await hover.getByRole("button", { name: "Previous" }).click();
+  await expect(hover).toContainText("1 of 2");
+  const shown = (await hover.boundingBox())!;
+  expect(shown.x).toBeGreaterThanOrEqual(0);
+  expect(shown.x + shown.width).toBeLessThanOrEqual(390);
+  if (process.env.HOVER_SHOT)
+    await page.screenshot({ path: process.env.HOVER_SHOT });
+
+  // A command that made no box has its documentation alone.
+  await page.keyboard.press("Escape");
+  await expect(hover).toHaveCount(0);
+  await word("loop").click();
+  await expect(hover).toContainText("Open in docs");
+  await expect(hover.locator("[data-entry-state]")).toHaveCount(0);
+});
