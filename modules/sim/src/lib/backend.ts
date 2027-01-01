@@ -6,6 +6,7 @@ import {
 import type { Hex, Transport } from "viem";
 import {
   keccak256,
+  numberToHex,
   parseTransaction,
   recoverTransactionAddress,
   toHex,
@@ -214,14 +215,6 @@ export function padToBytes32(input: Uint8Array): Uint8Array {
   return padded;
 }
 
-export async function resolveLatestBlockNumber(
-  rpcUrl: string,
-  signal?: AbortSignal,
-): Promise<bigint> {
-  const result = await rpcFetch(rpcUrl, "eth_blockNumber", [], signal);
-  return BigInt(result);
-}
-
 /** An upstream that is itself a fork node (anvil mid-reset, a lagging
  *  load-balanced RPC) can report a head it cannot serve yet; give it a
  *  few seconds before treating the block as missing. */
@@ -241,6 +234,7 @@ const PRE_OSAKA_DEFAULT_GAS = 30_000_000n;
 
 /** What a fork's block environment takes from the forked block. */
 export interface ForkBlock {
+  number: bigint;
   timestamp: bigint;
   /** 0 before London: what a transaction that gives fees pays at least. */
   baseFee: bigint;
@@ -270,23 +264,15 @@ const CLZ_PROBE = "0x60011e60005260206000f3";
  * The rules the chain runs at a block. An Amsterdam header carries the
  * hash of the block's access list and its slot number (EIP-7928, EIP-7843),
  * which no earlier header has. Osaka adds nothing to the header, so a call
- * at the block tells it apart: CLZ is an Osaka opcode. A chain the probe
- * cannot read runs Prague's rules, as every fork did before.
+ * at the block tells it apart: `clz` is what `CLZ_PROBE` answered. A chain
+ * the probe cannot read runs Prague's rules, as every fork did before.
  */
-export async function forkRules(
-  rpcUrl: string,
+function forkRules(
   block: { blockAccessListHash?: unknown; slotNumber?: unknown },
-  tag: string,
-  signal?: AbortSignal,
-): Promise<ForkRules> {
+  clz: unknown,
+): ForkRules {
   if (block.blockAccessListHash != null || block.slotNumber != null)
     return "amsterdam";
-  const clz = await rpcFetch(
-    rpcUrl,
-    "eth_call",
-    [{ data: CLZ_PROBE }, tag],
-    signal,
-  ).catch(() => undefined);
   return typeof clz === "string" && BigInt(clz) === 255n ? "osaka" : "prague";
 }
 
@@ -371,33 +357,44 @@ export function rulesOverTime(
 
 const ZERO_WORD = `0x${"00".repeat(32)}` as const;
 
-/** The forked block's environment: its timestamp, base fee, gas limit,
- *  mixHash, blob base fee and slot. */
+/** The forked block's environment: its number, timestamp, base fee, gas limit,
+ *  mixHash, blob base fee and slot. All is asked at once, also for the latest
+ *  block, whose number is not known then. */
 export async function fetchForkBlock(
   rpcUrl: string,
-  blockNumber: bigint,
+  at: bigint | "latest",
   signal?: AbortSignal,
 ): Promise<ForkBlock> {
-  const tag = `0x${blockNumber.toString(16)}`;
+  /** The chain's own price for the block's blobs (a chain's schedule can
+   *  differ from mainnet's), and what tells its rules. */
+  const around = (tag: string) =>
+    Promise.all([
+      rpcFetch(rpcUrl, "eth_feeHistory", ["0x1", tag, []], signal).catch(
+        () => undefined,
+      ),
+      rpcFetch(rpcUrl, "eth_call", [{ data: CLZ_PROBE }, tag], signal).catch(
+        () => undefined,
+      ),
+    ]);
+  const asked = at === "latest" ? at : numberToHex(at);
   for (let attempt = 1; ; attempt++) {
-    const block = await rpcFetch(
-      rpcUrl,
-      "eth_getBlockByNumber",
-      [tag, false],
-      signal,
-    );
+    const [block, first] = await Promise.all([
+      rpcFetch(rpcUrl, "eth_getBlockByNumber", [asked, false], signal),
+      around(asked),
+    ]);
     if (block != null) {
-      // The chain's own price for the block's blobs (a chain's schedule
-      // can differ from mainnet's): the block's own, the first of the two.
-      const [history, rules] = await Promise.all([
-        rpcFetch(rpcUrl, "eth_feeHistory", ["0x1", tag, []], signal).catch(
-          () => undefined,
-        ),
-        forkRules(rpcUrl, block, tag, signal),
-      ]);
+      const number = at === "latest" ? BigInt(block.number) : at;
+      // A block may have been added between the answers: then what goes with
+      // this one is asked by its number.
+      const same =
+        at !== "latest" ||
+        (first[0]?.oldestBlock && BigInt(first[0].oldestBlock) === number);
+      const [history, clz] = same ? first : await around(numberToHex(number));
+      const rules = forkRules(block, clz);
       const blobFee = history?.baseFeePerBlobGas?.[0];
       const gasLimit = BigInt(block.gasLimit ?? 30_000_000);
       return {
+        number,
         timestamp: BigInt(block.timestamp),
         baseFee: block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n,
         gasLimit,
@@ -411,7 +408,7 @@ export async function fetchForkBlock(
     }
     if (attempt >= BLOCK_FETCH_ATTEMPTS) {
       throw new ErrorException(
-        `Block ${blockNumber} not found on upstream RPC (${rpcUrl}). ` +
+        `Block ${at} not found on upstream RPC (${rpcUrl}). ` +
           `The RPC may not serve this block or may be rate-limiting requests.`,
       );
     }

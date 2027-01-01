@@ -15,7 +15,6 @@ import {
   type ForkBlock,
   fetchForkBlock,
   rawTransactionAction,
-  resolveLatestBlockNumber,
   rpcFetch,
   rulesOverTime,
   type SimBackend,
@@ -82,14 +81,12 @@ export async function createRevmBackend(
   const revm = await loadRevm();
   const fetchMany = createBatchFetcher(upstreamRpcUrl, signal);
 
-  const baseBlockNumber = opts.blockNumber
-    ? BigInt(opts.blockNumber)
-    : await resolveLatestBlockNumber(upstreamRpcUrl, signal);
   const forkBlock = await fetchForkBlock(
     upstreamRpcUrl,
-    baseBlockNumber,
+    opts.blockNumber ? BigInt(opts.blockNumber) : "latest",
     signal,
   );
+  const baseBlockNumber = forkBlock.number;
   const { timestamp: baseTimestamp, baseFee } = forkBlock;
 
   const fork = new revm.RevmFork(
@@ -161,7 +158,9 @@ export async function createRevmBackend(
         params: [address, slot, blockTag],
       })),
     ]);
+    // What another read brought meanwhile stays: the run may have changed it.
     accounts.forEach((address, i) => {
+      if (seededAccounts.has(address.toLowerCase())) return;
       const [balance, nonce, code] = results.slice(i * 3, i * 3 + 3);
       assertOk(
         JSON.parse(fork.insertAccount(address, balance, BigInt(nonce), code)),
@@ -169,6 +168,8 @@ export async function createRevmBackend(
       seededAccounts.add(address.toLowerCase());
     });
     slots.forEach(({ address, slot }, i) => {
+      if (seededSlots.has(slotKey(address, slot)) || cached(address, slot))
+        return;
       assertOk(
         JSON.parse(
           fork.insertStorage(address, slot, results[accounts.length * 3 + i]),
@@ -231,20 +232,17 @@ export async function createRevmBackend(
 
   /**
    * Run until nothing is cold: each pass reports what it missed, which is
-   * fetched, and the pass runs again. For a transaction (`listed`), the
-   * first pass that misses also asks the node for everything the
-   * transaction reads; the list joins the fetch of whichever pass comes
-   * after it arrives, so a transaction deep in cold state replays a few
-   * times instead of once per level it discovers. A transaction that misses
-   * nothing never asks, and a list that comes too late is dropped: once
-   * the transaction has run, the cache holds its writes.
+   * fetched, and the pass runs again. For a transaction or a call (`reads`),
+   * the first pass that misses also asks the node for everything it reads;
+   * the list joins the fetch of whichever pass comes after it arrives, so
+   * one deep in cold state replays a few times instead of once per level it
+   * discovers. One that misses nothing never asks, and a list that comes too
+   * late is dropped: once a transaction has run, the cache holds its writes.
    */
   async function execWithReplay(
     run: () => string,
-    listed?: Record<string, unknown>,
+    reads?: Reads,
   ): Promise<Envelope> {
-    let asked = false;
-    let arrived: ListEntry[] | undefined;
     for (let i = 0; i < MAX_REPLAY_ITERATIONS; i++) {
       if (signal?.aborted) throw new ErrorException("Execution cancelled");
       const env: Envelope = JSON.parse(run());
@@ -252,12 +250,7 @@ export async function createRevmBackend(
         assertOk(env);
         return env;
       }
-      if (listed && !asked) {
-        asked = true;
-        void askAccessList(listed).then((list) => {
-          arrived = list;
-        });
-      }
+      reads?.ask();
       // A pass's accounts and slots are fetched together, in batches;
       // anything else (a block hash) on its own.
       const accounts: `0x${string}`[] = [];
@@ -278,9 +271,9 @@ export async function createRevmBackend(
           slots.push(miss);
         } else other.push(miss);
       }
+      const arrived = reads?.take();
       if (arrived) {
         const extra = missingFrom(arrived);
-        arrived = [];
         const have = new Set(accounts.map((a) => a.toLowerCase()));
         const haveSlots = new Set(slots.map((m) => slotKey(m.address, m.slot)));
         for (const a of extra.accounts) if (!have.has(a)) accounts.push(a);
@@ -366,6 +359,50 @@ export async function createRevmBackend(
     }
   }
 
+  /** The list of what `call` reads: asked for once, and taken once. */
+  interface Reads {
+    ask(): void;
+    take(): ListEntry[] | undefined;
+  }
+  function readsOf(call: {
+    from: string;
+    to?: string;
+    data?: string;
+    value?: string;
+  }): Reads {
+    let asked = false;
+    let arrived: ListEntry[] | undefined;
+    const reads: Reads = {
+      ask() {
+        if (asked) return;
+        asked = true;
+        void askAccessList({
+          from: call.from,
+          ...(call.to ? { to: call.to } : {}),
+          ...(call.data ? { data: call.data } : {}),
+          ...(call.value ? { value: call.value } : {}),
+        }).then((list) => {
+          arrived = list;
+        });
+      },
+      take() {
+        const list = arrived;
+        arrived = undefined;
+        return list;
+      },
+    };
+    // A contract the fork has not seen has cold state: no pass is needed to
+    // know it, and the list comes while the contract itself is fetched.
+    if (
+      call.to &&
+      call.data &&
+      call.data !== "0x" &&
+      !seededAccounts.has(call.to.toLowerCase())
+    )
+      reads.ask();
+    return reads;
+  }
+
   /** What of a list is not in the fork yet: its accounts never seeded, its
    *  slots neither fetched nor cached. A cached slot may be the run's own
    *  write, which upstream must not overwrite. Asked between passes, when
@@ -443,6 +480,14 @@ export async function createRevmBackend(
     checkTxGas(rules, action.gas);
 
     const from = action.from ?? `0x${"0".repeat(40)}`;
+    const value =
+      action.value !== undefined ? numberToHex(action.value) : undefined;
+    const reads = readsOf({
+      from,
+      to: action.to,
+      data: action.data,
+      value: action.value ? value : undefined,
+    });
     await prefetchAccounts([from as `0x${string}`, action.to]);
     // Checked here, so both backends refuse a fee the same way.
     const fees = chargedFees(action, baseFee);
@@ -450,19 +495,14 @@ export async function createRevmBackend(
       from,
       to: action.to,
       data: action.data,
-      value: action.value !== undefined ? numberToHex(action.value) : undefined,
+      value,
       gas: action.gas !== undefined ? numberToHex(action.gas) : undefined,
       nonce: action.nonce !== undefined ? numberToHex(action.nonce) : undefined,
       maxFeePerGas: fees && numberToHex(fees.maxFeePerGas),
       maxPriorityFeePerGas: fees && numberToHex(fees.maxPriorityFeePerGas),
     });
 
-    const env = await execWithReplay(() => fork.transact(tx), {
-      from,
-      ...(action.to ? { to: action.to } : {}),
-      ...(action.data ? { data: action.data } : {}),
-      ...(action.value ? { value: numberToHex(action.value) } : {}),
-    });
+    const env = await execWithReplay(() => fork.transact(tx), reads);
     if (env.kind === "revert") {
       // The decoded on-chain reason is self-descriptive; the generic prefix
       // is only a fallback for reverts that carry no data.
@@ -502,15 +542,17 @@ export async function createRevmBackend(
 
   async function handleEthCall(params: any[]): Promise<string> {
     const callObj = params[0] ?? {};
+    const from = callObj.from ?? `0x${"0".repeat(40)}`;
+    const reads = readsOf({ ...callObj, from });
     await prefetchAccounts([callObj.from, callObj.to]);
     const tx = JSON.stringify({
-      from: callObj.from ?? `0x${"0".repeat(40)}`,
+      from,
       to: callObj.to,
       data: callObj.data,
       value: callObj.value,
       gas: callObj.gas,
     });
-    const env = await execWithReplay(() => fork.call(tx));
+    const env = await execWithReplay(() => fork.call(tx), reads);
     if (env.kind === "revert") {
       const reason = describeRevertData(env.revertData);
       throw new RevertError(reason ?? "execution reverted", env.revertData);

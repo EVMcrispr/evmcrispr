@@ -144,3 +144,16 @@ describe("chains registry", () => {
     expect(transportUrl(http())).toBeUndefined();
   });
 });
+
+describe("viemChainById", () => {
+  it("gives the first chain that viem has with an id", async () => {
+    const listed = Object.values(await import("viem/chains")) as {
+      id: number;
+    }[];
+    for (const { id } of listed)
+      expect(viemChainById(id)?.name).toBe(
+        (listed.find((chain) => chain.id === id) as any).name,
+      );
+    expect(viemChainById(123456789012)).toBeUndefined();
+  });
+});

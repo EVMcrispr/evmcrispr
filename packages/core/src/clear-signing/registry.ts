@@ -1,3 +1,4 @@
+import { fromBase64url } from "@evmcrispr/sdk/host";
 import { type ClearSigningCopy, COPY_VERSION } from "./types";
 
 let loaded: Promise<ClearSigningCopy | undefined> | undefined;
@@ -12,8 +13,7 @@ export function clearSigningCopy(): Promise<ClearSigningCopy | undefined> {
 
 async function read(): Promise<ClearSigningCopy | undefined> {
   const { default: text } = await import("./_registry");
-  const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-  const json = new Blob([bytes])
+  const json = new Blob([fromBase64url(text)])
     .stream()
     .pipeThrough(new DecompressionStream("gzip"));
   const copy = (await new Response(json).json()) as ClearSigningCopy;

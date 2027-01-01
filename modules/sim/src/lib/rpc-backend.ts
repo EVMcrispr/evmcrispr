@@ -26,7 +26,6 @@ import {
   createBatchFetcher,
   fetchForkBlock,
   rawTransactionAction,
-  resolveLatestBlockNumber,
   rpcFetch,
   type SimBackend,
   type SimBackendOpts,
@@ -125,14 +124,12 @@ export async function createRpcBackend(
   opts: SimBackendOpts,
 ): Promise<SimBackend> {
   const { upstreamRpcUrl, chainId, signal } = opts;
-  const baseBlockNumber = opts.blockNumber
-    ? BigInt(opts.blockNumber)
-    : await resolveLatestBlockNumber(upstreamRpcUrl, signal);
   const forkBlock = await fetchForkBlock(
     upstreamRpcUrl,
-    baseBlockNumber,
+    opts.blockNumber ? BigInt(opts.blockNumber) : "latest",
     signal,
   );
+  const baseBlockNumber = forkBlock.number;
   const { timestamp: baseTimestamp, baseFee } = forkBlock;
   const blockTag = numberToHex(baseBlockNumber);
 

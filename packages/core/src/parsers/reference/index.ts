@@ -1,5 +1,6 @@
 import type { CommandExpressionNode } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
+import { fromBase64url } from "@evmcrispr/sdk/host";
 import wasm from "./_wasm";
 
 /**
@@ -32,8 +33,7 @@ let exports: Exports | null | undefined;
 function load(): Exports | undefined {
   if (exports === undefined) {
     try {
-      const bytes = Uint8Array.from(atob(wasm), (c) => c.charCodeAt(0));
-      const module = new WebAssembly.Module(bytes);
+      const module = new WebAssembly.Module(fromBase64url(wasm));
       exports = new WebAssembly.Instance(module).exports as unknown as Exports;
     } catch {
       exports = null;

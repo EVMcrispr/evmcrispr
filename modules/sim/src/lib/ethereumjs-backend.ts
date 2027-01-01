@@ -29,7 +29,6 @@ import {
   fetchForkBlock,
   padToBytes32,
   rawTransactionAction,
-  resolveLatestBlockNumber,
   rpcFetch,
   rulesOverTime,
   type SimBackend,
@@ -171,18 +170,14 @@ export async function createEthereumJSBackend(
 ): Promise<SimBackend> {
   const { upstreamRpcUrl, chainId, signal } = opts;
 
-  const blockTag: bigint | "earliest" = opts.blockNumber
-    ? BigInt(opts.blockNumber)
-    : await resolveLatestBlockNumber(upstreamRpcUrl, signal);
-
-  let currentBlockNumber = typeof blockTag === "bigint" ? blockTag : 0n;
-  let timestampOffset = 0n;
-
   const forkBlock = await fetchForkBlock(
     upstreamRpcUrl,
-    currentBlockNumber,
+    opts.blockNumber ? BigInt(opts.blockNumber) : "latest",
     signal,
   );
+  const blockTag = forkBlock.number;
+  let currentBlockNumber = blockTag;
+  let timestampOffset = 0n;
   const { timestamp: baseTimestamp, baseFee } = forkBlock;
   const rulesAt = rulesOverTime(upstreamRpcUrl, forkBlock, signal);
   let { rules, defaultGas } = forkBlock;
@@ -461,10 +456,7 @@ export async function createEthereumJSBackend(
           return await rpcFetch(
             upstreamRpcUrl,
             method,
-            [
-              p[0],
-              typeof blockTag === "bigint" ? bigIntToHex(blockTag) : blockTag,
-            ],
+            [p[0], bigIntToHex(blockTag)],
             signal,
           );
         default:

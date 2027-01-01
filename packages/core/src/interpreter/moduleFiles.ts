@@ -34,14 +34,39 @@ function qualified(value: any, module: Module, hidden: Set<string>): any {
   return copy;
 }
 
-/** The definition in a file of a module. Codegen checked the file, so it holds
- *  a `def module` with one definition for each face of its name. `keep` is
- *  told of the nodes, to know what they were read from. */
+interface Read {
+  def: DefValue;
+  ast: AST;
+}
+
+/** What was read of each module, by its text: a file says the same in every
+ *  run, and a definition keeps nothing of the one it is called in. */
+const kept = new WeakMap<object, Map<string, Read>>();
+
+/** The definition in a file of a module. `keep` is told of its nodes, to know
+ *  what they were read from. */
 export function readDefinition(
   module: Module,
   source: string,
   keep: (ast: AST) => void,
 ): DefValue {
+  let files = kept.get(module.constructor);
+  if (!files) {
+    files = new Map();
+    kept.set(module.constructor, files);
+  }
+  let read = files.get(source);
+  if (!read) {
+    read = readFile(module, source);
+    files.set(source, read);
+  }
+  keep(read.ast);
+  return read.def;
+}
+
+/** Codegen checked the file, so it holds a `def module` with one definition for
+ *  each face of its name. */
+function readFile(module: Module, source: string): Read {
   const { ast, errors } = parseScript(source);
   if (errors.length) throw new ErrorException(errors.join("\n"));
   const block = (ast.body[0] as CommandExpressionNode).args.at(-1) as Node & {
@@ -60,7 +85,6 @@ export function readDefinition(
       ],
     };
   });
-  keep({ ...ast, body } as AST);
   const defs = body.map((def) => ({
     live: (def.args[0] as HelperFunctionNode).name?.endsWith("!"),
     def: definitionFrom(module, def).defValue,
@@ -69,7 +93,9 @@ export function readDefinition(
   const live = defs.find((d) => d.live)?.def ?? first.def;
   const known = defs.find((d) => !d.live)?.def;
   // Both faces written out: `@x` is its own, not the one `@x!` gives.
-  return live.kind === "helper" && known?.kind === "helper" && known !== live
-    ? { ...live, plain: known }
-    : live;
+  const def =
+    live.kind === "helper" && known?.kind === "helper" && known !== live
+      ? { ...live, plain: known }
+      : live;
+  return { def, ast: { ...ast, body } as AST };
 }

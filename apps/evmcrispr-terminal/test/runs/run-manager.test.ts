@@ -83,6 +83,52 @@ describe("run manager", () => {
     expect((await t.app.storage.records.getSpace(t.id))?.run).toBeUndefined();
   });
 
+  test("a run is shown as over, and lets go of its lock, once its end is stored", async () => {
+    const t = await setup([{ action: tx(1) }], async () => receipt);
+    const { records } = t.app.storage;
+    const merge = records.mergeTimeline;
+    const answer = Promise.withResolvers<void>();
+    const asked = Promise.withResolvers<void>();
+    records.mergeTimeline = async (id, patch) => {
+      if (patch.runs?.some(({ status }) => status === "success")) {
+        asked.resolve();
+        await answer.promise;
+      }
+      return merge(id, patch);
+    };
+    const started = await t.start();
+    await asked.promise;
+    await settle();
+    expect(t.run(started.runId).record.status).toBe("running");
+    expect(await t.app.locks.isHeld(lockNames.run(t.id))).toBe(true);
+
+    answer.resolve();
+    expect(await started.ended).toBe("success");
+    expect(t.run(started.runId).record.status).toBe("success");
+    expect(await t.app.locks.isHeld(lockNames.run(t.id))).toBe(false);
+    const { runs } = await records.loadTimeline(t.id);
+    expect(runs.at(-1)?.status).toBe("success");
+    expect((await records.getSpace(t.id))?.run).toBeUndefined();
+  });
+
+  for (const [title, answer] of [
+    ["does not answer", () => new Promise<void>(() => {})],
+    ["refuses", async () => Promise.reject(new Error("full"))],
+  ] as const)
+    test(`a run ends also when storage ${title}`, async () => {
+      const t = await setup([{ action: tx(1) }], async () => receipt);
+      const { records } = t.app.storage;
+      const merge = records.mergeTimeline;
+      records.mergeTimeline = (id, patch) =>
+        patch.runs?.some(({ status }) => status === "success")
+          ? answer()
+          : merge(id, patch);
+      const started = await t.start();
+      expect(await started.ended).toBe("success");
+      expect(t.run(started.runId).record.status).toBe("success");
+      expect(await t.app.locks.isHeld(lockNames.run(t.id))).toBe(false);
+    });
+
   test("what a line is busy with is shown, never stored, and gone when the run ends", async () => {
     const answer = Promise.withResolvers<unknown>();
     const t = await setup(

@@ -121,6 +121,78 @@ describe("fork rules", () => {
     });
   }
 
+  /** A node whose head is 100 when the block is asked for, and `head` when
+   *  what goes with it is. */
+  const moving = (head: number, history = true) => {
+    const asked: [string, unknown][] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const { id, method, params } = (await request.json()) as any;
+        const tag = params[method === "eth_getBlockByNumber" ? 0 : 1];
+        asked.push([method, tag]);
+        const at = tag === "latest" ? head : Number(tag);
+        const result =
+          method === "eth_getBlockByNumber"
+            ? { number: "0x64", timestamp: "0x1000" }
+            : method === "eth_feeHistory"
+              ? history && {
+                  oldestBlock: toHex(at),
+                  baseFeePerBlobGas: [toHex(at * 10)],
+                }
+              : at === 100
+                ? toHex(255, { size: 32 })
+                : "0x";
+        return Response.json(
+          result
+            ? { jsonrpc: "2.0", id, result }
+            : { jsonrpc: "2.0", id, error: { code: -32601, message: "no" } },
+        );
+      },
+    });
+    return {
+      url: `http://127.0.0.1:${server.port}`,
+      asked,
+      stop: () => server.stop(),
+    };
+  };
+
+  it("reads the latest block and what goes with it at once", async () => {
+    const node = moving(100);
+    try {
+      const block = await fetchForkBlock(node.url, "latest");
+      expect(block).toMatchObject({
+        number: 100n,
+        blobBaseFee: 1000n,
+        rules: "osaka",
+      });
+      expect(node.asked).toHaveLength(3);
+    } finally {
+      node.stop();
+    }
+  });
+
+  for (const [title, head, history, fee] of [
+    ["a block is added meanwhile", 101, true, 1000n],
+    ["the node does not say of which block", 101, false, 1n],
+  ] as const)
+    it(`asks again for the block it has when ${title}`, async () => {
+      const node = moving(head, history);
+      try {
+        expect(await fetchForkBlock(node.url, "latest")).toMatchObject({
+          number: 100n,
+          blobBaseFee: fee,
+          rules: "osaka",
+        });
+        expect(node.asked.slice(3).map(([, tag]) => tag)).toEqual([
+          "0x64",
+          "0x64",
+        ]);
+      } finally {
+        node.stop();
+      }
+    });
+
   it("gives a transaction the gas the chain would let it have", () => {
     expect(defaultGasFor("prague", 60_000_000n)).toBe(30_000_000n);
     expect(defaultGasFor("osaka", 60_000_000n)).toBe(TX_GAS_LIMIT_CAP);

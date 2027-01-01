@@ -24,6 +24,7 @@
 - A revision row offers View (without loading it), Load in editor, Open in new space and, for a change the assistant made, Restore to before. Loading or restoring a text that was not approved before leaves the script unreviewed.
 - A run is a card in its space's timeline, with its console, and survives a reload. A run left unfinished by a tab that was closed shows as interrupted.
 - A run no longer ends when you open another space or decline in your wallet: it **pauses**, holding its next wallet request, until you press Resume or Cancel. Resume is offered next to the held action: what it will send, to whom, and since when. A run that only follows status boxes, and simulations, keep going. Cancel always ends the run.
+- A run says it is over once its end is stored. Reloading or closing the page the moment it said Done could lose its output, and showed it as interrupted.
 - A space runs in one tab at a time; another tab shows the run and cannot start one. Each run has its own worker.
 - The mobile review's simulation is recorded as a simulated run.
 - `@evmcrispr/sdk`: `ActionReport.status?(state)` and `ActionHoldState`, for a host that holds an action. `@evmcrispr/core`: `ActionHandlerCtx.onStatus?`, the worker protocol's `action-status` message, and `ExecuteOptions.prepareChain` to hold the change of chain asked before a script starts. Errors thrown when the wallet cannot be aligned keep their message and gain a `cause`. Hosts that hold nothing see no change.
@@ -230,6 +231,8 @@ EVML has a specification (`docs/superpowers/specs/2026-12-30-evml-spec-design.md
 - `@ifElse!` and `@orElse!` take a known number beside a signed live one: `@ifElse!($ok! ? $vault::!{pnl()(int256)} : 0)`.
 - `def return` works in a definition called inside a live `if`, and says what to write when it depends on a live condition itself.
 - `--value` follows the rule of the other amounts: the decimals of a calculation are cut, and a negative value is refused (`exec`, `send`, `contracts:deploy`, `acl:execute-scheduled`).
+- A simulation in the browser waits less for the network: the forked block and what goes with it are asked for at once, and what a read needs is asked for ahead, as for a transaction. Supplying to Aave takes about 14 waits where it took 19.
+- A run starts sooner: the WebAssembly file of the parser is decoded in 2 ms where it took 20 (Node 26), and viem's chains are no longer listed in each run.
 - Scripts are read 20 to 100 times faster, by the parser of the EVML reference implementation, written in Rust and compiled to WebAssembly (`packages/core/src/parsers/reference`). A script of 600 lines is read, checked and run in 23 ms, where it took 300. What it does not accept goes to the TypeScript parser, whose messages are the same as before; so does every script where WebAssembly may not be compiled.
 - The columns after a string of several lines are right when its last line has characters other than ASCII.
 - `1e99999999` is refused at once: it froze the page.

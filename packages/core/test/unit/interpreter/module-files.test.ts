@@ -168,6 +168,15 @@ describe("A command that a module has written in EVML", () => {
     ]);
   });
 
+  it("is the same in the next run, with what that one gives it", async () => {
+    await ran(`own:give ${A}`);
+    const { sent, boxes } = await ran(`own:give ${B}`);
+    expect(sent).toMatchObject([{ to: B }]);
+    expect(boxes()).toMatchObject([
+      { title: `Do give to ${B}`, state: "done" },
+    ]);
+  });
+
   it("calls what is of its module, in EVML or not, and then of std", async () => {
     const script = `def exec [x: any] (
   print no

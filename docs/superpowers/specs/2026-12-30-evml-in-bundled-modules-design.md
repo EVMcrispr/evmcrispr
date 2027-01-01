@@ -347,5 +347,10 @@ Different:
   "<newOwner> is not a value for address". One test of `acl` changed for this.
 - The descriptions of the commands start with their title.
 
+Afterwards the definitions of a module were kept between runs. A command in EVML then
+takes 0.2 ms more than in TypeScript, and a helper the same. The first use in a process
+still takes 5 to 10 ms more: about 3.5 to read the file and its signature, and the rest
+is the code of definitions running for the first time.
+
 It found an error that every `def @x!` had: a live value declared as a narrow integer
 (`uint48`) lost the check that it is in range.

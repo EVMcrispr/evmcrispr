@@ -145,4 +145,37 @@ describe("revm prefetch", () => {
     // Asked once: a node without the method is not asked again.
     expect(asked.filter((m) => m === "eth_createAccessList")).toHaveLength(1);
   });
+
+  it("asks for the list of a call with the contract itself, once", async () => {
+    const asked = node(41n);
+    const backend = await createRevmBackend({
+      upstreamRpcUrl: NODE,
+      chainId: 100,
+    });
+    const client = createPublicClient({ transport: backend.transport });
+    const call = () => client.call({ to: COUNTER, data: "0x01" });
+    asked.length = 0;
+    expect(BigInt((await call()).data!)).toBe(42n);
+    // Before any slot was found cold.
+    expect(asked.indexOf("eth_createAccessList")).toBeLessThan(
+      asked.indexOf("eth_getStorageAt"),
+    );
+    asked.length = 0;
+    await call();
+    expect(asked).toEqual([]);
+  });
+
+  it("keeps what the run wrote when several reads meet cold state at once", async () => {
+    node(41n);
+    const backend = await createRevmBackend({
+      upstreamRpcUrl: NODE,
+      chainId: 100,
+    });
+    const client = createPublicClient({ transport: backend.transport });
+    const call = () => client.call({ to: COUNTER, data: "0x01" });
+    const read = await Promise.all([call(), call(), call()]);
+    expect(read.map(({ data }) => BigInt(data!))).toEqual([42n, 42n, 42n]);
+    await backend.handleAction(bump);
+    expect(BigInt((await call()).data!)).toBe(43n);
+  });
 });

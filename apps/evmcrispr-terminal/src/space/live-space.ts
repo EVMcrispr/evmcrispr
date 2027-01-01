@@ -107,8 +107,9 @@ export interface LiveSpace {
   /** Whether `text` is the approved script, or was while this space has
    *  been loaded in this page. Never answered from a timeline entry. */
   wasApproved(text: string): boolean;
-  /** A local change to the timeline: memory, storage and the other copies. */
-  commit(patch: TimelinePatch): void;
+  /** A local change to the timeline: memory, storage and the other copies.
+   *  Resolves once storage has it; memory and the others have it at once. */
+  commit(patch: TimelinePatch): Promise<void>;
   /** The user's review, and the only way a text is approved from outside
    *  this file: `shown` becomes the approved text if it is the script
    *  right now, and is refused (false) otherwise. Whoever asks hands over
@@ -172,7 +173,7 @@ export async function openLiveSpace(
   // Once closed (released, or removed) nothing is written any more: a
   // late writer must not bring back the records of a deleted space.
   let closed = false;
-  const merge = (patch: TimelinePatch, local: boolean) => {
+  const merge = async (patch: TimelinePatch, local: boolean) => {
     if (closed) return;
     const { state, changed } = mergeTimeline(timeline.getState(), patch);
     if (isEmptyPatch(changed)) return;
@@ -181,9 +182,10 @@ export async function openLiveSpace(
     // (the tab that removed it writes the marks; the others re-read).
     if (local && changed.removals.length + changed.forget.length > 0)
       dropChatsOfRemoved(state);
-    void storage.records.mergeTimeline(id, changed);
+    const stored = storage.records.mergeTimeline(id, changed);
     if (local) link.send({ kind: "timeline", patch: changed });
     syncIndex();
+    await stored;
   };
 
   // Joined before loading: what other tabs send meanwhile is kept and
