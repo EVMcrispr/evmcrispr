@@ -330,6 +330,10 @@ const native: BridgeAdapter = {
     return true;
   },
 
+  takesDays(srcChainId, dstChainId) {
+    return this.requiresClaim(srcChainId, dstChainId);
+  },
+
   requiresClaim(srcChainId, dstChainId) {
     const route = routeFor(srcChainId, dstChainId);
     return route?.kind === "op-withdrawal" || route?.kind === "arb-withdrawal";

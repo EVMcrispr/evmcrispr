@@ -127,6 +127,8 @@ export interface BridgeAdapter {
   supports(srcChainId: number, dstChainId: number, token?: Address): boolean;
   /** True when the destination leg needs an explicit `bridges:claim`. */
   requiresClaim(srcChainId: number, dstChainId: number): boolean;
+  /** True when it can only be claimed days after it is sent. */
+  takesDays?(srcChainId: number, dstChainId: number): boolean;
   quote(
     module: Bridges,
     req: BridgeRequest,

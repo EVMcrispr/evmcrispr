@@ -117,7 +117,7 @@ describe("Bridges > following a transfer", () => {
     let used = 0n;
     const { snapshots, value, done } = runOn(
       mainnet.id,
-      `${BRIDGE} => [$transfer]
+      `${BRIDGE} --async true => [$transfer]
 set $before @bridges:status($transfer)
 wait for $transfer
 set $after @bridges:status($transfer)
@@ -163,7 +163,10 @@ bridges:claim $transfer`,
 
   it("follows in a box of its own after a batch", async () => {
     irisState.messages = [attested];
-    const { snapshots, done } = runOn(mainnet.id, `batch (\n  ${BRIDGE}\n)`);
+    const { snapshots, done } = runOn(
+      mainnet.id,
+      `batch (\n  ${BRIDGE} --async true\n)`,
+    );
     await done;
     const [batch, own] = [...ids(snapshots)];
     expect(snapshots.at(-1)).toMatchObject({
@@ -177,7 +180,7 @@ bridges:claim $transfer`,
   it("stops following when the run is cancelled, the transfer going on", async () => {
     irisState.messages = [pending()];
     const controller = new AbortController();
-    const { snapshots, done } = runOn(mainnet.id, BRIDGE, {
+    const { snapshots, done } = runOn(mainnet.id, `${BRIDGE} --async true`, {
       signal: controller.signal,
       onDetail: (detail) => {
         if (detail.startsWith("Waiting for Circle")) controller.abort();
@@ -189,6 +192,39 @@ bridges:claim $transfer`,
       state: "stopped",
       detail: "Stopped following",
     });
+  });
+
+  it("goes on once it can be claimed, and not before", async () => {
+    irisState.messages = [pending()];
+    const seen: string[] = [];
+    const { value, done } = runOn(
+      mainnet.id,
+      `${BRIDGE} => [$transfer]\nset $after @bridges:status($transfer)`,
+      {
+        onDetail: (detail) => {
+          seen.push(detail);
+          if (detail.startsWith("Waiting for Circle"))
+            setTimeout(() => {
+              irisState.messages = [attested];
+            }, 20);
+        },
+      },
+    );
+    await done;
+    expect(value("$after")).toBe("claimable");
+    expect(seen.some((d) => d.startsWith("Waiting for Circle"))).toBe(true);
+  });
+
+  it("stops the script when the run is cancelled while it waits", async () => {
+    irisState.messages = [pending()];
+    const controller = new AbortController();
+    const { done } = runOn(mainnet.id, `${BRIDGE}\nset $after 1`, {
+      signal: controller.signal,
+      onDetail: (detail) => {
+        if (detail.startsWith("Waiting for Circle")) controller.abort();
+      },
+    });
+    await expect(done).rejects.toThrow("ancelled");
   });
 
   it("opens no box of its own when the actions are only collected", async () => {

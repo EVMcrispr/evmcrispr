@@ -13,6 +13,7 @@ import {
   ErrorException,
   encodeAction,
   isContract,
+  LONGEST_WAIT_SECONDS,
   lowerFirst,
   openTask,
   phrase,
@@ -20,6 +21,7 @@ import {
   requireLive,
   tokenAmount,
   tokenMeta,
+  utcLabel,
 } from "@evmcrispr/sdk";
 import { buildApprovalActions, reserveAllowance } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, PublicClient } from "viem";
@@ -74,6 +76,8 @@ export interface OrderRequest {
   deadlineGiven?: boolean;
   /** --no-approve: the owner has approved the relayer itself. */
   skipApproval?: boolean;
+  /** The script goes on once it is filled. */
+  waits?: boolean;
 }
 
 export interface OrderQuote {
@@ -185,9 +189,27 @@ async function orderTask(
     if (!report.simulation)
       task.link("CoW Explorer", explorerLink(req.chainId, uid));
     task.note(by === "presigned" ? PRESIGNING : OPEN);
-    return task.wait(1, { ...made.reading(), of: made });
+    return task.wait(1, {
+      ...made.reading(),
+      of: made,
+      holds: req.waits,
+    });
   };
   return { task, placed, follow };
+}
+
+/** An order that can stay open for long is not one to wait for. */
+async function checkWait(
+  module: Cow,
+  { waits }: Pick<OrderRequest, "waits">,
+  validTo: number,
+): Promise<void> {
+  if (!waits) return;
+  const { timestamp } = await (await module.getClient()).getBlock();
+  if (validTo - Number(timestamp) > LONGEST_WAIT_SECONDS)
+    throw new ErrorException(
+      `the order can stay open until ${utcLabel(validTo)}, too long to wait for: add --async true, or a --deadline within the hour`,
+    );
 }
 
 /** App data an order may carry: none, or the empty document the orderbook
@@ -314,6 +336,7 @@ export async function placeOrder(
           PRESIGN_VALIDITY
       : req.deadline,
   );
+  await checkWait(module, req, validTo);
   const buyToken = req.tokenOut === zeroAddress ? COW_NATIVE_BUY : req.tokenOut;
   const quote = await fetchCowQuote(
     req.chainId,
@@ -509,6 +532,7 @@ export async function placeEthFlowOrder(
           PRESIGN_VALIDITY
       : req.deadline,
   );
+  await checkWait(module, req, validTo);
   const quote = await fetchCowQuote(
     req.chainId,
     {

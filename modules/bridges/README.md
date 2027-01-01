@@ -12,7 +12,7 @@ load bridges
 
 | Command | Description |
 |---------|-------------|
-| [bridges:bridge](src/commands/bridge.md) | Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet. |
+| [bridges:bridge](src/commands/bridge.md) | Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet. Goes on once the transfer arrives or can be claimed, or at once with --async true. |
 | [bridges:claim](src/commands/claim.md) | Finalize a two-step bridge on the destination chain: mint a CCTP transfer once Circle has attested it, or prove and finalize a canonical L2 withdrawal. Run it after switching to the destination chain. |
 
 ## Helpers

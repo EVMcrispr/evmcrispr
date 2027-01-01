@@ -32,13 +32,13 @@ export default defineCommand({
   name: "bridge",
   primaryCall: -1,
   description:
-    "Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet.",
+    "Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet. Goes on once the transfer arrives or can be claimed, or at once with --async true.",
   outputs: [
     {
       name: "transfer",
       type: "task",
       description:
-        "The transfer, or its transaction hash where a text is asked for. `wait for` waits until it arrives or can be claimed; in a simulation it can `deliver`, or be `ready` when it has to be claimed",
+        "The transfer, or its transaction hash where a text is asked for. With --async true, `wait for` waits until it arrives or can be claimed, and in a simulation it can `deliver`, or be `ready` when it has to be claimed",
     },
   ],
   args: [
@@ -94,12 +94,18 @@ export default defineCommand({
       type: "bool",
       description: "Skip the automatic allowance check and approve action",
     },
+    {
+      name: "async",
+      type: "bool",
+      description:
+        "Go on once it is sent, and not when it arrives or can be claimed. An atomic block and a withdrawal that takes days need it",
+    },
   ],
-  batchable: true,
+  waits: "until the transfer arrives or can be claimed",
   async run(
     module: Bridges,
     { amount, token: { value: token }, destChain },
-    { opts, interpreters, report, output },
+    { opts, interpreters, report, output, waits },
   ) {
     const srcChainId = await module.getChainId();
     const dstChainId = resolveChainId(destChain);
@@ -213,6 +219,11 @@ export default defineCommand({
       token,
     });
 
+    if (waits && adapter.takesDays?.(srcChainId, dstChainId))
+      throw new ErrorException(
+        `a withdrawal from ${chainLabel(srcChainId)} takes days, too long to wait for: add --async true`,
+      );
+
     const req = {
       srcChainId,
       dstChainId,
@@ -284,6 +295,7 @@ export default defineCommand({
         ...transfer.reading(),
         simulated: () => phrase("Sent, on its way (simulated)"),
         of: transfer,
+        holds: waits,
       });
   },
 });

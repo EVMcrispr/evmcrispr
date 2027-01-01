@@ -29,7 +29,7 @@ Where a CoW order stands now, as `[status [spent received]]`: waiting (for its o
 load sim
 load cow
 sim:fork --on gnosis (
-  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.5e18 => [$order]
+  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.5e18 --async true => [$order]
   set [$status] @cow:order($order)
   print $status
   wait for $order

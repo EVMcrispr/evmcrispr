@@ -2,7 +2,7 @@
 title: "cow:sell"
 ---
 
-Place a CoW order that sells an exact amount of one token for at least --min of another (or --slippage under CoW's quote, default 0.5%). Solvers fill it later, not in this transaction. An account signs it; a Safe, DAO or other contract pre-signs it on-chain. Approves CoW's vault relayer automatically.
+Place a CoW order that sells an exact amount of one token for at least --min of another (or --slippage under CoW's quote, default 0.5%). Solvers fill it later, not in this transaction, and the script goes on then, or at once with --async true. An account signs it; a Safe, DAO or other contract pre-signs it on-chain. Approves CoW's vault relayer automatically.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,7 +11,7 @@ Smart blocks: cannot be nested. Signed off-chain intent orders cannot execute wi
 ## Syntax
 
 ```evml
-cow:sell <amount> <tokenIn> <to> <tokenOut> [=> [$order]]
+cow:sell <amount> <tokenIn> <to> <tokenOut> [=> [$order $spent $received]]
 ```
 
 ## Arguments
@@ -32,6 +32,7 @@ cow:sell <amount> <tokenIn> <to> <tokenOut> [=> [$order]]
 | `--to` | `address` | Build time | Recipient of the output (defaults to the sender) |
 | `--deadline` | `number` | Build time | Unix timestamp the order is valid until (default: 20 minutes after the latest block; 7 days for an order a contract pre-signs) |
 | `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--async` | `bool` | Build time | Go on once the order is placed, and not when it is filled. An atomic block and an order that is valid for more than an hour need it |
 
 ## Outputs
 
@@ -39,7 +40,18 @@ Name them after the line with `=> [$name]`.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `order` | `task` | The order, or its uid where a text is asked for. `wait for` gives [$spent $received]; in a simulation it can fill (--received for a sell, --spent for a buy), expire or cancel |
+| `order` | `task` | The order, or its uid where a text is asked for. With --async true, `wait for` gives [$spent $received], and in a simulation it can fill (--received for a sell, --spent for a buy), expire or cancel |
+| `spent` | `number` | What the order sold, in base units. Not with `--async true` |
+| `received` | `number` | What it bought, in base units. Not with `--async true` |
+
+## Errors
+
+Failures this command declares. Capture them by name with the refusal arrows `-?/>` or `-/>` — see [Refusal captures](/language/captures/#refusal-captures).
+
+| Error | Description |
+|-------|-------------|
+| `Expired()` | Nobody filled the order before its deadline |
+| `Cancelled()` | The order was cancelled |
 
 <!-- HAND-WRITTEN -->
 
@@ -101,8 +113,20 @@ contract. `cow:buy` cannot pay with the native token.
 An order can also buy the native token (`--to` then receives the native
 currency).
 
-Because the order settles later, an `assert` on a balance right after the
-command sees the balance before the trade.
+## Waiting for it
+
+The next line of the script runs once the order is filled, so it has what
+the order bought. `=> [$order $spent $received]` names the order and what it
+traded. An order that expires or is cancelled stops the script, unless the
+line captures it: `-/> Expired`, `-?/> Cancelled $cancelled`.
+
+`--async true` goes on once the order is placed. `wait for $order` waits
+for it later, and gives `[$spent $received]`. It is needed for an order that
+is valid for more than an hour, which a contract's is without `--deadline`,
+and inside a block that is sent as one transaction.
+
+A simulation fills the order, so there a line that requires `-/> Expired`
+fails. To simulate an expiry, use `--async true` and `sim:trigger $order expire`.
 
 ## The order's box
 
@@ -117,7 +141,8 @@ an error. Check the order on CoW Explorer before placing another one.
 
 Inside `sim:fork` nothing is signed or posted. The quote still comes from
 the live orderbook and the account's own calls run on the fork. The order
-then stays open, as it would live, until the script makes something of it:
+is then filled at its limit before the next line. With `--async true` it
+stays open until the script makes something of it:
 
 - `wait for $order` fills it at its limit.
 - `sim:trigger $order fill --received 0.6e18` says what it gets, within `--min`.
@@ -128,7 +153,7 @@ then stays open, as it would live, until the script makes something of it:
 load sim
 load cow
 sim:fork --on gnosis (
-  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.5e18 => [$order]
+  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.5e18 --async true => [$order]
   sim:trigger $order fill --received 0.6e18
   wait for $order => [$spent $received]
   print $spent $received

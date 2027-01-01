@@ -96,7 +96,7 @@ sim:fork --using ${mode} (
   sim:set-code ${OP_L2_STANDARD_BRIDGE} ${bridge}
   sim:set-code ${OP_L2_MESSAGE_PASSER} ${source}
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 ${zeroAddress} to mainnet --using NativeBridge --receiver ${recipient} => [$tx]
+  bridges:bridge 1e18 ${zeroAddress} to mainnet --using NativeBridge --receiver ${recipient} --async true => [$tx]
   switch mainnet
   sim:set-balance @me 1e18
   sim:set-storage-at ${portal} ${toHex(50, { size: 32 })} 0xdead

@@ -2,7 +2,7 @@
 title: "bridges:bridge"
 ---
 
-Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet.
+Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet. Goes on once the transfer arrives or can be claimed, or at once with --async true.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -32,6 +32,7 @@ bridges:bridge <amount> <token> <to> <destChain> [=> [$transfer]]
 | `--max-fee` | `number` | Build time | Abort when the bridge fee, in base units of <token>, exceeds this bound |
 | `--remote-token` | `address` | Build time | Destination-chain address of <token> (NativeBridge ERC-20 transfers only) |
 | `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--async` | `bool` | Build time | Go on once it is sent, and not when it arrives or can be claimed. An atomic block and a withdrawal that takes days need it |
 
 ## Outputs
 
@@ -39,7 +40,7 @@ Name them after the line with `=> [$name]`.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `transfer` | `task` | The transfer, or its transaction hash where a text is asked for. `wait for` waits until it arrives or can be claimed; in a simulation it can `deliver`, or be `ready` when it has to be claimed |
+| `transfer` | `task` | The transfer, or its transaction hash where a text is asked for. With --async true, `wait for` waits until it arrives or can be claimed, and in a simulation it can `deliver`, or be `ready` when it has to be claimed |
 
 ## Examples
 
@@ -81,9 +82,23 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
 
 ## Tracking a transfer
 
-Once the transaction is mined, the command's status box follows the transfer until it arrives, until it needs a `bridges:claim`, or until the only thing left is a wait of more than an hour, which it gives the date of. The rest of the script does not wait for it, but the run stays open while it follows: stop it whenever you like, the transfer goes on.
+The next line of the script runs once the transfer arrived, or once it can be claimed with `bridges:claim`. The command's status box says where it stands meanwhile. Cancelling the run stops the script, and the transfer goes on. If the transfer fails, the script stops there.
 
-To act on a transfer from the script that sends it, name it with `=> [$transfer]`. `wait for $transfer` goes on once it arrives or can be claimed, and [@bridges:status](../helpers/status.md) and [bridges:claim](./claim.md) take it. Where a text is asked for it is its transaction hash.
+`--async true` goes on once the transfer is sent, while the box still follows it. Two places need it:
+
+- An atomic block (`batch`, a Safe's block, a proposal, `connect`), which sends nothing until it is over.
+- A canonical withdrawal to Ethereum, which takes days.
+
+To act on a transfer from the script that sends it, name it with `=> [$transfer]`: [@bridges:status](../helpers/status.md) and [bridges:claim](./claim.md) take it. Where a text is asked for it is its transaction hash. To send several at once and go on when all are there:
+
+```evml
+load bridges
+
+switch mainnet
+bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using Across --async true => [$a]
+bridges:bridge 50e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to optimism --using Across --async true => [$b]
+wait for $a $b
+```
 
 To look at it later, the transfer id is the **source-chain transaction hash**:
 
@@ -97,10 +112,9 @@ print @bridges:status($transferId)
 
 ## Simulating a cross-chain script
 
-Inside `sim:fork`, `switch` moves between per-chain forks. A transfer stays on its way until the script makes something of it, as it would live: changing chain, reading or letting time pass do not deliver it.
+Inside `sim:fork`, `switch` moves between per-chain forks. The command makes the transfer go as it should before the next line, as it waits for it live: Across, LayerZero, CCIP and canonical deposits arrive. CCTP and canonical withdrawals to Ethereum become claimable, and the script claims them with `bridges:claim`. The simulation makes the attestation or stands in for the proof.
 
-- `wait for $transfer` makes it go as it should: Across, LayerZero, CCIP and canonical deposits arrive. CCTP and canonical withdrawals to Ethereum become claimable, and the script claims them with `bridges:claim`. The simulation makes the attestation or stands in for the proof.
-- `sim:trigger $transfer deliver` does the same for one that arrives by itself, and `sim:trigger $transfer ready` for one that has to be claimed.
+With `--async true` it stays on its way until the script makes something of it: changing chain, reading or letting time pass do not deliver it. `wait for $transfer` does, and so do `sim:trigger $transfer deliver` for one that arrives by itself and `sim:trigger $transfer ready` for one that has to be claimed.
 
 The whole trip is verifiable with `sim:expect`:
 
@@ -111,7 +125,6 @@ load sim
 switch mainnet
 sim:fork --using anvil (
   bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 => [$transfer]
-  wait for $transfer
   switch base
   sim:set-balance @me 1e18
   bridges:claim $transfer

@@ -2,6 +2,7 @@ import { defineCommand, Num } from "@evmcrispr/sdk";
 import { skipsApproval } from "@evmcrispr/sdk/onchain";
 import type Cow from "..";
 import { orderCommand } from "../order/command";
+import { ORDER_ERRORS } from "../order/errors";
 
 export default defineCommand({
   smartSupport: {
@@ -11,13 +12,27 @@ export default defineCommand({
   },
   name: "sell",
   description:
-    "Place a CoW order that sells an exact amount of one token for at least --min of another (or --slippage under CoW's quote, default 0.5%). Solvers fill it later, not in this transaction. An account signs it; a Safe, DAO or other contract pre-signs it on-chain. Approves CoW's vault relayer automatically.",
+    "Place a CoW order that sells an exact amount of one token for at least --min of another (or --slippage under CoW's quote, default 0.5%). Solvers fill it later, not in this transaction, and the script goes on then, or at once with --async true. An account signs it; a Safe, DAO or other contract pre-signs it on-chain. Approves CoW's vault relayer automatically.",
+  waits: "until the order is filled",
+  errors: ORDER_ERRORS,
   outputs: [
     {
       name: "order",
       type: "task",
       description:
-        "The order, or its uid where a text is asked for. `wait for` gives [$spent $received]; in a simulation it can fill (--received for a sell, --spent for a buy), expire or cancel",
+        "The order, or its uid where a text is asked for. With --async true, `wait for` gives [$spent $received], and in a simulation it can fill (--received for a sell, --spent for a buy), expire or cancel",
+    },
+    {
+      name: "spent",
+      type: "number",
+      waited: true,
+      description: "What the order sold, in base units",
+    },
+    {
+      name: "received",
+      type: "number",
+      waited: true,
+      description: "What it bought, in base units",
     },
   ],
   args: [
@@ -68,11 +83,17 @@ export default defineCommand({
       type: "bool",
       description: "Skip the automatic allowance check and approve action",
     },
+    {
+      name: "async",
+      type: "bool",
+      description:
+        "Go on once the order is placed, and not when it is filled. An atomic block and an order that is valid for more than an hour need it",
+    },
   ],
   async run(
     module: Cow,
     { amount, tokenIn: { value: tokenIn }, tokenOut: { value: tokenOut } },
-    { opts, interpreters, report, output },
+    { opts, interpreters, report, output, waits },
   ) {
     return orderCommand(
       module,
@@ -88,6 +109,7 @@ export default defineCommand({
         recipient: opts.to?.value,
         deadline: opts.deadline,
         skipApproval: skipsApproval(opts),
+        waits,
       },
       output,
     );

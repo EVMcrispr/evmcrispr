@@ -54,7 +54,7 @@ describe("Bridges > cross-chain simulation", () => {
     await evm.interpret(`load sim
 load bridges
 sim:fork --using anvil --as ${USDC_WHALE} (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} => [$tx]
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} --async true => [$tx]
   switch base
   sim:set-balance @me 1e18
   sim:expect @bool(@bridges:status($tx) == "pending")
@@ -80,9 +80,47 @@ sim:fork --using anvil --as ${USDC_WHALE} (
     ).to.be.false;
   }, 180_000);
 
-  const cctp = `bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2`;
+  it("has the funds there on the next line, or what it takes to claim them", async () => {
+    const { evm } = createRunner();
+    const recipient = "0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9";
+    await evm.interpret(`load sim
+load bridges
+sim:fork --using revm --as ${USDC_WHALE} (
+  sim:set-balance @me 10e18
+  switch base
+  sim:set-balance @me 1e18
+  set $before @balance(ETH ${recipient})
+  switch mainnet
+  bridges:bridge 1e15 0x0000000000000000000000000000000000000000 to base --using NativeBridge --receiver ${recipient}
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} => [$usdc]
+  switch base
+  sim:expect @bool(@balance(ETH ${recipient}) == @num($before + 1e15))
+  sim:expect @bool(@bridges:status($usdc) == "claimable")
+  bridges:claim $usdc
+  sim:expect @bool(@get(${USDC_BASE} "balanceOf(address)(uint256)" ${recipient}) == ${AMOUNT})
+)`);
+  }, 180_000);
+
+  it("refuses to wait for a withdrawal that takes days", async () => {
+    const { evm } = createRunner();
+    const error = await evm
+      .interpret(`load sim
+load bridges
+sim:fork --on base --using revm (
+  sim:set-balance @me 10e18
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge
+)`)
+      .then(
+        () => "",
+        (e) => e.message,
+      );
+    expect(error).to.include("a withdrawal from Base takes days");
+  }, 180_000);
+
+  const plain = `bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2`;
+  const cctp = `${plain} --async true`;
   const native =
-    "bridges:bridge 1e15 0x0000000000000000000000000000000000000000 to base --using NativeBridge";
+    "bridges:bridge 1e15 0x0000000000000000000000000000000000000000 to base --using NativeBridge --async true";
   const grouped = (second: string, checks: string) => `load sim
 load bridges
 sim:fork --using revm (
@@ -185,8 +223,7 @@ sim:fork --using revm (
       await evm.interpret(`load sim
 load bridges
 sim:fork --using ${mode} (
-  ${cctp} => [$transfer]
-  wait for $transfer
+  ${plain} => [$transfer]
   switch base
   sim:set-balance @me 1e18
   set $manager @get(${transmitter} "attesterManager()(address)")
@@ -212,7 +249,6 @@ sim:fork --using revm (
   bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} => [$tx]
   switch base --as ${recipient}
   sim:set-balance @me 1e18
-  wait for $tx
   batch (
     bridges:claim $tx
     exec ${USDC_BASE} "transfer(address,uint256)" ${USDC_WHALE} ${AMOUNT + 1n}
@@ -239,12 +275,12 @@ load bridges
 switch base
 sim:fork --using ${mode} (
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} => [$tx]
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} --async true => [$tx]
   switch base --as ${L2_BRIDGE} (
     sim:set-balance @me 1e18
     exec ${DAI_BASE} "mint(address,uint256)" ${USDC_WHALE} 5e18
   )
-  bridges:bridge 5e18 ${DAI_BASE} to mainnet --using NativeBridge --receiver ${recipient} $> $token
+  bridges:bridge 5e18 ${DAI_BASE} to mainnet --using NativeBridge --receiver ${recipient} --async true $> $token
   switch mainnet
   sim:set-balance @me 1e18
   set $before @balance(ETH ${recipient})
@@ -276,9 +312,9 @@ switch arbitrum
 sim:fork --using ${mode} (
   sim:set-balance @me 10e18
   exec ${WETH_ARBITRUM} "deposit()" --value 2e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} => [$ether]
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} --async true => [$ether]
   wait 1
-  bridges:bridge 2e18 ${WETH_MAINNET} to mainnet --using NativeBridge --receiver ${recipient} $> $token
+  bridges:bridge 2e18 ${WETH_MAINNET} to mainnet --using NativeBridge --receiver ${recipient} --async true $> $token
   set $remaining @balance(ETH @me)
   switch mainnet
   sim:set-balance @me 1e18
@@ -307,7 +343,7 @@ sim:fork --using revm --as ${depositor} (
   sim:set-balance @me 2e18
   switch mainnet
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to arbitrum --using NativeBridge => [$tx]
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to arbitrum --using NativeBridge --async true => [$tx]
   switch arbitrum
   sim:expect @bool(@bridges:status($tx) == "pending")
   sim:expect @bool(@balance(ETH @me) == 2e18)
@@ -330,7 +366,6 @@ sim:fork --using revm --as ${depositor} (
   sim:set-balance @me 10e18
   exec ${WETH_MAINNET} "deposit()" --value 1e18
   bridges:bridge 1e18 ${WETH_MAINNET} to arbitrum --using NativeBridge => [$tx]
-  wait for $tx
   switch arbitrum
   sim:expect @bool(@bridges:status($tx) == "done")
   sim:expect @bool(@get(${WETH_ARBITRUM} "balanceOf(address)(uint256)" @me) == 1e18)
@@ -345,7 +380,7 @@ load bridges
 switch arbitrum
 sim:fork --using revm (
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} $> $tx
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} --async true $> $tx
   switch mainnet --as ${recipient}
   sim:set-balance @me 1e18
   batch (
@@ -369,7 +404,7 @@ sim:fork --using revm (
   // Token contracts that reject a plain ETH payment cause the inner
   // relay to fail even though the messenger transaction succeeds.
   for (const [source, destination, receiver, claim] of [
-    ["mainnet", "base", USDC_BASE, "wait for $tx"],
+    ["mainnet", "base", USDC_BASE, ""],
     ["base", "mainnet", USDC_MAINNET, "bridges:claim $tx"],
     [
       "base",
@@ -378,7 +413,7 @@ sim:fork --using revm (
       "batch (\n    bridges:claim $tx\n    send @me --value 1\n  )",
     ],
   ]) {
-    it(`detects a failed messenger relay on ${destination} ${claim}`, async () => {
+    it(`detects a failed messenger relay on ${destination} ${claim || "in the line of the bridge"}`, async () => {
       const { evm } = createRunner();
       const error = await evm
         .interpret(`load sim
@@ -386,7 +421,7 @@ load bridges
 switch ${source}
 sim:fork --using revm (
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to ${destination} --using NativeBridge --receiver ${receiver} => [$tx]
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to ${destination} --using NativeBridge --receiver ${receiver}${claim && " --async true"} => [$tx]
   switch ${destination}
   sim:set-balance @me 1e18
   ${claim}
@@ -408,7 +443,7 @@ load bridges
 switch base
 sim:fork --using revm (
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} $> $tx
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} --async true $> $tx
   switch mainnet
   sim:set-balance @me 1e18
   set $expected @num(@balance(ETH ${recipient}) + 1e18)
@@ -470,8 +505,7 @@ sim:fork --using revm --as ${USDC_WHALE} (
     await evm.interpret(`load sim
 load bridges
 sim:fork --using anvil --as ${USDC_WHALE} (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to arbitrum --using CCIP --receiver ${recipient} => [$transfer]
-  wait for $transfer
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to arbitrum --using CCIP --receiver ${recipient}
   switch arbitrum
   set $balance @get(${USDC_ARBITRUM} "balanceOf(address)(uint256)" ${recipient})
   sim:expect @bool($balance == ${AMOUNT})
@@ -522,7 +556,7 @@ sim:fork --using ethereumjs --as ${broke} (
         `load sim
 load bridges
 sim:fork --using anvil --as ${USDC_WHALE} (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to arbitrum --using ${bridge}
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to arbitrum --using ${bridge} --async true
 )`.replace("arbitrum", bridge === "CCIP" ? "arbitrum" : "base"),
       );
       expect(logs.join("\n")).to.include(said);
@@ -534,7 +568,7 @@ sim:fork --using anvil --as ${USDC_WHALE} (
     await evm.interpret(`load sim
 load bridges
 sim:fork --using revm (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 => [$tx]
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --async true => [$tx]
   sim:trigger $tx ready
   switch base
 )`);

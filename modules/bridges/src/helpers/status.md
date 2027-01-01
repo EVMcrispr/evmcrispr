@@ -53,7 +53,7 @@ load std
 print @bridges:status(0x1111111111111111111111111111111111111111111111111111111111111111)
 ```
 
-Poll a transfer of an earlier script until it is ready to claim, then finalize it on the destination chain. In the script that sends it, `wait for $transfer` does the same:
+Poll a transfer of an earlier script until it is ready to claim, then finalize it on the destination chain. In the script that sends it, `bridges:bridge` waits for that by itself:
 
 ```evml
 load bridges

@@ -42,6 +42,8 @@ export interface OrderArgs {
   recipient?: Address;
   deadline?: unknown;
   skipApproval: boolean;
+  /** The script goes on once it is filled. */
+  waits: boolean;
 }
 
 /** Place the order the command describes, with its approval first. */
@@ -108,6 +110,7 @@ export async function orderCommand(
     deadline,
     deadlineGiven: args.deadline !== undefined,
     skipApproval: args.skipApproval,
+    waits: args.waits,
   };
   return native
     ? placeEthFlowOrder(module, request, report, output)

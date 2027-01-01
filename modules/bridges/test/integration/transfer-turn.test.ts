@@ -15,7 +15,7 @@ const run = (script: string) => {
   return evm.interpret(`load sim\nload bridges\nload safe\n${script}`);
 };
 const bridge = (amount: string, name: string) =>
-  `bridges:bridge ${amount} ${USDC_MAINNET} to base --using CCTPv2 => [${name}]`;
+  `bridges:bridge ${amount} ${USDC_MAINNET} to base --using CCTPv2 --async true => [${name}]`;
 const MESSENGER = "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d";
 
 it("is the one its line made, also when a Safe inside the batch sent it", async () => {

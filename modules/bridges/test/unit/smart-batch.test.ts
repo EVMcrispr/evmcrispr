@@ -99,7 +99,7 @@ describe("smart bridge source calls", () => {
             ? unknown
             : token;
       const action = await compile(
-        `bridges:bridge $amount ${asset} to 10 --receiver $recipient --using ${venue} --no-approve true --max-fee 100`,
+        `bridges:bridge $amount ${asset} to 10 --receiver $recipient --using ${venue} --no-approve true --max-fee 100 --async true`,
       );
       expect(action.plan.steps.length).toBeGreaterThan(1);
       expect(action.plan.steps.at(-1)?.kind).toBe("composable");
@@ -108,19 +108,21 @@ describe("smart bridge source calls", () => {
   it("rejects a negative fee limit even for a fee-free adapter", async () => {
     await expect(
       compile(
-        `bridges:bridge $amount ${token} to 10 --using CCTPv2 --max-fee -1`,
+        `bridges:bridge $amount ${token} to 10 --using CCTPv2 --max-fee -1 --async true`,
       ),
     ).rejects.toThrow("--max-fee must be");
   });
   it("keeps external quote inputs concrete", async () => {
     await expect(
-      compile(`bridges:bridge $amount ${token} to 10 --using Across`),
+      compile(
+        `bridges:bridge $amount ${token} to 10 --using Across --async true`,
+      ),
     ).rejects.toThrow("build-time external quote");
   });
   it("rejects unsupported native lane recipient changes", async () => {
     await expect(
       compile(
-        `bridges:bridge $amount 0x0000000000000000000000000000000000000000 to 42161 --receiver $recipient --using NativeBridge`,
+        `bridges:bridge $amount 0x0000000000000000000000000000000000000000 to 42161 --receiver $recipient --using NativeBridge --async true`,
       ),
     ).rejects.toThrow();
   });
@@ -148,7 +150,7 @@ const answering = (answers: Record<string, Hex>): Hex => {
 
 describe("plain LayerZero quotes", () => {
   const bridge = (max: bigint) =>
-    `bridges:bridge 100 ${unknown} to 10 --using LayerZero --no-approve true --max-fee ${max}`;
+    `bridges:bridge 100 ${unknown} to 10 --using LayerZero --no-approve true --max-fee ${max} --async true`;
   const script = (max: bigint) => `load bridges\n${bridge(max)}`;
 
   it("enforces the token fee after an earlier call in the same batch", async () => {

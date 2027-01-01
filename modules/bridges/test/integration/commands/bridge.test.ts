@@ -63,6 +63,12 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
       preamble: "",
     },
   ],
+  smartCases: [
+    {
+      name: "in a smart batch",
+      script: `bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --async true`,
+    },
+  ],
   cases: [
     {
       name: "approves the TokenMessenger and burns USDC for the destination domain",
