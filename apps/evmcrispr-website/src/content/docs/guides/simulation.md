@@ -200,6 +200,32 @@ sim:fork (
 )
 ```
 
+`wait for $task` is another thing: it goes on once a task ended.
+
+## Orders, Transfers and Other Tasks
+
+An order or a bridge transfer is not over when its transaction is. Name it with
+`=> [$name]` and say what becomes of it. In a simulation nothing happens to it
+by itself, as no solver or relayer is there:
+
+```evml
+load sim
+load bridges
+
+sim:fork --on mainnet (
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 => [$transfer]
+  # Attested, as it would be after some minutes
+  wait for $transfer
+  switch base
+  sim:set-balance @me 1e18
+  bridges:claim $transfer
+)
+```
+
+`wait for` makes it end well. [`sim:trigger`](/reference/sim/commands/trigger)
+says something else: an order that expires, or that fills for more. What is
+still pending when the fork ends is listed, and is no failure.
+
 ## Suggested Assertions
 
 A host can ask a simulation which checks would pin down what the run did:

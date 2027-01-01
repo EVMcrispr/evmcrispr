@@ -32,6 +32,18 @@
 - `@evmcrispr/sdk`: `BatchContext.route` and `outer`, `SimulationSession.openCalls`, `passedOnContext`.
 - `@evmcrispr/sdk`: `task.ask(…, { still })` rechecks a deadline or a nonce before a request and after its answer. `InterpretOptions.carried` and `unseenBy`, for a command that makes its block's actions into something else. `ModuleContext.prepared`.
 
+### Tasks a script can wait for
+
+- `=> [$order]` after a command names the task it gives: a CoW order, a bridge transfer. Where a text is asked for it is its plain value (the order's id, the transaction's hash). `wait for $order` goes on once it ended well, in the box it already has, and fails if it did not. It also stops the script when the next step is too far to wait for (a withdrawal that can be proven in days), and it refuses a task that only a finished `sim:fork` made. `--timeout` ends the wait, not the task. `wait 1h` is unchanged.
+- **Breaking:** a bare `=>` in a line is that arrow: a text that has one is written between quotes.
+- **Breaking:** in a simulation nothing happens to a task by itself. `cow:sell` and `cow:buy` leave their order open, and a bridge transfer stays on its way: a change of chain no longer delivers it. `wait for $task` makes it end well, and the new `sim:trigger $order fill`, `expire` or `cancel` (and `deliver` or `ready` for a transfer) says what happens. What is still pending is said when the fork ends and is in `SimulationResult.pendingTasks`.
+- New `@cow:order`: whether an order is waiting, open, filled, cancelled or expired.
+- `@bridges:status` and `bridges:claim` take the transfer, or the transaction's hash with an index from 0 when it sent several with the same bridge. **Breaking:** the bridge and the source chain of `@bridges:status` are given by name: `@bridges:status($tx adapter:CCTPv2 fromChain:mainnet)`.
+- A simulated CCTP claim does what Circle's attesters would have done in the claim's own box, and puts the fork back if part of it fails.
+- Relays apply to a transfer whatever sent it, also an `exec`.
+- In the terminal, hovering over a command, or over the variable that names its task, shows its box in the last run, for as long as the script is the text that ran.
+- `@evmcrispr/sdk`: `defineTaskKind`, `reference`, `openTask`, `outputs` of `defineCommand`, `defineRelay` and `relays` of `defineModule`, `addNative`, `addToken`, `writeStorage`, `task.prepare` with `compute`, `capture`, `onFork`, `when` and `forEach`, `SimulationSession.transfers`, `act` and `attempt`. `Entry.of`: the line of the command a box is of. `@evmcrispr/core`: `taskCommandAt`. `@evmcrispr/editor`: `EditorProps.run`.
+
 ### What each transaction does (experimental)
 
 - A run can say what each transaction does, in a box of its own below the command's: by the clear signing registry (ERC-7730) when that describes the call, with who describes it, and by its ABI when not. It is off until switched on: **Transaction details** in the menu of a script, or `evmcrispr run --details`. The review and a paused run show the same.

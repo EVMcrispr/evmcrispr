@@ -310,6 +310,32 @@ It throws in an editor preview, a simulation, a dry run and a cancelled run.
 Call it again after anything slow, such as filling the transaction, and
 before signing. What a simulation does instead comes before that call.
 
+A command whose work goes on after its transaction (an order, a transfer) gives
+a task that the script can name with `=>`. Describe its kind once with
+`defineTaskKind`: how to read where it stands (`reading`), what can happen to
+it in a simulation (`events`) and which of those is a good end (`completes`).
+The command declares it in `outputs`, makes it with `reference`, gives it with
+`output(name, task)`, and passes it as `of` to `task.wait`. Call `openTask` once
+what starts it was done. A stage that ends its box while the task goes on says
+so with `next`: `"yours"` when the script has the next step (claim it), `"later"`
+when it is too far to wait for, which `wait for` does not take for a good end. What somebody outside does for a transaction, found
+by its events, is a `defineRelay` in the module's `relays`.
+
+What others would have done on the chain is done on the fork with
+`task.prepare(does, declare)`. `declare` only says what it is made of, and all
+of it is done or nothing:
+
+```ts
+await task.prepare("prepare the attestation", () => {
+  const manager = task.capture(read(transmitter, abi, "attesterManager"));
+  task.onFork([manager], (who) => addNative(who, 10n ** 18n));
+});
+```
+
+`capture` keeps a value as it is at that point; any other is read again after a
+write. `when` chooses and `forEach` repeats, up to its `max`. `task.compute`
+works a value out in TypeScript: it only calculates.
+
 Use these instead of writing them again, so that every module behaves the
 same way:
 
