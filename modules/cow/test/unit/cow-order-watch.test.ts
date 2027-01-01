@@ -180,7 +180,7 @@ describe("Cow > CoWSwap order", () => {
     ]);
   });
 
-  it("reads a simulated order as filled at its limit, without the orderbook", async () => {
+  it("leaves a simulated order open, without asking the orderbook", async () => {
     let reads = 0;
     const { log } = await follow(
       placed(async () => {
@@ -191,8 +191,6 @@ describe("Cow > CoWSwap order", () => {
       true,
     );
     expect(reads).toBe(0);
-    expect(log).toEqual([
-      "Filled at its limit (simulated): 100 WXDAI → 0.5 GNO",
-    ]);
+    expect(log).toEqual(["Open, waiting for a solver (simulated)"]);
   });
 });

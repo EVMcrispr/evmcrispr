@@ -1,5 +1,6 @@
 import "../setup";
 import { describe, expect, it } from "bun:test";
+import type { TaskReference } from "@evmcrispr/sdk";
 import {
   type Address,
   encodeAbiParameters,
@@ -14,7 +15,7 @@ import {
 import type Cow from "../../src";
 import type { CowOrder } from "../../src/order/api";
 import { cowOrderUid, ETH_FLOW } from "../../src/order/api";
-import { placedOrder, type SimCowOrder } from "../../src/order/sim";
+import { type PlacedOrder, placedOrder } from "../../src/order/sim";
 
 const ME: Address = "0x1111111111111111111111111111111111111111";
 const WETH: Address = "0x6A023CCd1ff6F2045C3309768eAd9E68F978f6e1";
@@ -72,17 +73,12 @@ describe("the orders a native sell places", () => {
     sellTokenBalance: "erc20",
     buyTokenBalance: "erc20",
   });
-  const known = [order(1n), order(2n)].map(
-    (o): SimCowOrder => ({
-      chainId: 100,
-      uid: cowOrderUid(100, o, ETH_FLOW),
-      owner: ETH_FLOW,
-      order: o,
-      ethFlow: { owner: ME },
-    }),
-  );
+  const known = [order(1n), order(2n)].map((o) => ({
+    id: cowOrderUid(100, o, ETH_FLOW).toLowerCase(),
+    chainId: 100,
+  })) as TaskReference<PlacedOrder>[];
   const module = {
-    simCowOrders: new Map(known.map((o) => [o.uid.toLowerCase(), o])),
+    placedOrders: new Map(known.map((o) => [o.id, o])),
   } as unknown as Cow;
 
   it("are told apart by their terms, not by who sent them", () => {

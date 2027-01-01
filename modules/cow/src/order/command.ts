@@ -1,4 +1,9 @@
-import type { CommandReport, NodesInterpreters, Task } from "@evmcrispr/sdk";
+import type {
+  CommandReport,
+  NodesInterpreters,
+  Task,
+  TaskReference,
+} from "@evmcrispr/sdk";
 import {
   applySlippageDown,
   applySlippageUp,
@@ -45,6 +50,7 @@ export async function orderCommand(
   interpreters: NodesInterpreters,
   report: CommandReport,
   args: OrderArgs,
+  output: (name: "order", order: TaskReference) => void,
 ): Promise<Task> {
   const { kind, amount, tokenIn, tokenOut } = args;
   if (sameAddress(tokenIn, tokenOut)) {
@@ -104,6 +110,6 @@ export async function orderCommand(
     skipApproval: args.skipApproval,
   };
   return native
-    ? placeEthFlowOrder(module, request, report)
-    : placeOrder(module, request, interpreters, report);
+    ? placeEthFlowOrder(module, request, report, output)
+    : placeOrder(module, request, interpreters, report, output);
 }

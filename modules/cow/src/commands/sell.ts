@@ -12,6 +12,14 @@ export default defineCommand({
   name: "sell",
   description:
     "Place a CoW order that sells an exact amount of one token for at least --min of another (or --slippage under CoW's quote, default 0.5%). Solvers fill it later, not in this transaction. An account signs it; a Safe, DAO or other contract pre-signs it on-chain. Approves CoW's vault relayer automatically.",
+  outputs: [
+    {
+      name: "order",
+      type: "task",
+      description:
+        "The order, or its uid where a text is asked for. `wait for` gives [$spent $received]; in a simulation it can fill (--received for a sell, --spent for a buy), expire or cancel",
+    },
+  ],
   args: [
     {
       name: "amount",
@@ -64,18 +72,24 @@ export default defineCommand({
   async run(
     module: Cow,
     { amount, tokenIn: { value: tokenIn }, tokenOut: { value: tokenOut } },
-    { opts, interpreters, report },
+    { opts, interpreters, report, output },
   ) {
-    return orderCommand(module, interpreters, report, {
-      kind: "exactIn",
-      amount: Num(amount).toBigInt(),
-      tokenIn,
-      tokenOut,
-      limit: opts.min === undefined ? undefined : Num(opts.min).toBigInt(),
-      slippage: opts.slippage === undefined ? undefined : Num(opts.slippage),
-      recipient: opts.to?.value,
-      deadline: opts.deadline,
-      skipApproval: skipsApproval(opts),
-    });
+    return orderCommand(
+      module,
+      interpreters,
+      report,
+      {
+        kind: "exactIn",
+        amount: Num(amount).toBigInt(),
+        tokenIn,
+        tokenOut,
+        limit: opts.min === undefined ? undefined : Num(opts.min).toBigInt(),
+        slippage: opts.slippage === undefined ? undefined : Num(opts.slippage),
+        recipient: opts.to?.value,
+        deadline: opts.deadline,
+        skipApproval: skipsApproval(opts),
+      },
+      output,
+    );
   },
 });

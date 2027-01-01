@@ -390,6 +390,8 @@ export {
   simulatedOutcome,
   simulatedTasks,
   type TaskEnd,
+  type TaskEventContext,
+  type TaskKind,
   type TaskOutcome,
   TaskReference,
   taskOf,

@@ -21,6 +21,7 @@ load cow
 
 | Helper | Returns | Description |
 |--------|---------|-------------|
+| [@cow:order](src/helpers/order.md) | `array` | Where a CoW order stands now, as `[status [spent received]]`: waiting (for its owner to pre-sign it), open, filled, cancelled or expired. The amounts are in base units, and the inner list is empty until the order is filled. It never waits. |
 | [@cow:quote](src/helpers/quote.md) | `number` | What CoW's orderbook quotes for selling an exact amount, in base units of tokenOut, after its fee: the basis of a cow:sell --min. |
 | [@cow:twapParts](src/helpers/twapParts.md) | `string` | JSON page of TWAP parts with exact UIDs, trading windows, submission observations and verified settlement receipts. Offset defaults to 0; limit defaults to 100 (maximum 128). |
 | [@cow:twapStatus](src/helpers/twapStatus.md) | `string` | JSON TWAP status: independent registration, schedule, verified settlement totals, evidence coverage/finality, indexer discovery and current-part submission. Incomplete history reports unknown; expiry never proves fills. |

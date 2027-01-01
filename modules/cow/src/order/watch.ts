@@ -1,5 +1,5 @@
-import type { Reading, Stage } from "@evmcrispr/sdk";
-import { compactAmount, phrase } from "@evmcrispr/sdk";
+import type { Data, Reading, Stage } from "@evmcrispr/sdk";
+import { compactAmount, Num, phrase } from "@evmcrispr/sdk";
 import { formatUnits } from "viem";
 import { averagePrice } from "../twap/watch";
 import type { CowOrder } from "./api";
@@ -19,13 +19,13 @@ export interface CowOrderReading {
   executedBuyAmount: bigint;
 }
 
-interface TokenMeta {
+export interface TokenMeta {
   symbol: string;
   decimals: number;
 }
 
 /** "100 WXDAI → 0.6 GNO (166.67 WXDAI/GNO)". */
-function traded(
+export function traded(
   sold: bigint,
   bought: bigint,
   tokens: { sell: TokenMeta; buy: TokenMeta } | undefined,
@@ -37,6 +37,18 @@ function traded(
   return `${amount(sold, tokens.sell)} → ${amount(bought, tokens.buy)}${price ? ` (${price})` : ""}`;
 }
 
+/** These orders cannot partially fill. A sell spends its exact input, while
+ *  a buy can spend less than its cap. */
+export const isConsistent = (
+  { status, executedSellAmount, executedBuyAmount }: CowOrderReading,
+  order: Pick<CowOrder, "kind" | "sellAmount" | "buyAmount">,
+): boolean =>
+  status === "fulfilled"
+    ? executedBuyAmount >= order.buyAmount &&
+      executedSellAmount <= order.sellAmount &&
+      (order.kind !== "sell" || executedSellAmount === order.sellAmount)
+    : executedBuyAmount === 0n && executedSellAmount === 0n;
+
 export const PRESIGNING = "Waiting for its owner to pre-sign it";
 export const OPEN = "Open, waiting for a solver";
 
@@ -44,8 +56,8 @@ export const OPEN = "Open, waiting for a solver";
  * A CoWSwap order, from the transaction that makes it valid (the approval,
  * and a contract's pre-signature) until it is filled, cancelled or expired.
  * A queued transaction (a Safe proposal) is not the end: the order waits on
- * the orderbook for its pre-signature. In a simulation the fork's stand-in
- * solver filled it at its limit once its transaction ran.
+ * the orderbook for its pre-signature. A simulation leaves it open: what
+ * happens to it is for the script to say.
  */
 export function orderReading({
   read,
@@ -58,10 +70,10 @@ export function orderReading({
   /** What it says when the transaction it needs fails. */
   failure: string;
   validTo: number;
-  /** The order's own amounts: what a simulated fill trades. */
+  /** The order's own amounts, which a fill keeps to. */
   order: Pick<CowOrder, "kind" | "sellAmount" | "buyAmount">;
   tokens?: { sell: TokenMeta; buy: TokenMeta };
-}): Reading {
+}): Reading<Data[]> {
   const eta = { label: "Expires in", due: "Expiring now", until: validTo };
   return {
     every: cowOrderWatchTiming.every,
@@ -72,24 +84,11 @@ export function orderReading({
         ? phrase("Prepared, not sent")
         : phrase("$failure: $reason", { failure, reason: outcome.reason });
     },
-    simulated: () => {
-      const trade = traded(order.sellAmount, order.buyAmount, tokens);
-      // A fill at the limit trades the limit price: no average to show.
-      return phrase("Filled at its limit (simulated)$swapped", {
-        swapped: trade ? `: ${trade.replace(/ \(.*\)$/, "")}` : "",
-      });
-    },
-    read: () => async (): Promise<Stage> => {
-      const { status, executedSellAmount, executedBuyAmount } = await read();
-      // These orders cannot partially fill. A sell spends its exact input,
-      // while a buy can spend less than its cap.
-      const inconsistent =
-        status === "fulfilled"
-          ? executedBuyAmount < order.buyAmount ||
-            executedSellAmount > order.sellAmount ||
-            (order.kind === "sell" && executedSellAmount !== order.sellAmount)
-          : executedBuyAmount !== 0n || executedSellAmount !== 0n;
-      if (inconsistent)
+    simulated: () => phrase("$status (simulated)", { status: OPEN }),
+    read: () => async (): Promise<Stage<Data[]>> => {
+      const reading = await read();
+      const { status, executedSellAmount, executedBuyAmount } = reading;
+      if (!isConsistent(reading, order))
         return {
           detail: phrase(
             "The orderbook reported inconsistent fill amounts. Check the order on CoW Explorer.",
@@ -106,16 +105,22 @@ export function orderReading({
               ? phrase("Filled: $trade", { trade })
               : phrase("Filled"),
             end: "done",
+            value: [Num(executedSellAmount), Num(executedBuyAmount)],
           };
         }
         case "cancelled":
-          return { detail: phrase("Cancelled"), end: "stopped" };
+          return {
+            detail: phrase("Cancelled"),
+            end: "stopped",
+            refusal: "Cancelled",
+          };
         case "expired":
           return {
             detail: phrase("Expired without a fill"),
             end: "failed",
             sure: true,
             skipped: true,
+            refusal: "Expired",
           };
         case "presignaturePending":
           return {

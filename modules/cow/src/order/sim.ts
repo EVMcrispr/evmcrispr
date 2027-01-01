@@ -1,14 +1,16 @@
-import type { Action, Module, Relay } from "@evmcrispr/sdk";
-import { addNative, addToken, defineRelay } from "@evmcrispr/sdk";
+import type { Action, Module, Relay, TaskReference } from "@evmcrispr/sdk";
+import { addNative, addToken, defineRelay, openTask } from "@evmcrispr/sdk";
 import { releaseAllowance } from "@evmcrispr/sdk/onchain";
-import type { Address, Hex } from "viem";
+import type { Address, Hex, Log } from "viem";
 import {
   decodeEventLog,
   encodeFunctionData,
   getAddress,
+  isAddressEqual,
   keccak256,
   parseAbi,
   parseEther,
+  parseEventLogs,
   toEventSelector,
   toHex,
 } from "viem";
@@ -22,36 +24,48 @@ import {
   cowOrderUid,
   ETH_FLOW,
 } from "./api";
+import type { TokenMeta } from "./watch";
 
 /**
- * Inside sim:fork nothing reaches the orderbook: a CoWSwap order is filled
- * on the fork by a stand-in solver, through the settlement contract itself,
- * at the order's limit — the worst price the order accepts. The settlement
- * checks what it checks live (the order's authorisation, the relayer
- * allowance, the owner's balance, validTo), so a script that would leave an
- * order unfillable fails in the simulation.
+ * Inside sim:fork nothing reaches the orderbook: a CoWSwap order stays open
+ * until the script waits for it or says what happens to it, and is then
+ * filled by a stand-in solver, through the settlement contract itself. The
+ * settlement checks what it checks live (the order's authorisation, the
+ * relayer allowance, the owner's balance, validTo), so a script that would
+ * leave an order unfillable fails in the simulation.
  */
 
-/** An order simulated in this run, waiting for its owner's pre-signature. */
-export interface SimCowOrder {
+/** An order as it was placed: what following it or filling it needs. */
+export interface PlacedOrder {
   chainId: number;
   uid: Hex;
+  /** Who the settlement takes it from: EthFlow for a native sell. */
   owner: Address;
   order: CowOrder;
-  /** An EthFlow order: EthFlow owns it and signs it (EIP-1271); `owner` is
-   *  who created it, whose createOrder call makes it fillable. */
-  ethFlow?: { owner: Address };
+  /** Until when it can be filled, which EthFlow keeps to itself. */
+  validTo: number;
+  /** What makes it valid: the signature of an account, the pre-signature
+   *  of a contract, or the call to EthFlow. */
+  by: "signed" | "presigned" | "ethFlow";
+  /** A native sell: who made it, and the order EthFlow knows. */
+  ethFlow?: { owner: Address; order: EthFlowOrder };
+  tokens?: { sell: TokenMeta; buy: TokenMeta };
 }
 
 /** The order was filled or can no longer be: it spends no more of the
  *  allowance it was placed with. */
 export const releaseOrder = (
   module: Module,
-  { uid, owner, order }: Pick<SimCowOrder, "uid" | "owner" | "order">,
+  {
+    chainId,
+    uid,
+    owner,
+    order,
+  }: Pick<PlacedOrder, "chainId" | "uid" | "owner" | "order">,
 ) =>
   releaseAllowance(
     module,
-    { token: order.sellToken, owner, spender: COW_VAULT_RELAYER },
+    { chainId, token: order.sellToken, owner, spender: COW_VAULT_RELAYER },
     uid,
   );
 
@@ -67,8 +81,29 @@ const abi = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function setPreSignature(bytes orderUid, bool signed)",
   "function wrapAll()",
+  "function invalidateOrder(bytes orderUid)",
+  "event Trade(address indexed owner, address sellToken, address buyToken, uint256 sellAmount, uint256 buyAmount, uint256 feeAmount, bytes orderUid)",
   "event PreSignature(address indexed owner, bytes orderUid, bool signed)",
   "function settle(address[] tokens, uint256[] clearingPrices, (uint256 sellTokenIndex, uint256 buyTokenIndex, address receiver, uint256 sellAmount, uint256 buyAmount, uint32 validTo, bytes32 appData, uint256 feeAmount, uint256 flags, uint256 executedAmount, bytes signature)[] trades, (address target, uint256 value, bytes callData)[][3] interactions)",
+]);
+
+/** An order as EthFlow takes it. */
+export interface EthFlowOrder {
+  buyToken: Address;
+  receiver: Address;
+  sellAmount: bigint;
+  buyAmount: bigint;
+  appData: Hex;
+  feeAmount: bigint;
+  validTo: number;
+  partiallyFillable: boolean;
+  quoteId: bigint;
+}
+
+export const ethFlowAbi = parseAbi([
+  "struct EthFlowOrder { address buyToken; address receiver; uint256 sellAmount; uint256 buyAmount; bytes32 appData; uint256 feeAmount; uint32 validTo; bool partiallyFillable; int64 quoteId; }",
+  "function createOrder(EthFlowOrder order) payable returns (bytes32)",
+  "function invalidateOrder(EthFlowOrder order)",
 ]);
 
 const PRE_SIGNATURE_TOPIC = keccak256(
@@ -101,14 +136,14 @@ function tradeFlags(order: CowOrder, eip1271: boolean): bigint {
 
 /**
  * The solver's side of a fill: its allowlisting and gas, the bought tokens
- * it hands over, and the settlement call. With `standInSignature`, the
- * owner first pre-signs the order, standing for the EIP-712 signature an
- * account gives live and a fork cannot produce.
+ * it hands over, and the settlement call. The owner of a signed order first
+ * pre-signs it, standing for the EIP-712 signature an account gives live and
+ * a fork cannot produce.
  */
 export async function simCowFill(
   module: Module,
-  { uid, owner, order, ethFlow }: SimCowOrder,
-  { standInSignature }: { standInSignature: boolean },
+  { uid, owner, order, by, ethFlow }: PlacedOrder,
+  { sold, bought }: { sold: bigint; bought: bigint },
 ): Promise<Action[]> {
   const client = await module.getClient();
   const authenticator = await client.readContract({
@@ -126,7 +161,7 @@ export async function simCowFill(
     addNative(manager, SOLVER_GAS),
     addNative(SIM_SOLVER, SOLVER_GAS),
   ];
-  if (standInSignature)
+  if (by === "signed")
     actions.push({
       from: owner,
       to: COW_SETTLEMENT,
@@ -147,12 +182,12 @@ export async function simCowFill(
   });
 
   if (order.buyToken === COW_NATIVE_BUY) {
-    actions.push(addNative(COW_SETTLEMENT, order.buyAmount));
+    actions.push(addNative(COW_SETTLEMENT, bought));
   } else {
-    actions.push(addToken(order.buyToken, COW_SETTLEMENT, order.buyAmount));
+    actions.push(addToken(order.buyToken, COW_SETTLEMENT, bought));
   }
 
-  // Clearing prices that execute the order exactly at its limit.
+  // Clearing prices at which the order trades exactly these amounts.
   actions.push({
     from: SIM_SOLVER,
     to: COW_SETTLEMENT,
@@ -161,7 +196,7 @@ export async function simCowFill(
       functionName: "settle",
       args: [
         [order.sellToken, order.buyToken],
-        [order.buyAmount, order.sellAmount],
+        [bought, sold],
         [
           {
             sellTokenIndex: 0n,
@@ -202,6 +237,55 @@ export async function simCowFill(
   return actions;
 }
 
+/** What the settlement traded for the order, by its own event. */
+export function tradeOf(
+  receipts: unknown[],
+  uid: Hex,
+): { sold: bigint; bought: bigint } | undefined {
+  const logs = receipts.flatMap(
+    (receipt) => (receipt as { logs?: Log[] } | undefined)?.logs ?? [],
+  );
+  const trade = parseEventLogs({ abi, eventName: "Trade", logs }).find(
+    ({ address, args }) =>
+      isAddressEqual(address, COW_SETTLEMENT) &&
+      args.orderUid.toLowerCase() === uid.toLowerCase(),
+  );
+  return trade && { sold: trade.args.sellAmount, bought: trade.args.buyAmount };
+}
+
+/** What takes an order back on-chain. A native sell gets its amount back,
+ *  from its owner or, once it expired, from anyone. */
+export function cancelActions(
+  { uid, owner, ethFlow }: PlacedOrder,
+  by: "owner" | "anyone",
+): Action[] {
+  if (!ethFlow)
+    return [
+      {
+        from: owner,
+        to: COW_SETTLEMENT,
+        data: encodeFunctionData({
+          abi,
+          functionName: "invalidateOrder",
+          args: [uid],
+        }),
+      },
+    ];
+  const from = by === "owner" ? ethFlow.owner : SIM_SOLVER;
+  return [
+    ...(by === "owner" ? [] : [addNative(from, SOLVER_GAS)]),
+    {
+      from,
+      to: ETH_FLOW,
+      data: encodeFunctionData({
+        abi: ethFlowAbi,
+        functionName: "invalidateOrder",
+        args: [ethFlow.order],
+      }),
+    },
+  ];
+}
+
 /** The order of this run that a log makes fillable: the one a pre-signature
  *  names, or the one whose terms EthFlow logged. Its sender alone would not
  *  tell two of their orders apart. */
@@ -209,7 +293,7 @@ export function placedOrder(
   module: Cow,
   log: { topics: Hex[]; data: Hex },
   chainId: number,
-): SimCowOrder | undefined {
+): TaskReference<PlacedOrder> | undefined {
   const topics = log.topics as [Hex, ...Hex[]];
   let uid: Hex;
   if (topics[0]?.toLowerCase() === ORDER_PLACEMENT_TOPIC) {
@@ -238,13 +322,14 @@ export function placedOrder(
     if (!signed) return undefined;
     uid = orderUid;
   }
-  const order = module.simCowOrders.get(uid.toLowerCase());
+  const order = module.placedOrders.get(uid.toLowerCase());
   return order?.chainId === chainId ? order : undefined;
 }
 
 /**
- * CoW's solver: fills a contract's simulated orders once the fork sees their
- * pre-signature. A same-chain relay works right after the transaction.
+ * Sees the orders that a transaction of the fork makes valid: the ones a
+ * contract pre-signs, and the native sells. From then on a solver can fill
+ * them.
  */
 export const cowSolver: Relay = defineRelay({
   id: "cow",
@@ -256,15 +341,9 @@ export const cowSolver: Relay = defineRelay({
           { topic: ORDER_PLACEMENT_TOPIC, address: ETH_FLOW },
         ]
       : [],
-  recognize: async (module: Cow, log, { srcChainId }) =>
-    placedOrder(module, log, srcChainId)
-      ? { dstChainId: srcChainId }
-      : undefined,
-  deliver: async (module: Cow, log, { dstChainId }) => {
-    const order = placedOrder(module, log, dstChainId);
-    if (!order) return [];
-    module.simCowOrders.delete(order.uid.toLowerCase());
-    await releaseOrder(module, order);
-    return simCowFill(module, order, { standInSignature: false });
+  recognize: async (module: Cow, log, { srcChainId }) => {
+    const order = placedOrder(module, log, srcChainId);
+    if (order) openTask(order);
+    return undefined;
   },
 });
