@@ -2,7 +2,7 @@
 
 Phase 12.8 is a local experiment on chain 31337. A wallet can install a validator, check its grant, revoke it or reset all grants. Each wallet owns its records. There is no registry or shared administrator.
 
-**A grant cannot authorize a payment yet.** The [selection fixture](../modules/frames/test/integration/grants.ts) verifies a signed choice off-chain. The existing `verify(bytes)` still uses the wallet’s original signers. Connecting validators to that function is Phase 12.9. Only the wallet may issue `APPROVE`.
+**A grant cannot authorize a payment yet.** The [selection fixture](../modules/frames/test/integration/grants.ts) verifies a signed choice off-chain. The existing `verify(bytes)` still uses the wallet’s original signers. [Phase 12.9 of the Frames implementation plan](./frames-plan.md#129--reusable-validators-for-current-owners) connects validators to that function. Only the wallet may issue `APPROVE`.
 
 ## Who can change a grant?
 
