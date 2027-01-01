@@ -3,7 +3,23 @@ import {
   ErrorException,
   type Module,
   type NodesInterpreters,
+  type TransactionAction,
 } from "@evmcrispr/sdk";
+import {
+  compileValue,
+  type Expression,
+  type ExpressionInput,
+  getSmartCompileContext,
+  gt,
+  isRuntimeValue,
+  read,
+  runtimeValue,
+  type SmartAmount,
+  smartRead,
+  snapshotSmartAmount,
+  sub,
+  when,
+} from "@evmcrispr/sdk/onchain";
 import type { Address, Log, PublicClient } from "viem";
 import {
   encodeAbiParameters,
@@ -89,11 +105,12 @@ export async function totalLockedBalance(
   account: Address,
 ): Promise<bigint> {
   const client = await module.getClient();
-  const value = await client.getStorageAt({
+  return client.readContract({
     address: deployment.lm,
-    slot: `0x${userLockBaseSlot(deployment, account).toString(16).padStart(64, "0")}`,
+    abi: givpowerAbi,
+    functionName: "userLocks",
+    args: [account],
   });
-  return value ? BigInt(value) : 0n;
 }
 
 export const MAX_LOCK_ROUNDS = 26;
@@ -226,6 +243,61 @@ export async function lockableBalance(
   const vStaked = virtualOf(module, interpreters, chainId, account, "staked");
   const vLocked = virtualOf(module, interpreters, chainId, account, "locked");
   return clamp0(staked + vStaked - (totalLocked + vLocked));
+}
+
+/** The same on-chain, where what came before in the script has happened. */
+export function lockableValue(
+  deployment: GivpowerDeployment,
+  account: ExpressionInput,
+): Expression {
+  const staked =
+    deployment.kind === "garden"
+      ? read(deployment.gGiv!, erc20Abi, "balanceOf", [account])
+      : read(deployment.lm, givpowerAbi, "depositTokenBalance", [account]);
+  const locked = read(deployment.lm, givpowerAbi, "userLocks", [account]);
+  return when(gt(staked, locked), sub(staked, locked), 0n);
+}
+
+/** What `max` is for `lock` and `unstake`: in a smart block, what it is when
+ *  the block runs. */
+export async function maxLockable(
+  module: Giveth,
+  interpreters: Pick<NodesInterpreters, "batchContext" | "carried">,
+  chainId: number,
+  deployment: GivpowerDeployment,
+  account: Address,
+): Promise<SmartAmount> {
+  const ctx = getSmartCompileContext(module);
+  if (!ctx)
+    return lockableBalance(module, interpreters, chainId, deployment, account);
+  const value = await compileValue(ctx, lockableValue(deployment, account));
+  if (!isRuntimeValue(value)) throw new Error("expected a live amount");
+  return snapshotSmartAmount(
+    module,
+    runtimeValue(
+      value.param,
+      { type: "uint256" },
+      ctx.interpreters.batchContext!.smartState!.plan.salt,
+    ),
+  );
+}
+
+/** A zero amount does nothing, also one that is known only on-chain. */
+export function unlessZero(
+  module: Giveth,
+  action: TransactionAction,
+  amount: SmartAmount,
+): TransactionAction {
+  const ctx = getSmartCompileContext(module);
+  if (!ctx || !isRuntimeValue(amount)) return action;
+  const holds = smartRead(
+    module,
+    ctx.operators,
+    "gt(uint256,uint256) returns (bool)",
+    [amount, 0n],
+    { type: "bool" },
+  );
+  return { ...action, onlyIf: { holds, says: "if the amount is not zero" } };
 }
 
 /** GIV whose lock round has ended but that still needs a `giveth:unlock`

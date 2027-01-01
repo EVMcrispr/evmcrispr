@@ -8,17 +8,14 @@ import {
   tokenAmount,
   utcLabel,
 } from "@evmcrispr/sdk";
-import {
-  getSmartCompileContext,
-  isRuntimeValue,
-  positiveRuntimeAmount,
-} from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, positiveRuntimeAmount } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
 import { parseAmountOrMax } from "../utils/amounts";
 import {
-  lockableBalance,
   MAX_LOCK_ROUNDS,
+  maxLockable,
   requireGivpower,
+  unlessZero,
   unlockDate,
 } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
@@ -48,10 +45,6 @@ export default defineCommand({
   },
   async run(module: Giveth, { amount, rounds }, { interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
-    if (parsed === "max" && getSmartCompileContext(module))
-      throw new ErrorException(
-        "max requires GIVpower lock storage that has no on-chain view; provide an explicit amount or a supported runtime expression",
-      );
     const numRounds = isRuntimeValue(rounds)
       ? positiveRuntimeAmount(module, rounds)
       : Num(rounds).toBigInt();
@@ -65,22 +58,17 @@ export default defineCommand({
 
     const locked =
       parsed === "max"
-        ? await lockableBalance(
-            module,
-            interpreters,
-            chainId,
-            deployment,
-            account,
-          )
+        ? await maxLockable(module, interpreters, chainId, deployment, account)
         : parsed;
     if (locked === 0n) {
       return;
     }
 
-    const action = encodeAction(deployment.lm, "lock(uint256,uint256)", [
+    const action = unlessZero(
+      module,
+      encodeAction(deployment.lm, "lock(uint256,uint256)", [locked, numRounds]),
       locked,
-      numRounds,
-    ]);
+    );
     if (!isRuntimeValue(locked))
       recordVirtual(module, interpreters, chainId, account, { locked });
     const amountText = tokenAmount(giv, locked);
@@ -101,7 +89,9 @@ export default defineCommand({
           return {
             detail: until
               ? `Locked. It can be unlocked from ${utcLabel(until)}`
-              : "Locked",
+              : isRuntimeValue(locked)
+                ? "There was nothing to lock"
+                : "Locked",
             end: "done",
           };
         },

@@ -2,7 +2,9 @@
 title: "@giveth:lockable"
 ---
 
-Staked GIV an account can lock (or unstake) right now: staked GIV minus everything the GIVpower contract counts as locked, including ended locks that were never unlocked (see @giveth:unlockable). Counts pending stake/lock actions earlier in the script, so it is what `lock max` resolves to.
+Staked GIV an account can lock or unstake now: what it staked minus its locks, ended ones not yet unlocked included (see @giveth:unlockable). It is what `lock max` locks.
+
+**On-chain (`@giveth:lockable!`)**: Reads the stake and the locks on-chain when the block or the assertion runs, so it also counts what runs before it there. The account can be live.
 
 **Returns**: `number`
 

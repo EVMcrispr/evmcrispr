@@ -31,6 +31,7 @@
     "@evmcrispr/sdk": "workspace:^"
   },
   "devDependencies": {
+    "@evmcrispr/module-safe": "workspace:*",
     "@evmcrispr/module-std": "workspace:*",
     "@evmcrispr/module-superfluid": "workspace:*",
     "@evmcrispr/module-token": "workspace:*",

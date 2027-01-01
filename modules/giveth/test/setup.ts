@@ -12,6 +12,11 @@ evml.use({
   name: "superfluid",
   load: () => import("@evmcrispr/module-superfluid"),
 });
+// The Safe whose smart blocks lock and unstake what it holds.
+evml.use({
+  name: "safe",
+  load: () => import("@evmcrispr/module-safe"),
+});
 // token (a devDependency) backs the @balance assertions in sim:fork
 // lifecycle tests.
 evml.use({

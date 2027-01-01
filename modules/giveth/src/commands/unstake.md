@@ -30,6 +30,12 @@ giveth:unstake max
 
 <!-- HAND-WRITTEN -->
 
+## In a smart block
+
+`max` is what is not locked when the block reaches the line, so it counts what
+an earlier line staked, locked or unlocked. When nothing can be unstaked then,
+the call is skipped.
+
 ## See Also
 
 - [giveth:stake](stake.md)
