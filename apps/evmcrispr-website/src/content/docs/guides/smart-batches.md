@@ -56,6 +56,8 @@ Write `-> [...]` after a command to name its return values:
 
 Captured variables are available to later commands of the same smart block, also when they were captured inside an `if` or a `loop` of it, and end with the block. `set $copy! $result!` copies one. `$result` and `$result!` are one name, so a script uses one of the two.
 
+A command that makes something it computes on-chain names it the same way, at the end of its line: `cow:twap max … => [$order!]` is the hash of the order it registers.
+
 Older scripts write live variables without the `!`. They still work, with a warning that shows the new form.
 
 Use return capture when a state-changing command produces a value you need later. For a direct `exec` call, include the output types in the function signature: for example, `"deposit(uint256,address) returns (uint256)"` declares a returned share amount, which you can capture with `-> [$shares!]`. For read-only values, use an on-chain helper such as `@balance!(...)` or a `::!` call expression instead of `exec`.

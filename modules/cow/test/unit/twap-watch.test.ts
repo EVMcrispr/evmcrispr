@@ -591,3 +591,46 @@ describe("averagePrice", () => {
     expect(averagePrice(0n, 0n, { sell: usdc, buy: weth })).toBeUndefined();
   });
 });
+
+describe("an order known only from its registration", () => {
+  const confirmed = (receipt?: unknown): WatchContext => ({
+    outcome: { kind: "confirmed", receipt },
+    signal: new AbortController().signal,
+    simulated: true,
+  });
+  const follow = async (
+    watch: WatchContext,
+    order: Parameters<typeof watchTwap>[2],
+  ) => {
+    const { box, log, state } = fakeBox();
+    await watchTwap(box, {} as never, order, watch);
+    return [state(), log.at(-1)];
+  };
+
+  it("is read from the receipt, and its hash is said", async () => {
+    const receipt = { logs: [] };
+    const [state, said] = await follow(confirmed(receipt), async (given) => {
+      expect(given).toBe(receipt);
+      return ref as never;
+    });
+    expect(state).toBe("done");
+    expect(said).toContain(`Order ${ref.orderHash}`);
+  });
+
+  it("fails when the transaction registered no such order", async () => {
+    expect(
+      await follow(confirmed({ logs: [] }), async () => undefined),
+    ).toEqual(["failed", "Not registered: its transaction has no such order"]);
+  });
+
+  it("is not looked for when nothing was mined, or no receipt came", async () => {
+    const never = async () => {
+      throw new Error("looked for");
+    };
+    expect((await follow(ctx("reverted"), never))[0]).toBe("failed");
+    expect((await follow(ctx("unknown"), never))[0]).toBe("done");
+    expect((await follow(confirmed(), never))[1]).toContain(
+      "without a receipt",
+    );
+  });
+});

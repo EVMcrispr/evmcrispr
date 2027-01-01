@@ -6,12 +6,15 @@ import {
   defineCommand,
   ErrorException,
   fieldItem,
+  Num,
   phrase,
   tokenLabel,
   tokenMeta,
 } from "@evmcrispr/sdk";
+import { getSmartCompileContext } from "@evmcrispr/sdk/onchain";
 import { erc20Abi, formatUnits, isAddressEqual, toHex } from "viem";
 import type Cow from "..";
+import { COW_VAULT_RELAYER } from "../order/api";
 import {
   DEFAULT_APP_DATA,
   integer,
@@ -19,6 +22,7 @@ import {
   validateSchedule,
 } from "../twap/cow";
 import { TWAP_ERRORS } from "../twap/errors";
+import { liveTwap, minimumOf, minPrice } from "../twap/live";
 import {
   protectedMinimum,
   protectionBps,
@@ -26,7 +30,12 @@ import {
 } from "../twap/preflight";
 import { rememberReference } from "../twap/reference";
 import { resolveTwap } from "../twap/registry";
-import { isSafeAccount, prepareOwnSafe, reserveTwap } from "../twap/safe";
+import {
+  isSafeAccount,
+  prepareOwnSafe,
+  reserveTwap,
+  reserveUnknown,
+} from "../twap/safe";
 import type { TwapReference, TwapSchedule } from "../twap/types";
 import { type TwapNote, watchTwap } from "../twap/watch";
 import { isNative, wrapAction, wrappedNative } from "../utils/wrap";
@@ -35,17 +44,17 @@ export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
-      "Order scheduling, hashing and signed/offline order artifacts require concrete amounts and bounds.",
+      "Only `max` is decided when the block runs: the schedule, the price and the tokens are set before.",
   },
   name: "twap",
   description:
-    "Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit.",
+    "Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min, --min-price or --price-protection. Live preflight is required unless --offline is explicit.",
   args: [
     {
       name: "amount",
       type: ["command", "number"],
       description:
-        "Total sell amount in base units, or the keyword `max` for the Safe's whole balance; rounded down to a multiple of --parts, the remainder stays in the Safe",
+        "Total sell amount in base units, or the keyword `max` for the Safe's whole balance (in a smart block, what it holds at that line); rounded down to a multiple of --parts, the remainder stays in the Safe",
     },
     {
       name: "tokenIn",
@@ -71,7 +80,14 @@ export default defineCommand({
       name: "min",
       type: "number",
       description:
-        "Total minimum output if all parts fill; rounded up per part (exclusive with --price-protection)",
+        "Total minimum output if all parts fill; rounded up per part",
+    },
+    {
+      name: "min-price",
+      type: "number",
+      fractional: true,
+      description:
+        "Minimum output in base units for each whole unit of the token sold; rounded up per part. The only limit for `max` in a smart block",
     },
     {
       name: "price-protection",
@@ -84,7 +100,7 @@ export default defineCommand({
       name: "offline",
       type: "bool",
       description:
-        "Skip external quote, valuation and service checks; requires --min and is mandatory inside sim:fork",
+        "Skip external quote, valuation and service checks; requires --min or --min-price and is mandatory inside sim:fork and for `max` in a smart block",
     },
     {
       name: "allow-small-parts",
@@ -118,7 +134,12 @@ export default defineCommand({
   errors: TWAP_ERRORS,
   completions: { amount: () => [fieldItem("max")] },
   outputs: [
-    { name: "order", type: "bytes32", description: "The hash of the order" },
+    {
+      name: "order",
+      type: "bytes32",
+      description: "The hash of the order",
+      live: { arg: "amount", is: "max" },
+    },
   ],
   async run(
     module: Cow,
@@ -144,16 +165,28 @@ export default defineCommand({
       if (opts[name] === undefined)
         throw new ErrorException(`--${name} is required for TWAP orders`);
     }
-    if ((opts.min === undefined) === (opts["price-protection"] === undefined))
+    const limits = (["min", "min-price", "price-protection"] as const).filter(
+      (name) => opts[name] !== undefined,
+    );
+    if (limits.length !== 1)
       throw new ErrorException(
-        "Exactly one of --min or --price-protection is required",
+        "Exactly one of --min, --min-price or --price-protection is required",
       );
     const offline = opts.offline === true;
-    if (offline && opts.min === undefined)
-      throw new ErrorException("--offline requires --min");
+    if (offline && limits[0] === "price-protection")
+      throw new ErrorException("--offline requires --min or --min-price");
+    const live = amount === "max" && !!getSmartCompileContext(module);
+    if (live && limits[0] !== "min-price")
+      throw new ErrorException(
+        `what \`max\` sells in a smart block is known only when it runs, so --${limits[0]} cannot protect it: use --min-price, what each whole unit sold buys at least`,
+      );
+    if (live && !offline)
+      throw new ErrorException(
+        "`max` in a smart block requires --offline true: no quote is for an amount that is not known yet",
+      );
     if (activeSimMode(module) && !offline)
       throw new ErrorException(
-        "TWAP creation inside sim:fork requires explicit --offline with --min",
+        "TWAP creation inside sim:fork requires explicit --offline with --min or --min-price",
       );
     const allowSmallParts = opts["allow-small-parts"] === true;
     const protection =
@@ -172,8 +205,9 @@ export default defineCommand({
     // `max` sells whatever the Safe holds when the script builds. Inside
     // a Safe block that is the balance before the block executes, so two
     // `max` orders for one token would double count and revert on-chain.
-    const requested =
-      amount !== "max"
+    const requested = live
+      ? 0n
+      : amount !== "max"
         ? integer(amount, "<amount>")
         : native
           ? await client.getBalance({ address: owner })
@@ -186,14 +220,14 @@ export default defineCommand({
     const parts = integer(opts.parts, "--parts");
     const min = opts.min === undefined ? undefined : integer(opts.min, "--min");
     if (parts < 2n) throw new ErrorException("--parts must be at least 2");
-    if (amount === "max" && requested === 0n)
+    if (!live && amount === "max" && requested === 0n)
       fail(
         "NoBalance",
         `${await tokenLabel(module, tokenIn)}: ${owner} holds no balance to sell`,
       );
-    if (requested === 0n || min === 0n)
+    if (!live && (requested === 0n || min === 0n))
       throw new ErrorException("<amount> and --min must be greater than zero");
-    if (requested < parts)
+    if (!live && requested < parts)
       fail(
         "Unfunded",
         { parts },
@@ -210,12 +244,29 @@ export default defineCommand({
         text: `${dust} base unit${dust === 1n ? "" : "s"} of ${await tokenLabel(module, tokenIn)} ${dust === 1n ? "stays" : "stay"} in the Safe`,
       });
     const block = await client.getBlock();
+    const price =
+      opts["min-price"] === undefined
+        ? undefined
+        : minPrice(
+            opts["min-price"],
+            await client.readContract({
+              address: tokenIn,
+              abi: erc20Abi,
+              functionName: "decimals",
+            }),
+          );
     const schedule: TwapSchedule = {
       sellToken: tokenIn,
       buyToken: tokenOut,
       receiver: opts.to?.value ?? owner,
-      partSellAmount: total / parts,
-      minPartLimit: min === undefined ? 1n : (min + parts - 1n) / parts,
+      // A live one is given its amounts when the block runs.
+      partSellAmount: live ? 1n : total / parts,
+      minPartLimit:
+        min !== undefined
+          ? (min + parts - 1n) / parts
+          : price && !live
+            ? minimumOf(total / parts, price)
+            : 1n,
       t0: integer(opts.start ?? "0", "--start"),
       n: parts,
       t: integer(opts.every, "--every"),
@@ -236,16 +287,27 @@ export default defineCommand({
     if (preflight && protection !== undefined)
       schedule.minPartLimit = protectedMinimum(preflight.netBuy, protection);
     const params = provider.buildParams(schedule, salt);
-    const hash = orderHash(params);
-    const ref: TwapReference = {
+    const fixed: TwapReference = {
       version: 1,
       provider: "CoWSwap",
       chainId,
       owner,
       params,
-      orderHash: hash,
+      orderHash: orderHash(params),
     };
-    const setup = await prepareOwnSafe(module, owner, tokenIn, total);
+    const atRun =
+      live && price
+        ? await liveTwap(module, {
+            owner,
+            chainId,
+            schedule,
+            salt,
+            price,
+            native,
+          })
+        : undefined;
+    const sold = atRun?.total ?? total;
+    const setup = await prepareOwnSafe(module, owner, tokenIn, sold);
     validateSchedule(schedule, (await client.getBlock()).timestamp);
     if (preflight && preflight.expiration <= Date.now())
       throw new ErrorException("CoW TWAP quote expired while preparing; retry");
@@ -260,11 +322,24 @@ export default defineCommand({
         text: "Offline: the quote and the service were not checked",
         untilFilled: true,
       });
-    rememberReference(module, ref);
-    output("order", bytes(hash));
-    const actions: Action[] = [...setup.calls, provider.create(params)];
-    if (native) actions.unshift(wrapAction(chainId, total));
-    await reserveTwap(module, ref);
+    const actions: Action[] = [
+      ...setup.calls,
+      atRun?.create ?? provider.create(params),
+    ];
+    if (native) actions.unshift(wrapAction(chainId, sold));
+    const known = async (ref: TwapReference) => {
+      rememberReference(module, ref);
+      await reserveTwap(module, ref);
+    };
+    output("order", atRun?.hash ?? bytes(fixed.orderHash));
+    const settle =
+      atRun &&
+      (await reserveUnknown(
+        module,
+        { chainId, token: tokenIn, owner, spender: COW_VAULT_RELAYER },
+        salt,
+      ));
+    if (!atRun) await known(fixed);
     if (setup.replaced) report.warn(setup.replaced);
     // Follows the order until its schedule ends. `client` is the order's
     // chain, even if the script switches chains afterwards.
@@ -275,8 +350,10 @@ export default defineCommand({
     // "TWAP 4 USDC → WETH": what it sells in total, and for what.
     const title =
       sell && buy
-        ? `TWAP ${compactAmount(formatUnits(total, sell.decimals))} ${sell.symbol} → ${buy.symbol}`
-        : `CoW TWAP ${hash}`;
+        ? `TWAP ${atRun ? "all" : compactAmount(formatUnits(total, sell.decimals))} ${sell.symbol} → ${buy.symbol}`
+        : atRun
+          ? "CoW TWAP"
+          : `CoW TWAP ${fixed.orderHash}`;
     // Shown only once the registration is confirmed, after its carrier.
     const entry = report.entry({
       title,
@@ -285,13 +362,32 @@ export default defineCommand({
       showWhenConfirmed: true,
     });
     const tokens = sell && buy ? { sell, buy } : undefined;
-    entry.watch((watch) =>
-      watchTwap(entry, client, ref, watch, {
+    if (tokens && opts["min-price"] !== undefined)
+      notes.push({
+        text: `At least ${Num(opts["min-price"])
+          .div(Num.fromBigInt(10n ** BigInt(tokens.buy.decimals)))
+          .toString()} ${tokens.buy.symbol} for each ${tokens.sell.symbol}`,
+      });
+    // What a live one sells, and so its hash, is what its receipt says.
+    const order =
+      atRun &&
+      (async (receipt: unknown) => {
+        const ref = atRun.registered(receipt);
+        if (ref) await known(ref);
+        await settle?.();
+        return ref;
+      });
+    entry.watch(async (watch) => {
+      const { kind } = watch.outcome;
+      // It made no order. One that is not sent yet still may.
+      if (kind !== "confirmed" && kind !== "not-sent" && kind !== "unknown")
+        await settle?.();
+      return watchTwap(entry, client, order ?? fixed, watch, {
         tokens,
         notes,
         note: (text) => report.note(text),
-      }),
-    );
+      });
+    });
     return report
       .task(phrase("Place $title", { title }))
       .send("place the order", actions, { noun: "order" });

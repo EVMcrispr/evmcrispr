@@ -165,7 +165,7 @@
   },
   "cow/twap": {
     "kind": "static",
-    "reason": "Order scheduling, hashing and signed/offline order artifacts require concrete amounts and bounds."
+    "reason": "Only `max` is decided when the block runs: the schedule, the price and the tokens are set before."
   },
   "eez/deploy-proxy": {
     "kind": "static",

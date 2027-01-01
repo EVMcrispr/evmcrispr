@@ -14,7 +14,7 @@ load cow
 |---------|-------------|
 | [cow:buy](src/commands/buy.md) | Place a CoW order that buys an exact amount of a token for at most --max of another (or --slippage over CoW's quote, default 0.5%). Solvers fill it later, not in this transaction, and the script goes on then, or at once with --async true. An account signs it; a Safe, DAO or other contract pre-signs it on-chain. Approves CoW's vault relayer automatically. |
 | [cow:sell](src/commands/sell.md) | Place a CoW order that sells an exact amount of one token for at least --min of another (or --slippage under CoW's quote, default 0.5%). Solvers fill it later, not in this transaction, and the script goes on then, or at once with --async true. An account signs it; a Safe, DAO or other contract pre-signs it on-chain. Approves CoW's vault relayer automatically. |
-| [cow:twap](src/commands/twap.md) | Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit. |
+| [cow:twap](src/commands/twap.md) | Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min, --min-price or --price-protection. Live preflight is required unless --offline is explicit. |
 | [cow:twap-cancel](src/commands/twap-cancel.md) | Cancel a CoW TWAP from the Safe that owns it. Cancellation takes effect when mined; what the order has not sold never left the Safe, and the relayer allowance its other CoW orders share stays. |
 
 ## Helpers

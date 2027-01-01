@@ -21,6 +21,10 @@ sign "hello" => [$signature]
 
 A line that fails gives nothing: its names have no value after it.
 
+Inside a smart block, what a command computes on-chain is named with a `!`, as
+[`cow:twap max`](/reference/cow/commands/twap/) does: `=> [$order!]`. It is for the
+lines after it in that block.
+
 `sign`, `contracts:deploy`, `aragonos:new-dao`, `aragonos:new-token` and
 `aragonos:install` used to take that name as their first argument. They still
 do, and the editor says how the line is written now. A line of theirs whose

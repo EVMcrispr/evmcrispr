@@ -155,4 +155,13 @@ describe("what open orders may still spend of an allowance", () => {
     await reserveAllowance(module, key, "first", 100n);
     expect(await approved(200n, "exact")).toEqual([200n]);
   });
+
+  it("approves nothing after an order whose amount only the chain knows", async () => {
+    const { module, approved } = run(0n);
+    await reserveAllowance(module, key, "max");
+    await expect(approved(5n)).rejects.toThrow("known only once");
+    expect(await reservedAllowance(module, { ...key, owner: OTHER })).toBe(0n);
+    await reserveAllowance(module, key, "max", 7n);
+    expect(await reservedAllowance(module, key)).toBe(7n);
+  });
 });

@@ -2,11 +2,11 @@
 title: "cow:twap"
 ---
 
-Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit.
+Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min, --min-price or --price-protection. Live preflight is required unless --offline is explicit.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
-Smart blocks: build-time inputs only. Order scheduling, hashing and signed/offline order artifacts require concrete amounts and bounds.
+Smart blocks: build-time inputs only. Only `max` is decided when the block runs: the schedule, the price and the tokens are set before.
 
 ## Syntax
 
@@ -18,7 +18,7 @@ cow:twap <amount> <tokenIn> <to> <tokenOut> [=> [$order]]
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the Safe's whole balance; rounded down to a multiple of --parts, the remainder stays in the Safe |
+| `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the Safe's whole balance (in a smart block, what it holds at that line); rounded down to a multiple of --parts, the remainder stays in the Safe |
 | `tokenIn` | `address` | Build time | Token to sell; the zero address sells the native token, which the Safe wraps in the same transaction |
 | `to` | `keyword` | Build time | Keyword `to` |
 | `tokenOut` | `address` | Build time | ERC-20 token to buy |
@@ -29,9 +29,10 @@ cow:twap <amount> <tokenIn> <to> <tokenOut> [=> [$order]]
 |------|------|------------|-------------|
 | `--parts` | `number` | Build time | Required number of equal parts (at least 2) |
 | `--every` | `number` | Build time | Required seconds between parts (1 to 31536000) |
-| `--min` | `number` | Build time | Total minimum output if all parts fill; rounded up per part (exclusive with --price-protection) |
+| `--min` | `number` | Build time | Total minimum output if all parts fill; rounded up per part |
+| `--min-price` | `number` | Build time | Minimum output in base units for each whole unit of the token sold; rounded up per part. The only limit for `max` in a smart block |
 | `--price-protection` | `number` | Build time | Maximum decrease from a fresh per-part quote, in percent (0 to 99.99, exact basis points); freezes a fixed price limit |
-| `--offline` | `bool` | Build time | Skip external quote, valuation and service checks; requires --min and is mandatory inside sim:fork |
+| `--offline` | `bool` | Build time | Skip external quote, valuation and service checks; requires --min or --min-price and is mandatory inside sim:fork and for `max` in a smart block |
 | `--allow-small-parts` | `bool` | Build time | Create the order even when a part is worth less than the network minimum order value; every other live check still runs |
 | `--start` | `number` | Build time | Unix start timestamp; omitted or 0 starts when the registration transaction is mined |
 | `--window` | `number` | Build time | Validity of each part in seconds; omitted or 0 uses the full interval |
@@ -148,6 +149,41 @@ left over stay in the Safe, and the order's box says how many. The keyword `max`
 sells the Safe's whole balance, read when the script builds: the balance
 before the Safe transaction executes, so keep one `max` order per token.
 
+`--min-price` is the least that **each whole unit sold** buys, in base units of
+the bought token: `--min-price 3e15` asks for 0.003 GNO for each WXDAI. A part's
+minimum is rounded upward, and never less than one base unit.
+
+## All the Safe holds when it runs
+
+In a smart block, `max` is what the Safe holds when the block reaches the line,
+not when the script was written. Tokens that arrive before a proposal is
+executed are sold too, and so is what an earlier line of the block brings:
+
+```evml
+load safe
+load cow
+set $safe 0x1111111111111111111111111111111111111111
+safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 !(
+  cow:twap max @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min-price 3e15 --offline true => [$order!]
+  assert 0xfdaFc9d1902f4e0b84f65F49f244b32b31013b74::!{singleOrders(address,bytes32)(bool) $safe $order!} == true
+)
+```
+
+The parts, the approval and the amount wrapped for the native token all follow
+from that balance. The rest of the division stays in the Safe, and the whole
+transaction reverts when there is not one base unit for each part.
+
+- **Only `--min-price` can protect it.** A total minimum would ask for a worse
+  price the more the Safe holds, and no quote is for an amount that is not
+  known yet. So it requires `--offline true`, and nothing is checked with CoW.
+- **The hash is live:** it is named `=> [$order!]`, for the lines after it in
+  the block. Once the transaction is mined the order's box says it, read from
+  its registration, for `@cow:twapStatus` and `cow:twap-cancel`.
+- **It is the last order of its token until its transaction is mined.** An
+  earlier order of a fixed amount keeps what it sells. A later one of the same
+  Safe is refused, in this block or in another one that is prepared before
+  the run has the receipt.
+
 An order the command deliberately will not create fails before any action
 exists, under one of the names in **Errors** above: `SameToken` for the buy
 token itself, `NoBalance` for a token the Safe does not hold, `Unfunded` for
@@ -191,7 +227,7 @@ every part executes.
 
 ## Live validation and price protection
 
-Specify exactly one of `--min` or `--price-protection`. Online creation requires
+Specify exactly one of `--min`, `--min-price` or `--price-protection`. Online creation requires
 a fresh, unexpired, verified CoW quote for **one part**, with the Safe as its
 ERC-1271 owner and the selected recipient. Invalid quotes, unsupported
 tokens, insufficient fee coverage, missing liquidity, unavailable valuations,
@@ -240,7 +276,7 @@ safe:execute 0x1111111111111111111111111111111111111111 (
 )
 ```
 
-For deliberate offline encoding, use **`--offline true --min <amount>`**.
+For deliberate offline encoding, use **`--offline true`** with `--min` or `--min-price`.
 Boolean options in this DSL take an explicit value. This mode skips external
 quote, valuation, and service checks and prints that fact. Contract, schedule,
 network allowlist, and Safe checks still run against the selected chain.

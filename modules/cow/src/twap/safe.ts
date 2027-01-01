@@ -8,10 +8,12 @@ import {
   tokenLabel,
 } from "@evmcrispr/sdk";
 import {
+  type Allowance,
   buildApprovalActions,
   releaseAllowance,
   reserveAllowance,
   reservedAllowance,
+  type SmartAmount,
 } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, PublicClient } from "viem";
 import {
@@ -87,7 +89,7 @@ export async function prepareOwnSafe(
   module: Cow,
   safe: Address,
   token: Address,
-  total: bigint,
+  total: SmartAmount,
 ): Promise<{
   calls: Action[];
   /** What another order of the Safe loses with these calls. */
@@ -168,8 +170,22 @@ export async function prepareOwnSafe(
   // an order of the Safe this script does not know.
   // A smart block has the approval always, and skips it when the allowance
   // covers the order.
-  if (allowance <= reserved || allowance >= reserved + total) return { calls };
+  const needed = typeof total === "bigint" ? reserved + total : undefined;
+  if (allowance <= reserved || (needed !== undefined && allowance >= needed))
+    return { calls };
   const fmt = await tokenAmountFormatter(module, token);
+  if (needed === undefined)
+    return {
+      calls,
+      replaced: phrase(
+        "$safe allowed CoW's vault relayer $allowed. If this TWAP needs more, that allowance is set to what this script's orders sell, so another CoW order of the Safe selling $symbol may no longer fill.",
+        {
+          safe,
+          allowed: fmt(allowance),
+          symbol: await tokenLabel(module, token),
+        },
+      ),
+    };
   return {
     calls,
     replaced: phrase(
@@ -177,7 +193,7 @@ export async function prepareOwnSafe(
       {
         safe,
         allowed: fmt(allowance),
-        needed: fmt(reserved + total),
+        needed: fmt(needed),
         symbol: await tokenLabel(module, token),
       },
     ),
@@ -199,6 +215,18 @@ const spending = ({ owner, params }: TwapReference) => {
 export async function reserveTwap(module: Cow, order: TwapReference) {
   const { allowance, total, until } = spending(order);
   await reserveAllowance(module, allowance, order.orderHash, total, until);
+}
+
+/** Until its receipt, what an order sells is not known: nothing else may be
+ *  sold of its token. Gives what ends that. */
+export async function reserveUnknown(
+  module: Cow,
+  allowance: Allowance,
+  salt: Hex,
+): Promise<() => Promise<void>> {
+  const id = `live:${salt}`;
+  await reserveAllowance(module, allowance, id);
+  return () => releaseAllowance(module, allowance, id);
 }
 
 export const releaseTwap = (module: Cow, order: TwapReference) =>

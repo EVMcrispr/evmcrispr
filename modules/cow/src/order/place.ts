@@ -23,7 +23,11 @@ import {
   tokenMeta,
   utcLabel,
 } from "@evmcrispr/sdk";
-import { buildApprovalActions, reserveAllowance } from "@evmcrispr/sdk/onchain";
+import {
+  buildApprovalActions,
+  reserveAllowance,
+  reservedAllowance,
+} from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   encodeFunctionData,
@@ -388,6 +392,8 @@ export async function placeOrder(
       order.sellAmount,
       BigInt(order.validTo),
     );
+  // Refuses it after an order that sells all there is, approved or not.
+  await reservedAllowance(module, spending);
   const approvals = req.skipApproval
     ? []
     : await buildApprovalActions(

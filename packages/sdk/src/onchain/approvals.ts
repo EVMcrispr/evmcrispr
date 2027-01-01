@@ -1,9 +1,11 @@
 import type { Address, PublicClient } from "viem";
 import { erc20Abi, parseAbiItem, zeroAddress } from "viem";
+import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import type { Action, TransactionAction } from "../types";
 import { described } from "../utils/described";
 import { encodeAction } from "../utils/encoders";
+import { tokenLabel } from "../utils/format";
 import { Num } from "../utils/Num";
 import { phrase, tokenAmount } from "../utils/phrase";
 import { getSmartCompileContext, smartAnd } from "./smart";
@@ -62,7 +64,8 @@ export interface Allowance {
 
 /** What an open order may still spend, and the last moment it can. */
 interface Reservation {
-  amount: bigint;
+  /** Absent until the chain says it. */
+  amount?: bigint;
   until?: bigint;
 }
 type Reservations = ReadonlyMap<string, ReadonlyMap<string, Reservation>>;
@@ -98,13 +101,14 @@ async function changeReservations(
  * Record what the order or schedule `id` may still spend of an allowance that
  * it leaves untouched when it is registered, until the timestamp `until` when
  * it has an end. The approvals added after it leave room for it. It changes
- * nothing that is read of the chain.
+ * nothing that is read of the chain. Without an amount, it is known only once
+ * its transaction is mined: until then nothing else can be approved with it.
  */
 export const reserveAllowance = (
   module: Module,
   allowance: Allowance,
   id: string,
-  amount: bigint,
+  amount?: bigint,
   until?: bigint,
 ): Promise<void> =>
   changeReservations(module, allowance, (orders) => {
@@ -134,7 +138,11 @@ export async function reservedAllowance(
       ({ until }) => until === undefined || until >= timestamp,
     );
   }
-  return open.reduce((sum, { amount }) => sum + amount, 0n);
+  if (open.some(({ amount }) => amount === undefined))
+    throw new ErrorException(
+      `an order before it sells an amount of ${await tokenLabel(module, allowance.token)} that is known only once its transaction is mined: put that order last`,
+    );
+  return open.reduce((sum, { amount = 0n }) => sum + amount, 0n);
 }
 
 /** Runs what is only proposed: its orders exist once someone executes it, so

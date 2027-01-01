@@ -805,7 +805,7 @@ ${script("$second")}
       [`cow:twap 12 ${WXDAI} to ${GNO} => [$order]`, "--parts is required"],
       [
         `cow:twap 12 ${WXDAI} to ${GNO} --parts 3 --every 60 => [$order]`,
-        "Exactly one of --min or --price-protection",
+        "Exactly one of --min, --min-price or --price-protection",
       ],
       [script().replace(total.toString(), "2"), "at least --parts"],
       [script().replace("--parts 3", "--parts 2.5"), "whole number"],
