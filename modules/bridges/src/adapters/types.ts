@@ -2,7 +2,7 @@ import type {
   Action,
   NodesInterpreters,
   ReceiptLog,
-  RelayHandler,
+  Relay,
   Report,
   Stage,
 } from "@evmcrispr/sdk";
@@ -162,6 +162,6 @@ export interface BridgeAdapter {
     src: SourceTx,
     sent: SentTransfer,
   ): Promise<TransferStage>;
-  /** Sim auto-relay hooks; absent ⇒ sim cannot relay this adapter. */
-  relayHandler?: RelayHandler;
+  /** What a simulation delivers its transfers with. */
+  relay: Required<Pick<Relay, "events" | "recognize" | "deliver">> & Relay;
 }

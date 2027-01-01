@@ -87,7 +87,6 @@ export interface SimulationSession {
   /** What it runs on ("revm", "anvil"…). */
   readonly mode: string;
   readonly scope: SimulationScope;
-  registerRelayHandler(handler: RelayHandler): void;
   transferOf(txHash: Hex, handlerId?: string): SimulatedTransfer | undefined;
   /**
    * Does something on the fork of another chain, then comes back. The
@@ -131,18 +130,9 @@ export interface SimulationProvider {
 export const activeSimMode = (module: Module): string | null =>
   module.context.simulation?.mode ?? null;
 
-/** Deliver what the command sends to another chain, or leaves to an off-chain
- *  service, when a simulation is running. Does nothing outside one. */
-export function registerRelayHandler(
-  module: Module,
-  handler: RelayHandler,
-): void {
-  module.context.simulation?.registerRelayHandler(handler);
-}
-
 /** A transfer a transaction of the running simulation sent. */
 export interface SimulatedTransfer {
-  /** The {@link RelayHandler} that carries it. */
+  /** The {@link Relay} that carries it. */
   handlerId: string;
   /** All the source transaction’s logs, including transfers sharing its hash. */
   txLogs?: ReceiptLog[];
@@ -175,7 +165,7 @@ export interface ReceiptLog {
   data: Hex;
 }
 
-/** A source-chain event a relay handler watches for. */
+/** A source-chain event a relay watches for. */
 export interface RelaySourceEvent {
   /** topic0 (keccak256 of the event signature). */
   topic: Hex;
@@ -183,83 +173,102 @@ export interface RelaySourceEvent {
   address?: Address;
 }
 
-/**
- * What carries a transfer to its destination on the forks of `sim:fork`,
- * given with {@link registerRelayHandler}.
- *
- * Delivery actions may be transaction actions with an arbitrary `from`
- * (executed impersonated on the destination fork), rpc actions using the
- * active mode's admin prefix (`anvil_setBalance`, …), or the two virtual
- * methods the fork's delivery executor implements: `sim_dealToken`
- * [token, to, amountHex] and `sim_addNativeBalance` [address, amountHex].
- */
-export interface RelayHandler {
-  /** Stable identifier, e.g. "cctp-v2" — used to dedupe registrations. */
-  id: string;
-  /** What it is called in a sentence ("CCTP"); its id when not said. */
-  name?: string;
+/** What a relay is told when it prepares the work on the destination. */
+export interface DeliveryContext {
+  srcChainId: number;
+  dstChainId: number;
+  txLogs: ReceiptLog[];
+  /** A claim may be inside a batch or proposal. Match its destination
+   * event to confirm execution even when the outer call changes. */
+  claim?: {
+    /** Stable across retries of this transfer, unique within a run. */
+    sequence: number;
+    /** A batch or proposal will send this claim. */
+    collected?: boolean;
+    /** Temporary contracts during execution. With a shadow, park the
+     *  original code there so the replacement can delegate to it. */
+    standIn?(
+      ...contracts: {
+        address: Address;
+        code: Hex;
+        shadow?: Address;
+        balance?: bigint;
+      }[]
+    ): void;
+    confirmedBy(matches: (log: ReceiptLog) => boolean): void;
+  };
+  /** Where the relay says what it leaves out. */
+  report: Report;
+}
+
+/** A relay that works after a transaction, from the events it left. */
+interface RecognizingRelay<M extends Module> {
   /** Events to watch while a fork of `srcChainId` is active. */
-  sourceEvents(srcChainId: number): RelaySourceEvent[];
+  events(srcChainId: number): RelaySourceEvent[];
   /**
    * Decode a matched log into its destination chain. Runs while the SOURCE
    * fork is still active (reads through `module.getClient()` see source
-   * state). Return null to ignore the log. A destination equal to the
-   * source is delivered right after the transaction that emitted the log
-   * (what happens off-chain on the same chain, such as a solver's fill).
-   * With `claim`, it is not delivered by itself: it waits for the script to
-   * claim it, as the real one does ({@link simulatedTransfer}).
+   * state). Return undefined when there is nothing to deliver. A destination
+   * equal to the source is delivered right after the transaction that
+   * emitted the log (what happens off-chain on the same chain, such as a
+   * solver's fill). With `claim`, it is not delivered by itself: it waits
+   * for the script to claim it, as the real one does
+   * ({@link simulatedTransfer}).
    */
-  parse(
+  recognize(
+    module: M,
     log: ReceiptLog,
     ctx: { srcChainId: number; txLogs: ReceiptLog[] },
-  ): Promise<{ dstChainId: number; note?: string; claim?: boolean } | null>;
+  ): Promise<
+    { dstChainId: number; note?: string; claim?: boolean } | undefined
+  >;
   /**
    * Build the destination-leg actions. Runs while the DESTINATION fork is
    * active (`module.getClient()` reads destination state). For a transfer
    * that is claimed, the last transaction is the claim itself, which the
-   * script sends; the simulation does what is before and after it.
+   * script sends; the simulation does what is before and after it. They are
+   * transactions with an arbitrary `from` (sent impersonated) or what only a
+   * fork can do (`addNative`, `addToken`, `writeStorage`). A relay that only
+   * observes has none.
    */
-  buildDelivery(
-    module: Module,
-    log: ReceiptLog,
-    ctx: {
-      srcChainId: number;
-      dstChainId: number;
-      txLogs: ReceiptLog[];
-      /** A claim may be inside a batch or proposal. Match its destination
-       * event to confirm execution even when the outer call changes. */
-      claim?: {
-        /** Stable across retries of this transfer, unique within a run. */
-        sequence: number;
-        /** A batch or proposal will send this claim. */
-        collected?: boolean;
-        /** Temporary contracts during execution. With a shadow, park the
-         *  original code there so the replacement can delegate to it. */
-        standIn?(
-          ...contracts: {
-            address: Address;
-            code: Hex;
-            shadow?: Address;
-            balance?: bigint;
-          }[]
-        ): void;
-        confirmedBy(matches: (log: ReceiptLog) => boolean): void;
-      };
-      /** Where the handler says what it leaves out. */
-      report: Report;
-    },
-  ): Promise<Action[]>;
+  deliver?(module: M, log: ReceiptLog, ctx: DeliveryContext): Promise<Action[]>;
+}
+
+/** A relay that works before a transaction lands. */
+interface ComposingRelay {
+  /**
+   * The transactions `tx` needs before it in its block, or undefined when
+   * this relay has nothing to do with it.
+   */
+  compose(tx: ComposeTx, ctx: ComposeCtx): Promise<ComposeTx[] | undefined>;
+  /**
+   * What to say when a transaction it did not compose, because the fork
+   * traces nothing, reverts with `revertData`: undefined when the revert has
+   * nothing to do with this relay.
+   */
+  explain?(revertData: Hex, chainId: number): string | undefined;
 }
 
 /**
- * Fork composers: what a cross-chain protocol's off-chain operator does
- * before a transaction lands, done on the forks of `sim:fork`.
- *
- * A loaded module offers one as its `forkComposer` property. Before sending
- * a transaction on an anvil or hardhat fork, sim asks each composer; a
- * composer that recognises the transaction does its work on the other forks
- * and returns the transactions that must land before it in the same block.
+ * What works outside the chain for a protocol (a bridge's relayer, an
+ * order's solver, a cross-chain composer), as a simulation stands in for
+ * it. A module lists its relays in `defineModule`, and they apply wherever
+ * it is loaded, whoever sends the transaction.
  */
+export type Relay<M extends Module = Module> = {
+  /** Stable identifier, e.g. "cctp-v2". */
+  id: string;
+  /** What it is called in a sentence ("CCTP"); its id when not said. */
+  name?: string;
+} & (
+  | (RecognizingRelay<M> & Partial<ComposingRelay>)
+  | (ComposingRelay & { [K in keyof RecognizingRelay<M>]?: undefined })
+);
+
+/** Declares a {@link Relay}. */
+export const defineRelay = <M extends Module, const R extends Relay<M>>(
+  relay: R & Relay<M>,
+): R => relay;
 
 /** A transaction, sent from any account (impersonated on the fork). */
 export interface ComposeTx {
@@ -308,19 +317,4 @@ export interface ComposeCtx extends ComposeFork {
   trial(before: ComposeTx[], tx: ComposeTx): Promise<CallFrame>;
   /** Do something on the fork of `chainId`, then come back. */
   onFork<T>(chainId: number, fn: (fork: ComposeFork) => Promise<T>): Promise<T>;
-}
-
-export interface ForkComposer {
-  id: string;
-  /**
-   * The transactions `tx` needs before it in its block, or undefined when
-   * this composer has nothing to do with it.
-   */
-  compose(tx: ComposeTx, ctx: ComposeCtx): Promise<ComposeTx[] | undefined>;
-  /**
-   * What to say when a transaction it did not compose, because the fork
-   * traces nothing, reverts with `revertData`: undefined when the revert has
-   * nothing to do with this composer.
-   */
-  explain?(revertData: Hex, chainId: number): string | undefined;
 }

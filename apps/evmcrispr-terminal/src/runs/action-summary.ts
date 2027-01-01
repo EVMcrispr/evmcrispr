@@ -687,6 +687,14 @@ function describe(action: Action, chains: ChainLookup): ActionDescription {
       calls: [],
       notes: [],
     };
+  if (action.type === "fork")
+    return {
+      title: "Change to the fork",
+      detail: action.does,
+      meta: "Simulation only",
+      calls: [],
+      notes: [],
+    };
   if (action.type === "terminal")
     return {
       title: "Terminal action",

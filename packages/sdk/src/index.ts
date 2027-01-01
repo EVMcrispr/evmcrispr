@@ -27,8 +27,12 @@ export {
 export { Module } from "./Module";
 export {
   type Action,
+  addNative,
+  addToken,
   type BatchedAction,
+  type ForkAction,
   isBatchedAction,
+  isForkAction,
   isRpcAction,
   isSmartBatchAction,
   isTerminalAction,
@@ -38,6 +42,7 @@ export {
   type TerminalAction,
   type TransactionAction,
   type WalletAction,
+  writeStorage,
 } from "./types/actions";
 export {
   type ArrayExpressionNode,
@@ -301,14 +306,14 @@ export {
   type ComposeCtx,
   type ComposeFork,
   type ComposeTx,
-  type ForkComposer,
+  type DeliveryContext,
+  defineRelay,
   type OpenCalls,
   type PendingTask,
   type ReceiptLog,
-  type RelayHandler,
+  type Relay,
   type RelaySourceEvent,
   type RootSimulation,
-  registerRelayHandler,
   type SimulatedTransfer,
   type SimulationProvider,
   type SimulationScope,

@@ -1,7 +1,9 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
+  addNative,
   chainLabel,
   clientFor,
+  defineRelay,
   ErrorException,
   encodeAction,
   phrase,
@@ -383,18 +385,18 @@ const layerzero: BridgeAdapter = {
     );
   },
 
-  relayHandler: {
+  relay: defineRelay({
     id: "lz-oft",
     name: "LayerZero",
-    sourceEvents() {
+    events() {
       return [{ topic: PACKET_SENT_TOPIC, address: LZ_ENDPOINT_V2 }];
     },
 
-    async parse(log) {
+    async recognize(_module, log) {
       const { encodedPayload } = decodePacketSentLog(log.data);
       const packet = decodeLzPacket(encodedPayload);
       const dstChainId = LZ_EID_TO_CHAIN[packet.dstEid];
-      if (dstChainId === undefined) return null;
+      if (dstChainId === undefined) return undefined;
       return {
         dstChainId,
         note: `packet ${packet.guid.slice(0, 10)}… to ${bytes32ToAddress(packet.receiver)}`,
@@ -404,17 +406,13 @@ const layerzero: BridgeAdapter = {
     /** Deliver the packet the way the executor would: impersonate the
      *  destination endpoint calling lzReceive on the receiving OApp. The
      *  OApp's peer check passes because `sender` is the real source OFT. */
-    async buildDelivery(_module, log): Promise<Action[]> {
+    async deliver(_module, log): Promise<Action[]> {
       const { encodedPayload } = decodePacketSentLog(log.data);
       const packet = decodeLzPacket(encodedPayload);
       const receiver = bytes32ToAddress(packet.receiver);
 
       return [
-        {
-          type: "rpc",
-          method: "sim_addNativeBalance",
-          params: [LZ_ENDPOINT_V2, `0x${(10n ** 18n).toString(16)}`],
-        },
+        addNative(LZ_ENDPOINT_V2, 10n ** 18n),
         {
           to: receiver,
           from: LZ_ENDPOINT_V2,
@@ -436,7 +434,7 @@ const layerzero: BridgeAdapter = {
         },
       ];
     },
-  },
+  }),
 };
 
 export { endpointAbi };

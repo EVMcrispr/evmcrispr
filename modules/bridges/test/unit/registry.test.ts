@@ -137,7 +137,7 @@ describe("bridges > adapter registry (unit)", () => {
 
     it("exposes a sim relay handler for every adapter", () => {
       for (const adapter of Object.values(ADAPTERS)) {
-        expect(adapter.relayHandler?.id).toBeString();
+        expect(adapter.relay.id).toBeString();
       }
     });
   });

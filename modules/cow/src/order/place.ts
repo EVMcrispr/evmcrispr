@@ -46,7 +46,7 @@ import {
   orderbookAmount,
   postOrder,
 } from "./api";
-import { registerSimCowSolver, releaseOrder, simCowFill } from "./sim";
+import { releaseOrder, simCowFill } from "./sim";
 import { OPEN, orderReading, PRESIGNING } from "./watch";
 
 /** An order to place: the amounts, bounds and recipient are all known when
@@ -400,7 +400,6 @@ export async function placeOrder(
         owner,
         order,
       });
-      registerSimCowSolver(module);
     }
     task
       .send("approve", approvals, { noun: "approval" })
@@ -595,7 +594,6 @@ export async function placeEthFlowOrder(
       order,
       ethFlow: { owner: req.from },
     });
-    registerSimCowSolver(module);
   }
   const { task, follow } = await orderTask(module, report, req);
   task.send("place the order", action, { noun: "order" });

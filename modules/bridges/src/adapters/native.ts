@@ -1,10 +1,18 @@
-import type { Action, Module, ReceiptLog, RelayHandler } from "@evmcrispr/sdk";
+import type {
+  Action,
+  DeliveryContext,
+  Module,
+  ReceiptLog,
+} from "@evmcrispr/sdk";
 import {
+  addNative,
   chainLabel,
   clientFor,
+  defineRelay,
   ErrorException,
   encodeAction,
   phrase,
+  writeStorage,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, Log } from "viem";
@@ -126,7 +134,7 @@ async function finalizeUnproven(
   module: Module,
   l2ChainId: number,
   log: ReceiptLog,
-  claim: Parameters<RelayHandler["buildDelivery"]>[2]["claim"],
+  claim: DeliveryContext["claim"],
 ): Promise<Action[]> {
   const { portal } = OP_ROUTES[l2ChainId];
   const { args } = decodeEventLog({
@@ -194,18 +202,11 @@ async function finalizeUnproven(
       },
     ];
   }
-  const setSender = (sender: Address): Action => ({
-    type: "rpc",
-    method: "sim_setStorageAt",
-    params: [portal, PORTAL_L2_SENDER_SLOT, pad(sender, { size: 32 })],
-  });
+  const setSender = (sender: Address): Action =>
+    writeStorage(portal, PORTAL_L2_SENDER_SLOT, pad(sender, { size: 32 }));
   return [
     // What it pays out may be kept elsewhere (a lockbox), and its gas.
-    {
-      type: "rpc",
-      method: "sim_addNativeBalance",
-      params: [portal, toHex(args.value + 10n ** 18n)],
-    },
+    addNative(portal, args.value + 10n ** 18n),
     setSender(args.sender),
     {
       from: portal,
@@ -610,11 +611,11 @@ const native: BridgeAdapter = {
     );
   },
 
-  relayHandler: {
+  relay: defineRelay({
     id: "native",
     name: "canonical bridge",
 
-    sourceEvents(srcChainId) {
+    events(srcChainId) {
       if (srcChainId === mainnet.id) {
         return [
           // OP Stack deposits (one portal per L2).
@@ -633,7 +634,7 @@ const native: BridgeAdapter = {
       return [];
     },
 
-    async parse(log, { txLogs }) {
+    async recognize(_module, log, { txLogs }) {
       const topic = log.topics[0]?.toLowerCase();
       if (
         topic === MESSAGE_PASSED_TOPIC.toLowerCase() ||
@@ -645,7 +646,7 @@ const native: BridgeAdapter = {
           (id) =>
             OP_ROUTES[id].portal.toLowerCase() === log.address.toLowerCase(),
         );
-        if (l2ChainId === undefined) return null;
+        if (l2ChainId === undefined) return undefined;
         return { dstChainId: l2ChainId, note: "OP Stack deposit" };
       }
       if (topic === INBOX_MESSAGE_DELIVERED_TOPIC.toLowerCase()) {
@@ -655,14 +656,14 @@ const native: BridgeAdapter = {
           (delivery.kind === "retryable" &&
             !delivery.data.startsWith(toFunctionSelector(l2GatewayAbi[0])))
         )
-          return null;
+          return undefined;
         return { dstChainId: arbitrum.id, note: "Arbitrum deposit" };
       }
-      return null;
+      return undefined;
     },
 
     /** Replay the derived destination transaction the sequencer would run. */
-    async buildDelivery(module, log, ctx): Promise<Action[]> {
+    async deliver(module, log, ctx): Promise<Action[]> {
       const topic = log.topics[0]?.toLowerCase();
 
       if (topic === MESSAGE_PASSED_TOPIC.toLowerCase())
@@ -689,11 +690,7 @@ const native: BridgeAdapter = {
 
         const actions: Action[] = [];
         if (deposit.mint > 0n) {
-          actions.push({
-            type: "rpc",
-            method: "sim_addNativeBalance",
-            params: [from, toHex(deposit.mint)],
-          });
+          actions.push(addNative(from, deposit.mint));
         }
         actions.push({
           from,
@@ -711,26 +708,13 @@ const native: BridgeAdapter = {
       const deposit = arbDelivery(log, ctx.txLogs);
       if (!deposit) throw new ErrorException("No matching Arbitrum deposit");
       if (deposit.kind === "eth") {
-        return [
-          {
-            type: "rpc",
-            method: "sim_addNativeBalance",
-            params: [deposit.to, toHex(deposit.value)],
-          },
-        ];
+        return [addNative(deposit.to, deposit.value)];
       }
 
       const { from, to, value, data } = deposit;
-      return [
-        {
-          type: "rpc",
-          method: "sim_addNativeBalance",
-          params: [from, toHex(value + 10n ** 18n)],
-        },
-        { from, to, value, data },
-      ];
+      return [addNative(from, value + 10n ** 18n), { from, to, value, data }];
     },
-  },
+  }),
 };
 
 /** abi.decode(data, (bytes)) for single-bytes event payloads. */

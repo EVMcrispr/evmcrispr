@@ -3,7 +3,7 @@ import type { BindingsManager } from "../BindingsManager";
 import type { IPFSResolver } from "../IPFSResolver";
 import type { Module } from "../Module";
 import type { ArgDef, ArgType, OptDef } from "../utils/schema";
-import type { SimulationSession } from "../utils/simulation";
+import type { Relay, SimulationSession } from "../utils/simulation";
 import type { EventImportMap } from "../utils/suggestions";
 import type { Value } from "../utils/value";
 import type { Action, TransactionAction } from "./actions";
@@ -516,6 +516,8 @@ export interface IModuleConstructor {
   /** Events this module turns into suggested assertions after a
    *  simulation (codegen'd from `src/events`). */
   readonly events?: EventImportMap;
+  /** Fetches the relays a simulation stands in for it with. */
+  readonly relays?: () => Promise<readonly Relay<any>[]>;
   /** Each command's and helper's code loader, the same ones an instance
    *  calls: a host can fetch a script's commands before it runs them. */
   readonly commandLoaders?: Readonly<Record<string, () => Promise<unknown>>>;

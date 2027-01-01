@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { addNative } from "@evmcrispr/sdk";
 import { readPhrase } from "@evmcrispr/sdk/host";
 import {
   type Address,
@@ -353,9 +354,9 @@ describe("Bridges > a deposit to an OP Stack chain, as its box follows it", () =
 });
 
 describe("Bridges > canonical deposits delivered on a simulated chain", () => {
-  const relay = native.relayHandler!;
+  const relay = native.relay;
   const deliver = (log: Log, txLogs: Log[] = []) =>
-    relay.buildDelivery({} as any, log, { txLogs } as any) as Promise<any[]>;
+    relay.deliver({} as any, log, { txLogs } as any) as Promise<any[]>;
   const eth = fixtures.ethDeposit.logs as unknown as Log[];
   const token = fixtures.tokenDeposit.logs as unknown as Log[];
   const inbox = eth.find((l) => l.topics[0] === INBOX_MESSAGE_DELIVERED_TOPIC)!;
@@ -363,20 +364,31 @@ describe("Bridges > canonical deposits delivered on a simulated chain", () => {
   it("knows where each deposit goes by the contract that logged it", async () => {
     const chains = await Promise.all(
       Object.entries(OP_ROUTES).map(async ([id, { portal }]) => {
-        const to = await relay.parse(deposited({}, portal), {} as any);
+        const to = await relay.recognize(
+          {} as any,
+          deposited({}, portal),
+          {} as any,
+        );
         return [Number(id), to?.dstChainId];
       }),
     );
     for (const [id, to] of chains) expect(to).toBe(id);
-    expect(await relay.parse(deposited({}, BOB), {} as any)).toBeNull();
-    expect((await relay.parse(inbox, { txLogs: eth } as any))?.dstChainId).toBe(
-      arbitrum.id,
-    );
     expect(
-      await relay.parse({ ...inbox, topics: [pad("0x01")] } as Log, {} as any),
-    ).toBeNull();
-    expect(relay.sourceEvents(gnosis.id)).toEqual([]);
-    expect(relay.sourceEvents(mainnet.id).map((e) => e.address)).toEqual([
+      await relay.recognize({} as any, deposited({}, BOB), {} as any),
+    ).toBeUndefined();
+    expect(
+      (await relay.recognize({} as any, inbox, { txLogs: eth } as any))
+        ?.dstChainId,
+    ).toBe(arbitrum.id);
+    expect(
+      await relay.recognize(
+        {} as any,
+        { ...inbox, topics: [pad("0x01")] } as Log,
+        {} as any,
+      ),
+    ).toBeUndefined();
+    expect(relay.events(gnosis.id)).toEqual([]);
+    expect(relay.events(mainnet.id).map((e) => e.address)).toEqual([
       ...Object.values(OP_ROUTES).map((r) => r.portal),
       ARB_INBOX,
     ]);
@@ -391,11 +403,7 @@ describe("Bridges > canonical deposits delivered on a simulated chain", () => {
       gas: 200_000n,
     };
     expect(await deliver(deposited())).toEqual([
-      {
-        type: "rpc",
-        method: "sim_addNativeBalance",
-        params: [ALICE, toHex(AMOUNT)],
-      },
+      addNative(ALICE, AMOUNT),
       call,
     ]);
     // A token deposit locks no ether.
@@ -409,10 +417,11 @@ describe("Bridges > canonical deposits delivered on a simulated chain", () => {
       (l) => l.topics[0] === INBOX_MESSAGE_DELIVERED_TOPIC,
     )!;
     expect(
-      (await relay.parse(ticket, { txLogs: token } as any))?.dstChainId,
+      (await relay.recognize({} as any, ticket, { txLogs: token } as any))
+        ?.dstChainId,
     ).toBe(arbitrum.id);
     const [fund, call] = await deliver(ticket, token);
-    expect(fund.params[0]).toBe(call.from);
+    expect(fund.account).toBe(call.from);
     expect(call).toMatchObject({
       from: getAddress("0x7253f1c8bbf02e6a6bd074e8d564c9a5420a1787"),
       to: getAddress("0x6d2457a4ad276000a615295f7a80f79e48ccd318"),
@@ -432,16 +441,14 @@ describe("Bridges > canonical deposits delivered on a simulated chain", () => {
   });
 
   it("credits only the ETH deposit matching the inbox message number", async () => {
-    expect(await relay.parse(inbox, { txLogs: token } as any)).toBeNull();
+    expect(
+      await relay.recognize({} as any, inbox, { txLogs: token } as any),
+    ).toBeUndefined();
     expect(await deliver(inbox, [...token, ...eth])).toEqual([
-      {
-        type: "rpc",
-        method: "sim_addNativeBalance",
-        params: [
-          getAddress("0xce017f4dea974dcfe41701c22cc359276b13eb16"),
-          "0x34d1f36e8ac89f810",
-        ],
-      },
+      addNative(
+        getAddress("0xce017f4dea974dcfe41701c22cc359276b13eb16"),
+        0x34d1f36e8ac89f810n,
+      ),
     ]);
   });
 });

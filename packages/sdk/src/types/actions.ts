@@ -1,4 +1,4 @@
-import type { Address } from "viem";
+import { type Address, type Hex, numberToHex } from "viem";
 import type {
   PlannedCall,
   SmartBatchAction,
@@ -151,6 +151,45 @@ export interface RpcAction {
 }
 
 /**
+ * What only a fork can do, for a module that stands in for what happens
+ * outside the chain. It is done when its turn comes: a credit adds to what
+ * the account holds by then. A real run refuses it.
+ */
+export type ForkAction = { type: "fork" } & (
+  | { does: "addNative"; account: Address; amount: bigint }
+  | { does: "addToken"; token: Address; account: Address; amount: bigint }
+  | { does: "writeStorage"; address: Address; slot: Hex; value: Hex }
+);
+
+/** Credits `account` with native currency on the fork. */
+export const addNative = (account: Address, amount: bigint): ForkAction => ({
+  type: "fork",
+  does: "addNative",
+  account,
+  amount,
+});
+
+/** Credits `account` with `amount` of an ERC-20 on the fork. */
+export const addToken = (
+  token: Address,
+  account: Address,
+  amount: bigint,
+): ForkAction => ({ type: "fork", does: "addToken", token, account, amount });
+
+/** Writes one storage slot of a contract on the fork. */
+export const writeStorage = (
+  address: Address,
+  slot: Hex,
+  value: Hex | bigint,
+): ForkAction => ({
+  type: "fork",
+  does: "writeStorage",
+  address,
+  slot,
+  value: typeof value === "bigint" ? numberToHex(value, { size: 32 }) : value,
+});
+
+/**
  * A client-side terminal action (e.g. real-time wait, display message).
  */
 export interface TerminalAction {
@@ -165,6 +204,7 @@ export type Action =
   | BatchedAction
   | WalletAction
   | RpcAction
+  | ForkAction
   | TerminalAction;
 
 export function isTransactionAction(
@@ -187,6 +227,10 @@ export function isWalletAction(action: Action): action is WalletAction {
 
 export function isRpcAction(action: Action): action is RpcAction {
   return "type" in action && action.type === "rpc";
+}
+
+export function isForkAction(action: Action): action is ForkAction {
+  return "type" in action && action.type === "fork";
 }
 
 export function isTerminalAction(action: Action): action is TerminalAction {

@@ -11,7 +11,6 @@ import type {
   PendingTask,
   PreparedActions,
   ReceiptLog,
-  RelayHandler,
   Report,
   RootSimulation,
   SimulationScope,
@@ -25,12 +24,14 @@ import {
   detectDelegation,
   ErrorException,
   isBatchedAction,
+  isForkAction,
   isRpcAction,
   isSmartBatchAction,
   isTerminalAction,
   isTransactionAction,
   isWalletAction,
   ProjectionError,
+  phrase,
   RevertError,
   resolveChain,
   synthesizeChain,
@@ -57,7 +58,7 @@ import type { SimMode } from "..";
 import { ARB_SYS, ARB_SYS_BYTECODE, needsArbSys } from "./arb-sys";
 import { type BalanceChange, rawTransactionAction } from "./backend";
 import { foldBalanceChanges, tracedBalanceChanges } from "./balance-changes";
-import { ComposeUnsupported, composersOf } from "./composer";
+import { ComposeUnsupported } from "./composer";
 import {
   DELEGATOR_ADDRESS,
   DELEGATOR_BYTECODE,
@@ -80,7 +81,7 @@ import {
 import { checkSender, IncludedRevert } from "./history";
 import { rpcPrefix } from "./modes";
 import { nodeRevert, sendToNode } from "./node-transaction";
-import { matchesSourceEvent, type PendingDelivery } from "./relay";
+import { matchesSourceEvent, type PendingDelivery, relaysOf } from "./relay";
 import { buildWaitActions } from "./wait";
 
 const BALANCE_OF_ABI = [
@@ -139,7 +140,6 @@ interface Scope extends SimulationSession {
 
 /** The transfers on their way in one scope. */
 interface RelayState {
-  handlers: RelayHandler[];
   pending: PendingDelivery[];
   /** Those that reached their destination, for `transferOf`. */
   delivered: PendingDelivery[];
@@ -153,7 +153,6 @@ interface RelayState {
 
 /** What a scope inside another starts with: changes to it stay there. */
 const inherited = (from?: RelayState): RelayState => ({
-  handlers: [...(from?.handlers ?? [])],
   pending: [...(from?.pending ?? [])],
   delivered: [...(from?.delivered ?? [])],
   confirmations: new Map(from?.confirmations),
@@ -534,21 +533,36 @@ export async function openScope(
     transactionHash?: string;
   }): Promise<void> => {
     const logs = receipt.logs as ReceiptLog[];
-    if (relay.handlers.length === 0 || logs.length === 0) return;
+    // A projection shows what the script did, not what others will do.
+    if (options.established || logs.length === 0) return;
     const srcChainId = manager.active.chainId;
     for (const [delivery, confirms] of relay.confirmations)
       if (delivery.dstChainId === srcChainId && logs.some(confirms))
         markDelivered(delivery);
+    const relays = await relaysOf(module);
     for (const log of logs) {
-      for (const handler of relay.handlers) {
-        const events = handler.sourceEvents(srcChainId);
-        if (!events.some((event) => matchesSourceEvent(log, event))) {
+      for (const { relay: by, module: of } of relays) {
+        if (
+          !by.recognize ||
+          !by.events(srcChainId).some((event) => matchesSourceEvent(log, event))
+        )
           continue;
-        }
-        const parsed = await handler.parse(log, { srcChainId, txLogs: logs });
+        const name = by.name ?? by.id;
+        const parsed = await by
+          .recognize(of, log, { srcChainId, txLogs: logs })
+          .catch((err) => {
+            options.report.warn(
+              phrase("$name logged something that could not be read: $why", {
+                name,
+                why: err instanceof Error ? err.message : String(err),
+              }),
+            );
+            return undefined;
+          });
         if (!parsed) continue;
         relay.pending.push({
-          handlerId: handler.id,
+          relay: by,
+          module: of,
           srcChainId,
           dstChainId: parsed.dstChainId,
           log,
@@ -560,7 +574,7 @@ export async function openScope(
         });
         if (parsed.dstChainId !== srcChainId)
           entry.say(
-            `The ${handler.name ?? handler.id} transfer from ${chainLabel(srcChainId)} to ${chainLabel(parsed.dstChainId)} is on its way` +
+            `The ${name} transfer from ${chainLabel(srcChainId)} to ${chainLabel(parsed.dstChainId)} is on its way` +
               (parsed.note ? ` (${parsed.note})` : "") +
               (parsed.claim ? ", where it has to be claimed" : ""),
           );
@@ -572,12 +586,11 @@ export async function openScope(
   };
 
   const deliveryActions = (
-    handler: RelayHandler,
     delivery: PendingDelivery,
     to: Report,
     collected = false,
   ): Promise<Action[]> =>
-    handler.buildDelivery(module, delivery.log, {
+    delivery.relay.deliver!(delivery.module, delivery.log, {
       srcChainId: delivery.srcChainId,
       dstChainId: delivery.dstChainId,
       txLogs: delivery.txLogs,
@@ -603,14 +616,11 @@ export async function openScope(
       );
       if (idx === -1) return;
       const delivery = relay.pending[idx];
-      const handler = relay.handlers.find((h) => h.id === delivery.handlerId);
-      if (!handler)
-        throw new ErrorException("No relay handler for a pending transfer");
       if (delivery.srcChainId !== dstChainId)
         entry.say(
-          `Delivering the ${handler.name ?? handler.id} transfer from ${chainLabel(delivery.srcChainId)} to ${chainLabel(dstChainId)}`,
+          `Delivering the ${delivery.relay.name ?? delivery.relay.id} transfer from ${chainLabel(delivery.srcChainId)} to ${chainLabel(dstChainId)}`,
         );
-      const actions = await deliveryActions(handler, delivery, options.report);
+      const actions = await deliveryActions(delivery, options.report);
       // Delivery receipts are deliberately not relay-scanned: a mocked
       // destination leg that emits a watched event must not chain-relay.
       for (const action of actions) {
@@ -623,20 +633,19 @@ export async function openScope(
   const transferOf: SimulationSession["transferOf"] = (txHash, handler) => {
     const sent = (d: PendingDelivery) =>
       d.txHash === txHash.toLowerCase() &&
-      (handler === undefined || handler === d.handlerId);
+      (handler === undefined || handler === d.relay.id);
     const waiting = relay.pending.find(sent);
     const found = waiting ?? relay.delivered.find(sent);
     if (!found) return undefined;
-    const { handlerId, srcChainId, dstChainId } = found;
+    const { srcChainId, dstChainId } = found;
     return {
-      handlerId,
+      handlerId: found.relay.id,
       txLogs: found.txLogs,
       srcChainId,
       dstChainId,
       state: !waiting ? "done" : found.claim ? "claimable" : "pending",
       claim: async (to, { collected }) => {
-        const handler = relay.handlers.find((h) => h.id === handlerId)!;
-        const actions = await deliveryActions(handler, found, to, collected);
+        const actions = await deliveryActions(found, to, collected);
         const at = actions.findLastIndex(isTransactionAction);
         if (at === -1)
           throw new ErrorException("No claim transaction was prepared");
@@ -693,14 +702,13 @@ export async function openScope(
     }) as Promise<bigint>;
 
   /** foundry-`deal` style: locate the balance slot by probing, then set it. */
-  const dealToken = async (
+  const addTokenBalance = async (
     token: Address,
     to: Address,
-    amountHex: `0x${string}`,
+    added: bigint,
   ): Promise<void> => {
-    const amount = BigInt(amountHex);
-    const current = await readTokenBalance(token, to);
-    if (current === amount) return;
+    if (added === 0n) return;
+    const amount = (await readTokenBalance(token, to)) + added;
     const value32 = numberToHex(amount, { size: 32 });
 
     for (let slot = 0; slot < DEAL_MAX_SLOT; slot++) {
@@ -746,13 +754,13 @@ export async function openScope(
       }
     }
     throw new ErrorException(
-      `sim_dealToken: couldn't locate the balance storage slot for token ${token}`,
+      `The fork could not credit ${token}: where it keeps its balances was not found`,
     );
   };
 
   const addNativeBalance = async (
     address: Address,
-    amountHex: `0x${string}`,
+    added: bigint,
   ): Promise<void> => {
     const balance = await manager.active.publicClient.getBalance({
       address,
@@ -761,7 +769,7 @@ export async function openScope(
       {
         type: "rpc",
         method: `${prefix}_setBalance`,
-        params: [address, toHex(balance + BigInt(amountHex))],
+        params: [address, toHex(balance + added)],
       },
       { relayScan: false },
     );
@@ -1083,7 +1091,9 @@ export async function openScope(
     { relayScan }: { relayScan: boolean },
   ): Promise<{ result: unknown } | undefined> => {
     if (!isTransactionAction(action)) return undefined;
-    const composers = composersOf(module);
+    const composers = (await relaysOf(module)).flatMap(({ relay }) =>
+      relay.compose ? [relay] : [],
+    );
     if (composers.length === 0) return undefined;
     const tx: ComposeTx & { nonce?: number } = {
       from: (action.from || (await module.getConnectedAccount())) as Address,
@@ -1099,7 +1109,7 @@ export async function openScope(
     const ctx = composeCtx(kept);
     try {
       for (const composer of composers) {
-        const before = await composer.compose(tx, ctx);
+        const before = await composer.compose!(tx, ctx);
         if (before)
           return {
             result: await sendComposed(before, tx, ctx, { relayScan }),
@@ -1114,11 +1124,11 @@ export async function openScope(
 
   /** Why a transaction sent as it is failed, when a composer knows its
    *  revert as that of one it had to prepare, and could not see before. */
-  const composerReason = (err: unknown): Error | undefined => {
+  const composerReason = async (err: unknown): Promise<Error | undefined> => {
     const data = err instanceof RevertError ? err.revertData : undefined;
     if (!data) return undefined;
-    for (const composer of composersOf(module)) {
-      const reason = composer.explain?.(data, manager.active.chainId);
+    for (const { relay } of await relaysOf(module)) {
+      const reason = relay.explain?.(data, manager.active.chainId);
       if (reason) return new ErrorException(reason);
     }
     return undefined;
@@ -1257,28 +1267,20 @@ export async function openScope(
       );
     }
 
-    if (isRpcAction(action)) {
-      // Virtual admin methods available to relay deliveries.
-      if (action.method === "sim_dealToken") {
-        const [token, to, amountHex] = action.params as [
-          Address,
-          Address,
-          `0x${string}`,
-        ];
-        await dealToken(token, to, amountHex);
-        return undefined;
-      }
-      if (action.method === "sim_addNativeBalance") {
-        const [address, amountHex] = action.params as [Address, `0x${string}`];
-        await addNativeBalance(address, amountHex);
-        return undefined;
-      }
+    if (isForkAction(action)) {
+      if (action.does === "addNative")
+        return addNativeBalance(action.account, action.amount);
+      if (action.does === "addToken")
+        return addTokenBalance(action.token, action.account, action.amount);
       // A module that writes fork storage does not know the backend.
-      if (action.method === "sim_setStorageAt")
-        return execAction(
-          { ...action, method: `${prefix}_setStorageAt` },
-          { relayScan: false },
-        );
+      return execAction(
+        {
+          type: "rpc",
+          method: `${prefix}_setStorageAt`,
+          params: [action.address, action.slot, action.value],
+        },
+        { relayScan: false },
+      );
     }
 
     const composed = await compose(action, { relayScan });
@@ -1292,12 +1294,14 @@ export async function openScope(
       if (isTransactionAction(resolved) && !resolved.from) {
         resolved = { ...resolved, from: await module.getConnectedAccount() };
       }
-      const receipt = await backend.handleAction(resolved).catch((err) => {
-        // It is in a block all the same: what it used counts, once.
-        if (err instanceof IncludedRevert)
-          record(resolved, err.receipt.from, err.receipt);
-        throw composerReason(err) ?? err;
-      });
+      const receipt = await backend
+        .handleAction(resolved)
+        .catch(async (err) => {
+          // It is in a block all the same: what it used counts, once.
+          if (err instanceof IncludedRevert)
+            record(resolved, err.receipt.from, err.receipt);
+          throw (await composerReason(err)) ?? err;
+        });
       if (receipt) record(resolved, receipt.from, receipt);
       if (relayScan && receipt?.logs?.length) {
         await scanAndQueue(receipt);
@@ -1703,10 +1707,9 @@ export async function openScope(
 
   const pendingTasks = (): PendingTask[] =>
     relay.pending.map((delivery) => {
-      const handler = relay.handlers.find((h) => h.id === delivery.handlerId);
       const destination = chainLabel(delivery.dstChainId);
       return {
-        title: `${handler?.name ?? delivery.handlerId} transfer from ${chainLabel(delivery.srcChainId)} to ${destination}`,
+        title: `${delivery.relay.name ?? delivery.relay.id} transfer from ${chainLabel(delivery.srcChainId)} to ${destination}`,
         detail: delivery.claim
           ? `To be claimed on ${destination}`
           : `To be delivered on ${destination}`,
@@ -1763,10 +1766,6 @@ export async function openScope(
     },
     forks: () => started,
     changed: () => changed,
-    registerRelayHandler(handler) {
-      if (!relay.handlers.some((h) => h.id === handler.id))
-        relay.handlers.push(handler);
-    },
     transferOf,
     openCalls,
     async visitFork(chainId, fn) {

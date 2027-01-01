@@ -1,7 +1,9 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
   activeSimMode,
+  addToken,
   chainLabel,
+  defineRelay,
   ErrorException,
   phrase,
 } from "@evmcrispr/sdk";
@@ -16,7 +18,6 @@ import {
 import { ACROSS_SPOKE_POOL, USDC } from "../addresses";
 import { txLink } from "../utils/phrases";
 import { type SourceTx, statusReading } from "../utils/receipts";
-import { creditToken } from "../utils/sim";
 import { fetchDepositStatus, fetchSuggestedFees } from "./lib/acrossApi";
 import type {
   BridgeAdapter,
@@ -349,10 +350,10 @@ const across: BridgeAdapter = {
     );
   },
 
-  relayHandler: {
+  relay: defineRelay({
     id: "across",
     name: "Across",
-    sourceEvents(srcChainId) {
+    events(srcChainId) {
       const spoke = ACROSS_SPOKE_POOL[srcChainId];
       if (!spoke) return [];
       return [
@@ -361,7 +362,7 @@ const across: BridgeAdapter = {
       ];
     },
 
-    async parse(log) {
+    async recognize(_module, log) {
       const { destinationChainId, outputAmount, recipient } =
         decodeDeposit(log);
       return {
@@ -372,11 +373,11 @@ const across: BridgeAdapter = {
 
     /** Model the relayer fill's user-visible effect: credit the recipient
      *  with the output token on the destination fork. */
-    async buildDelivery(module, log): Promise<Action[]> {
+    async deliver(_module, log): Promise<Action[]> {
       const { outputToken, recipient, outputAmount } = decodeDeposit(log);
-      return [await creditToken(module, outputToken, recipient, outputAmount)];
+      return [addToken(outputToken, recipient, outputAmount)];
     },
-  },
+  }),
 };
 
 export default across;

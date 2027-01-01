@@ -7,4 +7,8 @@ export default class Bridges extends defineModule({
   commands,
   helpers,
   types,
+  relays: async () =>
+    Object.values((await import("./adapters/registry")).ADAPTERS).map(
+      (adapter) => adapter.relay,
+    ),
 }) {}

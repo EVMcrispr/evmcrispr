@@ -8,6 +8,7 @@ import {
   matchingLogs,
   phrase,
   utcLabel,
+  writeStorage,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import {
@@ -171,11 +172,7 @@ export function claimUnconfirmed(logs: Log[]): Action[] {
     concatHex([root, toHex(OUTBOX_ROOTS_SLOT, { size: 32 })]),
   );
   return [
-    {
-      type: "rpc",
-      method: "sim_setStorageAt",
-      params: [ARB_OUTBOX, slot, toHex(1, { size: 32 })],
-    },
+    writeStorage(ARB_OUTBOX, slot, toHex(1, { size: 32 })),
     executeOnOutbox(withdrawal, proof),
   ];
 }

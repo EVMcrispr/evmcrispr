@@ -6,6 +6,7 @@ import type {
   Binding,
   CommandExpressionNode,
   EntryHandle,
+  IModuleConstructor,
   Module,
   ModuleContext,
   Report,
@@ -1412,7 +1413,7 @@ export class Interpreter {
     const { context } = inner.#std;
     // What prepares a transaction of a cross-chain protocol.
     for (const module of this.#modules)
-      if ("forkComposer" in module)
+      if ((module.constructor as IModuleConstructor).relays)
         inner.#modules.push(
           new (module.constructor as new (context: ModuleContext) => Module)(
             context,

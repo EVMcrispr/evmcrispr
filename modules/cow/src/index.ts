@@ -7,6 +7,7 @@ export default class Cow extends defineModule({
   name: "cow",
   commands,
   helpers,
+  relays: async () => [(await import("./order/sim")).cowSolver],
 }) {
   /** Orders created in this run, by `chainId:orderHash` and owner, so they resolve
    * before their registration is mined. */

@@ -3,29 +3,15 @@ import type { Module } from "../../src/Module";
 import { createOffchainOverlay } from "../../src/utils/offchain";
 import {
   activeSimMode,
-  type RelayHandler,
-  registerRelayHandler,
   type SimulationSession,
 } from "../../src/utils/simulation";
 
-const handler = { id: "bridge" } as RelayHandler;
 const within = (simulation?: Partial<SimulationSession>) =>
   ({ context: { modules: [], simulation } }) as unknown as Module;
 
-it("gives a relay handler to the simulation that is running, and only then", () => {
-  const given: RelayHandler[] = [];
-  const outside = within();
-  expect(activeSimMode(outside)).toBeNull();
-  registerRelayHandler(outside, handler);
-  expect(given).toEqual([]);
-
-  const inside = within({
-    mode: "revm",
-    registerRelayHandler: (h) => void given.push(h),
-  });
-  expect(activeSimMode(inside)).toBe("revm");
-  registerRelayHandler(inside, handler);
-  expect(given).toEqual([handler]);
+it("says what a simulation runs on, and only inside one", () => {
+  expect(activeSimMode(within())).toBeNull();
+  expect(activeSimMode(within({ mode: "revm" }))).toBe("revm");
 });
 
 it("puts the recorded off-chain effects back, also those added to a map in place", () => {

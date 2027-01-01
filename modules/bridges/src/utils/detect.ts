@@ -11,7 +11,7 @@ import type { SourceEvents } from "./receipts";
 
 /** The events a transfer of the adapter logs on its source chain. */
 export const transferEvents = (adapter: BridgeAdapter, srcChainId: number) =>
-  adapter.relayHandler?.sourceEvents(srcChainId) ?? [];
+  adapter.relay.events(srcChainId);
 
 /** Match both the event and its emitter, just as the fork relay does. */
 export function transferLogs(adapter: BridgeAdapter, src: SourceEvents) {
@@ -40,7 +40,7 @@ export function detectAdapter(src: SourceEvents): BridgeAdapter | undefined {
 
 /** The bridge whose transfers the relay handler `id` carries. */
 export const adapterOfRelay = (id: string): BridgeAdapter | undefined =>
-  Object.values(ADAPTERS).find((adapter) => adapter.relayHandler?.id === id);
+  Object.values(ADAPTERS).find((adapter) => adapter.relay.id === id);
 
 /** A fork has no upstream receipt for its own transfers. Match the
  * requested source and bridge against the relay that actually saw it. */
@@ -50,9 +50,7 @@ export function simulatedAdapter(
   fromChain?: number,
   using?: string,
 ) {
-  const handler = using
-    ? ADAPTERS[using.toLowerCase()]?.relayHandler?.id
-    : undefined;
+  const handler = using ? ADAPTERS[using.toLowerCase()]?.relay.id : undefined;
   // A named bridge may have delivered its transfer while a different
   // bridge from the same transaction is still waiting for a claim.
   const transfer =
@@ -75,9 +73,9 @@ export function simulatedAdapter(
     );
   // Another relay (e.g. an order fill) can share the same source hash.
   const selected =
-    adapter.relayHandler?.id === transfer.handlerId
+    adapter.relay.id === transfer.handlerId
       ? transfer
-      : simulatedTransfer(module, hash, adapter.relayHandler?.id);
+      : simulatedTransfer(module, hash, adapter.relay.id);
   if (!selected)
     throw new ErrorException("no simulated transfer for this bridge");
   return { adapter, transfer: selected, src };

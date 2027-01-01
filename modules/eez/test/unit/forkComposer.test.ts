@@ -7,7 +7,7 @@ import {
   type PublicClient,
 } from "viem";
 import { eezBaseAbi } from "../../src/abis";
-import { eezForkComposer } from "../../src/utils/forkComposer";
+import { eezRelay } from "../../src/utils/forkComposer";
 
 const FROM = "0x00000000000000000000000000000000000000aa";
 const TO = "0x00000000000000000000000000000000000000bb";
@@ -15,7 +15,7 @@ const TO = "0x00000000000000000000000000000000000000bb";
 /** What the composer makes of a call to `TO` on a Chiado fork whose
  *  registry read fails with `cause`. */
 const composeWith = (cause: Error) =>
-  eezForkComposer.compose({ from: FROM, to: TO }, {
+  eezRelay.compose({ from: FROM, to: TO }, {
     chainId: 10200,
     supported: true,
     traces: true,

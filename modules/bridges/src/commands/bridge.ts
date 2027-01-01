@@ -5,7 +5,6 @@ import {
   ErrorException,
   Num,
   phrase,
-  registerRelayHandler,
   resolveChainId,
   tokenAmountFormatter,
   unwrap,
@@ -250,12 +249,6 @@ export default defineCommand({
       },
       opts,
     );
-
-    // Inside a simulation, teach sim how to deliver this transfer's
-    // destination leg when the script switches to the destination chain.
-    if (adapter.relayHandler) {
-      registerRelayHandler(module, adapter.relayHandler);
-    }
 
     const format = await tokenAmountFormatter(module, token, { compact: true });
     const amountText = format(amountIn);

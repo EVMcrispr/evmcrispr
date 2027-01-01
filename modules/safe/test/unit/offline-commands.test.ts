@@ -5,6 +5,7 @@ import {
   type BlockExpressionNode,
   defineCommand,
   defineModule,
+  isForkAction,
   isTransactionAction,
   isWalletAction,
   type NodesInterpreters,
@@ -236,7 +237,7 @@ safe:propose ${safe} (
     await interpreter.interpret(
       script,
       async (action) => {
-        if (!("method" in action) || action.method !== "sim_setStorageAt")
+        if (!isForkAction(action) || action.does !== "writeStorage")
           throw new Error("Unexpected request during simulation");
         approvals.add(sender.toLowerCase());
       },
@@ -283,7 +284,7 @@ safe:confirm-offline $signed ${safe} $tx
 safe:propose ${safe} $signed
 safe:propose ${safe} $tx`,
       async (action) => {
-        if (!("method" in action) || action.method !== "sim_setStorageAt")
+        if (!isForkAction(action) || action.does !== "writeStorage")
           throw new Error("Unexpected request during simulation");
         writes++;
         approvals.add(sender.toLowerCase());

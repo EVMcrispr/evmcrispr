@@ -1,16 +1,16 @@
 import type { CommandImportMap } from "@evmcrispr/sdk";
 import {
+  addNative,
   defineCommand,
   defineModule,
+  defineRelay,
   ErrorException,
   passOn,
-  registerRelayHandler,
 } from "@evmcrispr/sdk";
 import {
   decodeAbiParameters,
   encodeAbiParameters,
   toEventSelector,
-  toHex,
 } from "viem";
 
 /**
@@ -43,6 +43,19 @@ const TRANSFER_PARAMS = [
  */
 export const EMITTER_BYTECODE = `0x3660006000377f${FAKE_TOPIC.slice(2)}366000a100`;
 
+const relay = defineRelay({
+  id: "test-bridge",
+  events: () => [{ topic: FAKE_TOPIC, address: EMITTER }],
+  async recognize(_module, log) {
+    const [dst] = decodeAbiParameters(TRANSFER_PARAMS, log.data);
+    return { dstChainId: Number(dst) };
+  },
+  async deliver(_module, log) {
+    const [, recipient, value] = decodeAbiParameters(TRANSFER_PARAMS, log.data);
+    return [addNative(recipient, value)];
+  },
+});
+
 const send = defineCommand({
   name: "send",
   description: "Send a fake bridge transfer to another chain.",
@@ -52,29 +65,7 @@ const send = defineCommand({
     { name: "to", type: "address", description: "Recipient" },
     { name: "amount", type: "number", description: "Amount in wei" },
   ],
-  async run(module, { dstChainId, to, amount }) {
-    registerRelayHandler(module, {
-      id: "test-bridge",
-      sourceEvents: () => [{ topic: FAKE_TOPIC, address: EMITTER }],
-      async parse(log) {
-        const [dst] = decodeAbiParameters(TRANSFER_PARAMS, log.data);
-        return { dstChainId: Number(dst) };
-      },
-      async buildDelivery(_module, log) {
-        const [, recipient, value] = decodeAbiParameters(
-          TRANSFER_PARAMS,
-          log.data,
-        );
-        return [
-          {
-            type: "rpc",
-            method: "sim_addNativeBalance",
-            params: [recipient, toHex(value)],
-          },
-        ];
-      },
-    });
-
+  async run(_module, { dstChainId, to, amount }) {
     return passOn([
       {
         to: EMITTER,
@@ -122,4 +113,5 @@ const commands: CommandImportMap = {
 export default class TestBridge extends defineModule({
   name: "testbridge",
   commands,
+  relays: async () => [relay],
 }) {}

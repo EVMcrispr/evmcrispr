@@ -1,5 +1,5 @@
-import type { Action, Module } from "@evmcrispr/sdk";
-import { registerRelayHandler } from "@evmcrispr/sdk";
+import type { Action, Module, Relay } from "@evmcrispr/sdk";
+import { addNative, addToken, defineRelay } from "@evmcrispr/sdk";
 import { releaseAllowance } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
@@ -9,6 +9,7 @@ import {
   keccak256,
   parseAbi,
   parseEther,
+  toEventSelector,
   toHex,
 } from "viem";
 import type Cow from "..";
@@ -18,6 +19,7 @@ import {
   COW_NETWORKS,
   COW_SETTLEMENT,
   COW_VAULT_RELAYER,
+  cowOrderUid,
   ETH_FLOW,
 } from "./api";
 
@@ -73,11 +75,17 @@ const PRE_SIGNATURE_TOPIC = keccak256(
   toHex("PreSignature(address,bytes,bool)"),
 );
 
-const ORDER_PLACEMENT_TOPIC = keccak256(
-  toHex(
-    "OrderPlacement(address,(address,address,address,uint256,uint256,uint32,bytes32,uint256,bytes32,bool,bytes32,bytes32),(uint8,bytes),bytes)",
-  ),
-);
+const placementAbi = parseAbi([
+  "struct Order { address sellToken; address buyToken; address receiver; uint256 sellAmount; uint256 buyAmount; uint32 validTo; bytes32 appData; uint256 feeAmount; bytes32 kind; bool partiallyFillable; bytes32 sellTokenBalance; bytes32 buyTokenBalance; }",
+  "struct Signature { uint8 scheme; bytes data; }",
+  "event OrderPlacement(address indexed sender, Order order, Signature signature, bytes data)",
+]);
+const ORDER_PLACEMENT_TOPIC = toEventSelector(placementAbi[0]);
+
+/** The word a contract writes by the hash of its name. */
+const wordOf = <T extends string>(hash: Hex, words: readonly T[]) =>
+  words.find((word) => keccak256(toHex(word)) === hash) ?? words[0];
+const BALANCES = ["erc20", "external", "internal"] as const;
 
 /** GPv2 trade flags: kind, fill-or-kill, balances, and the signing scheme
  *  (pre-sign, or EIP-1271 for an EthFlow order). */
@@ -115,16 +123,8 @@ export async function simCowFill(
   });
 
   const actions: Action[] = [
-    {
-      type: "rpc",
-      method: "sim_addNativeBalance",
-      params: [manager, toHex(SOLVER_GAS)],
-    },
-    {
-      type: "rpc",
-      method: "sim_addNativeBalance",
-      params: [SIM_SOLVER, toHex(SOLVER_GAS)],
-    },
+    addNative(manager, SOLVER_GAS),
+    addNative(SIM_SOLVER, SOLVER_GAS),
   ];
   if (standInSignature)
     actions.push({
@@ -147,23 +147,9 @@ export async function simCowFill(
   });
 
   if (order.buyToken === COW_NATIVE_BUY) {
-    actions.push({
-      type: "rpc",
-      method: "sim_addNativeBalance",
-      params: [COW_SETTLEMENT, toHex(order.buyAmount)],
-    });
+    actions.push(addNative(COW_SETTLEMENT, order.buyAmount));
   } else {
-    const held = await client.readContract({
-      address: order.buyToken,
-      abi,
-      functionName: "balanceOf",
-      args: [COW_SETTLEMENT],
-    });
-    actions.push({
-      type: "rpc",
-      method: "sim_dealToken",
-      params: [order.buyToken, COW_SETTLEMENT, toHex(held + order.buyAmount)],
-    });
+    actions.push(addToken(order.buyToken, COW_SETTLEMENT, order.buyAmount));
   }
 
   // Clearing prices that execute the order exactly at its limit.
@@ -216,62 +202,69 @@ export async function simCowFill(
   return actions;
 }
 
-function decodePreSignature(log: { topics: Hex[]; data: Hex }) {
-  return decodeEventLog({
-    abi,
-    eventName: "PreSignature",
-    topics: log.topics as [Hex, ...Hex[]],
-    data: log.data,
-  }).args;
+/** The order of this run that a log makes fillable: the one a pre-signature
+ *  names, or the one whose terms EthFlow logged. Its sender alone would not
+ *  tell two of their orders apart. */
+export function placedOrder(
+  module: Cow,
+  log: { topics: Hex[]; data: Hex },
+  chainId: number,
+): SimCowOrder | undefined {
+  const topics = log.topics as [Hex, ...Hex[]];
+  let uid: Hex;
+  if (topics[0]?.toLowerCase() === ORDER_PLACEMENT_TOPIC) {
+    const { order } = decodeEventLog({
+      abi: placementAbi,
+      topics,
+      data: log.data,
+    }).args;
+    uid = cowOrderUid(
+      chainId,
+      {
+        ...order,
+        kind: wordOf(order.kind, ["sell", "buy"]),
+        sellTokenBalance: wordOf(order.sellTokenBalance, BALANCES),
+        buyTokenBalance: wordOf(order.buyTokenBalance, BALANCES),
+      },
+      ETH_FLOW,
+    );
+  } else {
+    const { orderUid, signed } = decodeEventLog({
+      abi,
+      eventName: "PreSignature",
+      topics,
+      data: log.data,
+    }).args;
+    if (!signed) return undefined;
+    uid = orderUid;
+  }
+  const order = module.simCowOrders.get(uid.toLowerCase());
+  return order?.chainId === chainId ? order : undefined;
 }
 
 /**
- * Fill a contract's simulated orders once the fork sees its pre-signature:
- * the sim delivers a same-chain relay right after the transaction. No-op
- * outside simulations.
+ * CoW's solver: fills a contract's simulated orders once the fork sees their
+ * pre-signature. A same-chain relay works right after the transaction.
  */
-export function registerSimCowSolver(module: Cow): void {
-  /** The orders a log makes fillable: the one a pre-signature names, or
-   *  the EthFlow orders its sender created. */
-  const pending = (
-    log: { topics: Hex[]; data: Hex },
-    chainId: number,
-  ): SimCowOrder[] => {
-    if (log.topics[0]?.toLowerCase() === ORDER_PLACEMENT_TOPIC) {
-      const sender = `0x${log.topics[1]?.slice(26)}`.toLowerCase();
-      return [...module.simCowOrders.values()].filter(
-        (o) =>
-          o.chainId === chainId && o.ethFlow?.owner.toLowerCase() === sender,
-      );
-    }
-    const { orderUid, signed } = decodePreSignature(log);
-    const order = module.simCowOrders.get(orderUid.toLowerCase());
-    return signed && order?.chainId === chainId && !order.ethFlow
-      ? [order]
-      : [];
-  };
-
-  registerRelayHandler(module, {
-    id: "cow",
-    sourceEvents: (chainId: number) =>
-      chainId in COW_NETWORKS
-        ? [
-            { topic: PRE_SIGNATURE_TOPIC, address: COW_SETTLEMENT },
-            { topic: ORDER_PLACEMENT_TOPIC, address: ETH_FLOW },
-          ]
-        : [],
-    parse: async (log, { srcChainId }) =>
-      pending(log, srcChainId).length ? { dstChainId: srcChainId } : null,
-    buildDelivery: async (_module, log, { dstChainId }) => {
-      const actions: Action[] = [];
-      for (const order of pending(log, dstChainId)) {
-        module.simCowOrders.delete(order.uid.toLowerCase());
-        await releaseOrder(module, order);
-        actions.push(
-          ...(await simCowFill(module, order, { standInSignature: false })),
-        );
-      }
-      return actions;
-    },
-  });
-}
+export const cowSolver: Relay = defineRelay({
+  id: "cow",
+  name: "CoW",
+  events: (chainId) =>
+    chainId in COW_NETWORKS
+      ? [
+          { topic: PRE_SIGNATURE_TOPIC, address: COW_SETTLEMENT },
+          { topic: ORDER_PLACEMENT_TOPIC, address: ETH_FLOW },
+        ]
+      : [],
+  recognize: async (module: Cow, log, { srcChainId }) =>
+    placedOrder(module, log, srcChainId)
+      ? { dstChainId: srcChainId }
+      : undefined,
+  deliver: async (module: Cow, log, { dstChainId }) => {
+    const order = placedOrder(module, log, dstChainId);
+    if (!order) return [];
+    module.simCowOrders.delete(order.uid.toLowerCase());
+    await releaseOrder(module, order);
+    return simCowFill(module, order, { standInSignature: false });
+  },
+});

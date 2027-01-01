@@ -11,6 +11,7 @@ export default class Safe extends defineModule({
   helpers,
   configs,
   events,
+  relays: async () => [(await import("./utils/simulated")).safeService],
 }) {
   /** Active nesting stack (push/pop). Tracks the Safe targeted by the
    *  enclosing `safe:propose` / `safe:execute` block, if any, and whether

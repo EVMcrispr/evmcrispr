@@ -1,8 +1,10 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
   activeSimMode,
+  addNative,
   chainLabel,
   compactAmount,
+  defineRelay,
   ErrorException,
   encodeAction,
   phrase,
@@ -63,7 +65,7 @@ const transmitterAbi = parseAbi([
   "function usedNonces(bytes32 nonce) view returns (uint256)",
 ]);
 
-const GAS_STIPEND = toHex(10n ** 18n);
+const GAS_STIPEND = 10n ** 18n;
 
 const MESSAGE_RECEIVED_TOPIC = toEventSelector(
   "MessageReceived(address,uint32,bytes32,bytes32,uint32,bytes)",
@@ -371,19 +373,19 @@ const cctp: BridgeAdapter = {
     };
   },
 
-  relayHandler: {
+  relay: defineRelay({
     id: "cctp-v2",
     name: "CCTP",
-    sourceEvents() {
+    events() {
       return [
         { topic: MESSAGE_SENT_TOPIC, address: CCTP_MESSAGE_TRANSMITTER_V2 },
       ];
     },
 
-    async parse(log) {
+    async recognize(_module, log) {
       const decoded = decodeCctpMessage(decodeMessageSentLog(log.data));
       const dstChainId = CCTP_DOMAIN_TO_CHAIN[decoded.destinationDomain];
-      if (dstChainId === undefined) return null;
+      if (dstChainId === undefined) return undefined;
       const burn = decodeCctpBurnBody(decoded.messageBody);
       return {
         dstChainId,
@@ -398,7 +400,7 @@ const cctp: BridgeAdapter = {
      * off-chain attester would (nonce, executed finality), sign the message
      * locally, and drive the REAL receiveMessage verify → mint path.
      */
-    async buildDelivery(module, log, { claim }): Promise<Action[]> {
+    async deliver(module, log, { claim }): Promise<Action[]> {
       const sourceMessage = decodeMessageSentLog(log.data);
       const source = decodeCctpMessage(sourceMessage);
       if (!claim) throw new ErrorException("CCTP delivery requires a claim");
@@ -446,11 +448,7 @@ const cctp: BridgeAdapter = {
 
       const actions: Action[] = [
         // Gas for the impersonated sender.
-        {
-          type: "rpc",
-          method: "sim_addNativeBalance",
-          params: [attesterManager, GAS_STIPEND],
-        },
+        addNative(attesterManager, GAS_STIPEND),
       ];
       for (const { address } of attesters) {
         const enabled = await client.readContract({
@@ -481,7 +479,7 @@ const cctp: BridgeAdapter = {
       });
       return actions;
     },
-  },
+  }),
 };
 
 export default cctp;
