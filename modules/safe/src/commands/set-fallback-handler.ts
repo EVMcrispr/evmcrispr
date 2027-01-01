@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 
 export default defineCommand<Safe>({
@@ -18,7 +18,10 @@ export default defineCommand<Safe>({
 
     return report
       .task(
-        words`Set the fallback handler of Safe ${safe} to ${words.or(handler, "a contract")}`,
+        phrase("Set the fallback handler of Safe $safe to $contract", {
+          safe,
+          contract: handler,
+        }),
       )
       .send(
         "set the fallback handler",

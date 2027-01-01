@@ -13,7 +13,11 @@ import { parseScript } from "../parsers/script";
 /** `value`, a node or what is in one, with each name in it said with the
  *  module it is of: what the script defines or imports with the same name
  *  does not take its place. The names of `hidden` are parameters. */
-function qualified(value: any, module: Module, hidden: Set<string>): any {
+export function qualified(
+  value: any,
+  module: Module,
+  hidden: Set<string>,
+): any {
   if (Array.isArray(value))
     return value.map((item) => qualified(item, module, hidden));
   if (!value || typeof value !== "object") return value;

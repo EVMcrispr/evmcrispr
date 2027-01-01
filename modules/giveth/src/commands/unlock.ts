@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Giveth from "..";
@@ -52,9 +52,7 @@ export default defineCommand<Giveth>({
     }
 
     return report
-      .task(
-        words`Unlock the GIVpower of round ${words.or(round, "that ended")}`,
-      )
+      .task(phrase("Unlock the GIVpower of round $round", { round }))
       .send(
         "unlock",
         encodeAction(deployment.lm, "unlock(address[],uint256)", [

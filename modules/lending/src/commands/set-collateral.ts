@@ -2,7 +2,8 @@ import {
   defineCommand,
   ErrorException,
   fieldItem,
-  words,
+  phrase,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
@@ -54,9 +55,12 @@ export default defineCommand<Lending>({
       token,
       enabled: mode === "on",
     });
+    const said = { token: tokenSymbol(token), protocol: adapter.name };
     return report
       .task(
-        words`${mode === "on" ? "Use" : "Stop using"} ${words.token(token)} as collateral on ${adapter.name}`,
+        mode === "on"
+          ? phrase("Use $token as collateral on $protocol", said)
+          : phrase("Stop using $token as collateral on $protocol", said),
       )
       .send("set the collateral", plan.actions, { noun: "change" });
   },

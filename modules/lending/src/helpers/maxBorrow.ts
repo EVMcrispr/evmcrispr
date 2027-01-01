@@ -1,15 +1,8 @@
-import { defineHelper, Num } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
-import { compileOperand } from "@evmcrispr/sdk/onchain";
-import { getAddress } from "viem";
+import { defineValueHelper, plainOnly } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
-import {
-  requireCompile,
-  requireRead,
-  resolveAdapter,
-} from "../adapters/registry";
+import { notOnchain, requireRead, resolveAdapter } from "../adapters/registry";
 
-export default defineHelper<Lending>({
+export default defineValueHelper<Lending>({
   name: "maxBorrow",
   batchable: false,
   description:
@@ -32,25 +25,17 @@ export default defineHelper<Lending>({
         "Lending protocol: AaveV3, Spark or CompoundV3 (default: the best available on the chain)",
     },
   ],
-  async run(module, { account, token, adapter }) {
+  fixed: ["token", "adapter"],
+  value: async ({ account, token, adapter }, module) => {
     const resolved = await resolveAdapter(module, adapter);
     const chainId = await module.getChainId();
+    const value = resolved.maxBorrowValue;
+    if (value) return value(module, chainId, account, token);
     const read = requireRead(resolved, "maxBorrow");
-    return Num.fromBigInt(await read(module, chainId, account, token));
-  },
-  compile: async (ctx, node): Promise<Operand> => {
-    const module = ctx.module as Lending;
-    const account = await compileOperand(ctx, node.args[0]);
-    const token = getAddress(
-      String(await ctx.interpreters.interpretNode(node.args[1])),
+    return plainOnly(
+      [account],
+      (known) => read(module, chainId, known, token),
+      notOnchain(resolved, "maxBorrow"),
     );
-    const adapter =
-      node.args[2] === undefined
-        ? undefined
-        : String(await ctx.interpreters.interpretNode(node.args[2]));
-    const resolved = await resolveAdapter(module, adapter);
-    const chainId = await module.getChainId();
-    const compile = requireCompile(resolved, "maxBorrow");
-    return compile(ctx, module, chainId, account, token);
   },
 });

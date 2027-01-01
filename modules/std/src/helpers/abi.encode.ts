@@ -4,11 +4,14 @@ import {
   encodeParams,
   HelperFunctionError,
 } from "@evmcrispr/sdk";
-import { isLiveArg } from "@evmcrispr/sdk/onchain";
 import type { AbiParameter } from "viem";
 import { parseAbiParameters } from "viem";
 import type Std from "..";
-import { buildStandardEncoding } from "../utils/abiParts";
+import {
+  buildStandardEncoding,
+  constantEncoding,
+  encodingDescriptor,
+} from "../utils/abiParts";
 
 export default defineHelper<Std>({
   name: "abi.encode",
@@ -46,37 +49,21 @@ export default defineHelper<Std>({
   },
   compile: async (ctx, node) => {
     const [typesNode, ...valueNodes] = node.args;
-    if (!typesNode || isLiveArg(ctx, typesNode)) {
-      throw new ErrorException(
-        "@abi.encode! type list must be a constant string",
-      );
-    }
-    const types = String(await ctx.interpreters.interpretNode(typesNode));
+    const types = await encodingDescriptor(ctx, "abi.encode!", typesNode);
     let params: readonly AbiParameter[];
     try {
       params = parseAbiParameters(types) as readonly AbiParameter[];
     } catch (_err) {
       throw new ErrorException(`@abi.encode! invalid type list: \`${types}\``);
     }
-    if (params.length !== valueNodes.length) {
-      throw new ErrorException(
-        `@abi.encode! expected ${params.length} value(s), got ${valueNodes.length}`,
-      );
-    }
-    if (!valueNodes.some((n) => isLiveArg(ctx, n))) {
-      const values: unknown[] = [];
-      for (const n of valueNodes)
-        values.push(await ctx.interpreters.interpretNode(n));
-      try {
-        return {
-          kind: "const",
-          cat: "Bytes",
-          value: encodeParams(params, values as never, "abi.encode values"),
-        };
-      } catch (err) {
-        throw new ErrorException(`@abi.encode! ${(err as Error).message}`);
-      }
-    }
+    const fixed = await constantEncoding(
+      ctx,
+      "abi.encode!",
+      params.length,
+      valueNodes,
+      (values) => encodeParams(params, values, "abi.encode values"),
+    );
+    if (fixed) return fixed;
     return {
       kind: "call",
       param: await buildStandardEncoding(ctx, params, valueNodes),

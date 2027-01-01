@@ -77,51 +77,16 @@ export function requireRead<K extends ReadMethod>(
   return fn;
 }
 
-type CompileMethod =
-  | "compileApy"
-  | "compileHealthFactor"
-  | "compileDebt"
-  | "compileMaxBorrow";
+export const notOnchain = (adapter: LendingAdapter, method: string): string =>
+  `${adapter.name} cannot evaluate ${method} on-chain — use the plain @${method} face, or pass --using with a protocol that can`;
 
-const COMPILE_OF: Record<ReadMethod & string, CompileMethod | undefined> = {
-  apy: "compileApy",
-  healthFactor: "compileHealthFactor",
-  debt: "compileDebt",
-  // Aave-style markets express it; Comet omits the slot (see types.ts).
-  maxBorrow: "compileMaxBorrow",
-};
-
-/**
- * Get an adapter's on-chain form of a read.
- *
- * Being readable off-chain does not imply being expressible on-chain, so
- * this is a separate capability rather than a derived one: Comet prices a
- * borrow by looping over every collateral asset, and a loop has no
- * composition at any node count. Where that is the case the adapter omits
- * the slot and the error says which protocol cannot do it, rather than a
- * face quietly meaning something else.
- */
-/** The compile face matching a read, so call sites keep exact arities. */
-type CompileOf<K extends ReadMethod> = K extends "apy"
-  ? NonNullable<LendingAdapter["compileApy"]>
-  : K extends "healthFactor"
-    ? NonNullable<LendingAdapter["compileHealthFactor"]>
-    : K extends "debt"
-      ? NonNullable<LendingAdapter["compileDebt"]>
-      : K extends "maxBorrow"
-        ? NonNullable<LendingAdapter["compileMaxBorrow"]>
-        : never;
-
-export function requireCompile<K extends ReadMethod>(
+/** What a protocol gives for both faces, where it may have a read only
+ *  off-chain: Comet prices a borrow by looping over every collateral asset. */
+export function requireCompile(
   adapter: LendingAdapter,
-  method: K,
-): CompileOf<K> {
-  const key = COMPILE_OF[method];
-  const fn = key ? adapter[key] : undefined;
-  if (!fn) {
-    throw new ErrorException(
-      `${adapter.name} cannot evaluate ${method} on-chain — use the plain @${method} face, or pass --using with a protocol that can`,
-    );
-  }
-  return fn as CompileOf<K>;
+  method: "maxBorrow",
+): NonNullable<LendingAdapter["maxBorrowValue"]> {
+  const fn = adapter.maxBorrowValue;
+  if (!fn) throw new ErrorException(notOnchain(adapter, method));
+  return fn;
 }

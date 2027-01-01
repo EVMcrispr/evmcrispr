@@ -1,8 +1,8 @@
 import {
   defineCommand,
+  phrase,
   type TerminalAction,
   timeText,
-  words,
 } from "@evmcrispr/sdk";
 import type Std from "..";
 
@@ -32,7 +32,7 @@ export default defineCommand<Std>({
       args: { seconds },
     };
     return report
-      .task(words`Wait ${timeText(seconds)}`)
+      .task(phrase("Wait $time", { time: timeText(seconds) }))
       .send("wait", wait, { noun: "wait" });
   },
 });

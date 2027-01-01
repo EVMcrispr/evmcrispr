@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { SCOPE_GUARD_MASTERCOPIES } from "../addresses";
 import {
@@ -39,7 +39,7 @@ export default defineCommand<Safe>({
 
     const guard = predictZodiacModuleAddress(mastercopy, initializer, salt);
 
-    report.note(words`Installing ScopeGuard at ${guard}`);
+    report.note(phrase("Installing ScopeGuard at $guard", { guard }));
 
     return report
       .task("Install the ScopeGuard")

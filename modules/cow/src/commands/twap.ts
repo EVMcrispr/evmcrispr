@@ -5,9 +5,9 @@ import {
   defineCommand,
   ErrorException,
   fieldItem,
+  phrase,
   tokenLabel,
   tokenMeta,
-  words,
 } from "@evmcrispr/sdk";
 import { erc20Abi, formatUnits, isAddressEqual, toHex } from "viem";
 import type Cow from "..";
@@ -292,7 +292,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       }),
     );
     return report
-      .task(words`Place ${title}`)
+      .task(phrase("Place $title", { title }))
       .send("place the order", actions, { noun: "order" });
   },
 });

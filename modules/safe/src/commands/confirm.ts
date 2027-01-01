@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import {
@@ -91,7 +91,10 @@ export default defineCommand<Safe>({
       )
     ) {
       report.note(
-        words`${owner} already confirmed this ${kindLabel(signable)}`,
+        phrase("$owner already confirmed this $kind", {
+          owner,
+          kind: kindLabel(signable),
+        }),
       );
       return;
     }

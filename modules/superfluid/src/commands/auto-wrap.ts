@@ -3,7 +3,8 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -141,7 +142,11 @@ export default defineCommand<Superfluid>({
       ),
     );
     return report
-      .task(words`Auto-wrap into ${words.token(superToken)}`)
+      .task(
+        phrase("Auto-wrap into $superToken", {
+          superToken: tokenSymbol(superToken),
+        }),
+      )
       .send("create the schedule", actions, { noun: "schedule" });
   },
 });

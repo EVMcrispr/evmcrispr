@@ -3,10 +3,10 @@ import {
   ErrorException,
   encodeAction,
   normalizeSignature,
+  phrase,
 } from "@evmcrispr/sdk";
 import { toFunctionSelector } from "viem";
 import type AccessControl from "..";
-import { named } from "../named";
 import { smartManagerRoleId } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -54,16 +54,16 @@ export default defineCommand<AccessControl>({
       }
     });
 
-    return named(
-      report,
-      encodeAction(manager, "setTargetFunctionRole(address,bytes4[],uint64)", [
-        target,
-        selectors,
-        smartManagerRoleId(roleId),
-      ]),
-      "Set the role that calls",
-      target,
-      { does: "set the role", noun: "change" },
-    );
+    return report
+      .task(phrase("Set the role that calls $contract", { contract: target }))
+      .send(
+        "set the role",
+        encodeAction(
+          manager,
+          "setTargetFunctionRole(address,bytes4[],uint64)",
+          [target, selectors, smartManagerRoleId(roleId)],
+        ),
+        { noun: "change" },
+      );
   },
 });

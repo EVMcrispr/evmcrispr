@@ -2,7 +2,7 @@
 title: "token:approve"
 ---
 
-Approve a spender for an ERC20 token allowance.
+Approve `amount` for `spender`. Sets the ERC20 allowance that the spender can use from the connected account.
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 

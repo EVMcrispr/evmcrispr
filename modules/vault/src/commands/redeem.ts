@@ -3,7 +3,8 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -58,7 +59,11 @@ export default defineCommand<Vault>({
       throw new ErrorException("nothing to redeem");
     }
     return report
-      .task(words`Redeem ${words.amount(vault, amount)} from the vault`)
+      .task(
+        phrase("Redeem $amount from the vault", {
+          amount: tokenAmount(vault, amount),
+        }),
+      )
       .send(
         "redeem",
         encodeAction(

@@ -2,7 +2,8 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { AUTOWRAP_MANAGER } from "../addresses";
@@ -41,7 +42,11 @@ export default defineCommand<Superfluid>({
     }
     const account = await module.getSender();
     return report
-      .task(words`Stop the auto-wrap of ${words.token(superToken)}`)
+      .task(
+        phrase("Stop the auto-wrap of $superToken", {
+          superToken: tokenSymbol(superToken),
+        }),
+      )
       .send(
         "delete the schedule",
         encodeAction(manager, "deleteWrapSchedule(address,address,address)", [

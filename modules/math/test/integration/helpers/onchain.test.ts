@@ -33,7 +33,7 @@ describeCommand("assert (math fixed-point faces)", {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "rpow(uint256,uint256,uint256)");
         expect(args).to.have.lengthOf(3);
-        expect(d.staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(d.staticCallOf(d.cutReadOf(args[0])).target).to.equal(TOKEN);
         d.expectRawWord(args[1], 3n);
         // The default unit is one wad.
         d.expectRawWord(args[2], 10n ** 18n);

@@ -195,6 +195,7 @@ async function compileHash(
 
 export default defineHelper<Std>({
   name: "hash",
+  inTitles: true,
   description:
     "Hash a string with keccak256 (default) or sha256, or a hex value as bytes with the `bytes` modes.",
   compileDescription:

@@ -4,7 +4,7 @@ import {
   ErrorException,
   encodeAction,
   normalizeEnsName,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { encodeFunctionData, labelhash, zeroAddress } from "viem";
@@ -85,7 +85,9 @@ export default defineCommand<Ens>({
     const client = await module.getClient();
     const parentNode = getNode(parent);
     const normalizedLabel = normalize(label);
-    const task = report.task(words`Create ${normalizedLabel}.${parent}`);
+    const task = report.task(
+      phrase("Create $label.$parent", { label: normalizedLabel, parent }),
+    );
     const create = (action: Action) =>
       task.send("create the subname", action, { noun: "subname" });
 
@@ -114,11 +116,15 @@ export default defineCommand<Ens>({
           sender,
         );
         task
-          .send(words`deploy the registry of ${parent}`, deployment.action, {
-            noun: "deployment",
-          })
           .send(
-            words`use it for ${parent}`,
+            phrase("deploy the registry of $parent", { parent }),
+            deployment.action,
+            {
+              noun: "deployment",
+            },
+          )
+          .send(
+            phrase("use it for $parent", { parent }),
             encodeAction(v2.registry, "setSubregistry(uint256,address)", [
               v2.tokenId,
               deployment.address,

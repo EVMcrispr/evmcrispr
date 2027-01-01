@@ -3,7 +3,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type AragonOS from "..";
@@ -64,7 +64,12 @@ export default defineCommand<AragonOS>({
     module.setVariable(variable, newTokenAddress);
 
     return report
-      .task(words`Create the token ${symbol} at ${newTokenAddress}`)
+      .task(
+        phrase("Create the token $token at $address", {
+          token: symbol,
+          address: newTokenAddress,
+        }),
+      )
       .send(
         "create the token",
         encodeAction(

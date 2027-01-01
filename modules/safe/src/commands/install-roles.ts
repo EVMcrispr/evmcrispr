@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { ROLES_MASTERCOPIES } from "../addresses";
 import {
@@ -42,7 +42,7 @@ export default defineCommand<Safe>({
 
     const roles = predictZodiacModuleAddress(mastercopy, initializer, salt);
 
-    report.note(words`Installing Roles modifier at ${roles}`);
+    report.note(phrase("Installing Roles modifier at $roles", { roles }));
 
     return report
       .task("Install the Roles modifier")

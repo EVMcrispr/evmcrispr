@@ -1,0 +1,11 @@
+def module token (
+  # Mint $amount to $account.
+  # Calls the mint(address,uint256) function commonly exposed by OpenZeppelin-based ERC20 tokens (usually role- or owner-gated).
+  def mint [
+    amount!: uint256 of $token!    # Amount in token units (wei)
+    token!: address                # Token address
+    to account!: address           # Recipient
+  ] (
+    exec $token! "mint(address,uint256)" $account! $amount!
+  )
+)

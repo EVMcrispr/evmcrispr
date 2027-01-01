@@ -1,18 +1,15 @@
 import { ErrorException, encodeAction, sameAddress } from "@evmcrispr/sdk";
 import {
-  callReadOperand,
-  directReadOperand,
   getSmartCompileContext,
-  operandNode,
+  read,
   type SmartAmount,
   smartRead,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction, Address } from "viem";
-import { encodeFunctionData, getAbiItem, maxUint256 } from "viem";
+import type { Address } from "viem";
+import { maxUint256 } from "viem";
 import { COMPOUND_V3 } from "../../addresses";
-import { compileCompoundedApy } from "../../utils/compileRates";
-import { perSecondRateToApy, WAD } from "../../utils/rates";
+import { compounded } from "../../utils/rates";
 import type { LendingAdapter } from "../types";
 import { cometAbi } from "./abis";
 import { marketForBase, marketForToken } from "./market";
@@ -139,50 +136,22 @@ const compoundV3: LendingAdapter = {
 
   async apy(module, chainId, token, side) {
     const { comet } = await marketForBase(module, chainId, token);
-    const client = await module.getClient();
-    const utilization = await client.readContract({
-      address: comet,
-      abi: cometAbi,
-      functionName: "getUtilization",
-    });
-    const rate = await client.readContract({
-      address: comet,
-      abi: cometAbi,
-      functionName: side === "supply" ? "getSupplyRate" : "getBorrowRate",
-      args: [utilization],
-    });
-    return perSecondRateToApy(rate);
-  },
-
-  async compileApy(ctx, module, chainId, token, side) {
-    const { comet } = await marketForBase(module, chainId, token);
-    // The rate depends on utilization, so the utilization read feeds the
-    // rate read as a live argument: two hops, spliced by the core.
-    const utilization = directReadOperand(
-      ctx,
-      comet,
-      encodeFunctionData({ abi: cometAbi, functionName: "getUtilization" }),
-      getAbiItem({ abi: cometAbi, name: "getUtilization" }).outputs,
-      "Uint",
+    // Comet quotes per second, by how much of the market is borrowed.
+    return compounded(
+      read(
+        comet,
+        cometAbi,
+        side === "supply" ? "getSupplyRate" : "getBorrowRate",
+        [read(comet, cometAbi, "getUtilization")],
+        { decimals: 18 },
+      ),
     );
-    const rate = await callReadOperand(
-      ctx,
-      comet,
-      getAbiItem({
-        abi: cometAbi,
-        name: side === "supply" ? "getSupplyRate" : "getBorrowRate",
-      }) as AbiFunction,
-      [operandNode(utilization)],
-      "Uint",
-    );
-    // Comet already quotes per second, in wad.
-    return compileCompoundedApy(ctx, rate, WAD, 18, { perSecond: true });
   },
 
   async maxBorrow(module, chainId, account, token) {
     const { comet } = await marketForBase(module, chainId, token);
     const client = await module.getClient();
-    const read = <T>(functionName: any, args?: any): Promise<T> =>
+    const ask = <T>(functionName: any, args?: any): Promise<T> =>
       client.readContract({
         address: comet,
         abi: cometAbi,
@@ -192,30 +161,30 @@ const compoundV3: LendingAdapter = {
 
     const [numAssets, baseScale, basePriceFeed, borrowBalance] =
       await Promise.all([
-        read<number>("numAssets"),
-        read<bigint>("baseScale"),
-        read<Address>("baseTokenPriceFeed"),
-        read<bigint>("borrowBalanceOf", [account]),
+        ask<number>("numAssets"),
+        ask<bigint>("baseScale"),
+        ask<Address>("baseTokenPriceFeed"),
+        ask<bigint>("borrowBalanceOf", [account]),
       ]);
-    const basePrice = await read<bigint>("getPrice", [basePriceFeed]);
+    const basePrice = await ask<bigint>("getPrice", [basePriceFeed]);
     if (basePrice === 0n) return 0n;
 
     // Borrowing capacity: sum of collateral balances valued at the oracle
     // price, discounted by each asset's borrow collateral factor (1e18).
     let capacity = 0n; // in the oracle's base currency (8 decimals)
     for (let i = 0; i < numAssets; i++) {
-      const info = await read<{
+      const info = await ask<{
         asset: Address;
         priceFeed: Address;
         scale: bigint;
         borrowCollateralFactor: bigint;
       }>("getAssetInfo", [i]);
-      const balance = await read<bigint>("collateralBalanceOf", [
+      const balance = await ask<bigint>("collateralBalanceOf", [
         account,
         info.asset,
       ]);
       if (balance === 0n) continue;
-      const price = await read<bigint>("getPrice", [info.priceFeed]);
+      const price = await ask<bigint>("getPrice", [info.priceFeed]);
       capacity +=
         (((balance * price) / info.scale) * info.borrowCollateralFactor) /
         10n ** 18n;
@@ -225,26 +194,9 @@ const compoundV3: LendingAdapter = {
     return capacityBase > borrowBalance ? capacityBase - borrowBalance : 0n;
   },
 
-  async compileDebt(ctx, module, chainId, account, token) {
-    const { comet } = await marketForBase(module, chainId, token);
-    return callReadOperand(
-      ctx,
-      comet,
-      getAbiItem({ abi: cometAbi, name: "borrowBalanceOf" }) as AbiFunction,
-      [operandNode(account)],
-      "Uint",
-    );
-  },
-
   async debt(module, chainId, account, token) {
     const { comet } = await marketForBase(module, chainId, token);
-    const client = await module.getClient();
-    return client.readContract({
-      address: comet,
-      abi: cometAbi,
-      functionName: "borrowBalanceOf",
-      args: [account],
-    });
+    return read(comet, cometAbi, "borrowBalanceOf", [account]);
   },
 };
 

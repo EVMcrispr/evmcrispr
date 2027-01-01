@@ -4,7 +4,8 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
@@ -55,7 +56,7 @@ export default defineCommand<Giveth>({
     }
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Unstake ${words.amount(giv, unstaked)}`)
+        .task(phrase("Unstake $amount", { amount: tokenAmount(giv, unstaked) }))
         .send("unstake", actions, { noun: "unstake" });
 
     if (!isRuntimeValue(unstaked))

@@ -1,4 +1,4 @@
-import { ErrorException, type Report, words } from "@evmcrispr/sdk";
+import { ErrorException, phrase, type Report } from "@evmcrispr/sdk";
 import { bytesToHex, hexToBytes } from "viem";
 import { loadCompiler } from "./solcLoader";
 
@@ -131,7 +131,11 @@ export async function compileStandardJson(
   report?: Report,
 ): Promise<SolcStandardOutput> {
   const compile = await loadCompiler(longVersion, report);
-  report?.busy(words`Compiling with solc ${longVersion.split("+")[0]}`);
+  report?.busy(
+    phrase("Compiling with solc $version", {
+      version: longVersion.split("+")[0],
+    }),
+  );
   const output = JSON.parse(
     await compile(standardJsonText),
   ) as SolcStandardOutput;

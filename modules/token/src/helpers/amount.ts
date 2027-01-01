@@ -22,6 +22,7 @@ const toBaseUnits = (amount: Num, decimals: number): Num =>
 
 export default defineHelper<Token>({
   name: "amount",
+  inTitles: true,
   description:
     "Convert a human-readable token amount to its base unit (applying decimals).",
   compileDescription:

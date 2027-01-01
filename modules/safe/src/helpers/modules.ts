@@ -15,6 +15,8 @@ export default defineHelper<Safe>({
   description: "Enabled module addresses of a Safe.",
   compileDescription:
     "Reads one `getModulesPaginated` page, so a Safe with more modules than `pageSize` (default 100) is truncated.",
+  facesDiffer:
+    "off-chain it is all the modules, and on-chain the first page of them",
   returnType: "array",
   batchable: false,
   args: [

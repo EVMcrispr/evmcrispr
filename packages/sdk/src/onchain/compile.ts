@@ -70,6 +70,7 @@ import {
   isDynamicParam,
 } from "./construct";
 import {
+  CORE_ABI,
   encodeChain,
   encodeCond,
   encodeNav,
@@ -88,6 +89,7 @@ import { rawParam, staticCallParam, toWord } from "./erc8211";
 import { bytesPayloadParam, envelopeLenParam } from "./layout";
 import {
   checkedWordParam,
+  firstWordParam,
   registerUnchecked,
   wordLeaf,
   wordRange,
@@ -168,7 +170,7 @@ export function opReadParam(
   args: readonly InputParam[],
   constraints: Constraint[] = [],
 ): InputParam {
-  return staticCallParam(
+  const param = staticCallParam(
     ctx.core,
     encodeOpRead(
       COLLECTION_SELECTORS.has(selector)
@@ -179,7 +181,17 @@ export function opReadParam(
     ),
     constraints,
   );
+  operands.set(param, args);
+  return param;
 }
+
+const operands = new WeakMap<InputParam, readonly InputParam[]>();
+
+/** What an operation was built from, with what is on record of each: its
+ *  calldata does not say whether a first word was cut from a longer value. */
+export const operandsOf = (
+  param: InputParam,
+): readonly InputParam[] | undefined => operands.get(param);
 
 /** A constructed call against Operations (or Collections, by selector)
  *  on whichever core host {@link buildCall} chose. */
@@ -949,8 +961,8 @@ function checkNavigableDynamic(
 
 /**
  * The one word a read face judges, out of `base`'s returndata encoding
- * `outputs`: head word `pickWord` through a core `pick` (or word 0, the
- * returndata itself, when absent). A word that holds a narrow value
+ * `outputs`: head word `pickWord` through a core `pick` (word 0 when
+ * absent). A word that holds a narrow value
  * (`uint8`, `address`) is read through `nav` instead, which checks it for
  * its declared type; the raw read stays on record for a caller that
  * judges it within the type's range.
@@ -961,12 +973,14 @@ export function returnWordParam(
   outputs: readonly AbiParameter[],
   pickWord?: bigint,
 ): InputParam {
+  const leaf = wordLeaf(outputs, pickWord ?? 0n);
+  const narrow = leaf && wordRange(leaf.type);
+  if (pickWord === undefined && !narrow) return firstWordParam(ctx, base);
   const raw =
     pickWord === undefined
       ? base
       : staticCallParam(ctx.core, encodePick(base, pickWord));
-  const leaf = wordLeaf(outputs, pickWord ?? 0n);
-  if (!leaf || !wordRange(leaf.type)) return raw;
+  if (!narrow) return raw;
   return checkedWordParam(
     ctx.core,
     base,
@@ -1027,21 +1041,21 @@ export async function compileCallValue(
       );
     }
     // A single return value: the returndata is the value's encoding (word
-    // or envelope), which a narrow word must still prove in range.
+    // or envelope). A word is the first one, whatever else the contract
+    // answers, and a narrow one must still prove in range.
     const terminal = outputs[0];
-    if (wordRange(terminal.type)) {
+    if (wordRange(terminal.type) || SINGLE_WORD_ABI.test(terminal.type))
+      return { param: returnWordParam(ctx, base, outputs), terminal };
+    // A fixed-size list or tuple goes into calldata as it is, so it is cut to
+    // the words it declares. A dynamic value carries its own length.
+    if (!isDynamicParam(terminal))
       return {
-        param: checkedWordParam(
+        param: staticCallParam(
           ctx.core,
-          base,
-          formatReturnTuple(outputs),
-          [0n],
-          terminal.type,
-          base,
+          encodeNav(base, `(${formatParamType(terminal)})`, [0n]),
         ),
         terminal,
       };
-    }
     return { param: base, terminal };
   }
 
@@ -2173,12 +2187,21 @@ export async function compileExpr(
 /** Wrap core-primitive calldata (read/pick/nav/chain) as a call operand on
  *  the core contract. */
 export function coreCall(ctx: CompileCtx, data: Hex, cat: Category): Operand {
-  return {
-    kind: "call",
-    param: staticCallParam(ctx.core, data),
-    cat,
-  };
+  const param = staticCallParam(ctx.core, data);
+  const cut =
+    cat !== "String" &&
+    cat !== "Bytes" &&
+    PASSES_ON.has(data.slice(0, 10).toLowerCase());
+  return { kind: "call", param: cut ? firstWordParam(ctx, param) : param, cat };
 }
+
+/** The core functions that pass on what they resolved as it came, with more
+ *  words than one when a contract answered so. */
+const PASSES_ON = new Set(
+  CORE_ABI.filter((f) =>
+    ["cond", "orElse", "chain", "resolve"].includes(f.name),
+  ).map((f) => toFunctionSelector(f) as string),
+);
 
 /** Wrap plain Operations calldata (all arguments fixed at composition time)
  *  as a call operand pointed straight at the Operations contract. */

@@ -1,11 +1,12 @@
-import type { Stage, Words } from "@evmcrispr/sdk";
+import type { Stage } from "@evmcrispr/sdk";
 import {
   etaFrom,
   optionalRead,
   outsideText,
+  type Phrase,
+  phrase,
   sighting,
   wallTime,
-  words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { erc20Abi, formatUnits } from "viem";
@@ -75,7 +76,7 @@ async function timepoints(
 }
 
 interface Tally {
-  text: Words;
+  text: Phrase;
   quorum?: boolean;
   ahead: boolean;
 }
@@ -130,15 +131,19 @@ async function tally(
       ? undefined
       : inFavour + (counted.includes("abstain") ? abstain : 0n) >= quorum;
   return {
-    text: words`For ${say(inFavour)}, against ${say(against)}${
-      abstain ? words`, abstain ${say(abstain)}` : ""
-    }${
-      reached === undefined
-        ? ""
-        : reached
-          ? words`, quorum reached`
-          : words`, quorum not reached yet`
-    }`,
+    text: phrase("For $inFavour, against $against$abstained$quorum", {
+      inFavour: say(inFavour),
+      against: say(against),
+      abstained: abstain
+        ? phrase(", abstain $abstained", { abstained: say(abstain) })
+        : "",
+      quorum:
+        reached === undefined
+          ? ""
+          : reached
+            ? phrase(", quorum reached")
+            : phrase(", quorum not reached yet"),
+    }),
     quorum: reached,
     ahead: inFavour > against,
   };
@@ -176,7 +181,7 @@ export function proposalReader(
         const until = await time.wall(snapshot);
         return {
           over: 0,
-          detail: words`Proposed`,
+          detail: phrase("Proposed"),
           eta:
             until === undefined
               ? undefined
@@ -208,7 +213,7 @@ export function proposalReader(
         const until = await time.wall(deadline);
         return {
           over: 1,
-          detail: votes?.text ?? words`Voting is open`,
+          detail: votes?.text ?? phrase("Voting is open"),
           eta:
             until === undefined
               ? undefined
@@ -222,7 +227,7 @@ export function proposalReader(
       }
       case 2:
         return {
-          detail: words`Cancelled on-chain`,
+          detail: phrase("Cancelled on-chain"),
           end: "stopped",
           skipped: true,
         };
@@ -240,40 +245,46 @@ export function proposalReader(
             : await tally(client, governor, proposal, snapshot);
         const why =
           votes?.quorum === false
-            ? words`: quorum not reached`
+            ? phrase(": quorum not reached")
             : votes && !votes.ahead
-              ? words`: not enough votes for it`
+              ? phrase(": not enough votes for it")
               : "";
-        return { over: 2, detail: words`Defeated${why}`, end: "failed" };
+        return {
+          over: 2,
+          detail: phrase("Defeated$why", { why }),
+          end: "failed",
+        };
       }
       case 4:
         return {
           over: 2,
-          detail: words`Succeeded. Run \`governor:${queues ? "queue" : "execute"}\` next`,
+          detail: phrase("Succeeded. Run `governor:$command` next", {
+            command: queues ? "queue" : "execute",
+          }),
           end: "done",
         };
       case 5: {
         const eta = await optionalRead(
           client.readContract({ ...read, functionName: "proposalEta", args }),
         );
-        if (!eta) return { over: 3, detail: words`Queued`, end: "done" };
+        if (!eta) return { over: 3, detail: phrase("Queued"), end: "done" };
         const until = await wallTime(client, Number(eta));
         return until <= Date.now() / 1000
           ? {
               over: 4,
-              detail: words`Ready. Run \`governor:execute\` next`,
+              detail: phrase("Ready. Run `governor:execute` next"),
               end: "done",
             }
           : {
               over: 3,
-              detail: words`Queued`,
+              detail: phrase("Queued"),
               eta: etaFrom("Executable", until),
             };
       }
       case 6:
-        return { detail: words`Expired`, end: "stopped", skipped: true };
+        return { detail: phrase("Expired"), end: "stopped", skipped: true };
       default:
-        return { over: last, detail: words`Executed`, end: "done" };
+        return { over: last, detail: phrase("Executed"), end: "done" };
     }
   };
 }
@@ -294,21 +305,25 @@ export function operationReader(
     });
     if (at === 0n) {
       return operation.gone()
-        ? { detail: words`Cancelled on-chain`, end: "stopped", skipped: true }
-        : { over: 0, detail: words`Scheduled` };
+        ? {
+            detail: phrase("Cancelled on-chain"),
+            end: "stopped",
+            skipped: true,
+          }
+        : { over: 0, detail: phrase("Scheduled") };
     }
     operation.seen();
-    if (at === 1n) return { over: 1, detail: words`Executed`, end: "done" };
+    if (at === 1n) return { over: 1, detail: phrase("Executed"), end: "done" };
     const until = await wallTime(client, Number(at));
     return until <= Date.now() / 1000
       ? {
           over: 1,
-          detail: words`Ready. Run \`governor:timelock-execute\` next`,
+          detail: phrase("Ready. Run `governor:timelock-execute` next"),
           end: "done",
         }
       : {
           over: 0,
-          detail: words`Scheduled`,
+          detail: phrase("Scheduled"),
           eta: etaFrom("Executable", until),
         };
   };

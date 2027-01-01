@@ -109,6 +109,19 @@ loop $i of @arr(0 2) (
       },
     },
     {
+      name: "keeps the action before break exactly once",
+      script: `
+loop $i of [1 2] (
+  exec ${target} ${fnSig} ${target} $i
+  loop break
+  exec ${target} ${fnSig} ${target} 0
+)`,
+      validate: (actions) => {
+        expect(actions).to.have.length(1);
+        expect(actions[0]).to.have.property("data").that.matches(/01$/);
+      },
+    },
+    {
       name: "should break out of an iteration loop",
       script: `
 loop $i of @arr(0 10) (

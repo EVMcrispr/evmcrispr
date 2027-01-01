@@ -20,6 +20,7 @@ function fromInteger(value: Num | bigint): string {
 
 export default defineHelper<Std>({
   name: "bytes32",
+  inTitles: true,
   description:
     "Pad a value to a 32-byte hex string. Integers and arithmetic expressions are left-padded like Solidity's `bytes32(uint256(...))` cast; hex strings pad left by default or right with a trailing `right`.",
   returnType: "bytes32",

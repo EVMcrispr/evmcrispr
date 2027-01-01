@@ -1,0 +1,10 @@
+def module governor (
+  # Cancel scheduled operation @orElse($operationId "known when it runs").
+  # The operation is pending in a TimelockController, and the sender needs its CANCELLER_ROLE.
+  def timelock-cancel [
+    timelock!: address        # TimelockController address
+    operationId!: bytes32    # Operation id (bound by governor:timelock-schedule)
+  ] (
+    exec $timelock! "cancel(bytes32)" $operationId!
+  )
+)

@@ -1,17 +1,11 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import {
-  lensedDataOperand,
-  OP_SELECTORS,
-  opReadParam,
-} from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
 import type Lang from "..";
+import { byteSource } from "../utils/onchain";
 
 export default defineHelper<Lang>({
   name: "str.upper",
+  inTitles: true,
   description:
     "Convert ASCII letters in a string to uppercase; preserve other characters.",
   compileDescription:
@@ -33,13 +27,10 @@ export default defineHelper<Lang>({
         "@str.upper! expects a single call argument, e.g. @str.upper!($pool::!{symbol()(string)})",
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.upper!", node.args[0]);
-    requireBytesLike(arg, "str.upper!");
+    const source = await byteSource(ctx, "str.upper!", node.args[0]);
     return {
       kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.toUpper, [
-        lensedDataOperand(ctx, arg),
-      ]),
+      param: opReadParam(ctx, OP_SELECTORS.toUpper, [source]),
       cat: "String",
     };
   },

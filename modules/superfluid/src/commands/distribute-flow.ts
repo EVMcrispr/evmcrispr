@@ -1,10 +1,10 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
+import { rateText } from "../utils/phrases";
 import { requireCore } from "../utils/protocol";
 import { parseFlowRateOrZero } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
-import { rateText } from "../utils/words";
 
 export default defineCommand<Superfluid>({
   smartSupport: { kind: "runtime" },
@@ -49,7 +49,10 @@ export default defineCommand<Superfluid>({
     const from = opts.from ?? account;
     return report
       .task(
-        words`Distribute ${rateText(superToken, flowRate)} to the pool ${pool}`,
+        phrase("Distribute $rate to the pool $pool", {
+          rate: rateText(superToken, flowRate),
+          pool,
+        }),
       )
       .send(
         "distribute",

@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { callCount, collectBlockActions } from "../utils";
 
@@ -59,7 +59,12 @@ export default defineCommand<Governor>({
       totalValue > 0n ? { value: totalValue } : undefined,
     );
     return report
-      .task(words`Execute ${callCount(targets)} on timelock ${timelock}`)
+      .task(
+        phrase("Execute $calls on timelock $timelock", {
+          calls: callCount(targets),
+          timelock,
+        }),
+      )
       .send("execute", action, { noun: "execution" });
   },
 });

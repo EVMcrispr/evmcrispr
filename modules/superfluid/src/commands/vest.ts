@@ -3,7 +3,8 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -189,7 +190,7 @@ export default defineCommand<Superfluid>({
       ),
     );
     return report
-      .task(words`Vest ${words.amount(superToken, total)}`)
+      .task(phrase("Vest $amount", { amount: tokenAmount(superToken, total) }))
       .send("create the schedule", actions, { noun: "schedule" });
   },
 });

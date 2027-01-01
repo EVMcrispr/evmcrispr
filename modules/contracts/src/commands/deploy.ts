@@ -1,15 +1,18 @@
 import type { Param, TransactionAction } from "@evmcrispr/sdk";
 import {
+  applyTransactionOptions,
   chainLabel,
+  chainName,
   defineCommand,
   ErrorException,
   encodeAction,
   encodeConstructorParams,
   fetchContractCreation,
   hasEtherscanAccess,
-  nativeValue,
+  phrase,
   resolveChainId,
-  words,
+  transactionFeeOpts,
+  transactionValue,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -129,17 +132,7 @@ export default defineCommand<Contracts>({
       type: "number",
       description: "ETH to send with the deployment (in wei)",
     },
-    { name: "gas", type: "number", description: "Gas limit" },
-    {
-      name: "max-fee-per-gas",
-      type: "number",
-      description: "Max fee per gas (EIP-1559)",
-    },
-    {
-      name: "max-priority-fee-per-gas",
-      type: "number",
-      description: "Max priority fee per gas (EIP-1559)",
-    },
+    ...transactionFeeOpts,
     {
       name: "nonce",
       type: "number",
@@ -226,7 +219,10 @@ export default defineCommand<Contracts>({
       const mirrorAddress = getAddress(mirrorAddressOpt as `0x${string}`);
 
       report.busy(
-        words`Fetching the creation bytecode of ${mirrorAddress} on ${words.chain(mirrorChain)}`,
+        phrase("Fetching the creation bytecode of $address on $chain", {
+          address: mirrorAddress,
+          chain: chainName(mirrorChain),
+        }),
       );
       const creation = await fetchContractCreation(mirrorChain, mirrorAddress);
       if (!creation) {
@@ -276,6 +272,7 @@ export default defineCommand<Contracts>({
       (opts.from as `0x${string}` | undefined) ??
       (await module.getConnectedAccount());
 
+    const value = transactionValue(opts.value);
     let action: TransactionAction;
     let predicted: `0x${string}`;
 
@@ -291,8 +288,8 @@ export default defineCommand<Contracts>({
         bytecode: initCode as `0x${string}`,
       });
       const data = concatHex([salt, initCode as `0x${string}`]);
-      action = isRuntimeValue(opts.value)
-        ? { ...smartRawAction(factory, data, opts.value), from }
+      action = isRuntimeValue(value)
+        ? { ...smartRawAction(factory, data, value), from }
         : { to: factory, data, from };
     } else if (opts.create3) {
       const salt = pad(opts.create3 as `0x${string}`, { size: 32 });
@@ -331,15 +328,7 @@ export default defineCommand<Contracts>({
         factory,
         "deployCreate3(bytes32,bytes) returns (address)",
         [salt, initCode],
-        {
-          from,
-          value:
-            opts.value === undefined
-              ? undefined
-              : isRuntimeValue(opts.value)
-                ? opts.value
-                : nativeValue(opts.value),
-        },
+        { from, value },
       );
     } else {
       predicted = await module.reserveNextAddress(
@@ -349,21 +338,8 @@ export default defineCommand<Contracts>({
       action = { data: initCode as `0x${string}`, from };
     }
 
-    if (opts.value !== undefined && !isRuntimeValue(opts.value)) {
-      action.value = nativeValue(opts.value);
-    }
-    if (opts.gas !== undefined) {
-      action.gas = BigInt(opts.gas);
-    }
-    if (opts["max-fee-per-gas"] !== undefined) {
-      action.maxFeePerGas = BigInt(opts["max-fee-per-gas"]);
-    }
-    if (opts["max-priority-fee-per-gas"] !== undefined) {
-      action.maxPriorityFeePerGas = BigInt(opts["max-priority-fee-per-gas"]);
-    }
-    if (opts.nonce !== undefined) {
-      action.nonce = Number(opts.nonce);
-    }
+    if (value !== undefined && !isRuntimeValue(value)) action.value = value;
+    applyTransactionOptions(action, opts);
 
     if (!isRuntimeValue(initCode) && size(initCode) === 0) {
       throw new ErrorException("deploy: bytecode must be non-empty");
@@ -376,7 +352,7 @@ export default defineCommand<Contracts>({
     module.setVariable(variable, predicted);
 
     return report
-      .task(words`Deploy a contract at ${predicted}`)
+      .task(phrase("Deploy a contract at $address", { address: predicted }))
       .send("deploy the contract", action, { noun: "deployment" });
   },
 });

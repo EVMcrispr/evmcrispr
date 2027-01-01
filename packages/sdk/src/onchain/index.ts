@@ -62,6 +62,7 @@ export {
   staticCallParam,
   toWord,
 } from "./erc8211";
+export { firstWordOf, firstWordParam } from "./narrow-words";
 export { encodeOperator, OP_SELECTORS, opSelector } from "./operators";
 export {
   connectedAccount,
@@ -131,4 +132,26 @@ export {
   type SmartBatchPlan,
 } from "./smart-types";
 export type { Category, CompileCtx, HelperCompile, Operand } from "./types";
+export {
+  add,
+  compileValue,
+  defineValueHelper,
+  div,
+  eq,
+  gt,
+  knownToBe,
+  mulDiv,
+  ne,
+  orElse,
+  orStop,
+  plainOnly,
+  pow,
+  read,
+  sub,
+  targetValue,
+  type Value,
+  type ValueHelperConfig,
+  type ValueInput,
+  when,
+} from "./value";
 export { constrainWord } from "./word-constraints";

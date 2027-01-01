@@ -1,34 +1,19 @@
-import { defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
-  encodeCond,
-  rawParam,
-  staticCallParam,
-  toWord,
-  wordOpParam,
+  defineValueHelper,
+  eq,
+  ne,
+  orStop,
+  read,
+  when,
 } from "@evmcrispr/sdk/onchain";
-import { encodeFunctionData, labelhash, zeroAddress } from "viem";
+import { zeroAddress } from "viem";
 import { mainnet } from "viem/chains";
 import type Ens from "..";
-import { nameWrapperMap } from "../addresses";
-import { v2Name } from "../ethRegistry";
-import {
-  onchainAddress,
-  onchainRegistry,
-  v2OrV1Read,
-  v2ReadAbi,
-} from "../onchain";
-import {
-  ensClient,
-  getNode,
-  getRegistryOwner,
-  getWrappedData,
-  isWrapped,
-  nameWrapperAbi,
-  registryAbi,
-} from "../utils";
+import { nameWrapperMap, registryMap, requireAddress } from "../addresses";
+import { registered } from "../registered";
+import { getNode, nameWrapperAbi, registryAbi } from "../utils";
 
-export default defineHelper<Ens>({
+export default defineValueHelper<Ens>({
   name: "owner",
   batchable: false,
   description:
@@ -43,73 +28,21 @@ export default defineHelper<Ens>({
       description: "ENS name (e.g. vitalik.eth)",
     },
   ],
-  async run(module, { name }, { node }) {
-    const client = await ensClient(module);
-    const v2 = await v2Name(client, mainnet.id, name);
-    if (v2) return v2.owner;
-    const ensNode = getNode(name);
-    if (await isWrapped(client, mainnet.id, ensNode)) {
-      const { owner } = await getWrappedData(client, mainnet.id, ensNode);
-      return owner;
-    }
-    const owner = await getRegistryOwner(client, mainnet.id, ensNode);
-    if (owner === zeroAddress) {
-      throw new HelperFunctionError(node, `no owner found for ${name}`);
-    }
-    return owner;
-  },
-  compile: async (ctx, node): Promise<Operand> => {
-    const name = String(await ctx.interpreters.interpretNode(node.args[0]));
-    const ensNode = getNode(name);
-    const registry = await onchainRegistry(ctx);
-    const wrapper = await onchainAddress(ctx, nameWrapperMap, "NameWrapper");
-
-    const registryOwner = staticCallParam(
-      registry,
-      encodeFunctionData({
-        abi: registryAbi,
-        functionName: "owner",
-        args: [ensNode],
-      }),
+  fixed: ["name"],
+  chain: mainnet.id,
+  value: ({ name }) => {
+    const registry = requireAddress(registryMap, mainnet.id, "ENS");
+    const wrapper = requireAddress(nameWrapperMap, mainnet.id, "NameWrapper");
+    const node = getNode(name);
+    // The registry says that a wrapped name is the wrapper's, which knows
+    // whose it is.
+    const holder = read(registry, registryAbi, "owner", [node]);
+    const v1 = when(
+      eq(holder, wrapper),
+      read(wrapper, nameWrapperAbi, "ownerOf", [BigInt(node)]),
+      holder,
     );
-    // A wrapped name is owned by the NameWrapper in the registry, and the
-    // real owner is the ERC-1155 holder — the same unwrapping the plain
-    // face does with isWrapped, expressed as a cond so it follows a name
-    // that gets wrapped or unwrapped between building and executing.
-    const wrappedOwner = staticCallParam(
-      wrapper,
-      encodeFunctionData({
-        abi: nameWrapperAbi,
-        functionName: "ownerOf",
-        args: [BigInt(ensNode)],
-      }),
-    );
-    const v1 = staticCallParam(
-      ctx.core,
-      encodeCond(
-        wordOpParam(
-          ctx,
-          "eq",
-          false,
-          registryOwner,
-          rawParam(toWord(BigInt(wrapper))),
-        ),
-        wrappedOwner,
-        registryOwner,
-      ),
-    );
-    // An ENSv2 name's owner is its registry's (zero once expired).
-    return v2OrV1Read(
-      ctx,
-      name,
-      (label) =>
-        encodeFunctionData({
-          abi: v2ReadAbi,
-          functionName: "getOwner",
-          args: [BigInt(labelhash(label))],
-        }),
-      v1,
-      "Address",
-    );
+    const owner = registered(name, "getOwner", v1);
+    return orStop(owner, ne(owner, zeroAddress), `no owner found for ${name}`);
   },
 });

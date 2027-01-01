@@ -3,17 +3,17 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { getSmartCompileContext } from "@evmcrispr/sdk/onchain";
 import type { Abi } from "viem";
 import type Superfluid from "..";
 import { cfaForwarderAbi } from "../abis";
 import { cfaForwarder } from "../addresses";
+import { rateText } from "../utils/phrases";
 import { requireCore } from "../utils/protocol";
 import { parseFlowRate } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
-import { rateText } from "../utils/words";
 
 export default defineCommand<Superfluid>({
   smartSupport: { kind: "runtime" },
@@ -63,7 +63,10 @@ export default defineCommand<Superfluid>({
     const send = (action: Action) =>
       report
         .task(
-          words`Stream ${rateText(superToken, flowRate)} to ${words.or(receiver, "an account")}`,
+          phrase("Stream $rate to $account", {
+            rate: rateText(superToken, flowRate),
+            account: receiver,
+          }),
         )
         .send("set the stream", action, { noun: "stream" });
 

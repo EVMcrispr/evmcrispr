@@ -1,0 +1,324 @@
+import { describe, expect, test } from "bun:test";
+import { encodeAbiParameters, type Hex, parseAbi } from "viem";
+import { ErrorException } from "../../src/errors";
+import type { Module } from "../../src/Module";
+import type {
+  CompileCtx,
+  HelperCompile,
+  Operand,
+} from "../../src/onchain/types";
+import {
+  add,
+  defineValueHelper,
+  div,
+  eq,
+  gt,
+  knownToBe,
+  mulDiv,
+  orElse,
+  orStop,
+  plainOnly,
+  pow,
+  read,
+  sub,
+  type Value,
+  when,
+} from "../../src/onchain/value";
+import { type Node, type NodesInterpreters, NodeType } from "../../src/types";
+
+const abi = parseAbi([
+  "function count() view returns (uint256)",
+  "function delta() view returns (int256)",
+  "function pair() view returns (uint256, uint256)",
+  "function data() view returns ((uint256 id, (address owner, uint8 level) held) item, bool ok)",
+  "function name() view returns (string)",
+  "function mixed() view returns (string, uint256)",
+  "function held(address account) view returns (uint256)",
+]);
+const A = `0x${"11".repeat(20)}` as const;
+const word = (value: bigint): Hex =>
+  encodeAbiParameters([{ type: "int256" }], [value]);
+
+/** A module whose client answers with `answers`, one after another. */
+function moduleOf(answers: (Hex | Error)[]) {
+  const asked: { to: string; data: Hex }[] = [];
+  const module = {
+    types: {},
+    getClient: async () => ({
+      call: async (call: { to: string; data: Hex }) => {
+        asked.push(call);
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return { data: answer };
+      },
+    }),
+  } as unknown as Module;
+  return { module, asked };
+}
+const refused = () =>
+  Object.assign(new Error("x"), { name: "RawContractError" });
+
+const interpreters = {
+  interpretNode: async (node: Node) => node.value,
+} as unknown as NodesInterpreters;
+const literal = (value: unknown): Node =>
+  ({ type: NodeType.AddressLiteral, value }) as unknown as Node;
+
+const compileOf = (made: unknown) =>
+  (made as { compile: HelperCompile }).compile;
+const helper = (value: () => Value) =>
+  defineValueHelper({ name: "it", args: [], value });
+const plain = async (value: () => Value, answers: (Hex | Error)[] = []) => {
+  const { module, asked } = moduleOf(answers);
+  const node = {
+    type: NodeType.HelperFunctionExpression,
+    name: "it",
+    args: [],
+  };
+  const got = await helper(value)(module, node as never, interpreters);
+  return { got: String(got), asked };
+};
+const compiled = (value: () => Value): Promise<Operand> =>
+  compileOf(helper(value))(
+    {
+      module: moduleOf([]).module,
+      interpreters,
+      core: A,
+      operators: A,
+      hints: {},
+    } as unknown as CompileCtx,
+    { args: [] } as never,
+  );
+
+describe("the plain face", () => {
+  test("calculates what the reads answer", async () => {
+    const count = () => read(A, abi, "count");
+    const delta = () => read(A, abi, "delta");
+    expect((await plain(() => add(count(), 3n), [word(4n)])).got).toBe("7");
+    expect((await plain(() => add(delta(), 3n), [word(-5n)])).got).toBe("-2");
+    expect((await plain(() => mulDiv(count(), 10n, 4n), [word(3n)])).got).toBe(
+      "7",
+    );
+    expect(
+      (
+        await plain(
+          () => read(A, abi, "count", [], { decimals: 1 }),
+          [word(15n)],
+        )
+      ).got,
+    ).toBe("1.5");
+  });
+
+  test("keeps the decimals of a number", async () => {
+    const rate = read(A, abi, "count", [], { decimals: 2 });
+    expect((await plain(() => sub(add(1n, rate), 1n), [word(50n)])).got).toBe(
+      "0.5",
+    );
+    expect((await plain(() => pow(rate, 2n), [word(150n)])).got).toBe("2.25");
+    expect((await plain(() => div(rate, 4n), [word(150n)])).got).toBe("0.37");
+  });
+
+  test("finds a value of the answer by its name", async () => {
+    const answer = encodeAbiParameters(
+      parseAbi([
+        "function data() view returns ((uint256 id, (address owner, uint8 level) held) item, bool ok)",
+      ])[0].outputs,
+      [{ id: 7n, held: { owner: A, level: 3 } }, true],
+    );
+    for (const [name, value] of [
+      ["id", "7"],
+      ["owner", A],
+      ["level", "3"],
+      ["ok", "true"],
+      [2, "3"],
+    ] as const) {
+      const read_ = () => read(A, abi, "data", [], { word: name });
+      expect((await plain(read_, [answer])).got).toBe(value);
+    }
+  });
+
+  test("a sum that a contract could not hold is an error", async () => {
+    const most = word(-1n);
+    await expect(
+      plain(() => add(read(A, abi, "count"), 1n), [most]),
+    ).rejects.toThrow("overflow");
+  });
+
+  test("a difference below zero is an error where there is no sign", async () => {
+    const count = () => read(A, abi, "count");
+    await expect(plain(() => sub(count(), 5n), [word(4n)])).rejects.toThrow(
+      "overflow",
+    );
+    const delta = () => read(A, abi, "delta");
+    expect((await plain(() => sub(delta(), 5n), [word(4n)])).got).toBe("-1");
+  });
+
+  test("reads once what is used twice, and not what is not chosen", async () => {
+    const price = read(A, abi, "count");
+    const other = read(A, abi, "delta");
+    const { got, asked } = await plain(
+      () => when(gt(price, 0n), other, price),
+      [word(0n)],
+    );
+    expect(got).toBe("0");
+    expect(asked).toHaveLength(1);
+  });
+
+  test("falls back only when the chain refuses", async () => {
+    const value = () => orElse(read(A, abi, "count"), 9n);
+    expect((await plain(value, [refused()])).got).toBe("9");
+    expect((await plain(value, ["0x"])).got).toBe("9");
+    await expect(
+      plain(value, [new ErrorException("not the chain")]),
+    ).rejects.toThrow("not the chain");
+  });
+
+  test("has the values that only it can have", async () => {
+    const value = () =>
+      plainOnly([read(A, abi, "count")], (n) => n.toBigInt() * 2n);
+    expect((await plain(value, [word(4n)])).got).toBe("8");
+  });
+});
+
+describe("the on-chain face", () => {
+  const live = () => read(A, abi, "count");
+
+  test("compiles the same value", async () => {
+    expect(await compiled(() => add(live(), 3n))).toMatchObject({
+      kind: "call",
+      cat: "Uint",
+    });
+    expect(
+      await compiled(() => read(A, abi, "count", [], { decimals: 18 })),
+    ).toMatchObject({ kind: "call", scale: 18 });
+  });
+
+  test("does not mix values of two kinds", async () => {
+    for (const other of [
+      read(A, abi, "delta"),
+      read(A, abi, "count", [], { decimals: 2 }),
+      A,
+    ])
+      await expect(compiled(() => orElse(live(), other))).rejects.toThrow(
+        "not of one kind",
+      );
+    await expect(
+      compiled(() => mulDiv(read(A, abi, "delta"), 1n, 1n)),
+    ).rejects.toThrow("without a sign");
+  });
+
+  test("has no fallback where only the plain face has one", async () => {
+    const { param } = (await compiled(live)) as { param: unknown };
+    expect(
+      await compiled(() =>
+        orElse(
+          live(),
+          plainOnly([], () => 1n),
+        ),
+      ),
+    ).toMatchObject({ kind: "call", param });
+    await expect(
+      compiled(() =>
+        orElse(
+          live(),
+          plainOnly([], () => 1n, "no loops"),
+        ),
+      ),
+    ).rejects.toThrow("no loops");
+    await expect(compiled(() => plainOnly([], () => 1n))).rejects.toThrow(
+      "only the plain form",
+    );
+  });
+});
+
+test("arguments are values, and the fixed ones what they are", async () => {
+  const seen: unknown[] = [];
+  const held = defineValueHelper({
+    name: "held",
+    args: [
+      { name: "who", type: "address" },
+      { name: "market", type: "address" },
+    ],
+    fixed: ["market"],
+    resolve: { market: () => A },
+    value: ({ who, market }) => {
+      seen.push(typeof who, market);
+      return read(market, abi, "held", [who]);
+    },
+  });
+  const { module, asked } = moduleOf([word(1n)]);
+  const args = [literal(A), literal(`0x${"22".repeat(20)}`)];
+  await held(module, { name: "held", args } as never, interpreters);
+  expect(seen).toEqual(["object", A]);
+  expect(asked[0]).toMatchObject({ to: A });
+
+  const ctx = { module, interpreters, core: A } as unknown as CompileCtx;
+  await expect(
+    compileOf(held)(ctx, { args: [literal("hello"), args[1]] } as never),
+  ).rejects.toThrow("<who> must be a valid address");
+  await expect(
+    compileOf(held)(ctx, {
+      args: [
+        args[0],
+        {
+          type: NodeType.Bareword,
+          __evmcrisprOperand: { kind: "call", param: {}, cat: "Address" },
+        },
+      ],
+    } as never),
+  ).rejects.toThrow("<market> of @held! must be known");
+});
+
+test("a value that is not clear is refused when it is written", () => {
+  expect(() => read(A, abi, "gone")).toThrow("no function gone");
+  expect(() => read(A, abi, "held")).toThrow("takes 1 argument(s)");
+  expect(() => read(A, abi, "pair")).toThrow("not clear");
+  expect(() => read(A, abi, "pair", [], { word: 2 })).toThrow("not clear");
+  expect(() => read(A, abi, "mixed", [], { word: 1 })).toThrow("one word");
+  expect(() =>
+    defineValueHelper({
+      name: "x",
+      args: [],
+      fixed: ["y"],
+      value: () => read(A, abi, "count"),
+    }),
+  ).toThrow("no argument y");
+});
+
+test("only a value that is known is known to be another", () => {
+  expect(knownToBe(A, A)).toBe(true);
+  expect(knownToBe(A, `0x${"22".repeat(20)}`)).toBe(false);
+  expect(knownToBe(read(A, abi, "count"), 1n)).toBe(false);
+});
+
+test("the plain face can say a name for the value", async () => {
+  const state = defineValueHelper({
+    name: "state",
+    args: [],
+    value: () => read(A, abi, "count"),
+    show: (n) => ["Unset", "Done"][Number(n)],
+  });
+  const node = { name: "state", args: [] } as never;
+  const { module } = moduleOf([word(1n)]);
+  expect(await state(module, node, interpreters)).toBe("Done");
+});
+
+test("the plain face stops with a message where something does not hold", async () => {
+  const count = read(A, abi, "count");
+  const value = () => orStop(count, eq(count, 5n), "it is not five");
+  expect((await plain(value, [word(5n)])).got).toBe("5");
+  await expect(plain(value, [word(6n)])).rejects.toThrow("it is not five");
+});
+
+test("the on-chain face is refused away from the chain it reads", async () => {
+  const made = defineValueHelper({
+    name: "it",
+    args: [],
+    chain: 1,
+    value: () => read(A, abi, "count"),
+  });
+  const ctx = { module: { getChainId: async () => 100 } };
+  await expect(
+    compileOf(made)(ctx as unknown as CompileCtx, { args: [] } as never),
+  ).rejects.toThrow("@it! reads Ethereum");
+});

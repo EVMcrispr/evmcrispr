@@ -3,7 +3,7 @@ import {
   ErrorException,
   encodeAction,
   Num,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { smartAbiParameters } from "@evmcrispr/sdk/onchain";
 import { labelhash, toHex, zeroAddress } from "viem";
@@ -48,7 +48,7 @@ export default defineCommand<Ens>({
     const nameWrapper = requireAddress(nameWrapperMap, chainId, "NameWrapper");
     const owner = await module.getSender();
     const resolver = opts.resolver ?? zeroAddress;
-    const task = report.task(words`Wrap ${words.or(name, "the name")}`);
+    const task = report.task(phrase("Wrap $name", { name }));
 
     if (isEth2LD(name)) {
       const label = eth2LDLabel(name);

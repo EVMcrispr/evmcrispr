@@ -3,7 +3,7 @@ import {
   encodeAction,
   fieldItem,
   functionName,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type AragonOS from "..";
 import { getDAOAppIdentifiers } from "../utils";
@@ -50,7 +50,11 @@ export default defineCommand<AragonOS>({
     const execAction = encodeAction(target, signature, params);
     return report
       .task(
-        words`Call ${functionName(signature)} on ${words.or(target, "a contract")} through ${words.or(agent, "the agent")}`,
+        phrase("Call $fn on $contract through $agent", {
+          fn: functionName(signature),
+          contract: target,
+          agent,
+        }),
       )
       .send(
         "make the call",

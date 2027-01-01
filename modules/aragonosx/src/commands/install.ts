@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { getAddress, isAddress } from "viem";
 import type AragonOSx from "..";
 import { getDeployment, type KnownRepo } from "../addresses";
@@ -102,7 +102,12 @@ export default defineCommand<AragonOSx>({
     });
 
     return report
-      .task(words`Install the plugin ${repo} at ${pluginAddress}`)
+      .task(
+        phrase("Install the plugin $plugin at $address", {
+          plugin: repo,
+          address: pluginAddress,
+        }),
+      )
       .send(
         "install the plugin",
         [

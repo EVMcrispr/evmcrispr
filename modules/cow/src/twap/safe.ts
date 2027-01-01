@@ -1,10 +1,11 @@
-import type { TransactionAction, Words } from "@evmcrispr/sdk";
+import type { TransactionAction } from "@evmcrispr/sdk";
 import {
   ErrorException,
+  type Phrase,
+  phrase,
   rethrowUnanswered,
   tokenAmountFormatter,
   tokenLabel,
-  words,
 } from "@evmcrispr/sdk";
 import { approvalNeedsReset } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, PublicClient } from "viem";
@@ -86,7 +87,7 @@ export async function prepareOwnSafe(
   calls: TransactionAction[];
   commit: () => void;
   /** What another order of the Safe loses with these calls. */
-  replaced?: Words;
+  replaced?: Phrase;
 }> {
   const client = await module.getClient();
   let reserved = module.twapReservations.get(client);
@@ -165,7 +166,7 @@ export async function prepareOwnSafe(
   };
   const needed = planned.needed + total;
   const covered = planned.allowance >= needed;
-  let replaced: Words | undefined;
+  let replaced: Phrase | undefined;
   if (!covered) {
     // USDT-style tokens refuse to change one nonzero allowance to another.
     if (
@@ -180,7 +181,10 @@ export async function prepareOwnSafe(
     if (leftover > 0n) {
       const fmt = await tokenAmountFormatter(module, token);
       const symbol = await tokenLabel(module, token);
-      replaced = words`${safe} allowed CoW's vault relayer ${fmt(allowance)}; this TWAP sets that allowance to ${fmt(needed)}, so another CoW order of the Safe selling ${symbol} may no longer fill.`;
+      replaced = phrase(
+        "$safe allowed CoW's vault relayer $allowed; this TWAP sets that allowance to $needed, so another CoW order of the Safe selling $symbol may no longer fill.",
+        { safe, allowed: fmt(allowance), needed: fmt(needed), symbol },
+      );
     }
   }
   // Recorded only once the order's actions are returned: an order refused

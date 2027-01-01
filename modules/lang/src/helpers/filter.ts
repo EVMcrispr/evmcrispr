@@ -1,16 +1,6 @@
 import { asCondition, defineHelper, ErrorException } from "@evmcrispr/sdk";
-import {
-  arrayValuesParam,
-  canonicalArgSpec,
-  collectionReadParam,
-  compileCollectionCallback,
-  filterWordsParam,
-  formatParamType,
-  packedArrayOperand,
-  typedArrayArg,
-} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
-import { wordCallbackTemplate } from "../utils/wordCallback";
+import { compileFilter } from "../utils/predicates";
 
 export default defineHelper<Lang>({
   name: "filter",
@@ -49,41 +39,6 @@ export default defineHelper<Lang>({
         "@filter! expects (call predicate), e.g. @filter!($vault::!{caps()(uint256[])} @ge100!) with def @ge100! [x!: number] bool @bool!($x! >= 100)",
       );
     }
-    const array = await typedArrayArg(ctx, node.args[0], "filter!");
-    const { callbackSpec, output } = await compileCollectionCallback(
-      ctx,
-      node.args[1],
-      [array.element],
-    );
-    if (output.type !== "bool")
-      throw new ErrorException("@filter! callback must return bool");
-    const tpl = array.words
-      ? await wordCallbackTemplate(ctx, node.args[1], [array.element], output, {
-          checkedBool: true,
-        })
-      : undefined;
-    if (!tpl) {
-      const values = arrayValuesParam(ctx, array);
-      const result = collectionReadParam(ctx, "filterValues", [
-        { kind: "value", value: formatParamType(array.element) },
-        canonicalArgSpec(ctx, { type: "bytes[]" }, values),
-        callbackSpec,
-      ]);
-      return packedArrayOperand(ctx, result, array.element, {
-        validated: true,
-      });
-    }
-    return {
-      kind: "call",
-      param: filterWordsParam(
-        ctx,
-        array.words!,
-        tpl.target,
-        tpl.template,
-        tpl.elemOffsets,
-      ),
-      cat: "Bytes",
-      collection: { element: array.element, transport: "words" },
-    };
+    return compileFilter(ctx, node, "filter");
   },
 });

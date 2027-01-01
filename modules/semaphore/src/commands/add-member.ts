@@ -1,5 +1,5 @@
 import { parseFieldInput } from "@evmcrispr/module-circom";
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import { isRuntimeValue, smartValueElement } from "@evmcrispr/sdk/onchain";
 import type Semaphore from "..";
 import { parseGroupId, requireSemaphore } from "../utils/semaphore";
@@ -25,7 +25,12 @@ export default defineCommand<Semaphore>({
     if (isRuntimeValue(commitment) && /\[\]$/.test(commitment.abiType.type)) {
       return report
         .task(
-          words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+          phrase("Add $members to group $group", {
+            members: Array.isArray(commitment)
+              ? `${commitment.length} members`
+              : "a member",
+            group: groupId,
+          }),
         )
         .send(
           "add to the group",
@@ -51,7 +56,12 @@ export default defineCommand<Semaphore>({
       );
       return report
         .task(
-          words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+          phrase("Add $members to group $group", {
+            members: Array.isArray(commitment)
+              ? `${commitment.length} members`
+              : "a member",
+            group: groupId,
+          }),
         )
         .send(
           "add to the group",
@@ -64,7 +74,12 @@ export default defineCommand<Semaphore>({
     }
     return report
       .task(
-        words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+        phrase("Add $members to group $group", {
+          members: Array.isArray(commitment)
+            ? `${commitment.length} members`
+            : "a member",
+          group: groupId,
+        }),
       )
       .send(
         "add to the group",

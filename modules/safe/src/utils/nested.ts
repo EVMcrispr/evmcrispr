@@ -1,5 +1,5 @@
 import type { Address, CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
-import { ErrorException, rethrowUnanswered, words } from "@evmcrispr/sdk";
+import { ErrorException, phrase, rethrowUnanswered } from "@evmcrispr/sdk";
 
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import { isAddressEqual, type PublicClient } from "viem";
@@ -180,7 +180,10 @@ export async function walletSignSafeSignable(
       commandName,
     );
     signatureTask(report, signable).done(
-      words`${owner} confirms it on the fork. The JSON carries no signature for it`,
+      phrase(
+        "$owner confirms it on the fork. The JSON carries no signature for it",
+        { owner },
+      ),
     );
     return signable;
   }
@@ -194,6 +197,10 @@ export async function walletSignSafeSignable(
   );
   const signed = await mergeSafeSignables(signable, [signature]);
   const { length } = signed.signatures;
-  task.done(length > 1 ? words`Signed, ${length} signatures so far` : "Signed");
+  task.done(
+    length > 1
+      ? phrase("Signed, $count signatures so far", { count: length })
+      : "Signed",
+  );
   return signed;
 }

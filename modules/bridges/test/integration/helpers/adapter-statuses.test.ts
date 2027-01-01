@@ -1,6 +1,6 @@
 import "../../setup";
 import { beforeEach, describe, it } from "bun:test";
-import { readWords } from "@evmcrispr/sdk/host";
+import { readPhrase } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import type { Hex, Log } from "viem";
 import { encodeAbiParameters, encodeEventTopics, pad, parseAbi } from "viem";
@@ -21,7 +21,7 @@ const module = {} as any;
 /** A stage as it is shown: its words read. */
 const shown = async (stage: Promise<TransferStage>) => {
   const read = await stage;
-  return { ...read, detail: await readWords(read.detail, module) };
+  return { ...read, detail: await readPhrase(read.detail, module) };
 };
 const DEPOSIT_ID = 77n;
 

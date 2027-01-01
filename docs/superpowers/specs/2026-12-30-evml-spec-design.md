@@ -727,7 +727,9 @@ the last transaction shows two blocks.
   wherever they are written. In a definition of a module, the `@x!` of that module
   comes before what the script defines and imports. `@x` is rejected if a helper `@y!` of the body has no
   `@y`, or has one that means something else, such as a state that is a number on
-  chain and a name off it. (new)
+  chain and a name off it. It means something else when both can succeed with a
+  different answer, not when one fails where the other says that there is nothing.
+  (new)
 
 ```evml
 def @double! [x!: number] number @calc!($x! * 2)

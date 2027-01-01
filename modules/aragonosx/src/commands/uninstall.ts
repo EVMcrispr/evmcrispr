@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { getDeployment } from "../addresses";
 import { pluginDisplayName } from "../dao";
@@ -92,7 +92,11 @@ export default defineCommand<AragonOSx>({
     dao.plugins.splice(dao.plugins.indexOf(plugin), 1);
 
     return report
-      .task(words`Uninstall the plugin ${pluginDisplayName(plugin)}`)
+      .task(
+        phrase("Uninstall the plugin $plugin", {
+          plugin: pluginDisplayName(plugin),
+        }),
+      )
       .send(
         "uninstall the plugin",
         [

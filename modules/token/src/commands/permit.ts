@@ -4,8 +4,9 @@ import {
   ErrorException,
   encodeAction,
   Num,
+  phrase,
   rethrowUnanswered,
-  words,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
 import {
@@ -197,7 +198,10 @@ export default defineCommand<Token>({
     });
 
     const task = report.task(
-      words`Permit ${words.amount(token, value)} to ${spender}`,
+      phrase("Permit $amount to $spender", {
+        amount: tokenAmount(token, value),
+        spender,
+      }),
     );
     // Signed first, then submitted as a transaction.
     task.plan([{ title: "sign the permit" }, { title: "submit the permit" }]);
@@ -210,7 +214,7 @@ export default defineCommand<Token>({
       },
       {
         say: (status) =>
-          words`Signature: ${words.lower(status)}\n\nToken \`${token}\``,
+          phrase("Signature: $status\n\nToken `$token`", { status, token }),
       },
     );
     task.note("Signed");

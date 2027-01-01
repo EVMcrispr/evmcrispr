@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { readSemaphore, requireSemaphore } from "../utils/semaphore";
 
@@ -35,7 +35,7 @@ export default defineCommand<Semaphore>({
     });
     module.setVariable(variable, Num.fromBigInt(groupId));
     return report
-      .task(words`Create group ${groupId}`)
+      .task(phrase("Create group $group", { group: groupId }))
       .send(
         "create the group",
         opts.admin !== undefined

@@ -1,9 +1,11 @@
 import {
   chainLabel,
+  chainName,
   defineCommand,
   ErrorException,
   explorerLink,
-  words,
+  phrase,
+  webLink,
 } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { createWalletClient, formatEther, parseEther } from "viem";
@@ -54,7 +56,12 @@ export default defineCommand<Eez>({
     const amount =
       opts.amount !== undefined ? BigInt(opts.amount) : DEFAULT_AMOUNT;
 
-    const task = report.task(words`Faucet ${formatEther(amount)} ETH to ${to}`);
+    const task = report.task(
+      phrase("Faucet $amount ETH to $account", {
+        amount: formatEther(amount),
+        account: to,
+      }),
+    );
     if (report.simulation) {
       task.done("Nothing was sent: a simulation does not use the faucet");
       return;
@@ -77,7 +84,9 @@ export default defineCommand<Eez>({
     if (link) task.link("Transaction", link);
     const balance = await task.work("wait for it to arrive", async (busy) => {
       busy(
-        words`Sent ${link ? words.link(hash, link) : hash}, waiting for it to arrive`,
+        phrase("Sent $transaction, waiting for it to arrive", {
+          transaction: link ? webLink(link, hash) : hash,
+        }),
       );
       const { status } = await client.waitForTransactionReceipt({
         hash,
@@ -88,7 +97,11 @@ export default defineCommand<Eez>({
       return client.getBalance({ address: to });
     });
     task.done(
-      words`${to} now holds ${formatEther(balance)} ETH on ${words.chain(chainId)}`,
+      phrase("$account now holds $balance ETH on $chain", {
+        account: to,
+        balance: formatEther(balance),
+        chain: chainName(chainId),
+      }),
     );
   },
 });

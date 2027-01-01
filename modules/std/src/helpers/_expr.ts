@@ -3,53 +3,36 @@ import {
   asCondition,
   compareSymbol,
   ErrorException,
+  evaluateCheckedExpression,
+  type HelperConfig,
   isHexString,
   isNum,
   mayBeOperator,
   modularPower,
   Num,
   parseCheckedExpression,
+  roundExactInteger,
 } from "@evmcrispr/sdk";
+import { compileCheckedExpr } from "@evmcrispr/sdk/onchain/compiler";
+import type Std from "..";
 
 // ---------------------------------------------------------------------------
 //  Operator definitions
 // ---------------------------------------------------------------------------
 
-const ARITH_BINARY = new Set(["+", "-", "*", "/", "//", "%", "^"]);
-const BOOL_COMPARISON = new Set(["==", "!=", "<", "<=", ">", ">="]);
-const BOOL_LOGICAL = new Set(["and", "or"]);
-const BOOL_PREFIX = new Set(["not"]);
-
-const ALL_ARITH = new Set([...ARITH_BINARY]);
-const ALL_BOOL = new Set([...BOOL_COMPARISON, ...BOOL_LOGICAL, ...BOOL_PREFIX]);
-
-interface OpInfo {
-  prec: number;
-  assoc: "left" | "right";
-  arity: "binary" | "prefix";
-}
-
-const ARITH_OPS: Record<string, OpInfo> = {
-  "+": { prec: 1, assoc: "left", arity: "binary" },
-  "-": { prec: 1, assoc: "left", arity: "binary" },
-  "*": { prec: 2, assoc: "left", arity: "binary" },
-  "/": { prec: 2, assoc: "left", arity: "binary" },
-  "//": { prec: 2, assoc: "left", arity: "binary" },
-  "%": { prec: 2, assoc: "left", arity: "binary" },
-  "^": { prec: 3, assoc: "right", arity: "binary" },
+const ALL_ARITH = new Set(["+", "-", "*", "/", "//", "%", "^"]);
+const precedence: Record<string, number> = {
+  or: 1,
+  and: 2,
+  not: 3,
+  "==": 4,
+  "!=": 4,
+  "<": 4,
+  "<=": 4,
+  ">": 4,
+  ">=": 4,
 };
-
-const BOOL_OPS: Record<string, OpInfo> = {
-  or: { prec: 1, assoc: "left", arity: "binary" },
-  and: { prec: 2, assoc: "left", arity: "binary" },
-  not: { prec: 3, assoc: "right", arity: "prefix" },
-  "==": { prec: 4, assoc: "left", arity: "binary" },
-  "!=": { prec: 4, assoc: "left", arity: "binary" },
-  "<": { prec: 4, assoc: "left", arity: "binary" },
-  "<=": { prec: 4, assoc: "left", arity: "binary" },
-  ">": { prec: 4, assoc: "left", arity: "binary" },
-  ">=": { prec: 4, assoc: "left", arity: "binary" },
-};
+const ALL_BOOL = new Set(Object.keys(precedence));
 
 // ---------------------------------------------------------------------------
 //  No-space validation (mini-lexer)
@@ -85,7 +68,7 @@ function detectMissingSpaces(token: string, validOps: Set<string>): void {
 //  Value coercion
 // ---------------------------------------------------------------------------
 
-export function toNum(v: unknown): Num {
+function toNum(v: unknown): Num {
   if (typeof v === "boolean")
     throw new ErrorException("a boolean is not a number");
   if (v instanceof Num) return v;
@@ -97,18 +80,8 @@ export function toNum(v: unknown): Num {
 }
 
 // ---------------------------------------------------------------------------
-//  Shunting-yard core
+//  Operators
 // ---------------------------------------------------------------------------
-
-function applyBinary(
-  op: string,
-  left: unknown,
-  right: unknown,
-  ops: Record<string, OpInfo>,
-): unknown {
-  if (ops === ARITH_OPS) return applyArith(op, left, right);
-  return applyBool(op, left, right);
-}
 
 function applyArith(op: string, rawL: unknown, rawR: unknown): Num {
   const l = toNum(rawL);
@@ -147,153 +120,60 @@ function applyBool(op: string, left: unknown, right: unknown): boolean {
   return op === "and" ? l && r : l || r;
 }
 
-const UNARY_MINUS = "unary-";
-
-function applyPrefix(op: string, operand: unknown): unknown {
-  if (op === "not") return !asCondition(operand, "what follows `not`");
-  if (op === UNARY_MINUS) return toNum(operand).mul(Num(-1n));
-  throw new ErrorException(`Unknown prefix operator '${op}'`);
-}
-
-const PREFIX_OPS: Record<string, { prec: number }> = {
-  [UNARY_MINUS]: { prec: 10 },
-  not: { prec: 3 },
-};
-
-function isStackPrefix(op: string): boolean {
-  return op in PREFIX_OPS;
-}
-
-function shouldPop(
-  stackOp: string,
-  currentOp: string,
-  ops: Record<string, OpInfo>,
-): boolean {
-  if (isStackPrefix(stackOp)) {
-    const c = ops[currentOp];
-    if (!c) return false;
-    return PREFIX_OPS[stackOp].prec >= c.prec;
-  }
-  const s = ops[stackOp];
-  const c = ops[currentOp];
-  if (!s || !c) return false;
-  if (c.assoc === "left") return s.prec >= c.prec;
-  return s.prec > c.prec;
-}
-
-function popAndApply(
-  opStack: string[],
-  output: unknown[],
-  ops: Record<string, OpInfo>,
-): void {
-  const op = opStack.pop()!;
-  if (isStackPrefix(op)) {
-    if (output.length < 1)
+/** Comparisons bind tighter than `not`, then `and`, then `or`. Prefix
+ * operators stack until their operand has been read. */
+function evaluateBoolean(tokens: unknown[], nodes?: Nodes): unknown {
+  const values: unknown[] = [];
+  const operators: string[] = [];
+  const apply = () => {
+    const op = operators.pop()!;
+    if (values.length < (op === "not" ? 1 : 2))
       throw new ErrorException(`Missing operand for '${op}'`);
-    output.push(applyPrefix(op, output.pop()));
-  } else {
-    if (output.length < 2)
-      throw new ErrorException(`Missing operand for '${op}'`);
-    const r = output.pop();
-    const l = output.pop();
-    output.push(applyBinary(op, l, r, ops));
-  }
-}
-
-function evaluate(
-  tokens: unknown[],
-  ops: Record<string, OpInfo>,
-  validOps: Set<string>,
-  label: string,
-  nodes?: Nodes,
-): unknown {
-  const output: unknown[] = [];
-  const opStack: string[] = [];
+    const right = values.pop();
+    values.push(
+      op === "not"
+        ? !asCondition(right, "what follows `not`")
+        : applyBool(op, values.pop(), right),
+    );
+  };
 
   let prevWasValue = false;
-
   for (const [i, token] of tokens.entries()) {
-    if (!mayBeOperator(nodes, i)) {
-      if (typeof token === "string") detectMissingSpaces(token, validOps);
-      output.push(token);
-      prevWasValue = true;
-      continue;
-    }
-
-    if (typeof token === "string" && token === "(") {
-      opStack.push("(");
-      prevWasValue = false;
-      continue;
-    }
-
-    if (typeof token === "string" && token === ")") {
-      while (opStack.length > 0 && opStack[opStack.length - 1] !== "(") {
-        popAndApply(opStack, output, ops);
+    if (typeof token === "string" && mayBeOperator(nodes, i)) {
+      if (token === "(" || (token === "not" && !prevWasValue)) {
+        operators.push(token);
+        prevWasValue = false;
+        continue;
       }
-      if (opStack.length === 0)
-        throw new ErrorException("Mismatched parentheses");
-      opStack.pop();
-      prevWasValue = true;
-      continue;
-    }
-
-    const isOp =
-      typeof token === "string" && (validOps.has(token) || token === "-");
-    const isUnaryMinus = token === "-" && !prevWasValue && ops === ARITH_OPS;
-    const isPrefix =
-      typeof token === "string" && ops[token]?.arity === "prefix";
-
-    if (isOp && (isPrefix || isUnaryMinus) && !prevWasValue) {
-      const prefixOp = isUnaryMinus ? UNARY_MINUS : (token as string);
-      opStack.push(prefixOp);
-      prevWasValue = false;
-      continue;
-    }
-
-    if (isOp && prevWasValue) {
-      const opStr = token as string;
-      if (!ops[opStr]) {
-        throw new ErrorException(
-          `Operator '${opStr}' is not valid in ${label}. ` +
-            (label === "@bool" ? "Use @num(...) for arithmetic." : ""),
-        );
+      if (token === ")") {
+        while (operators.length && operators.at(-1) !== "(") apply();
+        if (!operators.pop())
+          throw new ErrorException("Mismatched parentheses");
+        prevWasValue = true;
+        continue;
       }
-      while (
-        opStack.length > 0 &&
-        opStack[opStack.length - 1] !== "(" &&
-        shouldPop(opStack[opStack.length - 1], opStr, ops)
-      ) {
-        popAndApply(opStack, output, ops);
+      if (prevWasValue && ALL_BOOL.has(token)) {
+        while (
+          operators.length &&
+          precedence[operators.at(-1)!] >= precedence[token]
+        )
+          apply();
+        operators.push(token);
+        prevWasValue = false;
+        continue;
       }
-      opStack.push(opStr);
-      prevWasValue = false;
-      continue;
     }
-
-    if (
-      typeof token === "string" &&
-      !validOps.has(token) &&
-      token !== "(" &&
-      token !== ")"
-    ) {
-      detectMissingSpaces(token, validOps);
-    }
-
-    output.push(token);
+    if (typeof token === "string") detectMissingSpaces(token, ALL_BOOL);
+    values.push(token);
     prevWasValue = true;
   }
-
-  while (opStack.length > 0) {
-    if (opStack[opStack.length - 1] === "(")
+  while (operators.length) {
+    if (operators.at(-1) === "(")
       throw new ErrorException("Mismatched parentheses");
-    popAndApply(opStack, output, ops);
+    apply();
   }
-
-  if (output.length !== 1) {
-    throw new ErrorException(`Invalid ${label} expression`);
-  }
-
-  return output[0];
+  if (values.length !== 1) throw new ErrorException("Invalid @bool expression");
+  return values[0];
 }
 
 // ---------------------------------------------------------------------------
@@ -366,6 +246,31 @@ export function evaluateBoolExpr(tokens: unknown[], nodes?: Nodes): boolean {
     }
   }
 
-  const result = evaluate(tokens, BOOL_OPS, ALL_BOOL, "@bool", nodes);
+  const result = evaluateBoolean(tokens, nodes);
   return asCondition(result, "@bool: the result");
+}
+
+export function roundedExact(
+  mode: "floor" | "ceil",
+): NonNullable<HelperConfig<Std>["run"]> {
+  return async (_, { tokens }, { node }) => {
+    if (!tokens?.length)
+      throw new ErrorException(`@${mode} requires at least one argument`);
+    if (tokens.length === 1) {
+      validateNoEmbeddedOps(tokens[0], "arithmetic");
+      return roundExactInteger(toNum(tokens[0]), mode);
+    }
+    return roundExactInteger(evaluateArithmeticExpr(tokens, node.args), mode);
+  };
+}
+
+/** Both faces must agree on how root division rounds. */
+export function checkedArithmetic(
+  mode: "trunc" | "floor" | "ceil",
+): Required<Pick<HelperConfig<Std>, "run" | "compile">> {
+  return {
+    run: async (_, { tokens }, { node }) =>
+      evaluateCheckedExpression(tokens, mode, node.args),
+    compile: (ctx, node) => compileCheckedExpr(ctx, node.args, mode),
+  };
 }

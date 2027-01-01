@@ -115,7 +115,7 @@ describe("Token > commands > permit > with wallet", () => {
       progressOf(box)[0],
     ]);
     expect(details).to.deep.include([
-      `Signature: waiting for wallet…\n\nToken \`${GNO}\``,
+      `Signature: Waiting for wallet…\n\nToken \`${GNO}\``,
       0,
     ]);
     expect(details).to.deep.include(["Waiting for wallet…", 1]);

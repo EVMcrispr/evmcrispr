@@ -2,7 +2,8 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -63,7 +64,11 @@ export default defineCommand<Vault>({
       [amount, receiver],
     );
     return report
-      .task(words`Deposit ${words.amount(asset, amount)} into the vault`)
+      .task(
+        phrase("Deposit $amount into the vault", {
+          amount: tokenAmount(asset, amount),
+        }),
+      )
       .send(
         "deposit",
         [

@@ -1,5 +1,5 @@
 import type { Address, Reading, Stage } from "@evmcrispr/sdk";
-import { explorerLink, matchingLogs, words } from "@evmcrispr/sdk";
+import { explorerLink, matchingLogs, phrase, webLink } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { keccak256, toHex } from "viem";
 import type Safe from "..";
@@ -79,16 +79,16 @@ export const proposalReading = (
       // explorer when the chain has one.
       const link = tx && explorerLink(input.chainId, "tx", tx);
       const where = !tx
-        ? words`an unknown transaction`
+        ? phrase("an unknown transaction")
         : link
-          ? words.link(tx, link)
-          : words`${tx}`;
+          ? webLink(link, tx)
+          : phrase("$tx", { tx });
       return {
         end: found.success ? "done" : "failed",
         sure: true,
         detail: found.success
-          ? words`Executed in ${where}`
-          : words`Executed but reverted in ${where}`,
+          ? phrase("Executed in $where", { where })
+          : phrase("Executed but reverted in $where", { where }),
         amount,
         ...(link ? { links: { Transaction: link } } : {}),
         outcome: found.success
@@ -169,7 +169,7 @@ export const proposalReading = (
         const reason = `Replaced by another transaction at nonce ${input.nonce}`;
         return {
           end: "failed",
-          detail: words`${reason}`,
+          detail: phrase("$reason", { reason }),
           amount,
           outcome: { kind: "replaced", reason },
         };
@@ -184,7 +184,14 @@ export const proposalReading = (
       const need = service.confirmationsRequired;
       amount = [have, need];
       return {
-        detail: words`${input.asDelegate ? words`Proposed as a delegate. ` : ""}${have}/${need} confirmations, nonce ${input.nonce}`,
+        detail: phrase("$asDelegate$have/$need confirmations, nonce $nonce", {
+          asDelegate: input.asDelegate
+            ? phrase("Proposed as a delegate. ")
+            : "",
+          have,
+          need,
+          nonce: input.nonce,
+        }),
         amount,
       };
     };

@@ -95,6 +95,7 @@ export default defineHelper<Std>({
     "Convert a value to hex bytes, force UTF-8 encoding, or perform a bitwise operation.",
   compileDescription:
     "Bitwise operations run over the raw 32-byte words (shifts in bits, `>>` arithmetic on a signed value); with one argument it is the raw word cast.",
+  facesDiffer: "off-chain it is hex text, and on-chain a number of 256 bits",
   returnType: "bytes",
   args: [
     { name: "a", type: "any", description: "Value to convert or left operand" },

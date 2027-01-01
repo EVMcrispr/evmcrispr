@@ -1,6 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type AccessControl from "..";
-import { named } from "../named";
 import { resolveSmartRole } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -30,27 +29,27 @@ export default defineCommand<AccessControl>({
     const account = await module.getSender();
 
     if (resolved.system === "access-control") {
-      return named(
-        report,
-        encodeAction(target, "renounceRole(bytes32,address)", [
-          resolved.role,
-          account,
-        ]),
-        "Renounce a role on",
-        target,
-        { does: "renounce the role", noun: "renunciation" },
-      );
+      return report
+        .task(phrase("Renounce a role on $contract", { contract: target }))
+        .send(
+          "renounce the role",
+          encodeAction(target, "renounceRole(bytes32,address)", [
+            resolved.role,
+            account,
+          ]),
+          { noun: "renunciation" },
+        );
     }
 
-    return named(
-      report,
-      encodeAction(target, "renounceRole(uint64,address)", [
-        resolved.roleId,
-        account,
-      ]),
-      "Renounce a role on",
-      target,
-      { does: "renounce the role", noun: "renunciation" },
-    );
+    return report
+      .task(phrase("Renounce a role on $contract", { contract: target }))
+      .send(
+        "renounce the role",
+        encodeAction(target, "renounceRole(uint64,address)", [
+          resolved.roleId,
+          account,
+        ]),
+        { noun: "renunciation" },
+      );
   },
 });

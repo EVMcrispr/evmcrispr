@@ -1,4 +1,4 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, phrase } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type Safe from "..";
 import { encodeGuardChange } from "../utils";
@@ -32,7 +32,7 @@ export default defineCommand<Safe>({
     const kind = opts.module ? "module" : "transaction";
     const safe = await module.resolveSafe();
     return report
-      .task(words`Remove the ${kind} guard of Safe ${safe}`)
+      .task(phrase("Remove the $kind guard of Safe $safe", { kind, safe }))
       .send("remove the guard", change, { noun: "change" });
   },
 });

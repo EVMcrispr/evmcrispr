@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -19,7 +19,7 @@ export default defineCommand<Superfluid>({
   async run(module, { pool }, { report }) {
     await requireCore(module);
     return report
-      .task(words`Connect to the pool ${pool}`)
+      .task(phrase("Connect to the pool $pool", { pool }))
       .send(
         "connect to the pool",
         encodeAction(GDA_FORWARDER, "connectPool(address,bytes)", [pool, "0x"]),

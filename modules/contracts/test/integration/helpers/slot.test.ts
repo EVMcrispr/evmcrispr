@@ -1,5 +1,6 @@
 import "../../setup";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
+import { concat, type Hex, keccak256, stringToHex, toHex } from "viem";
 import { helpers } from "../../../src/_generated";
 
 const EOA = "0x64c007ba4ab6184753dc1e8e7263e8d06831c5f6";
@@ -34,6 +35,9 @@ describeHelper(
   helpers["slot.erc7201"].argDefs,
 );
 
+/** The slot of a key, already encoded, in a mapping at slot 7. */
+const slotOf = (key: Hex) => keccak256(concat([key, toHex(7, { size: 32 })]));
+
 describeHelper(
   "@contracts:slot.mapping",
   {
@@ -52,16 +56,15 @@ describeHelper(
           "0x64d962e4eec2a0d2e4053fc69d3b480f61c5923c09e4bad52cdeec343ff95073",
       },
       {
-        name: "should derive the slot for a string key",
-        input: `@contracts:slot.mapping(1 "hello")`,
-        expected:
-          "0x8404bb4d805e9ca2bd5dd5c43a107e935c8ec393caa7851b353b3192cd5379ae",
-      },
-      {
         name: "should accept a bytes32 base slot",
         input: `@contracts:slot.mapping(0x0000000000000000000000000000000000000000000000000000000000000000 42)`,
         expected:
           "0x64d962e4eec2a0d2e4053fc69d3b480f61c5923c09e4bad52cdeec343ff95073",
+      },
+      {
+        name: "should take short hex for a number",
+        input: "@contracts:slot.mapping(7 0x1234)",
+        expected: slotOf(toHex(0x1234, { size: 32 })),
       },
     ],
     docCases: [
@@ -81,10 +84,43 @@ describeHelper(
         input: "@contracts:slot.mapping(0 @num(2 ^ 256))",
         error: "does not fit uint256",
       },
+      {
+        name: "should send a string key to slot.mapping.string",
+        input: `@contracts:slot.mapping(1 "hello")`,
+        error: "the key is a string: use @contracts:slot.mapping.string",
+      },
     ],
     sampleArgs: ["0", "42"],
   },
   helpers["slot.mapping"].argDefs,
+);
+
+describeHelper(
+  "@contracts:slot.mapping.string",
+  {
+    module: "contracts",
+    cases: [
+      {
+        name: "should derive the slot for a string key",
+        input: `@contracts:slot.mapping.string(7 "hello")`,
+        expected: slotOf(stringToHex("hello")),
+      },
+      {
+        name: "should hash the characters of a key that reads as hex",
+        input: `@contracts:slot.mapping.string(7 "0x1234")`,
+        expected: slotOf(stringToHex("0x1234")),
+      },
+    ],
+    docCases: [
+      {
+        description:
+          "Slot of records[name] for a mapping(string => ...) at slot 7",
+        code: `set $slot @contracts:slot.mapping.string(7 "alice")`,
+      },
+    ],
+    sampleArgs: ["0", '"hello"'],
+  },
+  helpers["slot.mapping.string"].argDefs,
 );
 
 describeHelper(

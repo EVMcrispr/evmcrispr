@@ -1,4 +1,9 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  phrase,
+  tokenSymbol,
+} from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -28,7 +33,10 @@ export default defineCommand<Superfluid>({
     const superToken = await resolveSuperToken(module, token);
     return report
       .task(
-        words`Stop ${words.or(operator, "an operator")} from managing your streams of ${words.token(superToken)}`,
+        phrase("Stop $operator from managing your streams of $superToken", {
+          operator,
+          superToken: tokenSymbol(superToken),
+        }),
       )
       .send(
         "revoke the permissions",

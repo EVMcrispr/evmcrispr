@@ -2,9 +2,7 @@
 title: "@lang:values"
 ---
 
-Entry values of a record (`[a:1 b:2]` or `[name value]` pairs), as an array.
-
-**On-chain (`@lang:values!`)**: The record is the word-pair payload `@zip!` and `@enumerate!` produce, and string names travel as their keccak digests.
+Entry values of a record (`[a:1 b:2]` or `[name value]` pairs), as an array. On-chain, the values keep their type from `@zip!` or `@enumerate!`.
 
 **Returns**: `array`
 
@@ -25,12 +23,12 @@ Entry values of a record (`[a:1 b:2]` or `[name value]` pairs), as an array.
 ## On-chain face (@values!)
 
 Lane 1 of an on-chain record, selected through `unzipWords`. A record
-is a zipped key/value word-pair payload — the interleaved words
-`k0 v0 k1 v1 …` that `zipWords` and `@enumerate!` produce; string keys
-travel as their keccak digests (see [@keys](keys.md) for the full
+of words is a zipped key/value word-pair payload — the interleaved words
+`k0 v0 k1 v1 …` that `zipWords` and `@enumerate!` produce — and one with a
+longer type keeps it (see [@keys](keys.md) for the full
 representation).
 
-The result is the value lane's words payload, composable with the
+The result is the array of the values, composable with the
 array faces (`@reduce!`, `@sort!`, `@len!`, …).
 
 ### Examples

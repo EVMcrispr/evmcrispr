@@ -1,5 +1,5 @@
 import type { Address } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { safeDeployment } from "../addresses";
 import { toBigInt } from "../utils";
@@ -66,10 +66,12 @@ export default defineCommand<Safe>({
       singleton,
     );
 
-    report.note(words`Deploying new Safe at ${predicted}`);
+    report.note(
+      phrase("Deploying new Safe at $address", { address: predicted }),
+    );
 
     return report
-      .task(words`Deploy Safe ${predicted}`)
+      .task(phrase("Deploy Safe $address", { address: predicted }))
       .send(
         "deploy",
         encodeSafeDeployment(deployment, initializer, saltNonce, singleton),

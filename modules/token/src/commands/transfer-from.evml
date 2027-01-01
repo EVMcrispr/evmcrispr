@@ -1,0 +1,12 @@
+def module token (
+  # Transfer $amount from $owner to $recipient.
+  # Sends ERC20 tokens of another account, consuming the allowance of the sender.
+  def transfer-from [
+    amount!: uint256 of $token!    # Amount in token units (wei)
+    token!: address                # Token address
+    from owner!: address           # Account to debit
+    to recipient!: address         # Recipient
+  ] (
+    exec $token! "transferFrom(address,address,uint256) returns (bool)" $owner! $recipient! $amount!
+  )
+)

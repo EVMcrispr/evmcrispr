@@ -1,8 +1,8 @@
-import type { CommandReport, Words } from "@evmcrispr/sdk";
+import type { CommandReport, Phrase } from "@evmcrispr/sdk";
 
 interface GivethRecord {
   /** What it is: "Donation to evmcrispr". */
-  label: Words | "Tip to Giveth";
+  label: Phrase | "Tip to Giveth";
   save(): Promise<unknown>;
 }
 

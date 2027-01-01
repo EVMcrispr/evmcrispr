@@ -51,6 +51,8 @@ export default defineHelper<Std>({
     "Decode calldata into `[contract signature [args]]` with human-readable EVML values.",
   compileDescription:
     "Takes an inline signature and a lens instead of fetching an ABI; checks the selector on-chain (a mismatch reverts) and returns only the selected argument.",
+  facesDiffer:
+    "off-chain it is the whole call, and on-chain one of its arguments",
   // "any" because the on-chain face returns the selected argument, whose
   // type is the signature's business; the off-chain face returns the
   // rendered [contract signature [args]] array.

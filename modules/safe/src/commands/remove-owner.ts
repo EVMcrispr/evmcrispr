@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
   isRuntimeValue,
@@ -47,7 +47,7 @@ export default defineCommand<Safe>({
     }
 
     return report
-      .task(words`Remove owner ${owner} from Safe ${safe}`)
+      .task(phrase("Remove owner $owner from Safe $safe", { owner, safe }))
       .send(
         "remove the owner",
         encodeAction(safe, "removeOwner(address,address,uint256)", [

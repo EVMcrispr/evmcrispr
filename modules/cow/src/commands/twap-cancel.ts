@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Cow from "..";
 import { resolveReference } from "../twap/reference";
@@ -31,7 +31,7 @@ export default defineCommand<Cow>({
         `TWAP is cancelled by the Safe that owns it, ${ref.owner}: run twap-cancel inside its safe:execute`,
       );
     return report
-      .task(words`Cancel the TWAP ${ref.orderHash}`)
+      .task(phrase("Cancel the TWAP $hash", { hash: ref.orderHash }))
       .send("cancel the order", provider.cancel(ref.orderHash), {
         noun: "cancellation",
       });

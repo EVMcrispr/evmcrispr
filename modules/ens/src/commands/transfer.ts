@@ -4,7 +4,7 @@ import {
   described,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
@@ -48,9 +48,7 @@ export default defineCommand<Ens>({
     const node = getNode(name);
     const send = (actions: Action | Action[]) =>
       report
-        .task(
-          words`Transfer ${words.or(name, "the name")} to ${words.or(newOwner, "an account")}`,
-        )
+        .task(phrase("Transfer $name to $account", { name, account: newOwner }))
         .send("transfer the name", actions, { noun: "transfer" });
 
     const v2 = await v2Name(client, chainId, name);

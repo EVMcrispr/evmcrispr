@@ -4,8 +4,9 @@ import {
   ErrorNotFound,
   encodeAction,
   Num,
+  phrase,
+  tokenAmount,
   WRAPPED_NATIVE,
-  words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Swaps from "..";
@@ -33,7 +34,12 @@ export default defineCommand<Swaps>({
     }
     return report
       .task(
-        words`Unwrap ${words.amount(wrapped, isRuntimeValue(amount) ? amount : Num(amount))}`,
+        phrase("Unwrap $amount", {
+          amount: tokenAmount(
+            wrapped,
+            isRuntimeValue(amount) ? amount : Num(amount),
+          ),
+        }),
       )
       .send(
         "unwrap",

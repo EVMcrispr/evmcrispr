@@ -35,7 +35,7 @@ describeCommand("assert (@bytes.not!)", {
         // complementing is xor against the all-ones word.
         const args = d.opReadOf(param, "bitXor(uint256,uint256)");
         expect(args).to.have.lengthOf(2);
-        expect(d.staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(d.staticCallOf(d.cutReadOf(args[0])).target).to.equal(TOKEN);
         d.expectRawWord(args[1], ALL_ONES);
       },
     },

@@ -1,5 +1,5 @@
 import type { Action, TerminalAction } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 
 import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
@@ -114,7 +114,7 @@ export default defineCommand<Ens>({
     const doWait = step !== "only-commit" && step !== "only-reveal";
     const doReveal = step !== "only-commit" && step !== "only-commit-and-wait";
 
-    const task = report.task(words`Register ${label}.eth`);
+    const task = report.task(phrase("Register $label.eth", { label }));
 
     if (doCommit) {
       const minDuration = await client.readContract({

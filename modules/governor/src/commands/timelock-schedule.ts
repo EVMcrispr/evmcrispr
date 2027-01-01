@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { operationReader } from "../follow";
 import {
@@ -84,7 +84,12 @@ export default defineCommand<Governor>({
     }
 
     return report
-      .task(words`Schedule ${callCount(targets)} on timelock ${timelock}`)
+      .task(
+        phrase("Schedule $calls on timelock $timelock", {
+          calls: callCount(targets),
+          timelock,
+        }),
+      )
       .send(
         "schedule",
         encodeAction(

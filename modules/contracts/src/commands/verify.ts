@@ -8,10 +8,10 @@ import {
   fetchJson,
   fetchVerifiedContractFull,
   outsideText,
+  phrase,
   registeredChain,
   resolveChainId,
   viemChainById,
-  words,
 } from "@evmcrispr/sdk";
 
 import { getAddress, isAddressEqual } from "viem";
@@ -244,7 +244,7 @@ async function pollVerification(
       }
     }
 
-    if (result) busy(words`${result}`);
+    if (result) busy(phrase("$result", { result }));
     await new Promise((r) => setTimeout(r, intervalSec * 1000));
   }
 
@@ -502,7 +502,10 @@ export default defineCommand<Contracts>({
 
     const endpoint = simulation ? undefined : verifyEndpoint(targetChainId);
     const task = report.task(
-      words`Verify ${bareName(contractName)} on ${endpoint?.label ?? "Etherscan"}`,
+      phrase("Verify $contract on $explorer", {
+        contract: bareName(contractName),
+        explorer: endpoint?.label ?? "Etherscan",
+      }),
     );
     if (!endpoint) {
       await task.work("compile the source", async (busy) => {
@@ -537,7 +540,10 @@ export default defineCommand<Contracts>({
         }
       });
       task.done(
-        words`Dry run: ${targetAddress} matches ${bareName(contractName)}, so it would verify`,
+        phrase("Dry run: $address matches $contract, so it would verify", {
+          address: targetAddress,
+          contract: bareName(contractName),
+        }),
       );
       return;
     }
@@ -596,7 +602,10 @@ export default defineCommand<Contracts>({
               lower.includes("unable to locate"));
           if (!notIndexed || Date.now() >= deadline) break;
           busy(
-            words`Submitted. ${endpoint.label} has not indexed ${targetAddress} yet, trying again`,
+            phrase(
+              "Submitted. $explorer has not indexed $address yet, trying again",
+              { explorer: endpoint.label, address: targetAddress },
+            ),
           );
           await new Promise((r) => setTimeout(r, intervalSec * 1000));
         }
@@ -619,13 +628,17 @@ export default defineCommand<Contracts>({
     );
     await task.work("wait for it to be verified", async (busy) => {
       if (guid === undefined) return busy("Already verified");
-      busy(words`Submitted. Waiting for ${endpoint.label}`);
+      busy(
+        phrase("Submitted. Waiting for $explorer", {
+          explorer: endpoint.label,
+        }),
+      );
       await pollVerification(endpoint, guid, timeoutSec, intervalSec, busy);
     });
     for (const [label, link] of Object.entries(
       sourceLink(targetChainId, targetAddress) ?? {},
     ))
-      task.link(words`${label}`, link);
+      task.link(phrase("$explorer", { explorer: label }), link);
     task.done(guid === undefined ? "Already verified" : "Verified");
   },
 });

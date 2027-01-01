@@ -3,7 +3,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { encodeAbiParameters, labelhash, parseAbi, zeroAddress } from "viem";
@@ -139,7 +139,7 @@ export default defineCommand<Ens>({
     const locked = !!wrapper && (wrapper.fuses & CANNOT_UNWRAP) !== 0;
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Migrate ${words.or(name, "the name")} to ENSv2`)
+        .task(phrase("Migrate $name to ENSv2", { name }))
         .send("migrate the name", actions, { noun: "migration" });
 
     if (locked && opts.subregistry !== undefined) {

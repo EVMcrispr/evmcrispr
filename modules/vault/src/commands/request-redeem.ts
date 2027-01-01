@@ -4,7 +4,8 @@ import {
   encodeAction,
   fieldItem,
   LONGEST_WAIT_SECONDS,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -66,7 +67,9 @@ export default defineCommand<Vault>({
     );
     const task = report
       .task(
-        words`Request a redemption of ${words.amount(() => vaultShare(module, vault), amount)} from the vault`,
+        phrase("Request a redemption of $amount from the vault", {
+          amount: tokenAmount(() => vaultShare(module, vault), amount),
+        }),
       )
       .send("request the redemption", action, { noun: "request" });
     // A smart batch may take the controller from the chain.

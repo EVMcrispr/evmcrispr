@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { proposalName, proposalReader } from "../follow";
 import {
@@ -47,7 +47,9 @@ export default defineCommand<Governor>({
     );
 
     return report
-      .task(words`Proposal: ${proposalName(description)}`)
+      .task(
+        phrase("Proposal: $proposal", { proposal: proposalName(description) }),
+      )
       .send(
         "queue",
         encodeAction(governor, "queue(address[],uint256[],bytes[],bytes32)", [

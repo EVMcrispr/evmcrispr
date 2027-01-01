@@ -1,4 +1,4 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, phrase, tokenAmount } from "@evmcrispr/sdk";
 import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
@@ -55,7 +55,10 @@ export default defineCommand<Lending>({
     });
     return report
       .task(
-        words`Borrow ${words.amount(token, amountOut)} from ${adapter.name}`,
+        phrase("Borrow $amount from $protocol", {
+          amount: tokenAmount(token, amountOut),
+          protocol: adapter.name,
+        }),
       )
       .send("borrow", plan.actions, { noun: "loan" });
   },

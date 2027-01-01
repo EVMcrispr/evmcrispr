@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, Num, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, Num, phrase } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { deriveIdentity, IDENTITY_MESSAGE } from "../utils/identity";
 
@@ -41,6 +41,10 @@ export default defineCommand<Semaphore>({
     const identity = await deriveIdentity(seed);
     module.storeIdentity(identity);
     module.setVariable(variable, Num.fromBigInt(identity.commitment));
-    task.done(words`Ready, commitment \`${identity.commitment}\``);
+    task.done(
+      phrase("Ready, commitment `$commitment`", {
+        commitment: identity.commitment,
+      }),
+    );
   },
 });

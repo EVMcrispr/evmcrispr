@@ -1,4 +1,4 @@
-import type { Action, BlockExpressionNode, Node } from "@evmcrispr/sdk";
+import type { Action, BlockExpressionNode, Node, Param } from "@evmcrispr/sdk";
 import {
   asCondition,
   BindingsSpace,
@@ -30,6 +30,11 @@ import type Std from "..";
 const { USER } = BindingsSpace;
 
 const MAX_ITERATIONS = 10_000;
+
+function checkIterations(count: number) {
+  if (count > MAX_ITERATIONS)
+    throw new ErrorException("loop: exceeded 10,000 iterations");
+}
 
 export default defineCommand<Std>({
   smartSupport: {
@@ -127,9 +132,9 @@ export default defineCommand<Std>({
     }
 
     // Interpret one pass of the block, translating control-flow signals:
-    // returns "break" when the loop should stop, "continue" otherwise. A
+    // return false when the loop should stop, true otherwise. A
     // signal carries the actions the interrupted iteration already produced.
-    const runBlock = async (): Promise<"break" | "continue"> => {
+    const runBlock = async (): Promise<boolean> => {
       try {
         actions.push(
           ...((await interpretNode(
@@ -140,7 +145,7 @@ export default defineCommand<Std>({
       } catch (err) {
         if (err instanceof BreakSignal || err instanceof ContinueSignal) {
           actions.push(...(err.actions as Action[]));
-          return err instanceof BreakSignal ? "break" : "continue";
+          return err instanceof ContinueSignal;
         }
         // A signal passing through (`def return`, `exit`) takes the
         // completed iterations' actions with it.
@@ -149,10 +154,34 @@ export default defineCommand<Std>({
         }
         throw err;
       }
-      return "continue";
+      return true;
+    };
+
+    const readSmart = () =>
+      interpretSmartValue(
+        defaultCompileCtx(module, interpreters),
+        value as Node,
+      );
+    const readValue = () =>
+      interpreters.batchContext?.smartState
+        ? readSmart()
+        : interpretNode(value as Node);
+
+    const scoped = async (run: () => Promise<void>) => {
+      module.bindingsManager.enterScope();
+      try {
+        await run();
+        return passOn(actions);
+      } finally {
+        module.bindingsManager.exitScope();
+      }
     };
 
     return withSmartLoop(module, async (frame) => {
+      const beginIteration = () => {
+        if (frame) frame.iteration = undefined;
+      };
+
       // Until form: `loop until <condition> ( ... )`
       if (connector === "until") {
         if (variable !== undefined) {
@@ -161,52 +190,35 @@ export default defineCommand<Std>({
           );
         }
 
-        module.bindingsManager.enterScope();
-        try {
-          let iterations = 0;
-          while (true) {
-            if (frame) frame.iteration = undefined;
-            if (iterations++ >= MAX_ITERATIONS) {
-              throw new ErrorException("loop: exceeded 10,000 iterations");
-            }
-            const condition = interpreters.batchContext?.smartState
-              ? await interpretSmartValue(
-                  defaultCompileCtx(module, interpreters),
-                  value as Node,
-                )
-              : await interpretNode(value as Node);
+        return scoped(async () => {
+          for (let completed = 0; ; completed++) {
+            beginIteration();
+            checkIterations(completed + 1);
+            const condition = await readValue();
             if (isRuntimeValue(condition) || frame?.runtimeControl) {
+              // The first read decided to switch to a runtime loop. Reuse
+              // it and charge only the iterations still available.
               let first = true;
-              await runSmartUntil(
+              return runSmartUntil(
                 module,
                 async () => {
-                  const result = first
-                    ? condition
-                    : await interpretSmartValue(
-                        defaultCompileCtx(module, interpreters),
-                        value as Node,
-                      );
+                  const result = first ? condition : await readSmart();
                   first = false;
                   return isRuntimeValue(result)
                     ? result
                     : asCondition(result, "<condition>");
                 },
-                async () => (await runBlock()) !== "break",
+                runBlock,
                 Math.max(
                   0,
-                  smartIterationLimit(opts["max-iterations"]) -
-                    (iterations - 1),
+                  smartIterationLimit(opts["max-iterations"]) - completed,
                 ),
               );
-              break;
             }
-            if (asCondition(condition, "<condition>")) break;
-            if ((await runBlock()) === "break") break;
+            if (asCondition(condition, "<condition>") || !(await runBlock()))
+              return;
           }
-        } finally {
-          module.bindingsManager.exitScope();
-        }
-        return passOn(actions);
+        });
       }
 
       // Iteration form: `loop $x of <array> ( ... )`
@@ -214,77 +226,50 @@ export default defineCommand<Std>({
         throw new ErrorException("<variable> must be a $variable");
       }
 
-      const smart = interpreters.batchContext?.smartState;
-      let items = smart
-        ? await interpretSmartValue(
-            defaultCompileCtx(module, interpreters),
-            value as Node,
-          )
-        : await interpretNode(value as Node);
+      const runItem = (item: Param) => {
+        module.bindingsManager.setBinding(
+          variable,
+          item,
+          USER,
+          false,
+          undefined,
+          true,
+        );
+        return runBlock();
+      };
+      let items = await readValue();
       if (isRuntimeValue(items)) {
-        const length = items.abiType.type.match(/\[(\d+)\]$/)?.[1];
-        if (!length) {
-          module.bindingsManager.enterScope();
-          try {
-            await forEachSmartArray(
-              module,
-              items,
-              smartIterationLimit(opts["max-iterations"]),
-              async (item) => {
-                module.bindingsManager.setBinding(
-                  variable,
-                  item,
-                  USER,
-                  false,
-                  undefined,
-                  true,
-                );
-                return (await runBlock()) !== "break";
-              },
-              undefined,
-              () => {
-                if (frame) frame.iteration = undefined;
-              },
-            );
-          } finally {
-            module.bindingsManager.exitScope();
-          }
-          return passOn(actions);
-        }
-        if (Number(length) > MAX_ITERATIONS)
-          throw new ErrorException("loop: exceeded 10,000 iterations");
         const source = items;
+        const length = source.abiType.type.match(/\[(\d+)\]$/)?.[1];
+        if (!length)
+          return scoped(() =>
+            forEachSmartArray(
+              module,
+              source,
+              smartIterationLimit(opts["max-iterations"]),
+              runItem,
+              undefined,
+              beginIteration,
+            ),
+          );
+        checkIterations(Number(length));
         items = Array.from({ length: Number(length) }, (_, i) =>
           smartValueElement(module, source, i),
         );
       }
-      if (!Array.isArray(items)) {
+      if (!Array.isArray(items))
         throw new ErrorException(`<value> must be an array, got ${items}`);
-      }
 
-      if (items.length > MAX_ITERATIONS)
-        throw new ErrorException("loop: exceeded 10,000 iterations");
-
-      if (smart) items = await snapshotSmartValue(module, items);
-
-      module.bindingsManager.enterScope();
-      try {
-        for (const item of items) {
-          if (frame) frame.iteration = undefined;
-          module.bindingsManager.setBinding(
-            variable,
-            item,
-            USER,
-            false,
-            undefined,
-            true,
-          );
-          if ((await runBlock()) === "break") break;
+      checkIterations(items.length);
+      const values = interpreters.batchContext?.smartState
+        ? await snapshotSmartValue(module, items)
+        : items;
+      return scoped(async () => {
+        for (const item of values) {
+          beginIteration();
+          if (!(await runItem(item))) break;
         }
-      } finally {
-        module.bindingsManager.exitScope();
-      }
-      return passOn(actions);
+      });
     });
   },
 });

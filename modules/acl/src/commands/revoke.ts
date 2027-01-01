@@ -1,6 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type AccessControl from "..";
-import { named } from "../named";
 import { resolveSmartRole } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -35,27 +34,27 @@ export default defineCommand<AccessControl>({
     const resolved = resolveSmartRole(role);
 
     if (resolved.system === "access-control") {
-      return named(
-        report,
-        encodeAction(target, "revokeRole(bytes32,address)", [
-          resolved.role,
-          account,
-        ]),
-        "Revoke a role from",
-        account,
-        { does: "revoke the role", noun: "revocation" },
-      );
+      return report
+        .task(phrase("Revoke a role from $account", { account }))
+        .send(
+          "revoke the role",
+          encodeAction(target, "revokeRole(bytes32,address)", [
+            resolved.role,
+            account,
+          ]),
+          { noun: "revocation" },
+        );
     }
 
-    return named(
-      report,
-      encodeAction(target, "revokeRole(uint64,address)", [
-        resolved.roleId,
-        account,
-      ]),
-      "Revoke a role from",
-      account,
-      { does: "revoke the role", noun: "revocation" },
-    );
+    return report
+      .task(phrase("Revoke a role from $account", { account }))
+      .send(
+        "revoke the role",
+        encodeAction(target, "revokeRole(uint64,address)", [
+          resolved.roleId,
+          account,
+        ]),
+        { noun: "revocation" },
+      );
   },
 });

@@ -1,0 +1,10 @@
+def module token (
+  # Burn $amount.
+  # Burns tokens of the connected account (ERC20Burnable burn function).
+  def burn [
+    amount!: uint256 of $token!    # Amount in token units (wei)
+    token!: address                # Token address
+  ] (
+    exec $token! "burn(uint256)" $amount!
+  )
+)

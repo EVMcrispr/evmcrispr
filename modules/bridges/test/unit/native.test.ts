@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readWords } from "@evmcrispr/sdk/host";
+import { readPhrase } from "@evmcrispr/sdk/host";
 import {
   type Address,
   concatHex,
@@ -207,7 +207,7 @@ describe("Bridges > a deposit to an OP Stack chain, as its box follows it", () =
       { chainId: mainnet.id, hash: "0x12", logs },
       { dstChainId: base.id, ...sent },
     );
-    return { ...rest, detail: await readWords(detail as any, {} as any) };
+    return { ...rest, detail: await readPhrase(detail as any, {} as any) };
   };
 
   it("is on its way until its transaction is there", async () => {

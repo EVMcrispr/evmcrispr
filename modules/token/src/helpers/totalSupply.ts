@@ -5,6 +5,7 @@ import { erc20 } from "../erc20";
 
 export default defineReadHelper<Token>({
   name: "totalSupply",
+  inTitles: true,
   batchable: false,
   description: "Total supply of a token, in base units.",
   returnType: "number",

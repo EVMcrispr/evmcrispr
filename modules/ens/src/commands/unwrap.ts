@@ -3,7 +3,7 @@ import {
   defineCommand,
   encodeAction,
   normalizeEnsName,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { labelhash } from "viem";
 import type Ens from "..";
@@ -35,7 +35,7 @@ export default defineCommand<Ens>({
     const owner = await module.getSender();
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Unwrap ${words.or(name, "the name")}`)
+        .task(phrase("Unwrap $name", { name }))
         .send("unwrap the name", actions, { noun: "unwrap" });
 
     if (isEth2LD(name)) {

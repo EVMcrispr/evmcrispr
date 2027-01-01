@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { DAO_ABI } from "../abis";
 import { getDeployment } from "../addresses";
@@ -117,7 +117,10 @@ export default defineCommand<AragonOSx>({
 
     return report
       .task(
-        words`Upgrade the plugin ${pluginDisplayName(plugin)} to build ${newVersion.tag.build}`,
+        phrase("Upgrade the plugin $plugin to build $build", {
+          plugin: pluginDisplayName(plugin),
+          build: newVersion.tag.build,
+        }),
       )
       .send(
         "upgrade the plugin",

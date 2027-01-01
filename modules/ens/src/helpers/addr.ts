@@ -20,7 +20,7 @@ export default defineHelper<Ens>({
   batchable: false,
   description: "Resolve an ENS name to an address, optionally per coin type.",
   compileDescription:
-    "Mainnet only, and a name with no resolver set reads as the zero address instead of reverting.",
+    "Mainnet only. A name with no resolver set reads as the zero address, and one whose address is kept on a server is refused.",
   returnType: "address",
   args: [
     {
@@ -57,6 +57,7 @@ export default defineHelper<Ens>({
     // address instead of reverting.
     return universalResolverRead(
       ctx,
+      "addr",
       name,
       encodeFunctionData({
         abi: resolverAddrAbi,

@@ -4,7 +4,7 @@ import {
   clientFor,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, Log } from "viem";
@@ -32,7 +32,7 @@ import {
   OP_ROUTES,
   OP_TOKEN_PAIRS,
 } from "../addresses";
-import { received } from "../utils/words";
+import { received } from "../utils/phrases";
 import {
   arbDepositStage,
   buildArbDepositClaim,
@@ -464,10 +464,18 @@ const native: BridgeAdapter = {
         return {
           over: 0,
           end: "failed",
-          detail: words`Arrived but did not run. It can be replayed on ${on}`,
+          detail: phrase(
+            "Arrived but did not run. It can be replayed on $chain",
+            {
+              chain: on,
+            },
+          ),
         };
       case "pending":
-        return { over: 0, detail: words`On its way to ${on}` };
+        return {
+          over: 0,
+          detail: phrase("On its way to $chain", { chain: on }),
+        };
       default:
         throw new ErrorException(`could not read the deposit on ${on}`);
     }

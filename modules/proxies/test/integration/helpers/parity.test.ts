@@ -1,10 +1,16 @@
 import "../../setup";
+import { expect } from "@evmcrispr/test-utils";
 import {
   describeParity,
   installConstantMock,
 } from "@evmcrispr/test-utils/onchain";
 import { encodeAbiParameters } from "viem";
 import { helpers } from "../../../src/_generated";
+import {
+  ADMIN_SLOT,
+  BEACON_SLOT,
+  IMPLEMENTATION_SLOT,
+} from "../../../src/utils";
 
 /**
  * @proxies' both-faced helpers, and the cases where the two faces genuinely
@@ -27,8 +33,25 @@ const TOKEN_DISTRO = "0xc0dbDcA66a0636236fAbe1B3C16B1bD4C84bB1E1";
 /** A slot-only proxy: an implementation in its ERC-1967 slot, no admin,
  *  and code that reverts on every call, so no getter and no beacon. */
 const SLOT_ONLY = "0x00000000000000000000000000000000005a1702";
-const IMPLEMENTATION_SLOT =
-  "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+
+/** Proxies whose getter answers TOKEN_DISTRO, and whose storage has GNO. */
+const DISAGREE = [
+  {
+    helper: "admin",
+    slot: ADMIN_SLOT,
+    at: "0x00000000000000000000000000000000005a1703",
+  },
+  {
+    helper: "beacon",
+    slot: BEACON_SLOT,
+    at: "0x00000000000000000000000000000000005a1704",
+  },
+  {
+    helper: "implementation",
+    slot: IMPLEMENTATION_SLOT,
+    at: "0x00000000000000000000000000000000005a1705",
+  },
+] as const;
 
 /** Constant mock feeding the live-salt case. */
 const SALT_MOCK = "0x00000000000000000000000000000000005a1701";
@@ -56,8 +79,38 @@ describeParity("@proxies", {
         encodeAbiParameters([{ type: "address" }], [GNO]),
       ] as never,
     });
+    for (const { slot, at } of DISAGREE) {
+      await installConstantMock(
+        client,
+        at,
+        encodeAbiParameters([{ type: "address" }], [TOKEN_DISTRO]),
+      );
+      await client.request({
+        method: "anvil_setStorageAt" as never,
+        params: [
+          at,
+          slot,
+          encodeAbiParameters([{ type: "address" }], [GNO]),
+        ] as never,
+      });
+    }
   },
   cases: [
+    ...DISAGREE.map(({ helper, at }) => ({
+      name: `${helper} is what the storage has, and on-chain what the proxy answers`,
+      run: `@proxies:${helper}(${at})`,
+      compile: `@proxies:${helper}!(${at})`,
+      helper,
+      diverges: {
+        reason: "a contract cannot read the storage of another",
+        expect: (run: { v: unknown }, chain: { v: unknown }) => {
+          expect(String(run.v).toLowerCase()).to.equal(GNO.toLowerCase());
+          expect(String(chain.v).toLowerCase()).to.equal(
+            TOKEN_DISTRO.toLowerCase(),
+          );
+        },
+      },
+    })),
     {
       name: "predictClone of a constant salt folds to the plain answer",
       run: `@proxies:predictClone(${GNO} ${SALT})`,

@@ -4,8 +4,9 @@ import {
   ErrorNotFound,
   encodeAction,
   Num,
+  phrase,
+  tokenAmount,
   WRAPPED_NATIVE,
-  words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
@@ -34,7 +35,12 @@ export default defineCommand<Swaps>({
     }
     return report
       .task(
-        words`Wrap ${words.amount(zeroAddress, isRuntimeValue(amount) ? amount : Num(amount))}`,
+        phrase("Wrap $amount", {
+          amount: tokenAmount(
+            zeroAddress,
+            isRuntimeValue(amount) ? amount : Num(amount),
+          ),
+        }),
       )
       .send(
         "wrap",

@@ -13,6 +13,7 @@ export {
 } from "./errors";
 export { IPFS_GATEWAY, IPFSResolver } from "./IPFSResolver";
 export type { Category } from "./onchain/composition";
+export { plannedActions } from "./onchain/smart";
 export type { SmartBatchAction } from "./onchain/smart-types";
 export {
   type AddressLiteralNode,
@@ -191,6 +192,15 @@ export {
   regex,
 } from "./utils/parsers";
 export {
+  fill,
+  type NamedPart,
+  namedIn,
+  readAll,
+  readInTime,
+  readPhrase,
+  shown,
+} from "./utils/phrase";
+export {
   type ArgType,
   type ChainGatewayDef,
   completionsForType,
@@ -258,4 +268,3 @@ export {
   parseReadAbiParamTypes,
   parseSignatureParamTypes,
 } from "./utils/web3";
-export { readInTime, readWords } from "./utils/words";

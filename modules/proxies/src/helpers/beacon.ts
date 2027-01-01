@@ -10,6 +10,8 @@ export default defineHelper<Proxies>({
   description: "Beacon address of an ERC-1967 beacon proxy.",
   compileDescription:
     "Calls `beacon()` on the proxy, not the ERC-1967 slot: it reverts where the proxy hides it and trusts what the proxy answers.",
+  facesDiffer:
+    "off-chain it reads the storage of the proxy, and on-chain it asks the contracts",
   returnType: "address",
   args: [{ name: "proxy", type: "address", description: "Proxy address" }],
   async run(module, { proxy }, { node }) {

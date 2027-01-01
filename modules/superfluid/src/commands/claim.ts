@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -30,7 +30,7 @@ export default defineCommand<Superfluid>({
     const account = await module.getSender();
     const member = opts.for ?? account;
     return report
-      .task(words`Claim from the pool ${pool}`)
+      .task(phrase("Claim from the pool $pool", { pool }))
       .send(
         "claim",
         encodeAction(GDA_FORWARDER, "claimAll(address,address,bytes)", [

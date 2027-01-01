@@ -2,8 +2,8 @@ import type { Action, Address, Param, Report } from "@evmcrispr/sdk";
 import {
   ErrorException,
   encodeAction,
+  phrase,
   rethrowUnanswered,
-  words,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { isAddressEqual, parseAbi, zeroAddress } from "viem";
@@ -56,7 +56,10 @@ export async function encodeGuardChange(
           `${commandName} --module needs Safe v1.5.0 or later, and ${safe} is v${version}. Upgrade it first with safe:upgrade in the same block.`,
         );
       report.note(
-        words`Safe ${safe} is v${version} on chain; the safe:upgrade earlier in this block moves it to v1.5.0 before the ${kind} is set`,
+        phrase(
+          "Safe $safe is v$version on chain; the safe:upgrade earlier in this block moves it to v1.5.0 before the $kind is set",
+          { safe, version, kind },
+        ),
       );
     }
   }
@@ -73,7 +76,10 @@ export async function encodeGuardChange(
     if (!(await client.getCode({ address }))) {
       // Possibly deployed by an earlier action in the same block.
       report.note(
-        words`${address} has no code yet, so ${commandName} cannot check that it is a ${kind} (interface ${interfaceId})`,
+        phrase(
+          "$address has no code yet, so $command cannot check that it is a $kind (interface $interface)",
+          { address, command: commandName, kind, interface: interfaceId },
+        ),
       );
     } else {
       const supports = (id: `0x${string}`) =>

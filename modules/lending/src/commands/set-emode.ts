@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, Num, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, Num, phrase } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
@@ -44,7 +44,10 @@ export default defineCommand<Lending>({
     });
     return report
       .task(
-        words`Set the e-mode of ${adapter.name} to ${words.or(category, "a category")}`,
+        phrase("Set the e-mode of $protocol to $category", {
+          protocol: adapter.name,
+          category,
+        }),
       )
       .send("set the e-mode", plan.actions, { noun: "change" });
   },

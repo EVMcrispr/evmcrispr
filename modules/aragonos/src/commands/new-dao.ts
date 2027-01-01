@@ -4,7 +4,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 
 import { encodePacked, keccak256, parseAbi } from "viem";
@@ -76,7 +76,12 @@ export default defineCommand<AragonOS>({
     const registerName = await registerAragonId(module, daoName, newDaoAddress);
 
     return report
-      .task(words`Create the DAO ${daoName} at ${newDaoAddress}`)
+      .task(
+        phrase("Create the DAO $name at $address", {
+          name: daoName,
+          address: newDaoAddress,
+        }),
+      )
       .send(
         "create the DAO",
         encodeAction(bareTemplateAddr!, "newInstance()", []),

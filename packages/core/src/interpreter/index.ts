@@ -90,7 +90,7 @@ import { runtimeDeclarationLookup } from "./declarations";
 import { CommandBox } from "./definition-box";
 import type { EntryRegistry } from "./entries";
 import type { NameRegistry } from "./names";
-import type { OutcomeRegistry } from "./outcomes";
+import { linkPlan, type OutcomeRegistry } from "./outcomes";
 import { createReport } from "./report";
 import {
   locateCommand,
@@ -850,6 +850,8 @@ export function makeExecutionResolveCommand(
           names: input.names(),
           realRun: input.realRun,
           simulation: simulated,
+          modules: input.modules,
+          home: ofModule ? target.module : undefined,
         })
       : shares
         ? around
@@ -1043,6 +1045,7 @@ export function makeExecutionResolveCommand(
     const produced = Array.isArray(res) ? res : [];
     if (frame.collected.length > 0 && !frame.carried)
       input.outcomes().link(frame.collected, produced);
+    for (const action of produced) linkPlan(input.outcomes(), action);
     options?.provenance?.collected.push(...produced);
     try {
       // The line composed: a required refusal is an assertion failure

@@ -121,8 +121,8 @@ backticks. In EVML `$newOwner` is already how a parameter is written.
 - **EM8** The title is the first line of the description (DS14), without its last full
   stop. A definition without one has its name: "acl:transfer-ownership".
 - **EM9** `$name` in it is the value of that parameter or option: an address is a chip, a
-  long value is cut, and a live one is "a value known when it runs". Only names: nothing
-  in a comment is evaluated. The one thing read to show a title is a token (EM18).
+  long value is cut, and a live one is "a value known when it runs". The only other
+  thing evaluated in it is a helper (EM23). A token is read to show an amount (EM18).
 - **EM9a** The parameters that the title does not name are listed below it with their
   values, so each value is seen once.
 - **EM10** The `exec` and `send` of the body that follow each other share this box, each
@@ -148,6 +148,41 @@ where it showed several.
 
 A new command, `task "Transfer the ownership to " $newOwner ( ... )`, was the first
 proposal. It is one more thing to learn, and says again what the comment says.
+
+### Helpers in a title
+
+The first version evaluated nothing in a comment, and two titles were worse for it: `delegate` showed an address where it had shown a symbol, and
+`set-approval-for-all` said "to false" for "Revoke".
+
+```evml
+# Delegate the votes of @token:symbol($token) to $delegatee.
+
+# @ifElse($approved ? Approve : Revoke) $operator for all of @token:symbol($token).
+```
+
+- **EM23** A helper in the title, `@name(...)`, is replaced by its result, written as
+  `print` writes it. What is given to it are the parameters and options of the
+  definition, and literals: the variables of the script are not seen.
+- **EM24** It is of `std`, of the same module, or of another module that the application
+  has, with its name in full. That is for titles only (EM6 stays for bodies), and the
+  script does not need to load it.
+- **EM25** It may calculate and read the chain. One that makes a web request, asks the
+  wallet or draws a random number is an error of the build, and in a script a warning: a
+  title must not send anywhere what a user is about to sign. A helper is refused unless
+  its definition says `inTitles: true`, as every `defineReadHelper` does, or it is written
+  in EVML with only such helpers. The one request left is for the public list of tokens,
+  when a token is given by its symbol, and it does not say which.
+- **EM26** A title never stops or delays a command. A helper that fails, takes longer than
+  the read of a token (EM19), or is given a value known only when it runs, is replaced by
+  the values of the parameters inside it.
+- **EM27** A parameter that is only inside a helper is not shown by the title, so it is
+  listed below with its value (EM9a). A token can say it is "USDC": its address is there.
+- **EM28** Without values, in the docs and the hover cards, a helper reads as the names of
+  its parameters ("token"), and `@ifElse` as its branches ("Approve or Revoke").
+- **EM29** The result is text: cleaned, cut when long, and without links (DS17).
+
+Considered instead: a type `token` for addresses, which solves only the first title, and a
+ternary for comments alone, `($approved ? Approve : Revoke)`, which is what `@ifElse` is.
 
 ### The titles there are today
 
@@ -197,8 +232,8 @@ def transfer [
 
 Other places for `of` that were considered:
 
-- *In the comment*, `Transfer @token:format($token $amount)`: a comment would run code,
-  the docs would show it, and the list below would still have the bare number.
+- *In the comment*, `Transfer @token:format($token $amount)`: it can be written since
+  EM23, but the list below would still have the bare number, and the docs no amount.
 - *Guessed*, a number beside a token in the sentence: a wrong guess is a wrong amount.
 
 With this, 6 of the 9 commands of `token` can move: `approve`, `burn`, `burn-from`,
@@ -222,7 +257,8 @@ a contract. Read on 2026-12-30:
 | calls of a batch joined with "and" | the steps of a box |
 
 It also puts the format in the field and not in the sentence, lets the sentence name
-only fields that are always shown, and evaluates nothing. EM9 and EM18 are the same.
+only fields that are always shown, and evaluates nothing. EM18 is the same, and EM27 keeps
+the second: what a helper is given is always shown.
 
 What does not match:
 
@@ -304,6 +340,7 @@ what modules by others need.
 - **One file per command or helper**, each with its `def module`, and not one per module.
 - **The comment is the title**, with the values of its parameters as in NatSpec, and not
   a new command `task`.
+- **A title may use helpers**, and there is no type or ternary only for titles.
 - **`amount: uint256 of $token`** says what a number is an amount of, for showing only.
 - **`to recipient: address`** makes `to` a word of the call.
 - **`@x` from `@x!` in every script**, not only in modules.
@@ -354,3 +391,20 @@ is the code of definitions running for the first time.
 
 It found an error that every `def @x!` had: a live value declared as a narrow integer
 (`uint48`) lost the check that it is in range.
+
+### The commands converted after it
+
+A survey of the 175 commands and 254 helpers that were left in TypeScript found 10 more
+commands worth converting, and they are: the 7 of `token` that make one call, `delegate`
+and `timelock-cancel` of `governor`, and `upgrade-beacon` of `proxies`.
+
+- What they send is the same, compared with the old ones in 144 cases: alone, in a
+  `batch` and in a smart one.
+- `-> [$ok]` in a smart batch works on a module's command written in EVML when its body
+  makes one call. With more it is refused, as in the commands of a script. The bodies of
+  `approve`, `transfer` and `transfer-from` say `returns (bool)` for it.
+- `delegate` and `set-approval-for-all` say the symbol of the token, and the second
+  "Approve" or "Revoke", with helpers in their titles (EM23).
+
+The rest stays in TypeScript: it waits, uses a service, decides between contracts, takes a
+symbol or a role by name, or is already a short declaration (`defineReadHelper`).

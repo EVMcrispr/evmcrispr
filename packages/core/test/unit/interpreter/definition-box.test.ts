@@ -25,6 +25,15 @@ const ran = async (script: string, options = {}) => {
 };
 
 describe("The box of a command written in EVML", () => {
+  it("names a chain, and what only the chain knows by its parameter", async () => {
+    const go = `# Move $n to $to.
+def go [n: uint256  to: chain] (
+  exec ${A} "f(uint256)" $n
+)`;
+    for (const to of ["8453", "base"])
+      expect((await ran(`${go}\ngo 1 ${to}`))[0].title).toBe("Move 1 to Base");
+  });
+
   it("has the comment as its title, with the values it names", async () => {
     expect(await ran(`${transfer}\ngive ${A} ${B}`)).toMatchObject([
       {
@@ -194,5 +203,180 @@ f`);
     expect(await ran(`${transfer}\nstub:fork (\n  give ${A} ${B}\n)`)).toEqual(
       [],
     );
+  });
+});
+
+describe("A helper in the title of a box", () => {
+  const titled = async (title: string, values = "5 true", before = "") => {
+    const [box] = await ran(
+      `${before}# ${title}\ndef f [n: uint256  on: bool --memo: string = none] (\n  exec ${A} "a()"\n)\nf ${values}`,
+    );
+    return [box.title, box.fields?.map(([name]) => name).join(" "), box.state];
+  };
+
+  it("is replaced by its result, and what it is given is listed", async () => {
+    expect(await titled("@ifElse($on ? Approve : Revoke) $n.")).toEqual([
+      "Approve 5",
+      "on memo",
+      "done",
+    ]);
+    expect(
+      (await titled("@ifElse($on ? Approve : Revoke) $n", "5 false"))[0],
+    ).toBe("Revoke 5");
+    expect((await titled("Half is @num($n / 2), (not @me) a@b.c"))[0]).toBe(
+      "Half is 2.5, (not @me) a@b.c",
+    );
+    expect(
+      (
+        await titled('Say @str("a) $n") @ifElse($n > @num(2 + 2) ? hi : no)')
+      )[0],
+    ).toBe("Say a) $n hi");
+  });
+
+  it("may be one that the script defines, made of those that may", async () => {
+    const twice = "def @twice [x: number] number @num($x * 2)\n";
+    expect((await titled("Twice: @twice($n)", "5 true", twice))[0]).toBe(
+      "Twice: 10",
+    );
+    const mine = "def @mine [x: number] any @me\n";
+    expect((await titled("Mine: @mine($n)", "5 true", mine))[0]).toBe(
+      "Mine: 5",
+    );
+  });
+
+  it("may be one of its own module, whatever the script calls by that name", async () => {
+    const [box] = await ran(
+      `def @twice [x: number] number 0\ndef module m (\n  def @twice [x: number] number @num($x * 2)\n  # Twice @twice($n)\n  def f [n: number] (\n    exec ${A} "a()"\n  )\n)\nm:f 4`,
+    );
+    expect(box.title).toBe("Twice 8");
+  });
+
+  it("sees no variable of the script, and changes none", async () => {
+    expect(
+      (await titled("Say @str($secret)", "5 true", "set $secret 1\n"))[0],
+    ).toBe("Say @str($secret)");
+  });
+
+  it("shows the values it was given when it fails or may not be used", async () => {
+    for (const title of [
+      "@ipfs($n)",
+      "@num($n / 0)",
+      "@num!($n)",
+      "@nope($n)",
+      "@nope:nope($n)",
+      "@num($n",
+    ])
+      expect((await titled(`Do ${title}`))[0]).toBe(
+        title === "@num($n" ? "Do @num(5" : "Do 5",
+      );
+    expect(await titled("Say @str($memo) now")).toEqual([
+      "Say none now",
+      "n on memo",
+      "done",
+    ]);
+  });
+
+  it("makes no link and is cut when it is long", async () => {
+    const [title] = await titled(
+      "Say @str($memo)",
+      '5 true --memo "[now](https://evil.example)"',
+    );
+    expect(title).toBe("Say now(https:/evil.example)");
+    const [long] = await titled(
+      "Say @str($memo)",
+      `5 true --memo "${"x".repeat(500)}"`,
+    );
+    expect(long.length).toBeLessThan(210);
+  });
+});
+
+describe("The box of a smart batch", () => {
+  const smart = async (body: string, before = "") => {
+    const [box] = await ran(
+      `${before}\nbatch !(\nset $live! ${A}::!{owner()(address)}\n${body}\n)`,
+    );
+    expect(box.title).toBe("Smart batch on Ethereum");
+    const [state, ...held] = box.detail!.split("\n\n");
+    expect(state).toBe("Confirmed in block 7");
+    return held;
+  };
+  const pay = (title: string) => `# ${title}
+def pay [who!: address  n: uint256 = 1] (
+  exec ${A} "f(address,uint256)" $who! $n
+)`;
+
+  it("says its commands, as a plain batch does", async () => {
+    expect(await smart(`exec ${B} "g()"\nexec $live! "f()"`)).toEqual([
+      `Call g on ${B} and Call f on a contract`,
+    ]);
+    const many = ["a", "b", "c", "d", "e"].map((f) => `exec ${B} "${f}()"`);
+    expect((await smart(many.join("\n")))[0]).toEndWith("and 2 more");
+  });
+
+  it("says apart what depends on a condition decided on chain", async () => {
+    const guarded = `if @bool!($live! == ${B}) (\n  exec ${B} "g()"\n)`;
+    expect(await smart(`exec ${B} "f()"\n${guarded}`)).toEqual([
+      `Call f on ${B}`,
+      `If a condition holds when it runs: Call g on ${B}`,
+    ]);
+    expect(await smart(guarded)).toEqual([
+      `If a condition holds when it runs: Call g on ${B}`,
+    ]);
+  });
+
+  it("tells its commands how they ended", async () => {
+    const send = { to: A, data: "0x01020304" } as const;
+    const run = runTasks(
+      {
+        prove: async ({ report }) => {
+          const task = report.task("Prove");
+          await task.work("prove it", async () => 1);
+          return task.send("send it", send);
+        },
+        bridge: async ({ report }) =>
+          report
+            .task("Bridge")
+            .send("send it", send)
+            .wait(1, {
+              read: () => async () => ({ detail: "Arrived", end: "done" }),
+            }),
+      },
+      "batch !(\nstub:prove\nstub:bridge\n)",
+    );
+    await run.done;
+    const ended = boxes(run).map(({ title, detail, state }) => [
+      title,
+      detail!.split("\n")[0],
+      state,
+    ]);
+    expect(ended).toContainEqual(["Prove", "Confirmed", "done"]);
+    expect(ended).toContainEqual(["Bridge", "Arrived", "done"]);
+  });
+
+  it("forgets a command that refused", async () => {
+    const refused = `exec ${B} "g()"\nexec ${B} "g(uint256)" -/> $no`;
+    expect(await smart(refused)).toEqual([`Call g on ${B}`]);
+  });
+
+  it.each([
+    ["Pay $who", "Pay a who"],
+    ['Pay @orElse($who "an account")', "Pay an account"],
+    ["Pay @orElse(@str($who) someone)", "Pay someone"],
+    ["Pay @orElse($who $n)", "Pay 1"],
+  ])(
+    "puts what a title has for a value nobody knows: %s",
+    async (title, said) => {
+      const [held] = await smart("pay $live!", pay(title));
+      expect(held).toBe(`${said} (call f on ${A})`);
+    },
+  );
+
+  it("keeps what the title has when the value is known", async () => {
+    const title = 'Move to @orElse($to "a chain")';
+    const go = `# ${title}
+def go [to: chain] (
+  exec ${A} "f(uint256)" 1
+)`;
+    expect((await ran(`${go}\ngo 8453`))[0].title).toBe("Move to Base");
   });
 });

@@ -4,8 +4,8 @@ import "../../setup.js";
 import {
   type Action,
   ErrorException,
+  phrase,
   RevertError,
-  words,
 } from "@evmcrispr/sdk";
 import { progressOf } from "@evmcrispr/test-utils/evml";
 import { ACCOUNT, HASH, MINED, runTasks, tx } from "./tasks";
@@ -164,7 +164,7 @@ describe("A task that works", () => {
               .plan(["a", "b", "c"].map((title) => ({ title })));
             for (const name of ["a", "b", "c"]) {
               const saved = await task.work(
-                words`${name}`,
+                phrase("$name", { name }),
                 async () => {
                   if (name === "b")
                     throw new Error("the project is not active");
@@ -264,9 +264,11 @@ describe("A task that asks the wallet", () => {
         go: async ({ report }) => {
           const task = report.task("Sign");
           const signature = await task.ask("sign", SIGN, {
-            say: (status) => words`${status} Hash 0xabc`,
+            say: (status) => phrase("$status Hash 0xabc", { status }),
           });
-          task.done(words`Signed ${signature}`);
+          task.done(
+            phrase("Signed $signature", { signature: String(signature) }),
+          );
         },
       },
       "stub:go",
@@ -328,7 +330,7 @@ describe("A task that asks the wallet", () => {
       {
         go: async ({ report }) => {
           await report.task("Install").ask("deploy it", tx(), {
-            say: (status) => words`Deploying X: ${words.lower(status)}`,
+            say: (status) => phrase("Deploying X: $status", { status }),
           });
         },
       },
@@ -357,9 +359,9 @@ describe("A task that asks the wallet", () => {
     );
     await plain.done;
     expect(plain.details().join()).toContain("](http");
-    expect(details()[0]).toBe("Deploying X: waiting for wallet…");
+    expect(details()[0]).toBe("Deploying X: Waiting for wallet…");
     expect(details().map((text) => text.replace("Deploying X: ", ""))).toEqual(
-      plain.details().map((t) => t.charAt(0).toLowerCase() + t.slice(1)),
+      plain.details(),
     );
   });
 

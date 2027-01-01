@@ -191,6 +191,8 @@ export interface GivenValue {
   value: unknown;
   /** Reads the token it is an amount of (`n: uint256 of $token`). */
   token?(): Promise<unknown>;
+  /** It is a chain (`to: chain`), by its id or its name. */
+  isChain?: boolean;
 }
 
 /** The box of a command written in EVML, which the `exec` and `send` of its
@@ -289,6 +291,8 @@ export type HelperFunction<
    *  block when it declares none). Absent only on helpers built by hand
    *  rather than by `defineHelper` (EVML-defined modules). */
   errors?: NormalizedDeclaredErrorsOf<E>;
+  /** The title of a box may use it: see `defineHelper`. */
+  inTitles?: boolean;
   /** The definition of a helper that its module has written in EVML. */
   definition?(module: Module): DefValue;
 };

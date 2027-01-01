@@ -1,10 +1,5 @@
-import { chainLabel, ErrorException } from "@evmcrispr/sdk";
-import type {
-  Category,
-  CompileCtx,
-  InputParam,
-  Operand,
-} from "@evmcrispr/sdk/onchain";
+import { chainLabel, ErrorException, isChainFailure } from "@evmcrispr/sdk";
+import type { Category, CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
 import {
   coreCall,
   encodeChain,
@@ -19,16 +14,16 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
+  BaseError,
   encodeFunctionData,
   getChainContractAddress,
-  labelhash,
   parseAbi,
 } from "viem";
+import { call } from "viem/actions";
 import { mainnet } from "viem/chains";
-import { ethRegistryMap, registryMap, requireAddress } from "./addresses";
-import { V2_STATUS } from "./ethRegistry";
+import { registryMap, requireAddress } from "./addresses";
 import { dnsName } from "./permissionedResolver";
-import { registryAbi } from "./utils";
+import { ensClient, registryAbi } from "./utils";
 
 /**
  * Mainnet, or refuse.
@@ -61,16 +56,6 @@ async function requireMainnet(ctx: CompileCtx, label: string): Promise<void> {
 export async function onchainRegistry(ctx: CompileCtx): Promise<Address> {
   await requireMainnet(ctx, "the registry");
   return requireAddress(registryMap, 1, "ENS");
-}
-
-/** The same rule for any other ENS address book. */
-export async function onchainAddress(
-  ctx: CompileCtx,
-  map: Map<number, Address>,
-  label: string,
-): Promise<Address> {
-  await requireMainnet(ctx, label);
-  return requireAddress(map, 1, label);
 }
 
 /** A valid empty ABI `string`/`bytes` return: [0x20][0]. The `cond`
@@ -115,109 +100,73 @@ export async function resolverGatedChain(
   );
 }
 
+/** OffchainLookup(address,string[],bytes,bytes4,bytes), of EIP-3668. */
+const OFFCHAIN_LOOKUP = "0x556f1830";
+
+/** Whether a contract answers a call by sending the client to a server. */
+async function asksServer(
+  ctx: CompileCtx,
+  to: Address,
+  data: Hex,
+): Promise<boolean> {
+  const client = await ensClient(ctx.module);
+  try {
+    // The client would ask the server by itself, and hide that it did.
+    await call({ ...client, ccipRead: false }, { to, data });
+    return false;
+  } catch (err) {
+    const lookup =
+      err instanceof BaseError &&
+      err.walk((e) => {
+        const reason = (e as { data?: unknown }).data;
+        return typeof reason === "string" && reason.startsWith(OFFCHAIN_LOOKUP);
+      });
+    if (lookup) return true;
+    if (isChainFailure(err)) return false;
+    throw err;
+  }
+}
+
 /**
  * A record read through the Universal Resolver, the path every ENS client
  * takes: `resolve(dnsName, callData)` answers `(bytes result, address)`,
  * and `result` is exactly what the record call returns, so the operand
  * resolves to the same bytes a direct read of an ENS v1 resolver gave. It
  * reads ENSv2 names (whose resolvers only answer `resolve`) and ENS v1 names
- * (through their bridge) alike. A revert (no resolver, or a name only an
- * off-chain gateway answers) reads as `emptyReturn`.
+ * (through their bridge) alike. A revert (no resolver) reads as
+ * `emptyReturn`. A record kept on a server (CCIP-read) reverts too and would
+ * read as if it were not set, so one that is there now is refused.
  */
 export async function universalResolverRead(
   ctx: CompileCtx,
+  helper: string,
   name: string,
   callData: Hex,
   emptyReturn: Hex,
   cat: Category,
 ): Promise<Operand> {
   await requireMainnet(ctx, "the Universal Resolver");
-  const resolved = staticCallParam(
-    getChainContractAddress({
-      chain: mainnet,
-      contract: "ensUniversalResolver",
-    }),
-    encodeFunctionData({
-      abi: universalResolverAbi,
-      functionName: "resolve",
-      args: [dnsName(name), callData],
-    }),
-  );
+  const to = getChainContractAddress({
+    chain: mainnet,
+    contract: "ensUniversalResolver",
+  });
+  const data = encodeFunctionData({
+    abi: universalResolverAbi,
+    functionName: "resolve",
+    args: [dnsName(name), callData],
+  });
+  if (await asksServer(ctx, to, data)) {
+    throw new ErrorException(
+      `${name} keeps this record on a server, which an assertion cannot ask: use @ens:${helper}, which asks it when the script is built`,
+    );
+  }
+  const resolved = staticCallParam(to, data);
   const result = staticCallParam(
     ctx.core,
     encodeNav(resolved, "(bytes,address)", [0n, PAYLOAD_STEP]),
   );
   return coreCall(ctx, encodeOrElse(result, rawParam(emptyReturn)), cat);
 }
-
-/**
- * Reads a name where it is registered when the assertion is judged: on
- * ENSv2 when its .eth ancestor is REGISTERED in the ETHRegistry, else on
- * ENS v1, as `v1` does. On ENSv2 a .eth name is read in the ETHRegistry and a
- * subname in its parent's subregistry, reached by `chain` hops through each
- * ancestor's `getSubregistry`. `read(label)` is the final call there; it
- * must return one word.
- */
-export async function v2OrV1Read(
-  ctx: CompileCtx,
-  name: string,
-  read: (label: string) => Hex,
-  v1: InputParam,
-  cat: Category,
-): Promise<Operand> {
-  const ethRegistry = await onchainAddress(ctx, ethRegistryMap, "ETHRegistry");
-  // From the .eth name down.
-  const labels = name.toLowerCase().split(".").slice(0, -1).reverse();
-  const status = staticCallParam(
-    ethRegistry,
-    encodeFunctionData({
-      abi: v2ReadAbi,
-      functionName: "getStatus",
-      args: [BigInt(labelhash(labels[0]))],
-    }),
-  );
-  const subregistry = (label: string) =>
-    encodeFunctionData({
-      abi: v2ReadAbi,
-      functionName: "getSubregistry",
-      args: [label],
-    });
-  const last = labels[labels.length - 1];
-  const onV2 =
-    labels.length === 1
-      ? staticCallParam(ethRegistry, read(last))
-      : staticCallParam(
-          ctx.core,
-          encodeChain(staticCallParam(ethRegistry, subregistry(labels[0])), [
-            ...labels.slice(1, -1).map(subregistry),
-            read(last),
-          ]),
-        );
-  return coreCall(
-    ctx,
-    encodeCond(
-      wordOpParam(
-        ctx,
-        "eq",
-        false,
-        status,
-        rawParam(toWord(BigInt(V2_STATUS.REGISTERED))),
-      ),
-      onV2,
-      v1,
-    ),
-    cat,
-  );
-}
-
-/** The single-word reads `v2OrV1Read` builds on, on any ENSv2 registry. */
-export const v2ReadAbi = parseAbi([
-  "function getStatus(uint256 anyId) view returns (uint8)",
-  "function getSubregistry(string label) view returns (address)",
-  "function getOwner(uint256 anyId) view returns (address)",
-  "function getExpiry(uint256 anyId) view returns (uint64)",
-  "function getResolver(string label) view returns (address)",
-]);
 
 const universalResolverAbi = parseAbi([
   "function resolve(bytes name, bytes data) view returns (bytes, address)",

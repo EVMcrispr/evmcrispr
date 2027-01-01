@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
   isRuntimeValue,
@@ -42,7 +42,7 @@ export default defineCommand<Safe>({
           : await thresholdAfterPending(module, interpreters, safe);
 
     return report
-      .task(words`Add owner ${owner} to Safe ${safe}`)
+      .task(phrase("Add owner $owner to Safe $safe", { owner, safe }))
       .send(
         "add the owner",
         encodeAction(safe, "addOwnerWithThreshold(address,uint256)", [

@@ -6,7 +6,8 @@ import {
   ErrorException,
   encodeAction,
   Num,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
@@ -174,8 +175,14 @@ export default defineCommand<Giveth>({
 
     const task = report.task(
       slugs.length === 1
-        ? words`Donate ${words.amount(token, total)} to ${slugs[0]}`
-        : words`Donate ${words.amount(token, total)} to ${slugs.length} projects`,
+        ? phrase("Donate $amount to $project", {
+            amount: tokenAmount(token, total),
+            project: slugs[0],
+          })
+        : phrase("Donate $amount to $count projects", {
+            amount: tokenAmount(token, total),
+            count: slugs.length,
+          }),
     );
     const asDonation = (action: TransactionAction) =>
       described(action, "donate", {
@@ -302,7 +309,9 @@ export default defineCommand<Giveth>({
       { title: "Save the donation on Giveth", kept: "The donation was sent" },
       records.map((record, i) => ({
         label:
-          i < boosted.length ? words`Donation to ${slugs[i]}` : "Tip to Giveth",
+          i < boosted.length
+            ? phrase("Donation to $project", { project: slugs[i] })
+            : "Tip to Giveth",
         save: () => recordDonation(module, jwt, record),
       })),
     );

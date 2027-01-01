@@ -5,10 +5,10 @@ import {
   defineCommand,
   ErrorException,
   isNear,
+  phrase,
   resolveChainId,
   type SimulatedTransfer,
   simulatedTransfer,
-  words,
 } from "@evmcrispr/sdk";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
@@ -38,7 +38,10 @@ function claimReading(
         return { ...stage, end: "done", value: await build() };
       } catch (err) {
         if (!isSoon(err))
-          return { detail: words`${(err as Error).message}`, end: "failed" };
+          return {
+            detail: phrase("$message", { message: (err as Error).message }),
+            end: "failed",
+          };
         due = err;
         return { ...err.wait!, over: 0 };
       }

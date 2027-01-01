@@ -14,7 +14,7 @@ export default defineHelper<Ens>({
   batchable: false,
   description: "Read a text record from an ENS name.",
   compileDescription:
-    "Mainnet only, and a missing record or a name with no resolver reads as an empty string instead of erroring.",
+    "Mainnet only. A missing record or a name with no resolver reads as an empty string, and a record kept on a server is refused.",
   returnType: "string",
   args: [
     {
@@ -44,6 +44,7 @@ export default defineHelper<Ens>({
     const key = String(await ctx.interpreters.interpretNode(node.args[1]));
     return universalResolverRead(
       ctx,
+      "text",
       name,
       encodeFunctionData({
         abi: textAbi,

@@ -3,14 +3,15 @@
  * `@name` reads it when the script is built, `@name!` when the assertion
  * runs.
  */
-import type { Abi, AbiFunction, Address, BaseError } from "viem";
-import { decodeFunctionResult, getAbiItem, getContractError } from "viem";
+import type { Abi, AbiFunction, Address } from "viem";
+import { getAbiItem } from "viem";
 import { ErrorException, rethrowUnanswered } from "../errors";
 import type { Module } from "../Module";
 import type { HelperFunction, Node } from "../types";
 import { defineHelper, type HelperConfigShared } from "../utils/defineHelper";
 import { encodeCalldata, type Param } from "../utils/encoders";
 import { Num } from "../utils/Num";
+import { ask } from "./ask";
 import { categoryFromAbiType, compileOperand, operandNode } from "./compile";
 import {
   callReadOperand,
@@ -112,6 +113,8 @@ export function defineReadHelper<M extends Module>({
   };
 
   return defineHelper<M>({
+    // One read, and nothing else.
+    inTitles: true,
     ...config,
     async run(module, given) {
       const value = async (name: string): Promise<Param> =>
@@ -123,25 +126,14 @@ export function defineReadHelper<M extends Module>({
       ) as Address;
       const args = await Promise.all(names.map(value));
       const data = encodeCalldata(fn, args);
-      const client = await module.getClient();
       let answer: Param;
       try {
-        const { data: returned = "0x" } = await client.call({
-          to: address,
-          data,
-        });
-        const result = decodeFunctionResult({ abi: [fn], data: returned });
+        const result = await ask(module, address, read.abi, fn, args, data);
         answer = (
           word === undefined ? result : (result as unknown[])[word]
         ) as Param;
       } catch (err) {
-        if (!expects)
-          throw getContractError(err as BaseError, {
-            abi: read.abi,
-            address,
-            args,
-            functionName: fn.name,
-          });
+        if (!expects) throw err;
         rethrowUnanswered(err);
         throw new ErrorException(
           `${address} does not look like ${expects} (${fn.name}() reverted or returned no data)`,

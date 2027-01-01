@@ -1,4 +1,4 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, phrase } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { concatHex, getContractAddress, pad } from "viem";
 import type Proxies from "..";
@@ -76,7 +76,12 @@ export default defineCommand<Proxies>({
     module.setVariable(variable, predicted);
 
     return report
-      .task(words`Deploy a clone of ${implementation} at ${predicted}`)
+      .task(
+        phrase("Deploy a clone of $implementation at $address", {
+          implementation,
+          address: predicted,
+        }),
+      )
       .send("deploy the clone", action, { noun: "deployment" });
   },
 });

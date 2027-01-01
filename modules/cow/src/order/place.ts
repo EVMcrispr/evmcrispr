@@ -12,8 +12,9 @@ import {
   encodeAction,
   isContract,
   lowerFirst,
+  phrase,
+  tokenAmount,
   tokenMeta,
-  words,
 } from "@evmcrispr/sdk";
 import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
@@ -112,10 +113,18 @@ async function orderTask(
   const amount = (value: bigint, decimals: number) =>
     compactAmount(formatUnits(value, decimals));
   const title = !tokens
-    ? words`CoWSwap order`
+    ? phrase("CoWSwap order")
     : req.kind === "exactIn"
-      ? words`CoWSwap ${amount(req.amount, tokens.sell.decimals)} ${tokens.sell.symbol} → ${tokens.buy.symbol}`
-      : words`CoWSwap ${tokens.sell.symbol} → ${amount(req.amount, tokens.buy.decimals)} ${tokens.buy.symbol}`;
+      ? phrase("CoWSwap $amount $sold → $bought", {
+          amount: amount(req.amount, tokens.sell.decimals),
+          sold: tokens.sell.symbol,
+          bought: tokens.buy.symbol,
+        })
+      : phrase("CoWSwap $sold → $amount $bought", {
+          sold: tokens.sell.symbol,
+          amount: amount(req.amount, tokens.buy.decimals),
+          bought: tokens.buy.symbol,
+        });
   const task = report.task(title, { showWhenConfirmed: false });
 
   const follow = (
@@ -369,7 +378,7 @@ export async function placeOrder(
     },
     {
       uncounted: true,
-      say: (status) => words`Signature of the order: ${words.lower(status)}`,
+      say: (status) => phrase("Signature of the order: $status", { status }),
     },
   );
   const uid = await postOrder(
@@ -394,10 +403,10 @@ async function approveNow(
   const many = approvals.length;
   const steps = approvals.map((_, i) =>
     i < many - 1
-      ? words`clear the old allowance`
-      : words`approve ${words.amount(req.tokenIn, amount)}`,
+      ? phrase("clear the old allowance")
+      : phrase("approve $amount", { amount: tokenAmount(req.tokenIn, amount) }),
   );
-  task.plan([...steps, words`fill`].map((title) => ({ title })));
+  task.plan([...steps, phrase("fill")].map((title) => ({ title })));
   for (const [i, approval] of approvals.entries()) {
     (approval as TransactionAction).chainId = req.chainId;
     await task.ask(steps[i], approval, {
@@ -406,7 +415,12 @@ async function approveNow(
       say: (status) =>
         many === 1
           ? status
-          : words`${i + 1} of ${many}, ${steps[i]}: ${words.lower(status)}`,
+          : phrase("$turn of $many, $step: $status", {
+              turn: i + 1,
+              many,
+              step: steps[i],
+              status,
+            }),
     });
   }
 }

@@ -1,4 +1,4 @@
-import { defineCommand, fieldItem, words } from "@evmcrispr/sdk";
+import { defineCommand, fieldItem, phrase, tokenAmount } from "@evmcrispr/sdk";
 import { parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
@@ -65,7 +65,12 @@ export default defineCommand<Lending>({
       to: from,
     });
     return report
-      .task(words`Repay ${words.amount(token, parsed)} to ${adapter.name}`)
+      .task(
+        phrase("Repay $amount to $protocol", {
+          amount: tokenAmount(token, parsed),
+          protocol: adapter.name,
+        }),
+      )
       .send("repay", await withApproval(module, plan, token, from, opts), {
         noun: "repayment",
       });

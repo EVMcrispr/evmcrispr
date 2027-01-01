@@ -4,8 +4,8 @@ import "../../setup.js";
 import {
   type CommandReport,
   described,
+  phrase,
   RevertError,
-  words,
 } from "@evmcrispr/sdk";
 import { progressOf } from "@evmcrispr/test-utils/evml";
 import { ACCOUNT, EXEC, HASH, MINED, runTasks, tx } from "./tasks";
@@ -135,7 +135,7 @@ describe("A task that sends", () => {
       {
         go: async ({ report }) => {
           const task = report.task("Deposit").send("deposit", tx());
-          task.warn(words`Only ${"one"} signer is left`);
+          task.warn(phrase("Only $count signer is left", { count: "one" }));
           return task;
         },
       },
@@ -177,7 +177,7 @@ describe("A task that sends", () => {
           const task = report
             .task("Create a Safe", { links: { App: "https://a.example" } })
             .send("create", tx())
-            .done(words`Safe ${ACCOUNT} created`);
+            .done(phrase("Safe $safe created", { safe: ACCOUNT }));
           task.link("Docs", "https://b.example");
           return task;
         },

@@ -148,8 +148,23 @@ give 0x44fA8E6f47987339850636F88629646662444217 0x000000000000000000000000000000
 
 The box says "Transfer the ownership of 0x44fA…4217 to 0x0000…dEaD". Below it are
 the other values (`memo`), and each `exec` and `send` of the body as a step. Another
-command in the body has its own box. Only names of parameters are replaced: nothing in
-a comment is run, and the editor warns of a `$name` that is no parameter.
+command in the body has its own box. The editor warns of a `$name` that is no parameter.
+
+A helper in the title is replaced by its result. It is given the parameters, and sees
+no variable of the script:
+
+```evml
+# @ifElse($approved ? Approve : Revoke) $operator for all of @token:symbol($token).
+def set-operator [token: address  operator: address  approved: bool] (
+  exec $token "setApprovalForAll(address,bool)" $operator $approved
+)
+```
+
+The box says "Revoke 0x44fA…4217 for all of PUNK", and lists `token` and `approved`
+below. A helper of a module is written with its full name, and the script does not need
+to load the module. Only helpers that calculate or read the chain can be used, not
+those that use the wallet or a web service. If one fails or takes more than three
+seconds, the title shows the values it was given.
 
 ### Amounts of a token
 
@@ -176,6 +191,18 @@ pay 100e6 0xDDAfbb505ad214D7b80b1f830fcCc89B60fb7A83 to 0x0000000000000000000000
 
 It is only for showing: it changes nothing that is sent, and a token that cannot be
 read does not stop the script. The amount stays in base units.
+
+A parameter of type `chain` is shown by the name of the chain, "Base" for `8453`. In a
+smart batch, a value that only the chain knows is shown by the name of its parameter:
+"a new owner" for `$newOwner`.
+`@orElse` says it in other words, when the name does not read well:
+
+```evml
+# Pay @orElse($to "an account").
+def pay-one [to!: address  token: address] (
+  exec $token "transfer(address,uint256)" $to! 1
+)
+```
 
 ### Words in the call
 

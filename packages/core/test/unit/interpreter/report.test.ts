@@ -5,7 +5,9 @@ import {
   defineCommand,
   defineHelper,
   defineModule,
-  words,
+  phrase,
+  tokenAmount,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import { createEvml } from "../../../src/evml/tag";
@@ -30,7 +32,7 @@ const noteHelper = defineHelper({
   args: [],
   async run(module, _args, { report }) {
     slowly(module);
-    report.note(words`Read ${words.token(TOKEN)}`);
+    report.note(phrase("Read $token", { token: tokenSymbol(TOKEN) }));
     report.busy("Compiling");
     return "done";
   },
@@ -42,7 +44,9 @@ const talk = defineCommand({
   args: [],
   async run(module, _args, { report }) {
     slowly(module);
-    report.note(words`Holds ${words.amount(TOKEN, 5_000_000n)}`);
+    report.note(
+      phrase("Holds $amount", { amount: tokenAmount(TOKEN, 5_000_000n) }),
+    );
     report.warn("It is not enough");
     report.exact("Safe message", LETTER);
   },
@@ -64,7 +68,7 @@ const where = defineCommand({
   description: "says whether it is simulated",
   args: [],
   async run(_module, _args, { report }) {
-    report.note(words`${report.simulation}`);
+    report.note(phrase("$simulation", { simulation: report.simulation }));
   },
 });
 

@@ -4,8 +4,9 @@ import {
   encodeAction,
   fieldItem,
   Num,
+  phrase,
+  tokenAmount,
   utcLabel,
-  words,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -79,12 +80,16 @@ export default defineCommand<Giveth>({
       locked,
       numRounds,
     ]);
-    const amountText = words.amount(giv, locked);
+    const amountText = tokenAmount(giv, locked);
     return report
       .task(
         isRuntimeValue(numRounds)
-          ? words`Lock ${amountText}`
-          : words`Lock ${amountText} for ${numRounds} round${numRounds === 1n ? "" : "s"}`,
+          ? phrase("Lock $amount", { amount: amountText })
+          : phrase("Lock $amount for $rounds round$plural", {
+              amount: amountText,
+              rounds: numRounds,
+              plural: numRounds === 1n ? "" : "s",
+            }),
       )
       .send("lock", action, { noun: "lock" })
       .wait(0, {

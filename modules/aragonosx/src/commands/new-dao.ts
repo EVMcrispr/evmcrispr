@@ -1,4 +1,4 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, phrase } from "@evmcrispr/sdk";
 import { getAddress, isAddress, zeroAddress } from "viem";
 import type AragonOSx from "..";
 import { DAO_FACTORY_ABI } from "../abis";
@@ -114,7 +114,7 @@ export default defineCommand<AragonOSx>({
     });
 
     return report
-      .task(words`Create the DAO ${daoAddress}`)
+      .task(phrase("Create the DAO $address", { address: daoAddress }))
       .send(
         "create the DAO",
         abiAction(deployment.daoFactory, DAO_FACTORY_ABI, "createDao", [

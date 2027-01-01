@@ -104,6 +104,14 @@ function core(param: Param, at: Address = ASSERTIONS) {
   return decodeFunctionData({ abi: CORE_ABI, data });
 }
 
+/** A read cut to its first word, as it goes into calldata: `pick(read, 0)`. */
+function cutReadOf(param: Param): Param {
+  const pick = core(param);
+  expect(pick.functionName).to.equal("pick");
+  expect(pick.args![1]).to.equal(0n);
+  return pick.args![0] as unknown as Param;
+}
+
 /** A param pointed straight at the Operations contract (an argument-free
  *  or literal-argument read, no core wrapper) — returns its calldata. */
 function opsDirect(param: Param, at: Address = OPERATIONS): `0x${string}` {
@@ -294,7 +302,7 @@ describeCommand("assert", {
         // mulDiv(x, 1, 2) through the 512-bit intermediate.
         const args = opReadOf(param, "mulDiv(uint256,uint256,uint256,uint8)");
         expect(args).to.have.lengthOf(4);
-        expect(staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(args[0])).target).to.equal(TOKEN);
         expectRawWord(args[1], 1n);
         expectRawWord(args[2], 2n);
         expectRawWord(args[3], 1n);
@@ -587,7 +595,7 @@ describeCommand("assert", {
       validate: (actions) => {
         const { param } = decodeAssert(actions);
         const { a, b } = expectOpJudge(param, "le(int256,int256)");
-        expect(staticCallOf(a).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(a)).target).to.equal(TOKEN);
         expectRawWord(b, -5n);
       },
     },
@@ -1015,7 +1023,7 @@ describeCommand("assert", {
         expect(read.args[1]).to.equal(toFunctionSelector("balanceOf(address)"));
         const segments = read.args[2] as unknown as Param[];
         expect(segments).to.have.lengthOf(1);
-        expect(staticCallOf(segments[0]).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(segments[0])).target).to.equal(TOKEN);
       },
     },
     {
@@ -1102,7 +1110,7 @@ describeCommand("assert", {
       validate: (actions) => {
         const { param } = decodeAssert(actions);
         const { a, b } = expectOpJudge(param, "gt(uint256,uint256)");
-        expect(staticCallOf(a).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(a)).target).to.equal(TOKEN);
         expect(staticCallOf(b).target).to.equal(TOKEN);
       },
     },
@@ -1114,7 +1122,7 @@ describeCommand("assert", {
         const { param } = decodeAssert(actions);
         expectConstraint(param, "Eq", 3n);
         const args = opReadOf(param, "bitAnd(uint256,uint256)");
-        expect(staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(args[0])).target).to.equal(TOKEN);
         expectRawWord(args[1], 0xffn);
       },
     },
@@ -1242,7 +1250,7 @@ describeCommand("assert", {
         const { param } = decodeAssert(actions);
         const args = opReadOf(param, "mulDiv(uint256,uint256,uint256,uint8)");
         expect(args).to.have.lengthOf(4);
-        expect(staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(args[0])).target).to.equal(TOKEN);
         expectRawWord(args[1], 2n);
         expectRawWord(args[2], 3n);
         expectRawWord(args[3], 1n);
@@ -1259,7 +1267,7 @@ describeCommand("assert", {
         const { a, b } = expectOpJudge(param, "ge(int256,int256)");
         const divArgs = opReadOf(a, "div(int256,int256)");
         const mulArgs = opReadOf(divArgs[0], "mul(int256,int256)");
-        expect(staticCallOf(mulArgs[0]).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(mulArgs[0])).target).to.equal(TOKEN);
         expectRawWord(mulArgs[1], 2n);
         expectRawWord(divArgs[1], 3n);
         expectRawWord(b, 1n);
@@ -1273,7 +1281,7 @@ describeCommand("assert", {
         const args = opReadOf(param, "sqrt(uint256)");
         expect(args).to.have.lengthOf(1);
         const mulArgs = opReadOf(args[0], "mul(uint256,uint256)");
-        expect(staticCallOf(mulArgs[0]).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(mulArgs[0])).target).to.equal(TOKEN);
         expectConstraint(param, "Gte", 4n);
       },
     },
@@ -1283,7 +1291,7 @@ describeCommand("assert", {
       validate: (actions) => {
         const { param } = decodeAssert(actions);
         const args = opReadOf(param, "shr(int256,uint256)");
-        expect(staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(staticCallOf(cutReadOf(args[0])).target).to.equal(TOKEN);
         expectRawWord(args[1], 2n);
         expectConstraint(param, "Eq", 0n);
       },
@@ -1350,7 +1358,7 @@ describeCommand("assert", {
         expect(selector).to.equal(selectorOf("a(address)"));
         // One segment: the live b() call, its 32-byte word IS the argument.
         expect(segments).to.have.lengthOf(1);
-        const bCall = staticCallOf(segments[0]);
+        const bCall = staticCallOf(cutReadOf(segments[0]));
         expect(bCall.target).to.equal(B);
         expect(bCall.data).to.equal(selectorOf("b()"));
       },
@@ -1377,16 +1385,16 @@ describeCommand("assert", {
 
         // Nested level: the read constructing b(<c>, <d>) — two live
         // word segments, no literal spans between them.
-        const bRead = readOf(aRead.segments[0]);
+        const bRead = readOf(cutReadOf(aRead.segments[0]));
         expectRawWord(bRead.target, BigInt(B));
         expect(bRead.selector).to.equal(selectorOf("b(uint256,uint256)"));
         expect(bRead.segments).to.have.lengthOf(2);
-        const cCall = staticCallOf(bRead.segments[0]);
+        const cCall = staticCallOf(cutReadOf(bRead.segments[0]));
         expect(cCall.target).to.equal(C);
         expect(cCall.data).to.equal(
           `${selectorOf("c(address)")}${word(BigInt(ME)).slice(2)}`,
         );
-        const dCall = staticCallOf(bRead.segments[1]);
+        const dCall = staticCallOf(cutReadOf(bRead.segments[1]));
         expect(dCall.target).to.equal(D);
         expect(dCall.data).to.equal(selectorOf("d()"));
       },
@@ -1470,7 +1478,7 @@ describeCommand("assert", {
         expectRawWord(read.target, BigInt(A));
         expect(read.selector).to.equal(selectorOf("f(uint256)"));
         expect(read.segments).to.have.lengthOf(1);
-        const g = staticCallOf(read.segments[0]);
+        const g = staticCallOf(cutReadOf(read.segments[0]));
         expect(g.target).to.equal(B);
         expect(g.data).to.equal(selectorOf("g()"));
       },
@@ -1484,7 +1492,7 @@ describeCommand("assert", {
         const aRead = readOf(param);
         expect(aRead.selector).to.equal(selectorOf("a(uint256)"));
         expect(aRead.segments).to.have.lengthOf(1);
-        const bRead = readOf(aRead.segments[0]);
+        const bRead = readOf(cutReadOf(aRead.segments[0]));
         expect(bRead.selector).to.equal(selectorOf("b(address[])"));
         const args = canonicalArguments(bRead, "(address[])");
         expect(args).to.have.lengthOf(1);
@@ -1504,7 +1512,7 @@ describeCommand("assert", {
         expect(aRead.selector).to.equal(selectorOf("a(uint256,uint256)"));
         expect(aRead.segments).to.have.lengthOf(2);
         for (const segment of aRead.segments) {
-          const bRead = readOf(segment);
+          const bRead = readOf(cutReadOf(segment));
           expect(bRead.selector).to.equal(selectorOf("b(address[])"));
           const args = canonicalArguments(bRead, "(address[])");
           expect(args).to.have.lengthOf(1);
@@ -1526,7 +1534,7 @@ describeCommand("assert", {
         expectRawWord(target, BigInt(A));
         expect(selector).to.equal(selectorOf("convertToAssets(uint256)"));
         expect(segments).to.have.lengthOf(1);
-        const supplyCall = staticCallOf(segments[0]);
+        const supplyCall = staticCallOf(cutReadOf(segments[0]));
         expect(supplyCall.target).to.equal(B);
         expect(supplyCall.data).to.equal(selectorOf("totalSupply()"));
       },
@@ -1546,7 +1554,7 @@ describeCommand("assert", {
           "shr(uint256,uint256)",
         );
         expect(shr).to.have.lengthOf(2);
-        const pool = staticCallOf(shr[0]);
+        const pool = staticCallOf(cutReadOf(shr[0]));
         expect(pool.target).to.equal(C);
         expect(pool.data).to.equal(selectorOf("packedPool()"));
         expectRawWord(shr[1], 96n);

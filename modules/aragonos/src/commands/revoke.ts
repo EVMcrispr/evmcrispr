@@ -5,7 +5,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
@@ -191,7 +191,11 @@ export default defineCommand<AragonOS>({
 
     return report
       .task(
-        words`Revoke ${words.or(role, "a role")} on ${words.or(app, "an app")} from ${words.or(grantee, "an account")}`,
+        phrase("Revoke $role on $app from $account", {
+          role,
+          app,
+          account: grantee,
+        }),
       )
       .send("revoke the permission", _revoke(dao, args), {
         noun: "revocation",

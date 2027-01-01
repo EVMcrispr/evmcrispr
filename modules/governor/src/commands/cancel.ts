@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { proposalName } from "../follow";
 import {
@@ -54,7 +54,11 @@ export default defineCommand<Governor>({
       ]),
     ];
     return report
-      .task(words`Cancel proposal: ${proposalName(description)}`)
+      .task(
+        phrase("Cancel proposal: $proposal", {
+          proposal: proposalName(description),
+        }),
+      )
       .send("cancel", cancel, { noun: "cancellation" })
       .carry(inner, "Cancelled");
   },

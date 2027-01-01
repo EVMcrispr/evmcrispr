@@ -25,6 +25,7 @@ load contracts
 | [@contracts:slot.array](src/helpers/slot.array.md) | `bytes32` | Derive the storage slot of element index of a dynamic array declared at a base slot: keccak256(base) + index. |
 | [@contracts:slot.erc7201](src/helpers/slot.erc7201.md) | `bytes32` | Derive the root slot of an ERC-7201 namespaced storage layout: keccak256(abi.encode(uint256(keccak256(id)) - 1)) & ~0xff. |
 | [@contracts:slot.mapping](src/helpers/slot.mapping.md) | `bytes32` | Derive the storage slot of mapping[key] for a mapping declared at a base slot: keccak256(h(key) . base). |
+| [@contracts:slot.mapping.string](src/helpers/slot.mapping.string.md) | `bytes32` | Derive the storage slot of mapping[key] for a mapping with string keys declared at a base slot. |
 | [@contracts:solidity](src/helpers/solidity.md) ⚗️ | `array` | Compile Solidity source (inline text or a http/ipfs URL) and return `[bytecode json name compiler]`: the creation bytecode, the solc Standard JSON Input, the qualified contract name and the long compiler version. Pass it whole to `deploy` and to `verify --source`, or destructure it. Options: version:<x.y.z>, runs:<n>, optimizer:false, via-ir:true, evm:<version>, contract:<Name>, libraries:[[Name 0x…]]. |
 | [@contracts:storageAt](src/helpers/storageAt.md) | `bytes32` | Read a raw storage slot of a contract. |
 

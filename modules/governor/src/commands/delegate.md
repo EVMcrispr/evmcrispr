@@ -2,7 +2,7 @@
 title: "governor:delegate"
 ---
 
-Delegate the voting power the connected account holds in an ERC20Votes/ERC721Votes token.
+Delegate the votes of `token` to `delegatee`. Moves the voting power that the connected account holds in an ERC20Votes/ERC721Votes token.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 

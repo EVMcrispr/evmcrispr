@@ -13,11 +13,12 @@ import {
   extractRevertData,
   isCrossChainProxy,
   isTransactionAction,
+  phrase,
   RevertError,
   registeredChain,
   resolveChain,
   truncateAddress,
-  words,
+  webLink,
 } from "@evmcrispr/sdk";
 import type {
   ActionHoldState,
@@ -704,7 +705,10 @@ async function sendThrough(
   const account = ctx.walletClient.account;
   if (account?.type !== "local") {
     ctx.report.warn(
-      words`This transaction must reach ${words.url(rpcUrl)} — make sure the wallet's RPC for this network points there`,
+      phrase(
+        "This transaction must reach $rpcUrl — make sure the wallet's RPC for this network points there",
+        { rpcUrl: webLink(rpcUrl) },
+      ),
     );
     return ctx.walletClient.sendTransaction(request);
   }
@@ -1250,7 +1254,10 @@ export function makeDefaultHandlers(env: ExecutorEnv): ActionHandlers {
       if (action.command.startsWith("io."))
         throw new Error("This execution host does not support local I/O");
       ctx.report.note(
-        words`Terminal action: ${action.command} ${JSON.stringify(action.args)}`,
+        phrase("Terminal action: $command $args", {
+          command: action.command,
+          args: JSON.stringify(action.args),
+        }),
       );
     },
   };

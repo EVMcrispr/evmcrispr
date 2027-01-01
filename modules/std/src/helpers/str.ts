@@ -4,6 +4,7 @@ import type Std from "..";
 
 export default defineHelper<Std>({
   name: "str",
+  inTitles: true,
   description:
     "Convert a value to its string representation, or decode hex bytes as UTF-8.",
   returnType: "string",

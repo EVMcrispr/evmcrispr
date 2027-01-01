@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 
 export default defineCommand<Safe>({
@@ -18,7 +18,12 @@ export default defineCommand<Safe>({
     const safe = await module.resolveSafe();
 
     return report
-      .task(words`Enable module ${moduleAddress} on Safe ${safe}`)
+      .task(
+        phrase("Enable module $module on Safe $safe", {
+          module: moduleAddress,
+          safe,
+        }),
+      )
       .send(
         "enable the module",
         encodeAction(safe, "enableModule(address)", [moduleAddress]),

@@ -3,7 +3,7 @@ import {
   descriptionOf,
   ErrorException,
   lowerFirst,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 
 /**
@@ -27,7 +27,12 @@ export async function sendNow(
     const receipt = (await task.ask(does, action, {
       say: (status) =>
         many
-          ? words`${i + 1} of ${actions.length}, ${does}: ${words.lower(status)}`
+          ? phrase("$turn of $total, $step: $status", {
+              turn: i + 1,
+              total: actions.length,
+              step: does,
+              status,
+            })
           : status,
       failed: (reason) =>
         many

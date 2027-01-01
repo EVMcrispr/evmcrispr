@@ -5,7 +5,7 @@ import {
   ErrorException,
   fetchArtifact,
   outsideText,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type Noir from "..";
 import {
@@ -95,7 +95,9 @@ export default defineCommand<Noir>({
     // A program is always `main`: only its file can name it.
     const name = artifactName(String(opts.artifact ?? opts.noir));
     const task = report
-      .task(words`Prove ${name ?? "a circuit"} with Noir`)
+      .task(
+        phrase("Prove $circuit with Noir", { circuit: name ?? "a circuit" }),
+      )
       .plan([{ title: "prepare the circuit" }, { title: "prove it" }]);
     const { program, compileKey } = await task.work(
       "prepare the circuit",
@@ -139,7 +141,10 @@ export default defineCommand<Noir>({
     );
     const count = publicInputs.length;
     task.done(
-      words`Proof generated with ${count} public input${count === 1 ? "" : "s"}`,
+      phrase("Proof generated with $count public input$plural", {
+        count,
+        plural: count === 1 ? "" : "s",
+      }),
     );
   },
 });

@@ -5,7 +5,7 @@ import {
   defineCommand,
   ErrorException,
   outsideText,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 
 import { isAddress } from "viem";
@@ -87,8 +87,13 @@ export default defineCommand<AragonOS>({
     return report
       .task(
         opts.context
-          ? words`Forward: ${outsideText(String(opts.context), 80)}`
-          : words`Forward ${count} through ${forwarderAppAddresses[0]}`,
+          ? phrase("Forward: $context", {
+              context: outsideText(String(opts.context), 80),
+            })
+          : phrase("Forward $count through $forwarder", {
+              count,
+              forwarder: forwarderAppAddresses[0],
+            }),
       )
       .send("forward", actions, { noun: "forwarding" })
       .wait(0, {

@@ -8,7 +8,7 @@ import {
   encodeCalldata,
   fetchAbi,
   getOptValue,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { getAbiItem, hexToString, namehash } from "viem";
@@ -201,7 +201,10 @@ export default defineCommand<AragonOS>({
 
     return report
       .task(
-        words`Install ${words.or(appName, "an app")} at ${proxyContractAddress}`,
+        phrase("Install $app at $address", {
+          app: appName,
+          address: proxyContractAddress,
+        }),
       )
       .send(
         "install the app",

@@ -1,8 +1,8 @@
 import type { PublicClient } from "viem";
-import type { Words } from "../utils/words";
+import type { Phrase, Said } from "../utils/phrase";
 import type { Action } from "./actions";
 import type { ActionOutcome } from "./outcomes";
-import type { Report, Said } from "./report";
+import type { Report } from "./report";
 
 /** What a command does, as steps. The runtime counts them, shows them in
  *  one entry and ends it, also when the command throws or the run is
@@ -16,7 +16,7 @@ export interface Task {
    *  what the wallet answered; for a transaction its mined receipt, and it
    *  throws if that did not succeed. */
   ask<T extends string>(
-    does: Words | Said<T>,
+    does: Phrase | Said<T>,
     action: Action,
     options?: AskOptions,
   ): Promise<unknown>;
@@ -26,12 +26,12 @@ export interface Task {
    *  say what it is busy with and how far along it is: said at once, that
    *  is shown in place of `does`. */
   work<R, T extends string>(
-    does: Words | Said<T>,
+    does: Phrase | Said<T>,
     run: (busy: Report["busy"]) => Promise<R>,
     options: WorkOptions & { optional: true },
   ): Promise<R | undefined>;
   work<R, T extends string>(
-    does: Words | Said<T>,
+    does: Phrase | Said<T>,
     run: (busy: Report["busy"]) => Promise<R>,
     options?: WorkOptions,
   ): Promise<R>;
@@ -40,14 +40,14 @@ export interface Task {
    *  throws if that one failed. `steps` is how many there are, or their
    *  titles. */
   until<R, T extends string = never, D extends string = never>(
-    steps: number | (Words | Said<T>)[],
+    steps: number | (Phrase | Said<T>)[],
     reading: Reading<R, D>,
   ): Promise<R>;
 
-  /** Transactions the command returns, which are sent after it. Words an
+  /** Transactions the command returns, which are sent after it. A text an
    *  action was given by itself (`described`) go before these. */
   send<T extends string, N extends string = never, L extends string = never>(
-    does: Words | Said<T>,
+    does: Phrase | Said<T>,
     actions: Action | Action[],
     options?: SendOptions<N, L>,
   ): this;
@@ -55,7 +55,7 @@ export interface Task {
   /** What comes once they confirm, or at once when there are none. One per
    *  task, and last. The script does not wait for it, but the run does. */
   wait<T extends string = never, D extends string = never>(
-    steps: number | (Words | Said<T>)[],
+    steps: number | (Phrase | Said<T>)[],
     reading: Reading<unknown, D>,
   ): this;
 
@@ -65,15 +65,15 @@ export interface Task {
   carry<T extends string>(inner: Action[], notExecuted?: Said<T>): this;
 
   /** Where it stands, between steps. */
-  note<T extends string>(text: Words | Said<T>): void;
+  note<T extends string>(text: Phrase | Said<T>): void;
   /** Something the user may have to act on. It stays to the end, and the
    *  task then ends with a warning. */
-  warn<T extends string>(text: Words | Said<T>): void;
-  link<T extends string>(label: Words | Said<T>, url: string): void;
+  warn<T extends string>(text: Phrase | Said<T>): void;
+  link<T extends string>(label: Phrase | Said<T>, url: string): void;
   /** What it says when it ends well, with how much of what it needs it has
    *  by then ([1, 2] signatures), in place of its steps. */
   done<T extends string>(
-    text: Words | Said<T>,
+    text: Phrase | Said<T>,
     options?: { amount?: [number, number] },
   ): this;
 }
@@ -91,7 +91,7 @@ export interface TaskOptions {
 }
 
 export interface PlannedStep<T extends string = never> {
-  title: Words | Said<T>;
+  title: Phrase | Said<T>;
   done?: boolean;
   href?: string;
 }
@@ -122,7 +122,7 @@ export interface StepOptions {
 
 export interface AskOptions extends StepOptions {
   /** "Waiting for wallet…" with what must be seen beside it. */
-  say?(status: Words): Words;
+  say?(status: Phrase): Phrase;
 }
 
 export interface WorkOptions extends StepOptions {
@@ -140,10 +140,10 @@ export interface Reading<R = unknown, D extends string = never> {
    *  "follow" to read all the same. By default, an outcome that is not
    *  known ends it well with its reason, and any other is a send that
    *  failed. */
-  unconfirmed?(outcome: ActionOutcome): Words | "follow" | undefined;
+  unconfirmed?(outcome: ActionOutcome): Phrase | "follow" | undefined;
   /** What it ends with in a simulation, where nothing is read. Without it
    *  a simulation only sends. */
-  simulated?(): Words;
+  simulated?(): Phrase;
   /** How what it carries ended, when the receipt already says (a vote
    *  started, the calls ran at once): told before anything is read. */
   carried?(receipt: unknown): ActionOutcome | undefined;
@@ -162,15 +162,15 @@ export interface Reading<R = unknown, D extends string = never> {
   stillThere?: string;
 }
 
-/** Where what a task waits for stands. Its `detail` is `words`, or a
- *  literal where the reading is written in the call. */
+/** Where what a task waits for stands. Its `detail` is a `phrase`,
+ *  or a literal where the reading is written in the call. */
 export interface Stage<R = unknown, D extends string = never> {
   /** What `until` gives back. */
   value?: R;
   /** Steps of the wait that are over; those known last when it does not
    *  say. */
   over?: number;
-  detail: Words | Said<D>;
+  detail: Phrase | Said<D>;
   /** Set when there is nothing more to wait for: it is over or the next
    *  step is the user's (`done`), it failed or needs fixing (`failed`), it
    *  will not happen (`stopped`). */

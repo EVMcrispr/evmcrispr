@@ -1,5 +1,11 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  Num,
+  phrase,
+  tokenSymbol,
+} from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { requireCore } from "../utils/protocol";
@@ -41,7 +47,10 @@ export default defineCommand<Superfluid>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Stop the stream of ${words.token(superToken)} to ${words.or(receiver, "an account")}`,
+          phrase("Stop the stream of $superToken to $account", {
+            superToken: tokenSymbol(superToken),
+            account: receiver,
+          }),
         )
         .send("stop the stream", actions, { noun: "change" });
 

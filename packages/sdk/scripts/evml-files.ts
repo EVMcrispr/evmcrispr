@@ -77,6 +77,52 @@ function* nodesIn(value: unknown): Generator<Node & Record<string, any>> {
   for (const inner of Object.values(value)) yield* nodesIn(inner);
 }
 
+/** Why a helper cannot be in the title of a box, if so: every one in it is
+ *  marked `inTitles`, or is written in EVML with only those. */
+function titleProblem(srcDir: string, node: unknown): string | undefined {
+  for (const h of nodesIn(node)) {
+    if (h.type !== NodeType.HelperFunctionExpression) continue;
+    const name = String(h.name);
+    const full = `@${h.module ? `${h.module}:` : ""}${name}`;
+    if (name.endsWith("!")) return `${full}: write it without its ! in a title`;
+    const modules = resolve(srcDir, "../..");
+    const [dir, file] =
+      (h.module
+        ? [join(modules, h.module, "src")]
+        : [srcDir, join(modules, "std/src")]
+      )
+        .flatMap((dir) =>
+          ["ts", "evml"].map((ext) => [
+            dir,
+            join(dir, "helpers", `${name}.${ext}`),
+          ]),
+        )
+        .find(([, path]) => existsSync(path)) ?? [];
+    if (!dir || !file) return `there is no ${full}, which the title uses`;
+    const text = readFileSync(file, "utf8");
+    if (file.endsWith(".ts")) {
+      if (
+        !/^ {2}inTitles: true,$/m.test(text) &&
+        !/\bdefineReadHelper\b/.test(text)
+      )
+        return `${full} cannot be used in a title: it is not marked \`inTitles\``;
+      continue;
+    }
+    const body = text.replace(/#.*$/gm, "");
+    for (const [, inner] of body.matchAll(/@([a-zA-Z][\w.:-]*)!?/g)) {
+      const [local, module] = inner.split(":").reverse();
+      if (local === name) continue;
+      const wrong = titleProblem(dir, {
+        type: NodeType.HelperFunctionExpression,
+        name: local,
+        module,
+      });
+      if (wrong) return wrong;
+    }
+  }
+  return undefined;
+}
+
 const field = (def: ArgDef | OptDef, description?: string): FieldMeta => ({
   name: def.name,
   type: def.type,
@@ -100,9 +146,10 @@ export async function readEvmlFile(
     throw new Error(`${path}${line ? `:${line}` : ""}: ${message}`);
   };
   const { parseScript } = await import(join(CORE, "parsers/script.ts"));
-  const { commentAbove, namedIn, strangersIn } = await import(
+  const { commentAbove, helpersIn, strangersIn, withoutMarks } = await import(
     join(CORE, "comments.ts")
   );
+  const { titleHelper } = await import(join(CORE, "parsers/title.ts"));
   const { synthesizeModuleData } = await import(join(CORE, "definitions.ts"));
 
   const source = readFileSync(path, "utf8");
@@ -167,6 +214,14 @@ export async function readEvmlFile(
     );
     if (stranger)
       fail(stranger.line, `$${stranger.name} is not a parameter of ${called}`);
+    const [title] = (commentAbove(lines, def) as string).split("\n");
+    for (const part of helpersIn(title)) {
+      if (typeof part === "string") continue;
+      const helper = titleHelper(part.helper);
+      if (!helper) fail(line, `${part.helper} in the title cannot be read`);
+      const wrong = titleProblem(srcDir, helper);
+      if (wrong) fail(line, wrong);
+    }
     const described = (
       defs: (ArgDef | OptDef)[],
       texts: { name: string; description?: string }[],
@@ -186,15 +241,11 @@ export async function readEvmlFile(
       name: called,
       // The first line is the title of its box, where a parameter is its
       // value: here it is its name.
-      description: namedIn(
+      description: withoutMarks(
         commentAbove(lines, def) as string,
         fields.map((p) => p.name),
-      )
-        .map((part: string | { name: string }) =>
-          typeof part === "string" ? part : `\`${part.name}\``,
-        )
-        .join("")
-        .replace(/\s*\n\s*/g, " "),
+        (name: string) => `\`${name}\``,
+      ).replace(/\s*\n\s*/g, " "),
       argDefs: described(signature.params, synthetic.argDefs),
       optDefs: described(signature.opts, synthetic.optDefs),
       returnType: signature.returnType,

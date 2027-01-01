@@ -1,17 +1,11 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import {
-  lensedDataOperand,
-  OP_SELECTORS,
-  opReadParam,
-} from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
 import type Lang from "..";
+import { byteSource } from "../utils/onchain";
 
 export default defineHelper<Lang>({
   name: "str.lower",
+  inTitles: true,
   description:
     "Convert ASCII letters in a string to lowercase; preserve other characters.",
   compileDescription:
@@ -33,13 +27,10 @@ export default defineHelper<Lang>({
         "@str.lower! expects a single call argument, e.g. @str.lower!($pool::!{symbol()(string)})",
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.lower!", node.args[0]);
-    requireBytesLike(arg, "str.lower!");
+    const source = await byteSource(ctx, "str.lower!", node.args[0]);
     return {
       kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.toLower, [
-        lensedDataOperand(ctx, arg),
-      ]),
+      param: opReadParam(ctx, OP_SELECTORS.toLower, [source]),
       cat: "String",
     };
   },

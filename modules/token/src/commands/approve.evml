@@ -1,0 +1,11 @@
+def module token (
+  # Approve $amount for $spender.
+  # Sets the ERC20 allowance that the spender can use from the connected account.
+  def approve [
+    amount!: uint256 of $token!    # Allowance in token units (wei)
+    token!: address                # Token address
+    for spender!: address          # Spender address
+  ] (
+    exec $token! "approve(address,uint256) returns (bool)" $spender! $amount!
+  )
+)

@@ -8,7 +8,7 @@ import {
   ErrorException,
   encodeAction,
   Num,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { getGroupMembers } from "../utils/members";
@@ -46,7 +46,7 @@ export default defineCommand<Semaphore>({
     }
     const { siblings } = leanProof(members, index, h);
     return report
-      .task(words`Remove a member from group ${groupId}`)
+      .task(phrase("Remove a member from group $group", { group: groupId }))
       .send(
         "remove the member",
         encodeAction(address, "removeMember(uint256,uint256,uint256[])", [

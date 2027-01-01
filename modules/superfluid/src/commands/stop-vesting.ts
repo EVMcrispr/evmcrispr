@@ -1,4 +1,9 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  phrase,
+  tokenSymbol,
+} from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { VESTING_SCHEDULER_V3 } from "../addresses";
 import { requireCore, requirePeripheral } from "../utils/protocol";
@@ -45,7 +50,10 @@ export default defineCommand<Superfluid>({
       : "deleteVestingSchedule(address,address)";
     return report
       .task(
-        words`Stop the vesting of ${words.token(superToken)} to ${words.or(receiver, "an account")}`,
+        phrase("Stop the vesting of $superToken to $account", {
+          superToken: tokenSymbol(superToken),
+          account: receiver,
+        }),
       )
       .send(
         "stop the vesting",

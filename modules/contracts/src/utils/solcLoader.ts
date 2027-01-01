@@ -6,9 +6,10 @@ import {
   fetchFile,
   fetchSource,
   isSourceUrl,
+  phrase,
   type Report,
   type SourceLanguage,
-  words,
+  webLink,
 } from "@evmcrispr/sdk";
 import type { CompileOptions } from "./solc";
 import {
@@ -178,7 +179,9 @@ export function loadCompiler(
       }
       const download = downloadProgress(
         report,
-        words`Downloading solc ${longVersion.split("+")[0]}`,
+        phrase("Downloading solc $version", {
+          version: longVersion.split("+")[0],
+        }),
       );
       const bytes = await fetchFile(
         `${BINARIES_BASE}/soljson-v${longVersion}.js`,
@@ -252,7 +255,8 @@ async function compileFresh(
     { name: rootName, source: rootSource },
     SOLIDITY,
     ctx,
-    (name) => ctx.report?.busy(words`Fetching ${words.url(name)}`),
+    (name) =>
+      ctx.report?.busy(phrase("Fetching $name", { name: webLink(name) })),
   );
 
   // 3. Compiler version.
@@ -279,7 +283,7 @@ async function compileFresh(
   // 4. Compile.
   const standardJson = buildStandardJson(sources, opts);
   const compile = await loadCompiler(longVersion, ctx.report);
-  ctx.report?.busy(words`Compiling with solc ${version}`);
+  ctx.report?.busy(phrase("Compiling with solc $version", { version }));
   const output = JSON.parse(await compile(standardJson)) as {
     errors?: SolcError[];
     contracts?: Record<string, Record<string, any>>;

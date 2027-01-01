@@ -5,9 +5,8 @@ import type {
   Report,
   Task,
   WalletAction,
-  Words,
 } from "@evmcrispr/sdk";
-import { ErrorException, words } from "@evmcrispr/sdk";
+import { chainName, ErrorException, type Phrase, phrase } from "@evmcrispr/sdk";
 
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import {
@@ -40,7 +39,10 @@ export function logSafeSignable(report: Report, signable: SafeSignable): void {
         ? `Text:             ${JSON.stringify(signable.content)}`
         : "Content:          EIP-712 typed data";
   report.exact(
-    words`Safe message (safe ${signable.safe}, chain ${words.chain(signable.chainId)})`,
+    phrase("Safe message (safe $safe, chain $chain)", {
+      safe: signable.safe,
+      chain: chainName(signable.chainId),
+    }),
     [
       content,
       `Domain hash:      ${hashes.domainHash}`,
@@ -58,14 +60,15 @@ export const signableTitle = (signable: SafeSignable): string =>
 export const signatureTask = (
   report: CommandReport,
   signable: SafeSignable,
-): Task => report.task(words`Sign ${signableTitle(signable)}`);
+): Task =>
+  report.task(phrase("Sign $signable", { signable: signableTitle(signable) }));
 
 /** Asks the wallet in `task`, and returns its answer. */
 async function ask(
   { actionCallback, dispatch }: NodesInterpreters,
   action: WalletAction,
   { commandName, task }: Pick<SignatureRequest, "commandName" | "task">,
-  say?: (status: Words) => Words,
+  say?: (status: Phrase) => Phrase,
 ): Promise<unknown> {
   if (!actionCallback || !dispatch)
     throw new ErrorException(
@@ -93,8 +96,18 @@ export async function requestSafeSignature(
   { commandName, executionPlan, task, through }: SignatureRequest,
 ): Promise<{ owner: Address; signature: Hex }> {
   const { domainHash, messageHash } = signableHashes(signable);
-  const say = (status: Words) =>
-    words`${through ? words`As an owner of Safe ${through}. ` : ""}${status}\n\nDomain hash \`${domainHash}\`\n\nMessage hash \`${messageHash}\``;
+  const say = (status: Phrase) =>
+    phrase(
+      "$asOwner$status\n\nDomain hash `$domainHash`\n\nMessage hash `$messageHash`",
+      {
+        asOwner: through
+          ? phrase("As an owner of Safe $through. ", { through })
+          : "",
+        status,
+        domainHash,
+        messageHash,
+      },
+    );
   const sender = await module.getConnectedAccount(true);
   const signature = normalizeSafeSignature(
     await ask(

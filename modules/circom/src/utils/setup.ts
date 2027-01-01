@@ -18,7 +18,7 @@
  * verifier a script deploys and the zkey the same script proves with are
  * guaranteed to match within a session.
  */
-import { downloadProgress, ErrorException, words } from "@evmcrispr/sdk";
+import { downloadProgress, ErrorException, phrase } from "@evmcrispr/sdk";
 import { compileCircomCached } from "./circom";
 import { buildDevPtau } from "./devPtau";
 import { parseZkeyProtocol } from "./proof";
@@ -242,9 +242,14 @@ async function setupFresh(
   } else {
     if (options.ptau.kind === "dev")
       ctx.report?.warn(
-        words`circom setup: DEV-ONLY ${options.system} setup — its powers-of-tau were generated here; never guard real value with this verifier (omit ptau:dev to use a public one)`,
+        phrase(
+          "circom setup: DEV-ONLY $system setup — its powers-of-tau were generated here; never guard real value with this verifier (omit ptau:dev to use a public one)",
+          { system: options.system },
+        ),
       );
-    ctx.report?.busy(words`Running the ${options.system} setup`);
+    ctx.report?.busy(
+      phrase("Running the $system setup", { system: options.system }),
+    );
     const setup = snarkjs[options.system].setup;
     if (!setup) {
       throw new ErrorException(

@@ -143,3 +143,21 @@ export async function runBoxes(
     sent,
   };
 }
+
+/** What the box of a smart batch says of one command, given `$account!`,
+ *  `$number!`, `$truth!` and `$hash!`, which only the chain knows. */
+export async function saidWhenUnknown(
+  module: string,
+  command: string,
+): Promise<string> {
+  const read = "0x44fA8E6f47987339850636F88629646662444217::!";
+  const { last } = await runBoxes(`load ${module}
+batch !(
+  set $account! ${read}{a()(address)}
+  set $number! ${read}{n()(uint256)}
+  set $truth! ${read}{b()(bool)}
+  set $hash! ${read}{h()(bytes32)}
+  ${module}:${command}
+)`);
+  return String(last.detail).split("\n\n")[1];
+}

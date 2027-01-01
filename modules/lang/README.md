@@ -25,7 +25,7 @@ load lang
 | [@lang:find](src/helpers/find.md) | `any` | First element that satisfies the predicate; no match is an error. |
 | [@lang:flat](src/helpers/flat.md) | `array` | Flatten one level of nesting in an array. |
 | [@lang:includes](src/helpers/includes.md) | `bool` | Check whether an array contains an element. |
-| [@lang:keys](src/helpers/keys.md) | `array` | Entry names of a record (`[a:1 b:2]` or `[name value]` pairs), as an array. |
+| [@lang:keys](src/helpers/keys.md) | `array` | Entry names of a record (`[a:1 b:2]` or `[name value]` pairs), as an array. On-chain, the names keep their type from `@zip!` or `@enumerate!`. |
 | [@lang:len](src/helpers/len.md) | `number` | Length of a value: element count for an array, byte length for a string or bytes. |
 | [@lang:lookup](src/helpers/lookup.md) | `any` | Look up an entry by name in a record (`[a:1 b:2]` or `[name value]` pairs). |
 | [@lang:map](src/helpers/map.md) | `array` | Transform each element of an array by applying a helper. |
@@ -49,6 +49,6 @@ load lang
 | [@lang:sum](src/helpers/sum.md) | `number` | Sum the elements of an array. |
 | [@lang:unique](src/helpers/unique.md) | `array` | Remove duplicates from an array, preserving first-occurrence order. |
 | [@lang:unzip](src/helpers/unzip.md) | `array` | Transpose an array of pairs into two separate arrays. |
-| [@lang:values](src/helpers/values.md) | `array` | Entry values of a record (`[a:1 b:2]` or `[name value]` pairs), as an array. |
+| [@lang:values](src/helpers/values.md) | `array` | Entry values of a record (`[a:1 b:2]` or `[name value]` pairs), as an array. On-chain, the values keep their type from `@zip!` or `@enumerate!`. |
 | [@lang:zip](src/helpers/zip.md) | `array` | Combine two arrays element-wise into an array of pairs. |
 

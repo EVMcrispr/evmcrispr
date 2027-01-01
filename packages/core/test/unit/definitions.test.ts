@@ -255,6 +255,34 @@ describe("the title of the box of a command", () => {
     ).toMatchObject([{ line: 2, col: 8 }]);
   });
 
+  it("reads a helper as what it is given, where there are no values", async () => {
+    const card = await hover(
+      "# @ifElse($on ? Approve : Revoke) $who by @str($n).\ndef give [who: address  on: bool  n: number] (\n)\ngive",
+      4,
+      "give",
+    );
+    expect(card).toContain("Approve or Revoke who by n");
+  });
+
+  it("warns of a helper that it cannot use, where it is written", async () => {
+    const found = async (title: string) =>
+      (
+        await workspace().getFullDiagnostics(
+          `def @own [x: number] number $x\n# ${title}\n# More @me().\ndef f [n: number] (\n  print $n\n)`,
+        )
+      ).filter((d) => d.code === "helper-in-title");
+    expect(await found("Pay @ipfs($n) now")).toMatchObject([
+      { line: 2, col: 6, endCol: 15, severity: "warning" },
+    ]);
+    for (const wrong of ["@num($n (2)", "@num!($n)", "@str(@me())"])
+      expect(await found(`Pay ${wrong}`)).toHaveLength(
+        wrong === "@num($n (2)" ? 0 : 1,
+      );
+    expect(await found("Pay @str($n) @own($n) @other:x($n) a@me.b")).toEqual(
+      [],
+    );
+  });
+
   it("does not warn of a comment above anything else", async () => {
     expect(
       await diagnose(

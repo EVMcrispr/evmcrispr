@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Semaphore from "..";
 import { parseProofJson } from "../utils/proof";
@@ -22,7 +22,7 @@ export default defineCommand<Semaphore>({
     const { address } = await requireSemaphore(module);
     const parsed = parseProofJson(proof);
     return report
-      .task(words`Validate a proof for group ${group}`)
+      .task(phrase("Validate a proof for group $group", { group }))
       .send(
         "validate the proof",
         encodeAction(

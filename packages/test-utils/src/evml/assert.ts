@@ -74,6 +74,9 @@ export interface AssertDecoders {
     retTypes: string,
     path?: readonly bigint[],
   ): DecodedParam;
+  /** A read cut to its first word, as it goes into calldata: `pick(read, 0)`.
+   *  Returns the read. */
+  cutReadOf(param: DecodedParam): DecodedParam;
   expectConstraint(
     param: DecodedParam,
     type: keyof typeof CONSTRAINT_TYPE,
@@ -171,6 +174,13 @@ export function createAssertDecoders(
     return nav.args![0] as unknown as DecodedParam;
   };
 
+  const cutReadOf = (param: DecodedParam): DecodedParam => {
+    const pick = core(param);
+    expect(pick.functionName).to.equal("pick");
+    expect(pick.args![1]).to.equal(0n);
+    return pick.args![0] as unknown as DecodedParam;
+  };
+
   const expectConstraint = (
     param: DecodedParam,
     type: keyof typeof CONSTRAINT_TYPE,
@@ -246,6 +256,7 @@ export function createAssertDecoders(
     core,
     opsDirect,
     checkedReadOf,
+    cutReadOf,
     expectConstraint,
     expectIn,
     expectRawWord,

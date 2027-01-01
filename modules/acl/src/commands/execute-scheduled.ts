@@ -1,7 +1,11 @@
-import { defineCommand, encodeAction, nativeValue } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  nativeValue,
+  phrase,
+} from "@evmcrispr/sdk";
 import { isRuntimeValue, smartSignatureCall } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
-import { named } from "../named";
 
 export default defineCommand<AccessControl>({
   smartSupport: { kind: "runtime" },
@@ -55,9 +59,10 @@ export default defineCommand<AccessControl>({
           }
         : undefined,
     );
-    return named(report, action, "Execute the scheduled call to", target, {
-      does: "execute the call",
-      noun: "execution",
-    });
+    return report
+      .task(
+        phrase("Execute the scheduled call to $contract", { contract: target }),
+      )
+      .send("execute the call", action, { noun: "execution" });
   },
 });

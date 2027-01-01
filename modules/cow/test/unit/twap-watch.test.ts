@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { EntryHandle, WatchContext } from "@evmcrispr/sdk";
 import type { EntryUpdate } from "@evmcrispr/sdk/host";
-import { readWords } from "@evmcrispr/sdk/host";
+import { readPhrase } from "@evmcrispr/sdk/host";
 import {
   averagePrice,
   partStep,
@@ -168,7 +168,7 @@ describe("watchTwap", () => {
       },
       {
         notes,
-        note: (text) => logged.push(readWords(text, {} as any) as string),
+        note: (text) => logged.push(readPhrase(text, {} as any) as string),
       },
     );
     expect(logged).toEqual([

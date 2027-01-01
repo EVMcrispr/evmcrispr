@@ -1,10 +1,7 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
-import { byteLenParamOf, lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { byteLenParamOf } from "@evmcrispr/sdk/onchain";
 import type Lang from "..";
+import { byteSource } from "../utils/onchain";
 
 export default defineHelper<Lang>({
   name: "bytes.len",
@@ -25,11 +22,10 @@ export default defineHelper<Lang>({
     if (node.args.length !== 1) {
       throw new ErrorException("@bytes.len! expects a single call argument");
     }
-    const arg = await chainArgWithLens(ctx, "bytes.len!", node.args[0]);
-    requireBytesLike(arg, "bytes.len!");
+    const source = await byteSource(ctx, "bytes.len!", node.args[0]);
     return {
       kind: "call",
-      param: byteLenParamOf(ctx, lensedDataOperand(ctx, arg)),
+      param: byteLenParamOf(ctx, source),
       cat: "Uint",
     };
   },

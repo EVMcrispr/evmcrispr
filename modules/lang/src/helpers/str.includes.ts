@@ -1,15 +1,11 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  includesParam,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { includesParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
-import { stringArg } from "../utils/onchain";
+import { byteSource, stringArg } from "../utils/onchain";
 
 export default defineHelper<Lang>({
   name: "str.includes",
+  inTitles: true,
   description:
     "Check whether a string contains a substring (exact byte sequence, case-sensitive).",
   compileDescription:
@@ -36,8 +32,7 @@ export default defineHelper<Lang>({
         '@str.includes! expects (call part), e.g. @str.includes!($pool::name() "LP")',
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.includes!", node.args[0]);
-    requireBytesLike(arg, "str.includes!");
+    const source = await byteSource(ctx, "str.includes!", node.args[0]);
     const { part } = await stringArg(
       ctx,
       node.args[1],
@@ -46,7 +41,7 @@ export default defineHelper<Lang>({
     );
     return {
       kind: "call",
-      param: includesParam(ctx, lensedDataOperand(ctx, arg), part),
+      param: includesParam(ctx, source, part),
       cat: "Bool",
     };
   },

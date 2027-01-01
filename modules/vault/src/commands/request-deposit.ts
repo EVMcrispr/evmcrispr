@@ -2,7 +2,8 @@ import {
   defineCommand,
   encodeAction,
   LONGEST_WAIT_SECONDS,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import {
   approvalsFor,
@@ -74,7 +75,9 @@ export default defineCommand<Vault>({
     ];
     const task = report
       .task(
-        words`Request a deposit of ${words.amount(asset, amount)} into the vault`,
+        phrase("Request a deposit of $amount into the vault", {
+          amount: tokenAmount(asset, amount),
+        }),
       )
       .send("request the deposit", actions, { noun: "request" });
     // A smart batch may take the controller from the chain.

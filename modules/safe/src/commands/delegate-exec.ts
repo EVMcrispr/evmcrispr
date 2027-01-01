@@ -3,7 +3,7 @@ import {
   ErrorException,
   encodeAction,
   functionName,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
 
@@ -49,7 +49,10 @@ export default defineCommand<Safe>({
 
     return report
       .task(
-        words`Delegatecall ${functionName(signature)} on ${words.or(contractAddress, "a contract")}`,
+        phrase("Delegatecall $fn on $contract", {
+          fn: functionName(signature),
+          contract: contractAddress,
+        }),
       )
       .send(
         "make the delegatecall",

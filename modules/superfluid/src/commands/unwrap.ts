@@ -4,7 +4,8 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -72,7 +73,9 @@ export default defineCommand<Superfluid>({
     } else parsed = parseAmount(amount, module);
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Unwrap ${words.amount(superToken, parsed)}`)
+        .task(
+          phrase("Unwrap $amount", { amount: tokenAmount(superToken, parsed) }),
+        )
         .send("unwrap", actions, { noun: "unwrap" });
 
     const chainId = await module.getChainId();

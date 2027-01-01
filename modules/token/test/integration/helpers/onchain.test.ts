@@ -84,7 +84,7 @@ describeCommand("assert (token on-chain faces)", {
         d.expectRawWord(target, BigInt(DAI));
         expect(selector).to.equal(selectorOf("allowance(address,address)"));
         expect(segments).to.have.lengthOf(2);
-        const ownerCall = d.staticCallOf(segments[0]);
+        const ownerCall = d.staticCallOf(d.cutReadOf(segments[0]));
         expect(ownerCall.target).to.equal(OWNER);
         expect(ownerCall.data).to.equal(selectorOf("treasury()"));
         d.expectRawWord(segments[1], BigInt(SPENDER));
@@ -96,7 +96,7 @@ describeCommand("assert (token on-chain faces)", {
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { a, b } = d.expectOpJudge(param, "ge(uint256,uint256)");
-        expect(d.staticCallOf(a).target).to.equal(DAI);
+        expect(d.staticCallOf(d.cutReadOf(a)).target).to.equal(DAI);
         // mul(25, exp(10, decimals()))
         const mulArgs = d.opReadOf(b, "mul(uint256,uint256)");
         d.expectRawWord(mulArgs[0], 25n);

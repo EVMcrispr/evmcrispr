@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { proposalName } from "../follow";
 import {
@@ -50,7 +50,11 @@ export default defineCommand<Governor>({
     );
 
     return report
-      .task(words`Execute proposal: ${proposalName(description)}`)
+      .task(
+        phrase("Execute proposal: $proposal", {
+          proposal: proposalName(description),
+        }),
+      )
       .send("execute", action, { noun: "execution" });
   },
 });

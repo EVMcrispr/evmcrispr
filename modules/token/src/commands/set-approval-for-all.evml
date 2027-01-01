@@ -1,0 +1,11 @@
+def module token (
+  # @orElse(@ifElse($approved ? Approve : Revoke) "Approve or revoke") $operator for all of @symbol($token).
+  # An approved operator can move all the ERC721 or ERC1155 tokens of the connected account.
+  def set-approval-for-all [
+    token!: address       # Token address
+    operator!: address    # Operator address
+    approved!: bool       # true to approve, false to revoke
+  ] (
+    exec $token! "setApprovalForAll(address,bool)" $operator! $approved!
+  )
+)

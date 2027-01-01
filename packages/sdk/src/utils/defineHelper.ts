@@ -123,6 +123,10 @@ export interface HelperConfigShared<
    *  it does: "on-chain it is a number, and off-chain a name". A `def @x!` that
    *  uses it gives no `@x`. */
   facesDiffer?: string;
+  /** Whether the title of a box may use it (`# Pay @token:symbol($token).`):
+   *  it only calculates or reads the chain. Never one that asks the wallet,
+   *  sends what it is given to a web service, or gives a random value. */
+  inTitles?: boolean;
   /** Only available when `VITE_PUBLIC_EXPERIMENTAL` is enabled. */
   experimental?: boolean;
   /** Off-chain face: interpret the helper at composition time. Optional
@@ -431,6 +435,7 @@ export function defineHelper<
   if (config.batchable !== undefined) {
     (fn as any).batchable = config.batchable;
   }
+  if (config.inTitles) fn.inTitles = true;
   if (config.facesDiffer) (fn as any).facesDiffer = config.facesDiffer;
   if (config.experimental !== undefined) {
     (fn as any).experimental = config.experimental;

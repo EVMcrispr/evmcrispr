@@ -3,7 +3,7 @@ import {
   activeSimMode,
   chainLabel,
   ErrorException,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import {
@@ -14,9 +14,9 @@ import {
   zeroAddress,
 } from "viem";
 import { ACROSS_SPOKE_POOL, USDC } from "../addresses";
+import { txLink } from "../utils/phrases";
 import type { SourceTx } from "../utils/receipts";
 import { creditToken } from "../utils/sim";
-import { txLink } from "../utils/words";
 import { fetchDepositStatus, fetchSuggestedFees } from "./lib/acrossApi";
 import type {
   BridgeAdapter,
@@ -163,7 +163,10 @@ const across: BridgeAdapter = {
       const block = await client.getBlock();
       const tokenFee = (req.amount * SIM_FEE_BPS) / 10_000n;
       report.note(
-        words`Across: using a deterministic ${SIM_FEE_BPS} bps fee estimate inside the simulation`,
+        phrase(
+          "Across: using a deterministic $fee bps fee estimate inside the simulation",
+          { fee: SIM_FEE_BPS },
+        ),
       );
       return {
         tokenFee,
@@ -280,8 +283,8 @@ const across: BridgeAdapter = {
         over: 1,
         end: "done",
         detail: format
-          ? words`Filled. ${format(outputAmount)} received`
-          : words`Filled on ${chainLabel(dstChainId)}`,
+          ? phrase("Filled. $amount received", { amount: format(outputAmount) })
+          : phrase("Filled on $chain", { chain: chainLabel(dstChainId) }),
         links: txLink("Fill", dstChainId, deposit.fillTx),
       };
     }
@@ -290,7 +293,9 @@ const across: BridgeAdapter = {
         over: 0,
         end: "stopped",
         skipped: true,
-        detail: words`Not filled in time. Refunded on ${chainLabel(src.chainId)}`,
+        detail: phrase("Not filled in time. Refunded on $chain", {
+          chain: chainLabel(src.chainId),
+        }),
         links: txLink("Refund", src.chainId, deposit.depositRefundTxHash),
       };
     }
@@ -303,12 +308,14 @@ const across: BridgeAdapter = {
         over: 0,
         end: "stopped",
         skipped: true,
-        detail: words`Not filled in time. Across refunds it on ${chainLabel(src.chainId)}`,
+        detail: phrase("Not filled in time. Across refunds it on $chain", {
+          chain: chainLabel(src.chainId),
+        }),
       };
     }
     return {
       over: 0,
-      detail: words`Waiting for a relayer`,
+      detail: phrase("Waiting for a relayer"),
       eta: {
         label: "Must be filled in",
         due: "Its time to be filled is over",

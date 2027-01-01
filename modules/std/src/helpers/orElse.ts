@@ -5,15 +5,9 @@ import {
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
-import {
-  compileOperand,
-  coreCall,
-  encodeOrElse,
-  materializeWord,
-} from "@evmcrispr/sdk/onchain";
-import { branchCompatible, signedAlike } from "@evmcrispr/sdk/onchain/compiler";
+import { compileOperand, encodeOrElse } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
+import { branchResult } from "../utils/branches";
 
 /** The first branch has to be something that can fail — a constant cannot,
  *  so its fallback would be unreachable code that reads as a safety net. */
@@ -24,6 +18,7 @@ const PROBEABLE = new Set<string>([
 
 export default defineHelper<Std>({
   name: "orElse",
+  inTitles: true,
   description:
     "The value of the first read, or the second one when the first reverts.",
   compileDescription:
@@ -81,23 +76,7 @@ export default defineHelper<Std>({
         "@orElse! needs a live read as its first branch, got a build-time constant — a constant cannot revert, so the fallback would be unreachable",
       );
     }
-    const [first, second] = signedAlike(
-      read,
-      await compileOperand(ctx, node.args[1]),
-    ) as [typeof read, Operand];
-    if (
-      (first.cat === "Int" && second.cat === "Uint") ||
-      (first.cat === "Uint" && second.cat === "Int")
-    ) {
-      throw new ErrorException(
-        "@orElse! cannot mix signed and unsigned numeric branches; explicitly convert both branches to the same integer type",
-      );
-    }
-    if (!branchCompatible(first.cat, second.cat)) {
-      throw new ErrorException(
-        `@orElse! branches must resolve to the same kind of value, got ${first.cat} and ${second.cat} — the judge compares whichever one resolved`,
-      );
-    }
+    const second = await compileOperand(ctx, node.args[1]);
     if (
       second.kind === "const" &&
       (second.cat === "String" || second.cat === "Bytes")
@@ -108,10 +87,6 @@ export default defineHelper<Std>({
         "@orElse! cannot use a string or bytes constant as its fallback — read it on-chain instead",
       );
     }
-    return coreCall(
-      ctx,
-      encodeOrElse(first.param, materializeWord(ctx, second)),
-      first.cat,
-    );
+    return branchResult(ctx, "@orElse!", read, second, encodeOrElse);
   },
 });

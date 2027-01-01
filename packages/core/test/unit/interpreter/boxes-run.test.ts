@@ -11,8 +11,9 @@ import {
   defineModule,
   ExitSignal,
   passOn,
+  phrase,
   RevertError,
-  words,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import type { ActionReport, Entry } from "@evmcrispr/sdk/host";
 import { boxListener, progressOf } from "@evmcrispr/test-utils/evml";
@@ -150,7 +151,7 @@ const single = defineCommand({
       throw new Error("no symbol");
     };
     return report
-      .task(words`Sell ${words.token(unread)}`)
+      .task(phrase("Sell $token", { token: tokenSymbol(unread) }))
       .send("swap", { to: ACCOUNT, data: "0x" }, { noun: "swap" });
   },
 });
@@ -191,7 +192,7 @@ const create = defineCommand({
       "deploy CreateX",
       { to: ACCOUNT, data: "0x" },
       {
-        say: (status) => words`CreateX: ${status}`,
+        say: (status) => phrase("CreateX: $status", { status }),
         failed: (reason) => `CreateX was not deployed: ${reason}`,
       },
     );
@@ -210,7 +211,7 @@ const ask = defineCommand({
       method: "personal_sign",
       params: [],
     });
-    task.done(words`Signed ${signature}`);
+    task.done(phrase("Signed $signature", { signature: String(signature) }));
   },
 });
 const Stub = defineModule({

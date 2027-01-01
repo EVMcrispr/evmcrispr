@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type AragonOSx from "..";
 import { resolveAdapter } from "../plugins/registry";
@@ -57,7 +57,10 @@ export default defineCommand<AragonOSx>({
 
     return report
       .task(
-        words`Vote ${String(option).toLowerCase()} on ${isRuntimeValue(proposalId) ? "a proposal" : `proposal ${proposalId}`}`,
+        phrase("Vote $option on proposal $proposal", {
+          option: String(option).toLowerCase(),
+          proposal: proposalId,
+        }),
       )
       .send(
         "vote",

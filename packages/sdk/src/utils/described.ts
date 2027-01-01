@@ -1,9 +1,9 @@
-import type { Action, Said, SendOptions } from "../types";
-import { Words } from "./words";
+import type { Action, SendOptions } from "../types";
+import { asWritten, type Phrase, type Said } from "./phrase";
 
 /** What an action does, as its step of a task. */
 export interface Description {
-  does: Words;
+  does: Phrase;
   /** As `SendOptions` says them, once checked to be literals there. */
   noun?: string;
   leaves?: string;
@@ -18,10 +18,10 @@ export function described<
   T extends string,
   N extends string = never,
   L extends string = never,
->(action: A, does: Words | Said<T>, options: SendOptions<N, L> = {}): A {
+>(action: A, does: Phrase | Said<T>, options: SendOptions<N, L> = {}): A {
   descriptions.set(action, {
     ...options,
-    does: typeof does === "string" ? new Words(() => does) : does,
+    does: typeof does === "string" ? asWritten(does) : does,
   });
   return action;
 }

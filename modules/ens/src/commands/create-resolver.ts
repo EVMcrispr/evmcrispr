@@ -1,4 +1,4 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, phrase } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { encodeFunctionData } from "viem";
 import type Ens from "..";
@@ -60,7 +60,7 @@ export default defineCommand<Ens>({
     );
     module.setVariable(variable, address);
     return report
-      .task(words`Deploy a resolver at ${address}`)
+      .task(phrase("Deploy a resolver at $address", { address }))
       .send("deploy the resolver", action, { noun: "deployment" });
   },
 });

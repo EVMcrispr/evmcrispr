@@ -2,7 +2,9 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenAmount,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
@@ -52,7 +54,10 @@ export default defineCommand<Superfluid>({
     if (isNativeSuperToken(chainId, superToken)) {
       return report
         .task(
-          words`Wrap ${words.amount(zeroAddress, parsed)} into ${words.token(superToken)}`,
+          phrase("Wrap $amount into $superToken", {
+            amount: tokenAmount(zeroAddress, parsed),
+            superToken: tokenSymbol(superToken),
+          }),
         )
         .send(
           "wrap",
@@ -75,7 +80,10 @@ export default defineCommand<Superfluid>({
     const action = encodeAction(superToken, "upgrade(uint256)", [superAmount]);
     return report
       .task(
-        words`Wrap ${words.amount(underlying, parsed)} into ${words.token(superToken)}`,
+        phrase("Wrap $amount into $superToken", {
+          amount: tokenAmount(underlying, parsed),
+          superToken: tokenSymbol(superToken),
+        }),
       )
       .send(
         "wrap",

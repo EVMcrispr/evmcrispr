@@ -1,16 +1,17 @@
-import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
+import type { Action, Given, Phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
 import { boundedRuntimeAmount, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Governor from "..";
 import { resolveVoteSupport } from "../argTypes";
 
 /** "Vote for proposal 42", "Vote against proposal 42". */
-function voteTitle(support: unknown, id: string): string {
-  if (isRuntimeValue(support)) return `Vote on proposal ${id}`;
+function voteTitle(support: unknown, proposal: Given): Phrase {
+  if (isRuntimeValue(support))
+    return phrase("Vote on proposal $proposal", { proposal });
   return [
-    `Vote against proposal ${id}`,
-    `Vote for proposal ${id}`,
-    `Abstain on proposal ${id}`,
+    phrase("Vote against proposal $proposal", { proposal }),
+    phrase("Vote for proposal $proposal", { proposal }),
+    phrase("Abstain on proposal $proposal", { proposal }),
   ][resolveVoteSupport(support)];
 }
 
@@ -54,11 +55,7 @@ export default defineCommand<Governor>({
 
     const send = (action: Action) =>
       report
-        .task(
-          isRuntimeValue(proposalId)
-            ? "Vote on a proposal"
-            : words`${voteTitle(support, String(proposalId))}`,
-        )
+        .task(voteTitle(support, proposalId))
         .send("vote", action, { noun: "vote" });
 
     if (opts.reason !== undefined) {

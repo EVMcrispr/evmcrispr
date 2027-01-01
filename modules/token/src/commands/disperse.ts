@@ -3,7 +3,10 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  type Given,
+  phrase,
+  tokenAmount,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -179,11 +182,18 @@ export default defineCommand<Token>({
 
     const count = recipientList.length;
     const task = report.task(
-      words`Send ${words.token(token)} to ${count} account${count === 1 ? "" : "s"}`,
+      phrase("Send $token to $count account$plural", {
+        token: tokenSymbol(token),
+        count,
+        plural: count === 1 ? "" : "s",
+      }),
     );
     recipientList.forEach((to, i) => {
       task.send(
-        words`transfer ${words.amount(token, amountList[i])} to ${words.or(to, "an account")}`,
+        phrase("transfer $amount to $account", {
+          amount: tokenAmount(token, amountList[i]),
+          account: to as Given,
+        }),
         encodeAction(token, "transfer(address,uint256)", [
           to as string,
           amountList[i] as Param,

@@ -1,5 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveTarget } from "../utils/commands";
 import { permissionId } from "../utils/permissions";
@@ -44,7 +44,11 @@ export default defineCommand<AragonOSx>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Grant ${words.or(permission, "a permission")} on ${target} to ${words.or(who, "an account")}`,
+          phrase("Grant $permission on $target to $account", {
+            permission,
+            target,
+            account: who,
+          }),
         )
         .send("grant the permission", actions, { noun: "grant" });
 

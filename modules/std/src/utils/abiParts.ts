@@ -1,6 +1,6 @@
-import type { Node } from "@evmcrispr/sdk";
+import type { Node, Param } from "@evmcrispr/sdk";
 import { coerceAbiValue, ErrorException, encodeParams } from "@evmcrispr/sdk";
-import type { BytesPart, CompileCtx } from "@evmcrispr/sdk/onchain";
+import type { BytesPart, CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
 import {
   canonicalBytesParam,
   compileOperand,
@@ -21,6 +21,7 @@ import {
   type AbiParameter,
   encodeAbiParameters,
   encodePacked,
+  type Hex,
   parseAbiItem,
 } from "viem";
 
@@ -57,8 +58,57 @@ export function packedWidth(t: string): { start: bigint; len: bigint } | null {
 const isDynamicBytesLike = (t: string) => t === "string" || t === "bytes";
 
 /** Coerce an interpreted constant for viem's encoders. */
-export function toPackedValue(type: string, v: unknown): unknown {
+function toPackedValue(type: string, v: unknown): unknown {
   return coerceAbiValue({ type } as AbiParameter, v);
+}
+
+export function packedEncoding(
+  types: readonly string[],
+  values: readonly unknown[],
+): Hex {
+  const resolved = types.map((type, i) => toPackedValue(type, values[i]));
+  return encodePacked(types as never, resolved as never);
+}
+
+type Encoder = "abi.encode!" | "abi.encodeCall!" | "abi.encodePacked!";
+
+export async function encodingDescriptor(
+  ctx: CompileCtx,
+  helper: Encoder,
+  node: Node | undefined,
+): Promise<string> {
+  if (!node || isLiveArg(ctx, node)) {
+    const what = helper === "abi.encodeCall!" ? "signature" : "type list";
+    throw new ErrorException(`@${helper} ${what} must be a constant string`);
+  }
+  return String(await ctx.interpreters.interpretNode(node));
+}
+
+/** Check arity before dispatch. A mixed call leaves every node to its live encoder. */
+export async function constantEncoding(
+  ctx: CompileCtx,
+  helper: Encoder,
+  count: number,
+  nodes: readonly Node[],
+  encode: (values: Param[]) => Hex,
+): Promise<Operand | undefined> {
+  if (nodes.length !== count) {
+    const what = helper === "abi.encodeCall!" ? "argument" : "value";
+    throw new ErrorException(
+      `@${helper} expected ${count} ${what}(s), got ${nodes.length}`,
+    );
+  }
+  if (nodes.some((node) => isLiveArg(ctx, node))) return undefined;
+
+  const values: Param[] = [];
+  for (const node of nodes)
+    values.push(await ctx.interpreters.interpretNode(node));
+  try {
+    return { kind: "const", cat: "Bytes", value: encode(values) };
+  } catch (err) {
+    const prefix = helper === "abi.encodePacked!" ? "failed: " : "";
+    throw new ErrorException(`@${helper} ${prefix}${(err as Error).message}`);
+  }
 }
 
 /**

@@ -3,6 +3,7 @@ import type { Module } from "../Module";
 import type {
   Action,
   CommandExpressionNode,
+  DestructureSlot,
   TransactionAction,
 } from "../types";
 import type { ComposableExecution, InputParam } from "./erc8211";
@@ -163,6 +164,8 @@ export interface SmartBatchState {
     node: CommandExpressionNode,
     result: SmartCommandPlan,
   ): Promise<void>;
+  /** Keeps what the call of a step already in the plan returns. */
+  capture(module: Module, slots: DestructureSlot[], step: number): void;
   snapshot(
     ctx: CompileCtx,
     value: RuntimeValue,

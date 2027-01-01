@@ -204,4 +204,21 @@ governor:propose ${GOVERNOR} "Schedule it" (
     });
     expect(last).toMatchObject({ state: "done", detail: "Executed" });
   });
+
+  it("names the token of the votes, also in a batch, and lists its address", async () => {
+    const line = `governor:delegate ${GNO} to ${SOME_ADDRESS}`;
+    for (const script of [line, `batch (\n  ${line}\n)`]) {
+      const { last } = await runBoxes(`load governor\n${script}`, {
+        reads: { "symbol() view returns (string)": "UNI" },
+      });
+      expect(last).toMatchObject({
+        title: `Delegate the votes of UNI to ${SOME_ADDRESS}`,
+        fields: [["token", GNO]],
+      });
+    }
+    const { last } = await runBoxes(`load governor\n${line}`, {
+      reads: { "symbol() view returns (string)": undefined },
+    });
+    expect(last.title).toBe(`Delegate the votes of ${GNO} to ${SOME_ADDRESS}`);
+  });
 });

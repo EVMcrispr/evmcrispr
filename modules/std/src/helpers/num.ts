@@ -4,6 +4,7 @@ import { evaluateArithmeticExpr } from "./_expr";
 
 export default defineHelper<Std>({
   name: "num",
+  inTitles: true,
   description:
     "Evaluate arithmetic exactly, as a rational number: nothing is rounded.",
   returnType: "number",

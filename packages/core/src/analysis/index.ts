@@ -42,8 +42,14 @@ import {
 import { mapNodes } from "@evmcrispr/sdk/onchain/compiler";
 
 import type { AbiParameter } from "viem";
-import { isLoadCommand, lineHelpers } from "../astWalk";
-import { plainName, strangersIn } from "../comments";
+import { collectHelpers, isLoadCommand, lineHelpers } from "../astWalk";
+import {
+  commentAbove,
+  helpersIn,
+  plainName,
+  strangersIn,
+  type TitleHelper,
+} from "../comments";
 import { synthesizeModuleData } from "../definitions";
 import type { ParseDiagnostic } from "../diagnostics";
 import {
@@ -53,6 +59,7 @@ import {
 import type { DeclarationLookup } from "../errors/declarations";
 import { collectLineDeclaredErrors } from "../errors/declarations";
 import { parseScript } from "../parsers/script";
+import { titleHelper } from "../parsers/title";
 import { closeAtCursor } from "./cursor";
 import type { StaticImportRef } from "./declarations";
 import { staticDeclarationLookup } from "./declarations";
@@ -2415,7 +2422,7 @@ export class SemanticAnalyzer {
       customTypes: () => this.#schemas.customTypes(),
     });
     await checker.check(body);
-    if (script !== undefined) this.#checkTitles(body, script.split("\n"));
+    if (script !== undefined) await this.#checkTitles(body, script.split("\n"));
     if (script !== undefined)
       for (const [found, sites] of fixes) {
         const fix = markFix(script, sites);
@@ -2426,11 +2433,14 @@ export class SemanticAnalyzer {
 
   /** The comment above a command that is defined is the title of its box, and
    *  a `$name` in it that is no parameter is shown as it is written. */
-  #checkTitles(body: CommandExpressionNode[], lines: string[]): void {
+  async #checkTitles(
+    body: CommandExpressionNode[],
+    lines: string[],
+  ): Promise<void> {
     for (const c of body) {
       for (const arg of c.args)
         if (arg.type === NodeType.BlockExpression)
-          this.#checkTitles((arg as BlockExpressionNode).body, lines);
+          await this.#checkTitles((arg as BlockExpressionNode).body, lines);
       const [name, signature] = c.args;
       if (!this.#isStd(c, "def") || name?.type !== NodeType.Bareword) continue;
       let found: ReturnType<typeof signatureOf>;
@@ -2454,7 +2464,51 @@ export class SemanticAnalyzer {
           code: "unknown-name-in-title",
           source: "semantic",
         });
+      await this.#checkTitleHelpers(c, lines);
     }
+  }
+
+  /** A helper in a title that cannot be evaluated there: the box shows the
+   *  values of the parameters in it. */
+  async #checkTitleHelpers(
+    def: CommandExpressionNode,
+    lines: string[],
+  ): Promise<void> {
+    const title = commentAbove(lines, def)?.split("\n")[0] ?? "";
+    for (const part of helpersIn(title)) {
+      if (typeof part === "string") continue;
+      const problem = await this.#titleProblem(part);
+      if (!problem) continue;
+      let line = (def.loc?.start.line ?? 1) - 1;
+      while (line > 1 && !lines[line - 1].includes(title)) line--;
+      const col = Math.max(0, lines[line - 1].indexOf(title)) + part.at;
+      this.#diagnostics.push({
+        line,
+        col,
+        endLine: line,
+        endCol: col + part.helper.length,
+        message: `${problem}, so the title of the box shows the values given to it`,
+        severity: "warning",
+        code: "helper-in-title",
+        source: "semantic",
+      });
+    }
+  }
+
+  async #titleProblem({ helper }: TitleHelper): Promise<string | undefined> {
+    const node = titleHelper(helper);
+    if (!node) return `${helper} cannot be read`;
+    const helpers: HelperFunctionNode[] = [];
+    collectHelpers(node, helpers);
+    for (const h of helpers) {
+      if (h.name.endsWith("!")) return `@${h.name} is only for on-chain values`;
+      const owner = this.#helperOwner(h);
+      if (!owner) continue;
+      const allowed = await this.#schemas.inTitles(owner.module, owner.name);
+      if (allowed === false)
+        return `@${h.module ? `${h.module}:` : ""}${h.name} cannot be used in a title: it may ask the wallet or a web service`;
+    }
+    return undefined;
   }
 
   // --- Pass 4: numbers written with decimals -------------------------------

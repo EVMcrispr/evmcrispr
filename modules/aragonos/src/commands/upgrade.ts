@@ -2,7 +2,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import {
@@ -110,7 +110,10 @@ export default defineCommand<AragonOS>({
 
     return report
       .task(
-        words`Upgrade ${words.or(apmRepo, "an app")} to ${words.or(newAppAddress, "a new version")}`,
+        phrase("Upgrade $app to $newVersion", {
+          app: apmRepo,
+          newVersion: newAppAddress,
+        }),
       )
       .send(
         "upgrade the app",

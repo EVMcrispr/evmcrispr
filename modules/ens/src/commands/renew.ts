@@ -1,5 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { encodeFunctionData } from "viem";
@@ -128,7 +128,7 @@ export default defineCommand<Ens>({
     const names =
       labels.length === 1 ? `${labels[0]}.eth` : `${labels.length} names`;
     return report
-      .task(words`Renew ${names}`)
+      .task(phrase("Renew $names", { names }))
       .send("renew", actions, { noun: "renewal" });
   },
 });

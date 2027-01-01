@@ -38,27 +38,63 @@ async run(module, { source }, { report }) {
 
 ## Writing the text
 
-A text is a literal, or is written with `words`: a title, a note, a step's
-title, a link's label, a reading's `detail`. A string put together any other
-way does not compile. `noun` and `leaves` are literals only:
+A text is written whole, with `$names` where the values go: a title, a note,
+a step's title, a link's label, a reading's `detail`. One without values is a
+plain string, and one with values is a `phrase`:
 
 ```ts
 report.note("Already claimed");
-report.note(words`${words.amount(token, value)} sent to ${to}`);
+report.note(
+  phrase("$amount sent to $account", {
+    amount: tokenAmount(token, value),
+    account: to,
+  }),
+);
 ```
 
-Every value in the template is cleaned, so a token's symbol or an explorer's
-answer cannot write a link or markup in the console. The helpers read what
-they need only when the text is shown:
+It is the same text as the comment above a command written in EVML, where the
+values are its parameters:
 
-| Helper | Gives | When only the chain knows it |
-|---|---|---|
-| `words.amount(token, value)` | "100 USDC" | "USDC", "tokens" |
-| `words.token(address)` | "USDC" | "a token" |
-| `words.chain(id)` | "Gnosis" | |
-| `words.or(value, "an account")` | the value | "an account" |
-| `words.link(label, url)` | a link | |
-| `words.join(list, "and")` | "a, b and c" | |
+```evml
+# Send $amount to $account.
+def pay [amount: uint256 of $token  account: address  token: address = @token(USDC)] (
+  exec $token "transfer(address,uint256)" $account $amount
+)
+```
+
+What does not compile: a string put together any other way, a name without a
+value, a value that the text does not name, and a helper (`@name(...)`), which
+only a title in EVML can have. `noun` and `leaves` are literals only.
+
+Every value is cleaned, so a token's symbol or an explorer's answer cannot
+write a link or markup in the console. Some values say how they are shown, and
+read what they need only when the text is shown:
+
+| Value | Gives |
+|---|---|
+| `tokenAmount(token, value)` | "100 USDC"; "USDC" when the amount is known only on chain |
+| `tokenSymbol(address)` | "USDC" |
+| `chainName(id)` | "Gnosis" |
+| `webLink(url, label)` | a link, for `http` and `https` addresses only |
+| a list | "a, b and c" |
+| another `phrase` | its text, for a part that may be missing |
+| `undefined` | nothing |
+
+In a smart batch, a value that only the chain knows is said by its name:
+`$role` is "a role", and `$newOwner` "a new owner". So pick names that read
+well: `{ account: who }`, not `{ who }`. After its own noun it is not said twice:
+"Connect to the pool $pool" is "Connect to the pool (known when it runs)". In a
+title in EVML, `@orElse($who "an account")` says it in other words.
+
+Two cases are two whole texts, easier to read than one with a choice inside:
+
+```ts
+report.task(
+  isOn
+    ? phrase("Use $token as collateral", { token: tokenSymbol(token) })
+    : phrase("Stop using $token as collateral", { token: tokenSymbol(token) }),
+);
+```
 
 Write addresses and hashes whole: the console shortens them and adds a copy
 button.
@@ -74,7 +110,7 @@ A command that sends returns its task:
 
 ```ts
 return report
-  .task(words`Deposit ${words.amount(asset, value)}`)
+  .task(phrase("Deposit $amount", { amount: tokenAmount(asset, value) }))
   .send("approve", approvals, {
     noun: "approval",
     leaves: "The allowance stays",
@@ -113,7 +149,7 @@ task.done("Proof generated");
 const signature = await task.ask(
   "sign the permit",
   { type: "wallet", method: "eth_signTypedData_v4", params: [owner, data] },
-  { say: (status) => words`${status}\n\nToken ${token}` },
+  { say: (status) => phrase("$status\n\nToken $token", { status, token }) },
 );
 ```
 
@@ -168,7 +204,7 @@ return report
   counts once two readings agree.
 - `detail` is a literal only where the reading is written in the call, as
   here. A reading written apart, in a function that gives a `Stage`, says
-  each detail with `` words`…` ``.
+  each detail with `phrase`.
 - `carried(receipt)` tells what the task carries how it ended when the
   receipt already says (a vote started, the calls ran at once), before
   anything is read.

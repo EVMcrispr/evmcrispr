@@ -2,7 +2,7 @@ import type { Address, Hex } from "viem";
 import { decodeErrorResult, encodeFunctionData, parseAbi } from "viem";
 import type { InputParam } from "./erc8211";
 import { rawParam, staticCallParam, toWord } from "./erc8211";
-import { targetRead } from "./unchecked-words";
+import { firstWordOf, targetRead } from "./unchecked-words";
 
 /**
  * ABI of the ERC-8211-speaking primitives of the Assertions core (v2.0).
@@ -139,13 +139,18 @@ export function encodeRead(
 /** Encode `read(operators, selector, args)` — an Operations call composed
  *  from unresolved operands: the core resolves each operand and splices
  *  the values after the selector, then staticcalls the Operations contract
- *  and raw-returns the result. */
+ *  and raw-returns the result. Nothing follows the last one, so it needs no
+ *  cut to one word: Operations reads no further. */
 export function encodeOpRead(
   operators: Address,
   selector: Hex,
   args: readonly InputParam[],
 ): Hex {
-  return encodeRead(rawParam(toWord(BigInt(operators))), selector, args);
+  return encodeRead(
+    rawParam(toWord(BigInt(operators))),
+    selector,
+    args.map((arg, i) => (i === args.length - 1 ? firstWordOf(arg) : arg)),
+  );
 }
 
 /** Encode `get(target, selector, argumentTypes, args)` — a staticcall
@@ -212,7 +217,7 @@ export function encodeCond(
   then_: InputParam,
   else_: InputParam,
 ): Hex {
-  return encodeCore("cond", [c, then_, else_]);
+  return encodeCore("cond", [firstWordOf(c), then_, else_]);
 }
 
 /** Encode `orElse(a, b)` — resolve `a`; any revert selects `b`. */

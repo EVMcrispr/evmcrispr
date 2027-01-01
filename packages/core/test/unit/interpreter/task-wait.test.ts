@@ -5,10 +5,10 @@ import {
   type Action,
   type ActionOutcome,
   type CommandReport,
+  phrase,
   type Reading,
   type Stage,
   stageTiming,
-  words,
 } from "@evmcrispr/sdk";
 import { progressOf } from "@evmcrispr/test-utils/evml";
 import { MINED, runTasks, tx } from "./tasks";
@@ -241,7 +241,7 @@ describe("A task that waits", () => {
           report
             .task("Order", { showWhenConfirmed: false })
             .send("sign", tx())
-            .wait(1, { ...reading, unconfirmed: () => words`Prepared` }),
+            .wait(1, { ...reading, unconfirmed: () => phrase("Prepared") }),
       },
       "stub:go",
       { send: null },
@@ -267,7 +267,7 @@ describe("A task that waits", () => {
         go: async ({ report }) =>
           bridge(report, {
             ...reading,
-            simulated: () => words`Filled at its limit (simulated)`,
+            simulated: () => phrase("Filled at its limit (simulated)"),
           }),
       },
       "stub:fork (\n  stub:go\n)",
@@ -374,7 +374,7 @@ describe("What a reading says", () => {
           bridge(report, {
             read: () => async () => ({
               over: 2,
-              detail: words`Received 5 ${symbol}`,
+              detail: phrase("Received 5 $symbol", { symbol }),
               end: "done",
             }),
           }),

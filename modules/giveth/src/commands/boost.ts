@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 
 import type Giveth from "..";
 import { givethLogin } from "../utils/auth";
@@ -255,11 +255,17 @@ export default defineCommand<Giveth>({
         project: { id, slug: slugById.get(id) ?? String(id) },
       }));
       module.offchain.set(boostingsOverlayKey(userId), allocation);
-      const boosts = allocation.map(
-        (b) => words`${b.project.slug}: ${b.percentage}%`,
+      const boosts = allocation.map((b) =>
+        phrase("$slug: $percentage%", {
+          slug: b.project.slug,
+          percentage: b.percentage,
+        }),
       );
       report.note(
-        words`simulation: boosted ${words.join(boosts)} — applied to the simulation only, not sent to Giveth`,
+        phrase(
+          "simulation: boosted $boosts — applied to the simulation only, not sent to Giveth",
+          { boosts },
+        ),
       );
       return;
     }
@@ -270,7 +276,10 @@ export default defineCommand<Giveth>({
       .task("Set your boosts on Giveth", { listed: true })
       .plan(
         finalIds.map((id, i) => ({
-          title: words`${slugById.get(id) ?? `Project ${id}`}: ${finalPercentages[i]}%`,
+          title: phrase("$project: $percentage%", {
+            project: slugById.get(id) ?? `Project ${id}`,
+            percentage: finalPercentages[i],
+          }),
         })),
       );
     await task.work(

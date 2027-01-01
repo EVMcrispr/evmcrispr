@@ -1,9 +1,9 @@
 import type { Stage } from "@evmcrispr/sdk";
 import {
   matchingLogs,
+  phrase,
   receiptLogs,
   tokenVoteStage,
-  words,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
 import { parseAbi, toEventSelector } from "viem";
@@ -56,12 +56,14 @@ export function voteReader(
   vote: StartedVote | undefined,
 ): () => Promise<Stage> {
   return async () => {
-    if (!vote) return { detail: words`Confirmed`, end: "done" };
+    if (!vote) return { detail: phrase("Confirmed"), end: "done" };
     const { app, id } = vote;
     if (id === undefined || !vote.readable)
       return {
         detail:
-          id === undefined ? words`Put to a vote` : words`Vote ${id} started`,
+          id === undefined
+            ? phrase("Put to a vote")
+            : phrase("Vote $id started", { id }),
         end: "done",
       };
     const read = { address: app, abi: votingAbi } as const;
@@ -77,7 +79,7 @@ export function voteReader(
     const name = `Vote ${id}`;
     if (executed)
       return {
-        detail: words`${name} passed and executed`,
+        detail: phrase("$name passed and executed", { name }),
         amount: [100, 100],
         end: "done",
       };
@@ -94,7 +96,7 @@ export function voteReader(
       minTurnout: minQuorum,
       quorum: turnout > minQuorum,
       ends: start + voteTime,
-      next: words`It can be executed`,
+      next: phrase("It can be executed"),
     });
   };
 }

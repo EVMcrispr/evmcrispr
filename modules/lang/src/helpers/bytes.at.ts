@@ -1,11 +1,6 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
-import { byteIndex, byteRangeParam } from "../utils/byteIndex";
+import { byteIndex, byteRange } from "../utils/byteIndex";
 
 export default defineHelper<Lang>({
   name: "bytes.at",
@@ -43,20 +38,6 @@ export default defineHelper<Lang>({
         "@bytes.at! expects (call index), e.g. @bytes.at!($oracle::!{blob()(bytes)} 0)",
       );
     }
-    const arg = await chainArgWithLens(ctx, "bytes.at!", node.args[0]);
-    requireBytesLike(arg, "bytes.at!");
-    const source = lensedDataOperand(ctx, arg);
-    return {
-      kind: "call",
-      param: await byteRangeParam(
-        ctx,
-        source,
-        node.args[1],
-        undefined,
-        false,
-        true,
-      ),
-      cat: "Bytes",
-    };
+    return byteRange(ctx, node, "bytes.at!");
   },
 });

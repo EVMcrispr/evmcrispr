@@ -5,7 +5,7 @@ import {
   defineCommand,
   ErrorException,
   LONGEST_WAIT_SECONDS,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 
 import type AragonOSx from "..";
@@ -108,7 +108,7 @@ export default defineCommand<AragonOSx>({
     });
     const title = proposalTitle(opts.metadata, osxActions, pluginIdentifier);
     const task = report
-      .task(words`${title}`)
+      .task(phrase("$title", { title }))
       .send("propose", actions, { noun: "proposal" });
     if (adapter.immediate) return task;
 

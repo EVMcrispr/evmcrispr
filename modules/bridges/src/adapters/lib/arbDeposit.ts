@@ -4,7 +4,7 @@ import {
   clientFor,
   ErrorException,
   matchingLogs,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import {
@@ -24,7 +24,7 @@ import {
 } from "viem";
 import { arbitrum } from "viem/chains";
 import { ARB_BRIDGE, ARB_INBOX } from "../../addresses";
-import { received } from "../../utils/words";
+import { received } from "../../utils/phrases";
 import type { ClaimPlan, SentTransfer, TransferStage } from "../types";
 
 /**
@@ -335,20 +335,26 @@ export async function arbDepositStage(
       return {
         over: 0,
         end: "failed",
-        detail: words`The automatic redeem failed. Run \`bridges:claim\` on ${on} within 7 days`,
+        detail: phrase(
+          "The automatic redeem failed. Run `bridges:claim` on $chain within 7 days",
+          { chain: on },
+        ),
       };
     case "failed":
       return {
         over: 0,
         end: "failed",
-        detail: words`Its ticket on ${on} could not be created, or expired unredeemed`,
+        detail: phrase(
+          "Its ticket on $chain could not be created, or expired unredeemed",
+          { chain: on },
+        ),
       };
     default:
       return {
         over: 0,
         detail: findArbDeposits(logs).some((d) => d.kind === "retryable")
-          ? words`Waiting for its ticket on ${on}`
-          : words`On its way to ${on}`,
+          ? phrase("Waiting for its ticket on $chain", { chain: on })
+          : phrase("On its way to $chain", { chain: on }),
       };
   }
 }

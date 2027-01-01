@@ -1,0 +1,11 @@
+def module token (
+  # Burn $amount of $account.
+  # Consumes the allowance of the sender (ERC20Burnable burnFrom function).
+  def burn-from [
+    amount!: uint256 of $token!    # Amount in token units (wei)
+    token!: address                # Token address
+    from account!: address         # Account to burn from
+  ] (
+    exec $token! "burnFrom(address,uint256)" $account! $amount!
+  )
+)

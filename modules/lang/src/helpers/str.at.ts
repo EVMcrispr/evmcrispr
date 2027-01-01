@@ -1,18 +1,10 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
-import {
-  byteIndex,
-  byteRangeParam,
-  decodeStringSlice,
-} from "../utils/byteIndex";
+import { byteIndex, byteRange, decodeStringSlice } from "../utils/byteIndex";
 
 export default defineHelper<Lang>({
   name: "str.at",
+  inTitles: true,
   description:
     "Access one UTF-8 byte as a string; reject bytes belonging to multibyte characters.",
   compileDescription:
@@ -49,20 +41,6 @@ export default defineHelper<Lang>({
         "@str.at! expects (call index), e.g. @str.at!($pool::!{symbol()(string)} 0)",
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.at!", node.args[0]);
-    requireBytesLike(arg, "str.at!");
-    const source = lensedDataOperand(ctx, arg);
-    return {
-      kind: "call",
-      param: await byteRangeParam(
-        ctx,
-        source,
-        node.args[1],
-        undefined,
-        true,
-        true,
-      ),
-      cat: "String",
-    };
+    return byteRange(ctx, node, "str.at!");
   },
 });

@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { DELAY_MASTERCOPIES } from "../addresses";
 import {
@@ -62,7 +62,7 @@ export default defineCommand<Safe>({
 
     const delay = predictZodiacModuleAddress(mastercopy, initializer, salt);
 
-    report.note(words`Installing Delay modifier at ${delay}`);
+    report.note(phrase("Installing Delay modifier at $delay", { delay }));
 
     return report
       .task("Install the Delay modifier")

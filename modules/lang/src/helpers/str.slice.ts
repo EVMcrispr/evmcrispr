@@ -1,18 +1,10 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
-import {
-  byteIndex,
-  byteRangeParam,
-  decodeStringSlice,
-} from "../utils/byteIndex";
+import { byteIndex, byteRange, decodeStringSlice } from "../utils/byteIndex";
 
 export default defineHelper<Lang>({
   name: "str.slice",
+  inTitles: true,
   description:
     "Extract a UTF-8 byte range, with clamped indexes and complete characters.",
   compileDescription:
@@ -50,20 +42,6 @@ export default defineHelper<Lang>({
         "@str.slice! expects (call start end?), e.g. @str.slice!($pool::!{name()(string)} 0 5)",
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.slice!", node.args[0]);
-    requireBytesLike(arg, "str.slice!");
-    const source = lensedDataOperand(ctx, arg);
-    return {
-      kind: "call",
-      param: await byteRangeParam(
-        ctx,
-        source,
-        node.args[1],
-        node.args[2],
-        true,
-        false,
-      ),
-      cat: "String",
-    };
+    return byteRange(ctx, node, "str.slice!");
   },
 });

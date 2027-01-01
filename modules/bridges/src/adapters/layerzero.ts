@@ -4,8 +4,8 @@ import {
   clientFor,
   ErrorException,
   encodeAction,
+  phrase,
   rethrowUnanswered,
-  words,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -29,7 +29,7 @@ import {
   LZ_ENDPOINT_V2,
   OFT_BOOK,
 } from "../addresses";
-import { received } from "../utils/words";
+import { received } from "../utils/phrases";
 import {
   bytes32ToAddress,
   decodeLzPacket,
@@ -335,7 +335,7 @@ const layerzero: BridgeAdapter = {
       return {
         over: 0,
         end: "failed",
-        detail: words`Arrived but did not run. Anyone can retry it`,
+        detail: phrase("Arrived but did not run. Anyone can retry it"),
         links,
       };
     if (status && LZ_STUCK.includes(status))
@@ -344,11 +344,11 @@ const layerzero: BridgeAdapter = {
         end: "failed",
         detail:
           status === "BLOCKED"
-            ? words`Blocked by the configuration of the token's contracts`
-            : words`The token's contract on the destination dropped it`,
+            ? phrase("Blocked by the configuration of the token's contracts")
+            : phrase("The token's contract on the destination dropped it"),
         links,
       };
-    return { over: 0, detail: words`On its way`, links };
+    return { over: 0, detail: phrase("On its way"), links };
   },
 
   async buildClaim(_module, src) {

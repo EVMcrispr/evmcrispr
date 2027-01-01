@@ -1,5 +1,10 @@
 import type { Node } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import {
+  asWritten,
+  defineCommand,
+  ErrorException,
+  phrase,
+} from "@evmcrispr/sdk";
 
 import {
   ASSERT_WRAP_HINT,
@@ -104,9 +109,13 @@ export default defineCommand<Std>({
     // Checked by itself it has a line, with these words, in the entry of the
     // run's assertions; one that needs a transaction is a task like any other.
     return report
-      .task(text ? words`Check ${words.script(text)}` : "Check an assertion")
+      .task(
+        text
+          ? phrase("Check $text", { text: asWritten(text) })
+          : "Check an assertion",
+      )
       .send(
-        text ? words.script(text) : words`A check on ${action.to}`,
+        text ? asWritten(text) : phrase("A check on $to", { to: action.to }),
         action,
         { noun: "assertion" },
       );

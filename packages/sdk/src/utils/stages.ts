@@ -1,6 +1,6 @@
 import type { PublicClient } from "viem";
 import type { EntryHandle, Eta, Reading, Stage, Step } from "../types";
-import { type Words, words } from "./words";
+import { type Phrase, phrase } from "./phrase";
 
 /** The longest wait a box sits through. A longer one ends with its date. */
 export const LONGEST_WAIT_SECONDS = 3_600;
@@ -271,7 +271,7 @@ export interface TokenVote {
   /** When it ends, by the chain's clock. */
   ends: bigint;
   /** What follows "Passed with 58% support". */
-  next: Words;
+  next: Phrase;
 }
 
 /** Where a token vote that was not executed yet stands. */
@@ -302,7 +302,11 @@ export async function tokenVoteStage(
   ];
   if (vote.passed)
     return {
-      detail: words`${verdict("passed", "Passed")} with ${support} support. ${vote.next}`,
+      detail: phrase("$verdict with $support support. $next", {
+        verdict: verdict("passed", "Passed"),
+        support,
+        next: vote.next,
+      }),
       amount: [100, 100],
       end: "done",
     };
@@ -311,17 +315,28 @@ export async function tokenVoteStage(
   if (Date.now() / 1000 >= until && !vote.open)
     return {
       detail: quorum
-        ? words`${verdict("was rejected", "Rejected")} with ${support} support`
-        : words`${verdict("was rejected", "Rejected")}: quorum not reached`,
+        ? phrase("$verdict with $support support", {
+            verdict: verdict("was rejected", "Rejected"),
+            support,
+          })
+        : phrase("$verdict: quorum not reached", {
+            verdict: verdict("was rejected", "Rejected"),
+          }),
       amount,
       end: "failed",
     };
   return {
-    detail: words`${name ? words`${name}: ` : ""}${
-      yes * one > threshold * cast
-        ? words`${support} support`
-        : words`${support} of the ${percent(threshold, one)} support needed`
-    }${quorum ? "" : words`, quorum not reached yet`}`,
+    detail: phrase("$which$standing$missing", {
+      which: name ? phrase("$name: ", { name }) : "",
+      standing:
+        yes * one > threshold * cast
+          ? phrase("$support support", { support })
+          : phrase("$support of the $needed support needed", {
+              support,
+              needed: percent(threshold, one),
+            }),
+      missing: quorum ? "" : phrase(", quorum not reached yet"),
+    }),
     amount,
     eta: {
       label: "Vote ends in",

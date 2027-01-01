@@ -3,7 +3,7 @@ import {
   defineCommand,
   downloadProgress,
   ErrorException,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type Circom from "..";
 import { circuitName, compileCircomCached } from "../utils/circom";
@@ -113,7 +113,9 @@ export default defineCommand<Circom>({
         ? circuitName(String(opts.circom))
         : artifactName(String(opts.wasm));
     const task = report
-      .task(words`Prove ${name ?? "a circuit"} with Circom`)
+      .task(
+        phrase("Prove $circuit with Circom", { circuit: name ?? "a circuit" }),
+      )
       .plan([{ title: "prepare the circuit" }, { title: "prove it" }]);
     const { wasm, zkey, system } = await task.work(
       "prepare the circuit",
@@ -167,7 +169,10 @@ export default defineCommand<Circom>({
     module.setVariable(variable, JSON.stringify({ proof, publicSignals }));
     const count = publicSignals.length;
     task.done(
-      words`Proof generated with ${count} public signal${count === 1 ? "" : "s"}`,
+      phrase("Proof generated with $count public signal$plural", {
+        count,
+        plural: count === 1 ? "" : "s",
+      }),
     );
   },
 });

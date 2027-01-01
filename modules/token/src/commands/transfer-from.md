@@ -2,7 +2,7 @@
 title: "token:transfer-from"
 ---
 
-Transfer ERC20 tokens from one account to another, consuming the sender allowance.
+Transfer `amount` from `owner` to `recipient`. Sends ERC20 tokens of another account, consuming the allowance of the sender.
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 

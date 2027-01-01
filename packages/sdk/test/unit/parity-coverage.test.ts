@@ -40,7 +40,7 @@ function bothFacedHelpers(): { module: string; helper: string; md: string }[] {
         continue;
       }
       // The same shape the codegen keys on: a face at config top level.
-      const isRead = /\bdefineReadHelper\s*[<(]/.test(src);
+      const isRead = /\bdefine(Read|Value)Helper\s*[<(]/.test(src);
       if (!isRead && !/^ {2}compile:/m.test(src)) continue;
       if (!isRead && !/^ {2}(async )?run\(|^ {2}run:/m.test(src)) continue;
       out.push({

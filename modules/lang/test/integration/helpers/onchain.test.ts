@@ -922,7 +922,7 @@ assert @dbl!(${TOKEN}::!{cap()(uint256)}) > 100`,
         const { param } = d.decodeAssert(actions);
         d.expectConstraint(param, "Gte", 101n);
         const args = d.opReadOf(param, "mul(uint256,uint256)");
-        expect(d.staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(d.staticCallOf(d.cutReadOf(args[0])).target).to.equal(TOKEN);
         d.expectRawWord(args[1], 2n);
       },
     },
@@ -936,7 +936,7 @@ assert @sq!(${TOKEN}::!{cap()(uint256)}) > 4`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "mul(uint256,uint256)");
-        expect(d.staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(d.staticCallOf(d.cutReadOf(args[0])).target).to.equal(TOKEN);
         expect(d.staticCallOf(args[1]).target).to.equal(TOKEN);
       },
     },
@@ -951,7 +951,7 @@ assert @quad!(${TOKEN}::!{cap()(uint256)}) > 8`,
         d.expectRawWord(outer[1], 2n);
         const inner = d.opReadOf(outer[0], "mul(uint256,uint256)");
         d.expectRawWord(inner[1], 2n);
-        expect(d.staticCallOf(inner[0]).target).to.equal(TOKEN);
+        expect(d.staticCallOf(d.cutReadOf(inner[0])).target).to.equal(TOKEN);
       },
     },
     {

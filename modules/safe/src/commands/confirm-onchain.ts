@@ -1,9 +1,10 @@
-import type { Action, Words } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  type Phrase,
+  phrase,
 } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
@@ -160,12 +161,19 @@ export default defineCommand<Safe>({
           args: [approver, hash],
         });
     if (approved > 0n) {
-      report.note(words`${approver} already confirmed ${hash} on-chain`);
+      report.note(
+        phrase("$approver already confirmed $hash on-chain", {
+          approver,
+          hash,
+        }),
+      );
       return;
     }
     const approve = encodeAction(safe, "approveHash(bytes32)", [hash]);
-    const title = words`Confirm ${signableTitle(signable)}`;
-    const confirm = (title: Words, action: Action) =>
+    const title = phrase("Confirm $signable", {
+      signable: signableTitle(signable),
+    });
+    const confirm = (title: Phrase, action: Action) =>
       report
         .task(title)
         .send("approve its hash", action, { noun: "confirmation" });
@@ -224,7 +232,7 @@ export default defineCommand<Safe>({
     recordApproval(module, interpreters, chainId, safe, approver, hash);
     recordExecution(module, interpreters, chainId, ownerSafe);
     return confirm(
-      words`${title} as owner Safe ${ownerSafe}`,
+      phrase("$title as owner Safe $ownerSafe", { title, ownerSafe }),
       encodeExecTransaction(
         ownerSafe,
         confirmation.tx,

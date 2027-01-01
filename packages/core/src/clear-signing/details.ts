@@ -6,7 +6,6 @@ import {
   outsideText,
   type TransactionAction,
 } from "@evmcrispr/sdk";
-import type { SmartBatchAction } from "@evmcrispr/sdk/host";
 import { hasRuntimeValue, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import {
   type AbiFunction,
@@ -22,6 +21,7 @@ import {
   toFunctionSelector,
   toFunctionSignature,
 } from "viem";
+import { planOf } from "../plans";
 import { AFTER, describeCall, descriptorOf } from "./describe";
 import type { ClearSigningCopy, NameSource } from "./types";
 
@@ -109,12 +109,7 @@ const one = (
 
 /** Every call that an action sends, in order. None for what is not sent. */
 export function sentCalls(action: Action): SentCall[] {
-  const plan =
-    "executionPlan" in action && action.executionPlan
-      ? action.executionPlan
-      : (action as Partial<SmartBatchAction>).type === "smartBatch"
-        ? (action as unknown as SmartBatchAction).plan
-        : undefined;
+  const plan = planOf(action);
   if (plan)
     return plan.steps.flatMap((step): SentCall[] => {
       if (step.kind === "transaction")

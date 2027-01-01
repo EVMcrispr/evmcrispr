@@ -223,6 +223,23 @@ export class ModuleSchemaProvider {
     }
   }
 
+  /** Whether the title of a box may use a helper; undefined when that is not
+   *  known here, as with those written in EVML. */
+  async inTitles(
+    moduleName: string,
+    name: string,
+  ): Promise<boolean | undefined> {
+    const loader = this.#modules.get(moduleName)?.helpers[name];
+    if (!loader) return undefined;
+    try {
+      const fn = await resolveHelper(loader);
+      // One made by a definition of the script has no schema of errors.
+      return fn.definition || !fn.errors ? undefined : fn.inTitles === true;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Resolve a helper's `batchable` flag. Registry metadata first (codegen
    *  records declared `batchable: false` flags statically); modules
    *  regenerated before that metadata existed fall back to dynamically

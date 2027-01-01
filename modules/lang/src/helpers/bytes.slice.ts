@@ -1,11 +1,6 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
-import { byteIndex, byteRangeParam } from "../utils/byteIndex";
+import { byteIndex, byteRange } from "../utils/byteIndex";
 
 export default defineHelper<Lang>({
   name: "bytes.slice",
@@ -42,20 +37,6 @@ export default defineHelper<Lang>({
         "@bytes.slice! expects (call start end?), e.g. @bytes.slice!($oracle::!{blob()(bytes)} 0 4)",
       );
     }
-    const arg = await chainArgWithLens(ctx, "bytes.slice!", node.args[0]);
-    requireBytesLike(arg, "bytes.slice!");
-    const source = lensedDataOperand(ctx, arg);
-    return {
-      kind: "call",
-      param: await byteRangeParam(
-        ctx,
-        source,
-        node.args[1],
-        node.args[2],
-        false,
-        false,
-      ),
-      cat: "Bytes",
-    };
+    return byteRange(ctx, node, "bytes.slice!");
   },
 });

@@ -1,4 +1,4 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { encodeGuardChange } from "../utils";
 
@@ -35,7 +35,11 @@ export default defineCommand<Safe>({
     const safe = await module.resolveSafe();
     return report
       .task(
-        words`Set the ${kind} guard of Safe ${safe} to ${words.or(guard, "a contract")}`,
+        phrase("Set the $kind guard of Safe $safe to $contract", {
+          kind,
+          safe,
+          contract: guard,
+        }),
       )
       .send("set the guard", change, { noun: "change" });
   },

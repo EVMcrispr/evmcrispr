@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { findListPredecessor } from "../utils";
 import { ownersAfterPending } from "../utils/pending";
@@ -25,7 +25,11 @@ export default defineCommand<Safe>({
 
     return report
       .task(
-        words`Replace owner ${oldOwner} of Safe ${safe} with ${words.or(newOwner, "another")}`,
+        phrase("Replace owner $owner of Safe $safe with $newOwner", {
+          owner: oldOwner,
+          safe,
+          newOwner,
+        }),
       )
       .send(
         "replace the owner",

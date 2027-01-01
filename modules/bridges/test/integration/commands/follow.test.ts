@@ -2,7 +2,7 @@ import { progressOf, withoutBlocks } from "@evmcrispr/test-utils/evml";
 import "../../setup";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
-import { words } from "@evmcrispr/sdk";
+import { phrase } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import type { Log } from "viem";
 import { base, mainnet } from "viem/chains";
@@ -207,7 +207,7 @@ describe("Bridges > a claim made too early", () => {
   const CLAIM = `bridges:claim ${BURN_HASH} --from-chain mainnet --using NativeBridge`;
   const soon = (seconds: number): TransferStage => ({
     over: 0,
-    detail: words`Proven. Waiting to finalize`,
+    detail: phrase("Proven. Waiting to finalize"),
     eta: {
       label: "Finalizable in",
       due: "Finalizable any moment",
@@ -234,7 +234,7 @@ describe("Bridges > a claim made too early", () => {
     native.stage = async () => ({
       over: 1,
       end: "done",
-      detail: words`Finalized. 2.5 ETH received`,
+      detail: phrase("Finalized. 2.5 ETH received"),
     });
   }
   beforeEach(() => {

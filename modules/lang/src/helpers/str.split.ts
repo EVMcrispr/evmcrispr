@@ -1,19 +1,18 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand, rawParam, toWord } from "@evmcrispr/sdk/onchain";
+import { rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import {
   buildCall,
   callParam,
   canonicalArgSpec,
-  chainArgWithLens,
-  requireBytesLike,
 } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem } from "viem";
 import type Lang from "..";
 import { indexedNav, indexParam } from "../utils/genericCollections";
-import { stringArg } from "../utils/onchain";
+import { byteSource, stringArg } from "../utils/onchain";
 
 export default defineHelper<Lang>({
   name: "str.split",
+  inTitles: true,
   description:
     "Split a string by a delimiter into an array of strings, or select one segment when an index is given.",
   compileDescription:
@@ -58,8 +57,7 @@ export default defineHelper<Lang>({
         "@str.split! expects (call delimiter index), e.g. @str.split!($pool::!{name()(string)} ` ` 1) — segment indexes count from the start (0, 1, …) or from the end (-1, -2, …)",
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.split!", node.args[0]);
-    requireBytesLike(arg, "str.split!");
+    const source = await byteSource(ctx, "str.split!", node.args[0]);
     const { part: delimiter, text: delimiterText } = await stringArg(
       ctx,
       node.args[1],
@@ -84,7 +82,7 @@ export default defineHelper<Lang>({
               "param" in delimiter ? delimiter.param : delimiter,
             );
       const call = buildCall(ctx, fn, [
-        canonicalArgSpec(ctx, { type: "bytes" }, lensedDataOperand(ctx, arg)),
+        canonicalArgSpec(ctx, { type: "bytes" }, source),
         delim,
       ]);
       const param = callParam(

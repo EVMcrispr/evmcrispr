@@ -1,4 +1,10 @@
-import { defineCommand, encodeAction, fieldItem, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  fieldItem,
+  phrase,
+  tokenAmount,
+} from "@evmcrispr/sdk";
 import {
   approvalsFor,
   getSmartCompileContext,
@@ -80,7 +86,7 @@ export default defineCommand<Giveth>({
         staked,
       });
     return report
-      .task(words`Stake ${words.amount(giv, staked)}`)
+      .task(phrase("Stake $amount", { amount: tokenAmount(giv, staked) }))
       .send("stake", [...approvals, stakeAction], { noun: "stake" });
   },
 });

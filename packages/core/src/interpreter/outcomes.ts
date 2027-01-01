@@ -1,4 +1,6 @@
 import type { Action, ActionOutcome } from "@evmcrispr/sdk";
+import { plannedActions } from "@evmcrispr/sdk/host";
+import { planOf } from "../plans";
 
 type Carrier =
   | { kind: "actions"; actions: Action[] }
@@ -162,4 +164,29 @@ export class OutcomeRegistry {
   #changed(): void {
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** The calls of a smart block end as the transaction that sends them. One
+ *  that waits for a condition may not have run, and only the chain knows. */
+export function linkPlan(outcomes: OutcomeRegistry, action: Action): void {
+  const plan = planOf(action);
+  if (!plan) return;
+  const planned = plannedActions(plan);
+  const of = (conditional: boolean) =>
+    planned.flatMap((one) =>
+      one.conditional === conditional ? [one.action] : [],
+    );
+  outcomes.link(of(false), [action]);
+  if (of(true).length)
+    outcomes.carry(
+      of(true),
+      outcomes.outcomeOf([action]).then((outcome) =>
+        outcome.kind === "confirmed"
+          ? {
+              kind: "unknown",
+              reason: "Sent. It ran only if its condition held",
+            }
+          : outcome,
+      ),
+    );
 }

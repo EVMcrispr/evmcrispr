@@ -5,15 +5,16 @@ import type {
   EntryHandle,
   Module,
   NodesInterpreters,
+  Phrase,
   Reading,
   Report,
   RpcAction,
   Stage,
   Step,
   TransactionAction,
-  Words,
 } from "@evmcrispr/sdk";
 import {
+  asWritten,
   ControlFlowSignal,
   descriptionOf,
   ErrorException,
@@ -23,7 +24,6 @@ import {
   isSmartBatchAction,
   isTransactionAction,
   outsideText,
-  words,
 } from "@evmcrispr/sdk";
 import type {
   AskOptions,
@@ -33,15 +33,14 @@ import type {
   ProgressAmount,
   ReadStages,
   ReturnedTask,
-  SendOptions,
   StepOptions,
   TaskOptions,
   WorkOptions,
 } from "@evmcrispr/sdk/host";
 import {
   type ReadStage,
+  readPhrase,
   readStages,
-  readWords,
   returned,
   sendInline,
   stageEnd,
@@ -71,7 +70,15 @@ export interface TaskInput extends ReportInput {
   carry(inner: Action[], outcome: Promise<ActionOutcome>, id?: string): void;
 }
 
-type Text = Words | string;
+type Text = Phrase | string;
+
+// What a command gives, once its texts were checked to be literals there.
+type AnyStep = Omit<PlannedStep, "title"> & { title: Text };
+type AnySend = { noun?: string; leaves?: string };
+type AnyStage<R> = Omit<Stage<R>, "detail"> & { detail: Text };
+type AnyReading<R = unknown> = Omit<Reading<R>, "read"> & {
+  read(...given: Parameters<Reading["read"]>): () => Promise<AnyStage<R>>;
+};
 
 /** What a reading is given: it is made again and again, of a new block. */
 const liveClient = (module: Module) =>
@@ -92,7 +99,7 @@ const isSent = (action: Action): action is TransactionAction | RpcAction =>
 interface Sent {
   does: Text;
   actions: Action[];
-  options: SendOptions;
+  options: AnySend;
 }
 
 /** Steps a call has: those from `at`. */
@@ -112,7 +119,7 @@ class RunTask implements ReturnedTask {
   /** Its title, once read. */
   #named?: Promise<string>;
   #name = "";
-  /** Words still being read. */
+  /** Texts still being read. */
   #reading: Promise<void>[] = [];
 
   #steps: Step[] = [];
@@ -121,7 +128,7 @@ class RunTask implements ReturnedTask {
   /** The steps of its transactions. */
   #sendAt: number[] = [];
   #sends: Sent[] = [];
-  #wait?: { at: number; reading: Reading };
+  #wait?: { at: number; reading: AnyReading };
   #carried?: { inner: Action[]; notExecuted?: string };
 
   /** One of its actions is a `wait`. */
@@ -162,7 +169,7 @@ class RunTask implements ReturnedTask {
 
   // -- What a command says ---------------------------------------------------
 
-  plan(steps: PlannedStep<string>[]): this {
+  plan(steps: AnyStep[]): this {
     for (const { title, done, href } of steps) {
       const step: Step = { state: done ? "done" : "pending" };
       if (href) step.href = href;
@@ -183,7 +190,7 @@ class RunTask implements ReturnedTask {
       throw new ErrorException("a task asks for one transaction at a time");
     return this.#during(does, options, failed, async () => {
       names.request(action, this.#lazy(), {
-        say: say && ((status) => readWords(say(words.script(status)), module)),
+        say: say && ((status) => readPhrase(say(asWritten(status)), module)),
         failed: (reason) => failed?.(reason) ?? reason,
       });
       if (isSent(action)) return sendInline(module, interpreters, action);
@@ -203,7 +210,7 @@ class RunTask implements ReturnedTask {
   ): Promise<R> {
     try {
       return await this.#during(does, options, failed, async (place) => {
-        const doing = upperFirst(await readWords(does, this.#input.module));
+        const doing = upperFirst(await readPhrase(does, this.#input.module));
         const busy = this.#filling(place);
         let said = false;
         const running = run((words, amount) => {
@@ -227,11 +234,7 @@ class RunTask implements ReturnedTask {
     }
   }
 
-  send(
-    does: Text,
-    actions: Action | Action[],
-    options: SendOptions = {},
-  ): this {
+  send(does: Text, actions: Action | Action[], options: AnySend = {}): this {
     const list = Array.isArray(actions) ? actions : [actions];
     this.#sends.push({ does, actions: list, options });
     for (const action of list) {
@@ -243,7 +246,7 @@ class RunTask implements ReturnedTask {
 
   async until<R>(
     steps: number | Text[],
-    { read, ...reading }: Reading<R, string>,
+    { read, ...reading }: AnyReading<R>,
   ): Promise<R> {
     let why: string | undefined;
     const run = async (place: Place | undefined): Promise<R> => {
@@ -294,7 +297,7 @@ class RunTask implements ReturnedTask {
     );
   }
 
-  wait(steps: number | Text[], reading: Reading<unknown, string>): this {
+  wait(steps: number | Text[], reading: AnyReading): this {
     if (this.#wait) throw new ErrorException("a task waits once, at its end");
     const { at } = this.#take({
       steps: typeof steps === "number" ? steps : steps.length,
@@ -365,7 +368,7 @@ class RunTask implements ReturnedTask {
           ...sent,
         };
         names.step(action, {
-          does: () => readWords(does, this.#input.module),
+          does: () => readPhrase(does, this.#input.module),
           noun: noun ?? "transaction",
           ...(leaves ? { leaves } : {}),
         });
@@ -564,13 +567,11 @@ class RunTask implements ReturnedTask {
   }
 
   /** A reading whose stages come with their text read. */
-  #readText<R>(
-    next: () => Promise<Stage<R, string>>,
-  ): () => Promise<ReadStage<R>> {
+  #readText<R>(next: () => Promise<AnyStage<R>>): () => Promise<ReadStage<R>> {
     const { module } = this.#input;
     return async () => {
       const stage = await next();
-      return { ...stage, detail: await readWords(stage.detail, module) };
+      return { ...stage, detail: await readPhrase(stage.detail, module) };
     };
   }
 
@@ -616,13 +617,15 @@ class RunTask implements ReturnedTask {
   // -- The entry -------------------------------------------------------------
 
   #read(text: Text, then: (read: string) => void): void {
-    const read = readWords(text, this.#input.module);
+    const read = readPhrase(text, this.#input.module);
     if (typeof read === "string") then(read);
     else this.#reading.push(read.then(then));
   }
 
   async #readTitle(): Promise<string> {
-    this.#named ??= Promise.resolve(readWords(this.#title, this.#input.module));
+    this.#named ??= Promise.resolve(
+      readPhrase(this.#title, this.#input.module),
+    );
     this.#name = await this.#named;
     return this.#name;
   }
@@ -755,12 +758,12 @@ class RunTask implements ReturnedTask {
         settle(outcome);
         return this.#unconfirmed(
           outcome as Exclude<ActionOutcome, { kind: "confirmed" }>,
-          instead && (await readWords(instead, module)),
+          instead && (await readPhrase(instead, module)),
         );
       }
       if (simulation) {
         settle(outcome);
-        return entry.done(await readWords(reading.simulated!(), module));
+        return entry.done(await readPhrase(reading.simulated!(), module));
       }
       if (confirmed) {
         this.#markSent();

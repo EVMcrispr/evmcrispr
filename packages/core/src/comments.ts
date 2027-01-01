@@ -1,4 +1,5 @@
 import type { Node } from "@evmcrispr/sdk";
+import { namedIn } from "@evmcrispr/sdk/host";
 
 const COMMENT_LINE = /^\s*#+(.*)$/;
 
@@ -16,43 +17,101 @@ export function commentAbove(
   return text.join("\n").trim() || undefined;
 }
 
-/** A parameter named in a description: `$newOwner`, `$newOwner!`. */
+/** A name in a description. */
 const NAMED = /\$([\p{L}_][\p{L}\p{N}_-]*)!?/gu;
 
 /** The name of a parameter as it is said: without what marks a live one. */
 export const plainName = (name: string): string => name.replace(/!$/, "");
 
-/** Splits `text` at the parameters it names, `names` being the plain ones: a
- *  text for what is written and `{ name }` for a parameter. A name that is no
- *  parameter stays in the text. */
-export function namedIn(
-  text: string,
-  names: readonly string[],
-): (string | { name: string; at: number; length: number })[] {
-  const parts: (string | { name: string; at: number; length: number })[] = [];
+/** A helper in a title, `@token:symbol($token)`, as it is written. */
+export interface TitleHelper {
+  helper: string;
+  /** Without what is in its parentheses: "token:symbol". */
+  called: string;
+  at: number;
+}
+
+/** Not `@me`, nor an address of mail: a helper has its parentheses. */
+const HELPER = /(?<![\p{L}\p{N}_@.])@((?:[a-zA-Z-]+:)?[a-zA-Z][\w.-]*!?)\(/gu;
+
+/** Splits the title of a box, the first line of a description, at the helpers
+ *  in it. One that is not closed stays in the text. */
+export function helpersIn(title: string): (string | TitleHelper)[] {
+  const parts: (string | TitleHelper)[] = [];
   let from = 0;
-  for (const match of text.matchAll(NAMED)) {
-    let [written, name] = match;
-    // "$first-$last": a name does not end with a dash, nor does "$fee-free"
-    // name another parameter than `fee`.
-    while (!names.includes(name) && name.includes("-")) {
-      name = name.slice(0, name.lastIndexOf("-"));
-      written = `$${name}`;
-    }
-    if (!names.includes(name)) continue;
-    parts.push(text.slice(from, match.index));
-    parts.push({ name, at: match.index, length: written.length });
-    from = match.index + written.length;
+  for (const match of title.matchAll(HELPER)) {
+    if (match.index < from) continue;
+    const end = closing(title, match.index + match[0].length);
+    if (end === undefined) continue;
+    parts.push(title.slice(from, match.index), {
+      helper: title.slice(match.index, end),
+      called: match[1],
+      at: match.index,
+    });
+    from = end;
   }
-  parts.push(text.slice(from));
+  parts.push(title.slice(from));
   return parts.filter((part) => part !== "");
 }
 
-/** A description where there are no values: `$newOwner` reads "newOwner". */
-export const withoutMarks = (text: string, names: readonly string[]): string =>
-  namedIn(text, names)
-    .map((part) => (typeof part === "string" ? part : part.name))
-    .join("");
+/** Where the parenthesis opened before `from` ends, outside of quotes. */
+function closing(text: string, from: number): number | undefined {
+  let open = 1;
+  let quote = "";
+  for (let i = from; i < text.length; i++) {
+    const char = text[i];
+    if (char === "\\") i++;
+    else if (quote) quote = char === quote ? "" : quote;
+    else if (char === '"' || char === "'") quote = char;
+    else if (char === "(") open++;
+    else if (char === ")" && --open === 0) return i + 1;
+  }
+  return undefined;
+}
+
+/** The first branch of an `@orElse(...)`: a parameter or a helper. */
+function firstOfOrElse(helper: string): string | undefined {
+  const [, rest] = /^@(?:std:)?orElse\(\s*(.*)$/.exec(helper) ?? [];
+  if (!rest) return undefined;
+  const called = /^@[\w.:-]+\(/.exec(rest);
+  return called
+    ? rest.slice(0, closing(rest, called[0].length))
+    : /^\$[\w-]+/.exec(rest)?.[0];
+}
+
+/** A description where there are no values: `$newOwner` reads "newOwner", a
+ *  helper as the parameters it is given, and `@ifElse($on ? Approve : Revoke)`
+ *  as "Approve or Revoke". `mark` writes the name of a parameter. */
+export function withoutMarks(
+  text: string,
+  names: readonly string[],
+  mark: (name: string) => string = (name) => name,
+): string {
+  const plain = (part: string) =>
+    namedIn(part, names)
+      .map((piece) => (typeof piece === "string" ? piece : mark(piece.name)))
+      .join("");
+  const [title, ...rest] = text.split("\n");
+  const said = helpersIn(title).map((part) => {
+    if (typeof part === "string") return plain(part);
+    // What it says when it can is what describes it.
+    const first = firstOfOrElse(part.helper);
+    if (first) return withoutMarks(first, names, mark);
+    const [, then, otherwise] =
+      /^@(?:std:)?ifElse\([^?]*\s\?\s+([^?]*?)\s+:\s+([^?]*?)\s*\)$/.exec(
+        part.helper,
+      ) ?? [];
+    if (then !== undefined)
+      return plain(`${then} or ${otherwise}`.replace(/["']/g, ""));
+    const given = new Set(
+      namedIn(part.helper, names).flatMap((piece) =>
+        typeof piece === "string" ? [] : [mark(piece.name)],
+      ),
+    );
+    return [...given].join(", ") || part.helper;
+  });
+  return [said.join(""), ...rest.map(plain)].join("\n");
+}
 
 /** The names in the title of a definition (the first line of the comment
  *  above it) that are no parameters, with their place in the script. */

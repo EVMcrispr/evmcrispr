@@ -5,8 +5,8 @@ import {
   ErrorException,
   encodeAction,
   fetchJson,
+  phrase,
   rethrowUnanswered,
-  words,
 } from "@evmcrispr/sdk";
 import {
   smartAbiParameters,
@@ -28,9 +28,9 @@ import {
   CCIP_SELECTOR_TO_CHAIN,
   CCIP_SELECTORS,
 } from "../addresses";
+import { received } from "../utils/phrases";
 import type { SourceTx } from "../utils/receipts";
 import { creditToken } from "../utils/sim";
-import { received } from "../utils/words";
 import { decodeCcipMessageSent } from "./lib/ccipMessage";
 import type {
   BridgeAdapter,
@@ -233,10 +233,10 @@ const ccip: BridgeAdapter = {
       return {
         over: 0,
         end: "failed",
-        detail: words`Arrived but did not run. It needs a manual execution`,
+        detail: phrase("Arrived but did not run. It needs a manual execution"),
         links,
       };
-    return { over: 0, detail: words`On its way`, links };
+    return { over: 0, detail: phrase("On its way"), links };
   },
 
   async buildClaim(_module, src) {

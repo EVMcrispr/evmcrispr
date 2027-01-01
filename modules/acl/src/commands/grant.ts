@@ -3,9 +3,9 @@ import {
   ErrorException,
   encodeAction,
   Num,
+  phrase,
 } from "@evmcrispr/sdk";
 import type AccessControl from "..";
-import { named } from "../named";
 import { resolveSmartRole } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -54,28 +54,28 @@ export default defineCommand<AccessControl>({
           "--delay only applies to AccessManager numeric role ids; AccessControl roles have no execution delay",
         );
       }
-      return named(
-        report,
-        encodeAction(target, "grantRole(bytes32,address)", [
-          resolved.role,
-          account,
-        ]),
-        "Grant a role to",
-        account,
-        { does: "grant the role", noun: "grant" },
-      );
+      return report
+        .task(phrase("Grant a role to $account", { account }))
+        .send(
+          "grant the role",
+          encodeAction(target, "grantRole(bytes32,address)", [
+            resolved.role,
+            account,
+          ]),
+          { noun: "grant" },
+        );
     }
 
-    return named(
-      report,
-      encodeAction(target, "grantRole(uint64,address,uint32)", [
-        resolved.roleId,
-        account,
-        opts.delay ?? Num.fromBigInt(0n),
-      ]),
-      "Grant a role to",
-      account,
-      { does: "grant the role", noun: "grant" },
-    );
+    return report
+      .task(phrase("Grant a role to $account", { account }))
+      .send(
+        "grant the role",
+        encodeAction(target, "grantRole(uint64,address,uint32)", [
+          resolved.roleId,
+          account,
+          opts.delay ?? Num.fromBigInt(0n),
+        ]),
+        { noun: "grant" },
+      );
   },
 });

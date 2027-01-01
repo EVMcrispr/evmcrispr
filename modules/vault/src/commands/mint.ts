@@ -2,7 +2,8 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -66,7 +67,11 @@ export default defineCommand<Vault>({
       [amount, receiver],
     );
     return report
-      .task(words`Mint vault shares for ${words.amount(asset, required)}`)
+      .task(
+        phrase("Mint vault shares for $amount", {
+          amount: tokenAmount(asset, required),
+        }),
+      )
       .send(
         "mint the shares",
         [

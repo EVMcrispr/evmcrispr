@@ -6,9 +6,10 @@ import {
   encodeAction,
   fieldItem,
   Num,
+  phrase,
   timeUnits,
   tokenAmountFormatter,
-  words,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type { Abi, Address } from "viem";
@@ -307,7 +308,9 @@ export default defineCommand<Giveth>({
         ),
       );
     const task = report.task(
-      words`Recurring donation of ${words.token(superToken)}`,
+      phrase("Recurring donation of $token", {
+        token: tokenSymbol(superToken),
+      }),
     );
     const hashes = await sendNow(task, sends, chainId);
     // Over, whatever happens to its record.
@@ -338,7 +341,9 @@ export default defineCommand<Giveth>({
 
     const records: Parameters<typeof saveOnGiveth>[2] = [
       {
-        label: words`Recurring donation to ${boosted.slug}`,
+        label: phrase("Recurring donation to $project", {
+          project: boosted.slug,
+        }),
         save: () =>
           save(
             {

@@ -1,5 +1,5 @@
-import type { Reading, Stage, Words } from "@evmcrispr/sdk";
-import { stageTiming, words } from "@evmcrispr/sdk";
+import type { Reading, Stage } from "@evmcrispr/sdk";
+import { chainName, type Phrase, phrase, stageTiming } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import type Bridges from "..";
 import type { BridgeAdapter, SentTransfer } from "../adapters/types";
@@ -16,8 +16,14 @@ export function transferTitle(
   srcChainId: number,
   dstChainId: number,
   amount?: string,
-): Words {
-  return words`${verb} ${amount ? words`${amount} ` : ""}${words.chain(srcChainId)} → ${words.chain(dstChainId)} (${adapter.label ?? adapter.name})`;
+): Phrase {
+  return phrase("$verb $sum$srcChain → $dstChain ($bridge)", {
+    verb,
+    sum: amount ? phrase("$amount ", { amount }) : "",
+    srcChain: chainName(srcChainId),
+    dstChain: chainName(dstChainId),
+    bridge: adapter.label ?? adapter.name,
+  });
 }
 
 /** The transaction a confirmed send went out in. */
@@ -73,13 +79,15 @@ export function transferReading(
       return async (): Promise<Stage> => {
         if (!hash)
           return {
-            detail: words`Sent. \`@bridges:status\` says where it stands`,
+            detail: phrase("Sent. `@bridges:status` says where it stands"),
             end: "done",
           };
         src ??= await findSourceReceipt(module, hash, srcChainId);
         if (holdsSeveral(adapter, src))
           return {
-            detail: words`Sent. Its transaction holds other transfers too, so it is not followed here`,
+            detail: phrase(
+              "Sent. Its transaction holds other transfers too, so it is not followed here",
+            ),
             end: "done",
           };
         const stage = await adapter.stage(module, src, sent);

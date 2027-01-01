@@ -1,7 +1,6 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import { smartSignatureCall } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
-import { named } from "../named";
 
 export default defineCommand<AccessControl>({
   smartSupport: { kind: "runtime" },
@@ -45,16 +44,18 @@ export default defineCommand<AccessControl>({
     { manager, caller, target, signature, params },
     { report },
   ) {
-    return named(
-      report,
-      encodeAction(manager, "cancel(address,address,bytes)", [
-        caller,
-        target,
-        smartSignatureCall(module, signature, params ?? []),
-      ]),
-      "Cancel the scheduled call to",
-      target,
-      { does: "cancel the call", noun: "cancellation" },
-    );
+    return report
+      .task(
+        phrase("Cancel the scheduled call to $contract", { contract: target }),
+      )
+      .send(
+        "cancel the call",
+        encodeAction(manager, "cancel(address,address,bytes)", [
+          caller,
+          target,
+          smartSignatureCall(module, signature, params ?? []),
+        ]),
+        { noun: "cancellation" },
+      );
   },
 });

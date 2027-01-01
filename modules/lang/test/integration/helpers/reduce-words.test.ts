@@ -283,6 +283,12 @@ function templateOf(call: Awaited<ReturnType<typeof collectionCall>>): Hex {
   return `0x${call.literal.slice(at + 64, at + 64 + length * 2)}`;
 }
 
+const staticCall = (param: InputParam) =>
+  decodeAbiParameters(
+    [{ type: "address" }, { type: "bytes" }],
+    param.paramData,
+  ) as [Hex, Hex];
+
 describe("@lang reductions > routing", () => {
   const client = getPublicClient();
   beforeAll(async () => {
@@ -343,10 +349,15 @@ describe("@lang reductions > routing", () => {
     // Six literal head words, then the bound as its own resolved operand.
     expect(call.segments[0].paramData.length).toBe(2 + 6 * 64);
     expect(call.segments[1].fetcherType).toBe(1);
-    const [boundTarget, boundData] = decodeAbiParameters(
-      [{ type: "address" }, { type: "bytes" }],
-      call.segments[1].paramData,
-    ) as [Hex, Hex];
+    // Cut to its first word: whatever else the contract answers stays out.
+    const cut = decodeFunctionData({
+      abi: CORE_ABI,
+      data: staticCall(call.segments[1])[1],
+    });
+    expect(cut.functionName).toBe("pick");
+    const [boundTarget, boundData] = staticCall(
+      cut.args![0] as unknown as InputParam,
+    );
     expect(getAddress(boundTarget)).toBe(getAddress(TOKEN));
     expect(boundData).toBe(toFunctionSelector("function getValue()"));
     expect(call.word(5)).toBe(BigInt(REDUCE_CMP.GT));

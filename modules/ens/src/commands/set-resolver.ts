@@ -1,5 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Ens from "..";
 import { nameWrapperMap, registryMap, requireAddress } from "../addresses";
 import { v2Name } from "../ethRegistry";
@@ -26,7 +26,10 @@ export default defineCommand<Ens>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Set the resolver of ${words.or(name, "the name")} to ${words.or(resolver, "a contract")}`,
+          phrase("Set the resolver of $name to $contract", {
+            name,
+            contract: resolver,
+          }),
         )
         .send("set the resolver", actions, { noun: "change" });
 

@@ -1,0 +1,620 @@
+/**
+ * A value written once for both faces of a helper: `@name` works it out when
+ * the script is built, `@name!` compiles it for when the assertion runs.
+ *
+ * It is made of a few operations: reads, arithmetic, a comparison, a choice and
+ * a fallback. What an author does around them (look up a market,
+ * check that a token is listed) is ordinary code that runs while the script is
+ * built. A helper that needs more than this, such as a loop, writes its
+ * `compile` by hand.
+ *
+ * Both faces go through the same functions, which calculate where the operands
+ * are known and compile where one is not, so a sum cannot mean two things.
+ */
+import type { Abi, AbiFunction, AbiParameter, Address, Hex } from "viem";
+import { getAbiItem } from "viem";
+import { ErrorException, isChainFailure } from "../errors";
+import type { Module } from "../Module";
+import type { HelperFunction, Node } from "../types";
+import { checkedRange } from "../utils/checkedArithmetic";
+import { valueEq } from "../utils/compare";
+import { defineHelper, type HelperConfigShared } from "../utils/defineHelper";
+import { encodeCalldata, type Param } from "../utils/encoders";
+import { chainLabel } from "../utils/format";
+import { Num } from "../utils/Num";
+import { coerceArgType, validateArgType } from "../utils/schema";
+import { ask } from "./ask";
+import {
+  arithCombine,
+  branchCompatible,
+  categoryFromAbiType,
+  cmpCombine,
+  compileOperand,
+  constBigInt,
+  constOperand,
+  coreCall,
+  materializeWord,
+  operandNode,
+  opReadParam,
+  scaleOf,
+  signedAlike,
+} from "./compile";
+import { encodeCond, encodeOrElse } from "./core";
+import { type InputParam, rawParam, staticCallParam, toWord } from "./erc8211";
+import {
+  checkedWordParam,
+  firstWordOf,
+  firstWordParam,
+  uncheckedWord,
+} from "./narrow-words";
+import { OP_SELECTORS } from "./operators";
+import { callReadOperand, isLiveArg, type ReadTarget } from "./reads";
+import type { CompileCtx, Operand } from "./types";
+
+type ArithOpName = Parameters<typeof arithCombine>[1];
+type Known = Extract<Operand, { kind: "const" }>;
+
+/** What a value may be written with: another one, or something the module
+ *  knows already. */
+export type ValueInput = Value | Param;
+
+interface Read {
+  kind: "read";
+  target: ValueInput;
+  abi: Abi;
+  fn: AbiFunction;
+  args: readonly ValueInput[];
+  /** The type of the value it is. */
+  type: string;
+  word?: number;
+  decimals?: number;
+}
+
+interface PlainOnly {
+  kind: "plainOnly";
+  inputs: readonly ValueInput[];
+  compute: (...inputs: any[]) => Param | Promise<Param>;
+  refusal?: string;
+}
+
+type Expression =
+  | { kind: "known"; value: Param }
+  | { kind: "live"; operand: Operand }
+  | Read
+  | { kind: "arith"; op: ArithOpName; a: ValueInput; b: ValueInput }
+  | { kind: "mulDiv"; a: ValueInput; b: ValueInput; c: ValueInput }
+  | { kind: "compare"; op: "Gt" | "Eq" | "Ne"; a: ValueInput; b: ValueInput }
+  | { kind: "orStop"; a: ValueInput; holds: ValueInput; message: string }
+  | { kind: "when"; condition: ValueInput; a: ValueInput; b: ValueInput }
+  | { kind: "orElse"; a: ValueInput; b: ValueInput }
+  | PlainOnly;
+
+/** A value that may be known only when the assertion runs. It says nothing of
+ *  itself to the code that handles it, which is the same on both faces. */
+export class Value {
+  constructor(readonly expression: Expression) {}
+}
+
+const make = (expression: Expression): Value => new Value(expression);
+const wrap = (input: ValueInput): Value =>
+  input instanceof Value ? input : make({ kind: "known", value: input });
+
+/** Whether a value is known already, and is this one. One that is live is not
+ *  known to be anything. */
+export const knownToBe = (value: ValueInput, other: Param): boolean => {
+  const { expression } = wrap(value);
+  return expression.kind === "known" && valueEq(expression.value, other);
+};
+
+export interface ReadOptions {
+  /** Which value of the answer it is, when there are several, by its name in
+   *  the abi or its place. The fields of a struct count as values. */
+  word?: string | number;
+  /** How many decimals the contract keeps the number with. */
+  decimals?: number;
+}
+
+/** What a function of a contract answers. The contract and the arguments may
+ *  be live. */
+export function read(
+  target: ValueInput,
+  abi: Abi,
+  name: string,
+  args: readonly ValueInput[] = [],
+  { word: which, decimals }: ReadOptions = {},
+): Value {
+  const fn = getAbiItem({ abi, name }) as AbiFunction | undefined;
+  if (!fn) throw new ErrorException(`the abi has no function ${name}`);
+  if (fn.inputs.length !== args.length)
+    throw new ErrorException(`${name} takes ${fn.inputs.length} argument(s)`);
+  if (which === undefined) {
+    const [output, ...others] = fn.outputs;
+    if (!output || others.length > 0)
+      throw new ErrorException(`which of the values of ${name} is not clear`);
+    const { type } = output;
+    return make({ kind: "read", target, abi, fn, args, type, decimals });
+  }
+  const words = wordsOf(fn.outputs);
+  const places = words.flatMap((w, i) =>
+    which === i || which === w.name ? [i] : [],
+  );
+  if (places.length !== 1)
+    throw new ErrorException(`which of the values of ${name} is not clear`);
+  const [word] = places;
+  const { type } = words[word];
+  return make({ kind: "read", target, abi, fn, args, type, word, decimals });
+}
+
+const ONE_WORD = /^(u?int\d*|address|bool|bytes\d+)$/;
+
+/** The words an answer is made of, those of its structs included. */
+const wordsOf = (params: readonly AbiParameter[]): AbiParameter[] =>
+  params.flatMap((param) => {
+    if ("components" in param && param.type === "tuple")
+      return wordsOf(param.components);
+    if (ONE_WORD.test(param.type)) return [param];
+    throw new ErrorException(`a ${param.type} is not one word`);
+  });
+
+/** The values of a decoded answer, in the order of {@link wordsOf}. */
+const flat = (
+  params: readonly AbiParameter[],
+  values: readonly unknown[],
+): unknown[] =>
+  params.flatMap((param, i) => {
+    if (!("components" in param)) return [values[i]];
+    const value = values[i] as unknown[] & Record<string, unknown>;
+    return flat(
+      param.components,
+      Array.isArray(value)
+        ? value
+        : param.components.map((c) => value[c.name as string]),
+    );
+  });
+
+const arith =
+  (op: ArithOpName) =>
+  (a: ValueInput, b: ValueInput): Value =>
+    make({ kind: "arith", op, a, b });
+
+/** `a + b`. A number with decimals takes one without. */
+export const add = arith("Add");
+export const sub = arith("Sub");
+/** `a / b`, rounded down in the decimals of `a`. */
+export const div = arith("Div");
+/** `a` to the power of a whole number, in the decimals of `a`. */
+export const pow = arith("Exp");
+
+/** `a * b / c` rounded down, whose product may be larger than a word. */
+export const mulDiv = (a: ValueInput, b: ValueInput, c: ValueInput): Value =>
+  make({ kind: "mulDiv", a, b, c });
+
+/** Whether `a` is greater than `b`. */
+export const gt = (a: ValueInput, b: ValueInput): Value =>
+  make({ kind: "compare", op: "Gt", a, b });
+
+/** Whether `a` and `b` are the same. */
+export const eq = (a: ValueInput, b: ValueInput): Value =>
+  make({ kind: "compare", op: "Eq", a, b });
+
+/** Whether `a` and `b` are not the same. */
+export const ne = (a: ValueInput, b: ValueInput): Value =>
+  make({ kind: "compare", op: "Ne", a, b });
+
+/** `a` if the condition holds and `b` if not. The other one is not read. */
+export const when = (
+  condition: ValueInput,
+  a: ValueInput,
+  b: ValueInput,
+): Value => make({ kind: "when", condition, a, b });
+
+/** `a`, or `b` when the chain refuses `a`. A network that does not answer is
+ *  an error, and never `b`. */
+export const orElse = (a: Value, b: ValueInput): Value =>
+  make({ kind: "orElse", a, b });
+
+/** `a`, where the plain face stops with `message` unless the condition holds.
+ *  The on-chain face has no words for it, so there it is `a`, which has to
+ *  mean the same: a zero for what is not there. */
+export const orStop = (
+  a: ValueInput,
+  holds: ValueInput,
+  message: string,
+): Value => make({ kind: "orStop", a, holds, message });
+
+/**
+ * A value that only the plain face has, worked out in TypeScript from what the
+ * others came to. The on-chain face stops with `refusal`; without one, it can
+ * only be what an `orElse` falls back to, and the on-chain face has no
+ * fallback there.
+ */
+export const plainOnly = (
+  inputs: readonly ValueInput[],
+  compute: PlainOnly["compute"],
+  refusal?: string,
+): Value => make({ kind: "plainOnly", inputs, compute, refusal });
+
+/** Each value of an expression, worked out once however often it is used. */
+type Lower = (input: ValueInput) => Promise<Operand>;
+
+/** What the two faces do differently. */
+interface Face {
+  /** Only the on-chain face compiles, and meets an operand that is not known. */
+  ctx?: CompileCtx;
+  read(read: Read, lower: Lower): Promise<Operand>;
+  orElse(a: Value, b: Value, lower: Lower): Promise<Operand>;
+  plainOnly(value: PlainOnly, lower: Lower): Promise<Operand>;
+}
+
+function lowering(face: Face): Lower {
+  const done = new Map<Value, Promise<Operand>>();
+  const ctx = face.ctx as CompileCtx;
+  const lower: Lower = (input) => {
+    const value = wrap(input);
+    let result = done.get(value);
+    if (!result) {
+      result = operand(value.expression);
+      done.set(value, result);
+    }
+    return result;
+  };
+  const both = (a: ValueInput, b: ValueInput) =>
+    Promise.all([lower(a), lower(b)]);
+
+  async function operand(e: Expression): Promise<Operand> {
+    switch (e.kind) {
+      case "known":
+        return constOperand(e.value);
+      case "live":
+        return e.operand;
+      case "read":
+        return face.read(e, lower);
+      case "arith":
+        return calculated(ctx, e.op, await both(e.a, e.b));
+      case "compare":
+        return cmpCombine(ctx, e.op, ...(await both(e.a, e.b)));
+      case "orStop":
+        if (!face.ctx && !known(await lower(e.holds)).value)
+          throw new ErrorException(e.message);
+        return lower(e.a);
+      case "mulDiv":
+        return mulDivOf(
+          ctx,
+          await Promise.all([lower(e.a), lower(e.b), lower(e.c)]),
+        );
+      case "when": {
+        const condition = await lower(e.condition);
+        if (condition.cat !== "Bool")
+          throw new ErrorException("a condition must be a boolean");
+        if (condition.kind === "const")
+          return lower(condition.value ? e.a : e.b);
+        const [a, b] = alike(...(await both(e.a, e.b)));
+        const encode = (x: InputParam, y: InputParam) =>
+          encodeCond(condition.param, x, y);
+        return (
+          chosenAddress(ctx, [a, b], encode) ?? chosen(ctx, [a, b], encode)
+        );
+      }
+      case "orElse":
+        return face.orElse(wrap(e.a), wrap(e.b), lower);
+      case "plainOnly":
+        return face.plainOnly(e, lower);
+    }
+  }
+  return lower;
+}
+
+/** `arithCombine` calculates without a limit where both are known; a contract
+ *  has 256 bits, and an overflow reverts. */
+function calculated(
+  ctx: CompileCtx,
+  op: ArithOpName,
+  [a, b]: [Operand, Operand],
+): Operand {
+  const result = arithCombine(ctx, op, a, b);
+  if (result.kind === "call") return result;
+  const signed = a.cat === "Int" || b.cat === "Int";
+  checkedRange(constBigInt(result), signed);
+  return { ...result, cat: signed ? "Int" : "Uint" };
+}
+
+function mulDivOf(ctx: CompileCtx, operands: Operand[]): Operand {
+  if (operands.some((o) => scaleOf(o) || o.cat !== "Uint"))
+    throw new ErrorException("mulDiv takes whole numbers without a sign");
+  if (operands.every((o) => o.kind === "const")) {
+    const [a, b, c] = operands.map((o) => constBigInt(o as Known));
+    if (c === 0n) throw new ErrorException("division by zero");
+    return constOperand(checkedRange((a * b) / c, false));
+  }
+  const words = operands.map((o) => materializeWord(ctx, o));
+  return {
+    kind: "call",
+    param: opReadParam(ctx, OP_SELECTORS.mulDiv, [
+      ...words,
+      rawParam(toWord(0n)),
+    ]),
+    cat: "Uint",
+  };
+}
+
+/** Two values of which one is chosen on-chain: whoever reads the word has to
+ *  read it the same way whichever it is. */
+function alike(first: Operand, second: Operand): [Operand, Operand] {
+  const [a, b] = signedAlike(first, second);
+  if (
+    !branchCompatible(a.cat, b.cat) ||
+    (a.cat !== b.cat && [a, b].some((o) => o.cat === "Int")) ||
+    scaleOf(a) !== scaleOf(b)
+  )
+    throw new ErrorException(
+      `the two values are not of one kind (${a.cat} and ${b.cat})`,
+    );
+  return [a, b];
+}
+
+/** The word one of two operands holds, chosen by the core. It passes on what
+ *  it is given, so it is cut to one word, once, where one may hold more. */
+function chosen(
+  ctx: CompileCtx,
+  operands: [Operand, Operand],
+  encode: (a: InputParam, b: InputParam) => Hex,
+): Operand {
+  const words = operands.map((o) => materializeWord(ctx, o));
+  const [a, b] = words.map(firstWordOf);
+  const [{ cat, scale }] = operands;
+  const data = encode(a, b);
+  const operand: Operand =
+    a === words[0] && b === words[1]
+      ? { kind: "call", param: staticCallParam(ctx.core, data), cat }
+      : coreCall(ctx, data, cat);
+  return scale ? { ...operand, scale } : operand;
+}
+
+/** One of two addresses, checked once it is chosen rather than each by itself: a
+ *  first one that is not valid would be taken for a refusal by `orElse`.
+ *  Undefined when they are something else. */
+function chosenAddress(
+  ctx: CompileCtx,
+  operands: [Operand, Operand],
+  encode: (a: InputParam, b: InputParam) => Hex,
+): Operand | undefined {
+  const raw = operands.map((o) =>
+    o.cat !== "Address"
+      ? undefined
+      : o.kind === "const"
+        ? materializeWord(ctx, o)
+        : uncheckedWord(o.param)?.raw,
+  );
+  const [a, b] = raw;
+  if (!a || !b) return undefined;
+  const read = staticCallParam(ctx.core, encode(a, b));
+  return {
+    kind: "call",
+    param: checkedWordParam(ctx.core, read, "(address)", [0n], "address", read),
+    cat: "Address",
+  };
+}
+
+/** An address to try as the contract gave it: checked, one that is not valid
+ *  would be taken for a refusal and give the fallback. */
+const attempted = (ctx: CompileCtx, o: Operand): Operand => {
+  const raw =
+    o.kind === "call" && o.cat === "Address" && uncheckedWord(o.param);
+  return raw ? { ...o, param: firstWordParam(ctx, raw.raw) } : o;
+};
+
+const known = (operand: Operand): Known => {
+  if (operand.kind !== "const")
+    throw new ErrorException("a live value has no plain form");
+  return operand;
+};
+
+/** A known operand as the value a contract or a script takes. */
+function plainValue(operand: Operand): Param {
+  const { value } = known(operand);
+  const scale = scaleOf(operand);
+  return scale && value instanceof Num
+    ? value.div(Num(10n ** BigInt(scale)))
+    : value;
+}
+
+/** An input as it is given to a contract: what is known already goes as it is,
+ *  as a list has no operand. */
+const given = async (input: ValueInput, lower: Lower): Promise<Param> => {
+  const { expression } = wrap(input);
+  return expression.kind === "known"
+    ? expression.value
+    : (known(await lower(input)).value as Param);
+};
+
+const plainFace = (module: Module, chain?: number): Face => ({
+  async read({ target, abi, fn, args, type, word, decimals }, lower) {
+    const [address, ...values] = await Promise.all(
+      [target, ...args].map((input) => given(input, lower)),
+    );
+    const answer = await ask(
+      module,
+      address as Address,
+      abi,
+      fn,
+      values,
+      encodeCalldata(fn, values),
+      chain,
+    );
+    const several = fn.outputs.length > 1 ? (answer as unknown[]) : [answer];
+    const value = word === undefined ? answer : flat(fn.outputs, several)[word];
+    const cat = categoryFromAbiType(type);
+    return {
+      kind: "const",
+      cat,
+      value: (cat === "Uint" || cat === "Int"
+        ? Num(BigInt(value as bigint | number))
+        : value) as Known["value"],
+      ...(decimals ? { scale: decimals } : {}),
+    };
+  },
+  async orElse(a, b, lower) {
+    try {
+      return await lower(a);
+    } catch (error) {
+      if (!isChainFailure(error)) throw error;
+      return lower(b);
+    }
+  },
+  async plainOnly({ inputs, compute }, lower) {
+    const values = await Promise.all(inputs.map((i) => given(i, lower)));
+    return constOperand(await compute(...values));
+  },
+});
+
+const onchainFace = (ctx: CompileCtx, helper: string): Face => ({
+  ctx,
+  async read({ target, fn, args, type, word, decimals }, lower) {
+    const contract = async (): Promise<ReadTarget> => {
+      const operand = await lower(target);
+      if (operand.kind === "const") return operand.value as Address;
+      if (operand.cat !== "Address")
+        throw new ErrorException(
+          `@${helper}! reads a contract: its live target must resolve to an address, got a ${operand.cat} value`,
+        );
+      return materializeWord(ctx, operand);
+    };
+    const argument = async (input: ValueInput) => {
+      const { expression } = wrap(input);
+      if (expression.kind === "known") return { value: expression.value };
+      return operandNode(await lower(input));
+    };
+    const operand = await callReadOperand(
+      ctx,
+      await contract(),
+      fn,
+      await Promise.all(args.map(argument)),
+      categoryFromAbiType(type),
+      word === undefined ? undefined : BigInt(word),
+    );
+    return decimals ? { ...operand, scale: decimals } : operand;
+  },
+  async orElse(a, b, lower) {
+    const first = await lower(a);
+    if (first.kind === "const") return first;
+    const { expression } = b;
+    if (expression.kind === "plainOnly" && !expression.refusal) return first;
+    const second = await lower(b);
+    return (
+      chosenAddress(ctx, [first, second], encodeOrElse) ??
+      chosen(ctx, alike(attempted(ctx, first), second), encodeOrElse)
+    );
+  },
+  async plainOnly({ refusal }) {
+    throw new ErrorException(
+      refusal ?? `@${helper}! has a value that only the plain form can give`,
+    );
+  },
+});
+
+export interface ValueHelperConfig<M extends Module>
+  extends Omit<HelperConfigShared<M>, "countsOwnArgs"> {
+  /** The arguments that decide what is read (a market, a token to look up), so
+   *  they have to be known when the script is built. `value` gets these as they
+   *  are, and each of the others as a {@link Value}. */
+  fixed?: readonly string[];
+  /** How an argument becomes what the contract takes: a symbol its address. A
+   *  live one is already that. */
+  resolve?: Record<string, (value: any, module: M) => Param | Promise<Param>>;
+  /** The one chain its contracts are on. The plain face reads it from any
+   *  other, and the on-chain face is refused there. */
+  chain?: number;
+  /** The value of the helper, for both faces. */
+  value: (
+    args: Record<string, any>,
+    module: M,
+  ) => ValueInput | Promise<ValueInput>;
+  /** What the plain face says for the value: the name of a state. The on-chain
+   *  face gives the value itself, which `facesDiffer` says. */
+  show?: (value: any) => Param;
+}
+
+/** A contract that `readTarget` gave, as a value to read from: for a helper
+ *  whose `compile` is written by hand, as its plain face does something else. */
+export const targetValue = (target: ReadTarget): ValueInput =>
+  typeof target === "string"
+    ? target
+    : make({
+        kind: "live",
+        operand: { kind: "call", param: target, cat: "Address" },
+      });
+
+/** A value as an operand of an expression that is written by hand. */
+export const compileValue = (
+  ctx: CompileCtx,
+  value: ValueInput,
+): Promise<Operand> => lowering(onchainFace(ctx, "value"))(value);
+
+/** Define a helper by the value it returns, written once for both faces. */
+export function defineValueHelper<M extends Module>({
+  fixed = [],
+  resolve = {},
+  chain,
+  value: written,
+  show = (value) => value,
+  ...config
+}: ValueHelperConfig<M>): HelperFunction<M> {
+  for (const name of [...fixed, ...Object.keys(resolve)])
+    if (!config.args.some((arg) => arg.name === name))
+      throw new ErrorException(
+        `helper ${config.name}: it has no argument ${name}`,
+      );
+
+  /** A known argument, as `value` gets it. */
+  const argument = async (module: M, name: string, value: Param) => {
+    const resolved = resolve[name] ? await resolve[name](value, module) : value;
+    return fixed.includes(name) ? resolved : wrap(resolved);
+  };
+
+  return defineHelper<M>({
+    ...config,
+    async run(module, given) {
+      const args: Record<string, unknown> = {};
+      for (const { name } of config.args)
+        if (given[name] !== undefined)
+          args[name] = await argument(module, name, given[name]);
+      const value = await written(args, module);
+      return show(plainValue(await lowering(plainFace(module, chain))(value)));
+    },
+    async compile(ctx, node) {
+      const module = ctx.module as M;
+      if (chain !== undefined) {
+        const current = await module.getChainId();
+        if (current !== chain)
+          throw new ErrorException(
+            `@${config.name}! reads ${chainLabel(chain)}, and an assertion reads the chain it runs on, ${chainLabel(current)}: use @${config.name}, which reads it when the script is built`,
+          );
+      }
+      const args: Record<string, unknown> = {};
+      for (const [i, { name, type }] of config.args.entries()) {
+        const arg: Node | undefined = node.args[i];
+        if (!arg) continue;
+        let value: Param;
+        if (isLiveArg(ctx, arg)) {
+          const operand = await compileOperand(ctx, arg);
+          if (operand.kind !== "const") {
+            if (fixed.includes(name))
+              throw new ErrorException(
+                `<${name}> of @${config.name}! must be known when the script is built: it decides what is read`,
+              );
+            args[name] = make({ kind: "live", operand });
+            continue;
+          }
+          value = plainValue(operand);
+        } else {
+          value = (await ctx.interpreters.interpretNode(arg)) as Param;
+        }
+        value = coerceArgType(value, type);
+        validateArgType(`<${name}>`, value, type, module.types);
+        args[name] = await argument(module, name, value);
+      }
+      const value = await written(args, module);
+      return lowering(onchainFace(ctx, config.name))(value);
+    },
+  });
+}

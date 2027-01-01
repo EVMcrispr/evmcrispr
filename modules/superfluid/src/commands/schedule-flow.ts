@@ -3,7 +3,8 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import {
   buildApprovalActions,
@@ -173,7 +174,11 @@ export default defineCommand<Superfluid>({
       ),
     );
     return report
-      .task(words`Schedule a stream of ${words.token(superToken)}`)
+      .task(
+        phrase("Schedule a stream of $superToken", {
+          superToken: tokenSymbol(superToken),
+        }),
+      )
       .send("create the schedule", actions, { noun: "schedule" });
   },
 });

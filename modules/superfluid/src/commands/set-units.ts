@@ -3,7 +3,7 @@ import {
   ErrorException,
   encodeAction,
   Num,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, type SmartAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
@@ -50,7 +50,11 @@ export default defineCommand<Superfluid>({
     }
     return report
       .task(
-        words`Give ${words.or(member, "a member")} ${words.or(parsed, "its")} units in the pool ${pool}`,
+        phrase("Give $member $units units in the pool $pool", {
+          member,
+          units: isRuntimeValue(parsed) ? "its" : parsed,
+          pool,
+        }),
       )
       .send(
         "set the units",

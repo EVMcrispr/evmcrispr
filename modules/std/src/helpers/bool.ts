@@ -9,6 +9,7 @@ const fromText = (value: unknown): boolean | undefined =>
 
 export default defineHelper<Std>({
   name: "bool",
+  inTitles: true,
   description:
     "Evaluate a boolean expression, or convert the text `true` or `false` to a boolean.",
   compileDescription:

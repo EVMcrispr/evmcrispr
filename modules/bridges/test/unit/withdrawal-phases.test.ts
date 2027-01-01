@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readWords } from "@evmcrispr/sdk/host";
+import { readPhrase } from "@evmcrispr/sdk/host";
 import type { AbiFunction, Hex, Log } from "viem";
 import {
   createPublicClient,
@@ -100,7 +100,7 @@ const failure = (run: Promise<unknown>) =>
 const sent = { dstChainId: 1, format: String };
 const said = async (stage: Promise<{ detail: any; over?: number }>) => {
   const { detail, ...rest } = await stage;
-  return { ...rest, detail: await readWords(detail, {} as any) };
+  return { ...rest, detail: await readPhrase(detail, {} as any) };
 };
 
 describe("Bridges > a withdrawal from Base, at each point", () => {

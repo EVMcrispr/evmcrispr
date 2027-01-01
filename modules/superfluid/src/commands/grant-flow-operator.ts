@@ -1,5 +1,11 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, fieldItem, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  fieldItem,
+  phrase,
+  tokenSymbol,
+} from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { PERM_FULL, parsePermissions } from "../utils/acl";
@@ -60,7 +66,10 @@ export default defineCommand<Superfluid>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Let ${words.or(operator, "an operator")} manage your streams of ${words.token(superToken)}`,
+          phrase("Let $operator manage your streams of $superToken", {
+            operator,
+            superToken: tokenSymbol(superToken),
+          }),
         )
         .send("grant the permissions", actions, { noun: "grant" });
 

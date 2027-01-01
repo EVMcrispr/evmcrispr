@@ -2,7 +2,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import {
   getAddress,
@@ -57,7 +57,9 @@ export default defineCommand<Safe>({
     const client = await module.getClient();
     const version = await assertSafeVersion(client, safe);
     if (version.startsWith("1.5.")) {
-      report.note(words`Safe ${safe} is already on v${version}`);
+      report.note(
+        phrase("Safe $safe is already on v$version", { safe, version }),
+      );
       return;
     }
     const deployment = await safeDeployment(client);
@@ -83,18 +85,29 @@ export default defineCommand<Safe>({
       (isAddressEqual(handler, zeroAddress) ||
         KNOWN_FALLBACK_HANDLERS.some((a) => isAddressEqual(a, handler)));
     const method = `${l2 ? "migrateL2" : "migrate"}${resetHandler ? "WithFallbackHandler" : "Singleton"}`;
-    const keptHandler = words`${handler} (kept)`;
-    const newHandler = words`${handler} → ${deployment.fallbackHandler}
-  Note: the v1.5.0 fallback handler drops the legacy EIP-1271 check, so Safes below v1.5.0 that this Safe owns can no longer use its off-chain signatures (on-chain confirmations still work).`;
+    const keptHandler = phrase("$handler (kept)", { handler });
+    const newHandler = phrase(
+      "$handler → $fallbackHandler\n  Note: the v1.5.0 fallback handler drops the legacy EIP-1271 check, so Safes below v1.5.0 that this Safe owns can no longer use its off-chain signatures (on-chain confirmations still work).",
+      { handler, fallbackHandler: deployment.fallbackHandler },
+    );
     report.note(
-      words`Upgrading Safe ${safe} from v${version} to v1.5.0 through SafeMigration ${deployment.migration} (${method}):
-  singleton:        ${singleton} → ${l2 ? deployment.l2Singleton : deployment.singleton}
-  fallback handler: ${resetHandler ? newHandler : keptHandler}`,
+      phrase(
+        "Upgrading Safe $safe from v$version to v1.5.0 through SafeMigration $migration ($method):\n  singleton:        $singleton → $newSingleton\n  fallback handler: $newHandler",
+        {
+          safe,
+          version,
+          migration: deployment.migration,
+          method,
+          singleton,
+          newSingleton: l2 ? deployment.l2Singleton : deployment.singleton,
+          newHandler: resetHandler ? newHandler : keptHandler,
+        },
+      ),
     );
     // Later commands in the block (safe:set-guard --module) check the
     // version on chain, which still reads the old one until the block runs.
     module.markUpgraded();
-    return report.task(words`Upgrade Safe ${safe} to v1.5.0`).send(
+    return report.task(phrase("Upgrade Safe $safe to v1.5.0", { safe })).send(
       "upgrade the Safe to v1.5.0",
       {
         ...encodeAction(deployment.migration, `${method}()`, []),

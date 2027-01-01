@@ -37,6 +37,7 @@ for (const [helper, cases] of [
   [
     "floor",
     [
+      ["-2.5", -3n],
       ["-7 / 3", -3n],
       ["1 / 22 * 21", 0n],
     ],
@@ -44,6 +45,7 @@ for (const [helper, cases] of [
   [
     "ceil",
     [
+      ["-2.5", -2n],
       ["1 / 22 * 21", 1n],
       ["-7 / 3", -2n],
     ],

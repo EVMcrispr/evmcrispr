@@ -2,7 +2,7 @@
 title: "token:set-approval-for-all"
 ---
 
-Approve or revoke an operator for all ERC721 or ERC1155 tokens of the connected account.
+Approve or Revoke `operator` for all of `token`. An approved operator can move all the ERC721 or ERC1155 tokens of the connected account.
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 

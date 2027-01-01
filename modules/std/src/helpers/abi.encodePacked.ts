@@ -1,12 +1,16 @@
-import {
-  defineHelper,
-  ErrorException,
-  HelperFunctionError,
-} from "@evmcrispr/sdk";
-import { concatParam, isLiveArg } from "@evmcrispr/sdk/onchain";
-import { encodePacked } from "viem";
+import { defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
+import { concatParam } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
-import { buildAbiParts, toPackedValue } from "../utils/abiParts";
+import {
+  buildAbiParts,
+  constantEncoding,
+  encodingDescriptor,
+  packedEncoding,
+} from "../utils/abiParts";
+
+function packedTypes(types: string) {
+  return types.split(",").map((type) => type.trim());
+}
 
 export default defineHelper<Std>({
   name: "abi.encodePacked",
@@ -29,9 +33,7 @@ export default defineHelper<Std>({
     },
   ],
   async run(_, { types, values }, { node }) {
-    const typeList = types
-      .split(",")
-      .map((t: string) => t.trim()) as readonly string[];
+    const typeList = packedTypes(types);
 
     if (typeList.length !== values.length) {
       throw new HelperFunctionError(
@@ -41,8 +43,7 @@ export default defineHelper<Std>({
     }
 
     try {
-      const resolved = typeList.map((t, i) => toPackedValue(t, values[i]));
-      return encodePacked(typeList as any, resolved as any);
+      return packedEncoding(typeList, values);
     } catch (err) {
       throw new HelperFunctionError(
         node,
@@ -57,36 +58,17 @@ export default defineHelper<Std>({
   // single hex runs — one concat call total, the way @str.join! composes.
   compile: async (ctx, node) => {
     const [typesNode, ...valueNodes] = node.args;
-    if (!typesNode || isLiveArg(ctx, typesNode)) {
-      throw new ErrorException(
-        "@abi.encodePacked! type list must be a constant string",
-      );
-    }
-    const types = String(await ctx.interpreters.interpretNode(typesNode))
-      .split(",")
-      .map((t) => t.trim());
-    if (types.length !== valueNodes.length) {
-      throw new ErrorException(
-        `@abi.encodePacked! expected ${types.length} value(s), got ${valueNodes.length}`,
-      );
-    }
-    if (!valueNodes.some((n) => isLiveArg(ctx, n))) {
-      const values: unknown[] = [];
-      for (const n of valueNodes)
-        values.push(await ctx.interpreters.interpretNode(n));
-      try {
-        const resolved = types.map((t, i) => toPackedValue(t, values[i]));
-        return {
-          kind: "const",
-          cat: "Bytes",
-          value: encodePacked(types as never, resolved as never),
-        };
-      } catch (err) {
-        throw new ErrorException(
-          `@abi.encodePacked! failed: ${(err as Error).message}`,
-        );
-      }
-    }
+    const types = packedTypes(
+      await encodingDescriptor(ctx, "abi.encodePacked!", typesNode),
+    );
+    const fixed = await constantEncoding(
+      ctx,
+      "abi.encodePacked!",
+      types.length,
+      valueNodes,
+      (values) => packedEncoding(types, values),
+    );
+    if (fixed) return fixed;
     const parts = await buildAbiParts(
       ctx,
       types,

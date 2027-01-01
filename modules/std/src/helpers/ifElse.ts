@@ -10,17 +10,11 @@ import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
   compileOperand,
-  coreCall,
   encodeCond,
-  materializeWord,
 } from "@evmcrispr/sdk/onchain";
-import {
-  branchCompatible,
-  compileCheckedExpr,
-  scaleOf,
-  signedAlike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { compileCheckedExpr } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
+import { branchResult } from "../utils/branches";
 import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
 
 const SHAPE_HINT =
@@ -141,6 +135,7 @@ const exprMode = (nodes: Node[]): "bool" | "num" =>
 
 export default defineHelper<Std>({
   name: "ifElse",
+  inTitles: true,
   description:
     "A ternary over live reads: `cond ? then : else`, evaluating only the winning branch. Parenthesized ternaries nest as branches.",
   compileDescription:
@@ -228,41 +223,11 @@ async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
     }
     return o;
   };
-  const [thenOp, elseOp] = signedAlike(
+  return branchResult(
+    ctx,
+    "@ifElse!",
     await branch(part.then_, "then"),
     await branch(part.else_, "else"),
+    (a, b) => encodeCond(cond.param, a, b),
   );
-  if (
-    (thenOp.cat === "Int" && elseOp.cat === "Uint") ||
-    (thenOp.cat === "Uint" && elseOp.cat === "Int")
-  ) {
-    throw new ErrorException(
-      "@ifElse! cannot mix signed and unsigned numeric branches; explicitly convert both branches to the same integer type",
-    );
-  }
-  if (!branchCompatible(thenOp.cat, elseOp.cat)) {
-    throw new ErrorException(
-      `@ifElse! branches must resolve to the same kind of value, got ${thenOp.cat} and ${elseOp.cat} — the judge compares whichever one wins`,
-    );
-  }
-  // Two words only mean the same thing at the same scale: a ray-rate
-  // then-branch and a wad else-branch would judge as different numbers
-  // depending on the condition.
-  const scale = scaleOf(thenOp);
-  if (scale !== scaleOf(elseOp)) {
-    throw new ErrorException(
-      "@ifElse! branches carry different scales — align them (e.g. read both at the same precision) before branching",
-    );
-  }
-
-  const result = coreCall(
-    ctx,
-    encodeCond(
-      cond.param,
-      materializeWord(ctx, thenOp),
-      materializeWord(ctx, elseOp),
-    ),
-    thenOp.cat,
-  );
-  return scale ? { ...result, scale } : result;
 }

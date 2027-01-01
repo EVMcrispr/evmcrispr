@@ -40,7 +40,7 @@ export const isShown = (action: Action): boolean =>
 /** How many commands of a batch its box says. */
 const LISTED = 3;
 
-export const words = async (
+export const readAction = async (
   text: ActionText,
   otherwise: string,
 ): Promise<string> =>
@@ -100,7 +100,7 @@ export class NamedCommand {
 
   /** Reads the words, once. */
   async ready(): Promise<void> {
-    this.#named ??= words(
+    this.#named ??= readAction(
       this.#title,
       upperFirst(this.steps.at(-1)?.noun ?? "Transaction"),
     ).then((title) => {
@@ -109,7 +109,7 @@ export class NamedCommand {
     await Promise.all([
       this.#named,
       ...this.steps.map((step) => {
-        step.read ??= words(step.does, step.noun).then((text) => {
+        step.read ??= readAction(step.does, step.noun).then((text) => {
           step.text = text;
         });
         return step.read;
@@ -384,5 +384,34 @@ export class NameRegistry {
       ]),
       fields,
     };
+  }
+
+  /** The same of a smart batch, which keeps its own title: not every wallet
+   *  can send one. It says which commands may not run. */
+  async inSmartBatch(
+    planned: readonly { action: Action; conditional: boolean }[],
+  ): ReturnType<NameRegistry["inBatch"]> {
+    const of = (conditional: boolean) =>
+      this.inBatch(
+        planned.flatMap((one) =>
+          one.conditional === conditional ? [one.action] : [],
+        ),
+      );
+    const [always, maybe] = [await of(false), await of(true)];
+    const text = (held: typeof always) =>
+      held?.holds ??
+      (held?.title && held.together
+        ? `${held.title} (${lowerFirst(held.together)})`
+        : held?.title);
+    const holds = [
+      text(always),
+      maybe && `If a condition holds when it runs: ${text(maybe)}`,
+    ].filter(Boolean);
+    return holds.length
+      ? {
+          holds: holds.join("\n\n"),
+          fields: [...(always?.fields ?? []), ...(maybe?.fields ?? [])],
+        }
+      : undefined;
   }
 }

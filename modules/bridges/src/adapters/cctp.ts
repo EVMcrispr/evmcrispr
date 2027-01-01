@@ -5,7 +5,7 @@ import {
   compactAmount,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
@@ -27,8 +27,8 @@ import {
   CCTP_TOKEN_MESSENGER_V2,
   USDC,
 } from "../addresses";
+import { received } from "../utils/phrases";
 import type { SourceTx } from "../utils/receipts";
-import { received } from "../utils/words";
 import {
   addressToBytes32,
   bytes32ToAddress,
@@ -280,14 +280,19 @@ const cctp: BridgeAdapter = {
       return {
         over: 1,
         end: "done",
-        detail: words`Attested. Run \`bridges:claim\` on ${chainLabel(transfer.dstChainId)} to receive it`,
+        detail: phrase(
+          "Attested. Run `bridges:claim` on $chain to receive it",
+          { chain: chainLabel(transfer.dstChainId) },
+        ),
       };
     const { delayReason } = transfer;
     return {
       over: 0,
       detail: delayReason
-        ? words`Delayed: ${IRIS_DELAY_REASONS[delayReason] ?? delayReason}`
-        : words`Waiting for Circle's attestation`,
+        ? phrase("Delayed: $reason", {
+            reason: IRIS_DELAY_REASONS[delayReason] ?? delayReason,
+          })
+        : phrase("Waiting for Circle's attestation"),
     };
   },
 

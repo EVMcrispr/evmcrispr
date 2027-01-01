@@ -4,7 +4,7 @@ title: "@ens:text"
 
 Read a text record from an ENS name.
 
-**On-chain (`@ens:text!`)**: Mainnet only, and a missing record or a name with no resolver reads as an empty string instead of erroring.
+**On-chain (`@ens:text!`)**: Mainnet only. A missing record or a name with no resolver reads as an empty string, and a record kept on a server is refused.
 
 **Returns**: `string`
 
@@ -38,13 +38,15 @@ print $twitter
 ## On-chain face (@ens:text!)
 
 Mainnet only, like every ENS face: an assertion is judged on the chain it
-runs on, and ENS cannot be reached from another chain. The face is the
-`@addr!` shape with the resolver's `text(node, key)` call in the chain
-hop: `resolver(node)` on the registry, a hop into whatever resolver that
-word holds at judgement, and a `cond` that turns an unset resolver into
-the empty string. A resolver that exists but has no record for the key
-also answers the empty string — where the plain face errors — so assert
-against `""` to express absence.
+runs on, and ENS cannot be reached from another chain. Like `@addr!`, it asks
+the Universal Resolver, here for `text(node, key)`. A name with no resolver
+and a resolver with no record for the key both read as the empty string,
+where the plain face errors, so assert against `""` to express absence.
+
+A record kept on a server (CCIP-read, as `*.cb.id` names have) is refused when
+the script is built: an assertion cannot ask a server, and it would read as if
+nothing were set. The check is of that moment: a name moved to a server
+afterwards reads as the empty string.
 
 ## See Also
 

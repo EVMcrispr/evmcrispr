@@ -3,7 +3,7 @@ import {
   defineCommand,
   encodeAction,
   normalizeEnsName,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 
 import { parseAbi } from "viem";
@@ -40,7 +40,12 @@ export default defineCommand<Ens>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Set "${words.or(normalized, "the name")}" as the primary name${opts.for ? words` of ${words.or(opts.for, "an account")}` : ""}`,
+          phrase('Set "$name" as the primary name$owner', {
+            name: normalized,
+            owner: opts.for
+              ? phrase(" of $account", { account: opts.for })
+              : "",
+          }),
         )
         .send("set the primary name", actions, { noun: "change" });
 

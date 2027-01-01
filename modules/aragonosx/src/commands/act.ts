@@ -3,7 +3,7 @@ import {
   collectBlock,
   defineCommand,
   ErrorException,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { isHex, stringToHex } from "viem";
@@ -66,7 +66,7 @@ export default defineCommand<AragonOSx>({
     }
 
     return report
-      .task(words`Act as the DAO ${dao.address}`)
+      .task(phrase("Act as the DAO $address", { address: dao.address }))
       .send(
         "make the calls",
         abiAction(dao.address, DAO_ABI, "execute", [

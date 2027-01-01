@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 import type {
   ActionOutcome,
   Module,
+  Phrase,
   Reading,
   Stage,
-  Words,
 } from "@evmcrispr/sdk";
-import { readWords } from "@evmcrispr/sdk/host";
+import { readPhrase } from "@evmcrispr/sdk/host";
 import type { PublicClient } from "viem";
 import { type CowOrderReading, orderReading } from "../../src/order/watch";
 
@@ -16,21 +16,21 @@ async function follow(
   kind: ActionOutcome["kind"],
   simulated = false,
 ): Promise<{ log: string[]; etas: Stage["eta"][]; end?: Stage["end"] }> {
-  const text = (words: Words) => readWords(words, {} as Module);
+  const say = (text: Phrase) => readPhrase(text, {} as Module);
   const outcome = (
     kind === "confirmed" ? { kind } : { kind, reason: `because ${kind}` }
   ) as ActionOutcome;
   if (kind !== "confirmed") {
     const said = reading.unconfirmed!(outcome)!;
-    if (said !== "follow") return { log: [await text(said)], etas: [] };
+    if (said !== "follow") return { log: [await say(said)], etas: [] };
   }
-  if (simulated) return { log: [await text(reading.simulated!())], etas: [] };
+  if (simulated) return { log: [await say(reading.simulated!())], etas: [] };
   const read = reading.read(undefined, {} as PublicClient);
   const log: string[] = [];
   const etas: Stage["eta"][] = [];
   for (;;) {
     const { detail, end, eta } = await read();
-    log.push(await text(detail));
+    log.push(await say(detail));
     etas.push(eta);
     if (end) return { log, etas, end };
   }

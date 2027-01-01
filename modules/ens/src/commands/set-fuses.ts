@@ -5,7 +5,7 @@ import {
   encodeAction,
   Num,
   normalizeEnsName,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { labelhash } from "viem";
 import type Ens from "..";
@@ -67,7 +67,7 @@ export default defineCommand<Ens>({
     const fuses = encodeFuses([fuse, ...moreFuses]);
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Burn fuses of ${words.or(name, "the name")}`)
+        .task(phrase("Burn fuses of $name", { name }))
         .send("burn the fuses", actions, { noun: "change" });
 
     const { fuses: currentFuses } = await getWrappedData(client, chainId, node);

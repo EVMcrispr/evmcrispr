@@ -4,6 +4,7 @@ import {
   compileOperand,
   encodeOrElse,
   encodePick,
+  firstWordParam,
   isLiveArg,
   rawParam,
   staticCallParam,
@@ -69,6 +70,8 @@ export default defineHelper<Std>({
     "Verify a signature against an expected signer address. Auto-detects EIP-712 typed data (JSON) vs. plain message.",
   compileDescription:
     "Contract signers verify through ERC-1271 (the plain face cannot); the signer and message must be constants, and a delegated account verifies against its key.",
+  facesDiffer:
+    "off-chain it checks only the key of the signer, and on-chain it asks a signer that is a contract",
   returnType: "bool",
   args: [
     {
@@ -202,7 +205,13 @@ export default defineHelper<Std>({
             }),
           );
       return asBool(
-        wordOpParam(ctx, "eq", false, call, rawParam(ERC1271_MAGIC)),
+        wordOpParam(
+          ctx,
+          "eq",
+          false,
+          firstWordParam(ctx, call),
+          rawParam(ERC1271_MAGIC),
+        ),
       );
     }
 

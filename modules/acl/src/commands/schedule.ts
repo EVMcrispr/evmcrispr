@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, Num, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
   smartSignatureCall,
@@ -55,6 +55,9 @@ export default defineCommand<AccessControl>({
       opts.when ?? Num.fromBigInt(0n),
     ]);
     const fn = String(signature).split("(")[0];
+    const task = report
+      .task(phrase("Schedule $fn on $target", { fn, target }))
+      .send("schedule", action, { noun: "scheduling" });
     // A smart batch may take any of these from the chain.
     if (
       getSmartCompileContext(module) ||
@@ -62,16 +65,11 @@ export default defineCommand<AccessControl>({
       !isAddress(target) ||
       !isHex(data)
     )
-      return report
-        .task(words`Schedule ${fn}`)
-        .send("schedule", action, { noun: "scheduling" });
+      return task;
     const id = hashOperationLocal(await module.getSender(), target, data);
-    return report
-      .task(words`Schedule ${fn} on ${target}`)
-      .send("schedule", action, { noun: "scheduling" })
-      .wait(1, {
-        read: (_receipt, client) => scheduleReader(client, manager, id),
-        unread: "Scheduled. The manager does not say until when",
-      });
+    return task.wait(1, {
+      read: (_receipt, client) => scheduleReader(client, manager, id),
+      unread: "Scheduled. The manager does not say until when",
+    });
   },
 });

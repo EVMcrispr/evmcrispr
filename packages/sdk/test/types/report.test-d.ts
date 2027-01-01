@@ -3,7 +3,7 @@
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
 import { passOn } from "../../src/utils/passOn";
-import { words } from "../../src/utils/words";
+import { phrase } from "../../src/utils/phrase";
 
 export const command = defineCommand({
   name: "noisy",
@@ -11,10 +11,10 @@ export const command = defineCommand({
   args: [],
   async run(_module, { name }: { name?: string }, { report }) {
     report.note("Already done");
-    report.warn(words`${name} is gone`);
+    report.warn(phrase("$name is gone", { name }));
     report.exact("Signed message", String(name));
     report.busy("Compiling", { done: 1 });
-    report.busy(words`Compiling ${name}`);
+    report.busy(phrase("Compiling $name", { name }));
     report.busy(null);
     if (report.simulation) return;
     // @ts-expect-error nothing cleaned it

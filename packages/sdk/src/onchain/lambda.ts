@@ -29,7 +29,7 @@ import {
 import { ErrorException } from "../errors";
 import type { HelperFunctionNode, Node } from "../types";
 import { NodeType } from "../types";
-import { operandNode, PRECOMPILED_OPERAND } from "./compile";
+import { operandNode, operandsOf, PRECOMPILED_OPERAND } from "./compile";
 import { CORE_ABI } from "./core";
 import { lookupOnchainDef, requireLiveParameters } from "./defs";
 import { compileOnchainHelper } from "./dispatch";
@@ -37,6 +37,7 @@ import type { InputParam } from "./erc8211";
 import { FETCHER_TYPE, rawParam } from "./erc8211";
 import { opSelector, REDUCE_CMP, SIGNED_OVERLOADS } from "./operators";
 import type { Category, CompileCtx, Operand } from "./types";
+import { firstWordOf } from "./unchecked-words";
 
 /** Shown when a face is handed something that is not a definition. */
 const DEF_EXAMPLE: Record<number, string> = {
@@ -209,7 +210,8 @@ function astCapturesOuterElement(node: Node): boolean {
  * form the FIRST return word is the value — which is what the
  * word-category guard protects: a bytes/string result's first word is its
  * ABI offset, so those reject instead of silently folding offsets. Every
- * marker window is zeroed.
+ * marker window is zeroed. The engine refuses an answer that is not one word,
+ * so a read cut to its first word goes in uncut.
  *
  * With `direct`, a literal `read` on ANY contract flattens the same way,
  * to that contract's own calldata. The caller it sees is then the engine
@@ -240,7 +242,7 @@ export function extractLambdaTemplate(
   }
   const [target, data] = decodeAbiParameters(
     [{ type: "address" }, { type: "bytes" }],
-    o.param.paramData,
+    firstWordOf(o.param).paramData,
   ) as [Hex, Hex];
 
   // Fast path: one direct Operations call, all segments literal. The
@@ -385,11 +387,12 @@ export function splitComparison(
     return undefined;
   }
   if (decoded.functionName !== "read") return undefined;
-  const [readTarget, selector, sides] = decoded.args as unknown as [
+  const [readTarget, selector, segments] = decoded.args as unknown as [
     InputParam,
     Hex,
     readonly InputParam[],
   ];
+  const sides = operandsOf(o.param) ?? segments;
   const codes = COMPARISONS.get(selector.toLowerCase());
   if (
     !codes ||

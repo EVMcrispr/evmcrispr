@@ -1,29 +1,21 @@
 import type { ArrayExpressionNode, Node } from "@evmcrispr/sdk";
 import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
 import type { BytesPart } from "@evmcrispr/sdk/onchain";
-import {
-  concatParam,
-  isBangHelperNode,
-  lensedDataOperand,
-  rawParam,
-  toWord,
-} from "@evmcrispr/sdk/onchain";
+import { concatParam, rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import {
   buildCall,
   callParam,
   canonicalArgSpec,
-  chainArgWithLens,
-  compileOnchainHelper,
   encodeValuesParam,
-  requireBytesLike,
   typedArrayArg,
 } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem, stringToHex } from "viem";
 import type Lang from "..";
-import { stringArg } from "../utils/onchain";
+import { livePart, stringArg } from "../utils/onchain";
 
 export default defineHelper<Lang>({
   name: "str.join",
+  inTitles: true,
   description: "Join array elements into a string with a delimiter.",
   compileDescription:
     "Array elements must be strings or bytes; literal arrays support live parts. The delimiter may be constant or live.",
@@ -113,20 +105,7 @@ export default defineHelper<Lang>({
     for (let i = 0; i < elements.length; i++) {
       const element = elements[i];
       const sep = i > 0 ? delim : "";
-      let live: BytesPart | undefined;
-      if (element.type === NodeType.CallExpression) {
-        const arg = await chainArgWithLens(ctx, "str.join!", element);
-        requireBytesLike(arg, "str.join!");
-        live = lensedDataOperand(ctx, arg);
-      } else if (isBangHelperNode(element)) {
-        const o = await compileOnchainHelper(ctx, element);
-        if (o.kind !== "call" || (o.cat !== "String" && o.cat !== "Bytes")) {
-          throw new ErrorException(
-            "@str.join! live parts must resolve string/bytes values",
-          );
-        }
-        live = o.param;
-      }
+      const live = await livePart(ctx, "str.join!", element);
       if (live) {
         if (sep) constRun = (constRun ?? "") + sep;
         flushConstRun();

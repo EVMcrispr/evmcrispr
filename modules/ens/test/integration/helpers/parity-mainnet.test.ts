@@ -7,11 +7,22 @@ import {
   describeParity,
   getMainnetForkTransports,
 } from "@evmcrispr/test-utils/onchain";
-import { createPublicClient, http, type PublicClient } from "viem";
+import {
+  createPublicClient,
+  createTestClient,
+  http,
+  namehash,
+  type PublicClient,
+  parseAbi,
+  walletActions,
+  zeroAddress,
+} from "viem";
 import { mainnet } from "viem/chains";
 import { anvilUrl } from "../../../../../scripts/anvil-config";
 import { helpers } from "../../../src/_generated";
+import { nameWrapperMap, registryMap } from "../../../src/addresses";
 import { decodeFuses } from "../../../src/fuses";
+import { getWrappedData } from "../../../src/utils";
 
 /**
  * @ens by value, on a mainnet fork.
@@ -30,7 +41,8 @@ import { decodeFuses } from "../../../src/fuses";
 const NAME = "vitalik.eth";
 /** A name registered on ENSv2 (with years left; its owner and records are
  *  read live by both faces, never pinned). */
-const V2_NAME = "opensystem.eth";
+const V2_LABEL = "opensystem";
+const V2_NAME = `${V2_LABEL}.eth`;
 /** A wrapped name that stays wrapped: CANNOT_UNWRAP is burned, it expires in
  *  2039, and the NameWrapper has no upgrade contract, so neither its owner nor
  *  a migration can take it out (jefflau.eth, which burned nothing, was). */
@@ -41,6 +53,8 @@ const VITALIK_ADDR = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 const NO_REVERSE = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 /** Registered by nobody, so its resolver is the zero address. */
 const UNREGISTERED = "this-name-is-not-registered-xyz.eth";
+/** Every name under cb.id is answered by its server, also one nobody has. */
+const ON_SERVER = "evmcrispr-test.cb.id";
 const client = createPublicClient({
   chain: mainnet,
   transport: http(anvilUrl()),
@@ -121,6 +135,29 @@ describeParity("@ens", {
       compile: `@ens:text!(${UNREGISTERED} url)`,
       runThrows: /no text record/,
     },
+    // Only .eth names are on ENSv2: another name of the same label is not it.
+    ...[
+      ["owner", /no owner found/],
+      ["expiry", /not a second-level/],
+      ["resolver", /no resolver found/],
+    ].map(([helper, runThrows]) => ({
+      name: `${helper} of a name that is not .eth`,
+      run: `@ens:${helper}(${V2_LABEL}.com)`,
+      compile: `@ens:${helper}!(${V2_LABEL}.com)`,
+      runThrows: runThrows as RegExp,
+      resolvesTo: helper === "expiry" ? "0" : zeroAddress,
+    })),
+    // A record kept on a server would read as if it were not set.
+    ...[
+      ["addr", ON_SERVER],
+      ["text", `${ON_SERVER} url`],
+      ["contenthash.of", ON_SERVER],
+    ].map(([helper, args]) => ({
+      name: `${helper} refuses a name whose records are on a server`,
+      run: `@ens:${helper}(${args})`,
+      compile: `@ens:${helper}!(${args})`,
+      refuses: new RegExp(`on a server.*use @ens:${helper},`),
+    })),
     {
       // vitalik.eth's reverse record forward-resolves consistently, so the
       // face's skipped forward check is invisible here.
@@ -153,6 +190,13 @@ describeParity("@ens", {
       run: `@ens:fuses.of(${NAME})`,
       compile: `@ens:fuses.of!(${NAME})`,
       runThrows: /is not wrapped/,
+      resolvesTo: "0",
+    },
+    {
+      name: "fuses.of of an ENSv2 name: neither face reads the wrapper",
+      run: `@ens:fuses.of(${V2_NAME})`,
+      compile: `@ens:fuses.of!(${V2_NAME})`,
+      refuses: /has roles, not fuses/,
     },
     {
       name: "contenthash.of reads raw multicodec bytes where plain decodes a URI",
@@ -172,6 +216,47 @@ describeParity("@ens", {
       run: `@ens:contenthash.of(${UNREGISTERED})`,
       compile: `@ens:contenthash.of!(${UNREGISTERED})`,
       runThrows: /no content hash|no resolver/,
+    },
+  ],
+});
+
+const WRAPPER = nameWrapperMap.get(mainnet.id)!;
+const node = namehash(WRAPPED);
+
+// The wrapper clears the owner of a name that leaves it, and not its fuses.
+describeParity("@ens:fuses.of after a name leaves the wrapper", {
+  module: "ens",
+  helpers,
+  chainId: mainnet.id,
+  transports: getMainnetForkTransports(),
+  client,
+  setup: async () => {
+    const test = createTestClient({
+      mode: "anvil",
+      chain: mainnet,
+      transport: http(anvilUrl()),
+    }).extend(walletActions);
+    await test.impersonateAccount({ address: WRAPPER });
+    await test.setBalance({ address: WRAPPER, value: 10n ** 18n });
+    const registry = registryMap.get(mainnet.id)!;
+    const hash = await test.writeContract({
+      account: WRAPPER,
+      address: registry,
+      abi: parseAbi(["function setOwner(bytes32 node, address owner)"]),
+      functionName: "setOwner",
+      args: [node, NO_REVERSE],
+    });
+    await client.waitForTransactionReceipt({ hash });
+    const { fuses } = await getWrappedData(client, mainnet.id, node);
+    expect(fuses).to.be.greaterThan(0);
+  },
+  cases: [
+    {
+      name: "plain errors, and the face reads 0",
+      run: `@ens:fuses.of(${WRAPPED})`,
+      compile: `@ens:fuses.of!(${WRAPPED})`,
+      runThrows: /is not wrapped/,
+      resolvesTo: "0",
     },
   ],
 });

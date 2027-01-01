@@ -16,6 +16,7 @@ import { decimalRounding, decimalSignedness, parseDecimal } from "./_decimal";
 
 export default defineHelper<Lang>({
   name: "num.parse",
+  inTitles: true,
   description:
     "Parse ordinary decimal notation into base units with explicit rounding and signedness.",
   compileDescription:

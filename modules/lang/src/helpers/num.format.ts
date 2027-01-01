@@ -15,6 +15,7 @@ import { decimalPrecision } from "./_decimal";
 
 export default defineHelper<Lang>({
   name: "num.format",
+  inTitles: true,
   description:
     "Format an integer in base units as ordinary decimal notation, trimming trailing fractional zeros.",
   compileDescription:

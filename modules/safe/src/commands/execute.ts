@@ -2,8 +2,8 @@ import {
   defineCommand,
   ErrorException,
   isTransactionAction,
+  phrase,
   truncateAddress,
-  words,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { batchDeployment } from "../addresses";
@@ -200,8 +200,8 @@ export default defineCommand<Safe>({
     return report
       .task(
         imported || cancel
-          ? words`Execute ${signableTitle(signable)}`
-          : words`Execute as Safe ${safe}`,
+          ? phrase("Execute $signable", { signable: signableTitle(signable) })
+          : phrase("Execute as Safe $safe", { safe }),
       )
       .send(
         "execute it",

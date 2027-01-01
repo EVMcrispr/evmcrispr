@@ -3,7 +3,8 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -62,7 +63,9 @@ export default defineCommand<Vault>({
     }
     return report
       .task(
-        words`Withdraw ${words.amount(() => vaultAsset(module, vault), amount)} from the vault`,
+        phrase("Withdraw $amount from the vault", {
+          amount: tokenAmount(() => vaultAsset(module, vault), amount),
+        }),
       )
       .send(
         "withdraw",

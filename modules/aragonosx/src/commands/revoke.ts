@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveTarget } from "../utils/commands";
 import { permissionId } from "../utils/permissions";
@@ -34,7 +34,11 @@ export default defineCommand<AragonOSx>({
 
     return report
       .task(
-        words`Revoke ${words.or(permission, "a permission")} on ${target} from ${words.or(who, "an account")}`,
+        phrase("Revoke $permission on $target from $account", {
+          permission,
+          target,
+          account: who,
+        }),
       )
       .send(
         "revoke the permission",

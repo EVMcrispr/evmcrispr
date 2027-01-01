@@ -3,7 +3,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { smartFunctionData } from "@evmcrispr/sdk/onchain";
 import { type AbiFunction, parseAbiItem } from "viem";
@@ -58,7 +58,10 @@ export default defineCommand<Proxies>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Upgrade ${words.or(proxy, "the proxy")} to ${words.or(implementation, "a new implementation")}`,
+          phrase("Upgrade $proxy to $newImplementation", {
+            proxy,
+            newImplementation: implementation,
+          }),
         )
         .send("upgrade the proxy", actions, { noun: "upgrade" });
 

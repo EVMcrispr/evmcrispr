@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { ActionOutcome } from "@evmcrispr/sdk";
 import {
   createOffchainOverlay,
+  readPhrase,
   readStages,
-  readWords,
 } from "@evmcrispr/sdk/host";
 import {
   encodeAbiParameters,
@@ -129,7 +129,7 @@ const follow = async (fromBlock: bigint, chainId = 100) => {
     {
       read: async () => {
         const stage = await next();
-        return { ...stage, detail: await readWords(stage.detail, module) };
+        return { ...stage, detail: await readPhrase(stage.detail, module) };
       },
       before: 0,
       total: 1,

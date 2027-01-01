@@ -1,5 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import { smartAddressBytes } from "@evmcrispr/sdk/onchain";
 import type Ens from "..";
 import { v2Name, v2Resolver } from "../ethRegistry";
@@ -35,7 +35,10 @@ export default defineCommand<Ens>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Set the address of ${words.or(name, "the name")} to ${words.or(address, "an account")}`,
+          phrase("Set the address of $name to $account", {
+            name,
+            account: address,
+          }),
         )
         .send("set the address", actions, { noun: "change" });
 

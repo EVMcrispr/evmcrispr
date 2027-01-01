@@ -1,9 +1,12 @@
-import { defineHelper, evaluateCheckedExpression } from "@evmcrispr/sdk";
-import { compileCheckedExpr } from "@evmcrispr/sdk/onchain/compiler";
+import { defineHelper } from "@evmcrispr/sdk";
 import type Std from "..";
+import { checkedArithmetic } from "./_expr";
+
+const arithmetic = checkedArithmetic("ceil");
 
 export default defineHelper<Std>({
   name: "calcCeil",
+  inTitles: true,
   description:
     "Evaluate checked 256-bit integer arithmetic; root division rounds ceil.",
   compileDescription: "The same checked arithmetic evaluated on-chain.",
@@ -16,7 +19,6 @@ export default defineHelper<Std>({
       description: "Integer arithmetic expression",
     },
   ],
-  run: async (_, { tokens }, { node }) =>
-    evaluateCheckedExpression(tokens, "ceil", node.args),
-  compile: (ctx, node) => compileCheckedExpr(ctx, node.args, "ceil"),
+  run: arithmetic.run,
+  compile: arithmetic.compile,
 });

@@ -6,8 +6,8 @@ import {
   ErrorException,
   isNear,
   optionalRead,
+  phrase,
   utcLabel,
-  words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient, TransactionReceipt } from "viem";
 import { encodeFunctionData, formatEther, parseAbi } from "viem";
@@ -323,7 +323,10 @@ async function provable(
 
 const provingWait = (l2ChainId: number, until?: number): TransferStage => ({
   over: 0,
-  detail: words`Sent on ${chainLabel(l2ChainId)}. Next, prove it on ${chainLabel(mainnet.id)}`,
+  detail: phrase("Sent on $l2. Next, prove it on $mainnet", {
+    l2: chainLabel(l2ChainId),
+    mainnet: chainLabel(mainnet.id),
+  }),
   ...(until === undefined
     ? {}
     : {
@@ -337,7 +340,7 @@ const provingWait = (l2ChainId: number, until?: number): TransferStage => ({
 
 const finalizingWait = (until: number): TransferStage => ({
   over: 2,
-  detail: words`Proven. Waiting to finalize`,
+  detail: phrase("Proven. Waiting to finalize"),
   eta: {
     label: "Finalizable in",
     due: "Finalizable any moment",
@@ -365,14 +368,18 @@ export async function opWithdrawalStage(
       return {
         over: 3,
         end: "done",
-        detail: words`Finalized${amount ? words`. ${amount} received` : ""}`,
+        detail: phrase("Finalized$received", {
+          received: amount ? phrase(". $amount received", { amount }) : "",
+        }),
       };
     }
     case "ready-to-finalize":
       return {
         over: 2,
         end: "done",
-        detail: words`Proven. Run \`bridges:claim\` on ${on} to finalize it`,
+        detail: phrase("Proven. Run `bridges:claim` on $on to finalize it", {
+          on,
+        }),
       };
     case "waiting-to-finalize":
       return {
@@ -380,8 +387,12 @@ export async function opWithdrawalStage(
         end: "done",
         detail:
           phase.finalizableAt !== undefined
-            ? words`Proven. It can be finalized from ${utcLabel(phase.finalizableAt)}`
-            : words`Proven. Its proof matures on ${utcLabel(phase.maturesAt)}`,
+            ? phrase("Proven. It can be finalized from $date", {
+                date: utcLabel(phase.finalizableAt),
+              })
+            : phrase("Proven. Its proof matures on $date", {
+                date: utcLabel(phase.maturesAt),
+              }),
       };
     case "needs-proof": {
       const { ready, at } = await provable(opened);
@@ -389,13 +400,16 @@ export async function opWithdrawalStage(
         return {
           over: 1,
           end: "done",
-          detail: words`Ready to prove. Run \`bridges:claim\` on ${on}`,
+          detail: phrase("Ready to prove. Run `bridges:claim` on $on", { on }),
         };
       if (at === undefined || isNear(at)) return provingWait(l2ChainId, at);
       return {
         over: 0,
         end: "done",
-        detail: words`Sent. \`bridges:claim\` can prove it on ${on} from around ${utcLabel(at)}`,
+        detail: phrase(
+          "Sent. `bridges:claim` can prove it on $on from around $date",
+          { on, date: utcLabel(at) },
+        ),
       };
     }
   }

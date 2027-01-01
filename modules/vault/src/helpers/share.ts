@@ -1,17 +1,8 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import {
-  coreCall,
-  encodeOrElse,
-  rawParam,
-  readTarget,
-  targetCallParam,
-  toWord,
-} from "@evmcrispr/sdk/onchain";
-import { encodeFunctionData } from "viem";
+import { defineValueHelper, orElse, read } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
-import { erc7540Abi, vaultShare } from "../erc7540";
+import { erc7540Abi } from "../erc7540";
 
-export default defineHelper<Vault>({
+export default defineValueHelper<Vault>({
   name: "share",
   batchable: false,
   description:
@@ -24,25 +15,6 @@ export default defineHelper<Vault>({
       description: "Vault address (ERC-7575 or plain ERC-4626)",
     },
   ],
-  async run(module, { vault }) {
-    return vaultShare(module, vault);
-  },
-  compile: async (ctx, node) => {
-    const vault = await readTarget(ctx, "share!", node.args[0]);
-    // orElse(share(), vault): plain ERC-4626 vaults have no share() and
-    // ARE their own share token, mirroring the run face's fallback.
-    return coreCall(
-      ctx,
-      encodeOrElse(
-        targetCallParam(
-          ctx,
-          vault,
-          encodeFunctionData({ abi: erc7540Abi, functionName: "share" }),
-        ),
-        // The fallback is the vault itself: its address, fixed or live.
-        typeof vault === "string" ? rawParam(toWord(BigInt(vault))) : vault,
-      ),
-      "Address",
-    );
-  },
+  // A plain ERC-4626 vault has no share() and is its own share token.
+  value: ({ vault }) => orElse(read(vault, erc7540Abi, "share"), vault),
 });

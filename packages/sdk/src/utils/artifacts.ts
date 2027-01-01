@@ -5,9 +5,9 @@
  * hash-verified against the CID by the resolver the caller provides.
  */
 import { ErrorException } from "../errors";
-import type { Report, Said } from "../types";
+import type { Report } from "../types";
+import type { Phrase, Said } from "./phrase";
 import { isCid } from "./verifiedIpfs";
-import type { Words } from "./words";
 
 /** How much of a download has arrived; `total` when the server says it. */
 export type OnBytes = (done: number, total?: number) => void;
@@ -201,7 +201,7 @@ export async function readBytes(
  */
 export function downloadProgress<T extends string>(
   report: Pick<Report, "busy"> | undefined,
-  text: Words | Said<T>,
+  text: Phrase | Said<T>,
 ): () => OnBytes {
   report?.busy(text);
   const parts = new Map<object, { done: number; total?: number }>();

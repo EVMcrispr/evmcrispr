@@ -3,7 +3,8 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -92,8 +93,12 @@ export default defineCommand<Vault>({
     return report
       .task(
         exact === "shares"
-          ? words`Claim the assets of ${words.amount(vault, claimable)} redeemed`
-          : words`Claim ${words.amount(() => vaultAsset(module, vault), claimable)} from the vault`,
+          ? phrase("Claim the assets of $amount redeemed", {
+              amount: tokenAmount(vault, claimable),
+            })
+          : phrase("Claim $amount from the vault", {
+              amount: tokenAmount(() => vaultAsset(module, vault), claimable),
+            }),
       )
       .send(
         "claim",

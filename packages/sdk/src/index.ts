@@ -87,7 +87,7 @@ export type {
   NodesInterpreters,
 } from "./types/modules";
 export type { ActionOutcome, WatchContext } from "./types/outcomes";
-export type { CommandReport, Report, Said } from "./types/report";
+export type { CommandReport, Report } from "./types/report";
 export type { Reading, Stage, Task } from "./types/task";
 export { preserveAbiReturnNumbers } from "./utils/abiNumbers";
 export { abiBindingKey, fetchAbi } from "./utils/abis";
@@ -237,6 +237,19 @@ export {
   unknownType,
 } from "./utils/parseSignature";
 export { type PassedOn, passOn } from "./utils/passOn";
+export {
+  asWritten,
+  chainName,
+  functionName,
+  type Given,
+  isUnlimited,
+  Phrase,
+  phrase,
+  type Said,
+  tokenAmount,
+  tokenSymbol,
+  webLink,
+} from "./utils/phrase";
 export { fetchImplementationAddress } from "./utils/proxies";
 export {
   type EnsResolver,
@@ -346,6 +359,11 @@ export {
   pctToBps,
   WRAPPED_NATIVE,
 } from "./utils/trade";
+export {
+  applyTransactionOptions,
+  transactionFeeOpts,
+  transactionValue,
+} from "./utils/transaction-options";
 export { splitReadAbiSignature } from "./utils/web3";
 export {
   fetchGraphql,
@@ -353,4 +371,3 @@ export {
   type WebRequest,
   WebRequestError,
 } from "./utils/webRequest";
-export { functionName, Words, words } from "./utils/words";

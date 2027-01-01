@@ -5,7 +5,7 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { isAddress, zeroAddress } from "viem";
@@ -172,7 +172,11 @@ export default defineCommand<AragonOS>({
 
     return report
       .task(
-        words`Grant ${words.or(role, "a role")} on ${words.or(app, "an app")} to ${words.or(grantee, "an account")}`,
+        phrase("Grant $role on $app to $account", {
+          role,
+          app,
+          account: grantee,
+        }),
       )
       .send("grant the permission", _grant(dao, permission), { noun: "grant" });
   },

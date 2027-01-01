@@ -28,7 +28,7 @@ export default defineHelper<Ens>({
   batchable: false,
   description: "Read the decoded content hash of an ENS name (e.g. ipfs://…).",
   compileDescription:
-    "Mainnet only; reads the raw content hash bytes (compare against @ens:contenthash) rather than the decoded URI, and a missing record reads as empty bytes.",
+    "Mainnet only; reads the raw bytes (compare against @ens:contenthash), empty where there is no record, and refuses a record kept on a server.",
   facesDiffer: "off-chain it is a URI, and on-chain its bytes",
   returnType: "string",
   args: [
@@ -89,6 +89,7 @@ export default defineHelper<Ens>({
     const name = String(await ctx.interpreters.interpretNode(node.args[0]));
     return universalResolverRead(
       ctx,
+      "contenthash.of",
       name,
       encodeFunctionData({
         abi: contenthashAbi,

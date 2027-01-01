@@ -1,11 +1,7 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  charsetParam,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { charsetParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
+import { byteSource } from "../utils/onchain";
 
 /**
  * Compile a character-class spec into the bitSet bitmap: bit i set ⇔ byte
@@ -46,6 +42,7 @@ function requireSpec(spec: unknown): string {
 
 export default defineHelper<Lang>({
   name: "str.charset",
+  inTitles: true,
   description:
     "Check whether every byte of a string is in a character class (ranges like `a-z0-9-`; a leading or trailing dash is the literal `-`).",
   returnType: "bool",
@@ -78,14 +75,13 @@ export default defineHelper<Lang>({
         '@str.charset! expects (call class), e.g. @str.charset!($token::symbol() "a-z0-9-")',
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.charset!", node.args[0]);
-    requireBytesLike(arg, "str.charset!");
+    const source = await byteSource(ctx, "str.charset!", node.args[0]);
     const spec = requireSpec(
       await ctx.interpreters.interpretNode(node.args[1]),
     );
     return {
       kind: "call",
-      param: charsetParam(ctx, lensedDataOperand(ctx, arg), charsetMask(spec)),
+      param: charsetParam(ctx, source, charsetMask(spec)),
       cat: "Bool",
     };
   },

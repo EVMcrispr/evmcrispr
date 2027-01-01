@@ -7,9 +7,10 @@ import {
   Num,
   type Param,
   pctToBps,
+  phrase,
   sameAddress,
+  tokenAmount,
   WRAPPED_NATIVE,
-  words,
 } from "@evmcrispr/sdk";
 import {
   approvalsFor,
@@ -178,9 +179,9 @@ export async function runSwap(
     },
     opts,
   );
-  const sold = words.amount(tokenIn, exactIn ? amount : undefined);
-  const bought = words.amount(tokenOut, exactIn ? undefined : amount);
+  const sold = tokenAmount(tokenIn, exactIn ? amount : undefined);
+  const bought = tokenAmount(tokenOut, exactIn ? undefined : amount);
   return report
-    .task(words`Swap ${sold} → ${bought}`)
+    .task(phrase("Swap $sold → $bought", { sold, bought }))
     .send("swap", [...approvals, ...plan.actions], { noun: "swap" });
 }

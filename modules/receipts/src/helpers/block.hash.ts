@@ -20,6 +20,8 @@ export default defineHelper<Receipts>({
     "Hash of a sealed block, addressed by number or tag (default: latest).",
   compileDescription:
     "BLOCKHASH semantics: the block number is required, only the previous 256 blocks are reachable, and anything outside them reads 0.",
+  facesDiffer:
+    "off-chain it is the hash of any block, and on-chain 0 for those before the last 256",
   returnType: "bytes32",
   args: [
     {

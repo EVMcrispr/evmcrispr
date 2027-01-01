@@ -1,12 +1,12 @@
-import type { Words } from "@evmcrispr/sdk";
-import { explorerLink, words } from "@evmcrispr/sdk";
+import type { Phrase } from "@evmcrispr/sdk";
+import { chainName, explorerLink, phrase } from "@evmcrispr/sdk";
 import type { SentTransfer } from "../adapters/types";
 
 /** "Received 100 USDC", or where, when the amount is not known. */
-export const received = ({ amount, dstChainId }: SentTransfer): Words =>
+export const received = ({ amount, dstChainId }: SentTransfer): Phrase =>
   amount
-    ? words`Received ${amount}`
-    : words`Received on ${words.chain(dstChainId)}`;
+    ? phrase("Received $amount", { amount })
+    : phrase("Received on $chain", { chain: chainName(dstChainId) });
 
 /** A box's link to a transaction on `chainId`'s explorer, if both exist. */
 export function txLink(

@@ -1,10 +1,11 @@
-import type { WalletAction, Words } from "@evmcrispr/sdk";
+import type { WalletAction } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   NodeType,
   outsideText,
-  words,
+  type Phrase,
+  phrase,
 } from "@evmcrispr/sdk";
 
 import { getTypesForEIP712Domain, hashDomain, hashStruct } from "viem";
@@ -72,8 +73,8 @@ export default defineCommand<Std>({
       );
     const varName = varNode.value;
     let action: WalletAction;
-    let title: Words | "Sign a message" = "Sign a message";
-    let hashes: Words | undefined;
+    let title: Phrase | "Sign a message" = "Sign a message";
+    let hashes: Phrase | undefined;
 
     if (typedDataJSON) {
       const typed = JSON.parse(typedDataJSON);
@@ -93,9 +94,14 @@ export default defineCommand<Std>({
               primaryType: typed.primaryType,
               types,
             });
-      title = words`Sign ${outsideText(String(typed.primaryType), 64)}`;
+      title = phrase("Sign $type", {
+        type: outsideText(String(typed.primaryType), 64),
+      });
       // What a hardware wallet shows, to compare.
-      hashes = words`Domain hash \`${domainHash}\`\n\nMessage hash \`${messageHash}\``;
+      hashes = phrase(
+        "Domain hash `$domainHash`\n\nMessage hash `$messageHash`",
+        { domainHash, messageHash },
+      );
       const account = await module.getConnectedAccount();
       action = {
         type: "wallet",
@@ -113,7 +119,8 @@ export default defineCommand<Std>({
 
     const task = report.task(title);
     const signature = (await task.ask("sign it", action, {
-      say: (status) => (hashes ? words`${status}\n\n${hashes}` : status),
+      say: (status) =>
+        hashes ? phrase("$status\n\n$hashes", { status, hashes }) : status,
     })) as string;
     task.done("Signed");
 

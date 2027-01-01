@@ -121,16 +121,18 @@ general smart contract interaction. Scripts run in a web terminal
 - A command returns a task, nothing, or `passOn(actions)`: the actions of
   its block (`batch`, `if`, `loop`) or ones that send nothing. A bare
   `Action[]` does not compile, so nothing is sent without a title.
-- A text is a literal or is written with `` words`…` ``, which cleans every
-  value put in it and reads it only when it is shown:
-  `words.amount(token, value)`, `words.token(address)`, `words.chain(id)`,
-  `words.or(value, "an account")` for what only the chain knows in a smart
-  batch, `words.link(label, url)`. A computed string does not compile:
-  titles, notes, step titles, link labels and a reading's `detail` (a
-  literal only in a reading written in the call; a function that gives a
-  `Stage` says it with `words`); `noun` and `leaves` are literals. A part
-  put in another text is also `words`: a plain one loses the spaces and
-  marks around it.
+- **There is one kind of text**, the same in the comment above a `def` in EVML
+  and in TypeScript: written whole, with `$names` where values go. Without
+  values it is a literal, with them
+  `phrase("Bridge $amount to $chain", { amount: tokenAmount(token, n), chain: chainName(id) })`.
+  Every value is cleaned, and read only when it is shown. How a value looks is
+  said by the value (`tokenAmount`, `tokenSymbol`, `chainName`, `webLink`, a
+  list, another `phrase`; in EVML its type: `uint256 of $token`, `chain`). What
+  only the chain knows in a smart batch is said by its name (`$newOwner` is "a
+  new owner"), so names are picked to read well; a title in EVML, whose names are
+  its parameters, may say `@orElse($who "an account")`. A computed string, a missing value, a value the text does not name and
+  a helper in the text do not compile; `noun` and `leaves` are literals. Two
+  cases are two whole texts. Helpers in a text are for EVML titles only.
 - `report.entry`, a box the command draws and ends by itself, is for the
   TWAP and `sim:fork` only (`scripts/test/report-entry.test.ts`).
 - An assertion the run checks by itself (not in a batch) has a line in the
@@ -198,9 +200,25 @@ after a migration, an upgrade or a rotation cannot satisfy.
   that already has complete calldata, and `isLiveArg(ctx, node)` tells the two
   cases apart when they need different code. A fixed target with fixed
   arguments still compiles to the same direct staticcall as before.
+- **A contract can answer with more words than it declares**, and the core puts
+  an answer into calldata whole. `callReadOperand` and `coreCall` cut it to its
+  first word; a one-word read built by hand goes through
+  `firstWordParam(ctx, read)`.
 - **One function of one contract:** declare it with `defineReadHelper`
   (`@evmcrispr/sdk/onchain`), whose `read` gives both faces, live arguments
   included. See `modules/vault/src/helpers/claimableDeposit.ts`.
+- **A value made of a few reads:** declare it with `defineValueHelper`, whose
+  `value` is written once and gives both faces: `orElse(read(vault, abi,
+  "share"), vault)`. It has `read`, `add`, `sub`,
+  `div`, `pow`, `mulDiv`, `gt`, `eq`, `ne`, `when` and `orElse`;
+  what decides what is read (a market, a listing) is ordinary code around them,
+  and its arguments go in `fixed`. `plainOnly` is what only the plain face can
+  do, `show` the name it
+  says for a value, and `orStop` an error the on-chain face reads as zero.
+  `chain` is for contracts that are on one chain only. An operation is added when a helper needs it; a loop, or a face that
+  reads something else than the other, writes its `compile` by hand, where
+  `compileValue` still takes such a value (`@proxies:implementation!`). See
+  `modules/superfluid/src/helpers/netFlow.ts`.
 - **What may stay fixed:** an argument that decides WHAT is compiled, not a
   value that is read. The ABI or system a name selects (`@acl:hasRole!`'s
   role), a signature or type list, a rounding mode or algorithm, a page
@@ -209,6 +227,10 @@ after a migration, an upgrade or a rotation cannot satisfy.
   and a protocol's own singleton taken from the module's address book. Each
   such argument says so: in the helper's `.md` on-chain section, and in the
   error a live value gets.
+- **Two forms, one meaning:** `def @x!` gives `@x` too, so a helper whose two
+  forms can both succeed with a different answer says how in `facesDiffer`,
+  and a definition that uses it gives no `@x`. One that fails off-chain where
+  the other reads zero or empty is not marked: its `compileDescription` says so.
 - **Tests:** a live target is a new calldata geometry, so one test must
   EXECUTE it. The pattern is `test/integration/helpers/live-target.test.ts`
   in vault, acl, governor, token, safe, superfluid and proxies: a constant

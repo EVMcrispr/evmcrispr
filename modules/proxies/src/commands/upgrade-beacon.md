@@ -2,7 +2,7 @@
 title: "proxies:upgrade-beacon"
 ---
 
-Upgrade an UpgradeableBeacon to a new implementation, upgrading every beacon proxy that points to it at once.
+Upgrade the beacon `beacon` to `implementation`. Upgrades every beacon proxy that points to the UpgradeableBeacon at once.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 

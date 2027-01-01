@@ -53,5 +53,6 @@ resolves at composition time and is not restricted by the executing chain.
   judged: in ENSv2's ETHRegistry for a .eth name, in its parent's
   subregistry for a subname; while its .eth name is still on ENS v1, on ENS
   v1. A name migrated between building and executing is read on ENSv2.
+- Only .eth names are on ENSv2; any other is read on ENS v1.
 - Both faces give the resolver the name itself has in its registry, not one it
   inherits from an ancestor.

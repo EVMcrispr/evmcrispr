@@ -240,8 +240,8 @@ async function extractHelperMeta(
     // `!` face name (`@min!`). Two-faced helpers keep the bare name and
     // document the `!` face in an "On-chain face" section.
     const faces = stripComments(stripped);
-    // One declared read is both faces.
-    const isRead = defMatch[0].startsWith("defineReadHelper");
+    // One declared read, or one value, is both faces.
+    const isRead = /^define(Read|Value)Helper\b/.test(defMatch[0]);
     const hasRun = isRead || /(?<!\.)\brun\s*[:(]/.test(faces);
     const hasCompile = isRead || /(?<!\.)\bcompile\s*[:(]/.test(faces);
     if (hasCompile && !hasRun) declaredName += "!";
@@ -418,10 +418,20 @@ function resolveExportedSource(
   if (!importMatch) return undefined;
   const { dirname } = require("node:path");
   const fileDir = filePath ? dirname(filePath) : join(modDir, "src");
-  const candidates = [
-    resolve(fileDir, `${importMatch[1]}.ts`),
-    resolve(fileDir, importMatch[1], "index.ts"),
-  ];
+  // Shared command options can also come through the SDK's public entry.
+  let base = resolve(fileDir, importMatch[1]);
+  if (importMatch[1] === "@evmcrispr/sdk") {
+    const sdk = join(ROOT, "packages/sdk/src");
+    const entry = readFileSync(join(sdk, "index.ts"), "utf8");
+    const source = entry.match(
+      new RegExp(
+        `export\\s*\\{[^}]*\\b${constName}\\b[^}]*\\}\\s*from\\s*"([^"]+)"`,
+      ),
+    );
+    if (!source) return undefined;
+    base = resolve(sdk, source[1]);
+  }
+  const candidates = [`${base}.ts`, join(base, "index.ts")];
   for (const candidate of candidates) {
     if (!existsSync(candidate)) continue;
     const imported = readFileSync(candidate, "utf-8");

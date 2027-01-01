@@ -1,4 +1,9 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  phrase,
+  tokenAmount,
+} from "@evmcrispr/sdk";
 import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
@@ -48,7 +53,10 @@ export default defineCommand<Superfluid>({
     const from = opts.from ?? account;
     return report
       .task(
-        words`Distribute ${words.amount(superToken, parsed)} to the pool ${pool}`,
+        phrase("Distribute $amount to the pool $pool", {
+          amount: tokenAmount(superToken, parsed),
+          pool,
+        }),
       )
       .send(
         "distribute",

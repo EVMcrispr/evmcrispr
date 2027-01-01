@@ -1,12 +1,13 @@
 import {
   chainLabel,
+  chainName,
   defineCommand,
   ErrorException,
   Num,
+  phrase,
   registerRelayHandler,
   resolveChainId,
   tokenAmountFormatter,
-  words,
 } from "@evmcrispr/sdk";
 import {
   approvalsFor,
@@ -181,7 +182,15 @@ export default defineCommand<Bridges>({
         );
       }
       report.warn(
-        words`account ${owner} holds ${fmt(balance)} on ${words.chain(srcChainId)}, less than the ${fmt(amountIn)} being bridged; unless earlier actions fund it, the bridge will revert`,
+        phrase(
+          "account $owner holds $balance on $srcChain, less than the $amount being bridged; unless earlier actions fund it, the bridge will revert",
+          {
+            owner,
+            balance: fmt(balance),
+            srcChain: chainName(srcChainId),
+            amount: fmt(amountIn),
+          },
+        ),
       );
     }
 

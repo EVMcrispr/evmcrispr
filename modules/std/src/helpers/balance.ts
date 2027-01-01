@@ -20,6 +20,7 @@ const BALANCE_OF_ABI = parseAbiItem(
 
 export default defineHelper<Std>({
   name: "balance",
+  inTitles: true,
   batchable: false,
   description:
     "Balance in base units: the native balance for ETH, or an ERC-20 balanceOf for any token symbol or address.",

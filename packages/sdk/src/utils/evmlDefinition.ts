@@ -113,15 +113,36 @@ export function evmlCommand({
     definition,
     async run(module: Module, c: CommandExpressionNode, interpreters) {
       checkCount(argDefs, c.args);
-      const steps = interpreters.batchContext?.smartState?.plan.steps ?? [];
+      const smart = interpreters.batchContext?.smartState;
+      const steps = smart?.plan.steps ?? [];
       const before = steps.length;
-      const actions = await runAs(definition(module), module, c, interpreters);
+      const { returnCapture, ...call } = c;
+      if (returnCapture && !smart)
+        throw new ErrorException(
+          "-> [...] return capture is only valid inside a smart batch",
+        );
+      const actions = await runAs(
+        definition(module),
+        module,
+        call,
+        interpreters,
+      );
       // Said as the line of the script, not as those of the file.
-      for (const step of steps.slice(before))
-        if (step.line !== undefined) {
-          step.label = `${module.name}:${c.name}`;
-          step.line = c.loc?.start.line;
-        }
+      const calls: number[] = [];
+      steps.forEach((step, i) => {
+        if (i < before || step.line === undefined) return;
+        step.label = `${module.name}:${c.name}`;
+        step.line = c.loc?.start.line;
+        calls.push(i);
+      });
+      // Named here, for the block of the script: the body has ended.
+      if (smart && returnCapture) {
+        if (calls.length !== 1)
+          throw new ErrorException(
+            `return capture takes the result of one call, and ${module.name}:${c.name} makes ${calls.length}`,
+          );
+        smart.capture(module, returnCapture, calls[0]);
+      }
       return actions;
     },
   };

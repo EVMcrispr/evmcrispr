@@ -1,5 +1,4 @@
-import type { Words } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import { getSmartCompileContext } from "@evmcrispr/sdk/onchain";
 import { isAddress } from "viem";
 import type AccessControl from "..";
@@ -30,18 +29,17 @@ export default defineCommand<AccessControl>({
       "beginDefaultAdminTransfer(address)",
       [newAdmin],
     );
-    const start = (title: Words | "Transfer the admin role") =>
-      report
-        .task(title)
-        .send("start the transfer", action, { noun: "transfer" });
+    const task = report
+      .task(phrase("Transfer the admin role to $newAdmin", { newAdmin }))
+      .send("start the transfer", action, { noun: "transfer" });
     // A smart batch may take them from the chain.
     if (
       getSmartCompileContext(module) ||
       !isAddress(contract) ||
       !isAddress(newAdmin)
     )
-      return start("Transfer the admin role");
-    return start(words`Transfer the admin role to ${newAdmin}`).wait(1, {
+      return task;
+    return task.wait(1, {
       read: (_receipt, client) =>
         adminTransferReader(client, contract, newAdmin),
       unread: "Started. The contract does not say until when",

@@ -1,6 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type AccessControl from "..";
-import { named } from "../named";
 import { smartManagerRoleId } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -29,15 +28,17 @@ export default defineCommand<AccessControl>({
     },
   ],
   async run(_module, { manager, roleId, adminRoleId }, { report }) {
-    return named(
-      report,
-      encodeAction(manager, "setRoleAdmin(uint64,uint64)", [
-        smartManagerRoleId(roleId),
-        smartManagerRoleId(adminRoleId),
-      ]),
-      "Set the admin of a role of",
-      manager,
-      { does: "set the admin role", noun: "change" },
-    );
+    return report
+      .task(
+        phrase("Set the admin of a role of $contract", { contract: manager }),
+      )
+      .send(
+        "set the admin role",
+        encodeAction(manager, "setRoleAdmin(uint64,uint64)", [
+          smartManagerRoleId(roleId),
+          smartManagerRoleId(adminRoleId),
+        ]),
+        { noun: "change" },
+      );
   },
 });

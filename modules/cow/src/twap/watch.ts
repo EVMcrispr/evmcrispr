@@ -1,11 +1,5 @@
-import type {
-  EntryHandle,
-  Eta,
-  Step,
-  WatchContext,
-  Words,
-} from "@evmcrispr/sdk";
-import { words } from "@evmcrispr/sdk";
+import type { EntryHandle, Eta, Step, WatchContext } from "@evmcrispr/sdk";
+import { type Phrase, phrase } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { formatUnits } from "viem";
 import { decodeSchedule } from "./cow";
@@ -175,7 +169,7 @@ export async function watchTwap(
     /** A second line of the entry. */
     notes?: TwapNote[];
     /** Says the notes when the entry is not going to be seen. */
-    note?: (text: Words) => void;
+    note?: (text: Phrase) => void;
   } = {},
 ): Promise<void> {
   const notes = options.notes ?? [];
@@ -187,7 +181,8 @@ export async function watchTwap(
         .map((note) => note.text),
     ].join("\n\n");
   if (outcome.kind === "unknown" || outcome.kind === "not-sent")
-    for (const note of notes) options.note?.(words`TWAP: ${note.text}.`);
+    for (const note of notes)
+      options.note?.(phrase("TWAP: $text.", { text: note.text }));
   // Opened `showWhenConfirmed`: it shows only once the registration is
   // confirmed, after the transaction that carries it. Otherwise that
   // transaction's entry already says why, and this one ends unseen.

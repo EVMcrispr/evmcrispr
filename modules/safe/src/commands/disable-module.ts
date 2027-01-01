@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { findListPredecessor, getModules } from "../utils";
 
@@ -24,7 +24,12 @@ export default defineCommand<Safe>({
     const prevModule = findListPredecessor(modules, moduleAddress, "module");
 
     return report
-      .task(words`Disable module ${moduleAddress} on Safe ${safe}`)
+      .task(
+        phrase("Disable module $module on Safe $safe", {
+          module: moduleAddress,
+          safe,
+        }),
+      )
       .send(
         "disable the module",
         encodeAction(safe, "disableModule(address,address)", [

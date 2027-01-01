@@ -9,7 +9,7 @@ import {
   defineCommand,
   downloadProgress,
   ErrorException,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { getGroupMembers } from "../utils/members";
@@ -82,7 +82,7 @@ export default defineCommand<Semaphore>({
     );
 
     const task = report
-      .task(words`Prove membership of group ${groupId}`)
+      .task(phrase("Prove membership of group $group", { group: groupId }))
       .plan([
         { title: "read the group" },
         { title: "fetch the circuit" },

@@ -1,15 +1,11 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
-import { staticCallParam } from "@evmcrispr/sdk/onchain";
-import { encodeFunctionData } from "viem";
+import { defineValueHelper, read } from "@evmcrispr/sdk/onchain";
 import { mainnet } from "viem/chains";
 import type Ens from "..";
 import { ethRegistrarMap, requireAddress } from "../addresses";
 import { ethRegistrarAbi } from "../ethRegistrar";
-import { onchainAddress } from "../onchain";
-import { ensClient, eth2LDLabel } from "../utils";
+import { eth2LDLabel } from "../utils";
 
-export default defineHelper<Ens>({
+export default defineValueHelper<Ens>({
   name: "available",
   batchable: false,
   description:
@@ -24,35 +20,13 @@ export default defineHelper<Ens>({
       description: ".eth name or label (e.g. vitalik.eth or vitalik)",
     },
   ],
-  async run(module, { name }) {
-    const label = name.includes(".") ? eth2LDLabel(name) : name;
-    const client = await ensClient(module);
-    return client.readContract({
-      address: requireAddress(ethRegistrarMap, mainnet.id, "ETHRegistrar"),
-      abi: ethRegistrarAbi,
-      functionName: "isAvailable",
-      args: [label],
-    });
-  },
-  compile: async (ctx, node): Promise<Operand> => {
-    const name = String(await ctx.interpreters.interpretNode(node.args[0]));
-    const label = name.includes(".") ? eth2LDLabel(name) : name;
-    const registrar = await onchainAddress(
-      ctx,
-      ethRegistrarMap,
-      "ETHRegistrar",
-    );
-    return {
-      kind: "call",
-      param: staticCallParam(
-        registrar,
-        encodeFunctionData({
-          abi: ethRegistrarAbi,
-          functionName: "isAvailable",
-          args: [label],
-        }),
-      ),
-      cat: "Bool",
-    };
-  },
+  fixed: ["name"],
+  chain: mainnet.id,
+  value: ({ name }) =>
+    read(
+      requireAddress(ethRegistrarMap, mainnet.id, "ETHRegistrar"),
+      ethRegistrarAbi,
+      "isAvailable",
+      [name.includes(".") ? eth2LDLabel(name) : name],
+    ),
 });

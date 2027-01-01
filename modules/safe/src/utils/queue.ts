@@ -5,14 +5,14 @@ import type {
   Node,
   NodesInterpreters,
   Task,
-  Words,
 } from "@evmcrispr/sdk";
 import {
   ErrorException,
   ErrorNotFound,
   encodeAction,
   NodeType,
-  words,
+  type Phrase,
+  phrase,
 } from "@evmcrispr/sdk";
 
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
@@ -154,7 +154,7 @@ export async function postToService(
     proposedBy?: Proposer;
     task: Task;
   },
-): Promise<Words> {
+): Promise<Phrase> {
   const { chainId, safe } = signable;
   const client = await module.getClient();
   if (interpreters.simulation)
@@ -208,7 +208,7 @@ export async function postToService(
         }),
       { uncounted: true },
     );
-    return words`Proposed as a delegate`;
+    return phrase("Proposed as a delegate");
   }
   if (postable.length === 0) {
     const path =
@@ -260,11 +260,14 @@ export async function postToService(
     task.warn(
       pending === 1
         ? "1 owner Safe signature is still incomplete and was not posted; keep collecting it with safe:confirm-offline"
-        : words`${pending} owner Safe signatures are still incomplete and were not posted; keep collecting them with safe:confirm-offline`,
+        : phrase(
+            "$pending owner Safe signatures are still incomplete and were not posted; keep collecting them with safe:confirm-offline",
+            { pending },
+          ),
     );
   return postable.length > 1
-    ? words`Proposed with ${postable.length} signatures`
-    : words`Proposed`;
+    ? phrase("Proposed with $count signatures", { count: postable.length })
+    : phrase("Proposed");
 }
 
 /** The Safe's queue in the Safe web app, for a box; nothing on a chain the
@@ -295,11 +298,13 @@ async function proposeInSimulation(
     via,
     proposedBy,
   }: { commandName: string; via?: Address; proposedBy?: Proposer },
-): Promise<Words> {
+): Promise<Phrase> {
   const { safe } = signable;
   if (signable.signatures.length) {
     recordSimulated(module, signable);
-    return words`Proposed with the signatures it carries. ${NOTHING_POSTED}`;
+    return phrase("Proposed with the signatures it carries. $next", {
+      next: NOTHING_POSTED,
+    });
   }
   if (proposedBy?.kind === "delegate") {
     if (signable.kind !== "transaction")
@@ -307,7 +312,10 @@ async function proposeInSimulation(
         "a delegate cannot propose a Safe message: the service takes messages signed by an owner only",
       );
     recordSimulated(module, signable);
-    return words`Proposed as a delegate of ${proposedBy.delegator}, with no confirmation. ${NOTHING_POSTED}`;
+    return phrase(
+      "Proposed as a delegate of $delegator, with no confirmation. $next",
+      { delegator: proposedBy.delegator, next: NOTHING_POSTED },
+    );
   }
   const account = await module.getConnectedAccount(true);
   const path =
@@ -321,7 +329,10 @@ async function proposeInSimulation(
   recordSimulated(module, signable);
   const owner = path[1] ?? account;
   await confirmInSimulation(module, interpreters, signable, owner, commandName);
-  return words`Proposed and confirmed by ${owner} on the fork. ${NOTHING_POSTED}`;
+  return phrase("Proposed and confirmed by $owner on the fork. $next", {
+    owner,
+    next: NOTHING_POSTED,
+  });
 }
 
 /** How many owners confirmed an item, `owner` just now and the others as
@@ -362,7 +373,7 @@ export async function confirmThroughPath(
     commandName,
     origin,
     counts,
-  }: { commandName: string; origin: string; counts?: Words },
+  }: { commandName: string; origin: string; counts?: Phrase },
 ): Promise<void> {
   const client = await module.getClient();
   const proposal = counts !== undefined;
@@ -380,8 +391,14 @@ export async function confirmThroughPath(
     );
     signatureTask(report, signable).done(
       proposal
-        ? words`${counts}. ${owner} confirms it on the fork. ${NOTHING_POSTED}`
-        : words`${owner} confirms it on the fork: no signature is asked for`,
+        ? phrase("$counts. $owner confirms it on the fork. $next", {
+            counts,
+            owner,
+            next: NOTHING_POSTED,
+          })
+        : phrase("$owner confirms it on the fork: no signature is asked for", {
+            owner,
+          }),
     );
     return;
   }
@@ -390,7 +407,7 @@ export async function confirmThroughPath(
     for (const [label, url] of Object.entries(
       queueLinks(signable.chainId, signable.safe),
     ))
-      task.link(words`${label}`, url);
+      task.link(phrase("$label", { label }), url);
 
     const { owner, signature } = await signThrough(
       module,
@@ -412,8 +429,8 @@ export async function confirmThroughPath(
     }
     const signed =
       path.length > 1
-        ? words`Confirmed as owner Safe ${path[1]}`
-        : words`Confirmed`;
+        ? phrase("Confirmed as owner Safe $owner", { owner: path[1] })
+        : phrase("Confirmed");
     // The signature is posted: a count that cannot be read is left out.
     const count = await confirmationCount(
       module,
@@ -426,7 +443,7 @@ export async function confirmThroughPath(
       return;
     }
     const [have, need] = count;
-    task.done(words`${signed}, ${have} of ${need}`, {
+    task.done(phrase("$signed, $have of $need", { signed, have, need }), {
       amount: [Math.min(have, need), need],
     });
     return;
@@ -455,7 +472,10 @@ export async function confirmThroughPath(
     {
       commandName,
       origin,
-      counts: words`Owner Safe ${ownerSafe} needs ${threshold} signatures, so this is in its own queue. Once its owners confirm and execute it, it counts as its confirmation of ${itemHash(signable)} for Safe ${signable.safe}`,
+      counts: phrase(
+        "Owner Safe $ownerSafe needs $threshold signatures, so this is in its own queue. Once its owners confirm and execute it, it counts as its confirmation of $hash for Safe $safe",
+        { ownerSafe, threshold, hash: itemHash(signable), safe: signable.safe },
+      ),
     },
   );
 }

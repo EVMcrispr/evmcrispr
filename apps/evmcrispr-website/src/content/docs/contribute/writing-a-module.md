@@ -44,7 +44,7 @@ export default class MyModule extends defineModule({
 A command returns a task: what it does, and the transactions it sends. Create `src/commands/my-command.ts`:
 
 ```typescript
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, tokenAmount } from "@evmcrispr/sdk";
 import type MyModule from "..";
 
 export default defineCommand<MyModule>({
@@ -57,7 +57,12 @@ export default defineCommand<MyModule>({
   ],
   async run(module, { amount, token, recipient }, { report }) {
     return report
-      .task(words`Send ${words.amount(token, amount)} to ${recipient}`)
+      .task(
+        phrase("Send $amount to $recipient", {
+          amount: tokenAmount(token, amount),
+          recipient,
+        }),
+      )
       .send(
         "transfer",
         encodeAction(token, "transfer(address,uint256)", [recipient, amount]),
@@ -110,6 +115,10 @@ def module acl (
 
 - The first line of the comment is the title of the command's box, with the values of
   its parameters. The whole comment is its description.
+- That line may use helpers that calculate or read the chain:
+  `# Delegate the votes of @token:symbol($token) to $delegatee.` One written in
+  TypeScript says that it may with `inTitles: true`; never say it of one that uses the
+  wallet, a web service or a random number.
 - Every parameter has a comment beside it.
 - `def @owner!` gives `@owner` too.
 - A name without a module is one of the same module, or of `std`.
@@ -218,6 +227,7 @@ same way:
 | `parseAmount(value, module)` | `@evmcrispr/sdk/onchain` | An amount in base units, more than zero |
 | `parseAmountOrMax(value, module)` | `@evmcrispr/sdk/onchain` | The same, or the word `max` |
 | `defineReadHelper({ …, read })` | `@evmcrispr/sdk/onchain` | A helper that returns what one function of a contract answers, with both its faces |
+| `defineValueHelper({ …, value })` | `@evmcrispr/sdk/onchain` | A helper that returns a value made of a few reads, written once for both its faces with `read`, `add`, `sub`, `div`, `pow`, `mulDiv`, `gt`, `eq`, `ne`, `when` and `orElse` |
 | `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first; none with `--no-approve` |
 | `tokenSymbolCompletions(ctx, { cacheKey, url })` | `@evmcrispr/sdk` | The symbols of a token list, for an argument that takes one |
 | `pctToBps`, `applySlippageDown`, `applySlippageUp`, `defaultDeadline` | `@evmcrispr/sdk` | What `--slippage` and a missing `--deadline` mean for a trade |

@@ -11,6 +11,7 @@ import {
   toWord,
 } from "./erc8211";
 import { opSelector } from "./operators";
+import { firstWordOf } from "./unchecked-words";
 import { constrainWord } from "./word-constraints";
 
 /**
@@ -39,6 +40,7 @@ export function judged(
   ctx: { core: Address } = { core: CORE_ADDRESS },
 ): InputParam {
   if (constraints.length === 0) return param;
+  if (constraints.length === 1) param = firstWordOf(param);
   if (constraints.length === 1)
     return constrainWord(ctx, param, constraints[0]);
   return param.constraints.length === 0

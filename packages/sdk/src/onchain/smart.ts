@@ -12,6 +12,7 @@ import {
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import type {
+  Action,
   BlockExpressionNode,
   DestructureSlot,
   Node,
@@ -59,6 +60,7 @@ import {
   type RuntimeValue,
   type SmartBatchPlan,
   type SmartBatchState,
+  type SmartBatchStep,
   type SmartBatchValue,
 } from "./smart-types";
 import type { CompileCtx, Operand } from "./types";
@@ -418,10 +420,112 @@ export function smartCondition(ctx: CompileCtx): RuntimeValue | undefined {
   return condition;
 }
 
+/** Which action of a command each step makes, for the box of the batch. Apart
+ *  from the plan, which is only data. */
+const actionOf = new WeakMap<SmartBatchStep, Action>();
+
+/** The actions a plan makes, in order, and whether each waits for a condition
+ *  that is decided on chain. */
+export const plannedActions = (
+  plan: SmartBatchPlan,
+): { action: Action; conditional: boolean }[] =>
+  plan.steps.flatMap((step) => {
+    const action = actionOf.get(step);
+    return action
+      ? [
+          {
+            action,
+            conditional: step.kind === "composable" && !!step.condition,
+          },
+        ]
+      : [];
+  });
+
+const IN_A_CONDITION =
+  "return capture inside a runtime conditional requires an executor with conditional output storage";
+
 export function createSmartBatchState(
   plan: SmartBatchPlan,
   interpreters: NodesInterpreters,
 ): SmartBatchState {
+  /** Keeps what the call of a step returns, and names it for the rest of the
+   *  block. */
+  const captureOutputs = (
+    module: Module,
+    ctx: CompileCtx,
+    capture: DestructureSlot[],
+    execution: ComposableExecution,
+    outputs: readonly AbiParameter[],
+    step: number,
+  ) => {
+    if (!outputs.length)
+      throw new ErrorException(
+        "return capture requires ABI outputs; add returns (...) to the exec signature",
+      );
+    if (outputs.some(isDynamicParam))
+      throw new ErrorException(
+        "smart return capture supports static ABI results only",
+      );
+    const slot = keccak256(
+      encodePacked(["bytes32", "uint256"], [plan.salt, BigInt(step)]),
+    );
+    const count = outputs.reduce((sum, output) => sum + headWords(output), 0);
+    execution.outputParams.push({
+      fetcherType: 0,
+      paramData: encodeAbiParameters(
+        [{ type: "uint256" }, { type: "address" }, { type: "bytes32" }],
+        [BigInt(count), plan.storage, slot],
+      ),
+    });
+    const bind = (
+      slots: DestructureSlot[],
+      types: readonly AbiParameter[],
+      start: number,
+    ) => {
+      if (slots.length > types.length)
+        throw new ErrorException(
+          "return capture has more slots than ABI outputs",
+        );
+      let offset = start;
+      for (let n = 0; n < types.length; n++) {
+        const type = types[n];
+        const name = slots[n];
+        if (Array.isArray(name)) {
+          const match = type.type.match(/\[(\d+)\]$/);
+          const fields =
+            type.type === "tuple"
+              ? (type as any).components
+              : match
+                ? Array.from({ length: Number(match[1]) }, () => ({
+                    ...type,
+                    type: type.type.slice(0, -match[0].length),
+                  }))
+                : undefined;
+          if (!fields)
+            throw new ErrorException(
+              "nested return destructuring requires a static tuple or array",
+            );
+          bind(name, fields, offset);
+        } else if (name) {
+          const bindings = module.bindingsManager;
+          bindings.assignAt(
+            Math.max(bindings.callDepth ?? 0, state.scope ?? 0),
+            `$${name}`,
+            capturedValue(ctx, plan, slot, type, offset, step) as any,
+            BindingsSpace.USER,
+          );
+          plan.captures.push({
+            name,
+            type,
+            step: step,
+            word: offset,
+          });
+        }
+        offset += headWords(type);
+      }
+    };
+    bind(capture, outputs, 0);
+  };
   const state: SmartBatchState = {
     plan,
     snapshots: new WeakMap(),
@@ -455,9 +559,7 @@ export function createSmartBatchState(
       });
       const condition = smartCondition(ctx);
       if (condition && node.returnCapture)
-        throw new ErrorException(
-          "return capture inside a runtime conditional requires an executor with conditional output storage",
-        );
+        throw new ErrorException(IN_A_CONDITION);
       for (let i = 0; i < result.actions.length; i++) {
         const action = result.actions[i];
         if (!isTransactionAction(action))
@@ -557,12 +659,14 @@ export function createSmartBatchState(
               throw new ErrorException(
                 "return capture requires a typed CALL with declared ABI outputs",
               );
-            plan.steps.push({
+            const step: SmartBatchStep = {
               kind: "transaction",
               action,
               label,
               line: node.loc?.start.line,
-            });
+            };
+            actionOf.set(step, action);
+            plan.steps.push(step);
             continue;
           }
           execution = {
@@ -578,89 +682,15 @@ export function createSmartBatchState(
             outputParams: [],
           };
         }
-        if (capture) {
-          const outputs = call?.abi.outputs ?? [];
-          if (!outputs.length)
-            throw new ErrorException(
-              "return capture requires ABI outputs; add returns (...) to the exec signature",
-            );
-          if (outputs.some(isDynamicParam))
-            throw new ErrorException(
-              "smart return capture supports static ABI results only",
-            );
-          const slot = keccak256(
-            encodePacked(
-              ["bytes32", "uint256"],
-              [plan.salt, BigInt(plan.steps.length)],
-            ),
+        if (capture)
+          captureOutputs(
+            module,
+            ctx,
+            capture,
+            execution,
+            call?.abi.outputs ?? [],
+            plan.steps.length,
           );
-          const count = outputs.reduce(
-            (sum, output) => sum + headWords(output),
-            0,
-          );
-          execution.outputParams.push({
-            fetcherType: 0,
-            paramData: encodeAbiParameters(
-              [{ type: "uint256" }, { type: "address" }, { type: "bytes32" }],
-              [BigInt(count), plan.storage, slot],
-            ),
-          });
-          const bind = (
-            slots: DestructureSlot[],
-            types: readonly AbiParameter[],
-            start: number,
-          ) => {
-            if (slots.length > types.length)
-              throw new ErrorException(
-                "return capture has more slots than ABI outputs",
-              );
-            let offset = start;
-            for (let n = 0; n < types.length; n++) {
-              const type = types[n];
-              const name = slots[n];
-              if (Array.isArray(name)) {
-                const match = type.type.match(/\[(\d+)\]$/);
-                const fields =
-                  type.type === "tuple"
-                    ? (type as any).components
-                    : match
-                      ? Array.from({ length: Number(match[1]) }, () => ({
-                          ...type,
-                          type: type.type.slice(0, -match[0].length),
-                        }))
-                      : undefined;
-                if (!fields)
-                  throw new ErrorException(
-                    "nested return destructuring requires a static tuple or array",
-                  );
-                bind(name, fields, offset);
-              } else if (name) {
-                const bindings = module.bindingsManager;
-                bindings.assignAt(
-                  Math.max(bindings.callDepth ?? 0, state.scope ?? 0),
-                  `$${name}`,
-                  capturedValue(
-                    ctx,
-                    plan,
-                    slot,
-                    type,
-                    offset,
-                    plan.steps.length,
-                  ) as any,
-                  BindingsSpace.USER,
-                );
-                plan.captures.push({
-                  name,
-                  type,
-                  step: plan.steps.length,
-                  word: offset,
-                });
-              }
-              offset += headWords(type);
-            }
-          };
-          bind(capture, outputs, 0);
-        }
         if (condition) {
           execution.inputParams = execution.inputParams.map((param) => ({
             ...staticCallParam(
@@ -740,7 +770,7 @@ export function createSmartBatchState(
             ).some((key) => wire.includes(key.slice(2).toLowerCase()));
           })
           .map(({ name, step, word }) => ({ name, step, word }));
-        plan.steps.push({
+        const step: SmartBatchStep = {
           kind: "composable",
           execution,
           ...(typedCall ? { call: typedCall } : {}),
@@ -749,8 +779,26 @@ export function createSmartBatchState(
           reads,
           label,
           line: node.loc?.start.line,
-        });
+        };
+        actionOf.set(step, action);
+        plan.steps.push(step);
       }
+    },
+    capture(module, slots, at) {
+      const step = plan.steps[at];
+      if (step?.kind !== "composable" || !step.call)
+        throw new ErrorException(
+          "return capture requires a typed CALL with declared ABI outputs",
+        );
+      if (step.condition) throw new ErrorException(IN_A_CONDITION);
+      captureOutputs(
+        module,
+        defaultCompileCtx(module, interpreters),
+        slots,
+        step.execution,
+        step.call.abi.outputs,
+        at,
+      );
     },
     async snapshot(ctx, value, options) {
       const condition = options?.control ? undefined : smartCondition(ctx);

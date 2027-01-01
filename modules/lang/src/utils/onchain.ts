@@ -11,11 +11,22 @@ export {
   wordsPayload,
 } from "@evmcrispr/sdk/onchain/compiler";
 
-import type { Node } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, type Node, NodeType } from "@evmcrispr/sdk";
 import type { BytesPart, CompileCtx } from "@evmcrispr/sdk/onchain";
-import { compileOperand } from "@evmcrispr/sdk/onchain";
-import { stringToHex } from "viem";
+import {
+  compileOperand,
+  concatParam,
+  type InputParam,
+  isBangHelperNode,
+  lensedDataOperand,
+  type Operand,
+} from "@evmcrispr/sdk/onchain";
+import {
+  chainArgWithLens,
+  compileOnchainHelper,
+  requireBytesLike,
+} from "@evmcrispr/sdk/onchain/compiler";
+import { isHex, stringToHex } from "viem";
 
 /**
  * A string ARGUMENT of one of the string faces — the needle, the
@@ -46,4 +57,70 @@ export async function stringArg(
     throw new ErrorException(`@${helper} ${label} must be a string`);
   }
   return { part: stringToHex(o.value), text: o.value };
+}
+
+/** A single ABI string or bytes payload, including one selected by a lens. */
+export async function byteSource(
+  ctx: CompileCtx,
+  helper: string,
+  node: Node,
+): Promise<InputParam> {
+  const arg = await chainArgWithLens(ctx, helper, node);
+  requireBytesLike(arg, helper);
+  return lensedDataOperand(ctx, arg);
+}
+
+type Join = "str.concat!" | "str.join!" | "bytes.concat!";
+
+/** A join coalesces literal runs around its delimiters, so the caller
+ * handles literals when this returns undefined. */
+export async function livePart(
+  ctx: CompileCtx,
+  helper: Join,
+  node: Node,
+): Promise<InputParam | undefined> {
+  if (node.type === NodeType.CallExpression)
+    return byteSource(ctx, helper, node);
+  if (!isBangHelperNode(node)) return undefined;
+  const operand = await compileOnchainHelper(ctx, node);
+  if (
+    operand.kind !== "call" ||
+    (operand.cat !== "String" && operand.cat !== "Bytes")
+  )
+    throw new ErrorException(
+      `@${helper} live parts must resolve ${helper === "bytes.concat!" ? "bytes/string" : "string/bytes"} values`,
+    );
+  return operand.param;
+}
+
+export async function concatOperands(
+  ctx: CompileCtx,
+  helper: Exclude<Join, "str.join!">,
+  nodes: Node[],
+): Promise<Operand> {
+  const parts: BytesPart[] = [];
+  for (const node of nodes) {
+    const live = await livePart(ctx, helper, node);
+    if (live) {
+      parts.push(live);
+      continue;
+    }
+    const value = await ctx.interpreters.interpretNode(node);
+    if (helper === "bytes.concat!") {
+      if (typeof value !== "string" || !isHex(value))
+        throw new ErrorException(
+          "@bytes.concat! constant parts must be hex bytes values",
+        );
+      parts.push(value);
+    } else {
+      if (typeof value !== "string")
+        throw new ErrorException("@str.concat! constant parts must be strings");
+      parts.push(stringToHex(value));
+    }
+  }
+  return {
+    kind: "call",
+    param: concatParam(ctx, parts),
+    cat: helper === "bytes.concat!" ? "Bytes" : "String",
+  };
 }

@@ -1,6 +1,5 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type AccessControl from "..";
-import { named } from "../named";
 import { smartManagerRoleId } from "../utils";
 
 export default defineCommand<AccessControl>({
@@ -29,15 +28,15 @@ export default defineCommand<AccessControl>({
     },
   ],
   async run(_module, { manager, roleId, label }, { report }) {
-    return named(
-      report,
-      encodeAction(manager, "labelRole(uint64,string)", [
-        smartManagerRoleId(roleId),
-        label,
-      ]),
-      "Label a role of",
-      manager,
-      { does: "label the role", noun: "change" },
-    );
+    return report
+      .task(phrase("Label a role of $contract", { contract: manager }))
+      .send(
+        "label the role",
+        encodeAction(manager, "labelRole(uint64,string)", [
+          smartManagerRoleId(roleId),
+          label,
+        ]),
+        { noun: "change" },
+      );
   },
 });

@@ -5,6 +5,7 @@ import type Token from "..";
 
 export default defineHelper<Token>({
   name: "format",
+  inTitles: true,
   description:
     "Format a base-unit token amount as a human-readable string with the token symbol.",
   returnType: "string",

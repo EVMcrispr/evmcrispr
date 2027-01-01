@@ -139,7 +139,7 @@ describe("contracts:install – on an anvil node", () => {
       "Install the CREATE2 deployer, Permit2 and Multicall3 on Anvil",
     );
     expect(boxes.map((box) => box.detail)).toContain(
-      "Deploying Multicall3, 2 of 3: sending…",
+      "Deploying Multicall3, 2 of 3: Sending…",
     );
     // Only the missing one is open; the others are done from the start.
     expect(

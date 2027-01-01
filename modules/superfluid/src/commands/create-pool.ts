@@ -3,7 +3,8 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type Superfluid from "..";
@@ -75,7 +76,12 @@ export default defineCommand<Superfluid>({
     module.setVariable(variable, predicted);
 
     return report
-      .task(words`Create a pool of ${words.token(superToken)} at ${predicted}`)
+      .task(
+        phrase("Create a pool of $superToken at $address", {
+          superToken: tokenSymbol(superToken),
+          address: predicted,
+        }),
+      )
       .send(
         "create the pool",
         encodeAction(GDA_FORWARDER, "createPool(address,address,(bool,bool))", [

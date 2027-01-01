@@ -4,7 +4,6 @@ import {
   arrayValuesParam,
   COLLECTIONS_ABI,
   CONSTRAINT_TYPE,
-  compileCollectionCallback,
   formatParamType,
   GraphBuilder,
   graphParam,
@@ -12,6 +11,8 @@ import {
 import { type AbiFunction, toFunctionSelector } from "viem";
 import type Lang from "..";
 import { arrayArg, typedValueOperand } from "../utils/genericCollections";
+
+import { predicateCallback } from "../utils/predicates";
 
 export default defineHelper<Lang>({
   name: "find",
@@ -48,13 +49,12 @@ export default defineHelper<Lang>({
     if (node.args.length !== 2)
       throw new ErrorException("@find! expects an array and a predicate");
     const array = await arrayArg(ctx, node.args[0], "find!");
-    const { callback, output } = await compileCollectionCallback(
+    const { callback } = await predicateCallback(
       ctx,
+      "find",
       node.args[1],
-      [array.element],
+      array.element,
     );
-    if (output.type !== "bool")
-      throw new ErrorException("@find! predicate must return bool");
     const graph = new GraphBuilder(ctx);
     const values = graph.resolve(arrayValuesParam(ctx, array), "bytes[]");
     const findFn = COLLECTIONS_ABI.find(

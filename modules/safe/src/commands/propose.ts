@@ -1,5 +1,5 @@
 import type { Action, CommandContext, Task } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { batchDeployment } from "../addresses";
 import {
@@ -194,9 +194,12 @@ async function post(
   options: Omit<Parameters<typeof postToService>[3], "commandName" | "task">,
 ): Promise<Task> {
   const { chainId, safe } = signable;
-  const task = report.task(words`${signableTitle(signable)}`, {
-    links: report.simulation ? {} : queueLinks(chainId, safe),
-  });
+  const task = report.task(
+    phrase("$signable", { signable: signableTitle(signable) }),
+    {
+      links: report.simulation ? {} : queueLinks(chainId, safe),
+    },
+  );
   const request = { ...options, commandName: "safe:propose", task };
   if (signable.kind !== "transaction" || report.simulation)
     return task.done(
@@ -209,7 +212,7 @@ async function post(
   });
   const posted = await postToService(module, interpreters, signable, request);
   const { nonce } = signable.tx;
-  task.note(words`${posted}, nonce ${nonce}`);
+  task.note(phrase("$posted, nonce $nonce", { posted, nonce }));
   return task.wait(
     1,
     proposalReading(module, {

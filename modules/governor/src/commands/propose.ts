@@ -3,7 +3,7 @@ import {
   encodeAction,
   LONGEST_WAIT_SECONDS,
   Num,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import type Governor from "..";
@@ -76,7 +76,9 @@ export default defineCommand<Governor>({
     // Only a governor with a timelock queues what passed.
     const queues = executor !== governor;
     return report
-      .task(words`Proposal: ${proposalName(description)}`)
+      .task(
+        phrase("Proposal: $proposal", { proposal: proposalName(description) }),
+      )
       .send(
         "propose",
         encodeAction(governor, "propose(address[],uint256[],bytes[],string)", [

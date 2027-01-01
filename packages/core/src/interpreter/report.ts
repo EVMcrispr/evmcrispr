@@ -1,6 +1,6 @@
-import type { Module, Report, Words } from "@evmcrispr/sdk";
+import type { Module, Phrase, Report } from "@evmcrispr/sdk";
 import type { ProgressAmount, Severity } from "@evmcrispr/sdk/host";
-import { readWords } from "@evmcrispr/sdk/host";
+import { readPhrase } from "@evmcrispr/sdk/host";
 import type { EntryRegistry } from "./entries";
 
 /** Where one call says what it does. */
@@ -21,9 +21,9 @@ export function createReport({
   busy,
 }: Omit<ReportInput, "simulation">): Report {
   const say = (
-    title: Words | string,
+    title: Phrase | string,
     options: { severity?: Severity; exact?: string } = {},
-  ) => entries.say(readWords(title, module), options);
+  ) => entries.say(readPhrase(title, module), options);
 
   /** What it was busy with last: words read too late are not shown. */
   let last = 0;
@@ -33,7 +33,7 @@ export function createReport({
     exact: (title, exact) => say(title, { exact }),
     busy: (words, amount) => {
       const turn = ++last;
-      const text = words === null ? null : readWords(words, module);
+      const text = words === null ? null : readPhrase(words, module);
       if (text === null || typeof text === "string") busy(text, amount);
       else
         void text.then((read) => {

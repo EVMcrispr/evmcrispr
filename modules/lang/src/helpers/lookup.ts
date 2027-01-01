@@ -45,6 +45,8 @@ export default defineHelper<Lang>({
     "Look up an entry by name in a record (`[a:1 b:2]` or `[name value]` pairs).",
   compileDescription:
     "The record is a `@zip!`/`@enumerate!` word-pair payload, string names travel as keccak digests, and a missing name reverts.",
+  facesDiffer:
+    "off-chain it is the value with its type, and on-chain a number of 256 bits",
   returnType: "any",
   args: [
     {

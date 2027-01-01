@@ -42,6 +42,7 @@ import {
   experimentalDisabledMessage,
   IPFSResolver,
   isExperimentalEnabled,
+  plannedActions,
 } from "@evmcrispr/sdk/host";
 import type { Address, Chain, PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
@@ -73,9 +74,9 @@ import {
   type Asked,
   type NamedSend,
   NameRegistry,
+  readAction,
   sendsTransaction,
   waitOf,
-  words,
 } from "./names";
 import { Origins } from "./origins";
 import { OutcomeRegistry } from "./outcomes";
@@ -368,7 +369,7 @@ export class Interpreter {
   ): Promise<unknown> {
     const does = this.#names.stepOf(action)?.does;
     const unnamed = `A check on ${action.to}`;
-    const label = does ? await words(does, unnamed) : unnamed;
+    const label = does ? await readAction(does, unnamed) : unnamed;
     try {
       const result = await this.#assertions.check(label, () =>
         this.#untilCancelled(send()),
@@ -549,7 +550,9 @@ export class Interpreter {
     if (!title) return { say: plain };
     const held = isBatchedAction(action)
       ? await this.#names.inBatch(action.actions)
-      : undefined;
+      : isSmartBatchAction(action)
+        ? await this.#names.inSmartBatch(plannedActions(action.plan))
+        : undefined;
     const say = held?.together
       ? (status: string) =>
           `${held.together}: ${status.charAt(0).toLowerCase()}${status.slice(1)}`

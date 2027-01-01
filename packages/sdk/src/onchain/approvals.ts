@@ -5,7 +5,7 @@ import type { Action } from "../types";
 import { described } from "../utils/described";
 import { encodeAction } from "../utils/encoders";
 import { Num } from "../utils/Num";
-import { words } from "../utils/words";
+import { phrase, tokenAmount } from "../utils/phrase";
 import { getSmartCompileContext } from "./smart";
 import type { SmartAmount } from "./smart-amounts";
 import { isRuntimeValue } from "./smart-types";
@@ -104,7 +104,7 @@ export async function buildApprovalActions(
         spender,
         Num.fromBigInt(needed),
       ]),
-      words`approve ${words.amount(token, needed)}`,
+      phrase("approve $amount", { amount: tokenAmount(token, needed) }),
       { noun: "approval", leaves: "The allowance stays" },
     ),
   );
