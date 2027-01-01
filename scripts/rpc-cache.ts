@@ -186,12 +186,42 @@ export function serveRpcCache({
     const call = atHead(given, end);
     const { method, params = [] } = call;
     const read = async (): Promise<Reply> => {
-      const { result, error } = await ask({
-        jsonrpc: "2.0",
-        id: 1,
-        method,
-        params,
-      });
+      const request = (method: string, params: unknown[]) =>
+        ask({ jsonrpc: "2.0", id: 1, method, params });
+      const { result, error } = await request(method, params);
+      // Anvil can forward a fork simulation pinned by hash to a node
+      // that accepts only block numbers. Bypass the cache for both
+      // canonicality checks so a reorg cannot validate a stale answer.
+      const hash = params[1];
+      if (
+        method === "eth_simulateV1" &&
+        error?.code === -32602 &&
+        params.length === 2 &&
+        typeof hash === "string" &&
+        /^0x[0-9a-f]{64}$/i.test(hash)
+      ) {
+        const { result: block } = await request("eth_getBlockByHash", [
+          hash,
+          false,
+        ]);
+        if (
+          !isNumber(block?.number) ||
+          block.hash?.toLowerCase() !== hash.toLowerCase()
+        )
+          return { error };
+        const canonical = async () => {
+          const { result } = await request("eth_getBlockByNumber", [
+            block.number,
+            false,
+          ]);
+          return result?.hash?.toLowerCase() === hash.toLowerCase();
+        };
+        if (await canonical()) {
+          const retry = await request(method, [params[0], block.number]);
+          if (retry.error) return { error: retry.error };
+          if (await canonical()) return { result: retry.result };
+        }
+      }
       return error ? { error } : { result };
     };
     const name = keyOf(call);

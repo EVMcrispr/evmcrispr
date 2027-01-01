@@ -1,0 +1,501 @@
+id	file	line	offset	original	replacement	result	suite	first failing test
+0	packages/sdk/src/onchain/arrays.ts	595	20450	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:len!(@lang:map!([0x1234] @read!)) == 1
+1	packages/sdk/src/onchain/arrays.ts	387	13667	"!"	""	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+2	packages/core/src/interpreter/Interpreter.ts	840	30104	"this.registry.isExperimental(name) && !isExperimentalEnabled()"	"false"	caught	package	evml > experimental gating > execution > load <experimental-module> fails with a clear error while disabled
+3	packages/sdk/src/utils/Num.ts	114	3373	"*"	"/"	caught	individual	checked-arithmetic.test.ts / checked arithmetic > checks each intermediate, while exact evaluation only checks its rounded output
+4	modules/safe/src/utils/signables.ts	885	29341	"==="	"!=="	caught	package	Safe signables > uses current owner membership, threshold, nonce, approvals and the EIP-1271 check of the Safe's version
+5	packages/sdk/src/onchain/read-helper.ts	263	9871	"==="	"!=="	caught	individual	value-helper.test.ts / read helpers check a default contract before using its address
+6	packages/sdk/src/onchain/compile.ts	2526	87657	"==="	"!=="	survived	package	-
+7	packages/sdk/src/onchain/compile.ts	2075	73376	"!"	""	survived	package	-
+8	packages/core/src/interpreter/index.ts	590	18547	"==="	"!=="	caught	package	Core > hover > getAddressHoverInfo > helper cache lookup (dispatcher) > appends an address card when the helper result is cached
+9	packages/core/src/interpreter/entries.ts	297	9926	"succeeded"	"false"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > a failing later line ends live boxes
+10	modules/safe/src/utils/offline.ts	50	1464	"!=="	"==="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > --hash stops a command whose transaction is not the expected one
+11	modules/lang/src/utils/onchain.ts	155	4631	"==="	"!=="	caught	individual	abi-values.test.ts / accepts known ABI text and bytes in compiled joins
+12	packages/sdk/src/onchain/approvals.ts	143	4589	"!"	""	caught	individual	amount-argument.test.ts / the approvals a command adds > adds one when the allowance falls short
+13	packages/core/src/interpreter/index.ts	424	13185	"!=="	"==="	caught	package	calls of definitions beside each other > each read their own parameters
+14	modules/safe/src/utils/assess.ts	448	14478	"&&"	"||"	caught	package	Safe > utils > assess > trusts MultiSend only as far as its inner delegatecalls
+15	packages/sdk/src/onchain/unchecked-words.ts	99	3792	"&&"	"||"	caught	individual	call-host.test.ts / buildCall > keeps the read host byte-identical to the segment splice
+16	packages/sdk/src/onchain/compile.ts	1204	43005	"formatParamType(actual) !== formatParamType(input)"	"false"	survived	package	-
+17	packages/core/src/interpreter/task.ts	438	13248	"this.#input.module.context.signal?.aborted"	"false"	caught	individual	interpreter/task-wait.test.ts / A task that waits before it goes on > stops at once when the run is cancelled, and sends nothing
+18	packages/sdk/src/onchain/compile.ts	2193	77375	"!=="	"==="	survived	package	-
+19	modules/safe/src/utils/signables.ts	434	14134	"p.safeMessageHash?.toLowerCase() !== signableHashes(signable).finalHash"	"false"	caught	regression	Safe signables > checks a message's exported hash and signature list before review
+20	packages/core/src/clear-signing/details.ts	274	9443	"!"	""	caught	individual	clear-signing/details.test.ts / What a transaction does > is said by the registry when that describes it, and who does
+21	packages/sdk/src/onchain/value.ts	334	11038	"kindOf(condition) !== \"Bool\""	"false"	survived	package	-
+22	packages/sdk/src/onchain/compile.ts	2498	86775	"output.length < 2"	"false"	survived	package	-
+23	modules/safe/src/utils/pending.ts	192	6352	">"	">="	caught	regression	follows only the executions recorded for this Safe and batch
+24	packages/sdk/src/onchain/compile.ts	1987	70106	"==="	"!=="	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > says when an assertion is decided before it reads anything
+25	modules/safe/src/commands/add-owner.ts	39	1046	"!=="	"==="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 6: an owner Safe's approval is reviewed by what it approves
+26	packages/sdk/src/utils/encoders.ts	47	1755	"type.type === \"address\" && value.kind !== \"Address\""	"false"	caught	individual	abi-numbers.test.ts / a constant produced as bytes cannot become a read target or an address argument
+27	packages/sdk/src/onchain/compile.ts	2892	99547	"==="	"!=="	caught	individual	checked-arithmetic.test.ts / modular fusion > folds and compiles full-width + followed by remainder
+28	modules/contracts/src/utils/verification.ts	111	3945	"!input?.sources"	"false"	caught	regression	preserves zero optimizer runs and leaves missing sources for the explorer to diagnose
+29	packages/sdk/src/onchain/recipes.ts	611	19769	" ?? COLLECTIONS_ADDRESS"	""	unknown	package	-
+30	packages/core/src/clear-signing/describe.ts	273	8937	"!"	""	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > matches the descriptor's native currency address regardless of casing
+31	modules/contracts/src/utils/verification.ts	264	9445	"+"	"-"	survived	package	-
+32	modules/safe/src/utils/signables.ts	421	13607	"!Array.isArray(p.signatures)"	"false"	caught	regression	Safe signables > checks a message's exported hash and signature list before review
+33	packages/core/src/interpreter/resolution.ts	58	1917	"&&"	"||"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > reads the connected Safe's owners when the argument is omitted
+34	packages/sdk/src/utils/Num.ts	89	2820	"*"	"/"	caught	individual	value-helper.test.ts / the plain face > keeps the decimals of a number
+35	packages/core/src/interpreter/entries.ts	396	12963	"!=="	"==="	caught	individual	interpreter/task-wait.test.ts / A task that waits > goes on after its transactions, and holds the run but not the script
+36	modules/lang/src/helpers/count.ts	33	823	"node.args.length !== 2"	"false"	survived	package	-
+37	packages/core/src/clear-signing/paths.ts	188	5880	">="	">"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > shows lists element by element, and bundled ones together
+38	packages/sdk/src/utils/encoders.ts	81	3356	"false"	"true"	survived	package	-
+39	packages/sdk/src/onchain/arrays.ts	594	20405	"||"	"&&"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:len!(@lang:map!([0x1234] @read!)) == 1
+40	packages/sdk/src/onchain/compile.ts	1806	64136	"==="	"!=="	survived	package	-
+41	packages/core/src/clear-signing/describe.ts	473	16768	"typeof value === \"number\" && Number.isSafeInteger(value)"	"false"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > matches the descriptor's native currency address regardless of casing
+42	packages/sdk/src/onchain/smart-types.ts	35	1353	"||"	"&&"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+43	packages/sdk/src/onchain/construct.ts	212	8200	"!=="	"==="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(0x1111111111111111111111111111111111111111::!{items(uint256)(uint256[][]) @next()} 0) == [1] [6.11ms
+44	packages/core/src/interpreter/index.ts	1094	37617	"failed && revert.length > 0"	"false"	caught	package	A command that a module has written in EVML > is a line whose revert can be captured
+45	packages/sdk/src/onchain/smart-types.ts	180	5881	"true"	"false"	survived	package	-
+46	packages/sdk/src/utils/encoders.ts	66	2791	"-"	"+"	survived	package	-
+47	modules/lang/src/helpers/bytes.not.ts	39	1044	"==="	"!=="	caught	individual	abi-values.test.ts / refuses a numeric live operand in a byte complement
+48	modules/safe/src/utils/queue.ts	489	15264	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > --hash stops a command whose transaction is not the expected one
+49	packages/sdk/src/onchain/smart.ts	120	3679	"false"	"true"	survived	package	-
+50	packages/sdk/src/onchain/graph.ts	422	13469	"!"	""	survived	package	-
+51	modules/contracts/src/utils/verification.ts	221	7667	">"	">="	caught	individual	verification.test.ts / Contracts > utils > verification > selectVerifyTarget > resolves a unique plain name across files
+52	packages/core/src/interpreter/index.ts	875	28977	"||"	"&&"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > does not leave partial steps after optional compilation error capture
+53	packages/sdk/src/onchain/unchecked-words.ts	21	911	"||"	"&&"	caught	package	wordRange > gives one interval for unsigned narrow types and none for full words
+54	packages/core/src/interpreter/origins.ts	73	2388	" ?? []"	""	caught	package	evml > execute > transaction handler > checks the block, sender, recipient and input before announcing a match
+55	packages/sdk/src/onchain/value.ts	425	14390	"==="	"!=="	survived	package	-
+56	packages/core/src/interpreter/index.ts	808	26347	" ?? 0"	""	survived	package	-
+57	packages/sdk/src/onchain/approvals.ts	91	3165	"mode === \"at-least\" && allowance >= needed"	"false"	caught	individual	approvals.test.ts / SDK > buildApprovalActions > lowers a larger allowance only for an exact approval, respecting reset requirements
+58	packages/core/src/interpreter/Interpreter.ts	724	25675	"||"	"&&"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > stops before the next request when a hash object resolves to a revert
+59	modules/safe/src/utils/index.ts	117	3734	"parsed === undefined"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > --hash stops a command whose transaction is not the expected one
+60	packages/sdk/src/onchain/assertion.ts	195	6322	"&&"	"||"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(0x1111111111111111111111111111111111111111::!{items(uint256)(uint256[][]) @next()} 0) == [1] [4.15ms
+61	modules/safe/src/addresses.ts	276	10771	"safe && code && code !== \"0x\""	"false"	caught	package	Safe > MultiSend of the Safe's own release > batches a v1.4.1 Safe through the v1.4.1 MultiSend, though v1.5.0 is there
+62	modules/safe/src/commands/propose-offline.ts	93	3367	"!=="	"==="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > --hash stops a command whose transaction is not the expected one
+63	modules/safe/src/utils/assess.ts	792	27412	"!"	""	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 6: an owner Safe's approval is reviewed by what it approves
+64	packages/sdk/src/onchain/compile.ts	2910	99996	"!"	""	caught	individual	checked-arithmetic.test.ts / checked compilation > uses matching checked constant folding and rounding
+65	packages/sdk/src/onchain/collection-callback.ts	32	1322	"node.type !== NodeType.HelperFunctionExpression"	"false"	survived	package	-
+66	packages/sdk/src/onchain/compile.ts	2542	88005	"\"operand\" in token"	"false"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > refuses a module's conditional loop exit without a surrounding loop
+67	modules/lang/src/utils/wordCallback.ts	79	2856	"&&"	"||"	survived	package	-
+68	packages/sdk/src/onchain/composition.ts	165	5398	"||"	"&&"	caught	individual	comparison-kinds.test.ts / what an on-chain comparison may compare > takes a boolean or a text against another kind on neither side
+69	packages/sdk/src/onchain/graph.ts	37	1132	"==="	"!=="	survived	package	-
+70	packages/sdk/src/onchain/assertion.ts	206	6728	"!state || !hasSmartCondition(state)"	"false"	caught	individual	abi-values.test.ts / uses the same nested equality in includes, unique and assert
+71	packages/sdk/src/onchain/compile.ts	2386	83374	"!=="	"==="	caught	individual	compare.test.ts / compares stored tuples by field even inside lists in live expressions
+72	packages/core/src/interpreter/entries.ts	442	14708	" ?? null"	""	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > reads the connected Safe's owners when the argument is omitted
+73	packages/sdk/src/onchain/compile.ts	865	30280	"==="	"!=="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+74	modules/safe/src/utils/reads.ts	77	2324	"!(major > 1 || (major === 1 && minor >= 3))"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > rejects insufficient signatures, a stale nonce, non-owners, and legacy Safes
+75	modules/safe/src/utils/txService.ts	570	17971	"simulated"	"false"	survived	package	-
+76	modules/lang/src/helpers/reduce.ts	156	4915	"node.args.length !== 3"	"false"	survived	package	-
+77	packages/core/src/clear-signing/describe.ts	344	11743	"||"	"&&"	caught	individual	clear-signing/details.test.ts / What a transaction does > is said by the registry when that describes it, and who does
+78	packages/sdk/src/onchain/smart.ts	227	7449	"/^(u?int)(\\d*)$/.test(type.type) &&\n      /^(u?int)(\\d*)$/.test(value.abiType.type)"	"false"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > compiles nested ABI literals and checks captured types
+79	packages/core/src/interpreter/entries.ts	154	5124	"&&"	"||"	survived	package	-
+80	packages/sdk/src/onchain/assert.ts	126	4528	"!value.isInteger()"	"false"	survived	package	-
+81	packages/sdk/src/onchain/compile.ts	2804	96186	"||"	"&&"	caught	individual	checked-arithmetic.test.ts / checked compilation > rejects scaled operands and ordinary slash
+82	packages/sdk/src/onchain/membership.ts	108	3540	"false"	"true"	survived	package	-
+83	packages/core/src/interpreter/entries.ts	338	11179	"==="	"!=="	caught	individual	interpreter/task-wait.test.ts / A task that waits > stops when the script fails after it
+84	packages/core/src/interpreter/task.ts	805	25241	"==="	"!=="	caught	individual	interpreter/task-send.test.ts / A task whose transactions are not sent > still says where it stood before them
+85	packages/sdk/src/onchain/lambda.ts	377	14924	"!=="	"==="	caught	package	splitComparison > splits a call compared with a constant
+86	packages/sdk/src/onchain/recipes.ts	237	7848	"/"	"*"	survived	package	-
+87	packages/sdk/src/onchain/defs.ts	188	7338	"||"	"&&"	survived	package	-
+88	packages/core/src/interpreter/Interpreter.ts	1188	42410	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > reads the connected Safe's owners when the argument is omitted
+89	packages/sdk/src/onchain/arrays.ts	307	10671	"!integers || l.startsWith(\"u\") === r.startsWith(\"u\")"	"false"	survived	package	-
+90	packages/core/src/evml/execute.ts	446	14372	"!=="	"==="	caught	regression	evml > execute > transaction handler > checks the block, sender, recipient and input before announcing a match
+91	packages/core/src/interpreter/resolution.ts	133	4260	"||"	"&&"	caught	package	calls of definitions beside each other > each read their own parameters
+92	modules/contracts/src/utils/verification.ts	312	11116	"||"	"&&"	caught	individual	verification.test.ts / Contracts > utils > verification > matchesDeployedBytecode > does not silently pad an incomplete byte in either program
+93	packages/core/src/interpreter/task.ts	802	25088	"||"	"&&"	caught	individual	interpreter/task-wait.test.ts / A task that waits > says what came of transactions that did not confirm
+94	packages/sdk/src/onchain/assert.ts	45	1706	" ??\n      err?.message"	""	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > says why an assertion does not hold
+95	packages/sdk/src/onchain/recipes.ts	590	19297	"==="	"!=="	caught	individual	abi-values.test.ts / accepts known ABI text and bytes in compiled joins
+96	packages/core/src/clear-signing/describe.ts	483	17092	"==="	"!=="	survived	package	-
+97	packages/core/src/interpreter/index.ts	868	28732	"!reservations"	"false"	survived	package	-
+98	packages/core/src/interpreter/Interpreter.ts	319	10598	"||"	"&&"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+99	packages/core/src/interpreter/Interpreter.ts	1169	41689	"!"	""	caught	individual	interpreter/actionCallback.test.ts / Interpreter - action callback > can run again without carrying over symbols or the script's acting context
+100	packages/core/src/clear-signing/paths.ts	102	3163	"==="	"!=="	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > matches the descriptor's native currency address regardless of casing
+101	modules/lang/src/helpers/map.ts	42	1137	"node.args.length !== 2"	"false"	survived	package	-
+102	packages/sdk/src/utils/compare.ts	216	7114	"==="	"!=="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+103	modules/safe/src/commands/propose-offline.ts	93	3341	"!=="	"==="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > --hash stops a command whose transaction is not the expected one
+104	modules/safe/src/utils/crossChain.ts	14	562	"signable.kind !== \"transaction\""	"false"	caught	regression	Safe signables > does not treat a Safe message as a cross-chain transaction
+105	packages/sdk/src/onchain/compile.ts	1473	52623	"!"	""	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([@next() 2] add 0) == 3
+106	modules/safe/src/utils/signables.ts	413	13287	"chainId !== undefined && id !== BigInt(chainId)"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > rejects changed transaction data and JSON from another chain
+107	packages/core/src/clear-signing/describe.ts	511	18404	"typeof value === \"boolean\""	"false"	survived	package	-
+108	packages/sdk/src/utils/value.ts	56	1623	"==="	"!=="	caught	package	compares addresses however they are written
+109	packages/sdk/src/onchain/assertion.ts	297	10045	"!isRuntimeValue(lhs) && isRuntimeValue(rhs)"	"false"	survived	package	-
+110	modules/safe/src/utils/pending.ts	192	6357	"||"	"&&"	caught	regression	follows only the executions recorded for this Safe and batch
+111	packages/sdk/src/onchain/narrow-words.ts	144	5133	"output.type === \"tuple\" || output.type.endsWith(\"]\")"	"false"	caught	individual	value-helper.test.ts / the on-chain face > a scalar read cannot expose an array offset as a whole array
+112	packages/core/src/clear-signing/describe.ts	462	16421	"||"	"&&"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > falls back for malformed units, enum tables and chain ids
+113	packages/core/src/evml/execute.ts	1004	34258	"isOurTransaction"	"false"	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > stops when the wallet cancelled the submitted transaction
+114	packages/sdk/src/utils/compare.ts	188	6012	"+"	"-"	caught	individual	compare.test.ts / values told apart whatever shape they come in > takes no number for a text, nor the other way round
+115	packages/sdk/src/utils/compare.ts	188	5974	"!"	""	caught	individual	compare.test.ts / values told apart whatever shape they come in > compares lists by every element, and by how many there are
+116	packages/core/src/clear-signing/details.ts	249	8623	"==="	"!=="	caught	individual	clear-signing/details.test.ts / What a transaction does > shows a value that is known only when it runs as that
+117	packages/sdk/src/onchain/direct-callback.ts	135	4964	"&&"	"||"	survived	package	-
+118	packages/sdk/src/onchain/compile.ts	1130	40462	"SINGLE_WORD_ABI.test(terminal.type)"	"false"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > checks an integer of the other sign when it runs, inside a call too
+119	packages/core/src/clear-signing/details.ts	88	2806	"isBatchedAction(action)"	"false"	caught	individual	clear-signing/details.test.ts / What a transaction does > is said of each call of a batch, and keeps its functions when copied
+120	packages/sdk/src/onchain/smart-amounts.ts	101	3348	"value.output"	"false"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > copies runtime bindings without leaking them outside the batch
+121	packages/core/src/interpreter/index.ts	930	30966	"==="	"!=="	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > captures from an action on a different chain > looks up the reverting contract on the action chain
+122	packages/sdk/src/utils/encoders.ts	60	2438	"!"	""	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+123	packages/sdk/src/onchain/arrays.ts	590	20225	"==="	"!=="	survived	package	-
+124	modules/contracts/src/utils/verification.ts	258	9176	"+"	"-"	caught	individual	verification.test.ts / Contracts > utils > verification > stripCborMetadata > strips a plausible CBOR suffix
+125	modules/safe/src/utils/signables.ts	921	30697	"usable.some((s) => s.owner.toLowerCase() === owner.toLowerCase())"	"false"	caught	regression	Safe signables > counts an owner once and reports only executor approval used to meet the threshold
+126	packages/core/src/clear-signing/paths.ts	78	2444	"||"	"&&"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > counts negative indices from the end without wrapping beyond the list
+127	modules/safe/src/utils/signables.ts	555	18170	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 3: merges signatures collected in parallel
+128	packages/sdk/src/utils/value.ts	204	6367	"value instanceof Num"	"false"	caught	individual	abi-numbers.test.ts / ABI numeric boundaries > retains positive signed provenance through nested ABI values
+129	packages/sdk/src/onchain/lambda.ts	459	17621	">"	">="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:any!([1 2] @big!)
+130	packages/sdk/src/onchain/layout.ts	46	1655	"-"	"+"	survived	package	-
+131	packages/sdk/src/utils/fixed.ts	36	1481	"<"	"<="	survived	package	-
+132	modules/safe/src/utils/pending.ts	81	2916	"!"	""	caught	regression	follows only the executions recorded for this Safe and batch
+133	packages/core/src/interpreter/outcomes.ts	147	5233	"&&"	"||"	caught	regression	OutcomeRegistry > settles a cycle even when a sibling carrier confirms
+134	packages/core/src/interpreter/outcomes.ts	227	7849	"&&"	"||"	caught	individual	evml/execute-batched.test.ts / evml > execute > batched handler > reviews exactly the wallet calls, including a check that would be read-only alone
+135	packages/sdk/src/onchain/smart-serialization.ts	23	802	"plan?.version !== 1 ||\n    !Array.isArray(plan.steps) ||\n    !Array.isArray(plan.captures) ||\n    !Array.isArray(plan.dependencies) ||\n    !/^0x[\\da-fA-F]{64}$/.test(plan.salt)"	"false"	survived	package	-
+136	packages/sdk/src/onchain/value.ts	676	23546	"isRuntimeValue(operand)"	"false"	caught	individual	value-helper.test.ts / arguments are values, and the fixed ones what they are
+137	packages/sdk/src/onchain/compile.ts	2157	76119	"<"	"<="	survived	package	-
+138	packages/core/src/interpreter/task.ts	802	25097	"==="	"!=="	caught	individual	interpreter/task-wait.test.ts / A task that waits > says what came of transactions that did not confirm
+139	modules/contracts/src/utils/verification.ts	341	12169	"+"	"-"	caught	regression	Contracts > utils > verification > matchesDeployedBytecode > ignores a linked address even when both builds have a nonzero reference
+140	modules/safe/src/commands/execute.ts	166	6268	" ??\n        transactionSignable(\n          chainId,\n          safe,\n          buildSafeTx(\n            actions!,\n            (await getSafeNonce(client, safe)) + earlier,\n            await batchDeployment(client, actions!, safe),\n          ),\n        )"	""	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+141	packages/sdk/src/onchain/judge.ts	82	2611	"false"	"true"	caught	package	assertion comparisons merge an existing guard with the same algorithm
+142	packages/core/src/interpreter/index.ts	611	19566	"!"	""	caught	package	evml > validate > external modules > resolves no helper of a text the host does not let fetch
+143	modules/safe/src/utils/signables.ts	755	24993	"-"	"+"	caught	regression	Safe signables > checks the declared length against the bytes remaining in a later MultiSend entry
+144	packages/sdk/src/onchain/compile.ts	2566	88711	"!"	""	survived	package	-
+145	packages/core/src/interpreter/index.ts	334	10283	"==="	"!=="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+146	modules/safe/src/utils/signables.ts	402	12866	"&&"	"||"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+147	packages/core/src/interpreter/entry-lines.ts	48	1544	"exact && first"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > logs the whole text of a message it signs, which its box would shorten
+148	packages/core/src/clear-signing/details.ts	152	5052	"isBatchedAction(action)"	"false"	caught	individual	clear-signing/details.test.ts / What a transaction does > is said of each call of a batch, and keeps its functions when copied
+149	modules/safe/src/helpers/signature.ts	12	513	"false"	"true"	survived	package	-
+150	packages/sdk/src/onchain/compile.ts	2626	90488	"==="	"!=="	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > refuses a module's conditional loop exit without a surrounding loop
+151	modules/lang/src/utils/wordCallback.ts	56	1974	"!=="	"==="	unknown	package	-
+152	packages/sdk/src/onchain/compile.ts	866	30315	"==="	"!=="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+153	packages/sdk/src/onchain/abi-guards.ts	56	2227	"!signed && bits < 255n"	"false"	survived	package	-
+154	packages/sdk/src/onchain/assertion.ts	453	15688	"&&"	"||"	caught	individual	abi-values.test.ts / keeps ABI lists out of bytes equality
+155	packages/sdk/src/onchain/approvals.ts	94	3259	"allowance > 0n && (await approvalNeedsReset(client, token, spender))"	"false"	caught	individual	approvals.test.ts / SDK > buildApprovalActions > lowers a larger allowance only for an exact approval, respecting reset requirements
+156	packages/core/src/clear-signing/paths.ts	158	5093	"segments[0] === \"@\""	"false"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > shows dates, durations, units, enums and limits
+157	modules/lang/src/helpers/str.split.ts	46	1426	"String(delim).length === 0"	"false"	survived	package	-
+158	modules/lang/src/helpers/reduce.ts	184	6030	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([1 2] @plus! @next()) == 4
+159	packages/sdk/src/utils/value.ts	208	6511	"Array.isArray(value)"	"false"	caught	individual	interpreter/actionCallback.test.ts / Interpreter - tx captures > > binds the LAST hash when a command emits several txs (def)
+160	packages/core/src/clear-signing/describe.ts	509	18294	"typeof value === \"bigint\" || typeof value === \"number\""	"false"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > does not hide an amount behind a rounded JSON integer
+161	modules/safe/src/utils/reads.ts	77	2346	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+162	modules/safe/src/utils/nested.ts	77	2573	"isAddressEqual(owner, safe)"	"false"	caught	regression	does not turn a cycle back to the parent into an owner path
+163	modules/safe/src/utils/signables.ts	171	4499	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 3: prepares without a wallet, owners confirm in turn, anyone executes
+164	packages/core/src/evml/execute.ts	179	5886	"ms < 0 || !Number.isSafeInteger(Math.ceil(ms))"	"false"	survived	package	-
+165	packages/sdk/src/onchain/reads.ts	138	5138	"&&"	"||"	caught	individual	interpreter/actionCallback.test.ts / Interpreter - action callback > checks the core once before delivering a batch, without evaluating the checks early
+166	packages/sdk/src/onchain/compile.ts	1665	59406	"delta === 0"	"false"	survived	package	-
+167	packages/sdk/src/onchain/abi-guards.ts	47	1917	"==="	"!=="	survived	package	-
+168	packages/sdk/src/onchain/live.ts	20	686	"/^int\\d*$/.test(type)"	"false"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > checks an integer of the other sign when it runs, inside a call too
+169	modules/safe/src/utils/index.ts	82	2577	"&&"	"||"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 3: prepares without a wallet, owners confirm in turn, anyone executes
+170	packages/sdk/src/onchain/collections.ts	139	4018	"==="	"!=="	survived	package	-
+171	packages/sdk/src/onchain/compile.ts	2526	87683	">="	">"	survived	package	-
+172	packages/sdk/src/onchain/direct-callback.ts	71	2494	"fn.outputs.length !== 1"	"false"	survived	package	-
+173	packages/core/src/interpreter/resolution.ts	133	4250	"==="	"!=="	caught	package	calls of definitions beside each other > each read their own parameters
+174	packages/sdk/src/utils/Num.ts	223	6202	"!/^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)$/.test(s)"	"false"	caught	individual	num-coercion.test.ts / Num decimal input > refuses empty input, a point with no digits, and nondecimal fractions
+175	packages/sdk/src/onchain/compile.ts	1507	53737	"-"	"+"	survived	package	-
+176	modules/safe/src/utils/index.ts	117	3741	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 3: prepares without a wallet, owners confirm in turn, anyone executes
+177	modules/lang/src/helpers/str.split.ts	60	1961	"node.args.length < 2 || node.args.length > 3"	"false"	survived	package	-
+178	packages/core/src/interpreter/task.ts	497	15096	"true"	"false"	caught	package	When a task ends > fails when its work fails, whatever it was to say at the end
+179	packages/sdk/src/onchain/compile.ts	580	19585	"!"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > takes a variable of the batch wherever a live value can be given
+180	packages/sdk/src/onchain/smart.ts	625	21363	" ?? 0n"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > keeps exact short calldata in outer transactions
+181	packages/sdk/src/onchain/nodes.ts	51	1559	"&&"	"||"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([1 2] @plus! @next()) == 4
+182	packages/sdk/src/onchain/construct.ts	133	5308	"==="	"!=="	caught	individual	call-host.test.ts / buildCall > keeps the read host byte-identical to the segment splice
+183	packages/sdk/src/onchain/compile.ts	1213	43414	"!integers"	"false"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:len!(@lang:map!([0x1234] @read!)) == 1
+184	packages/sdk/src/onchain/construct.ts	246	9466	"!"	""	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(0x1111111111111111111111111111111111111111::!{items(uint256)(uint256[][]) @next()} 0) == [1] [3.60ms
+185	packages/sdk/src/onchain/compile.ts	1237	44343	"==="	"!=="	caught	individual	live-values.test.ts / keeps a single ABI declaration and the source on the live value
+186	modules/safe/src/commands/execute.ts	99	3325	"!=="	"==="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+187	modules/safe/src/utils/crossChain.ts	14	576	"!=="	"==="	caught	package	safe > a queued transaction that crosses chains > is one that calls a proxy, directly or inside its MultiSend
+188	packages/core/src/interpreter/entries.ts	391	12717	"!=="	"==="	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > a held action's box says where it stands and stays live
+189	packages/sdk/src/onchain/read-helper.ts	150	5510	"!=="	"==="	caught	individual	value-helper.test.ts / the plain face > selects explicit word zero even from a scalar response
+190	packages/core/src/interpreter/task.ts	645	19949	" ?? this.#open()"	""	survived	package	-
+191	packages/sdk/src/onchain/construct.ts	237	9130	"!"	""	caught	individual	call-host.test.ts / buildCall > keeps the read host byte-identical to the segment splice
+192	packages/core/src/interpreter/outcomes.ts	262	8974	"step.kind === \"transaction\""	"false"	caught	regression	receipt event outcomes > checks a transaction's inner outcome inside a smart batch
+193	modules/contracts/src/utils/verification.ts	278	9975	"==="	"!=="	caught	individual	verification.test.ts / Contracts > utils > verification > stripCborMetadata > strips a plausible CBOR suffix
+194	packages/sdk/src/onchain/smart.ts	667	22692	" ?? value"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > serializes ordered output dependencies and deterministic lowering
+195	packages/core/src/interpreter/names.ts	31	1052	"!"	""	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > a wait counts down in a box of its own
+196	packages/core/src/clear-signing/describe.ts	475	16858	"typeof value === \"string\" && value.trim() !== \"\""	"false"	caught	individual	clear-signing/details.test.ts / What a transaction does > is said by the registry when that describes it, and who does
+197	packages/core/src/interpreter/task.ts	714	22162	"true"	"false"	caught	individual	interpreter/task-wait.test.ts / A task that waits > goes on after its transactions, and holds the run but not the script
+198	packages/core/src/interpreter/definition-box.ts	245	7990	"!"	""	caught	package	The box of a command written in EVML > holds the calls that follow each other, and no other command
+199	packages/sdk/src/onchain/compile.ts	1881	66447	"false"	"true"	survived	package	-
+200	modules/safe/src/commands/execute.ts	145	5414	" ?? (input?.kind === \"signable\" ? input.signable : undefined)"	""	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 3: prepares without a wallet, owners confirm in turn, anyone executes
+201	packages/core/src/evml/execute.ts	1276	44702	"==="	"!=="	caught	individual	evml/execute-transaction.test.ts / evml > execute > wait handler > uses safe timer intervals for a month-long wait
+202	packages/core/src/interpreter/Interpreter.ts	571	19977	" ?? this.#chainId"	""	survived	package	-
+203	packages/sdk/src/onchain/value.ts	554	18929	" ??\n      chosen(ctx, alike(attempted(ctx, first), second), encodeOrElse)"	""	caught	individual	value-helper.test.ts / the on-chain face > a narrow read cannot narrow a wider fallback
+204	packages/core/src/interpreter/Interpreter.ts	341	11426	"&&"	"||"	survived	package	-
+205	packages/sdk/src/onchain/smart.ts	682	23366	"&&"	"||"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > serializes ordered output dependencies and deterministic lowering
+206	packages/sdk/src/onchain/lambda.ts	402	15661	"!"	""	caught	package	splitComparison > splits a call compared with a constant
+207	modules/safe/src/utils/pending.ts	123	4133	" ?? []"	""	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > reads the connected Safe's owners when the argument is omitted
+208	packages/core/src/evml/execute.ts	440	14195	">="	">"	caught	regression	evml > execute > transaction handler > retries a missed block even when the head has not advanced
+209	packages/core/src/evml/execute.ts	440	14172	"blockNumber + lookback >= head"	"false"	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > retries a missed block even when the head has not advanced
+210	packages/core/src/interpreter/task.ts	562	17362	"!"	""	caught	package	A task that works > goes on after what is optional, and says what was not done
+211	packages/sdk/src/onchain/defs.ts	191	7480	"&&"	"||"	survived	package	-
+212	packages/core/src/interpreter/Interpreter.ts	686	24073	"&&"	"||"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+213	modules/lang/src/helpers/bytes.concat.ts	29	869	"node.args.length < 2"	"false"	survived	package	-
+214	packages/sdk/src/onchain/live.ts	128	4245	"isRuntimeValue(value) && value.batchId !== null"	"false"	caught	individual	live-values.test.ts / checks batch identity before composing a precompiled read
+215	packages/sdk/src/onchain/defs.ts	125	5039	"&&"	"||"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([1 2] @plus! @next()) == 4
+216	modules/safe/src/utils/txService.ts	55	1891	"apiKey"	"false"	survived	package	-
+217	packages/core/src/evml/execute.ts	451	14684	"||"	"&&"	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > observes the value and explicit nonce, and uses each transfer only once
+218	modules/contracts/src/utils/verification.ts	42	1409	"==="	"!=="	caught	individual	verification.test.ts / Contracts > utils > verification > withDeployedBytecodeSelection > replaces outputSelection and keeps other settings
+219	packages/sdk/src/onchain/compile.ts	1565	55947	"==="	"!=="	caught	individual	operand-scale.test.ts / operand scale > routes a scaled base through fixed-point exponentiation
+220	packages/sdk/src/onchain/compile.ts	2504	87047	"op in CMP_SYMBOL"	"false"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > refuses a module's conditional loop exit without a surrounding loop
+221	packages/core/src/interpreter/outcomes.ts	122	4171	"!=="	"==="	caught	regression	OutcomeRegistry > forwards an existing wait to the first failed carrier even if the last succeeds
+222	modules/safe/src/utils/signables.ts	966	32386	"&&"	"||"	caught	regression	Safe signables > counts an owner once and reports only executor approval used to meet the threshold
+223	packages/sdk/src/onchain/assert.ts	48	1799	"||"	"&&"	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > says why an assertion does not hold
+224	packages/sdk/src/onchain/reads.ts	106	4080	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(0x1111111111111111111111111111111111111111::!{items(uint256)(uint256[][]) @next()} 0) == [1] [3.90ms
+225	packages/sdk/src/onchain/smart-serialization.ts	23	816	"!=="	"==="	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > round-trips JSON plans and rejects dynamic short calldata
+226	packages/sdk/src/onchain/smart-amounts.ts	121	3874	"!"	""	survived	package	-
+227	packages/sdk/src/onchain/smart.ts	639	21707	" ?? []"	""	survived	package	-
+228	packages/sdk/src/onchain/compile.ts	1641	58586	"==="	"!=="	caught	individual	operand-scale.test.ts / operand scale > uses the same signedness for folded and live arithmetic
+229	packages/core/src/interpreter/outcomes.ts	132	4544	"||"	"&&"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > serializes ordered output dependencies and deterministic lowering
+230	packages/sdk/src/onchain/direct-callback.ts	76	2757	"true"	"false"	survived	package	-
+231	packages/core/src/evml/execute.ts	1125	38874	"&&"	"||"	caught	package	evml > execute > gateway pricing > refuses a wallet batch carrying a cross-chain call on a gateway chain
+232	packages/sdk/src/onchain/smart.ts	529	17736	"!isRuntimeValue(call.target) && BigInt(call.target) === 0n"	"false"	caught	regression	does not keep earlier actions when a typed capture targets the zero address
+233	packages/core/src/interpreter/Interpreter.ts	679	23798	"!=="	"==="	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+234	packages/sdk/src/onchain/compile.ts	780	27106	"!=="	"==="	survived	package	-
+235	modules/safe/src/utils/signables.ts	546	17769	"&&"	"||"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 3: prepares without a wallet, owners confirm in turn, anyone executes
+236	packages/sdk/src/utils/encoders.ts	220	7664	"!=="	"==="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+237	packages/sdk/src/onchain/abi-guards.ts	59	2378	"-"	"+"	survived	package	-
+238	packages/sdk/src/onchain/arrays.ts	517	17739	"typeof value === \"boolean\""	"false"	caught	individual	abi-values.test.ts / compares typed collections without mixing incompatible element types
+239	packages/sdk/src/onchain/collection-callback.ts	38	1565	"||"	"&&"	survived	package	-
+240	modules/safe/src/utils/index.ts	107	3443	"content.trim().startsWith(\"{\")"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 3: prepares without a wallet, owners confirm in turn, anyone executes
+241	modules/lang/src/helpers/str.join.ts	119	3834	"live"	"false"	survived	package	-
+242	packages/sdk/src/onchain/reads.ts	140	5215	"!"	""	caught	individual	interpreter/actionCallback.test.ts / Interpreter - action callback > checks the core once before delivering a batch, without evaluating the checks early
+243	packages/sdk/src/onchain/compile.ts	1610	57802	"&&"	"||"	caught	individual	operand-scale.test.ts / operand scale > adds scales when multiplying and subtracts them when dividing
+244	modules/lang/src/utils/onchain.ts	141	4187	"==="	"!=="	caught	individual	abi-values.test.ts / accepts known ABI text and bytes in compiled joins
+245	packages/sdk/src/onchain/assertion.ts	206	6735	"||"	"&&"	caught	individual	abi-values.test.ts / uses the same nested equality in includes, unique and assert
+246	packages/sdk/src/onchain/collection-callback.ts	68	2865	"seen.has(key)"	"false"	survived	package	-
+247	packages/sdk/src/onchain/dispatch.ts	240	8854	"==="	"!=="	survived	package	-
+248	modules/safe/src/addresses.ts	379	15030	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 6: an owner Safe's approval is reviewed by what it approves
+249	modules/contracts/src/utils/verification.ts	270	9676	"&&"	"||"	caught	regression	Contracts > utils > verification > stripCborMetadata > retains runtime bytes which only resemble a metadata trailer
+250	packages/core/src/clear-signing/paths.ts	32	807	"&&"	"||"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > reads nothing but what a descriptor has of its own
+251	modules/lang/src/helpers/at.ts	123	3657	"!"	""	caught	individual	abi-values.test.ts / requires a selection when a call returns two arrays
+252	packages/sdk/src/utils/fixed.ts	40	1645	"false"	"true"	survived	package	-
+253	modules/safe/src/utils/nested.ts	45	1239	"||"	"&&"	caught	regression	never asks an owner without code for a Safe version
+254	packages/core/src/interpreter/index.ts	1236	42560	"!isTagged(target) ||\n      target.kind !== \"Address\" ||\n      !isAddress(target.value)"	"false"	survived	package	-
+255	packages/core/src/clear-signing/describe.ts	310	10447	"!"	""	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > matches the descriptor's native currency address regardless of casing
+256	packages/sdk/src/onchain/compile.ts	1811	64290	"||"	"&&"	survived	package	-
+257	packages/sdk/src/utils/Num.ts	180	5059	"*"	"/"	survived	package	-
+258	packages/sdk/src/onchain/compile.ts	2190	77245	"isRuntimeValue(item)"	"false"	survived	package	-
+259	modules/safe/src/commands/propose-offline.ts	93	3353	"&&"	"||"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > --hash stops a command whose transaction is not the expected one
+260	packages/sdk/src/onchain/smart.ts	103	3099	"node.type !== NodeType.VariableIdentifier"	"false"	caught	individual	compare.test.ts / keeps a helper's cross-chain flag when the SDK caller omits hints
+261	packages/sdk/src/onchain/dispatch.ts	39	1871	"&&"	"||"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+262	packages/sdk/src/onchain/read-helper.ts	156	5804	"def.optional &&\n      (!Object.hasOwn(defaults, name) || defaults[name] === undefined)"	"false"	caught	individual	read-helper.test.ts / a read that does not fit its function is refused when it is defined
+263	packages/core/src/clear-signing/describe.ts	301	10066	"==="	"!=="	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > matches the descriptor's native currency address regardless of casing
+264	packages/core/src/clear-signing/details.ts	319	11267	" ??\n        abiDetails(call, names)"	""	caught	individual	clear-signing/details.test.ts / What a transaction does > describes the same selector in either hex case, including trailing bytes
+265	packages/core/src/evml/execute.ts	314	10141	"==="	"!=="	survived	package	-
+266	packages/sdk/src/onchain/nodes.ts	28	865	"node.type === NodeType.CommandExpression &&\n    (node as unknown as { name?: string }).name === \"def\""	"false"	survived	package	-
+267	modules/safe/src/utils/assess.ts	631	21403	"!"	""	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 6: an owner Safe's approval is reviewed by what it approves
+268	packages/sdk/src/onchain/arrays.ts	563	19200	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in 0x1111111111111111111111111111111111111111::!{total(uint256[])(uint256) @lang:reverse!([@next() 2])} == 3 [5.3
+269	packages/sdk/src/utils/encoders.ts	54	2112	"type.type === \"bool\" && typeof value !== \"boolean\""	"false"	survived	package	-
+270	packages/core/src/interpreter/task.ts	750	23437	"confirmed"	"false"	caught	individual	interpreter/task-wait.test.ts / What a task carries > ends as its receipt says, before anything is read
+271	packages/sdk/src/onchain/approvals.ts	143	4598	"||"	"&&"	caught	individual	amount-argument.test.ts / the approvals a command adds > adds none for the native token, without a spender, or with --no-approve
+272	packages/sdk/src/onchain/smart-control.ts	140	3829	"false"	"true"	survived	package	-
+273	packages/core/src/evml/execute.ts	448	14501	"||"	"&&"	caught	regression	evml > execute > transaction handler > checks the block, sender, recipient and input before announcing a match
+274	modules/lang/src/helpers/len.ts	62	1823	"==="	"!=="	survived	package	-
+275	packages/core/src/evml/execute.ts	411	13062	"!Number.isSafeInteger(lookbackBlocks) || lookbackBlocks < 0"	"false"	caught	regression	evml > execute > transaction handler > rejects invalid lookback windows before reading the head
+276	packages/sdk/src/utils/Num.ts	149	4117	"*"	"/"	caught	individual	num-rounding.test.ts / Num rounding > keeps floor <= value <= ceil for both signs
+277	packages/core/src/interpreter/Interpreter.ts	1106	39520	"&&"	"||"	caught	individual	interpreter/actionCallback.test.ts / Interpreter - action callback > can run again without carrying over symbols or the script's acting context
+278	packages/sdk/src/onchain/lambda.ts	268	11078	"&&"	"||"	caught	package	extractLambdaTemplate, direct > leaves a call on another contract behind the core by default
+279	packages/core/src/interpreter/definition-box.ts	110	3346	" ?? \"\""	""	caught	individual	interpreter/actionCallback.test.ts / Interpreter - tx captures > > binds the LAST hash when a command emits several txs (def)
+280	packages/sdk/src/onchain/assert.ts	86	3009	"==="	"!=="	survived	package	-
+281	packages/core/src/interpreter/outcomes.ts	132	4564	"||"	"&&"	survived	package	-
+282	packages/core/src/interpreter/names.ts	31	1096	"!=="	"==="	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > a wait counts down in a box of its own
+283	packages/core/src/interpreter/index.ts	1601	56591	"!isTransactionAction(action) &&\n        !isBatchedAction(action) &&\n        !(\"type\" in action && action.type === \"smartBatch\")"	"false"	survived	package	-
+284	modules/contracts/src/utils/verification.ts	263	9401	"-"	"+"	caught	individual	verification.test.ts / Contracts > utils > verification > stripCborMetadata > strips a plausible CBOR suffix
+285	packages/core/src/interpreter/Interpreter.ts	1096	39260	"&&"	"||"	caught	individual	interpreter/actionCallback.test.ts / Interpreter - action callback > checks the core once before delivering a batch, without evaluating the checks early
+286	packages/sdk/src/onchain/assertion.ts	398	13633	"&&"	"||"	survived	package	-
+287	packages/core/src/interpreter/outcomes.ts	87	2847	"own"	"false"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+288	modules/safe/src/utils/signables.ts	555	18202	"&&"	"||"	caught	package	Safe signables > merges independent EOA signatures deterministically and deduplicates exact copies
+289	packages/core/src/interpreter/task.ts	440	13342	"err instanceof ControlFlowSignal"	"false"	survived	package	-
+290	packages/core/src/clear-signing/describe.ts	244	7814	"!=="	"==="	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > bundles whole arrays in pairs and refuses different lengths
+291	packages/core/src/interpreter/cancellation.ts	9	315	"!signal"	"false"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+292	modules/safe/src/helpers/owners.ts	17	536	"true"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > reads the connected Safe's owners when the argument is omitted
+293	packages/core/src/interpreter/resolution.ts	104	3261	"==="	"!=="	survived	package	-
+294	packages/core/src/interpreter/resolution.ts	58	1897	"h.args.length === 0 && m.constants[localName] !== undefined"	"false"	caught	package	Interpreter - declared errors > resolution > the runtime lookup mirrors execution precedence
+295	packages/sdk/src/utils/Num.ts	26	841	"step >= 0"	"false"	survived	package	-
+296	packages/core/src/clear-signing/describe.ts	338	11490	"<="	"<"	survived	package	-
+297	packages/core/src/clear-signing/describe.ts	262	8546	"typeof field.visible === \"object\""	"false"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > uses exact text when a field may be hidden, including hex-looking strings
+298	packages/sdk/src/onchain/judge.ts	43	1486	"constraints.length === 1"	"false"	survived	package	-
+299	packages/sdk/src/onchain/composition.ts	169	5535	"||"	"&&"	caught	individual	comparison-kinds.test.ts / what an on-chain comparison may compare > takes a boolean or a text against another kind on neither side
+300	packages/sdk/src/onchain/value.ts	389	13023	"operands.every((o) => !isRuntimeValue(o))"	"false"	caught	individual	value-helper.test.ts / the plain face > calculates what the reads answer
+301	packages/core/src/clear-signing/describe.ts	203	6203	"group.iteration !== \"bundled\""	"false"	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > shows lists element by element, and bundled ones together
+302	packages/core/src/evml/execute.ts	1214	42540	"&&"	"||"	survived	package	-
+303	packages/sdk/src/onchain/smart-control.ts	206	6053	"!"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > validates runtime loop bounds and array element types
+304	modules/contracts/src/utils/verification.ts	260	9222	"<"	"<="	caught	individual	verification.test.ts / Contracts > utils > verification > stripCborMetadata > strips a plausible CBOR suffix
+305	packages/sdk/src/onchain/reads.ts	239	8568	"args.length !== fnAbi.inputs.length"	"false"	survived	package	-
+306	packages/core/src/interpreter/task.ts	716	22310	"!"	""	caught	individual	interpreter/task-wait.test.ts / A task that waits > says its warning before a batch or a simulation sends it
+307	packages/sdk/src/onchain/smart-encoding.ts	132	3908	"known"	"false"	survived	package	-
+308	modules/safe/src/utils/signables.ts	1078	36621	"!client"	"false"	caught	package	Safe > utils > approvals of another Safe's hash > asks the resolver when the JSON does not carry it, and trusts only what hashes back
+309	packages/core/src/evml/execute.ts	778	26102	"||"	"&&"	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > does not send after cancellation during transaction preparation
+310	packages/core/src/clear-signing/describe.ts	507	18168	"typeof written === \"number\" && !Number.isSafeInteger(written)"	"false"	survived	package	-
+311	packages/sdk/src/onchain/read-helper.ts	219	8262	"==="	"!=="	caught	individual	value-helper.test.ts / the plain face > selects explicit word zero even from a scalar response
+312	modules/safe/src/utils/signables.ts	488	15933	"old &&\n      stringifySafeTransaction(old.signature) !== stringifySafeTransaction(s)"	"false"	caught	package	Safe signables > merges independent EOA signatures deterministically and deduplicates exact copies
+313	packages/core/src/interpreter/index.ts	225	6612	"false"	"true"	caught	package	Core > hover > getAddressHoverInfo > helper cache lookup (dispatcher) > appends an address card when the helper result is cached
+314	packages/sdk/src/onchain/compile.ts	1004	35452	"pickWord === undefined && !narrow"	"false"	caught	package	returnWordParam > cuts a full-word read to one word, and keeps the read for who looks at the first only
+315	packages/sdk/src/onchain/compile.ts	2222	78402	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+316	packages/sdk/src/onchain/smart-amounts.ts	209	6520	"==="	"!=="	caught	individual	amount-argument.test.ts / cuts the decimals of a number, and refuses a text with any
+317	packages/sdk/src/utils/encoders.ts	154	5577	"||"	"&&"	caught	individual	abi-numbers.test.ts / ABI numeric boundaries > requires a uint256 value even when an argument is live
+318	packages/core/src/evml/execute.ts	1326	46444	"!client"	"false"	caught	individual	evml/execute-transaction.test.ts / evml > execute > client selection > does not use the starting network to read for an unknown action chain
+319	packages/sdk/src/onchain/compile.ts	2179	76924	"&&"	"||"	survived	package	-
+320	packages/core/src/interpreter/task.ts	545	16753	"+"	"-"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > says in the command's box where its wallet request stands
+321	modules/lang/src/utils/onchain.ts	114	3325	"==="	"!=="	caught	individual	abi-values.test.ts / accepts known ABI text and bytes in compiled joins
+322	packages/sdk/src/onchain/compile.ts	1582	56450	"&&"	"||"	caught	individual	operand-scale.test.ts / operand scale > adds scales when multiplying and subtracts them when dividing
+323	modules/safe/src/commands/execute.ts	92	3022	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+324	packages/sdk/src/onchain/compile.ts	2525	87619	"!"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > says when an assertion is decided before it reads anything
+325	packages/core/src/interpreter/Interpreter.ts	448	14957	"box"	"false"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+326	packages/core/src/clear-signing/describe.ts	417	14609	"!=="	"==="	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > shows dates, durations, units, enums and limits
+327	packages/sdk/src/onchain/assert.ts	84	2908	"||"	"&&"	survived	package	-
+328	packages/core/src/interpreter/index.ts	616	19698	"=="	"!="	caught	package	resolves token symbols again when a list changes between edits
+329	packages/sdk/src/onchain/assertion.ts	313	10461	"!tolerance"	"false"	survived	package	-
+330	packages/core/src/interpreter/outcomes.ts	227	7835	"!=="	"==="	caught	individual	evml/execute-batched.test.ts / evml > execute > batched handler > reviews exactly the wallet calls, including a check that would be read-only alone
+331	modules/safe/src/utils/txService.ts	29	915	"!"	""	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 6: an owner Safe's approval is reviewed by what it approves
+332	packages/sdk/src/onchain/dispatch.ts	84	3369	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+333	modules/safe/src/utils/assess.ts	653	22181	">"	">="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+334	packages/core/src/interpreter/Interpreter.ts	799	28626	"!=="	"==="	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > links the sent hash on the explorer of the action's own chain
+335	packages/sdk/src/onchain/collection-callback.ts	59	2503	"&&"	"||"	caught	individual	abi-values.test.ts / checks a direct callback's parameter type before optimizing a word map
+336	packages/sdk/src/onchain/value.ts	181	5461	"which === undefined"	"false"	caught	individual	value-helper.test.ts / the on-chain face > a scalar read cannot expose an array offset as a whole array
+337	packages/sdk/src/onchain/compile.ts	1507	53721	">"	">="	survived	package	-
+338	modules/safe/src/index.ts	72	2567	"explicit"	"false"	survived	package	-
+339	packages/core/src/evml/tag.ts	39	1320	"==="	"!=="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+340	modules/safe/src/utils/signables.ts	210	6036	"signable.kind === \"message\" && version.startsWith(\"1.3.\")"	"false"	caught	package	Safe signables > gives owner Safes the payload their parent's version checks
+341	packages/sdk/src/onchain/assertion.ts	225	7556	"!"	""	survived	package	-
+342	packages/sdk/src/onchain/compile.ts	2518	87430	"stackOp in PREFIX_PREC"	"false"	survived	package	-
+343	packages/core/src/evml/execute.ts	1403	49227	"&&"	"||"	survived	package	-
+344	modules/contracts/src/utils/verification.ts	281	10084	"key === \"ipfs\" || key === \"bzzr0\" || key === \"bzzr1\""	"false"	caught	individual	verification.test.ts / Contracts > utils > verification > stripCborMetadata > strips a plausible CBOR suffix
+345	modules/safe/src/utils/index.ts	170	5799	"false"	"true"	survived	package	-
+346	packages/sdk/src/utils/compare.ts	27	920	"value instanceof Num"	"false"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+347	packages/sdk/src/utils/encoders.ts	58	2306	"typeof value === \"boolean\" || value === undefined || value === null"	"false"	survived	package	-
+348	packages/sdk/src/onchain/value.ts	502	16993	"==="	"!=="	caught	individual	value-helper.test.ts / the plain face > keeps positive signed reads and their sums signed
+349	packages/core/src/evml/execute.ts	778	26093	"!gateway ||\n    !request.to ||\n    request.maxFeePerGas !== undefined ||\n    request.maxPriorityFeePerGas !== undefined"	"false"	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > does not send after cancellation during transaction preparation
+350	packages/sdk/src/onchain/compile.ts	1421	50672	"!=="	"==="	caught	package	requireBytesLike > accepts a string and a bytes return
+351	packages/core/src/interpreter/Interpreter.ts	611	21403	"!title"	"false"	survived	package	-
+352	modules/contracts/src/utils/verification.ts	51	1765	"<"	"<="	caught	regression	preserves zero optimizer runs and leaves missing sources for the explorer to diagnose
+353	packages/sdk/src/onchain/lambda.ts	112	4963	"<="	"<"	caught	package	extractLambdaTemplate > collects every marker into ascending elemOffsets
+354	packages/sdk/src/onchain/graph.ts	448	14508	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([1 2] @plus! @next()) == 4
+355	packages/sdk/src/onchain/assertion.ts	447	15450	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+356	packages/core/src/interpreter/Interpreter.ts	341	11429	"!"	""	survived	package	-
+357	packages/core/src/interpreter/Interpreter.ts	556	19334	"==="	"!=="	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > marks a wallet rejection on the transaction box and the dependent box
+358	packages/sdk/src/onchain/smart-types.ts	42	1540	"==="	"!=="	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > serializes ordered output dependencies and deterministic lowering
+359	packages/core/src/interpreter/Interpreter.ts	777	27728	"!sendsTransaction(action) && !isWalletAction(action)"	"false"	survived	package	-
+360	packages/sdk/src/onchain/def-types.ts	65	2393	"type === \"number\""	"false"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([1 2] @plus! @next()) == 4
+361	packages/sdk/src/utils/value.ts	140	4561	"isHex(value)"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > --hash stops a command whose transaction is not the expected one
+362	packages/core/src/clear-signing/describe.ts	506	18122	"==="	"!=="	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > matches the descriptor's native currency address regardless of casing
+363	packages/sdk/src/onchain/direct-callback.ts	135	4956	"integer && Number(integer[1]) !== 256"	"false"	survived	package	-
+364	packages/core/src/clear-signing/describe.ts	524	18899	"type === \"address\""	"false"	survived	package	-
+365	packages/sdk/src/utils/compare.ts	196	6317	"typeof value === \"boolean\""	"false"	caught	individual	interpreter/actionCallback.test.ts / Interpreter - action callback > executes an action inside an if block once
+366	packages/sdk/src/onchain/compile.ts	1777	63233	"kindOf(live) === kindOf(fixed)"	"false"	survived	package	-
+367	packages/sdk/src/onchain/compile.ts	1959	69151	"!"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > says when an assertion is decided before it reads anything
+368	packages/sdk/src/onchain/compile.ts	634	21883	"kindOf(head) !== \"Address\""	"false"	survived	package	-
+369	packages/core/src/interpreter/task.ts	746	23305	"simulation"	"false"	caught	individual	interpreter/task-wait.test.ts / A task that waits > reads nothing in a simulation
+370	packages/core/src/interpreter/classify.ts	16	668	"==="	"!=="	caught	individual	evml/execute-batched.test.ts / evml > execute > batched handler > a batch the wallet refuses as too large > says how many calls MetaMask takes, read from its refusal
+371	modules/safe/src/commands/add-owner.ts	20	583	"true"	"false"	survived	package	-
+372	packages/core/src/clear-signing/describe.ts	267	8775	"!"	""	caught	individual	clear-signing/describe.test.ts / A call described by a descriptor of ERC-7730 > uses exact text when a field may be hidden, including hex-looking strings
+373	modules/safe/src/utils/txService.ts	608	19522	"==="	"!=="	caught	package	checks the requested nonce even when the returned proposal has a valid hash
+374	packages/sdk/src/onchain/arrays.ts	590	20246	"==="	"!=="	survived	package	-
+375	modules/lang/src/helpers/reduce.ts	183	5985	"!accumulator"	"false"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([1 2] @plus! @next()) == 4
+376	packages/core/src/interpreter/Interpreter.ts	713	25232	" ?? returned"	""	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > uses a fetched receipt for tx captures and inline requests
+377	packages/sdk/src/onchain/compile.ts	2485	86395	"op === UNARY_MINUS || op === \"not\""	"false"	survived	package	-
+378	packages/sdk/src/onchain/compile.ts	830	28887	"||"	"&&"	survived	package	-
+379	packages/sdk/src/onchain/abi-guards.ts	21	915	"!=="	"==="	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > checks an integer of the other sign when it runs, inside a call too
+380	packages/core/src/interpreter/assertions.ts	30	1122	"true"	"false"	survived	package	-
+381	packages/core/src/clear-signing/describe.ts	433	15296	"==="	"!=="	caught	individual	clear-signing/details.test.ts / What a transaction does > is said by the registry when that describes it, and who does
+382	modules/safe/src/index.ts	73	2602	"this.currentSafe"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 6: an owner Safe's approval is reviewed by what it approves
+383	packages/sdk/src/onchain/smart.ts	122	3710	"node.type === NodeType.DestructurePattern"	"false"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > validates runtime loop bounds and array element types
+384	packages/sdk/src/onchain/compile.ts	1087	39021	"!"	""	survived	package	-
+385	packages/core/src/interpreter/index.ts	800	26151	"err instanceof NodeError"	"false"	survived	package	-
+386	packages/core/src/clear-signing/describe.ts	390	13577	"!"	""	survived	package	-
+387	modules/safe/src/utils/offline.ts	114	3699	"!=="	"==="	caught	package	Safe signables > round trips versioned and legacy Safe transactions without losing integer precision
+388	modules/lang/src/utils/onchain.ts	136	4056	"live"	"false"	survived	package	-
+389	modules/safe/src/utils/signables.ts	951	31807	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+390	packages/sdk/src/onchain/composition.ts	175	5709	"!=="	"==="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+391	packages/sdk/src/onchain/smart-serialization.ts	26	900	"!"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > round-trips JSON plans and rejects dynamic short calldata
+392	packages/core/src/interpreter/index.ts	979	33460	"false"	"true"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > never handles an inline transaction revert or wallet rejection as a refusal
+393	packages/core/src/interpreter/index.ts	621	19847	" ?? h.name"	""	caught	package	Core > hover > getAddressHoverInfo > helper cache lookup (dispatcher) > appends an address card when the helper result is cached
+394	packages/sdk/src/onchain/decode.ts	31	1438	"/"	"*"	caught	individual	decode-resolved.test.ts / decodeResolved > refuses less than a word for a word category
+395	packages/sdk/src/utils/compare.ts	189	6033	"l === \"Int\" || l === \"Uint\""	"false"	survived	package	-
+396	modules/safe/src/utils/signables.ts	849	28116	"false"	"true"	caught	regression	Safe signables > counts an owner once and reports only executor approval used to meet the threshold
+397	packages/core/src/interpreter/entries.ts	337	11120	"||"	"&&"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > cancel after the send was reported does not claim it was not sent
+398	packages/core/src/interpreter/names.ts	174	5612	"!"	""	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > a held action's box says where it stands and stays live
+399	packages/core/src/interpreter/index.ts	392	12173	"!"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > serializes ordered output dependencies and deterministic lowering
+400	packages/core/src/clear-signing/details.ts	319	11220	"&&"	"||"	caught	individual	clear-signing/details.test.ts / What a transaction does > describes the same selector in either hex case, including trailing bytes
+401	packages/core/src/clear-signing/describe.ts	417	14597	"typeof base !== \"string\""	"false"	survived	package	-
+402	packages/core/src/interpreter/Interpreter.ts	530	18191	"!asked"	"false"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+403	packages/core/src/clear-signing/details.ts	212	7403	"&&"	"||"	caught	individual	clear-signing/details.test.ts / What a transaction does > is said of a transfer, a deployment and an unknown function
+404	packages/sdk/src/onchain/judge.ts	42	1440	"constraints.length === 0"	"false"	survived	package	-
+405	packages/sdk/src/onchain/compile.ts	2140	75399	"Array.isArray(value)"	"false"	survived	package	-
+406	packages/sdk/src/onchain/abi-guards.ts	47	1910	"actual === \"Int\""	"false"	survived	package	-
+407	packages/sdk/src/onchain/graph.ts	400	12712	"cached !== undefined"	"false"	survived	package	-
+408	packages/sdk/src/utils/encoders.ts	244	8595	" ?? encodedCalls.get(action)"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > serializes ordered output dependencies and deterministic lowering
+409	packages/sdk/src/onchain/abi-guards.ts	25	1107	"&&"	"||"	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > compiles nested ABI literals and checks captured types
+410	packages/sdk/src/utils/encoders.ts	54	2122	"==="	"!=="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+411	packages/sdk/src/onchain/def-types.ts	91	3522	"&&"	"||"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:len!(@lang:map!([0x1234] @read!)) == 1
+412	packages/sdk/src/onchain/value.ts	381	12714	"==="	"!=="	caught	individual	value-helper.test.ts / the plain face > calculates what the reads answer
+413	packages/sdk/src/onchain/smart-execution.ts	269	9020	"!event.args.success"	"false"	caught	individual	smart-execution.test.ts / uses the account's own operation and ignores unrelated events
+414	packages/sdk/src/onchain/value.ts	456	15432	"!"	""	survived	package	-
+415	modules/contracts/src/utils/verification.ts	281	10118	"||"	"&&"	caught	regression	Contracts > utils > verification > stripCborMetadata > recognizes both legacy Swarm hash keys
+416	packages/sdk/src/utils/Num.ts	87	2716	"!=="	"==="	caught	individual	value-helper.test.ts / the plain face > keeps positive signed reads and their sums signed
+417	packages/core/src/clear-signing/describe.ts	145	4352	"path === undefined"	"false"	survived	package	-
+418	packages/sdk/src/onchain/reads.ts	140	5201	"==="	"!=="	caught	individual	interpreter/actionCallback.test.ts / Interpreter - action callback > checks the core once before delivering a batch, without evaluating the checks early
+419	packages/sdk/src/onchain/assertion.ts	398	13610	"category === \"Bytes32\" && kindOf(cnst) === \"Bytes\""	"false"	survived	package	-
+420	packages/sdk/src/utils/Num.ts	186	5262	"+"	"-"	caught	individual	num-rounding.test.ts / Num rounding > floors and ceils a positive fraction
+421	packages/core/src/interpreter/resolution.ts	58	1943	"!=="	"==="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > reads the connected Safe's owners when the argument is omitted
+422	packages/sdk/src/utils/encoders.ts	81	3338	"true"	"false"	survived	package	-
+423	packages/sdk/src/onchain/graph.ts	437	13957	"param.fetcherType === FETCHER_TYPE.StaticCall"	"false"	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([1 2] @plus! @next()) == 4
+424	packages/core/src/interpreter/task.ts	150	3907	"false"	"true"	survived	package	-
+425	modules/contracts/src/utils/verification.ts	264	9439	"||"	"&&"	survived	package	-
+426	packages/sdk/src/onchain/assertion.ts	297	10045	"!"	""	survived	package	-
+427	packages/core/src/interpreter/outcomes.ts	207	7127	"==="	"!=="	caught	regression	receipt event outcomes > accepts only exact numeric or hexadecimal block numbers
+428	packages/core/src/interpreter/index.ts	195	5693	"v instanceof Num"	"false"	caught	package	Interpreter - named args > keeps checked types and exact numeric units distinct in the helper cache
+429	packages/core/src/evml/execute.ts	1020	34837	" ?? null"	""	survived	package	-
+430	packages/sdk/src/utils/compare.ts	44	1493	"==="	"!=="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+431	packages/core/src/interpreter/index.ts	534	16653	"cfg"	"false"	caught	package	A command that a module has written in EVML > calls what is of its module, in EVML or not, and then of std
+432	packages/sdk/src/onchain/def-types.ts	65	2398	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:reduce!([1 2] @plus! @next()) == 4
+433	packages/core/src/interpreter/Interpreter.ts	654	22944	"&&"	"||"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+434	packages/sdk/src/onchain/expressions.ts	79	2770	" ?? EXPRESSIONS_ADDRESS"	""	survived	package	-
+435	modules/safe/src/commands/propose-offline.ts	103	3832	"refusal"	"false"	survived	package	-
+436	packages/sdk/src/onchain/erc8211.ts	201	7322	"||"	"&&"	survived	package	-
+437	packages/core/src/interpreter/definition-box.ts	221	7428	"true"	"false"	caught	package	The box of a command written in EVML > holds the calls that follow each other, and no other command
+438	packages/core/src/evml/execute.ts	580	19469	" ?? env.account"	""	survived	package	-
+439	packages/sdk/src/onchain/reads.ts	249	8913	"typeof target === \"string\" && specs.every((s) => s.kind === \"value\")"	"false"	survived	package	-
+440	packages/sdk/src/onchain/def-types.ts	43	1710	"&&"	"||"	survived	package	-
+441	packages/sdk/src/onchain/dispatch.ts	93	3681	"!m.helpers[name]"	"false"	survived	package	-
+442	packages/sdk/src/onchain/erc8211.ts	199	7221	"||"	"&&"	survived	package	-
+443	packages/sdk/src/onchain/smart-execution.ts	247	8417	"false"	"true"	caught	individual	smart-execution.test.ts / does not confirm our operation from another sender's bundle
+444	packages/core/src/evml/execute.ts	379	12121	"!signal"	"false"	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > observes the value and explicit nonce, and uses each transfer only once
+445	packages/sdk/src/onchain/smart.ts	481	15807	"primaryCall !== undefined && primaryCall < 0"	"false"	caught	regression	resolves a negative primary index from the end of the command
+446	packages/sdk/src/onchain/graph.ts	448	14487	"decoded.functionName === \"cond\""	"false"	survived	package	-
+447	packages/sdk/src/onchain/smart.ts	240	8009	"||"	"&&"	survived	package	-
+448	packages/sdk/src/onchain/live.ts	25	972	"==="	"!=="	caught	individual	decode-resolved.test.ts / typed results > decodes a mixed tuple with nested arrays
+449	modules/safe/src/utils/assess.ts	478	16002	"&&"	"||"	caught	package	Safe > utils > assess > does not announce an upgrade from unrecognized migration calldata
+450	packages/sdk/src/onchain/lambda.ts	452	17362	"!=="	"==="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:any!([1 2] @big!)
+451	packages/sdk/src/onchain/compile.ts	1494	53320	"r === 0n"	"false"	survived	package	-
+452	packages/sdk/src/onchain/compile.ts	1293	46253	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+453	modules/safe/src/addresses.ts	263	10300	"<"	"<="	caught	package	Safe > MultiSend of the Safe's own release > batches a v1.4.1 Safe through the v1.4.1 MultiSend, though v1.5.0 is there
+454	packages/sdk/src/onchain/compile.ts	2629	90619	"mode === \"bool\" && kindOf(result) !== \"Bool\""	"false"	survived	package	-
+455	packages/core/src/interpreter/Interpreter.ts	693	24472	"Array.isArray(r.logs)"	"false"	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > stops at inconsistent receipt logs before requesting another transaction
+456	packages/core/src/interpreter/index.ts	351	10909	"!"	""	caught	individual	interpreter/smart-batch.test.ts / smart batch compiler > uses a build-time read before the first smart action, even after a caught refusal
+457	packages/sdk/src/onchain/narrow-words.ts	53	2299	"<"	"<="	caught	individual	value-helper.test.ts / the plain face > counts the words of a returned struct the same as the live read
+458	modules/safe/src/commands/execute.ts	148	5570	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 1: executes a threshold-one block directly
+459	packages/sdk/src/onchain/compile.ts	1058	37598	"false"	"true"	survived	package	-
+460	packages/core/src/interpreter/names.ts	180	5800	"==="	"!=="	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > a wait counts down in a box of its own
+461	packages/core/src/interpreter/index.ts	1726	61411	"!"	""	survived	package	-
+462	modules/safe/src/utils/crossChain.ts	19	773	"call.decoded.calls"	"false"	caught	package	safe > a queued transaction that crosses chains > is one that calls a proxy, directly or inside its MultiSend
+463	packages/sdk/src/onchain/smart.ts	377	12489	"!"	""	survived	package	-
+464	packages/sdk/src/onchain/compile.ts	2832	97301	"==="	"!=="	survived	package	-
+465	packages/sdk/src/onchain/value.ts	407	13761	"&&"	"||"	survived	package	-
+466	packages/core/src/interpreter/Interpreter.ts	1169	41704	"&&"	"||"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > reads the connected Safe's owners when the argument is omitted
+467	packages/sdk/src/onchain/arrays.ts	511	17557	"!"	""	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(@lang:reverse!([@next() 2]) 0) == 2
+468	packages/core/src/interpreter/task.ts	264	7888	"!ended"	"false"	caught	individual	interpreter/task-wait.test.ts / A task that waits before it goes on > gives the value of the last stage, then sends
+469	packages/sdk/src/onchain/judge.ts	103	3504	"true"	"false"	survived	package	-
+470	packages/sdk/src/onchain/approvals.ts	72	2513	"ctx"	"false"	caught	individual	approvals.test.ts / SDK > buildApprovalActions > approves once in a smart batch, and resets first only for a token that needs it
+471	modules/safe/src/commands/propose-offline.ts	98	3549	"==="	"!=="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > flow 3: prepares without a wallet, owners confirm in turn, anyone executes
+472	packages/core/src/evml/execute.ts	1410	49449	"&&"	"||"	caught	individual	evml/execute-transaction.test.ts / evml > execute > client selection > does not use the starting network to read for an unknown action chain
+473	packages/sdk/src/onchain/collections.ts	78	2180	"==="	"!=="	caught	individual	abi-values.test.ts / evaluates the build-time argument once in @lang:at!(0x1111111111111111111111111111111111111111::!{items(uint256)(uint256[][]) @next()} 0) == [1] [3.03ms
+474	packages/sdk/src/utils/compare.ts	135	4435	"&&"	"||"	caught	individual	compare.test.ts / uses the same structural identity for equality and set membership
+475	packages/core/src/interpreter/entries.ts	235	7822	"false"	"true"	caught	package	what a command reports > is busy with what a helper does, then with its own again
+476	modules/lang/src/utils/genericCollections.ts	35	913	"!"	""	survived	package	-
+477	packages/core/src/interpreter/resolution.ts	104	3247	"h.args.length === 0 && std.constants[h.name] !== undefined"	"false"	survived	package	-
+478	packages/core/src/interpreter/names.ts	413	12794	" ?? []"	""	caught	package	The box of a smart batch > says apart what depends on a condition decided on chain
+479	packages/sdk/src/onchain/nodes.ts	93	2885	"true"	"false"	survived	package	-
+480	packages/core/src/interpreter/Interpreter.ts	896	32253	"broken"	"false"	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > rejects arguments a command does not accept
+481	packages/sdk/src/onchain/composition.ts	169	5522	"l !== \"Bool\" || r !== \"Bool\""	"false"	caught	individual	comparison-kinds.test.ts / what an on-chain comparison may compare > takes a boolean or a text against another kind on neither side
+482	packages/core/src/interpreter/Interpreter.ts	611	21403	"!"	""	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > follows a sent action and nests it under the transaction box
+483	packages/sdk/src/onchain/smart.ts	524	17506	"&&"	"||"	caught	individual	interpreter/smart-command-hook.test.ts / rejects a return capture on a short raw send before publishing the call
+484	packages/sdk/src/onchain/compile.ts	2576	88968	">"	">="	survived	package	-
+485	packages/core/src/interpreter/task.ts	544	16696	" ?? this.#next"	""	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > a wait counts down in a box of its own
+486	modules/safe/src/utils/signables.ts	730	23782	"&&"	"||"	caught	package	Safe > utils > assess > trusts MultiSendCallOnly, SignMessageLib and the fixed-target SafeMigration
+487	modules/safe/src/commands/execute.ts	194	7317	"==="	"!=="	survived	package	-
+488	packages/sdk/src/utils/Num.ts	49	1563	"!=="	"==="	caught	individual	interpreter/boxes-run.test.ts / Interpreter - status boxes > links actions collected in a block to the block's own action
+489	modules/safe/src/addresses.ts	276	10792	"!=="	"==="	caught	package	Safe > MultiSend of the Safe's own release > batches a v1.4.1 Safe through the v1.4.1 MultiSend, though v1.5.0 is there
+490	packages/core/src/interpreter/resolution.ts	77	2489	"!"	""	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+491	packages/sdk/src/onchain/compile.ts	1260	45144	"!=="	"==="	survived	package	-
+492	packages/core/src/interpreter/index.ts	1558	55096	"!"	""	caught	package	does not keep earlier actions when a typed capture targets the zero address
+493	packages/core/src/clear-signing/describe.ts	489	17343	"==="	"!=="	caught	individual	clear-signing/details.test.ts / What a transaction does > is said by the registry when that describes it, and who does
+494	modules/safe/src/utils/assess.ts	561	19258	"!=="	"==="	caught	individual	offline-commands.test.ts / Safe > flows without the Safe Transaction Service > blocks an approveHash on a contract that only answers like a Safe
+495	packages/sdk/src/onchain/compile.ts	1562	55816	"!"	""	caught	individual	operand-scale.test.ts / operand scale > folds a scaled exponentiation of constants exactly
+496	packages/sdk/src/utils/compare.ts	96	3281	"==="	"!=="	caught	individual	abi-values.test.ts / keeps the original kinds through callbacks, a record and set membership
+497	packages/sdk/src/utils/Num.ts	191	5349	"==="	"!=="	caught	individual	num-coercion.test.ts / Num to a JS number > divides before huge operands can overflow or underflow
+498	packages/core/src/evml/execute.ts	449	14570	"||"	"&&"	caught	individual	evml/execute-transaction.test.ts / evml > execute > transaction handler > observes the value and explicit nonce, and uses each transfer only once
+499	packages/sdk/src/onchain/recipes.ts	243	8018	"+"	"-"	survived	package	-

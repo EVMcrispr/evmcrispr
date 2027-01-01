@@ -1,0 +1,155 @@
+id	file	original line	replay line	groups	result	first failing file	first failing test
+6	packages/sdk/src/onchain/compile.ts	2526	2526	operators	caught	packages/sdk/test/unit/operand-scale.test.ts	operand scale > binds a prefix sign before subtraction and groups subtraction on the left
+7	packages/sdk/src/onchain/compile.ts	2075	2075	collections,compare,smart	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	includes compares numeric values and refuses unlike kinds
+16	packages/sdk/src/onchain/compile.ts	1204	1204	lang	caught	modules/lang/test/unit/abi-values.test.ts	refuses an invalid live expression 0x1111111111111111111111111111111111111111::!{total(address[])(uint256) @lang:reverse!([1 2])} == 3
+18	packages/sdk/src/onchain/compile.ts	2193	2193	collections,smart	survived	-	-
+21	packages/sdk/src/onchain/value.ts	334	334	choices	caught	packages/sdk/test/unit/value-helper.test.ts	the on-chain face > requires a boolean guard when a check runs on-chain
+22	packages/sdk/src/onchain/compile.ts	2498	2498	collections,compare,smart	survived	-	-
+31	modules/contracts/src/utils/verification.ts	264	264	metadata	survived	-	-
+36	modules/lang/src/helpers/count.ts	33	33	collections	survived	-	-
+38	packages/sdk/src/utils/encoders.ts	81	81	abi,collections,compare,smart	caught	packages/sdk/test/unit/abi-numbers.test.ts	ABI numeric boundaries > keeps ABI boolean and text arguments distinct
+40	packages/sdk/src/onchain/compile.ts	1806	1806	collections,compare,smart	caught	modules/lang/test/integration/helpers/arithmetic-bytes-gaps.test.ts	arithmetic and bytes parity gaps > a packed word payload compares to its exact bytes
+45	packages/sdk/src/onchain/smart-types.ts	180	180	smart,loop	caught	packages/core/test/unit/interpreter/smart-batch.test.ts	smart batch compiler > rejects build-time effects after a conditional loop continue
+46	packages/sdk/src/utils/encoders.ts	66	66	abi,collections,compare,smart	caught	packages/sdk/test/unit/abi-numbers.test.ts	ABI numeric boundaries > checks both signed boundaries before encoding a word
+49	packages/sdk/src/onchain/smart.ts	120	120	smart,loop	caught	packages/core/test/unit/interpreter/smart-batch.test.ts	smart batch compiler > iterates repeated record keys as ordered pairs in a smart batch
+50	packages/sdk/src/onchain/graph.ts	422	422	collections	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	includes compares numeric values and refuses unlike kinds
+55	packages/sdk/src/onchain/value.ts	425	425	choices	caught	packages/sdk/test/unit/value-helper.test.ts	the on-chain face > preserves a constant text branch as an ABI string, including hex text
+56	packages/core/src/interpreter/index.ts	808	808	collections,compare,smart	survived	-	-
+65	packages/sdk/src/onchain/collection-callback.ts	32	32	collections,lang	caught	modules/lang/test/unit/abi-values.test.ts	refuses an invalid live map callback with a useful reason (must be a named definition)
+67	modules/lang/src/utils/wordCallback.ts	79	79	collections	caught	modules/lang/test/integration/helpers/reduce-words.test.ts	@lang reductions > routing > a filter over a call comparison is a word filter through the core
+69	packages/sdk/src/onchain/graph.ts	37	37	collections,compare,smart	survived	-	-
+75	modules/safe/src/utils/txService.ts	570	580	next	caught	modules/safe/test/unit/next-nonce.test.ts	keeps a simulated proposal's signatures whether looked up by hash or nonce
+76	modules/lang/src/helpers/reduce.ts	156	156	collections	survived	-	-
+79	packages/core/src/interpreter/entries.ts	154	154	smart	survived	-	-
+80	packages/sdk/src/onchain/assert.ts	126	126	compare	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > rejects a fractional --delta
+82	packages/sdk/src/onchain/membership.ts	108	108	collections	survived	-	-
+86	packages/sdk/src/onchain/recipes.ts	237	237	collections	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	map, filter and sort accept homogeneous literals and preserve signedness
+87	packages/sdk/src/onchain/defs.ts	188	188	collections	survived	-	-
+89	packages/sdk/src/onchain/arrays.ts	307	307	collections,smart,arrays	caught	modules/std/test/integration/signed-words.test.ts	two live arrays compare by value across integer types and encodings
+96	packages/core/src/clear-signing/describe.ts	483	483	sign	caught	packages/core/test/unit/clear-signing/describe.test.ts	A call described by a descriptor of ERC-7730 > shows a byte amount only on a valid chain and a unit only with a text suffix
+97	packages/core/src/interpreter/index.ts	868	868	smart	survived	-	-
+101	modules/lang/src/helpers/map.ts	42	42	collections	survived	-	-
+107	packages/core/src/clear-signing/describe.ts	511	511	sign	caught	packages/core/test/unit/clear-signing/describe.test.ts	A call described by a descriptor of ERC-7730 > only hides a boolean for a matching scalar, never an array that prints the same
+109	packages/sdk/src/onchain/assertion.ts	297	297	compare,smart	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > mirrors the operator when the constant is on the left
+117	packages/sdk/src/onchain/direct-callback.ts	135	135	collections	caught	modules/lang/test/integration/helpers/typed-collections.test.ts	typed collection execution > generic filter with a constant callback capture
+123	packages/sdk/src/onchain/arrays.ts	590	590	collections	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	typed membership validates inherited literal types and preserves byte widths
+130	packages/sdk/src/onchain/layout.ts	46	46	collections	survived	-	-
+131	packages/sdk/src/utils/fixed.ts	36	36	math	caught	packages/sdk/test/unit/checked-arithmetic.test.ts	checked arithmetic > keeps zero exponents and the full unsigned scale in fixed-point power
+135	packages/sdk/src/onchain/smart-serialization.ts	23	82	plan,actions	caught	packages/core/test/unit/interpreter/smart-batch.test.ts	smart batch compiler > does not restore a plan with a coerced salt or unsupported route
+137	packages/sdk/src/onchain/compile.ts	2157	2157	collections,smart	survived	-	-
+144	packages/sdk/src/onchain/compile.ts	2566	2566	collections,compare,smart	survived	-	-
+149	modules/safe/src/helpers/signature.ts	12	12	offline	caught	modules/safe/test/unit/offline-commands.test.ts	Safe > flows without the Safe Transaction Service > flow 7: owners sign a text message and read the dapp signature
+153	packages/sdk/src/onchain/abi-guards.ts	56	56	collections,smart,bounds	caught	modules/std/test/integration/long-answers.test.ts	checks both bounds of a signed read passed as a narrower unsigned argument
+157	modules/lang/src/helpers/str.split.ts	46	46	collections,lang	caught	modules/lang/test/unit/abi-values.test.ts	refuses an empty delimiter for plain and live string splits
+164	packages/core/src/evml/execute.ts	179	180	batch	caught	packages/core/test/unit/evml/execute-batched.test.ts	evml > execute > batched handler > rejects invalid wait durations before scheduling a timer
+166	packages/sdk/src/onchain/compile.ts	1665	1665	collections,compare,smart	caught	modules/lang/test/integration/helpers/reduce-words.test.ts	@lang reductions > routing > a live bound is one operand of the reduction, outside the lambda
+167	packages/sdk/src/onchain/abi-guards.ts	47	47	collections,compare,smart	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	map, filter and sort accept homogeneous literals and preserve signedness
+170	packages/sdk/src/onchain/collections.ts	139	139	collections,smart	caught	modules/lang/test/integration/helpers/typed-collections.test.ts	typed collection execution > generic callback captures a live value before traversal
+171	packages/sdk/src/onchain/compile.ts	2526	2526	operators	caught	packages/sdk/test/unit/operand-scale.test.ts	operand scale > binds a prefix sign before subtraction and groups subtraction on the left
+172	packages/sdk/src/onchain/direct-callback.ts	71	71	lang,collections	caught	modules/lang/test/unit/abi-values.test.ts	checks all argument slots in a direct callback for split(bytes)(uint256,uint256) $x!
+175	packages/sdk/src/onchain/compile.ts	1507	1507	scale	caught	packages/sdk/test/unit/operand-scale.test.ts	operand scale > checks folded division and both directions of absolute differences
+177	modules/lang/src/helpers/str.split.ts	60	60	collections,compare	survived	-	-
+190	packages/core/src/interpreter/task.ts	645	650	work	caught	packages/core/test/unit/interpreter/task-work.test.ts	A task that works > shows a completion even when the task needed no steps
+199	packages/sdk/src/onchain/compile.ts	1881	1881	collections,compare,smart	survived	-	-
+202	packages/core/src/interpreter/Interpreter.ts	571	571	window	survived	-	-
+204	packages/core/src/interpreter/Interpreter.ts	341	341	window	caught	packages/core/test/unit/interpreter/window.test.ts	one block for the reads of a transaction > only foreground polls advance the running script's block (background=false)
+211	packages/sdk/src/onchain/defs.ts	191	191	collections	survived	-	-
+213	modules/lang/src/helpers/bytes.concat.ts	29	29	collections	survived	-	-
+216	modules/safe/src/utils/txService.ts	55	55	next	caught	modules/safe/test/unit/next-nonce.test.ts	sends the configured service authorization only when present
+226	packages/sdk/src/onchain/smart-amounts.ts	121	121	smart	caught	modules/std/test/integration/smart-account-local.test.ts	nexus authenticated ERC-7579 smart batches > compares nested lists captured in smart variables
+227	packages/sdk/src/onchain/smart.ts	639	648	smart	survived	-	-
+230	packages/sdk/src/onchain/direct-callback.ts	76	76	collections,lang	caught	modules/lang/test/unit/abi-values.test.ts	refuses an invalid live map callback with a useful reason (annotation for $x does not match bytes)
+234	packages/sdk/src/onchain/compile.ts	780	780	collections,compare,smart	survived	-	-
+237	packages/sdk/src/onchain/abi-guards.ts	59	59	collections,compare,smart	caught	modules/lang/test/integration/helpers/def-types.test.ts	a converted value is an argument of a call
+239	packages/sdk/src/onchain/collection-callback.ts	38	38	collections,lang	caught	modules/lang/test/unit/abi-values.test.ts	refuses an invalid live map callback with a useful reason (needs a named definition)
+241	modules/lang/src/helpers/str.join.ts	119	119	collections	caught	modules/lang/test/integration/helpers/parity-strings.test.ts	@lang strings > parity > str.join interleaves a delimiter
+246	packages/sdk/src/onchain/collection-callback.ts	68	68	callback	caught	modules/lang/test/unit/abi-values.test.ts	evaluates the build-time argument once in @lang:len!(@lang:map!([0x1234] @pair!)) == 1
+247	packages/sdk/src/onchain/dispatch.ts	240	240	collections,compare,smart	survived	-	-
+252	packages/sdk/src/utils/fixed.ts	40	40	math	caught	packages/sdk/test/unit/checked-arithmetic.test.ts	checked arithmetic > keeps zero exponents and the full unsigned scale in fixed-point power
+254	packages/core/src/interpreter/index.ts	1236	1236	collections,compare	survived	-	-
+256	packages/sdk/src/onchain/compile.ts	1811	1811	collections,compare,smart	survived	-	-
+257	packages/sdk/src/utils/Num.ts	180	180	math,compare	survived	-	-
+258	packages/sdk/src/onchain/compile.ts	2190	2190	collections,smart	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	includes compares numeric values and refuses unlike kinds
+265	packages/core/src/evml/execute.ts	314	315	prepare	caught	packages/core/test/unit/evml/prepare-chains.test.ts	prepareChainsForScript > suggests the wallet chain when it refuses the implicit start chain
+266	packages/sdk/src/onchain/nodes.ts	28	28	collections	survived	-	-
+269	packages/sdk/src/utils/encoders.ts	54	54	abi,collections,compare,smart	caught	packages/sdk/test/unit/abi-numbers.test.ts	ABI numeric boundaries > keeps ABI boolean and text arguments distinct
+272	packages/sdk/src/onchain/smart-control.ts	140	140	smart	survived	-	-
+274	modules/lang/src/helpers/len.ts	62	62	collections	caught	modules/lang/test/integration/helpers/typed-collections.test.ts	typed collection execution > a selected fixed row of signed values stays a collection
+280	packages/sdk/src/onchain/assert.ts	86	86	collections,compare,smart	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > rounds a fractional <= bound down
+281	packages/core/src/interpreter/outcomes.ts	132	132	smart	survived	-	-
+283	packages/core/src/interpreter/index.ts	1601	1601	capture	caught	packages/core/test/unit/interpreter/task-send.test.ts	A task that sends > checks every action before sending a line with transaction captures
+286	packages/sdk/src/onchain/assertion.ts	398	398	compare,smart	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > judges a bytes equality via hash of the decoded payload
+289	packages/core/src/interpreter/task.ts	440	445	work	caught	packages/core/test/unit/interpreter/task-work.test.ts	A task that works > stops on an explicit exit during work (optional=false)
+293	packages/core/src/interpreter/resolution.ts	104	104	collections,compare,smart	survived	-	-
+295	packages/sdk/src/utils/Num.ts	26	26	rounding	caught	packages/sdk/test/unit/num-coercion.test.ts	Num to a JS number > rounds halfway values to the nearest even significand
+296	packages/core/src/clear-signing/describe.ts	338	338	sign	caught	packages/core/test/unit/clear-signing/describe.test.ts	A call described by a descriptor of ERC-7730 > shows a byte amount only on a valid chain and a unit only with a text suffix
+298	packages/sdk/src/onchain/judge.ts	43	43	compare,smart	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > encodes a >= comparison as a GTE constraint (inline ABI)
+302	packages/core/src/evml/execute.ts	1214	1257	batch	survived	-	-
+305	packages/sdk/src/onchain/reads.ts	239	239	compare	survived	-	-
+307	packages/sdk/src/onchain/smart-encoding.ts	132	135	smart,raw-send	caught	packages/core/test/unit/interpreter/smart-command-hook.test.ts	keeps a known overload's ABI, value and output capture through a raw send
+310	packages/core/src/clear-signing/describe.ts	507	507	sign	caught	packages/core/test/unit/clear-signing/describe.test.ts	A call described by a descriptor of ERC-7730 > only hides a boolean for a matching scalar, never an array that prints the same
+319	packages/sdk/src/onchain/compile.ts	2179	2179	collections,smart	survived	-	-
+327	packages/sdk/src/onchain/assert.ts	84	84	collections,compare,smart	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > rounds a fractional >= bound up to the next whole number
+329	packages/sdk/src/onchain/assertion.ts	313	313	compare,smart	survived	-	-
+337	packages/sdk/src/onchain/compile.ts	1507	1507	operators	survived	-	-
+338	modules/safe/src/index.ts	72	72	offline	caught	modules/safe/test/unit/offline-commands.test.ts	Safe > flows without the Safe Transaction Service > reads the explicitly named Safe instead of the connected account
+341	packages/sdk/src/onchain/assertion.ts	225	225	compare,smart	survived	-	-
+342	packages/sdk/src/onchain/compile.ts	2518	2518	operators	caught	packages/sdk/test/unit/operand-scale.test.ts	operand scale > binds a prefix sign before subtraction and groups subtraction on the left
+343	packages/core/src/evml/execute.ts	1403	1446	wallet	caught	packages/core/test/unit/evml/execute-transaction.test.ts	evml > execute > client selection > only skips a wallet chain switch for a run without a wallet
+345	modules/safe/src/utils/index.ts	170	170	offline	caught	modules/safe/test/unit/offline-commands.test.ts	Safe > flows without the Safe Transaction Service > preserves the outer Safe when a smart block fails before entering
+347	packages/sdk/src/utils/encoders.ts	58	58	abi,collections,compare,smart	caught	packages/sdk/test/unit/abi-numbers.test.ts	ABI numeric boundaries > checks both signed boundaries before encoding a word
+351	packages/core/src/interpreter/Interpreter.ts	611	611	work	caught	packages/core/test/unit/interpreter/task-work.test.ts	A task that works > sends a plain RPC request without opening a transaction box
+356	packages/core/src/interpreter/Interpreter.ts	341	341	window	caught	packages/core/test/unit/interpreter/window.test.ts	one block for the reads of a transaction > only foreground polls advance the running script's block (background=true)
+359	packages/core/src/interpreter/Interpreter.ts	777	777	smart	survived	-	-
+363	packages/sdk/src/onchain/direct-callback.ts	135	135	collections,width	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	a direct map callback checks narrow return words before exposing the collection
+364	packages/core/src/clear-signing/describe.ts	524	528	sign	caught	packages/core/test/unit/clear-signing/describe.test.ts	A call described by a descriptor of ERC-7730 > keeps literal braces and checksums a raw recipient in a sentence
+366	packages/sdk/src/onchain/compile.ts	1777	1777	collections,compare,smart	caught	modules/lang/test/integration/helpers/reduce-words.test.ts	@lang reductions > parity > count over signed results
+368	packages/sdk/src/onchain/compile.ts	634	634	lang,collections,compare,smart	caught	modules/lang/test/unit/abi-values.test.ts	refuses an invalid live expression @abi.decode("bytes20" @abi.encode("bytes20" 0x1111111111111111111111111111111111111111) [$])::!{f()(uint256)} == 1
+371	modules/safe/src/commands/add-owner.ts	20	20	offline	caught	modules/safe/test/unit/offline-commands.test.ts	Safe > flows without the Safe Transaction Service > takes the new Safe owner from an earlier smart call
+374	packages/sdk/src/onchain/arrays.ts	590	590	collections	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	typed membership validates inherited literal types and preserves byte widths
+377	packages/sdk/src/onchain/compile.ts	2485	2485	collections,compare,smart	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > compiles a bare @bool!(not …) to EQ 0 on the inner call
+378	packages/sdk/src/onchain/compile.ts	830	830	collections	survived	-	-
+380	packages/core/src/interpreter/assertions.ts	30	30	boxes	caught	packages/core/test/unit/interpreter/boxes-run.test.ts	Interpreter - status boxes > assertions the run checks by itself > in a row share one box, each as the script writes it
+384	packages/sdk/src/onchain/compile.ts	1087	1087	collections,compare,smart	caught	modules/lang/test/integration/helpers/composed-callback-gaps.test.ts	word extraction rejects trailing data beyond the declared array count
+385	packages/core/src/interpreter/index.ts	800	800	compare	survived	-	-
+386	packages/core/src/clear-signing/describe.ts	390	390	sign	caught	packages/core/test/unit/clear-signing/describe.test.ts	A call described by a descriptor of ERC-7730 > leaves an account from another address format as raw bytes
+388	modules/lang/src/utils/onchain.ts	136	136	collections	caught	modules/lang/test/integration/helpers/callback-routing.test.ts	word input can fold a string accumulator
+395	packages/sdk/src/utils/compare.ts	189	189	collections,compare,smart	survived	-	-
+401	packages/core/src/clear-signing/describe.ts	417	417	sign	caught	packages/core/test/unit/clear-signing/describe.test.ts	A call described by a descriptor of ERC-7730 > shows a byte amount only on a valid chain and a unit only with a text suffix
+404	packages/sdk/src/onchain/judge.ts	42	42	compare,smart	survived	-	-
+405	packages/sdk/src/onchain/compile.ts	2140	2140	collections,compare,smart	survived	-	-
+406	packages/sdk/src/onchain/abi-guards.ts	47	47	collections,compare,smart	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	map, filter and sort accept homogeneous literals and preserve signedness
+407	packages/sdk/src/onchain/graph.ts	400	400	collections	survived	-	-
+414	packages/sdk/src/onchain/value.ts	456	456	choices	caught	packages/sdk/test/unit/value-helper.test.ts	the on-chain face > validates the address chosen from two constant addresses
+417	packages/core/src/clear-signing/describe.ts	145	145	sign	caught	packages/core/test/unit/clear-signing/describe.test.ts	A call described by a descriptor of ERC-7730 > keeps literal braces and checksums a raw recipient in a sentence
+419	packages/sdk/src/onchain/assertion.ts	398	398	compare,smart	survived	-	-
+422	packages/sdk/src/utils/encoders.ts	81	81	abi,collections,compare,smart	caught	packages/sdk/test/unit/abi-numbers.test.ts	ABI numeric boundaries > keeps ABI boolean and text arguments distinct
+424	packages/core/src/interpreter/task.ts	150	150	compare,smart	survived	-	-
+425	modules/contracts/src/utils/verification.ts	264	264	metadata	survived	-	-
+426	packages/sdk/src/onchain/assertion.ts	297	297	compare,smart	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > mirrors the operator when the constant is on the left
+429	packages/core/src/evml/execute.ts	1020	651	wallet	caught	packages/core/test/unit/evml/execute-transaction.test.ts	evml > execute > transaction handler > does not inherit the wallet's chain for an unregistered network
+434	packages/sdk/src/onchain/expressions.ts	79	79	collections,compare,smart	survived	-	-
+435	modules/safe/src/commands/propose-offline.ts	103	103	offline	caught	modules/safe/test/unit/offline-commands.test.ts	Safe > flows without the Safe Transaction Service > will not prepare a proposal after an untracked change to the Safe
+436	packages/sdk/src/onchain/erc8211.ts	201	217	wire	caught	packages/sdk/test/unit/smart-execution.test.ts	only recovers literal calls from correctly routed and sized inputs
+438	packages/core/src/evml/execute.ts	580	596	batch	caught	packages/core/test/unit/evml/execute-batched.test.ts	evml > execute > batched handler > a wallet that cannot send a batch, for an account delegated with EIP-7702 > uses the run's account for delegation when the wallet has no selected account
+439	packages/sdk/src/onchain/reads.ts	249	249	compare	survived	-	-
+440	packages/sdk/src/onchain/def-types.ts	43	43	collections,compare	survived	-	-
+441	packages/sdk/src/onchain/dispatch.ts	93	93	collections,smart	survived	-	-
+442	packages/sdk/src/onchain/erc8211.ts	199	199	wire	caught	packages/sdk/test/unit/smart-execution.test.ts	only recovers literal calls from correctly routed and sized inputs
+446	packages/sdk/src/onchain/graph.ts	448	448	collections	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	includes compares numeric values and refuses unlike kinds
+447	packages/sdk/src/onchain/smart.ts	240	240	smart,arguments	caught	packages/sdk/test/unit/compare.test.ts	checks captured address and boolean words before using them as arguments
+451	packages/sdk/src/onchain/compile.ts	1494	1494	scale	caught	packages/sdk/test/unit/operand-scale.test.ts	operand scale > checks folded division and both directions of absolute differences
+454	packages/sdk/src/onchain/compile.ts	2629	2629	scale,collections,compare,smart	caught	packages/sdk/test/unit/operand-scale.test.ts	operand scale > requires a boolean result even for a single live operand
+459	packages/sdk/src/onchain/compile.ts	1058	1058	collections,compare,smart	survived	-	-
+461	packages/core/src/interpreter/index.ts	1726	1726	capture	caught	packages/core/test/unit/interpreter/task-send.test.ts	A task that sends > drops the line's CREATE reservation if its first send reverts
+463	packages/sdk/src/onchain/smart.ts	377	377	smart,actions	caught	packages/core/test/unit/interpreter/smart-batch.test.ts	smart batch compiler > marks only calls inside the runtime condition as conditional
+464	packages/sdk/src/onchain/compile.ts	2832	2832	collections,compare,smart	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	map, filter and sort accept homogeneous literals and preserve signedness
+465	packages/sdk/src/onchain/value.ts	407	407	choices	caught	packages/sdk/test/unit/value-helper.test.ts	the on-chain face > preserves the signed result of a choice between signed values
+469	packages/sdk/src/onchain/judge.ts	103	103	compare	caught	modules/std/test/integration/commands/assert.test.ts	Std > commands > assert > promotes mixed int operands to the int256 overloads
+476	modules/lang/src/utils/genericCollections.ts	35	35	collections,compare	caught	modules/lang/test/integration/helpers/generic-consumers-gaps.test.ts	generic collection consumers > at and slice indices remain live after compilation
+477	packages/core/src/interpreter/resolution.ts	104	104	collections,compare,smart	survived	-	-
+479	packages/sdk/src/onchain/nodes.ts	93	93	collections	survived	-	-
+484	packages/sdk/src/onchain/compile.ts	2576	2576	collections,compare,smart	survived	-	-
+487	modules/safe/src/commands/execute.ts	194	194	offline	caught	modules/safe/test/unit/offline-commands.test.ts	Safe > flows without the Safe Transaction Service > explains why a non-owner cannot complete a transaction by sending it
+491	packages/sdk/src/onchain/compile.ts	1260	1260	collections,compare,smart	survived	-	-
+499	packages/sdk/src/onchain/recipes.ts	243	243	collections	caught	modules/lang/test/integration/helpers/collection-inputs.test.ts	map, filter and sort accept homogeneous literals and preserve signedness

@@ -39,15 +39,10 @@ function cacheKey(module: string, name: string): string {
 
 /** Check whether bundled docs are available */
 function hasBundledDocs(): boolean {
-  return existsSync(join(BUNDLED_DOCS, "llms-full.txt"));
+  return existsSync(join(BUNDLED_DOCS, "modules"));
 }
 
 // --- Path resolvers ---
-
-function fullDocsPath(): string {
-  if (hasBundledDocs()) return join(BUNDLED_DOCS, "llms-full.txt");
-  return join(MONOREPO_ROOT, "apps/evmcrispr-website/public/llms-full.txt");
-}
 
 function moduleDocsPath(moduleName: string): string {
   if (hasBundledDocs())
@@ -115,9 +110,22 @@ function resolveExperimentalBlocks(content: string): string {
 export async function loadFullDocs(): Promise<string> {
   if (fullDocsCache) return fullDocsCache;
 
-  fullDocsCache = resolveExperimentalBlocks(
-    await readFile(fullDocsPath(), "utf-8"),
-  );
+  // Build from the same visible pages as individual lookups. The website
+  // may have been built in the other mode, or not built at all.
+  const pages: string[] = [];
+  for (const name of MODULES) {
+    const overview = await loadModuleDocs(name);
+    if (!overview) throw new Error(`Missing documentation for ${name}`);
+    pages.push(overview);
+    const commands = await listModuleCommands(name);
+    const helpers = await listModuleHelpers(name);
+    const docs = await Promise.all([
+      ...commands.sort().map((command) => loadCommandDocs(name, command)),
+      ...helpers.sort().map((helper) => loadHelperDocs(name, helper)),
+    ]);
+    for (const doc of docs) if (doc) pages.push(doc);
+  }
+  fullDocsCache = pages.join("\n---\n\n");
   return fullDocsCache;
 }
 
@@ -142,6 +150,7 @@ export async function loadCommandDocs(
   moduleName: string,
   commandName: string,
 ): Promise<string | null> {
+  if (!MODULES.includes(moduleName)) return null;
   const key = cacheKey(moduleName, commandName);
   if (commandDocsCache.has(key)) return commandDocsCache.get(key)!;
 
@@ -166,6 +175,7 @@ export async function loadHelperDocs(
   // A helper's on-chain face (`name!`) is documented on the bare-name
   // page ("On-chain face" section) — one page per helper file.
   helperName = helperName.replace(/!$/, "");
+  if (!MODULES.includes(moduleName)) return null;
   const key = cacheKey(moduleName, helperName);
   if (helperDocsCache.has(key)) return helperDocsCache.get(key)!;
 

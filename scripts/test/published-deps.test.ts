@@ -52,3 +52,31 @@ describe("a published package names every package its code imports", () => {
       expect([...missing].sort()).toEqual([]);
     });
 });
+
+it("builds the types of other modules imported by module tests first", () => {
+  const { tasks } = JSON.parse(readFileSync(join(ROOT, "turbo.json"), "utf8"));
+  const missing = new Set<string>();
+  for (const { dir, manifest } of packages) {
+    if (!manifest.name.startsWith("@evmcrispr/module-")) continue;
+    // A package dependency on a downstream module would introduce a cycle.
+    const buildFirst: string[] =
+      tasks[`${manifest.name}#type-check`]?.dependsOn ?? [];
+    const named = new Set([
+      manifest.name,
+      ...Object.keys({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+        ...manifest.peerDependencies,
+      }),
+    ]);
+    for (const file of new Bun.Glob("test/**/*.{ts,tsx}").scanSync(dir))
+      for (const name of imported(join(dir, file)))
+        if (
+          name.startsWith("@evmcrispr/module-") &&
+          !named.has(name) &&
+          !buildFirst.includes(`${name}#types`)
+        )
+          missing.add(`${manifest.name} imports ${name} in ${file}`);
+  }
+  expect([...missing].sort()).toEqual([]);
+});

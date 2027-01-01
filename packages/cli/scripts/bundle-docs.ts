@@ -5,18 +5,10 @@
  */
 import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { MODULES } from "../src/lib/docs-loader";
+import { MODULE_NAMES } from "@evmcrispr/modules";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const OUT = resolve(import.meta.dirname, "../docs");
-
-async function copyIfExists(src: string, dest: string): Promise<void> {
-  try {
-    await cp(src, dest);
-  } catch {
-    // Source doesn't exist — skip silently
-  }
-}
 
 async function copyMdFiles(srcDir: string, destDir: string): Promise<void> {
   let entries: string[];
@@ -39,22 +31,14 @@ async function copyMdFiles(srcDir: string, destDir: string): Promise<void> {
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 
-// Copy llms-full.txt
-await copyIfExists(
-  join(ROOT, "apps/evmcrispr-website/public/llms-full.txt"),
-  join(OUT, "llms-full.txt"),
-);
-
-// Copy per-module docs
-for (const mod of MODULES) {
+// A user can enable experimental modules after installation. The loader
+// filters at read time, independently of the environment that built the CLI.
+for (const mod of MODULE_NAMES) {
   const modOut = join(OUT, "modules", mod);
 
   // README.md
   await mkdir(modOut, { recursive: true });
-  await copyIfExists(
-    join(ROOT, "modules", mod, "README.md"),
-    join(modOut, "README.md"),
-  );
+  await cp(join(ROOT, "modules", mod, "README.md"), join(modOut, "README.md"));
 
   // commands/*.md
   await copyMdFiles(

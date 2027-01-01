@@ -86,12 +86,8 @@ export function mutantsOf(source: string, file: string): Mutant[] {
         const left = node.left as Node;
         const right = node.right as Node;
         const operator = node.operator as string;
-        if (operator === "??") {
-          add(left.end, right.end, "");
-          break;
-        }
         const swap = SWAPS[operator];
-        if (!swap) break;
+        if (!swap && operator !== "??") break;
         if (operator === "+" && (isText(left) || isText(right))) break;
         // Whether a clock is at a second or past it makes no difference.
         if (
@@ -99,17 +95,35 @@ export function mutantsOf(source: string, file: string): Mutant[] {
           source.slice(node.start, node.end).includes("Date.now")
         )
           break;
-        const at = source.indexOf(operator, left.end);
-        if (at >= 0 && at < right.start) add(at, at + operator.length, swap);
+        // The parser excludes grouping parentheses from operand spans.
+        // Skip closing parentheses and comments that can contain operators.
+        const gap = source.slice(left.end, right.start);
+        const prefix = /^(?:[\s)]|\/\*.*?\*\/|\/\/[^\r\n\u2028\u2029]*)*/s.exec(
+          gap,
+        )![0];
+        if (!gap.startsWith(operator, prefix.length)) break;
+        const at = left.end + prefix.length;
+        if (operator === "??") {
+          // Keep the left grouping and discard the right grouping as a unit.
+          // A line comment needs its terminating newline.
+          const keep = prefix.includes("/")
+            ? prefix.length
+            : prefix.trimEnd().length;
+          add(left.end + keep, node.end, "");
+        } else add(at, at + operator.length, swap);
         break;
       }
       case "IfStatement": {
         const test = node.test as Node;
+        // The literal visitor already flips true and false exactly once.
+        if (test.type === "Literal" && typeof test.value === "boolean") break;
         add(test.start, test.end, "false");
         break;
       }
       case "UnaryExpression":
-        if (node.operator === "!") add(node.start, node.start + 1, "");
+        // Deleting either character in !!value gives the same program.
+        if (node.operator === "!" && source[node.start - 1] !== "!")
+          add(node.start, node.start + 1, "");
         break;
       case "Literal":
         if (typeof node.value === "boolean")
@@ -153,4 +167,10 @@ export function sample<T>(
     left.pop();
   }
   return picked;
+}
+
+/** A failed process alone says nothing about whether a test saw the change.
+ * Bun also exits nonzero when a preload or the local test node fails. */
+export function failedTest(stderr: string): string | undefined {
+  return /^\(fail\) (.*?)(?: \[\d+(?:\.\d+)?m?s\])?$/m.exec(stderr)?.[1];
 }

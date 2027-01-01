@@ -69,6 +69,7 @@ sync(join(ROOT, "package.json"), (pkg) => {
   pkg.dependencies = Object.fromEntries(
     [
       ["@evmcrispr/core", "workspace:*"],
+      ["@evmcrispr/modules", "workspace:*"],
       ["@evmcrispr/sdk", "workspace:*"],
       ...pkgNames.map((name) => [name, "workspace:*"]),
       ...kept,

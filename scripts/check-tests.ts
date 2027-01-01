@@ -22,7 +22,13 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { envFilePath } from "./anvil-config";
 import { mergeHits } from "./coverage";
-import { applyMutant, type Mutant, mutantsOf, sample } from "./mutants";
+import {
+  applyMutant,
+  failedTest,
+  type Mutant,
+  mutantsOf,
+  sample,
+} from "./mutants";
 import {
   collectCoverage,
   readCoverage,
@@ -96,18 +102,33 @@ interface Breakage extends Mutant {
 interface Verdict extends Breakage {
   /** What noticed it: a suite and the first test of it that failed. */
   by?: string;
+  inconclusive?: string;
 }
 
 /** Copies of the repo to break: sources copied, dependencies hard-linked. */
 function makeCopies(dir: string): string[] {
+  const excluded = [
+    ".git",
+    ".turbo",
+    ".claude",
+    "target",
+    ".env",
+    ".tsconfig.build.tmp.json",
+  ];
   const dependencies = run([
     "find",
     ".",
+    ...excluded.flatMap((name) => ["-name", name, "-prune", "-o"]),
+    "-path",
+    "./coverage",
+    "-prune",
+    "-o",
     "-name",
     "node_modules",
     "-type",
     "d",
     "-prune",
+    "-print",
   ])
     .split("\n")
     .filter(Boolean);
@@ -115,10 +136,18 @@ function makeCopies(dir: string): string[] {
   return Array.from({ length: jobs }, (_, i) => {
     const copy = join(dir, String(i));
     mkdirSync(copy, { recursive: true });
-    const out = ["node_modules", ".git", ".turbo", ".claude", "target", ".env"];
-    out.push("/coverage");
+    const out = ["node_modules", ...excluded, "/coverage"];
     run(["rsync", "-a", ...out.map((x) => `--exclude=${x}`), "./", `${copy}/`]);
-    for (const path of dependencies) run(["cp", "-al", path, join(copy, path)]);
+    // Test copies must not share mutable caches or running devnet data.
+    for (const path of dependencies)
+      run([
+        "rsync",
+        "-a",
+        "--exclude=/.cache",
+        `--link-dest=${join(ROOT, path)}`,
+        `${path}/`,
+        `${join(copy, path)}/`,
+      ]);
     if (env) symlinkSync(env, join(copy, ".env"));
     return copy;
   });
@@ -141,7 +170,7 @@ async function judge(
   { file, line }: Breakage,
   suites: readonly SuiteCoverage[],
   copy: string,
-): Promise<string | undefined> {
+): Promise<Pick<Verdict, "by" | "inconclusive">> {
   const own = (s: SuiteCoverage) =>
     file.startsWith(`${s.suite.pkg}/`) ? 0 : 1;
   const covering = suites
@@ -169,13 +198,17 @@ async function judge(
     // Before reading to the end: what it left holds the other end open.
     stopGroup(child.pid);
     const output = await reading;
-    if (late) return `${suite.id}: never ended`;
+    if (late) return { inconclusive: `${suite.id}: timed out` };
     if (code !== 0) {
-      const test = /^\(fail\) (.*?)(?: \[[\d.]+m?s\])?$/m.exec(output)?.[1];
-      return `${suite.id}: ${test ?? "did not load"}`;
+      const test = failedTest(output);
+      if (test) return { by: `${suite.id}: ${test}` };
+      const reason = output.includes("EADDRINUSE")
+        ? "address in use"
+        : "no failed test reported";
+      return { inconclusive: `${suite.id}: ${reason} (exit ${code})` };
     }
   }
-  return undefined;
+  return {};
 }
 
 const changed = options.changed ? changedLines(options.changed) : undefined;
@@ -247,29 +280,43 @@ try {
   await runPool(picked, jobs, async (breakage, worker) => {
     const path = join(copies[worker], breakage.file);
     await Bun.write(path, applyMutant(breakage.source, breakage));
-    const by = await judge(breakage, judges, copies[worker]);
+    const { by, inconclusive } = await judge(breakage, judges, copies[worker]);
     await Bun.write(path, breakage.source);
-    verdicts.push({ ...breakage, by });
+    verdicts.push({ ...breakage, by, inconclusive });
+    const status = by ? "noticed" : inconclusive ? "UNKNOWN" : "MISSED ";
+    const reason = by ?? inconclusive;
     console.log(
-      `${by ? "noticed" : "MISSED "}  ${describeBreakage(breakage)}${by ? `  [${by}]` : ""}`,
+      `${status}  ${describeBreakage(breakage)}${reason ? `  [${reason}]` : ""}`,
     );
   });
 } finally {
   cleanUp();
 }
 
+const inconclusive = verdicts.filter((v) => v.inconclusive);
 const missed = verdicts
-  .filter((v) => !v.by)
+  .filter((v) => !v.by && !v.inconclusive)
   .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 const report = [
   `### Do the tests notice?`,
-  `${verdicts.length - missed.length} of ${verdicts.length} breakages noticed (seed ${seed}, ${candidates.length} places to break).`,
+  `${verdicts.length - missed.length - inconclusive.length} of ${verdicts.length} breakages noticed (seed ${seed}, ${candidates.length} places to break).`,
   ...(missed.length > 0
     ? [
         "",
         "Not noticed by any test:",
         "```",
         ...missed.map(describeBreakage),
+        "```",
+      ]
+    : []),
+  ...(inconclusive.length
+    ? [
+        "",
+        "Inconclusive (no test failure confirmed):",
+        "```",
+        ...inconclusive.map(
+          (v) => `${describeBreakage(v)}  [${v.inconclusive}]`,
+        ),
         "```",
       ]
     : []),
@@ -299,3 +346,5 @@ await Bun.write(
 );
 if (process.env.GITHUB_STEP_SUMMARY)
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
+
+if (inconclusive.length) process.exitCode = 1;

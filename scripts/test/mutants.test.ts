@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { mergeHits, parseLcov, toLcov } from "../coverage";
-import { applyMutant, mutantsOf, sample } from "../mutants";
-import { testSuites } from "../test-suites";
+import { applyMutant, failedTest, mutantsOf, sample } from "../mutants";
+import { ROOT, testSuites } from "../test-suites";
 
 const broken = (source: string) =>
   mutantsOf(source, "a.ts").map((m) => applyMutant(source, m));
@@ -38,6 +38,29 @@ describe("ways to break a source", () => {
     expect(broken(source)).toEqual(['// ═ é 🎉\nf("🎉", a !== b);']);
     expect(mutantsOf(source, "a.ts")[0].line).toBe(2);
   });
+
+  it("only swaps the operator outside comments between operands", () => {
+    expect(broken("f(a /* > */ > /* > */ b);")).toEqual([
+      "f(a /* > */ >= /* > */ b);",
+    ]);
+    expect(broken("f(a // &&\n && b);")).toEqual(["f(a // &&\n || b);"]);
+    expect(broken("f(a /* units */ / b);")).toEqual(["f(a /* units */ * b);"]);
+  });
+
+  it("never samples an unchanged or duplicate literal condition", () => {
+    expect(broken("if (false) f();")).toEqual(["if (true) f();"]);
+    expect(broken("if (true) f();")).toEqual(["if (false) f();"]);
+  });
+
+  it("counts removal from a chain of negations only once", () => {
+    expect(broken("f(!!x, !!!y);")).toEqual(["f(!x, !!!y);", "f(!!x, !!y);"]);
+  });
+
+  it("removes the entire fallback and preserves the left operand's grouping", () => {
+    expect(broken("f(a ?? (b));")).toEqual(["f(a);"]);
+    expect(broken("f((a as number) ?? 0);")).toEqual(["f((a as number));"]);
+    expect(broken("f(a // ??\n ?? (b));")).toEqual(["f(a // ??\n );"]);
+  });
 });
 
 describe("a sample", () => {
@@ -72,5 +95,32 @@ describe("coverage", () => {
     const ids = testSuites().map((s) => s.id);
     expect(ids).toContain("modules/std/integration");
     expect(ids).toContain("apps/evmcrispr-terminal");
+  });
+
+  it("includes each discovered unit suite in the CI unit command", async () => {
+    // Coverage invokes Bun directly. Turbo only runs workspaces declaring the task.
+    const missing: string[] = [];
+    for (const { pkg, dir } of testSuites()) {
+      if (dir === "./test/integration") continue;
+      const { scripts } = await Bun.file(`${ROOT}/${pkg}/package.json`).json();
+      if (!scripts?.["test:unit"]?.trim()) missing.push(pkg);
+    }
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("judging mutation runs", () => {
+  it("only credits a test that actually failed", () => {
+    expect(failedTest("(fail) sums all transfers [1.01ms]\n")).toBe(
+      "sums all transfers",
+    );
+    expect(
+      failedTest(
+        "error: Failed to start server. Is port 0 in use?\ncode: EADDRINUSE",
+      ),
+    ).toBeUndefined();
+    expect(
+      failedTest("Unhandled error between tests\n 1 fail"),
+    ).toBeUndefined();
   });
 });
