@@ -493,6 +493,16 @@ export function defineCommand<
           parsedOpts[optDef.name] = extracted.value;
           continue;
         }
+        // A word of the command, such as `keep`, is known here in a smart
+        // batch too, as it is for an argument.
+        const word = c.opts.find((o) => o.name === optDef.name)?.value;
+        if (
+          word?.type === NodeType.Bareword &&
+          [optDef.type].flat().includes("command")
+        ) {
+          parsedOpts[optDef.name] = word.value;
+          continue;
+        }
         const value = await getOptValue(c, optDef.name, (node) =>
           fieldValue(node, optDef.runtime),
         );

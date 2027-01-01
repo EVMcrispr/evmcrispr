@@ -54,7 +54,7 @@ describeCommand("unstake", {
     {
       name: "resolves `max` against pending stakes earlier in the script",
       setup: (client) => holdGiv(client, 500n * 10n ** 18n),
-      script: "giveth:stake 100e18 --approve none\ngiveth:unstake max",
+      script: "giveth:stake 100e18 --allowance keep\ngiveth:unstake max",
       validate: (actions) => {
         expect(actions).to.have.length(2);
         const { functionName, args } = decodeFunctionData({

@@ -27,7 +27,7 @@ vault:request-deposit <assets> <into> <vault>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `--controller` | `address` | Runtime in smart blocks | Controller of the request, entitled to claim it (defaults to the connected account) |
-| `--approve` | `string` | Build time | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 
 ## Examples
 

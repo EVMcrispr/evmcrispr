@@ -6,8 +6,8 @@ import {
   tokenAmount,
 } from "@evmcrispr/sdk";
 import {
+  allowanceCompletions,
   approvalsFor,
-  approveCompletions,
   getSmartCompileContext,
   isRuntimeValue,
   smartRead,
@@ -35,20 +35,21 @@ export default defineCommand({
   ],
   opts: [
     {
-      name: "approve",
-      type: "string",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
       description:
-        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is",
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
     {
       name: "no-approve",
       type: "bool",
       description: "Skip the automatic allowance check and approve action",
-      deprecated: "Write `--approve none` instead.",
+      deprecated: "Write `--allowance keep` instead.",
     },
   ],
   completions: {
-    ...approveCompletions,
+    ...allowanceCompletions(),
     amount: () => [fieldItem("max")],
   },
   async run(module: Giveth, { amount }, { opts, interpreters, report }) {

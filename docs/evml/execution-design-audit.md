@@ -321,7 +321,7 @@ and `defineRelay` below are design targets.
    nonces, approvals, owners and thresholds against executed fixtures.
    Switch the read and retire its delta together. Keep queued proposals
    separate from executed transactions. Verify deferred allowance
-   reservations with CoW, including `--approve none`. Exercise [Superfluid](../../modules/superfluid/src/commands/stream.ts)
+   reservations with CoW, including `--allowance keep`. Exercise [Superfluid](../../modules/superfluid/src/commands/stream.ts)
    with and without user data and [Lending](../../modules/lending/src/adapters/registry.ts)
    with an unsupported adapter. Document shared patterns in AGENTS.md
    and the module guide as each API lands.

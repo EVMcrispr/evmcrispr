@@ -132,8 +132,8 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
       },
     },
     {
-      name: "skips the approval with --approve none",
-      script: `bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --approve none`,
+      name: "skips the approval with --allowance keep",
+      script: `bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --allowance keep`,
       validate: (actions) => {
         expect(txs(actions)).to.have.length(1);
         expect(txs(actions)[0].to).to.eq(CCTP_TOKEN_MESSENGER);

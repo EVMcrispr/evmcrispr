@@ -98,7 +98,7 @@ disabled. In a local test with a mock vault issuing one share per unit,
 the following script exposed a difference between preparation and Revm.
 
 ```evml
-vault:deposit 80 into $vault --approve none
+vault:deposit 80 into $vault --allowance keep
 vault:redeem max of $vault
 ```
 
@@ -1158,13 +1158,15 @@ when a call consumes an ERC-20 allowance as it executes.
 
 The owner decided on 2027-01-01 that a command adds what it spends to the
 allowance, also when there is enough: what was there may be for something
-else, and after the spend it is as it was. `--approve` says so:
+else, and after the spend it is as it was. `--allowance` says so:
 
-| `--approve` | What the command does |
+| `--allowance` | What the command does |
 | --- | --- |
 | `increase` (default) | Adds the amount spent. Calls `increaseAllowance` when the token has it, else approves the sum, which an ordinary batch or a proposal fixes at preparation and a smart batch computes at the spending step. Leaves an unlimited allowance alone. |
 | `exact` | Makes the allowance the amount spent plus what open orders of the script reserve. |
-| `none` | Sends no approval and no reset. |
+| An amount | Makes the allowance that amount. Refused when it is less than the amount spent. |
+| `unlimited` | Makes the allowance unlimited, and sends nothing when it is. |
+| `keep` | Sends no approval and no reset. |
 
 Use the
 allowance at the spending step to decide whether a token needs a zero
@@ -1185,14 +1187,14 @@ predicts a token transfer.
 
 For example, two open CoW orders selling 100 and 200 DAI through the
 same relayer require 300 DAI of allowance. By default each adds its own
-amount, so nothing has to be reserved. With `--approve exact` the second
+amount, so nothing has to be reserved. With `--allowance exact` the second
 one includes the outstanding reservation and approves 300.
 
-`--approve none` skips the current command's approval and any related
+`--allowance keep` skips the current command's approval and any related
 zero reset. A successfully registered task still reserves its full
 outstanding amount. For example, with 100 DAI already approved, a
-100 DAI order using `--approve none` sends no approval. If that order
-remains open, a subsequent 200 DAI order with `--approve exact`
+100 DAI order using `--allowance keep` sends no approval. If that order
+remains open, a subsequent 200 DAI order with `--allowance exact`
 requests 300 DAI for the shared relayer, and one without adds 200. Show that full amount
 in the second command's review.
 
@@ -1631,16 +1633,16 @@ tasks and performance shortcuts are outside this work.
 - Spend 80 twice from several initial allowances. Check two approvals and
   an unchanged allowance at the end, in ordinary and smart execution.
   Repeat with a reset-required token, one with `increaseAllowance`, an
-  unlimited allowance, `--approve exact` and `--approve none`.
-- Register two deferred spends of 100 and 200 with `--approve exact`.
+  unlimited allowance, `--allowance exact` and `--allowance keep`.
+- Register two deferred spends of 100 and 200 with `--allowance exact`.
   Check an approval for 300, unchanged allowance reads before execution
   and no double counting on repeated lookup. Change each key field in
   turn to verify isolation. Settle the first order in a child and cancel
   the second. Check that the parent still reserves 300. Repeat with a
   failed registration, an unexecuted proposal and a timed-out wait.
-- Start with allowance 100. Place the 100 order with `--approve none`
+- Start with allowance 100. Place the 100 order with `--allowance keep`
   and check it emits neither a reset nor an approval. Check that the
-  `--approve exact` 200 order then approves 300. Reverse the order of the
+  `--allowance exact` 200 order then approves 300. Reverse the order of the
   commands and check that the opted-out command still emits neither
   call, even when the remaining allowance cannot cover both orders.
   If the opted-out registration fails, retain no reservation for it.

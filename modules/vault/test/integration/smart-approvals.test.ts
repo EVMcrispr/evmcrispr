@@ -110,8 +110,8 @@ sim:fork --using revm (
         ]);
         expect(await counted(0, TWICE, { smart, kind })).toEqual([0, 2, 0, 0]);
       }, 60000);
-      it("replaces it with --approve exact", async () => {
-        const line = `${ONCE} --approve exact`;
+      it("replaces it with --allowance exact", async () => {
+        const line = `${ONCE} --allowance exact`;
         for (const kind of ["plain", "increasing"] as const)
           expect(await counted(100, line, { smart, kind })).toEqual([
             0, 1, 0, 0,
@@ -120,10 +120,26 @@ sim:fork --using revm (
           0, 1, 1, 0,
         ]);
       }, 60000);
-      it("leaves it alone with --approve none", async () => {
-        expect(await counted(100, `${ONCE} --approve none`, { smart })).toEqual(
-          [0, 0, 0, 20],
-        );
+      it("leaves it alone with --allowance keep", async () => {
+        expect(
+          await counted(100, `${ONCE} --allowance keep`, { smart }),
+        ).toEqual([0, 0, 0, 20]);
+      }, 60000);
+      it("makes it the amount that is written, also for the next line", async () => {
+        const line = `${ONCE} --allowance 200\n    ${ONCE} --allowance keep`;
+        expect(await counted(30, line, { smart })).toEqual([0, 1, 0, 40]);
+        expect(await counted(30, line, { smart, kind: "strict" })).toEqual([
+          0, 1, 1, 40,
+        ]);
+      }, 60000);
+      it("makes it unlimited, once", async () => {
+        const line = `${ONCE} --allowance unlimited\n    ${ONCE} --allowance unlimited`;
+        expect((await counted(30, line, { smart })).slice(0, 3)).toEqual([
+          0, 1, 0,
+        ]);
+        expect(
+          (await counted(30, line, { smart, kind: "strict" })).slice(0, 3),
+        ).toEqual([0, 1, 1]);
       }, 60000);
       it("leaves an unlimited one", async () => {
         const line = `exec $v "approve(address,uint256)" $v ${2n ** 256n - 1n}\n    ${ONCE}`;
@@ -145,6 +161,13 @@ sim:fork --using revm (
     expect(await counted(100, line, { kind: "increasing" })).toEqual([
       2, 0, 0, 100,
     ]);
+  }, 60000);
+
+  it("takes an allowance that is read when the batch runs", async () => {
+    const line =
+      "set $n! $v::!{convertToShares(uint256)(uint256) 200}\n    vault:deposit 80 into $v --allowance $n!";
+    expect(await counted(30, line)).toEqual([0, 1, 0, 120]);
+    await expect(counted(30, line.replace("200", "79"))).rejects.toThrow();
   }, 60000);
 
   it("sees an allowance that changes inside the batch", async () => {

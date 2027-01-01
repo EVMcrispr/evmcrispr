@@ -7,15 +7,14 @@ import {
   tokenSymbol,
 } from "@evmcrispr/sdk";
 import {
-  approveMode,
+  ALLOWANCE_LIMITS,
+  allowanceCompletions,
+  allowanceOption,
   assertSmartComparison,
-  boundedRuntimeAmount,
   buildApprovalActions,
   getSmartCompileContext,
-  isRuntimeValue,
   parseAmount,
 } from "@evmcrispr/sdk/onchain";
-import { maxUint256 } from "viem";
 import type Superfluid from "..";
 import { AUTOWRAP_MANAGER, AUTOWRAP_STRATEGY } from "../addresses";
 import { requireCore, requirePeripheral } from "../utils/protocol";
@@ -67,18 +66,13 @@ export default defineCommand({
     },
     {
       name: "allowance",
+      type: ["command", "number"],
       runtime: true,
-      type: "number",
       description:
-        "Set the strategy's allowance, lowering an existing one if needed. Defaults to unlimited outside smart blocks. Smart blocks require a finite amount or --approve none.",
-    },
-    {
-      name: "approve",
-      type: "string",
-      description:
-        "What to do with the strategy's allowance: `exact` (default) makes it --allowance, `none` leaves it as it is",
+        "What the strategy may take of the underlying token: an amount, `unlimited` (default, written out in a smart batch), or `keep` to leave it as it is",
     },
   ],
+  completions: allowanceCompletions(ALLOWANCE_LIMITS),
   async run(module: Superfluid, { token: tokenArg }, { opts, report }) {
     const token = String(tokenArg);
 
@@ -112,44 +106,29 @@ export default defineCommand({
       lower,
       "--upper must be greater than --lower",
     );
-    const approve = opts.approve === undefined ? "exact" : approveMode(opts);
-    if (approve === "increase")
+    if (opts.allowance === undefined && getSmartCompileContext(module))
       throw new ErrorException(
-        "--approve must be exact or none here: --allowance is all the strategy may use",
+        "write --allowance in a smart batch: an amount, unlimited or keep",
       );
-    if (approve === "none" && opts.allowance !== undefined)
-      throw new ErrorException("cannot combine --allowance and --approve none");
+    const allowance = allowanceOption(opts, module, {
+      words: ALLOWANCE_LIMITS,
+    });
     const expiry =
       opts.expiry === undefined
         ? DEFAULT_EXPIRY
         : parseAmount(opts.expiry, module, "--expiry");
     const actions: Action[] = [];
-    if (approve === "exact") {
-      const allowance =
-        opts.allowance === undefined
-          ? maxUint256
-          : parseAmount(opts.allowance, module, "--allowance");
-      if (
-        getSmartCompileContext(module) &&
-        typeof allowance === "bigint" &&
-        allowance >= maxUint256
-      )
-        throw new ErrorException(
-          "smart auto-wrap requires an explicit finite --allowance or --approve none",
-        );
+    if (allowance !== "keep")
       actions.push(
         ...(await buildApprovalActions(
           module,
           underlying,
           await module.getSender(),
           strategy,
-          isRuntimeValue(allowance)
-            ? boundedRuntimeAmount(module, allowance, 1n, maxUint256 - 1n)
-            : allowance,
-          "exact",
+          0n,
+          allowance,
         )),
       );
-    }
     actions.push(
       encodeAction(
         manager,

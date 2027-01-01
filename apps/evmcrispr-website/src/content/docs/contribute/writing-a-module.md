@@ -294,8 +294,8 @@ cannot be had, the read throws a `ProjectionError` that names both lines.
 An order or a schedule that spends an allowance later calls
 `reserveAllowance(module, { token, owner, spender }, id, amount)` from
 `@evmcrispr/sdk/onchain` once it is prepared, and `releaseAllowance` when it is
-cancelled or filled. A later `--approve exact` then leaves room for it.
-It reserves too with `--approve none`. A command that only proposes its block
+cancelled or filled. A later `--allowance exact` then leaves room for it.
+It reserves too with `--allowance keep`. A command that only proposes its block
 builds it inside `withoutReservations(module, ...)`: its orders do not exist
 until someone executes the proposal.
 
@@ -379,7 +379,8 @@ same way:
 | `parseAmountOrMax(value, module)` | `@evmcrispr/sdk/onchain` | The same, or the word `max` |
 | `defineReadHelper({ …, read })` | `@evmcrispr/sdk/onchain` | A helper that returns what one function of a contract answers, with both its faces |
 | `defineValueHelper({ …, value })` | `@evmcrispr/sdk/onchain` | A helper that returns a value made of a few reads, written once for both its faces with `read`, `add`, `sub`, `div`, `pow`, `mulDiv`, `gt`, `eq`, `ne`, `when` and `orElse` |
-| `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first, as its `--approve` option says: `increase` adds `amount` to the allowance (with `increaseAllowance` when the token has it), `exact` makes it `amount`, `none` adds no approval. Declare the option as `vault:deposit` does, with `approveCompletions` |
+| `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first, as its `--allowance` option says: `increase` adds `amount` to the allowance (with `increaseAllowance` when the token has it), `exact` makes it `amount`, a written amount or `unlimited` makes it that, `keep` adds no approval. Declare the option as `vault:deposit` does, with `allowanceCompletions()` |
+| `allowanceOption(opts, module, { words, amount })` | `@evmcrispr/sdk/onchain` | What `--allowance` says, for a command that gives an allowance and spends nothing of it (`words: ALLOWANCE_LIMITS`), or one that is not of tokens (`amount`) |
 | `increasedAllowance(module, held, amount, most)` | `@evmcrispr/sdk/onchain` | The same sum for an allowance that is not an ERC-20's, up to the most its contract takes: a Superfluid operator's flow rate |
 | `tokenSymbolCompletions(ctx, { cacheKey, url })` | `@evmcrispr/sdk` | The symbols of a token list, for an argument that takes one |
 | `pctToBps`, `applySlippageDown`, `applySlippageUp`, `defaultDeadline` | `@evmcrispr/sdk` | What `--slippage` and a missing `--deadline` mean for a trade |

@@ -98,8 +98,8 @@ sim:fork --using revm (
     },
     {
       name: "gives the keeper 3 days to start the stream, or --start-window",
-      script: `superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --approve none
-superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --start-window 1d --approve none`,
+      script: `superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --allowance keep
+superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --start-window 1d --allowance keep`,
       validate: (actions) => {
         const windows = (actions as any[]).map(
           ({ data }) =>
@@ -111,10 +111,10 @@ superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --s
     {
       name: "sets an allowance for every schedule that is still open",
       script: `batch (
-  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --approve none
-  superfluid:schedule-flow 100 ${XDAIX} to ${SOME_ADDRESS} --start ${START} --start-amount 200e18 --approve exact
+  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --allowance keep
+  superfluid:schedule-flow 100 ${XDAIX} to ${SOME_ADDRESS} --start ${START} --start-amount 200e18 --allowance exact
   superfluid:unschedule-flow ${XDAIX} to ${RECEIVER}
-  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 400e18 --approve exact
+  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 400e18 --allowance exact
 )`,
       validate: (actions) => {
         const amounts = (actions[0] as any).actions
@@ -147,9 +147,28 @@ superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --s
       },
     },
     {
+      name: "a written allowance is of the tokens, and the rate is still added",
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --allowance 500e18`,
+      validate: (actions) => {
+        const calls = (actions as any[]).map(({ data }) => data as string);
+        expect(
+          calls
+            .filter((data) => data.startsWith("0x095ea7b3"))
+            .map((data) => BigInt(`0x${data.slice(74)}`) / 10n ** 18n),
+        ).to.eql([500n]);
+        const grant = decodeFunctionData({
+          abi: forwarderAbi,
+          data: calls.find((data) =>
+            data.startsWith(toFunctionSelector(forwarderAbi[0])),
+          ) as `0x${string}`,
+        });
+        expect(grant.args[3]).to.eq(100n);
+      },
+    },
+    {
       name: "a schedule that replaces another frees its start amount",
-      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --approve exact
-superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 200e18 --approve exact`,
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --allowance exact
+superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 200e18 --allowance exact`,
       validate: (actions) => {
         const amounts = (actions as any[])
           .filter(({ data }) => data.startsWith("0x095ea7b3"))
@@ -197,6 +216,12 @@ sim:fork --using revm (
       name: "does not read positive dust as a request to stop",
       script: `superfluid:schedule-flow 1/y ${XDAIX} to ${RECEIVER} --end ${END}`,
       error: "<rate> must not round to zero",
+    },
+    {
+      name: "has no tokens to allow without a start amount",
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --allowance 500e18`,
+      error:
+        "--allowance takes an amount or unlimited only with --start-amount",
     },
     {
       name: "should require --start or --end",

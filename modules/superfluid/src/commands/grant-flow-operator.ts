@@ -7,9 +7,14 @@ import {
   tokenSymbol,
   unwrap,
 } from "@evmcrispr/sdk";
+import {
+  ALLOWANCE_LIMITS,
+  allowanceCompletions,
+  allowanceOption,
+} from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
-import { PERM_FULL, parsePermissions } from "../utils/acl";
+import { operatorRate, PERM_FULL, parsePermissions } from "../utils/acl";
 import { requireCore } from "../utils/protocol";
 import { INT96_MAX, parseFlowRate } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
@@ -43,12 +48,13 @@ export default defineCommand({
     {
       name: "allowance",
       runtime: true,
-      type: "number",
+      type: ["command", "number"],
       description:
-        "Flow-rate allowance in wei per second (e.g. 5000e18/mo); defaults to unlimited",
+        "Flow rate the operator may open streams with, in wei per second (e.g. 5000e18/mo): `unlimited` (default), or `keep` to leave what there is of it",
     },
   ],
   completions: {
+    ...allowanceCompletions(ALLOWANCE_LIMITS),
     permissions: () => [
       fieldItem("full"),
       fieldItem('"create,update,delete"'),
@@ -67,10 +73,21 @@ export default defineCommand({
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSuperToken(module, token);
     const permissions = parsePermissions(opts.permissions?.value);
+    const choice = allowanceOption(opts, module, {
+      words: ALLOWANCE_LIMITS,
+      amount: (value, module, name) => parseFlowRate(value, name, module),
+    });
     const allowance =
-      opts.allowance === undefined
+      choice === "unlimited"
         ? INT96_MAX
-        : parseFlowRate(opts.allowance, "--allowance", module);
+        : choice === "keep"
+          ? await operatorRate(
+              module,
+              superToken,
+              await module.getSender(),
+              operator,
+            )
+          : choice;
     const send = (actions: Action | Action[]) =>
       report
         .task(

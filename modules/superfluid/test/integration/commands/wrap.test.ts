@@ -68,8 +68,8 @@ describeCommand("wrap", {
       },
     },
     {
-      name: "skips the approve action with --approve none",
-      script: `superfluid:wrap 100e6 into ${USDCX} --approve none`,
+      name: "skips the approve action with --allowance keep",
+      script: `superfluid:wrap 100e6 into ${USDCX} --allowance keep`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
       },

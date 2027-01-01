@@ -8,8 +8,8 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
-  approveCompletions,
-  approveMode,
+  allowanceCompletions,
+  allowanceOption,
   assertSmartComparison,
   buildApprovalActions,
   isRuntimeValue,
@@ -92,13 +92,14 @@ export default defineCommand({
         "Optional lump-sum SuperToken transfer when the stream starts (needs an allowance, granted automatically)",
     },
     {
-      name: "approve",
-      type: "string",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
       description:
-        "What to do with what the scheduler is allowed, tokens and flow rate: `increase` (default) adds what it needs, `exact` makes it just that, `none` leaves it and its permissions as they are",
+        "What to do with what the scheduler is allowed: `increase` (default) adds the tokens and the flow rate it needs, `exact` makes it just that, `keep` leaves it and its permissions as they are. An amount or `unlimited` is of the tokens, and the rate is added",
     },
   ],
-  completions: approveCompletions,
+  completions: allowanceCompletions(),
   async run(
     module: Superfluid,
     { rate, token: tokenArg, receiver: receiverArg },
@@ -172,8 +173,15 @@ export default defineCommand({
         receiver,
       );
 
-    const approve = approveMode(opts);
-    if (approve !== "none") {
+    const allowance = allowanceOption(opts, module);
+    if (
+      opts["start-amount"] === undefined &&
+      (typeof allowance !== "string" || allowance === "unlimited")
+    )
+      throw new ErrorException(
+        "--allowance takes an amount or unlimited only with --start-amount",
+      );
+    if (allowance !== "keep") {
       const permissions =
         (opts.start !== undefined ? PERM_CREATE : 0) |
         (opts.end !== undefined ? PERM_DELETE : 0);
@@ -185,7 +193,7 @@ export default defineCommand({
           scheduler,
           permissions,
           start === 0n ? 0n : flowRate,
-          approve,
+          allowance === "exact" ? "exact" : "increase",
         )),
       );
       if (opts["start-amount"] !== undefined) {
@@ -196,7 +204,7 @@ export default defineCommand({
             account,
             scheduler,
             startAmount,
-            approve,
+            allowance,
           )),
         );
       }

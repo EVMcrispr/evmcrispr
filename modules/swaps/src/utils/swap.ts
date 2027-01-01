@@ -13,8 +13,8 @@ import {
   WRAPPED_NATIVE,
 } from "@evmcrispr/sdk";
 import {
+  allowanceOption,
   approvalsFor,
-  approveMode,
   isRuntimeValue,
   type Live,
   parseAmount,
@@ -38,7 +38,7 @@ export interface SwapOpts {
   via?: unknown;
   to?: Address | Live;
   deadline?: unknown;
-  approve?: unknown;
+  allowance?: unknown;
 }
 
 /** `--only` as source names. */
@@ -152,7 +152,7 @@ export async function runSwap(
     deadline < (await (await module.getClient()).getBlock()).timestamp
   )
     throw new ErrorException("--deadline has already passed");
-  const skipApproval = approveMode(opts) === "none";
+  const skipApproval = allowanceOption(opts, module) === "keep";
   const plan = buildRoute(module, route, {
     chainId,
     tokenIn,

@@ -86,8 +86,8 @@ describeCommand("stake", {
       },
     },
     {
-      name: "skips the approve action with --approve none",
-      script: "giveth:stake 100e18 --approve none",
+      name: "skips the approve action with --allowance keep",
+      script: "giveth:stake 100e18 --allowance keep",
       validate: (actions) => {
         expect(actions).to.have.length(1);
         expect((actions[0] as any).to).to.eq(GARDEN);
@@ -105,7 +105,7 @@ describeCommand("stake", {
       // The 100 GIV are staked by then, and back in the wallet.
       setup: (client) => holdGiv(client, AMOUNT),
       script:
-        "giveth:stake 100e18 --approve none\ngiveth:unstake 100e18\ngiveth:stake max",
+        "giveth:stake 100e18 --allowance keep\ngiveth:unstake 100e18\ngiveth:stake max",
       validate: (actions) => {
         expect(actions).to.have.length(4);
         const [, , approve, wrap] = actions as any[];
@@ -132,7 +132,7 @@ describeCommand("stake", {
       name: "counts pending actions of the same batch for `max`",
       setup: (client) => holdGiv(client, 500n * 10n ** 18n),
       script: `batch (
-  giveth:stake 500e18 --approve none
+  giveth:stake 500e18 --allowance keep
   giveth:lock max 26
 )`,
       validate: (actions) => {
@@ -237,7 +237,7 @@ sim:fork --using anvil (
     {
       name: "does not say what `max` is after a batch it cannot run",
       script: `batch (
-  giveth:stake 500e18 --approve none
+  giveth:stake 500e18 --allowance keep
 )
 giveth:lock max 26`,
       error: "has no delegation that sends this batch",

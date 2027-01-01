@@ -8,8 +8,8 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
-  approveCompletions,
-  approveMode,
+  allowanceCompletions,
+  allowanceOption,
   assertSmartComparison,
   buildApprovalActions,
   isRuntimeValue,
@@ -86,13 +86,14 @@ export default defineCommand({
         "Make the schedule claimable: the receiver must claim within this period after the start or it never begins",
     },
     {
-      name: "approve",
-      type: "string",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
       description:
-        "What to do with what the scheduler is allowed, tokens and flow rate: `increase` (default) adds what it needs, `exact` makes it just that, `none` leaves it and its permissions as they are",
+        "What to do with what the scheduler is allowed: `increase` (default) adds the tokens and the flow rate it needs, `exact` makes it just that, `keep` leaves it and its permissions as they are. An amount or `unlimited` is of the tokens, and the rate is added",
     },
   ],
-  completions: approveCompletions,
+  completions: allowanceCompletions(),
   async run(
     module: Superfluid,
     { amount, token: tokenArg, receiver: receiverArg, duration },
@@ -154,8 +155,8 @@ export default defineCommand({
     const account = await module.getSender();
     const actions: Action[] = [];
 
-    const approve = approveMode(opts);
-    if (approve !== "none") {
+    const allowance = allowanceOption(opts, module);
+    if (allowance !== "keep") {
       actions.push(
         ...(await buildOperatorGrantActions(
           module,
@@ -164,7 +165,7 @@ export default defineCommand({
           scheduler,
           PERM_FULL,
           flowRate,
-          approve,
+          allowance === "exact" ? "exact" : "increase",
         )),
       );
       // Upper bound on what the scheduler may transferFrom the sender:
@@ -183,7 +184,7 @@ export default defineCommand({
           functionName: "END_DATE_VALID_BEFORE",
         }),
       ])) as [number, number];
-      const allowance = await smartArithmetic(
+      const needed = await smartArithmetic(
         module,
         "+",
         total,
@@ -200,8 +201,8 @@ export default defineCommand({
           superToken,
           account,
           scheduler,
+          needed,
           allowance,
-          approve,
         )),
       );
     }

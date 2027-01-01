@@ -154,8 +154,8 @@ describeCommand("swap", {
       },
     },
     {
-      name: "skips the approve action with --approve none",
-      script: `swaps:swap 100e18 ${WXDAI} to ${GNO} --only [honeyswap] --approve none`,
+      name: "skips the approve action with --allowance keep",
+      script: `swaps:swap 100e18 ${WXDAI} to ${GNO} --only [honeyswap] --allowance keep`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
         expect((actions[0] as any).to).to.eq(HONEYSWAP_ROUTER);

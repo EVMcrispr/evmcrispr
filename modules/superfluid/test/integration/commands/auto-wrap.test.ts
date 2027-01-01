@@ -77,6 +77,16 @@ sim:fork --using anvil --as ${SOME_ADDRESS} (
       },
     },
     {
+      name: "leaves the allowance as it is with --allowance keep",
+      script: `superfluid:auto-wrap ${USDCX} --allowance keep`,
+      validate: (actions) => {
+        expect(actions).to.have.length(1);
+        expect((actions[0] as any).to.toLowerCase()).to.eq(
+          AUTOWRAP_MANAGER.toLowerCase(),
+        );
+      },
+    },
+    {
       name: "ends the schedule at --expiry",
       script: `superfluid:auto-wrap ${USDCX} --expiry 1900000000`,
       validate: (actions) => {
@@ -101,21 +111,15 @@ sim:fork --using anvil (
     },
   ],
   errorCases: [
-    ...["", ` --allowance ${maxUint256}`].map((options) => ({
-      name: `requires a finite approval in a smart block${options}`,
-      script: `batch !(\n  superfluid:auto-wrap ${USDCX}${options}\n)`,
-      error:
-        "smart auto-wrap requires an explicit finite --allowance or --approve none",
-    })),
     {
-      name: "has no allowance to add to: the cap is the allowance",
-      script: `superfluid:auto-wrap ${USDCX} --approve increase`,
-      error: "--approve must be exact or none here",
+      name: "asks for the allowance to be written in a smart block",
+      script: `batch !(\n  superfluid:auto-wrap ${USDCX}\n)`,
+      error: "write --allowance in a smart batch: an amount, unlimited or keep",
     },
     {
-      name: "does not silently ignore the cap with --approve none",
-      script: `superfluid:auto-wrap ${USDCX} --allowance 5000e6 --approve none`,
-      error: "cannot combine --allowance and --approve none",
+      name: "has no amount of its own to allow",
+      script: `superfluid:auto-wrap ${USDCX} --allowance increase`,
+      error: "--allowance must be unlimited, keep or an amount, got increase",
     },
     {
       name: "should require --upper above --lower",

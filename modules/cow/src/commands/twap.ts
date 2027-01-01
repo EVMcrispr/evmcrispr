@@ -12,8 +12,8 @@ import {
   tokenMeta,
 } from "@evmcrispr/sdk";
 import {
-  approveCompletions,
-  approveMode,
+  allowanceCompletions,
+  allowanceOption,
   getSmartCompileContext,
 } from "@evmcrispr/sdk/onchain";
 import { erc20Abi, formatUnits, isAddressEqual, toHex } from "viem";
@@ -135,14 +135,15 @@ export default defineCommand({
       description: "Order salt (default: fresh random bytes32)",
     },
     {
-      name: "approve",
-      type: "string",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
       description:
-        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is",
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
   ],
   errors: TWAP_ERRORS,
-  completions: { ...approveCompletions, amount: () => [fieldItem("max")] },
+  completions: { ...allowanceCompletions(), amount: () => [fieldItem("max")] },
   outputs: [
     {
       name: "order",
@@ -156,7 +157,7 @@ export default defineCommand({
     { amount, tokenIn: { value: given }, tokenOut: { value: tokenOut } },
     { opts, fail, report, output },
   ) {
-    const approve = approveMode(opts);
+    const allowance = allowanceOption(opts, module);
     // Both tokens are parsed here, so this order is refused before any
     // provider, quote or balance work a loop would otherwise pay for.
     if (isAddressEqual(given, tokenOut))
@@ -318,7 +319,7 @@ export default defineCommand({
           })
         : undefined;
     const sold = atRun?.total ?? total;
-    const setup = await prepareOwnSafe(module, owner, tokenIn, sold, approve);
+    const setup = await prepareOwnSafe(module, owner, tokenIn, sold, allowance);
     validateSchedule(schedule, (await client.getBlock()).timestamp);
     if (preflight && preflight.expiration <= Date.now())
       throw new ErrorException("CoW TWAP quote expired while preparing; retry");

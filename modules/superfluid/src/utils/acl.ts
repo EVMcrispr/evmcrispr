@@ -4,6 +4,8 @@ import { described, ErrorException, encodeAction, Num } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
   increasedAllowance,
+  isRuntimeValue,
+  type Live,
   type SmartAmount,
   smartOperation,
   smartRead,
@@ -61,6 +63,29 @@ export async function getOperatorPermissions(
   return { permissions, flowrateAllowance };
 }
 
+const PERMISSIONS =
+  "getFlowOperatorPermissions(address,address,address) returns (uint8,int96)";
+
+/** The rate `operator` may still open streams with: in a smart batch, what
+ *  it is when the batch runs. */
+export async function operatorRate(
+  module: Module,
+  token: Address,
+  owner: Address,
+  operator: Address | Live,
+): Promise<SmartAmount> {
+  if (!isRuntimeValue(operator) && !getSmartCompileContext(module))
+    return (await getOperatorPermissions(module, token, owner, operator))
+      .flowrateAllowance;
+  return smartReadOutput(
+    module,
+    cfaForwarder(await module.getChainId()),
+    PERMISSIONS,
+    [token, owner, operator],
+    1,
+  );
+}
+
 /**
  * Actions needed so `operator` can manage `owner`'s flows of `token`: one
  * updateFlowOperatorPermissions that merges the missing `permissions` into
@@ -81,20 +106,18 @@ export async function buildOperatorGrantActions(
   const chainId = await module.getChainId();
   const ctx = getSmartCompileContext(module);
   if (ctx) {
-    const signature =
-      "getFlowOperatorPermissions(address,address,address) returns (uint8,int96)";
     const args = [token, owner, operator];
     const existingPermissions = smartReadOutput(
       module,
       cfaForwarder(chainId),
-      signature,
+      PERMISSIONS,
       args,
       0,
     );
     const existingRate = smartReadOutput(
       module,
       cfaForwarder(chainId),
-      signature,
+      PERMISSIONS,
       args,
       1,
     );

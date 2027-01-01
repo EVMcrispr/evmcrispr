@@ -2,7 +2,7 @@ import type { Action } from "@evmcrispr/sdk";
 import { ErrorException, rethrowUnanswered } from "@evmcrispr/sdk";
 import {
   type Allowance,
-  type ApproveMode,
+  type AllowanceChoice,
   buildApprovalActions,
   releaseAllowance,
   reserveAllowance,
@@ -74,14 +74,14 @@ export async function isSafeAccount(
  * What a Safe needs before it can own a TWAP itself: CoW's
  * ExtensibleFallbackHandler, which answers the order signatures, with
  * ComposableCoW as the verifier of CoW's domain; then, unless the vault
- * relayer's allowance as `--approve` says.
+ * relayer's allowance as `--allowance` says.
  */
 export async function prepareOwnSafe(
   module: Cow,
   safe: Address,
   token: Address,
   total: SmartAmount,
-  approve: ApproveMode,
+  allowance: AllowanceChoice,
 ): Promise<Action[]> {
   const client = await module.getClient();
   const block = await client.getBlock();
@@ -133,7 +133,7 @@ export async function prepareOwnSafe(
         args: [domain, COMPOSABLE_COW],
       }),
     });
-  if (approve !== "none")
+  if (allowance !== "keep")
     calls.push(
       ...(await buildApprovalActions(
         module,
@@ -141,7 +141,7 @@ export async function prepareOwnSafe(
         safe,
         COW_VAULT_RELAYER,
         total,
-        approve,
+        allowance,
       )),
     );
   return calls;

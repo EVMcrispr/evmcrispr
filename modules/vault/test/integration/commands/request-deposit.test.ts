@@ -100,9 +100,9 @@ vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT} --controller ${SOME_
       },
     },
     {
-      name: "skips the approve action with --approve none",
+      name: "skips the approve action with --allowance keep",
       script: `switch mainnet
-vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT} --approve none`,
+vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT} --allowance keep`,
       validate: (actions) => {
         const acts = txs(actions);
         expect(acts).to.have.length(1);

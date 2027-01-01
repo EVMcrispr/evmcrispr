@@ -65,6 +65,11 @@ sim:fork --using anvil (
   ],
   errorCases: [
     {
+      name: "has no rate of its own to allow",
+      script: `superfluid:grant-flow-operator ${XDAIX} to ${SOME_ADDRESS} --allowance exact`,
+      error: "--allowance must be unlimited, keep or an amount, got exact",
+    },
+    {
       name: "should reject unknown permission names",
       script: `superfluid:grant-flow-operator ${XDAIX} to ${SOME_ADDRESS} --permissions admin`,
       error: "unknown permission",

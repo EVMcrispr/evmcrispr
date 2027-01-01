@@ -68,8 +68,8 @@ sim:fork --using revm --on mainnet (
       },
     },
     {
-      name: "skips the approve action with --approve none",
-      script: `lending:supply 100e18 ${WXDAI} --approve none`,
+      name: "skips the approve action with --allowance keep",
+      script: `lending:supply 100e18 ${WXDAI} --allowance keep`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
         expect((actions[0] as any).to).to.eq(AAVE_POOL);

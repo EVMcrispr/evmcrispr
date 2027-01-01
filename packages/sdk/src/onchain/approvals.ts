@@ -3,6 +3,7 @@ import { erc20Abi, maxUint256, parseAbiItem, zeroAddress } from "viem";
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import type { Action, TransactionAction } from "../types";
+import { isNum } from "../utils/args";
 import { described } from "../utils/described";
 import { encodeAction } from "../utils/encoders";
 import { tokenLabel } from "../utils/format";
@@ -12,6 +13,8 @@ import { fieldItem } from "../utils/schema";
 import { unwrap } from "../utils/value";
 import { getSmartCompileContext, smartAnd } from "./smart";
 import {
+  assertSmartComparison,
+  parseAmount,
   type SmartAmount,
   smartArithmetic,
   smartOperation,
@@ -241,6 +244,8 @@ export async function increasedAllowance(
  *   unlimited allowance is left as it is.
  * - "exact" makes the allowance `amount` and what open orders of this script may
  *   still spend (`reserveAllowance`), whatever it was.
+ * - An amount makes the allowance that amount, which covers the spend.
+ * - "unlimited" makes it unlimited, unless it is.
  *
  * An approve of zero comes first when there is an allowance to replace and the
  * token refuses to (see `approvalNeedsReset`). A smart batch learns the
@@ -252,7 +257,7 @@ export async function buildApprovalActions(
   owner: Address,
   spender: Address,
   amount: SmartAmount,
-  mode: "increase" | "exact" = "increase",
+  mode: Exclude<AllowanceChoice, "keep"> = "increase",
 ): Promise<Action[]> {
   // Also for an increase: after an order of an unknown amount, the allowance
   // it leaves is not known either.
@@ -262,6 +267,15 @@ export async function buildApprovalActions(
   if (!ctx && isRuntimeValue(amount))
     throw new Error("runtime approval requires a smart batch");
   const spent = await snapshotSmartAmount(module, amount);
+  const written = typeof mode === "string" ? undefined : mode;
+  if (written !== undefined && spent !== 0n)
+    await assertSmartComparison(
+      module,
+      written,
+      ">=",
+      spent,
+      "--allowance is less than what this line spends",
+    );
   const approve = (value: SmartAmount) =>
     encodeAction(token, "approve(address,uint256)", [
       spender,
@@ -310,8 +324,9 @@ export async function buildApprovalActions(
         [held(), value],
         { type: "bool" },
       );
-    if (mode === "exact") {
-      const value = await smartArithmetic(module, "+", spent, reserved);
+    if (mode === "exact" || written !== undefined) {
+      const value =
+        written ?? (await smartArithmetic(module, "+", spent, reserved));
       return (await needsReset())
         ? [reset(approve(0n)), sets(value)]
         : [sets(value)];
@@ -323,18 +338,19 @@ export async function buildApprovalActions(
       Object.assign(action, {
         onlyIf: { holds, says: "if the allowance is not unlimited" },
       });
+    const clear = () =>
+      reset(when(approve(0n), smartAnd(ctx, is("gt", 0n), limited())));
+    if (mode === "unlimited") {
+      const approval = when(sets(maxUint256), limited());
+      return (await needsReset()) ? [clear(), approval] : [approval];
+    }
     if (await increases()) return [adds(when(increase(), limited()))];
     const resets = await needsReset();
     // The reset clears it, so it is kept from before.
     const before = resets ? await snapshotSmartAmount(module, held()) : held();
     const sum = await increasedAllowance(module, before, spent, maxUint256);
     const approval = adds(when(approve(sum), limited()));
-    return resets
-      ? [
-          reset(when(approve(0n), smartAnd(ctx, is("gt", 0n), limited()))),
-          approval,
-        ]
-      : [approval];
+    return resets ? [clear(), approval] : [approval];
   }
 
   const held = await client.readContract({
@@ -345,48 +361,72 @@ export async function buildApprovalActions(
   });
   const cleared = async () =>
     held > 0n && (await needsReset()) ? [reset(approve(0n))] : [];
-  if (mode === "exact") {
+  if (mode === "exact" || written !== undefined) {
     const sum = (spent as bigint) + reserved;
-    const value = sum > maxUint256 ? maxUint256 : sum;
+    const value =
+      (written as bigint | undefined) ?? (sum > maxUint256 ? maxUint256 : sum);
     return held === value ? [] : [...(await cleared()), sets(value)];
   }
   if (held >= UNLIMITED || held === UNLIMITED_96) return [];
+  if (mode === "unlimited") return [...(await cleared()), sets(maxUint256)];
   if (await increases()) return [adds(increase())];
   const sum = await increasedAllowance(module, held, spent, maxUint256);
   return [...(await cleared()), held === 0n ? sets(sum) : adds(approve(sum))];
 }
 
-const APPROVE_MODES = ["increase", "exact", "none"] as const;
-export type ApproveMode = (typeof APPROVE_MODES)[number];
+const ALLOWANCE_WORDS = ["increase", "exact", "unlimited", "keep"] as const;
+type AllowanceWord = (typeof ALLOWANCE_WORDS)[number];
+/** What `--allowance` says: a word, or the amount it is to be. */
+export type AllowanceChoice = AllowanceWord | SmartAmount;
+/** The words of a command that gives an allowance and spends nothing of it. */
+export const ALLOWANCE_LIMITS = ["unlimited", "keep"] as const;
 
 /** The options of a command that say what it does with the allowance. */
-interface ApprovalOpts {
-  approve?: unknown;
-  /** What `--approve none` was, for the commands that had it. */
+interface AllowanceOpts {
+  allowance?: unknown;
+  /** What `--allowance keep` was, for the commands that had it. */
   "no-approve"?: unknown;
 }
 
-/** What `--approve` says: how a command that spends an allowance sees to it. */
-export function approveMode(opts: ApprovalOpts): ApproveMode {
-  const given = unwrap(opts.approve);
+/** What `--allowance` says, declared `["command", "number"]`. The first of
+ *  `words` is the default; `amount` reads one that is no amount of tokens. */
+export function allowanceOption<W extends AllowanceWord = AllowanceWord>(
+  opts: AllowanceOpts,
+  module: Module,
+  {
+    words = ALLOWANCE_WORDS as readonly AllowanceWord[] as readonly W[],
+    amount = parseAmount,
+  }: {
+    words?: readonly W[];
+    amount?: (value: unknown, module: Module, name: string) => SmartAmount;
+  } = {},
+): W | SmartAmount {
+  const given = opts.allowance;
+  const word = (name: AllowanceWord) => words.find((other) => other === name);
   if (opts["no-approve"] === true) {
     if (given !== undefined)
-      throw new ErrorException("cannot combine --approve and --no-approve");
-    return "none";
+      throw new ErrorException("cannot combine --allowance and --no-approve");
+    return word("keep")!;
   }
-  if (given === undefined) return "increase";
-  const mode = APPROVE_MODES.find((name) => name === given);
-  if (!mode)
+  if (given === undefined) return words[0];
+  if (!isNum(given) && !isRuntimeValue(given)) {
+    const written = unwrap(given);
+    const found = words.find((name) => name === written);
+    if (found) return found;
     throw new ErrorException(
-      `--approve must be increase, exact or none, got ${given}`,
+      `--allowance must be ${words.join(", ")} or an amount, got ${written}`,
     );
-  return mode;
+  }
+  const value = amount(given, module, "--allowance");
+  return (
+    (!isRuntimeValue(value) && value >= UNLIMITED && word("unlimited")) || value
+  );
 }
 
-/** The completions of `--approve`. */
-export const approveCompletions = {
-  approve: () => APPROVE_MODES.map((mode) => fieldItem(mode)),
-};
+/** The completions of `--allowance`. */
+export const allowanceCompletions = (
+  words: readonly AllowanceWord[] = ALLOWANCE_WORDS,
+) => ({ allowance: () => words.map((word) => fieldItem(word)) });
 
 export interface Approval {
   token: Address;
@@ -396,14 +436,14 @@ export interface Approval {
   amount: SmartAmount;
 }
 
-/** The approvals a command needs before its calls, as `--approve` says: none
+/** The approvals a command needs before its calls, as `--allowance` says: none
  *  for the native token, none without a spender. */
 export async function approvalsFor(
   module: Module,
   { token, owner, spender, amount }: Approval,
-  opts: ApprovalOpts,
+  opts: AllowanceOpts,
 ): Promise<Action[]> {
-  const mode = approveMode(opts);
-  if (!spender || token === zeroAddress || mode === "none") return [];
+  const mode = allowanceOption(opts, module);
+  if (!spender || token === zeroAddress || mode === "keep") return [];
   return buildApprovalActions(module, token, owner, spender, amount, mode);
 }

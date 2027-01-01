@@ -24,7 +24,7 @@ import {
   utcLabel,
 } from "@evmcrispr/sdk";
 import {
-  type ApproveMode,
+  type AllowanceChoice,
   buildApprovalActions,
   reserveAllowance,
   reservedAllowance,
@@ -80,7 +80,7 @@ export interface OrderRequest {
   /** Whether --deadline gave it, or the command's default did. */
   deadlineGiven?: boolean;
   /** `none`: the owner has approved the relayer itself. */
-  approve: ApproveMode;
+  allowance: AllowanceChoice;
   /** The script goes on once it is filled. */
   waits?: boolean;
 }
@@ -396,7 +396,7 @@ export async function placeOrder(
   // Refuses it after an order that sells all there is, approved or not.
   await reservedAllowance(module, spending);
   const approvals =
-    req.approve === "none"
+    req.allowance === "keep"
       ? []
       : await buildApprovalActions(
           module,
@@ -404,7 +404,7 @@ export async function placeOrder(
           owner,
           COW_VAULT_RELAYER,
           order.sellAmount,
-          req.approve,
+          req.allowance,
         );
 
   if (signingScheme === "presign") {

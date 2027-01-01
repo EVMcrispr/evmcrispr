@@ -333,7 +333,7 @@ set [$status [$sold $bought]] @cow:order($order)`,
     const { evm, actionCallback } = createRunner();
     const error = await evm
       .interpret(
-        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --approve none`,
+        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --allowance keep`,
         actionCallback,
       )
       .then(
@@ -400,7 +400,7 @@ set [$status [$sold $bought]] @cow:order($order)`,
     const { evm, actionCallback, events } = createRunner();
     const error = await evm
       .interpret(
-        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --approve none`,
+        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --allowance keep`,
         actionCallback,
       )
       .then(
@@ -754,17 +754,17 @@ batch (
             decodeFunctionData({ abi: erc20Abi, data: data! }).args[1] /
             10n ** 18n,
         );
-    const set = "--approve exact";
-    const none = "--approve none";
+    const exact = "--allowance exact";
+    const keep = "--allowance keep";
     // Each adds its own, or sets one that is enough for all of them.
     expect(await approved(order(100), order(200))).to.eql([100n, 300n]);
-    expect(await approved(order(100, set), order(200, set))).to.eql([
+    expect(await approved(order(100, exact), order(200, exact))).to.eql([
       100n,
       300n,
     ]);
-    expect(await approved(order(100, none), order(200))).to.eql([200n]);
-    expect(await approved(order(100, none), order(200, set))).to.eql([300n]);
-    expect(await approved(order(200), order(100, none))).to.eql([200n]);
+    expect(await approved(order(100, keep), order(200))).to.eql([200n]);
+    expect(await approved(order(100, keep), order(200, exact))).to.eql([300n]);
+    expect(await approved(order(200), order(100, keep))).to.eql([200n]);
   });
 
   it("keeps a contract order local when a host simulates outside a fork", async () => {

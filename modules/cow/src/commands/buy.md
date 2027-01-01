@@ -31,7 +31,7 @@ cow:buy <amount> <tokenOut> <from> <tokenIn> [=> [$order $spent $received]]
 | `--slippage` | `number` | Build time | Maximum excess over CoW's quote, in percent (default 0.5) |
 | `--to` | `address` | Build time | Recipient of the output (defaults to the sender) |
 | `--deadline` | `number` | Build time | Unix timestamp the order is valid until (default: 20 minutes after the latest block; 7 days for an order a contract pre-signs) |
-| `--approve` | `string` | Build time | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 | `--async` | `bool` | Build time | Go on once the order is placed, and not when it is filled. An atomic block and an order that is valid for more than an hour need it |
 
 ## Outputs

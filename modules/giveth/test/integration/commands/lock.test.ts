@@ -40,7 +40,7 @@ describeCommand("lock", {
     {
       name: "a refused lock leaves all the pending stake available",
       setup: (client) => holdGiv(client, 500n * 10n ** 18n),
-      script: `giveth:stake 500e18 --approve none
+      script: `giveth:stake 500e18 --allowance keep
 giveth:lock 400e18 ${2n ** 256n} =?!> $refused
 giveth:lock max 1`,
       validate: (actions) => {
@@ -56,7 +56,7 @@ giveth:lock max 1`,
       name: "resolves `max` against pending stakes earlier in the script",
       setup: (client) => holdGiv(client, 500n * 10n ** 18n),
       // The test account has nothing staked before the line above.
-      script: "giveth:stake 500e18 --approve none\ngiveth:lock max 26",
+      script: "giveth:stake 500e18 --allowance keep\ngiveth:lock max 26",
       validate: (actions) => {
         expect(actions).to.have.length(2);
         const lock = actions[1] as any;

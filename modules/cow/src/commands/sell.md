@@ -31,7 +31,7 @@ cow:sell <amount> <tokenIn> <to> <tokenOut> [=> [$order $spent $received]]
 | `--slippage` | `number` | Build time | Maximum shortfall from CoW's quote, in percent (default 0.5) |
 | `--to` | `address` | Build time | Recipient of the output (defaults to the sender) |
 | `--deadline` | `number` | Build time | Unix timestamp the order is valid until (default: 20 minutes after the latest block; 7 days for an order a contract pre-signs) |
-| `--approve` | `string` | Build time | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 | `--async` | `bool` | Build time | Go on once the order is placed, and not when it is filled. An atomic block and an order that is valid for more than an hour need it |
 
 ## Outputs
@@ -88,7 +88,7 @@ cannot go inside a batch. CoW checks, when the order is posted, that the
 relayer may move the sell token, so the account's approval of the relayer
 is sent first, and the order is signed and posted once it is mined. It adds
 what the order sells to what was allowed, which may be for another order; an
-unlimited allowance is left as it is. `--approve none` skips the approval: the
+unlimited allowance is left as it is. `--allowance keep` skips the approval: the
 order is then rejected unless the account has approved the relayer itself. A contract (a Safe in `safe:execute`, a DAO, a
 smart wallet) cannot sign: its order is posted pre-signed, and the block
 gains the relayer approval and a `setPreSignature` call on the settlement.

@@ -50,7 +50,7 @@ describe("the approvals a command adds", () => {
     expect(await approvalsFor(module, needed, {})).toHaveLength(1);
   });
 
-  it("adds none for the native token, without a spender, or with --approve none", async () => {
+  it("adds none for the native token, without a spender, or with --allowance keep", async () => {
     const native = "0x0000000000000000000000000000000000000000";
     expect(
       await approvalsFor(module, { ...needed, token: native }, {}),
@@ -59,7 +59,7 @@ describe("the approvals a command adds", () => {
       await approvalsFor(module, { ...needed, spender: undefined }, {}),
     ).toEqual([]);
     expect(
-      await approvalsFor(module, needed, { approve: text("none") }),
+      await approvalsFor(module, needed, { allowance: text("keep") }),
     ).toEqual([]);
   });
 });

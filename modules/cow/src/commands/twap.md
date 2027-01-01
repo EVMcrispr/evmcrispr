@@ -38,7 +38,7 @@ cow:twap <amount> <tokenIn> <to> <tokenOut> [=> [$order]]
 | `--window` | `number` | Build time | Validity of each part in seconds; omitted or 0 uses the full interval |
 | `--to` | `address` | Build time | Recipient of bought tokens (default: the Safe) |
 | `--salt` | `bytes32` | Build time | Order salt (default: fresh random bytes32) |
-| `--approve` | `string` | Build time | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 
 ## Outputs
 
@@ -123,8 +123,8 @@ the first TWAP of a Safe needs
 `--allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5` on `safe:execute` or `safe:propose`. The
 transaction then adds the order's total to the allowance of CoW's vault relayer
 and registers the order: what was allowed before may be for another CoW order
-of the Safe. `--approve exact` makes the allowance what the open orders of this
-script sell, and `--approve none` leaves it as it is. Where the token has no
+of the Safe. `--allowance exact` makes the allowance what the open orders of this
+script sell, and `--allowance keep` leaves it as it is. Where the token has no
 `increaseAllowance` and refuses to replace an allowance, like USDT, an approve
 of zero comes first. Bought tokens go to `--to` or the Safe.
 

@@ -10,8 +10,8 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
+  allowanceCompletions,
   approvalsFor,
-  approveCompletions,
   getSmartCompileContext,
   isRuntimeValue,
   parseAmount,
@@ -91,10 +91,11 @@ export default defineCommand({
         "Destination-chain address of <token> (NativeBridge ERC-20 transfers only)",
     },
     {
-      name: "approve",
-      type: "string",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
       description:
-        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is",
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
     {
       name: "async",
@@ -104,7 +105,7 @@ export default defineCommand({
     },
   ],
   waits: "until the transfer arrives or can be claimed",
-  completions: approveCompletions,
+  completions: allowanceCompletions(),
   async run(
     module: Bridges,
     { amount, token: { value: token }, destChain },

@@ -99,7 +99,7 @@ describe("smart bridge source calls", () => {
             ? unknown
             : token;
       const action = await compile(
-        `bridges:bridge $amount ${asset} to 10 --receiver $recipient --using ${venue} --approve none --max-fee 100 --async true`,
+        `bridges:bridge $amount ${asset} to 10 --receiver $recipient --using ${venue} --allowance keep --max-fee 100 --async true`,
       );
       expect(action.plan.steps.length).toBeGreaterThan(1);
       expect(action.plan.steps.at(-1)?.kind).toBe("composable");
@@ -150,7 +150,7 @@ const answering = (answers: Record<string, Hex>): Hex => {
 
 describe("plain LayerZero quotes", () => {
   const bridge = (max: bigint) =>
-    `bridges:bridge 100 ${unknown} to 10 --using LayerZero --approve none --max-fee ${max} --async true`;
+    `bridges:bridge 100 ${unknown} to 10 --using LayerZero --allowance keep --max-fee ${max} --async true`;
   const script = (max: bigint) => `load bridges\n${bridge(max)}`;
 
   it("enforces the token fee after an earlier call in the same batch", async () => {

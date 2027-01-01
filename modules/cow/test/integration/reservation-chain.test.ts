@@ -15,7 +15,7 @@ it("an order that ends while the script is on another chain frees its allowance"
   });
   evm.switchChainId(100);
   const sell = (amount: string, name: string) =>
-    `cow:sell ${amount} ${WXDAI} to ${GNO} --min 5e17 --approve exact --async true => [${name}]`;
+    `cow:sell ${amount} ${WXDAI} to ${GNO} --min 5e17 --allowance exact --async true => [${name}]`;
   await evm.interpret(`load sim
 load cow
 sim:fork --using revm (

@@ -117,8 +117,8 @@ const cases: Record<string, string[]> = {
   ],
   governor: [`vote ${other} 7 1 --reason Treasury`],
   superfluid: [
-    `schedule-flow 1 ${other} to ${account} --start 2000000000 --start-window 300 --approve none`,
-    `vest 1000000000 ${other} to ${account} over 1000 --cliff 100 --claimable-for 300 --approve none`,
+    `schedule-flow 1 ${other} to ${account} --start 2000000000 --start-window 300 --allowance keep`,
+    `vest 1000000000 ${other} to ${account} over 1000 --cliff 100 --claimable-for 300 --allowance keep`,
     `stop-stream ${other} to ${account}`,
     `unschedule-flow ${other} to ${account}`,
     `distribute 1 ${other} to ${account}`,

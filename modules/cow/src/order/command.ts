@@ -14,7 +14,7 @@ import {
   pctToBps,
   sameAddress,
 } from "@evmcrispr/sdk";
-import type { ApproveMode } from "@evmcrispr/sdk/onchain";
+import type { AllowanceChoice } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Cow from "..";
 import { isNative, wrappedNative } from "../utils/wrap";
@@ -42,7 +42,7 @@ export interface OrderArgs {
   slippage?: Num;
   recipient?: Address;
   deadline?: unknown;
-  approve: ApproveMode;
+  allowance: AllowanceChoice;
   /** The script goes on once it is filled. */
   waits: boolean;
 }
@@ -110,7 +110,7 @@ export async function orderCommand(
     recipient,
     deadline,
     deadlineGiven: args.deadline !== undefined,
-    approve: args.approve,
+    allowance: args.allowance,
     waits: args.waits,
   };
   return native

@@ -537,15 +537,15 @@ safe:propose-offline ${outer} (
 ${script("$proposed")}
 ) => [$later]
 safe:execute ${outer} ${allowHandler} (
-${script("$order", "--approve exact")}
+${script("$order", "--allowance exact")}
 )`);
     expect(await allowance(outer)).toBe(total);
     const other = await newSafe();
     await run(`load safe
 safe:execute ${other} ${allowHandler} (
-${script("$order", "--approve exact")}
+${script("$order", "--allowance exact")}
 cow:twap-cancel $order
-${script("$second", "--approve exact")}
+${script("$second", "--allowance exact")}
 )`);
     expect(await allowance(other)).toBe(total);
   });
@@ -618,11 +618,11 @@ ${script("$second", "--approve exact")}
     ]);
     expect(await allowance(outer)).toBe(total + 1n);
     for (const [mode, left] of [
-      ["none", total + 1n],
+      ["keep", total + 1n],
       ["exact", total],
     ] as const) {
       await run(
-        `load safe\nsafe:execute ${outer} (\n${script(`$${mode}`, `--approve ${mode}`)}\n)`,
+        `load safe\nsafe:execute ${outer} (\n${script(`$${mode}`, `--allowance ${mode}`)}\n)`,
       );
       expect(await allowance(outer)).toBe(left);
     }

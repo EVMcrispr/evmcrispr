@@ -153,6 +153,12 @@ export async function checkSmartCommandFields(
       (o: { name: string }) => o.name === def.name,
     );
     if (!def.runtime || i < 0) return;
+    // A word such as `keep` is the command's own: it is never read on-chain.
+    if (
+      original.opts[i].value.type === NodeType.Bareword &&
+      [def.type].flat().includes("command")
+    )
+      return;
     fields.push({
       name: `--${def.name}`,
       type: def.type,

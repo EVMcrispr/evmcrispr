@@ -6,13 +6,14 @@
 export { guardAbiInteger } from "./abi-guards";
 export { CORE_ADDRESS } from "./addresses";
 export {
+  ALLOWANCE_LIMITS,
   type Allowance,
+  type AllowanceChoice,
   type Approval,
-  type ApproveMode,
+  allowanceCompletions,
+  allowanceOption,
   approvalNeedsReset,
   approvalsFor,
-  approveCompletions,
-  approveMode,
   buildApprovalActions,
   increasedAllowance,
   releaseAllowance,
