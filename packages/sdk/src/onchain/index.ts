@@ -8,13 +8,16 @@ export { CORE_ADDRESS } from "./addresses";
 export {
   type Allowance,
   type Approval,
+  type ApproveMode,
   approvalNeedsReset,
   approvalsFor,
+  approveCompletions,
+  approveMode,
   buildApprovalActions,
+  increasedAllowance,
   releaseAllowance,
   reserveAllowance,
   reservedAllowance,
-  skipsApproval,
   withoutReservations,
 } from "./approvals";
 export { assertParamAction, checkReadOnlyAssertion } from "./assert";

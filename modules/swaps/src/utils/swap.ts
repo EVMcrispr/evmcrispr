@@ -14,11 +14,11 @@ import {
 } from "@evmcrispr/sdk";
 import {
   approvalsFor,
+  approveMode,
   isRuntimeValue,
   type Live,
   parseAmount,
   type SmartAmount,
-  skipsApproval,
 } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
@@ -38,7 +38,7 @@ export interface SwapOpts {
   via?: unknown;
   to?: Address | Live;
   deadline?: unknown;
-  "no-approve"?: unknown;
+  approve?: unknown;
 }
 
 /** `--only` as source names. */
@@ -152,7 +152,7 @@ export async function runSwap(
     deadline < (await (await module.getClient()).getBlock()).timestamp
   )
     throw new ErrorException("--deadline has already passed");
-  const skipApproval = skipsApproval(opts);
+  const skipApproval = approveMode(opts) === "none";
   const plan = buildRoute(module, route, {
     chainId,
     tokenIn,

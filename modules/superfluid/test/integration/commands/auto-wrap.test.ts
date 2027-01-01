@@ -105,12 +105,17 @@ sim:fork --using anvil (
       name: `requires a finite approval in a smart block${options}`,
       script: `batch !(\n  superfluid:auto-wrap ${USDCX}${options}\n)`,
       error:
-        "smart auto-wrap requires an explicit finite --allowance or --no-approve",
+        "smart auto-wrap requires an explicit finite --allowance or --approve none",
     })),
     {
-      name: "does not silently ignore the cap with --no-approve",
-      script: `superfluid:auto-wrap ${USDCX} --allowance 5000e6 --no-approve true`,
-      error: "cannot combine --allowance and --no-approve",
+      name: "has no allowance to add to: the cap is the allowance",
+      script: `superfluid:auto-wrap ${USDCX} --approve increase`,
+      error: "--approve must be exact or none here",
+    },
+    {
+      name: "does not silently ignore the cap with --approve none",
+      script: `superfluid:auto-wrap ${USDCX} --allowance 5000e6 --approve none`,
+      error: "cannot combine --allowance and --approve none",
     },
     {
       name: "should require --upper above --lower",

@@ -1,38 +1,62 @@
 import { describe, expect, it } from "bun:test";
 import type { Address, PublicClient } from "viem";
-import { decodeFunctionData, erc20Abi } from "viem";
+import { maxUint256 } from "viem";
 import type { Module } from "../../src/Module";
 import { CORE_ADDRESS, OPERATIONS_ADDRESS } from "../../src/onchain/addresses";
-import { buildApprovalActions } from "../../src/onchain/approvals";
+import {
+  approvalsFor,
+  approveMode,
+  buildApprovalActions,
+  increasedAllowance,
+} from "../../src/onchain/approvals";
 import { withSmartCompileContext } from "../../src/onchain/smart";
+import { isRuntimeValue } from "../../src/onchain/smart-types";
 import type { CompileCtx } from "../../src/onchain/types";
 import type { TransactionAction } from "../../src/types";
+import { getEncodedCall } from "../../src/utils/encoders";
 import { createOffchainOverlay } from "../../src/utils/offchain";
+import { text } from "../../src/utils/value";
 
 const TOKEN: Address = "0x1111111111111111111111111111111111111111";
 const OWNER: Address = "0x2222222222222222222222222222222222222222";
 const SPENDER: Address = "0x3333333333333333333333333333333333333333";
 
-type Result = { status: "success"; result: boolean } | { status: "failure" };
+type Result = { status: string; result?: unknown };
 const accepted: Result = { status: "success", result: true };
-const returnedFalse: Result = { status: "success", result: false };
 const refused: Result = { status: "failure" };
+const returnedFalse: Result = { status: "success", result: false };
 
-/** The amounts approved for 100 units over `allowance`, on a token that
- *  answers the probe with `probe`; `smart` builds them for a smart batch. */
+/** A token by what it answers to being approved twice, and to being asked to
+ *  increase an allowance twice. */
+interface Token {
+  approve?: () => Result[];
+  increase?: () => Result[];
+}
+const plain: Token = {};
+const strict: Token = { approve: () => [accepted, refused] };
+const increasing: Token = { increase: () => [accepted, accepted] };
+
+/** The approvals for a spend of `needed` under an allowance of `held`, as
+ *  [function, amount]. */
 async function approved(
-  allowance: bigint,
-  probe: () => Promise<Result[]>,
-  smart = false,
-  mode?: "exact",
+  held: bigint,
+  token: Token = plain,
+  {
+    smart = false,
+    mode = undefined as "increase" | "exact" | undefined,
+    needed = 100n,
+  } = {},
 ) {
-  let probes = 0;
   const client = {
-    readContract: async () => allowance,
-    multicall: () => {
-      probes++;
-      return probe();
-    },
+    readContract: async () => held,
+    multicall: async ({
+      contracts: [{ functionName }],
+    }: {
+      contracts: { functionName: string }[];
+    }) =>
+      functionName === "approve"
+        ? (token.approve?.() ?? [accepted, accepted])
+        : (token.increase?.() ?? [refused, refused]),
   } as unknown as PublicClient;
   const module = {
     getClient: async () => client,
@@ -40,107 +64,181 @@ async function approved(
     context: { offchain: createOffchainOverlay() },
   } as unknown as Module;
   const build = () =>
-    buildApprovalActions(module, TOKEN, OWNER, SPENDER, 100n, mode);
-  const actions = smart
-    ? await withSmartCompileContext(
+    buildApprovalActions(module, TOKEN, OWNER, SPENDER, needed, mode);
+  const actions = (await (smart
+    ? withSmartCompileContext(
         module,
         {
           core: CORE_ADDRESS,
           operators: OPERATIONS_ADDRESS,
           interpreters: {
             batchContext: {
-              smartState: { plan: { salt: "0x01" }, snapshots: new Map() },
+              smartState: {
+                plan: { salt: "0x01" },
+                snapshots: new Map(),
+                snapshot: async (_ctx: CompileCtx, value: unknown) => value,
+              },
             },
           },
         } as unknown as CompileCtx,
         build,
       )
-    : await build();
-  const amounts = (actions as TransactionAction[]).map((action) => {
-    const { args } = decodeFunctionData({ abi: erc20Abi, data: action.data! });
-    return args![1] as bigint;
-  });
-  const conditional = (actions as TransactionAction[]).map((a) => !!a.onlyIf);
-  return { amounts, probes, conditional };
+    : build())) as TransactionAction[];
+  return {
+    calls: actions.map((action) => {
+      const { abi, args } = getEncodedCall(action)!;
+      // What the batch computes when it runs is not known yet.
+      return [
+        abi.name,
+        isRuntimeValue(args[1]) ? "live" : BigInt(String(args[1])),
+      ];
+    }),
+    conditional: actions.map((action) => !!action.onlyIf),
+  };
 }
+const calls = async (...args: Parameters<typeof approved>) =>
+  (await approved(...args)).calls;
 
 describe("SDK > buildApprovalActions", () => {
-  it("lowers a larger allowance only for an exact approval, respecting reset requirements", async () => {
-    const probe = async () => [accepted, accepted];
-    expect(await approved(500n, probe)).toMatchObject({
-      amounts: [],
-      probes: 0,
-    });
-    expect((await approved(500n, probe, false, "exact")).amounts).toEqual([
-      100n,
-    ]);
-    expect(
-      (await approved(500n, async () => [accepted, refused], false, "exact"))
-        .amounts,
-    ).toEqual([0n, 100n]);
+  it("adds what is spent, also to an allowance that would do", async () => {
+    for (const held of [0n, 64n, 100n, 500n])
+      expect(await calls(held)).toEqual([["approve", held + 100n]]);
   });
 
-  it("replaces a leftover allowance with one approve when the token allows it", async () => {
-    expect(
-      (await approved(64n, async () => [accepted, accepted])).amounts,
-    ).toEqual([100n]);
+  it("uses increaseAllowance when the token has it", async () => {
+    for (const held of [0n, 64n, 500n])
+      for (const smart of [false, true])
+        expect(await calls(held, increasing, { smart })).toEqual([
+          ["increaseAllowance", 100n],
+        ]);
+  });
+
+  it("does not take for it a token that only accepts the call, or cannot be asked", async () => {
+    for (const increase of [
+      () => [{ status: "success" }, { status: "success" }],
+      () => [accepted, returnedFalse],
+      () => [accepted],
+      () => {
+        throw new Error("no multicall on this chain");
+      },
+    ])
+      expect(await calls(64n, { increase })).toEqual([["approve", 164n]]);
+  });
+
+  it("leaves an unlimited allowance, which nothing spends", async () => {
+    for (const held of [maxUint256, maxUint256 - 5n, 2n ** 96n - 1n])
+      for (const token of [plain, strict, increasing])
+        expect(await calls(held, token)).toEqual([]);
+  });
+
+  it("asks for no more than there can be", async () => {
+    for (const token of [plain, increasing])
+      expect(await calls(64n, token, { needed: maxUint256 })).toEqual([
+        ["approve", maxUint256],
+      ]);
   });
 
   it("resets first when the token refuses to change a nonzero allowance", async () => {
-    for (const second of [refused, returnedFalse])
-      expect(
-        (await approved(64n, async () => [accepted, second])).amounts,
-      ).toEqual([0n, 100n]);
-  });
-
-  it("requires both probe calls to succeed before skipping the reset", async () => {
-    for (const smart of [false, true]) {
-      for (const results of [[], [accepted], [accepted, accepted, accepted]]) {
-        const { amounts } = await approved(64n, async () => results, smart);
-        expect(amounts).toEqual([0n, 100n]);
-      }
+    for (const approve of [
+      () => [accepted, refused],
+      () => [accepted, returnedFalse],
+      () => [],
+      () => [accepted],
+      () => [accepted, accepted, accepted],
+      () => {
+        throw new Error("no multicall on this chain");
+      },
+    ]) {
+      expect(await calls(64n, { approve })).toEqual([
+        ["approve", 0n],
+        ["approve", 164n],
+      ]);
+      expect(await calls(0n, { approve })).toEqual([["approve", 100n]]);
     }
   });
 
-  it("resets first when the token could not be asked", async () => {
-    const { amounts } = await approved(64n, async () => {
-      throw new Error("no multicall on this chain");
-    });
-    expect(amounts).toEqual([0n, 100n]);
+  it("leaves the amount and the decision to the chain in a smart batch", async () => {
+    // The allowance the batch will find is not known: the one now says nothing.
+    for (const held of [0n, 64n, maxUint256]) {
+      expect(await approved(held, plain, { smart: true })).toEqual({
+        calls: [["approve", "live"]],
+        conditional: [true],
+      });
+      expect(await approved(held, strict, { smart: true })).toEqual({
+        calls: [
+          ["approve", 0n],
+          ["approve", "live"],
+        ],
+        conditional: [true, true],
+      });
+      expect(
+        (await approved(held, increasing, { smart: true })).conditional,
+      ).toEqual([true]);
+    }
   });
 
-  it("asks nothing when there is no allowance to replace, or it suffices", async () => {
-    const probe = async () => [accepted, accepted];
-    expect(await approved(0n, probe)).toMatchObject({
-      amounts: [100n],
-      probes: 0,
-    });
-    expect(await approved(100n, probe)).toMatchObject({
-      amounts: [],
-      probes: 0,
-    });
-  });
-
-  it("leaves the decision to the chain in a smart batch, except for an exact approval", async () => {
-    const probe = async () => [accepted, refused];
-    expect((await approved(0n, probe, true)).conditional).toEqual([true, true]);
-    expect((await approved(0n, probe, true, "exact")).conditional).toEqual([
-      false,
-      false,
+  it("sets the allowance when told to, whatever there was", async () => {
+    const mode = "exact" as const;
+    for (const token of [plain, increasing])
+      for (const held of [0n, 64n, 500n, maxUint256])
+        expect(await calls(held, token, { mode })).toEqual([["approve", 100n]]);
+    expect(await calls(500n, strict, { mode })).toEqual([
+      ["approve", 0n],
+      ["approve", 100n],
     ]);
+    expect(await calls(100n, plain, { mode })).toEqual([]);
+    expect(await approved(100n, plain, { mode, smart: true })).toEqual({
+      calls: [["approve", 100n]],
+      conditional: [false],
+    });
+  });
+});
+
+describe("SDK > --approve", () => {
+  const module = {
+    getClient: async () => ({
+      readContract: async () => 7n,
+      multicall: async () => [accepted, accepted],
+    }),
+    getChainId: async () => 1,
+    context: { offchain: createOffchainOverlay() },
+  } as unknown as Module;
+
+  it("is increase, exact or none", () => {
+    expect(approveMode({})).toBe("increase");
+    for (const mode of ["increase", "exact", "none"] as const)
+      expect(approveMode({ approve: text(mode) })).toBe(mode);
+    expect(() => approveMode({ approve: text("raise") })).toThrow(
+      "--approve must be increase, exact or none, got raise",
+    );
   });
 
-  it("has one approval in a smart batch, and a reset only for a token that needs it", async () => {
-    // The allowance the batch will find is not known: 0 now says nothing.
-    for (const allowance of [0n, 64n, 100n]) {
-      expect(
-        (await approved(allowance, async () => [accepted, accepted], true))
-          .amounts,
-      ).toEqual([100n]);
-      expect(
-        (await approved(allowance, async () => [accepted, refused], true))
-          .amounts,
-      ).toEqual([0n, 100n]);
-    }
+  it("accepts --no-approve where it was, but not both", () => {
+    expect(approveMode({ "no-approve": true })).toBe("none");
+    expect(approveMode({ "no-approve": false })).toBe("increase");
+    expect(() =>
+      approveMode({ "no-approve": true, approve: text("exact") }),
+    ).toThrow("cannot combine --approve and --no-approve");
   });
+
+  it("decides the approvals of a command", async () => {
+    const needed = { token: TOKEN, owner: OWNER, spender: SPENDER, amount: 5n };
+    const names = async (approve: string) =>
+      (
+        (await approvalsFor(module, needed, {
+          approve: text(approve),
+        })) as TransactionAction[]
+      ).map((action) => getEncodedCall(action)!.abi.name);
+    expect(await names("increase")).toEqual(["increaseAllowance"]);
+    expect(await names("exact")).toEqual(["approve"]);
+    expect(await names("none")).toEqual([]);
+  });
+});
+
+it("adds to any allowance up to the most its contract takes", async () => {
+  const added = (held: bigint, amount: bigint) =>
+    increasedAllowance({} as Module, held, amount, 1000n);
+  expect(await added(40n, 100n)).toBe(140n);
+  expect(await added(950n, 100n)).toBe(1000n);
+  expect(await added(1000n, 100n)).toBe(1000n);
 });

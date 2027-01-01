@@ -66,7 +66,7 @@ You can capture integers, addresses, booleans, fixed-size bytes, and tuples or f
 
 Commands such as `vault:deposit` capture the protocol call's result, even when they also add approvals. A command without declared return types cannot provide a capture.
 
-The approval that a command adds is decided by the chain too. Right before it spends, the batch reads the allowance and approves only if it is too low, so what earlier calls approved or spent counts. `--no-approve true` leaves the approval out.
+The approval that a command adds is decided by the chain too. Right before it spends, the batch adds the amount to the allowance there is at that moment, so after the spend it is as it was: what was allowed before may be for something else. An unlimited allowance is left alone. `--approve exact` makes the allowance the amount instead, and `--approve none` leaves the approval out.
 
 Event capture keeps its existing spelling, `-> EventName(...) [...]`. The opening bracket directly after `->` selects a returned value instead. Put event and transaction-hash captures on the outer batch command. Refusal captures (`=!>`, `=?!>`) work inside the block: they catch a line that refuses while the script is being prepared, and a matched one rolls the plan back to that line's checkpoint so the rest of the batch continues. Revert captures (`-!>`, `-?!>`) are refused inside the block, since no inner line can observe the batch transaction's revert — assert it on-chain with `assert @reverts!(0xTarget::!{withdraw(uint256)() 100} -!> InsufficientBalance(uint256,uint256))`, or branch on it with `if @reverts!(0xTarget::!{withdraw(uint256)() 100} -!> InsufficientBalance(uint256,uint256)) ( … )`.
 

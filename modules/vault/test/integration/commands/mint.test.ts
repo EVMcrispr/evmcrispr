@@ -63,8 +63,8 @@ describeCommand("mint", {
       },
     },
     {
-      name: "skips the approve action with --no-approve true",
-      script: `vault:mint 100e18 of ${SDAI} --no-approve true`,
+      name: "skips the approve action with --approve none",
+      script: `vault:mint 100e18 of ${SDAI} --approve none`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
         expect(((actions[0] as any).to as string).toLowerCase()).to.eq(

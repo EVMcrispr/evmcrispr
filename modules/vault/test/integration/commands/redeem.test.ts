@@ -99,17 +99,21 @@ set $back @get(${WXDAI} "balanceOf(address)(uint256)" @me)`,
 )`,
       validate: (actions) => {
         const calls = (actions[0] as { actions: { data: string }[] }).actions;
-        // The first deposit leaves 15 of the 60: only the second approves.
+        // Each deposit adds what it spends to the 60.
         expect(calls.map(({ data }) => data.slice(0, 10))).to.eql([
           "0xd0e30db0",
+          "0x095ea7b3",
           "0x095ea7b3",
           "0x6e553f65",
           "0x095ea7b3",
           "0x6e553f65",
           "0xba087652",
         ]);
-        expect(BigInt(`0x${calls[3].data.slice(74)}`)).to.eq(45n * 10n ** 18n);
-        const { args = [] } = decodeRedeem(calls[5] as never);
+        for (const i of [2, 4])
+          expect(BigInt(`0x${calls[i].data.slice(74)}`)).to.eq(
+            105n * 10n ** 18n,
+          );
+        const { args = [] } = decodeRedeem(calls[6] as never);
         // A share is worth more than one WXDAI.
         expect((args[0] as bigint) > 0n).to.eq(true);
         expect((args[0] as bigint) < 90n * 10n ** 18n).to.eq(true);

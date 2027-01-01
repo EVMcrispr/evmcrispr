@@ -15,6 +15,14 @@ const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ]);
 
+// These tokens have `increaseAllowance`, so that is what is sent.
+const allowanceAbi = [
+  ...erc20Abi,
+  ...parseAbi([
+    "function increaseAllowance(address spender, uint256 addedValue) returns (bool)",
+  ]),
+];
+
 const depositForBurnAbi = parseAbi([
   "function depositForBurn(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold)",
 ]);
@@ -79,9 +87,10 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
 
         expect(approve.to).to.eq(USDC_MAINNET);
         const approval = decodeFunctionData({
-          abi: erc20Abi,
+          abi: allowanceAbi,
           data: approve.data,
         });
+        expect(approval.functionName).to.eq("increaseAllowance");
         expect(approval.args).to.eql([CCTP_TOKEN_MESSENGER, AMOUNT]);
 
         expect(burn.to).to.eq(CCTP_TOKEN_MESSENGER);
@@ -123,8 +132,8 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
       },
     },
     {
-      name: "skips the approval with --no-approve true",
-      script: `bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --no-approve true`,
+      name: "skips the approval with --approve none",
+      script: `bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --approve none`,
       validate: (actions) => {
         expect(txs(actions)).to.have.length(1);
         expect(txs(actions)[0].to).to.eq(CCTP_TOKEN_MESSENGER);

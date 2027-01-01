@@ -32,7 +32,7 @@ superfluid:vest <amount> <token> <to> <receiver> <over> <duration>
 | `--start` | `number` | Runtime in smart blocks | Unix timestamp at which vesting starts (defaults to now) |
 | `--cliff` | `number` | Runtime in smart blocks | Cliff period from the start (e.g. 90d): nothing until it passes, then the accrued amount at once |
 | `--claimable-for` | `number` | Runtime in smart blocks | Make the schedule claimable: the receiver must claim within this period after the start or it never begins |
-| `--no-approve` | `bool` | Build time | Skip the automatic permission grant and allowance actions |
+| `--approve` | `string` | Build time | What to do with what the scheduler is allowed, tokens and flow rate: `increase` (default) adds what it needs, `exact` makes it just that, `none` leaves it and its permissions as they are |
 
 ## Examples
 

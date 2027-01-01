@@ -34,7 +34,7 @@ describeHelper("@giveth:stakable", {
   describeName: "Giveth > helpers > @giveth:stakable > after prepared actions",
   module: "giveth",
   setup: (client) => holdGiv(client, 500n * 10n ** 18n),
-  preamble: "giveth:stake 500e18 --no-approve true\ngiveth:unstake 100e18",
+  preamble: "giveth:stake 500e18 --approve none\ngiveth:unstake 100e18",
   skipArgLengthCheck: true,
   cases: [
     {

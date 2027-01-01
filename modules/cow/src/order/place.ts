@@ -10,6 +10,7 @@ import {
   activeSimMode,
   bytes,
   compactAmount,
+  descriptionOf,
   ErrorException,
   encodeAction,
   isContract,
@@ -19,11 +20,11 @@ import {
   phrase,
   reference,
   requireLive,
-  tokenAmount,
   tokenMeta,
   utcLabel,
 } from "@evmcrispr/sdk";
 import {
+  type ApproveMode,
   buildApprovalActions,
   reserveAllowance,
   reservedAllowance,
@@ -78,8 +79,8 @@ export interface OrderRequest {
   deadline: bigint;
   /** Whether --deadline gave it, or the command's default did. */
   deadlineGiven?: boolean;
-  /** --no-approve: the owner has approved the relayer itself. */
-  skipApproval?: boolean;
+  /** `none`: the owner has approved the relayer itself. */
+  approve: ApproveMode;
   /** The script goes on once it is filled. */
   waits?: boolean;
 }
@@ -394,15 +395,17 @@ export async function placeOrder(
     );
   // Refuses it after an order that sells all there is, approved or not.
   await reservedAllowance(module, spending);
-  const approvals = req.skipApproval
-    ? []
-    : await buildApprovalActions(
-        module,
-        req.tokenIn,
-        owner,
-        COW_VAULT_RELAYER,
-        order.sellAmount,
-      );
+  const approvals =
+    req.approve === "none"
+      ? []
+      : await buildApprovalActions(
+          module,
+          req.tokenIn,
+          owner,
+          COW_VAULT_RELAYER,
+          order.sellAmount,
+          req.approve,
+        );
 
   if (signingScheme === "presign") {
     // The order is only valid once the owner, sending the actions below,
@@ -486,13 +489,7 @@ async function approveNow(
   order: CowOrder,
 ): Promise<void> {
   const many = approvals.length;
-  const steps = approvals.map((_, i) =>
-    i < many - 1
-      ? phrase("clear the old allowance")
-      : phrase("approve $amount", {
-          amount: tokenAmount(req.tokenIn, order.sellAmount),
-        }),
-  );
+  const steps = approvals.map((approval) => descriptionOf(approval)!.does);
   task.plan([...steps, phrase("fill")].map((title) => ({ title })));
   for (const [i, approval] of approvals.entries()) {
     (approval as TransactionAction).chainId = req.chainId;

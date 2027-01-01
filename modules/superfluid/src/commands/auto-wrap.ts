@@ -7,13 +7,13 @@ import {
   tokenSymbol,
 } from "@evmcrispr/sdk";
 import {
+  approveMode,
   assertSmartComparison,
   boundedRuntimeAmount,
   buildApprovalActions,
   getSmartCompileContext,
   isRuntimeValue,
   parseAmount,
-  skipsApproval,
 } from "@evmcrispr/sdk/onchain";
 import { maxUint256 } from "viem";
 import type Superfluid from "..";
@@ -70,12 +70,13 @@ export default defineCommand({
       runtime: true,
       type: "number",
       description:
-        "Set the strategy's allowance, lowering an existing one if needed. Defaults to unlimited outside smart blocks. Smart blocks require a finite amount or --no-approve true.",
+        "Set the strategy's allowance, lowering an existing one if needed. Defaults to unlimited outside smart blocks. Smart blocks require a finite amount or --approve none.",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic allowance action",
+      name: "approve",
+      type: "string",
+      description:
+        "What to do with the strategy's allowance: `exact` (default) makes it --allowance, `none` leaves it as it is",
     },
   ],
   async run(module: Superfluid, { token: tokenArg }, { opts, report }) {
@@ -111,14 +112,19 @@ export default defineCommand({
       lower,
       "--upper must be greater than --lower",
     );
-    if (skipsApproval(opts) && opts.allowance !== undefined)
-      throw new ErrorException("cannot combine --allowance and --no-approve");
+    const approve = opts.approve === undefined ? "exact" : approveMode(opts);
+    if (approve === "increase")
+      throw new ErrorException(
+        "--approve must be exact or none here: --allowance is all the strategy may use",
+      );
+    if (approve === "none" && opts.allowance !== undefined)
+      throw new ErrorException("cannot combine --allowance and --approve none");
     const expiry =
       opts.expiry === undefined
         ? DEFAULT_EXPIRY
         : parseAmount(opts.expiry, module, "--expiry");
     const actions: Action[] = [];
-    if (!skipsApproval(opts)) {
+    if (approve === "exact") {
       const allowance =
         opts.allowance === undefined
           ? maxUint256
@@ -129,7 +135,7 @@ export default defineCommand({
         allowance >= maxUint256
       )
         throw new ErrorException(
-          "smart auto-wrap requires an explicit finite --allowance or --no-approve true",
+          "smart auto-wrap requires an explicit finite --allowance or --approve none",
         );
       actions.push(
         ...(await buildApprovalActions(
@@ -140,7 +146,7 @@ export default defineCommand({
           isRuntimeValue(allowance)
             ? boundedRuntimeAmount(module, allowance, 1n, maxUint256 - 1n)
             : allowance,
-          opts.allowance === undefined ? "at-least" : "exact",
+          "exact",
         )),
       );
     }

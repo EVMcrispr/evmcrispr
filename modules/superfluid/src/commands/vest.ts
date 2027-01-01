@@ -8,12 +8,13 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
+  approveCompletions,
+  approveMode,
   assertSmartComparison,
   buildApprovalActions,
   isRuntimeValue,
   parseAmount,
   positiveRuntimeAmount,
-  skipsApproval,
   smartArithmetic,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
@@ -85,11 +86,13 @@ export default defineCommand({
         "Make the schedule claimable: the receiver must claim within this period after the start or it never begins",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic permission grant and allowance actions",
+      name: "approve",
+      type: "string",
+      description:
+        "What to do with what the scheduler is allowed, tokens and flow rate: `increase` (default) adds what it needs, `exact` makes it just that, `none` leaves it and its permissions as they are",
     },
   ],
+  completions: approveCompletions,
   async run(
     module: Superfluid,
     { amount, token: tokenArg, receiver: receiverArg, duration },
@@ -151,7 +154,8 @@ export default defineCommand({
     const account = await module.getSender();
     const actions: Action[] = [];
 
-    if (!skipsApproval(opts)) {
+    const approve = approveMode(opts);
+    if (approve !== "none") {
       actions.push(
         ...(await buildOperatorGrantActions(
           module,
@@ -160,6 +164,7 @@ export default defineCommand({
           scheduler,
           PERM_FULL,
           flowRate,
+          approve,
         )),
       );
       // Upper bound on what the scheduler may transferFrom the sender:
@@ -196,6 +201,7 @@ export default defineCommand({
           account,
           scheduler,
           allowance,
+          approve,
         )),
       );
     }

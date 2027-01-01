@@ -31,7 +31,7 @@ bridges:bridge <amount> <token> <to> <destChain> [=> [$transfer]]
 | `--using` | `bridge-adapter` | Build time | Adapter: CCTPv2, Across, NativeBridge, LayerZero or CCIP (default: the best adapter for the token and lane) |
 | `--max-fee` | `number` | Build time | Abort when the bridge fee, in base units of <token>, exceeds this bound |
 | `--remote-token` | `address` | Build time | Destination-chain address of <token> (NativeBridge ERC-20 transfers only) |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--approve` | `string` | Build time | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is |
 | `--async` | `bool` | Build time | Go on once it is sent, and not when it arrives or can be claimed. An atomic block and a withdrawal that takes days need it |
 
 ## Outputs

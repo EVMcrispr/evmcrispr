@@ -537,20 +537,20 @@ safe:propose-offline ${outer} (
 ${script("$proposed")}
 ) => [$later]
 safe:execute ${outer} ${allowHandler} (
-${script()}
+${script("$order", "--approve exact")}
 )`);
     expect(await allowance(outer)).toBe(total);
     const other = await newSafe();
     await run(`load safe
 safe:execute ${other} ${allowHandler} (
-${script()}
+${script("$order", "--approve exact")}
 cow:twap-cancel $order
-${script("$second")}
+${script("$second", "--approve exact")}
 )`);
     expect(await allowance(other)).toBe(total);
   });
 
-  it("approves a Safe's own order exactly, keeping an allowance that covers it", async () => {
+  it("adds what an order sells to the allowance of its Safe, or sets it", async () => {
     const outer = await newSafe();
     const approveFromSafe = async (amount: bigint) => {
       const nonce = await client.readContract({
@@ -579,36 +579,24 @@ ${script("$second")}
         ),
       );
     };
-    const replaced = (logs: string[]) =>
-      logs.filter((line) => line.includes("allowed CoW's vault relayer"));
-
-    // An allowance that already covers the order is left as it is.
+    // Each order adds what it sells: what was there may be for another one.
     await approveFromSafe(5n * total);
-    const covered: string[] = [];
     await run(
       `load safe\nsafe:execute ${outer} ${allowHandler} (\n${script()}\n)`,
       true,
-      covered,
     );
-    expect(await allowance(outer)).toBe(5n * total);
-    expect(replaced(covered)).toEqual([]);
-    // So it is in a smart block, which decides when it runs.
+    expect(await allowance(outer)).toBe(6n * total);
+    // So it does in a smart block, which reads it when it runs.
     await run(
       `load safe\nsafe:execute ${outer} !(\n${script("$smart")}\n)`,
       true,
-      covered,
     );
-    expect(await allowance(outer)).toBe(5n * total);
-    expect(replaced(covered)).toEqual([]);
+    expect(await allowance(outer)).toBe(7n * total);
 
-    // A short one is set to the order's total, not raised by it, and the
-    // allowance it replaces is named.
     await approveFromSafe(1n);
-    const short: string[] = [];
     const { actions } = await run(
       `load safe\nsafe:execute ${outer} (\n${script("$second")}\n)`,
       true,
-      short,
     );
     // WXDAI changes a nonzero allowance directly: one approve, no reset.
     const { args } = decodeFunctionData({
@@ -625,13 +613,19 @@ ${script("$second")}
       encodeFunctionData({
         abi: erc20Abi,
         functionName: "approve",
-        args: [COW_VAULT_RELAYER, total],
+        args: [COW_VAULT_RELAYER, total + 1n],
       }),
     ]);
-    expect(await allowance(outer)).toBe(total);
-    expect(replaced(short)).toEqual([
-      `Warning: ${outer} allowed CoW's vault relayer 0.000000000000000001 WXDAI; this TWAP sets that allowance to 12 WXDAI, so another CoW order of the Safe selling WXDAI may no longer fill.`,
-    ]);
+    expect(await allowance(outer)).toBe(total + 1n);
+    for (const [mode, left] of [
+      ["none", total + 1n],
+      ["exact", total],
+    ] as const) {
+      await run(
+        `load safe\nsafe:execute ${outer} (\n${script(`$${mode}`, `--approve ${mode}`)}\n)`,
+      );
+      expect(await allowance(outer)).toBe(left);
+    }
   }, 180000);
 
   it("honors fixed starts and narrow trading windows", async () => {

@@ -89,7 +89,7 @@ describe("Vault > boxes", () => {
     });
   });
 
-  it("says in the box of a smart batch that an approval may not be needed", async () => {
+  it("says in the box of a smart batch that the allowance is increased", async () => {
     const { last } = await runBoxes(
       `load vault\nbatch !(\n  vault:deposit 80e18 into ${VAULT} --to @me\n)`,
       {
@@ -98,8 +98,6 @@ describe("Vault > boxes", () => {
         }),
       },
     );
-    expect(JSON.stringify(last)).toContain(
-      "pprove 80 WXDAI if the allowance is too low",
-    );
+    expect(JSON.stringify(last)).toContain("ncrease the allowance by 80 WXDAI");
   });
 });

@@ -133,9 +133,13 @@ general smart contract interaction. Scripts run in a web terminal
     actions are passed on with `passedOnContext`, which give it its route (the account its calls are made by). The view has the calls and
     not what carries them: a Safe's nonce in its own block is the old one.
   - An order that spends an allowance later says so with `reserveAllowance`
-    once it is prepared, also with `--no-approve`, and `releaseAllowance` when
-    it is cancelled or filled. `buildApprovalActions` adds what is reserved.
+    once it is prepared, also with `--approve none`, and `releaseAllowance` when
+    it is cancelled or filled. `--approve exact` adds what is reserved.
     A command that only proposes its block builds it `withoutReservations`.
+  - A command that spends an allowance has `--approve increase|exact|none` and
+    takes its approvals from `approvalsFor`. The default adds what it spends, so
+    an allowance given for something else is never used up; any other allowance
+    that spending lowers follows the same rule with `increasedAllowance`.
   - A command that proposes or schedules its block's calls says so with
     `carry(inner, "Proposed, not executed")`, or what follows them is told
     they were made.

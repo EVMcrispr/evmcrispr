@@ -77,7 +77,7 @@ describe("AragonOS > boxes", () => {
     expect(last).toMatchObject({ state: "done", detail: "Vote 42 started" });
   });
 
-  it("approves the fee a smaller allowance does not cover", async () => {
+  it("adds the fee to the allowance there is", async () => {
     const { sent } = await runBoxes(
       FORWARD.replace(VOTING, DAO3[FEE_FORWARDER]),
       { reads: { "allowance(address,address) view returns (uint256)": 1n } },
@@ -91,7 +91,7 @@ describe("AragonOS > boxes", () => {
       });
     expect(sent.map((a) => ("data" in a ? a.data : undefined))).toEqual([
       approve(0n),
-      approve(FEE_AMOUNT),
+      approve(FEE_AMOUNT + 1n),
       expect.stringMatching(/^0x/),
     ]);
   });

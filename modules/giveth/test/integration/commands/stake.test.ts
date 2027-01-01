@@ -30,6 +30,14 @@ const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ]);
 
+// These tokens have `increaseAllowance`, so that is what is sent.
+const allowanceAbi = [
+  ...erc20Abi,
+  ...parseAbi([
+    "function increaseAllowance(address spender, uint256 addedValue) returns (bool)",
+  ]),
+];
+
 const AMOUNT = 100n * 10n ** 18n;
 
 // The sim:fork lifecycle case leaves its state on the shared anvil node;
@@ -62,9 +70,10 @@ describeCommand("stake", {
 
         expect(approve.to).to.eq(GIV);
         const approval = decodeFunctionData({
-          abi: erc20Abi,
+          abi: allowanceAbi,
           data: approve.data,
         });
+        expect(approval.functionName).to.eq("increaseAllowance");
         expect(approval.args).to.eql([GARDEN, AMOUNT]);
 
         expect(wrap.to).to.eq(GARDEN);
@@ -77,8 +86,8 @@ describeCommand("stake", {
       },
     },
     {
-      name: "skips the approve action with --no-approve true",
-      script: "giveth:stake 100e18 --no-approve true",
+      name: "skips the approve action with --approve none",
+      script: "giveth:stake 100e18 --approve none",
       validate: (actions) => {
         expect(actions).to.have.length(1);
         expect((actions[0] as any).to).to.eq(GARDEN);
@@ -96,15 +105,16 @@ describeCommand("stake", {
       // The 100 GIV are staked by then, and back in the wallet.
       setup: (client) => holdGiv(client, AMOUNT),
       script:
-        "giveth:stake 100e18 --no-approve true\ngiveth:unstake 100e18\ngiveth:stake max",
+        "giveth:stake 100e18 --approve none\ngiveth:unstake 100e18\ngiveth:stake max",
       validate: (actions) => {
         expect(actions).to.have.length(4);
         const [, , approve, wrap] = actions as any[];
         expect(approve.to).to.eq(GIV);
         const approval = decodeFunctionData({
-          abi: erc20Abi,
+          abi: allowanceAbi,
           data: approve.data,
         });
+        expect(approval.functionName).to.eq("increaseAllowance");
         // Unstaking also pays what was earned meanwhile.
         const [spender, amount] = approval.args as [string, bigint];
         expect(spender).to.eq(GARDEN);
@@ -122,7 +132,7 @@ describeCommand("stake", {
       name: "counts pending actions of the same batch for `max`",
       setup: (client) => holdGiv(client, 500n * 10n ** 18n),
       script: `batch (
-  giveth:stake 500e18 --no-approve true
+  giveth:stake 500e18 --approve none
   giveth:lock max 26
 )`,
       validate: (actions) => {
@@ -227,7 +237,7 @@ sim:fork --using anvil (
     {
       name: "does not say what `max` is after a batch it cannot run",
       script: `batch (
-  giveth:stake 500e18 --no-approve true
+  giveth:stake 500e18 --approve none
 )
 giveth:lock max 26`,
       error: "has no delegation that sends this batch",
@@ -280,9 +290,10 @@ describeCommand("stake", {
 
         expect(approve.to).to.eq(GIV_OPTIMISM);
         const approval = decodeFunctionData({
-          abi: erc20Abi,
+          abi: allowanceAbi,
           data: approve.data,
         });
+        expect(approval.functionName).to.eq("increaseAllowance");
         expect(approval.args).to.eql([GIVPOWER_LM_OPTIMISM, AMOUNT]);
 
         expect(stake.to).to.eq(GIVPOWER_LM_OPTIMISM);

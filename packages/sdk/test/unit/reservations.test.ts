@@ -28,10 +28,13 @@ function run(allowance: bigint) {
     getClient: async () => ({
       readContract: async () => allowance,
       getBlock: async () => ({ timestamp }),
-      multicall: async () => [
-        { status: "success", result: true },
-        { status: "success", result: true },
-      ],
+      // It replaces an allowance, and has no `increaseAllowance`.
+      multicall: async ({ contracts }: { contracts: any[] }) =>
+        contracts.map(({ functionName }) =>
+          functionName === "approve"
+            ? { status: "success", result: true }
+            : { status: "failure" },
+        ),
     }),
     context: { offchain },
   } as unknown as Module;
@@ -44,7 +47,7 @@ function run(allowance: bigint) {
     switchTo: (id: number) => {
       chainId = id;
     },
-    approved: async (needed: bigint, mode?: "exact") =>
+    approved: async (needed: bigint, mode: "increase" | "exact" = "exact") =>
       (
         (await buildApprovalActions(
           module,
@@ -71,17 +74,17 @@ describe("what open orders may still spend of an allowance", () => {
     expect(await approved(200n)).toEqual([200n]);
   });
 
-  it("is added to what the next spend needs", async () => {
+  it("is added to an allowance that is set", async () => {
     const { module, approved } = run(250n);
-    expect(await approved(100n)).toEqual([]);
+    expect(await approved(100n)).toEqual([100n]);
     await reserveAllowance(module, key, "first", 100n);
     expect(await approved(200n)).toEqual([300n]);
   });
 
-  it("needs no approval when the allowance covers them all", async () => {
-    const { module, approved } = run(400n);
+  it("changes nothing of an increase, which leaves what there was", async () => {
+    const { module, approved } = run(100n);
     await reserveAllowance(module, key, "first", 100n);
-    expect(await approved(200n)).toEqual([]);
+    expect(await approved(200n, "increase")).toEqual([300n]);
   });
 
   it("counts an order once, however often it is told of", async () => {
@@ -148,12 +151,6 @@ describe("what open orders may still spend of an allowance", () => {
       throw new Error("refused");
     }).catch(() => {});
     expect(await reservedAllowance(module, key)).toBe(100n);
-  });
-
-  it("leaves an exact allowance as it was asked for", async () => {
-    const { module, approved } = run(0n);
-    await reserveAllowance(module, key, "first", 100n);
-    expect(await approved(200n, "exact")).toEqual([200n]);
   });
 
   it("approves nothing after an order whose amount only the chain knows", async () => {

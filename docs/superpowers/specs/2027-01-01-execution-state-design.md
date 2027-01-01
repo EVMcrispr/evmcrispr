@@ -98,7 +98,7 @@ disabled. In a local test with a mock vault issuing one share per unit,
 the following script exposed a difference between preparation and Revm.
 
 ```evml
-vault:deposit 80 into $vault --no-approve true
+vault:deposit 80 into $vault --approve none
 vault:redeem max of $vault
 ```
 
@@ -1156,18 +1156,19 @@ can execute immediately. Use receipt evidence for conditional execution.
 Apply the following rules in the [SDK approval helper](../../../packages/sdk/src/onchain/approvals.ts)
 when a call consumes an ERC-20 allowance as it executes.
 
-| Context | How to approve a spend |
-| --- | --- |
-| Standalone command | Read the allowance through `module.getClient()`. During preparation this includes earlier complete transactions. Skip approval when sufficient, otherwise approve the amount required. |
-| Ordinary atomic batch | Use the same allowance check against the projected state after earlier calls. Skip approval when sufficient, otherwise approve the amount required. |
-| Smart batch | Capture the required amount once. Test the allowance on-chain at the spending step. Approve only when insufficient and use the same amount for the spend. |
+The owner decided on 2027-01-01 that a command adds what it spends to the
+allowance, also when there is enough: what was there may be for something
+else, and after the spend it is as it was. `--approve` says so:
 
-Keep explicit exact-allowance requests and `--no-approve` intact. Use the
+| `--approve` | What the command does |
+| --- | --- |
+| `increase` (default) | Adds the amount spent. Calls `increaseAllowance` when the token has it, else approves the sum, which an ordinary batch or a proposal fixes at preparation and a smart batch computes at the spending step. Leaves an unlimited allowance alone. |
+| `exact` | Makes the allowance the amount spent plus what open orders of the script reserve. |
+| `none` | Sends no approval and no reset. |
+
+Use the
 allowance at the spending step to decide whether a token needs a zero
 reset before replacement. Show the approvals in transaction review.
-In an ordinary batch this decision is fixed at preparation. A subsequent
-external spend can still exhaust the allowance before execution. Use
-a smart batch when the decision must reflect the allowance at execution.
 
 ### Allowance reservations for deferred spending
 
@@ -1183,19 +1184,16 @@ on the task. It neither changes the value returned by `allowance` nor
 predicts a token transfer.
 
 For example, two open CoW orders selling 100 and 200 DAI through the
-same relayer require 300 DAI of allowance. If the relayer already has
-250, the automatic approval targets 300. If it has 400, a standalone
-command needs no approval. Do not add the existing allowance to the
-required amount. For an immediate spend sharing this key, include the
-outstanding reservations when calculating how much the spend needs
-to leave available.
+same relayer require 300 DAI of allowance. By default each adds its own
+amount, so nothing has to be reserved. With `--approve exact` the second
+one includes the outstanding reservation and approves 300.
 
-`--no-approve` skips the current command's approval and any related
+`--approve none` skips the current command's approval and any related
 zero reset. A successfully registered task still reserves its full
 outstanding amount. For example, with 100 DAI already approved, a
-100 DAI order using `--no-approve true` sends no approval. If that order
-remains open, a subsequent 200 DAI order with automatic approvals
-enabled requests 300 DAI for the shared relayer. Show that full amount
+100 DAI order using `--approve none` sends no approval. If that order
+remains open, a subsequent 200 DAI order with `--approve exact`
+requests 300 DAI for the shared relayer, and one without adds 200. Show that full amount
 in the second command's review.
 
 Use the [Safe TWAP accounting](../../../modules/cow/src/twap/safe.ts)
@@ -1630,21 +1628,19 @@ tasks and performance shortcuts are outside this work.
   80 in the one-to-one vault fixture and redeem `max`. Check the encoded
   redemption for both initial balances above. Repeat with a direct
   `exec` credit and verify the source chain remains unchanged.
-- Spend 80 twice with initial allowance 100. Check one approval for 80
-  before the second spend in standalone, ordinary and smart execution.
-  Start with 160 and check neither spend issues an approval. Repeat with
-  a reset-required token and `--no-approve`. Count resets separately.
-  Reduce the allowance from 160 to 100 after preparing the batch. Check
-  the ordinary calls remain fixed and the smart batch adapts.
-- Register two deferred spends of 100 and 200 against allowance 250.
+- Spend 80 twice from several initial allowances. Check two approvals and
+  an unchanged allowance at the end, in ordinary and smart execution.
+  Repeat with a reset-required token, one with `increaseAllowance`, an
+  unlimited allowance, `--approve exact` and `--approve none`.
+- Register two deferred spends of 100 and 200 with `--approve exact`.
   Check an approval for 300, unchanged allowance reads before execution
   and no double counting on repeated lookup. Change each key field in
   turn to verify isolation. Settle the first order in a child and cancel
   the second. Check that the parent still reserves 300. Repeat with a
   failed registration, an unexecuted proposal and a timed-out wait.
-- Start with allowance 100. Place the 100 order with `--no-approve true`
+- Start with allowance 100. Place the 100 order with `--approve none`
   and check it emits neither a reset nor an approval. Check that the
-  automatic 200 order then approves 300. Reverse the order of the
+  `--approve exact` 200 order then approves 300. Reverse the order of the
   commands and check that the opted-out command still emits neither
   call, even when the remaining allowance cannot cover both orders.
   If the opted-out registration fails, retain no reservation for it.

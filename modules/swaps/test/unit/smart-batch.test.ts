@@ -146,7 +146,7 @@ describe("smart swap builders", () => {
         const bound = command === "swap" ? "min" : "max";
         const [from, to] = command === "swap" ? [token, other] : [other, token];
         const action = await compile(
-          `exec ${token} "f() returns (uint256,address)" -> [$amount $recipient]\nswaps:${command} $amount ${from} ${command === "swap" ? "to" : "from"} ${to} --${bound} $amount --to $recipient --via ${via} --deadline 9999999999 --no-approve true`,
+          `exec ${token} "f() returns (uint256,address)" -> [$amount $recipient]\nswaps:${command} $amount ${from} ${command === "swap" ? "to" : "from"} ${to} --${bound} $amount --to $recipient --via ${via} --deadline 9999999999 --approve none`,
           chainId,
           factory,
         );

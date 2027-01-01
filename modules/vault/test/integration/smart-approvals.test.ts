@@ -11,40 +11,52 @@ import { type Address, encodeDeployData, parseAbi } from "viem";
 import { withNexus } from "../../../../packages/test-utils/src/onchain/smart-account";
 import { COUNTING_VAULT_BYTECODE } from "../fixtures/counting-vault";
 
-/** A smart batch approves only what its spend lacks when it runs. */
-describe("Vault > approvals of a smart batch", () => {
+const KINDS = {
+  /** Replaces any allowance. */
+  plain: [false, false],
+  /** Replaces one only from or to zero. */
+  strict: [true, false],
+  /** Has `increaseAllowance`. */
+  increasing: [false, true],
+} as const;
+type Kind = keyof typeof KINDS;
+
+/** What a command approves by itself, in an ordinary and in a smart batch. */
+describe("Vault > approvals of a batch", () => {
   const client = getPublicClient();
   const wallet = getWalletClients()[0];
-  const vaults: Record<string, Address> = {};
+  const vaults = {} as Record<Kind, Address>;
 
   beforeAll(async () => {
-    for (const strict of [false, true]) {
+    for (const kind of Object.keys(KINDS) as Kind[]) {
       const hash = await wallet.sendTransaction({
         account: wallet.account!,
         chain: wallet.chain,
         data: encodeDeployData({
-          abi: parseAbi(["constructor(bool)"]),
+          abi: parseAbi(["constructor(bool, bool)"]),
           bytecode: COUNTING_VAULT_BYTECODE,
-          args: [strict],
+          args: KINDS[kind],
         }),
       });
       const receipt = await client.waitForTransactionReceipt({ hash });
-      vaults[String(strict)] = receipt.contractAddress!;
+      vaults[kind] = receipt.contractAddress!;
     }
   });
 
-  /** The approvals and resets that `lines` made over an allowance of
-   *  `start`, and the allowance they left. */
+  /** What `lines` did over an allowance of `start`: how often it was
+   *  increased, approved and reset, and what they left of it. */
   async function counted(
     start: number,
     lines: string,
-    { strict = false, smart = true } = {},
+    { kind = "plain" as Kind, smart = true } = {},
   ): Promise<number[]> {
     const printed: string[] = [];
     // An account with code of its own sends no ordinary batch.
     const withAccount: typeof withNexus = smart
       ? withNexus
       : (_client, _wallet, run) => run(`0x${"1234".padStart(40, "0")}`);
+    const counters = ["increases", "approvals", "resets"];
+    const count = (name: string) => `$v::{${name}()(uint256)}`;
     await withAccount(client, wallet, async (account) => {
       await new Interpreter(evml.registry, {
         account,
@@ -53,61 +65,104 @@ describe("Vault > approvals of a smart batch", () => {
         onOutput: (text) => printed.push(text),
       }).interpret(`load vault
 load sim
-set $v ${vaults[String(strict)]}
+set $v ${vaults[kind]}
 sim:fork --using revm (
   sim:set-balance @me 100e18
   exec $v "approve(address,uint256)" $v ${start}
-  set [$approvals $resets] [$v::{approvals()(uint256)} $v::{resets()(uint256)}]
+  set [${counters.map((name) => `$${name}`).join(" ")}] [${counters.map(count).join(" ")}]
   batch ${smart ? "!" : ""}(
     ${lines}
   )
-  print @num($v::{approvals()(uint256)} - $approvals)
-  print @num($v::{resets()(uint256)} - $resets)
+  ${counters.map((name) => `print @num(${count(name)} - $${name})`).join("\n  ")}
   print $v::{allowance(address,address)(uint256) @me $v}
 )`);
     });
     return printed.map(Number);
   }
-  const TWICE = "vault:deposit 80 into $v\n    vault:deposit 80 into $v";
+  const ONCE = "vault:deposit 80 into $v";
+  const TWICE = `${ONCE}\n    ${ONCE}`;
 
   for (const smart of [true, false])
     describe(smart ? "smart" : "ordinary", () => {
-      it("approves the second spend only, when the first is covered", async () => {
-        expect(await counted(100, TWICE, { smart })).toEqual([1, 0, 0]);
+      it("adds what each spend takes, so the allowance ends as it was", async () => {
+        for (const start of [0, 30, 100, 170])
+          expect(await counted(start, TWICE, { smart })).toEqual([
+            0,
+            2,
+            0,
+            start,
+          ]);
+      }, 90000);
+      it("increases it, when the token can", async () => {
+        const kind = "increasing";
+        for (const start of [0, 100])
+          expect(await counted(start, TWICE, { smart, kind })).toEqual([
+            2,
+            0,
+            0,
+            start,
+          ]);
       }, 60000);
-      it("approves nothing when both are covered", async () => {
-        expect(await counted(170, TWICE, { smart })).toEqual([0, 0, 10]);
+      it("resets what there is, when the token needs it", async () => {
+        const kind = "strict";
+        expect(await counted(30, TWICE, { smart, kind })).toEqual([
+          0, 2, 2, 30,
+        ]);
+        expect(await counted(0, TWICE, { smart, kind })).toEqual([0, 2, 0, 0]);
       }, 60000);
-      it("resets what is left, when the token needs it", async () => {
-        const strict = true;
-        expect(await counted(100, TWICE, { smart, strict })).toEqual([1, 1, 0]);
-        expect(await counted(80, TWICE, { smart, strict })).toEqual([1, 0, 0]);
+      it("replaces it with --approve exact", async () => {
+        const line = `${ONCE} --approve exact`;
+        for (const kind of ["plain", "increasing"] as const)
+          expect(await counted(100, line, { smart, kind })).toEqual([
+            0, 1, 0, 0,
+          ]);
+        expect(await counted(30, line, { smart, kind: "strict" })).toEqual([
+          0, 1, 1, 0,
+        ]);
       }, 60000);
-      it("leaves it alone with --no-approve", async () => {
-        const line = "vault:deposit 80 into $v --no-approve true";
-        expect(await counted(100, line, { smart })).toEqual([0, 0, 20]);
+      it("leaves it alone with --approve none", async () => {
+        expect(await counted(100, `${ONCE} --approve none`, { smart })).toEqual(
+          [0, 0, 0, 20],
+        );
       }, 60000);
+      it("leaves an unlimited one", async () => {
+        const line = `exec $v "approve(address,uint256)" $v ${2n ** 256n - 1n}\n    ${ONCE}`;
+        // The line of the script is the only approval.
+        for (const kind of Object.keys(KINDS) as Kind[])
+          expect((await counted(0, line, { smart, kind })).slice(0, 3)).toEqual(
+            [0, 1, 0],
+          );
+      }, 90000);
     });
 
-  it("compares an amount that is read when the batch runs", async () => {
+  it("adds an amount that is read when the batch runs", async () => {
     const line =
       "set $n! $v::!{convertToShares(uint256)(uint256) 80}\n    vault:deposit $n! into $v\n    vault:deposit $n! into $v";
-    expect(await counted(170, line)).toEqual([0, 0, 10]);
-    expect(await counted(100, line, { strict: true })).toEqual([1, 1, 0]);
+    expect(await counted(100, line)).toEqual([0, 2, 0, 100]);
+    expect(await counted(100, line, { kind: "strict" })).toEqual([
+      0, 2, 2, 100,
+    ]);
+    expect(await counted(100, line, { kind: "increasing" })).toEqual([
+      2, 0, 0, 100,
+    ]);
   }, 60000);
 
   it("sees an allowance that changes inside the batch", async () => {
-    const line =
-      'exec $v "approve(address,uint256)" $v 10\n    vault:deposit 80 into $v';
-    expect(await counted(170, line)).toEqual([2, 0, 0]);
+    const line = `exec $v "approve(address,uint256)" $v 10\n    ${ONCE}`;
+    expect(await counted(170, line)).toEqual([0, 2, 0, 10]);
   }, 60000);
 
   it("joins the condition of the branch it is in", async () => {
     const line = (is: number) =>
-      `if @bool!($v::!{convertToShares(uint256)(uint256) 1} == ${is}) (\n      vault:deposit 80 into $v\n    )`;
-    expect(await counted(10, line(1))).toEqual([1, 0, 0]);
-    expect(await counted(10, line(2))).toEqual([0, 0, 10]);
-    expect(await counted(90, line(1))).toEqual([0, 0, 10]);
+      `if @bool!($v::!{convertToShares(uint256)(uint256) 1} == ${is}) (\n      ${ONCE}\n    )`;
+    expect(await counted(10, line(1))).toEqual([0, 1, 0, 10]);
+    expect(await counted(10, line(2))).toEqual([0, 0, 0, 10]);
+    expect(await counted(10, line(1), { kind: "strict" })).toEqual([
+      0, 1, 1, 10,
+    ]);
+    expect(await counted(10, line(2), { kind: "strict" })).toEqual([
+      0, 0, 0, 10,
+    ]);
   }, 60000);
 
   it("says in the plan when each approval runs", async () => {
@@ -118,15 +173,17 @@ sim:fork --using revm (
         transports: getTransports(),
       });
       const [batch] = await interpreter.interpret(
-        `load vault\nbatch !(\n  vault:deposit 80 into ${vaults.true}\n)`,
+        `load vault\nbatch !(\n  vault:deposit 80 into ${vaults.strict}\n)`,
       );
       expect(
         (batch as SmartBatchAction).plan.steps.map((step) =>
           step.kind === "composable" ? step.onlyIf : step.kind,
         ),
       ).toEqual([
-        "if the allowance is too low",
-        "if the allowance is too low",
+        // Keeps the allowance there is, which the reset clears.
+        undefined,
+        "if the allowance is not unlimited",
+        "if the allowance is not unlimited",
         undefined,
       ]);
     });
@@ -139,13 +196,13 @@ sim:fork --using revm (
         chainId: client.chain!.id,
         transports: getTransports(),
       }).interpret(
-        `load vault\nset $v ${vaults.false}\nbatch !(\n  if @bool!($v::!{approvals()(uint256)} == 1) (\n    vault:deposit 80 into $v\n  )\n)`,
+        `load vault\nset $v ${vaults.plain}\nbatch !(\n  if @bool!($v::!{approvals()(uint256)} == 1) (\n    vault:deposit 80 into $v\n  )\n)`,
       );
       const says = (batch as SmartBatchAction).plan.steps.flatMap((step) =>
         step.kind === "composable" && step.onlyIf ? [step.onlyIf] : [],
       );
       expect(says).toEqual([
-        "if its condition holds and the allowance is too low",
+        "if its condition holds and the allowance is not unlimited",
       ]);
     });
   }, 60000);

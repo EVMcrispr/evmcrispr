@@ -1,5 +1,5 @@
 import { defineCommand, Num } from "@evmcrispr/sdk";
-import { skipsApproval } from "@evmcrispr/sdk/onchain";
+import { approveCompletions, approveMode } from "@evmcrispr/sdk/onchain";
 import type Cow from "..";
 import { orderCommand } from "../order/command";
 import { ORDER_ERRORS } from "../order/errors";
@@ -79,9 +79,10 @@ export default defineCommand({
         "Unix timestamp the order is valid until (default: 20 minutes after the latest block; 7 days for an order a contract pre-signs)",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic allowance check and approve action",
+      name: "approve",
+      type: "string",
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is",
     },
     {
       name: "async",
@@ -90,6 +91,7 @@ export default defineCommand({
         "Go on once the order is placed, and not when it is filled. An atomic block and an order that is valid for more than an hour need it",
     },
   ],
+  completions: approveCompletions,
   async run(
     module: Cow,
     { amount, tokenIn: { value: tokenIn }, tokenOut: { value: tokenOut } },
@@ -108,7 +110,7 @@ export default defineCommand({
         slippage: opts.slippage === undefined ? undefined : Num(opts.slippage),
         recipient: opts.to?.value,
         deadline: opts.deadline,
-        skipApproval: skipsApproval(opts),
+        approve: approveMode(opts),
         waits,
       },
       output,

@@ -30,6 +30,7 @@ import {
   encodePacked,
   hashTypedData,
   keccak256,
+  maxUint256,
   parseAbi,
   toFunctionSelector,
   toHex,
@@ -332,7 +333,7 @@ set [$status [$sold $bought]] @cow:order($order)`,
     const { evm, actionCallback } = createRunner();
     const error = await evm
       .interpret(
-        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --no-approve true`,
+        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --approve none`,
         actionCallback,
       )
       .then(
@@ -347,7 +348,10 @@ set [$status [$sold $bought]] @cow:order($order)`,
     it(`stops when the deadline expires during the ${delay}`, async () => {
       const { evm, actionCallback, events, account } = createRunner();
       const client = getPublicClient();
-      await revokeRelayer(account.address, delay === "approval" ? 0n : AMOUNT);
+      await revokeRelayer(
+        account.address,
+        delay === "approval" ? 0n : maxUint256,
+      );
       const deadline = (await client.getBlock()).timestamp + 120n;
       const error = await evm
         .interpret(
@@ -396,7 +400,7 @@ set [$status [$sold $bought]] @cow:order($order)`,
     const { evm, actionCallback, events } = createRunner();
     const error = await evm
       .interpret(
-        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --no-approve true`,
+        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --approve none`,
         actionCallback,
       )
       .then(
@@ -566,9 +570,9 @@ cow:sell 100e18 ${WXDAI} to ${GNO}`,
     expect(cowState.orders[0].buyAmount).to.eq(COW_MOCK_BUY_AMOUNT.toString());
   });
 
-  it("posts at once when the relayer's allowance already covers the order", async () => {
+  it("posts at once when the relayer's allowance is unlimited", async () => {
     const { account, evm, actionCallback, events } = createRunner();
-    await revokeRelayer(account.address, AMOUNT);
+    await revokeRelayer(account.address, maxUint256);
 
     await evm.interpret(
       `load swaps\nload cow
@@ -734,7 +738,7 @@ batch (
     expect(presign.args).to.eql([orderUid(order, CONTRACT_OWNER), true]);
   });
 
-  it("approves for every order that is still open, also one that approved nothing", async () => {
+  it("approves for every order that is still open", async () => {
     const { evm } = contractRunner();
     const order = (amount: number, extra = "") =>
       `  cow:sell ${amount}e18 ${WXDAI} to ${GNO} --min 5e17 ${extra} --async true`;
@@ -750,13 +754,17 @@ batch (
             decodeFunctionData({ abi: erc20Abi, data: data! }).args[1] /
             10n ** 18n,
         );
+    const set = "--approve exact";
+    const none = "--approve none";
+    // Each adds its own, or sets one that is enough for all of them.
     expect(await approved(order(100), order(200))).to.eql([100n, 300n]);
-    expect(await approved(order(100, "--no-approve true"), order(200))).to.eql([
+    expect(await approved(order(100, set), order(200, set))).to.eql([
+      100n,
       300n,
     ]);
-    expect(await approved(order(200), order(100, "--no-approve true"))).to.eql([
-      200n,
-    ]);
+    expect(await approved(order(100, none), order(200))).to.eql([200n]);
+    expect(await approved(order(100, none), order(200, set))).to.eql([300n]);
+    expect(await approved(order(200), order(100, none))).to.eql([200n]);
   });
 
   it("keeps a contract order local when a host simulates outside a fork", async () => {

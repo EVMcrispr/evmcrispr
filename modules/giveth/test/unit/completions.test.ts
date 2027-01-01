@@ -95,7 +95,7 @@ describe("Completions – giveth commands", () => {
       const items = await evm.getCompletions(script, pos(script, 2));
       expect(labels(items).sort()).to.deep.equal([
         "--anonymous",
-        "--no-approve",
+        "--approve",
         "--tip",
       ]);
     });
@@ -138,11 +138,18 @@ describe("Completions – giveth commands", () => {
       expect(hasLabel(items, "@me")).to.be.false;
     });
 
-    it("stake 100 --<cursor> should show only --no-approve", async () => {
+    it("stake 100 --<cursor> should show only --approve, not the deprecated option", async () => {
       const script = `${GIVETH}giveth:stake 100 --`;
       const items = await evm.getCompletions(script, pos(script, 2));
-      expect(labels(items)).to.deep.equal(["--no-approve"]);
+      expect(labels(items)).to.deep.equal(["--approve"]);
     });
+  });
+
+  it("stake 100 --approve <cursor> should show what it can be", async () => {
+    const script = `${GIVETH}giveth:stake 100 --approve `;
+    const items = await evm.getCompletions(script, pos(script, 2));
+    for (const mode of ["increase", "exact", "none"])
+      expect(hasLabel(items, mode)).to.be.true;
   });
 
   describe("unstake", () => {

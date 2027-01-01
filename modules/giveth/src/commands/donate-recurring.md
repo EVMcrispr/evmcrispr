@@ -34,7 +34,7 @@ giveth:donate-recurring <rate> <token> <mode> <to> <project>
 | `--wrap` | `number` | Build time | Amount of underlying token (base units) to wrap into the SuperToken before streaming |
 | `--tip` | `number` | Build time | Extra stream to Giveth itself as a percentage of <rate> (0-100), added on top (only with `total`) |
 | `--anonymous` | `bool` | Build time | Hide your identity on the recorded donation |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--approve` | `string` | Build time | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is |
 
 <!-- HAND-WRITTEN -->
 

@@ -997,11 +997,10 @@ async function completionsAt(
             resolveNode,
           };
           const customTypes = customTypesOf(bindings);
-          const typeDrivenItems = await completionsForType(
-            optDef.type,
-            ctx,
-            customTypes,
-          );
+          const own = command.completions?.[optName];
+          const typeDrivenItems = own
+            ? await own(ctx)
+            : await completionsForType(optDef.type, ctx, customTypes);
           const filteredHelpers = helperItems.filter((h) =>
             isReturnTypeCompatible(h.returnType, optDef.type),
           );

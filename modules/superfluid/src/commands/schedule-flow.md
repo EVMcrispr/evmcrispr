@@ -31,7 +31,7 @@ superfluid:schedule-flow <rate> <token> <to> <receiver>
 | `--start-window` | `number` | Runtime in smart blocks | How long after --start the keeper may still open the stream (default 3d) |
 | `--end` | `number` | Runtime in smart blocks | Unix timestamp at which the keeper closes the stream |
 | `--start-amount` | `number` | Runtime in smart blocks | Optional lump-sum SuperToken transfer when the stream starts (needs an allowance, granted automatically) |
-| `--no-approve` | `bool` | Build time | Skip the automatic permission grant and allowance actions |
+| `--approve` | `string` | Build time | What to do with what the scheduler is allowed, tokens and flow rate: `increase` (default) adds what it needs, `exact` makes it just that, `none` leaves it and its permissions as they are |
 
 ## Examples
 
@@ -49,8 +49,8 @@ second is rejected.
 An end-only schedule uses a zero start window and needs only the
 permission to delete a flow. It leaves the existing rate allowance
 unchanged. With both dates, the end must be later than the start.
-An existing allowance that covers the requested rate is kept. If it
-falls short, the scheduler receives the requested rate in addition to
-the remaining allowance, up to the maximum supported rate.
+The requested rate is added to what is left of the scheduler's rate
+allowance, up to the maximum supported rate, since other schedules may
+rely on it. `--approve exact` replaces it.
 
 ## See Also

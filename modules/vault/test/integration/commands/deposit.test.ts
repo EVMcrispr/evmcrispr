@@ -55,8 +55,8 @@ describeCommand("deposit", {
       },
     },
     {
-      name: "skips the approve action with --no-approve true",
-      script: `vault:deposit 100e18 into ${SDAI} --no-approve true`,
+      name: "skips the approve action with --approve none",
+      script: `vault:deposit 100e18 into ${SDAI} --approve none`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
         expect(((actions[0] as any).to as string).toLowerCase()).to.eq(

@@ -35,7 +35,7 @@ describeHelper("@giveth:lockable", {
   module: "giveth",
   // Nothing is staked on-chain; the stake and the lock above both count.
   setup: (client) => holdGiv(client, 500n * 10n ** 18n),
-  preamble: "giveth:stake 500e18 --no-approve true\ngiveth:lock 200e18 26",
+  preamble: "giveth:stake 500e18 --approve none\ngiveth:lock 200e18 26",
   skipArgLengthCheck: true,
   cases: [
     {

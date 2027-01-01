@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Module } from "../../src/Module";
-import { approvalsFor, skipsApproval } from "../../src/onchain/approvals";
+import { approvalsFor } from "../../src/onchain/approvals";
 import { parseAmount, parseAmountOrMax } from "../../src/onchain/smart-amounts";
 import { Num } from "../../src/utils/Num";
 import { createOffchainOverlay } from "../../src/utils/offchain";
@@ -50,7 +50,7 @@ describe("the approvals a command adds", () => {
     expect(await approvalsFor(module, needed, {})).toHaveLength(1);
   });
 
-  it("adds none for the native token, without a spender, or with --no-approve", async () => {
+  it("adds none for the native token, without a spender, or with --approve none", async () => {
     const native = "0x0000000000000000000000000000000000000000";
     expect(
       await approvalsFor(module, { ...needed, token: native }, {}),
@@ -58,10 +58,9 @@ describe("the approvals a command adds", () => {
     expect(
       await approvalsFor(module, { ...needed, spender: undefined }, {}),
     ).toEqual([]);
-    expect(await approvalsFor(module, needed, { "no-approve": true })).toEqual(
-      [],
-    );
-    expect(skipsApproval({ "no-approve": "false" })).toBe(false);
+    expect(
+      await approvalsFor(module, needed, { approve: text("none") }),
+    ).toEqual([]);
   });
 });
 

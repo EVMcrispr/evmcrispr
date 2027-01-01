@@ -132,7 +132,6 @@ export interface ActionDescription {
 const UNLIMITED_APPROVAL = "This approval may grant unlimited token spending.";
 const OPERATOR_APPROVAL =
   "This lets the operator move every token of this collection.";
-const RAISED_ALLOWANCE = "This raises a token spending allowance.";
 const DELEGATECALL =
   "This is a delegatecall: the target's code runs with the sender's own storage and funds.";
 
@@ -155,10 +154,11 @@ function callWarnings(
       return "";
     return data[i]?.slice(2).toLowerCase() ?? "";
   };
-  // The allowance is the second word of approve, the third of permit.
+  // The allowance is the second word of approve and increaseAllowance, the
+  // third of permit.
   // Neither a spender's address nor the signature is an allowance.
   const allowance =
-    method === "0x095ea7b3"
+    method === "0x095ea7b3" || method === "0x39509351"
       ? word(1)
       : method === "0xd505accf"
         ? word(2)
@@ -168,8 +168,6 @@ function callWarnings(
   // setApprovalForAll(address,bool) with true
   if (method === "0xa22cb465" && /[^0]/.test(word(1)))
     return [OPERATOR_APPROVAL];
-  // increaseAllowance(address,uint256)
-  if (method === "0x39509351") return [RAISED_ALLOWANCE];
   return [];
 }
 

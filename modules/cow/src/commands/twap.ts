@@ -11,7 +11,11 @@ import {
   tokenLabel,
   tokenMeta,
 } from "@evmcrispr/sdk";
-import { getSmartCompileContext } from "@evmcrispr/sdk/onchain";
+import {
+  approveCompletions,
+  approveMode,
+  getSmartCompileContext,
+} from "@evmcrispr/sdk/onchain";
 import { erc20Abi, formatUnits, isAddressEqual, toHex } from "viem";
 import type Cow from "..";
 import { COW_VAULT_RELAYER } from "../order/api";
@@ -130,9 +134,15 @@ export default defineCommand({
       type: "bytes32",
       description: "Order salt (default: fresh random bytes32)",
     },
+    {
+      name: "approve",
+      type: "string",
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is",
+    },
   ],
   errors: TWAP_ERRORS,
-  completions: { amount: () => [fieldItem("max")] },
+  completions: { ...approveCompletions, amount: () => [fieldItem("max")] },
   outputs: [
     {
       name: "order",
@@ -146,6 +156,7 @@ export default defineCommand({
     { amount, tokenIn: { value: given }, tokenOut: { value: tokenOut } },
     { opts, fail, report, output },
   ) {
+    const approve = approveMode(opts);
     // Both tokens are parsed here, so this order is refused before any
     // provider, quote or balance work a loop would otherwise pay for.
     if (isAddressEqual(given, tokenOut))
@@ -307,7 +318,7 @@ export default defineCommand({
           })
         : undefined;
     const sold = atRun?.total ?? total;
-    const setup = await prepareOwnSafe(module, owner, tokenIn, sold);
+    const setup = await prepareOwnSafe(module, owner, tokenIn, sold, approve);
     validateSchedule(schedule, (await client.getBlock()).timestamp);
     if (preflight && preflight.expiration <= Date.now())
       throw new ErrorException("CoW TWAP quote expired while preparing; retry");
@@ -323,7 +334,7 @@ export default defineCommand({
         untilFilled: true,
       });
     const actions: Action[] = [
-      ...setup.calls,
+      ...setup,
       atRun?.create ?? provider.create(params),
     ];
     if (native) actions.unshift(wrapAction(chainId, sold));
@@ -340,7 +351,6 @@ export default defineCommand({
         salt,
       ));
     if (!atRun) await known(fixed);
-    if (setup.replaced) report.warn(setup.replaced);
     // Follows the order until its schedule ends. `client` is the order's
     // chain, even if the script switches chains afterwards.
     const [sell, buy] = await Promise.all([

@@ -9,7 +9,11 @@ import {
   phrase,
   tokenAmount,
 } from "@evmcrispr/sdk";
-import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
+import {
+  approvalsFor,
+  approveCompletions,
+  parseAmount,
+} from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { erc20Abi, formatUnits, maxUint256, zeroAddress } from "viem";
 import type Giveth from "..";
@@ -83,11 +87,19 @@ export default defineCommand({
       description: "Hide your identity on the recorded donation",
     },
     {
+      name: "approve",
+      type: "string",
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is",
+    },
+    {
       name: "no-approve",
       type: "bool",
       description: "Skip the automatic allowance check and approve action",
+      deprecated: "Write `--approve none` instead.",
     },
   ],
+  completions: approveCompletions,
   async run(
     module: Giveth,
     { amount, token: { value: token }, projects },

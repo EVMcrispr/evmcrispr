@@ -8,13 +8,14 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
+  approveCompletions,
+  approveMode,
   assertSmartComparison,
   buildApprovalActions,
   isRuntimeValue,
   parseAmount,
   releaseAllowance,
   reserveAllowance,
-  skipsApproval,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
@@ -91,11 +92,13 @@ export default defineCommand({
         "Optional lump-sum SuperToken transfer when the stream starts (needs an allowance, granted automatically)",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic permission grant and allowance actions",
+      name: "approve",
+      type: "string",
+      description:
+        "What to do with what the scheduler is allowed, tokens and flow rate: `increase` (default) adds what it needs, `exact` makes it just that, `none` leaves it and its permissions as they are",
     },
   ],
+  completions: approveCompletions,
   async run(
     module: Superfluid,
     { rate, token: tokenArg, receiver: receiverArg },
@@ -169,7 +172,8 @@ export default defineCommand({
         receiver,
       );
 
-    if (!skipsApproval(opts)) {
+    const approve = approveMode(opts);
+    if (approve !== "none") {
       const permissions =
         (opts.start !== undefined ? PERM_CREATE : 0) |
         (opts.end !== undefined ? PERM_DELETE : 0);
@@ -181,6 +185,7 @@ export default defineCommand({
           scheduler,
           permissions,
           start === 0n ? 0n : flowRate,
+          approve,
         )),
       );
       if (opts["start-amount"] !== undefined) {
@@ -191,6 +196,7 @@ export default defineCommand({
             account,
             scheduler,
             startAmount,
+            approve,
           )),
         );
       }

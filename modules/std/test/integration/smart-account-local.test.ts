@@ -800,7 +800,7 @@ assert @balance!(ETH $child) == 7
             data: encodeFunctionData({
               abi: protocolArtifact.abi,
               functionName: "approve",
-              // Too low for the 7 it deposits, so it is replaced.
+              // The token takes no more than it deposits: 7 replaces it.
               args: [protocol, 5n],
             }),
           },
@@ -816,7 +816,7 @@ assert @balance!(ETH $child) == 7
         }),
       });
       await submit(
-        `vault:deposit @balance!(${protocol} @sender) into ${protocol} -> [$shares]\nexec ${target} "setValue(uint256)" $shares`,
+        `vault:deposit @balance!(${protocol} @sender) into ${protocol} --approve exact -> [$shares]\nexec ${target} "setValue(uint256)" $shares`,
       );
       expect(
         await client.readContract({
@@ -844,7 +844,7 @@ assert @balance!(ETH $child) == 7
     it("snapshots the live vault receiver before its approval", async () => {
       const receiver = `@ifElse!(@bool!(${protocol}::!{quotedBalance()(uint256)} == 7) ? ${target} : ${protocol})`;
       await submit(
-        `exec ${protocol} "reset()"\nvault:deposit 23 into ${protocol} --to ${receiver}`,
+        `exec ${protocol} "reset()"\nvault:deposit 23 into ${protocol} --to ${receiver} --approve exact`,
       );
       expect(
         String(

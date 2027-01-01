@@ -1,25 +1,17 @@
 import type { Action } from "@evmcrispr/sdk";
-import {
-  ErrorException,
-  type Phrase,
-  phrase,
-  rethrowUnanswered,
-  tokenAmountFormatter,
-  tokenLabel,
-} from "@evmcrispr/sdk";
+import { ErrorException, rethrowUnanswered } from "@evmcrispr/sdk";
 import {
   type Allowance,
+  type ApproveMode,
   buildApprovalActions,
   releaseAllowance,
   reserveAllowance,
-  reservedAllowance,
   type SmartAmount,
 } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   ContractFunctionExecutionError,
   encodeFunctionData,
-  erc20Abi,
   getAddress,
   isAddressEqual,
   keccak256,
@@ -82,35 +74,24 @@ export async function isSafeAccount(
  * What a Safe needs before it can own a TWAP itself: CoW's
  * ExtensibleFallbackHandler, which answers the order signatures, with
  * ComposableCoW as the verifier of CoW's domain; then, unless the vault
- * relayer's allowance already covers it, an approve of exactly what this
- * run's orders of the Safe sell.
+ * relayer's allowance as `--approve` says.
  */
 export async function prepareOwnSafe(
   module: Cow,
   safe: Address,
   token: Address,
   total: SmartAmount,
-): Promise<{
-  calls: Action[];
-  /** What another order of the Safe loses with these calls. */
-  replaced?: Phrase;
-}> {
+  approve: ApproveMode,
+): Promise<Action[]> {
   const client = await module.getClient();
   const block = await client.getBlock();
   const blockNumber = block.number;
-  const [fallback, domain, allowance] = await Promise.all([
+  const [fallback, domain] = await Promise.all([
     client.getStorageAt({ address: safe, slot: FALLBACK_SLOT, blockNumber }),
     client.readContract({
       address: COMPOSABLE_COW,
       abi: cowAbi,
       functionName: "domainSeparator",
-      blockNumber,
-    }),
-    client.readContract({
-      address: token,
-      abi: erc20Abi,
-      functionName: "allowance",
-      args: [safe, COW_VAULT_RELAYER],
       blockNumber,
     }),
   ]);
@@ -152,52 +133,18 @@ export async function prepareOwnSafe(
         args: [domain, COMPOSABLE_COW],
       }),
     });
-  // The relayer's allowance is shared by every CoW order of the Safe. As
-  // CoW Swap does, one that covers what this run's orders sell is left
-  // alone, and a short one is set to exactly that, not raised on top of
-  // what was there: a leftover allowance is not kept alive by every order.
-  const relayer = { token, owner: safe, spender: COW_VAULT_RELAYER };
-  const reserved = await reservedAllowance(module, relayer);
-  const approvals = await buildApprovalActions(
-    module,
-    token,
-    safe,
-    COW_VAULT_RELAYER,
-    total,
-  );
-  calls.push(...approvals);
-  // What the chain allowed beyond this run's orders, which may belong to
-  // an order of the Safe this script does not know.
-  // A smart block has the approval always, and skips it when the allowance
-  // covers the order.
-  const needed = typeof total === "bigint" ? reserved + total : undefined;
-  if (allowance <= reserved || (needed !== undefined && allowance >= needed))
-    return { calls };
-  const fmt = await tokenAmountFormatter(module, token);
-  if (needed === undefined)
-    return {
-      calls,
-      replaced: phrase(
-        "$safe allowed CoW's vault relayer $allowed. If this TWAP needs more, that allowance is set to what this script's orders sell, so another CoW order of the Safe selling $symbol may no longer fill.",
-        {
-          safe,
-          allowed: fmt(allowance),
-          symbol: await tokenLabel(module, token),
-        },
-      ),
-    };
-  return {
-    calls,
-    replaced: phrase(
-      "$safe allowed CoW's vault relayer $allowed; this TWAP sets that allowance to $needed, so another CoW order of the Safe selling $symbol may no longer fill.",
-      {
+  if (approve !== "none")
+    calls.push(
+      ...(await buildApprovalActions(
+        module,
+        token,
         safe,
-        allowed: fmt(allowance),
-        needed: fmt(needed),
-        symbol: await tokenLabel(module, token),
-      },
-    ),
-  };
+        COW_VAULT_RELAYER,
+        total,
+        approve,
+      )),
+    );
+  return calls;
 }
 
 /** What `order` may spend, by the allowance it takes it from. */

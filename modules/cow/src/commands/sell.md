@@ -31,7 +31,7 @@ cow:sell <amount> <tokenIn> <to> <tokenOut> [=> [$order $spent $received]]
 | `--slippage` | `number` | Build time | Maximum shortfall from CoW's quote, in percent (default 0.5) |
 | `--to` | `address` | Build time | Recipient of the output (defaults to the sender) |
 | `--deadline` | `number` | Build time | Unix timestamp the order is valid until (default: 20 minutes after the latest block; 7 days for an order a contract pre-signs) |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--approve` | `string` | Build time | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, `none` leaves it as it is |
 | `--async` | `bool` | Build time | Go on once the order is placed, and not when it is filled. An atomic block and an order that is valid for more than an hour need it |
 
 ## Outputs
@@ -86,10 +86,10 @@ and a solver settles it later, at the order's limit or better, or never.
 An account signs its order off-chain when the script runs, so the command
 cannot go inside a batch. CoW checks, when the order is posted, that the
 relayer may move the sell token, so the account's approval of the relayer
-is sent first, and the order is signed and posted once it is mined; with an
-allowance that already covers the order, nothing is sent. `--no-approve
-true` skips the approval: the order is then rejected unless the account has
-approved the relayer itself. A contract (a Safe in `safe:execute`, a DAO, a
+is sent first, and the order is signed and posted once it is mined. It adds
+what the order sells to what was allowed, which may be for another order; an
+unlimited allowance is left as it is. `--approve none` skips the approval: the
+order is then rejected unless the account has approved the relayer itself. A contract (a Safe in `safe:execute`, a DAO, a
 smart wallet) cannot sign: its order is posted pre-signed, and the block
 gains the relayer approval and a `setPreSignature` call on the settlement.
 The order can only be filled once the contract has sent them, and it lapses
