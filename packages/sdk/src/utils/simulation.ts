@@ -11,6 +11,7 @@ import type {
   TransactionAction,
 } from "../types";
 import type { CommandReport } from "../types/report";
+import type { Task } from "../types/task";
 import type { Suggestion } from "./suggestions";
 
 /** What one transaction of a simulation cost. */
@@ -102,6 +103,11 @@ export interface SimulationSession {
   /** Does what others do on the fork of `chainId`, and comes back: `prepare`
    *  reads that fork and gives the actions. Gives their receipts. */
   act(chainId: number, prepare: () => Promise<Action[]>): Promise<unknown[]>;
+  /** Runs `run`, which executes actions on the fork it is on, and puts the
+   *  forks back if it fails. */
+  attempt<T>(
+    run: (execute: (action: Action) => Promise<unknown>) => Promise<T>,
+  ): Promise<T>;
   /** Opens a transaction that `sender` sends to `to` on the fork it is on,
    *  to look at the state between its calls. */
   openCalls(sender: Address, to?: Address): Promise<OpenCalls>;
@@ -153,7 +159,10 @@ export interface SimulatedTransfer {
   advance(report: Report): Promise<void>;
   /** Prepare the claim on its destination fork. A collected claim must
    *  execute as part of the batch or proposal that carries it. */
-  claim(report: Report, options: { collected: boolean }): Promise<Action[]>;
+  claim(
+    report: Report,
+    options: { collected: boolean; task: Task },
+  ): Promise<Action[]>;
 }
 
 /** The transfers that `txHash` sent inside the running simulation: none when
@@ -192,6 +201,8 @@ export interface DeliveryContext {
   /** A claim may be inside a batch or proposal. Match its destination
    * event to confirm execution even when the outer call changes. */
   claim?: {
+    /** The claim's own task, for what is prepared on the fork before it. */
+    task: Task;
     /** Stable across retries of this transfer, unique within a run. */
     sequence: number;
     /** A batch or proposal will send this claim. */

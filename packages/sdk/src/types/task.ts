@@ -1,4 +1,5 @@
 import type { PublicClient } from "viem";
+import type { ExpressionInput, StepValue } from "../onchain/value";
 import type { Phrase, Said } from "../utils/phrase";
 import type { TaskReference } from "../utils/taskReference";
 import type { Action } from "./actions";
@@ -44,6 +45,51 @@ export interface Task {
     steps: number | (Phrase | Said<T>)[],
     reading: Reading<R, D>,
   ): Promise<R>;
+
+  /**
+   * What others would have done on the chain, done on the fork as one step: in
+   * a simulation only. `declare` says what it is made of (`capture`, `onFork`,
+   * `when`, `forEach`) and reads nothing. It is then done in that order,
+   * all of it or nothing: a failure or a cancellation puts the fork back.
+   * Gives what the value that `declare` returned came to.
+   */
+  prepare<R, T extends string>(
+    does: Phrase | Said<T>,
+    declare: () => StepValue<R> | void,
+  ): Promise<R>;
+
+  /** A value worked out in TypeScript from others, when a step needs it and
+   *  once for all its uses there. `compute` only calculates: it gives the
+   *  same for the same inputs, and asks, sends and logs nothing. */
+  compute<R>(
+    inputs: readonly ExpressionInput[],
+    compute: (...inputs: any[]) => R | Promise<R>,
+  ): StepValue<R>;
+
+  // What `declare` of `prepare` is made of.
+
+  /** Keeps what the value is at that point: any other is read again after
+   *  a write. */
+  capture<R>(value: StepValue<R> | ExpressionInput): StepValue<R>;
+  /** Actions on the fork, made from values. */
+  onFork(
+    inputs: readonly ExpressionInput[],
+    actions: (...inputs: any[]) => Action | Action[],
+  ): void;
+  /** What `declare` says, if the condition holds once it is reached. */
+  when(condition: ExpressionInput, declare: () => void): void;
+  /** What `declare` says for each item, in order. The list is read once, before
+   *  the first one. */
+  forEach<I>(
+    items: StepValue<readonly I[]> | readonly I[],
+    declare: (item: I) => void,
+    options: {
+      /** A longer list is refused whole. */
+      max: number;
+      /** What is done for the item, said when it fails. */
+      name?(item: I): string;
+    },
+  ): void;
 
   /** Transactions the command returns, which are sent after it. A text an
    *  action was given by itself (`described`) go before these. */

@@ -38,6 +38,7 @@ import {
   type SimulatedTransfer,
   simulatedTasks,
   synthesizeChain,
+  type Task,
   timeText,
 } from "@evmcrispr/sdk";
 import { CORE_ADDRESS, checkReadOnlyAssertion } from "@evmcrispr/sdk/onchain";
@@ -590,16 +591,16 @@ export async function openScope(
   const deliveryActions = (
     delivery: PendingDelivery,
     to: Report,
-    collected = false,
+    claiming?: { collected: boolean; task: Task },
   ): Promise<Action[]> =>
     delivery.relay.deliver!(delivery.module, delivery.log, {
       srcChainId: delivery.srcChainId,
       dstChainId: delivery.dstChainId,
       txLogs: delivery.txLogs,
-      claim: delivery.claim
+      claim: claiming
         ? {
+            ...claiming,
             sequence: delivery.seq,
-            collected,
             standIn(...contracts) {
               relay.standIns.set(delivery, contracts);
             },
@@ -652,8 +653,9 @@ export async function openScope(
       dstChainId,
       state: stateOf(found),
       advance: (to) => advance(found, to),
-      claim: async (to, { collected }) => {
-        const actions = await deliveryActions(found, to, collected);
+      claim: async (to, claiming) => {
+        const { collected } = claiming;
+        const actions = await deliveryActions(found, to, claiming);
         const at = actions.findLastIndex(isTransactionAction);
         if (at === -1)
           throw new ErrorException("No claim transaction was prepared");
@@ -1404,6 +1406,23 @@ export async function openScope(
     }
   };
 
+  const attempt: SimulationSession["attempt"] = async (run) => {
+    await start();
+    await looking?.close();
+    const undo = await manager.snapshot();
+    const undoOffchain = context.offchain.checkpoint();
+    const chains = structuredClone(scope.chains);
+    changed = true;
+    try {
+      return await run((action) => execAction(action, { relayScan: false }));
+    } catch (err) {
+      await undo();
+      undoOffchain();
+      scope.chains = chains;
+      throw err;
+    }
+  };
+
   const setCode = (address: Address, code: `0x${string}`) =>
     execAction(
       { type: "rpc", method: `${prefix}_setCode`, params: [address, code] },
@@ -1811,6 +1830,7 @@ export async function openScope(
     transfers,
     openCalls,
     act,
+    attempt,
     async visitFork(chainId, fn) {
       if (!started) return fn();
       const back = manager.active.chainId;

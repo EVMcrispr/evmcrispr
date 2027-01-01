@@ -87,11 +87,11 @@ async function claimSimulated(
   if (transfer.state === "done")
     throw new ErrorException("this transfer has already arrived");
 
-  const actions = await transfer.claim(report, { collected });
   const task = report.task(
     transferTitle("Claim", adapter, srcChainId, dstChainId),
     { before: 1 },
   );
+  const actions = await transfer.claim(report, { collected, task });
   if (!actions.length) {
     await task.work("finalize it", async () => {});
     return;

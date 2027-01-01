@@ -107,18 +107,15 @@ general smart contract interaction. Scripts run in a web terminal
     reverted"), `leaves` what stays on chain if a later one fails.
   - `plan` declares the steps when the first one starts before the last is
     known. `listed: true` draws them as a list (what is saved on Giveth).
-  - In the [proposed task design](docs/superpowers/specs/2027-01-01-execution-state-design.md#protocol-calculations),
-    pass `read(...)` expressions and task-owned references directly to
-    `task.compute`. Keep `task.work` for immediate work. A deferred
-    calculation must be deterministic. Use only resolved inputs and fixed
-    constants. Return data only. Local mock signatures are fine. Keep
-    wallet requests, RPC, service calls, logging, shared state changes and
-    the construction of task steps outside the calculation.
-    Use `when` to select a value. In the proposed API, `task.when` selects
-    effects and `task.forEach` repeats them. Their callbacks declare steps.
-    Never perform immediate work while declaring them. Group internal
-    iterations under the user-facing step they advance. Show a count when
-    useful and identify a failed item in that step's detail.
+  - What others would have done on the chain (an attester, a manager) is
+    done on the fork with `task.prepare(does, declare)`, in a simulation
+    only. `declare` says what it is made of and reads nothing: `capture`
+    keeps a value, `onFork` gives actions, `when` and `forEach` choose and
+    repeat them. All of it is done or nothing. Its values are `read(...)`
+    expressions and `task.compute`, whose callback only calculates: no RPC,
+    wallet, service, log or shared state, and it gives data. Keep
+    `task.work` for immediate work. A `forEach` names its items, so a
+    failure says which one. See `modules/bridges/src/adapters/cctp.ts`.
   - A reading of `wait` or `until` says where it stands as a `Stage`: the
     steps that are `over`, the `eta` of the next one, how much of what it
     needs it has (`amount`), its `end`. Read through the `client` it is

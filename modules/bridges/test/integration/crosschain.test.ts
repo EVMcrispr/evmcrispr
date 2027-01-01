@@ -3,6 +3,8 @@ import { afterAll, describe, it } from "bun:test";
 import { expect, getTransports, resetAnvil } from "@evmcrispr/test-utils";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { mainnet } from "viem/chains";
+import { mockAttesters } from "../../src/adapters/lib/cctpAttesters";
+import { CCTP_MESSAGE_TRANSMITTER_V2 } from "../../src/addresses";
 import {
   DAI_MAINNET,
   USDC_MAINNET,
@@ -173,6 +175,32 @@ sim:fork --using revm (
         (e) => e.message,
       );
     expect(error).to.include("several bridges");
+  }, 180_000);
+
+  it("enables only the attesters that are missing, in the box of the claim", async () => {
+    const transmitter = CCTP_MESSAGE_TRANSMITTER_V2;
+    const first = mockAttesters(3n)[0].address;
+    for (const mode of ["anvil", "revm"]) {
+      const { evm, logs } = createRunner();
+      await evm.interpret(`load sim
+load bridges
+sim:fork --using ${mode} (
+  ${cctp} => [$transfer]
+  wait for $transfer
+  switch base
+  sim:set-balance @me 1e18
+  set $manager @get(${transmitter} "attesterManager()(address)")
+  sim:set-balance $manager 1e18
+  switch base --as $manager (
+    exec ${transmitter} "enableAttester(address)" ${first}
+    exec ${transmitter} "setSignatureThreshold(uint256)" 3
+  )
+  bridges:claim $transfer
+  sim:expect @bool(@bridges:status($transfer) == "done")
+)`);
+      const claim = logs.filter((l) => l.startsWith("Claim Ethereum"));
+      expect(claim.join("\n")).to.include("(3/3)");
+    }
   }, 180_000);
 
   it("can retry a CCTP claim after a batch reverts", async () => {

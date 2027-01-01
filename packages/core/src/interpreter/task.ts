@@ -10,6 +10,7 @@ import type {
   RpcAction,
   Stage,
   Step,
+  Task,
   TaskEnd,
   TaskReference,
   TransactionAction,
@@ -48,6 +49,8 @@ import {
   sendInline,
   stageEnd,
 } from "@evmcrispr/sdk/host";
+import type { StepValue } from "@evmcrispr/sdk/onchain";
+import { computed } from "@evmcrispr/sdk/onchain/compiler";
 import { untilCancelled } from "./cancellation";
 import type { CommandBox } from "./definition-box";
 import {
@@ -58,6 +61,7 @@ import {
   upperFirst,
   waitOf,
 } from "./names";
+import { Preparation } from "./prepare";
 import { createReport, type ReportInput } from "./report";
 
 /** What the tasks of one command need of the run. */
@@ -141,6 +145,7 @@ class RunTask implements ReturnedTask {
   /** Optional work that failed, and why the first one did. */
   #undone?: { many: number; what: string; why: string };
 
+  #preparation?: Preparation;
   #returned = false;
   #detail = "";
   /** The last note, while it is what the entry says. */
@@ -245,6 +250,37 @@ class RunTask implements ReturnedTask {
       return undefined as R;
     }
   }
+
+  async prepare<R>(does: Text, declare: () => StepValue<R> | void): Promise<R> {
+    const { module } = this.#input;
+    const doing = upperFirst(await readPhrase(does, module));
+    return this.work(does, async (busy) => {
+      const preparation = new Preparation(module, (done, total) =>
+        busy(asWritten(`${doing} (${done}/${total})`), { done, total }),
+      );
+      this.#preparation = preparation;
+      try {
+        return await preparation.run(declare);
+      } finally {
+        this.#preparation = undefined;
+      }
+    });
+  }
+
+  readonly compute: Task["compute"] = computed;
+
+  /** What only the callback of `prepare` may call. */
+  get #declares() {
+    if (!this.#preparation)
+      throw new ErrorException(
+        "a task changes a fork only inside what it prepares",
+      );
+    return this.#preparation.declares;
+  }
+  capture: Task["capture"] = (value) => this.#declares.capture(value);
+  onFork: Task["onFork"] = (...given) => this.#declares.onFork(...given);
+  when: Task["when"] = (...given) => this.#declares.when(...given);
+  forEach: Task["forEach"] = (...given) => this.#declares.forEach(...given);
 
   send(does: Text, actions: Action | Action[], options: AnySend = {}): this {
     const list = Array.isArray(actions) ? actions : [actions];

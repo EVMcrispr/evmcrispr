@@ -101,7 +101,23 @@ interface PlainOnly {
   refusal?: string;
 }
 
+/** Worked out in TypeScript from what the others come to, when a step of a
+ *  task needs it. */
+interface Computed {
+  kind: "computed";
+  inputs: readonly ExpressionInput[];
+  compute: (...inputs: any[]) => unknown;
+}
+
+/** What a step of a task kept of a value. */
+interface Captured {
+  kind: "captured";
+  of: ExpressionInput;
+}
+
 type ExpressionNode =
+  | Computed
+  | Captured
   | { kind: "known"; value: Data }
   | { kind: "live"; operand: Scalar }
   | Read
@@ -138,6 +154,13 @@ type ExpressionNode =
  *  itself to the code that handles it, which is the same on both faces. */
 export class Expression {
   constructor(readonly expression: ExpressionNode) {}
+}
+
+/** A value of a task's step, which is a `T` once it is known: also what no
+ *  expression can be, such as a list of objects. */
+export interface StepValue<T> extends Expression {
+  /** Of the types only. */
+  readonly is?: T;
 }
 
 const make = (expression: ExpressionNode): Expression =>
@@ -289,6 +312,121 @@ export const plainOnly = (
   refusal?: string,
 ): Expression => make({ kind: "plainOnly", inputs, compute, refusal });
 
+/** See `Task.compute`. */
+export const computed = <T>(
+  inputs: readonly ExpressionInput[],
+  compute: (...inputs: any[]) => T | Promise<T>,
+): StepValue<T> => make({ kind: "computed", inputs, compute });
+
+/** See `Task.capture`. */
+export const captured = <T>(of: ExpressionInput): StepValue<T> =>
+  make({ kind: "captured", of });
+
+/** What a value is made from. */
+function inputsOf(value: Expression): readonly ExpressionInput[] {
+  const e = value.expression;
+  switch (e.kind) {
+    case "known":
+    case "live":
+    case "captured":
+      return [];
+    case "read":
+      return [e.target, ...e.args];
+    case "computed":
+    case "plainOnly":
+      return e.inputs;
+    case "arith":
+    case "compare":
+    case "orElse":
+      return [e.a, e.b];
+    case "mulDiv":
+      return [e.a, e.b, e.c];
+    case "orStop":
+      return [e.a, e.holds];
+    case "when":
+      return [e.condition, e.a, e.b];
+  }
+}
+
+/** Refuses what can be told to be wrong before anything is done: an argument
+ *  that its function does not take, a value of an on-chain call, and what
+ *  `available` refuses of those a step captured. */
+export function checkStepValue(
+  input: ExpressionInput,
+  available: (captured: Expression) => void,
+): void {
+  if (!(input instanceof Expression)) return;
+  const e = input.expression;
+  if (e.kind === "live")
+    throw new ErrorException("a live value has no plain form");
+  if (e.kind === "captured") available(input);
+  if (e.kind === "read")
+    for (const [i, arg] of e.args.entries()) {
+      const { expression } = wrap(arg);
+      if (expression.kind !== "known") continue;
+      const given = { ...e.fn, inputs: [e.fn.inputs[i]] };
+      try {
+        encodeCalldata(given, [expression.value]);
+      } catch (err) {
+        throw new ErrorException(
+          `${e.fn.name} does not take that: ${(err as Error).message}`,
+        );
+      }
+    }
+  for (const inner of inputsOf(input)) checkStepValue(inner, available);
+}
+
+/** Works out the values of a task's step, each once until `changed` says that
+ *  the chain is another. */
+export function stepValues(module: Module) {
+  const kept = new Map<Expression, Promise<unknown>>();
+  let raw = new Map<Expression, Promise<unknown>>();
+  const face: Face = {
+    ...plainFace(module),
+    async step(value) {
+      return constOperand(await plain(value));
+    },
+  };
+  let lower = lowering(face);
+
+  const once = (value: Expression, run: () => Promise<unknown>) => {
+    let result = raw.get(value);
+    if (!result) {
+      result = run();
+      raw.set(value, result);
+    }
+    return result;
+  };
+  async function plain(input: ExpressionInput): Promise<unknown> {
+    const value = wrap(input);
+    const e = value.expression;
+    if (e.kind === "captured") {
+      const result = kept.get(value);
+      if (!result) throw new ErrorException("the value was not captured yet");
+      return result;
+    }
+    if (e.kind === "computed")
+      return once(value, async () =>
+        e.compute(...(await Promise.all(e.inputs.map(plain)))),
+      );
+    return unwrap(known(await lower(value)));
+  }
+  return {
+    plain,
+    /** Keeps what it is now. */
+    async capture(value: Expression): Promise<void> {
+      const e = value.expression;
+      if (e.kind !== "captured") throw new Error("not a captured value");
+      const result = await plain(e.of);
+      kept.set(value, Promise.resolve(result));
+    },
+    changed(): void {
+      raw = new Map();
+      lower = lowering(face);
+    },
+  };
+}
+
 /** Each value of an expression, worked out once however often it is used. */
 type Lower = (input: ExpressionInput) => Promise<Scalar>;
 
@@ -299,6 +437,8 @@ interface Face {
   read(read: Read, lower: Lower): Promise<Scalar>;
   orElse(a: Expression, b: Expression, lower: Lower): Promise<Scalar>;
   plainOnly(value: PlainOnly, lower: Lower): Promise<Scalar>;
+  /** A value of a task, which only a step of it has. */
+  step?(value: Expression): Promise<Scalar>;
 }
 
 function lowering(face: Face): Lower {
@@ -308,7 +448,7 @@ function lowering(face: Face): Lower {
     const value = wrap(input);
     let result = done.get(value);
     if (!result) {
-      result = operand(value.expression);
+      result = operand(value);
       done.set(value, result);
     }
     return result;
@@ -316,7 +456,8 @@ function lowering(face: Face): Lower {
   const both = (a: ExpressionInput, b: ExpressionInput) =>
     Promise.all([lower(a), lower(b)]);
 
-  async function operand(e: ExpressionNode): Promise<Scalar> {
+  async function operand(value: Expression): Promise<Scalar> {
+    const e = value.expression;
     switch (e.kind) {
       case "known":
         return constOperand(e.value);
@@ -364,6 +505,11 @@ function lowering(face: Face): Lower {
         return face.orElse(wrap(e.a), wrap(e.b), lower);
       case "plainOnly":
         return face.plainOnly(e, lower);
+      case "computed":
+      case "captured":
+        if (!face.step)
+          throw new ErrorException("a value of a task is for its steps only");
+        return face.step(value);
     }
   }
   return lower;

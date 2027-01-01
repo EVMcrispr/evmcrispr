@@ -168,3 +168,4 @@ export {
   type SmartLoopFrame,
   smartBranchScope,
 } from "./smart-types";
+export { captured, checkStepValue, computed, stepValues } from "./value";

@@ -161,6 +161,7 @@ export {
   plainOnly,
   pow,
   read,
+  type StepValue,
   sub,
   targetValue,
   type ValueHelperConfig,
