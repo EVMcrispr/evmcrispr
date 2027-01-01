@@ -1,3 +1,4 @@
+import { isRuntimeValue, kindOf } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -17,7 +18,7 @@ async function resolve(expression: string, type: string) {
   const { operand, ctx } = await compileExpression(expression, {
     module: "lang",
   });
-  if (operand.kind !== "call") throw new Error("expected live expression");
+  if (!isRuntimeValue(operand)) throw new Error("expected live expression");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -44,7 +45,7 @@ describe("arithmetic and bytes parity gaps", () => {
         "int256",
       );
       expect(result.value).toBe(expected);
-      expect(result.operand.cat).toBe("Int");
+      expect(kindOf(result.operand)).toBe("Int");
     }
   });
   test("signed sums revert on checked overflow", async () => {
@@ -95,7 +96,7 @@ describe("arithmetic and bytes parity gaps", () => {
         `${SOURCE}::{value()(bytes)}`,
       );
       const operand = cmpCombine(ctx, "Eq", source, constOperand(literal));
-      if (operand.kind !== "call") throw new Error("expected live comparison");
+      if (!isRuntimeValue(operand)) throw new Error("expected live comparison");
       const { data } = await client.call({
         to: ctx.core,
         data: encodeResolve(operand.param),

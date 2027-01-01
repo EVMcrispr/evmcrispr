@@ -10,6 +10,9 @@ import {
   fixedArg,
   hashParamOf,
   isBangHelperNode,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   rawParam,
   toWord,
@@ -96,24 +99,22 @@ export default defineHelper({
         "@predictClone! salt",
         "bytes32",
       );
-      return {
-        kind: "const",
-        cat: "Address",
-        value: getContractAddress({
+      return address(
+        getContractAddress({
           opcode: "CREATE2",
           from: deployer,
           salt,
           bytecode: cloneInitCode(implementation),
         }),
-      };
+      );
     }
     const o = await compileOperand(ctx, saltNode);
-    if (o.kind !== "call") {
+    if (!isRuntimeValue(o)) {
       throw new ErrorException(
         "@predictClone! could not compile the salt — pass it as a plain constant",
       );
     }
-    if (!["Bytes32", "Int", "Uint"].includes(o.cat))
+    if (!["Bytes32", "Int", "Uint"].includes(kindOf(o)))
       throw new ErrorException(
         "@predictClone! salt must be a bytes32 or integer",
       );
@@ -125,16 +126,15 @@ export default defineHelper({
         keccak256(cloneInitCode(implementation)),
       ]),
     );
-    return {
-      kind: "call",
-      param: wordOpParam(
+    return liveRead(
+      wordOpParam(
         ctx,
         "bitAnd",
         false,
         digest,
         rawParam(toWord((1n << 160n) - 1n)),
       ),
-      cat: "Address",
-    };
+      "address",
+    );
   },
 });

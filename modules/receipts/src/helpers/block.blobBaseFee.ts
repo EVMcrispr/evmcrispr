@@ -91,6 +91,6 @@ export default defineHelper({
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.blobBaseFee! takes no arguments");
-    return opsCall(ctx, encodeOperator("blobBaseFee"), "Uint");
+    return opsCall(ctx, encodeOperator("blobBaseFee"), "uint256");
   },
 });

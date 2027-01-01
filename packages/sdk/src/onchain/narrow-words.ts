@@ -16,6 +16,7 @@
  * call target goes in raw too, since the core checks targets itself.
  */
 import type { AbiParameter, Address } from "viem";
+import { ErrorException } from "../errors";
 import { headWords, isDynamicParam } from "./construct";
 import { encodeNav, encodePick } from "./core";
 import { type InputParam, staticCallParam } from "./erc8211";
@@ -132,3 +133,19 @@ export function registerUnchecked(
 }
 
 export { firstWordOf, uncheckedWord, wordRange } from "./unchecked-words";
+
+/** The ABI owns the result. A word selector indexes the flattened return. */
+export function selectedOutput(
+  outputs: readonly AbiParameter[],
+  word?: bigint,
+): AbiParameter {
+  if (word === undefined && outputs.length === 1) {
+    const output = outputs[0];
+    if (output.type === "tuple" || output.type.endsWith("]"))
+      throw new ErrorException(`expected a scalar return, got ${output.type}`);
+    return output;
+  }
+  const leaf = wordLeaf(outputs, word ?? 0n);
+  if (!leaf) throw new ErrorException("expected a declared ABI return word");
+  return { type: leaf.type };
+}

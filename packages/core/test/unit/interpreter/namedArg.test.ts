@@ -5,7 +5,7 @@ import {
   BindingsSpace,
   NodeType,
   Num,
-  stringValue,
+  text,
 } from "@evmcrispr/sdk";
 import { rawParam, runtimeValue } from "@evmcrispr/sdk/onchain";
 import { expect } from "@evmcrispr/test-utils";
@@ -37,17 +37,17 @@ describe("Interpreter - named args", () => {
   it("desugars a record literal to an entries array", async () => {
     const result = await interpretArray("[a:1 b:2]");
     expect(result).to.have.length(2);
-    expect(result[0][0]).to.equal("a");
+    expect(result[0][0]).to.deep.equal(text("a"));
     expect(result[0][1].eq(new Num(1n))).to.be.true;
-    expect(result[1][0]).to.equal("b");
+    expect(result[1][0]).to.deep.equal(text("b"));
     expect(result[1][1].eq(new Num(2n))).to.be.true;
   });
 
   it("nests records and arrays as record values", async () => {
     const result = await interpretArray('[meta:[id:1] tags:["x" "y"]]');
-    expect(result[0][0]).to.equal("meta");
-    expect(result[0][1][0][0]).to.equal("id");
-    expect(result[1][1]).to.eql(["x", "y"]);
+    expect(result[0][0]).to.deep.equal(text("meta"));
+    expect(result[0][1][0][0]).to.deep.equal(text("id"));
+    expect(result[1][1]).to.eql([text("x"), text("y")]);
   });
 
   it("throws on mixed record/positional elements", async () => {
@@ -67,7 +67,7 @@ describe("Interpreter - named args", () => {
       name: "opt",
       value: { type: NodeType.StringLiteral, value: "v" },
     } as any);
-    expect(result).to.equal("v");
+    expect(result).to.deep.equal(text("v"));
   });
 
   it("keeps checked types and exact numeric units distinct in the helper cache", () => {
@@ -115,7 +115,7 @@ it("keeps typed values across assignments and nested expression reads", async ()
     Num(1),
     { kind: "Address", value: hex },
   ]);
-  bindings.assignAt(0, "$x", stringValue("String", hex), BindingsSpace.USER);
+  bindings.assignAt(0, "$x", text(hex), BindingsSpace.USER);
   const { interpretValue } = createInterpreter({
     bindings,
     chainId: 0,
@@ -173,4 +173,14 @@ it("leaves a binding intact if its replacement cannot be normalized", () => {
   expect(bindings.getBindingValue("$x", BindingsSpace.USER)).to.deep.equal(
     Num(1),
   );
+});
+
+it("keeps every literal typed when a module interprets a node", async () => {
+  const result = await interpretArray('["text" "0xabc" "0x01" false]');
+  expect(result).to.deep.equal([
+    { kind: "Text", value: "text" },
+    { kind: "Text", value: "0xabc" },
+    { kind: "Bytes", value: "0x01" },
+    false,
+  ]);
 });

@@ -1,8 +1,7 @@
 import { defineValueHelper, plainOnly } from "@evmcrispr/sdk/onchain";
-import type Lending from "..";
 import { notOnchain, requireRead, resolveAdapter } from "../adapters/registry";
 
-export default defineValueHelper<Lending>({
+export default defineValueHelper({
   name: "maxBorrow",
   batchable: false,
   description:
@@ -25,7 +24,7 @@ export default defineValueHelper<Lending>({
         "Lending protocol: AaveV3, Spark or CompoundV3 (default: the best available on the chain)",
     },
   ],
-  fixed: ["token", "adapter"],
+  fixed: ["adapter"],
   value: async ({ account, token, adapter }, module) => {
     const resolved = await resolveAdapter(module, adapter);
     const chainId = await module.getChainId();
@@ -33,8 +32,8 @@ export default defineValueHelper<Lending>({
     if (value) return value(module, chainId, account, token);
     const read = requireRead(resolved, "maxBorrow");
     return plainOnly(
-      [account],
-      (known) => read(module, chainId, known, token),
+      [account, token],
+      (known, asset) => read(module, chainId, known, asset),
       notOnchain(resolved, "maxBorrow"),
     );
   },

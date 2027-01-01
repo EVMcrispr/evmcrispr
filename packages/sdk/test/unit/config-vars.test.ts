@@ -7,6 +7,7 @@ import {
   parseConfigVarName,
   readConfigValue,
 } from "../../src/utils/configVars";
+import { text } from "../../src/utils/value";
 
 function managerWithStd(): BindingsManager {
   return new BindingsManager([
@@ -64,19 +65,19 @@ describe("readConfigValue", () => {
     const bm = managerWithStd();
     bm.setBinding(
       "$std:tokenlist",
-      "https://tokens.honeyswap.org",
+      text("https://tokens.honeyswap.org"),
       BindingsSpace.USER,
       true,
     );
-    expect(readConfigValue(bm, "std", "tokenlist", { chainId: 100 })).toBe(
-      "https://tokens.honeyswap.org",
+    expect(readConfigValue(bm, "std", "tokenlist", { chainId: 100 })).toEqual(
+      text("https://tokens.honeyswap.org"),
     );
   });
 
   it("substitutes placeholders in the declared default", () => {
     const bm = managerWithStd();
-    expect(readConfigValue(bm, "std", "tokenlist", { chainId: 100 })).toBe(
-      "https://api.evmcrispr.com/tokenlist/100",
+    expect(readConfigValue(bm, "std", "tokenlist", { chainId: 100 })).toEqual(
+      text("https://api.evmcrispr.com/tokenlist/100"),
     );
   });
 

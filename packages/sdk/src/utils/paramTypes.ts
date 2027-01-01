@@ -2,15 +2,11 @@ import type { AbiParameter } from "viem";
 import { encodeAbiParameters } from "viem";
 import { ErrorException } from "../errors";
 import { isRuntimeValue, type Live } from "../onchain/smart-types";
-import { coerceAbiValue, tupleValues } from "./encoders";
+import { arrayValues, formatParamType, tupleValues } from "./abiShape";
+import { coerceAbiValue } from "./encoders";
 import { Num } from "./Num";
 import { coerceArgType } from "./schema";
-import { isPositionalArray, named, tupleNames } from "./value";
-
-const typeName = (type: AbiParameter): string =>
-  type.type.startsWith("tuple")
-    ? `(${(type as { components: readonly AbiParameter[] }).components.map(typeName).join(",")})${type.type.slice(5)}`
-    : type.type;
+import { named, tupleNames } from "./value";
 
 type ResolveLive = (type: AbiParameter, value: Live) => unknown;
 
@@ -30,7 +26,7 @@ export function conformToAbi(
   } catch (error) {
     const why = (error as Error).message.split(" (")[0].split("\n")[0];
     throw new ErrorException(
-      `${name} is not a value for ${typeName(type)}: ${why}`,
+      `${name} is not a value for ${formatParamType(type)}: ${why}`,
     );
   }
 }
@@ -41,19 +37,9 @@ function conform(
   live: ResolveLive,
 ): unknown {
   if (isRuntimeValue(value)) return live(type, value);
-  const array = type.type.match(/\[(\d*)\]$/);
-  if (array) {
-    if (!isPositionalArray(value)) throw new ErrorException("expected a list");
-    if (array[1] && value.length !== Number(array[1]))
-      throw new ErrorException(
-        `expected ${array[1]} values, got ${value.length}`,
-      );
-    const item = {
-      ...type,
-      type: type.type.slice(0, -array[0].length),
-    } as AbiParameter;
-    return value.map((one) => conform(item, one, live));
-  }
+  const array = arrayValues(type, value);
+  if (array)
+    return array.items.map((item) => conform(array.element, item, live));
   if (type.type === "tuple") {
     const fields = (type as { components: readonly AbiParameter[] }).components;
     const ordered = tupleValues(fields, value);

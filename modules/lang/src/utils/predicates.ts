@@ -5,13 +5,13 @@ import {
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
-import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
+import { liveArray, liveRead } from "@evmcrispr/sdk/onchain";
 import {
   type ArgSpec,
   arrayLengthParam,
   arrayValuesParam,
   canonicalArgSpec,
-  categoryFromAbiType,
   collectionReadParam,
   compileCollectionCallback,
   compilePredicateTemplate,
@@ -98,7 +98,7 @@ export async function compileQuantifier(
   ctx: CompileCtx,
   node: HelperFunctionNode,
   mode: Mode,
-): Promise<Operand> {
+): Promise<Scalar> {
   const [source, fn] = node.args;
   const array = await typedArrayArg(ctx, source, `${mode}!`);
   const def =
@@ -113,28 +113,25 @@ export async function compileQuantifier(
       fn,
       array.element,
     );
-    return {
-      kind: "call",
-      cat: "Bool",
-      param: overValues(ctx, `${mode}Values`, array, callbackSpec),
-    };
+    return liveRead(
+      overValues(ctx, `${mode}Values`, array, callbackSpec),
+      "bool",
+    );
   }
   const all = mode === "all";
   const reduced = await reduce(ctx, array, fn, all ? REDUCE.All : REDUCE.Any);
-  if (reduced) return { kind: "call", cat: "Bool", param: reduced };
+  if (reduced) return liveRead(reduced, "bool");
 
   const tpl = await compilePredicateTemplate(
     ctx,
     fn,
     `@${mode}!`,
-    categoryFromAbiType(array.element.type),
+    array.element.type,
   );
   // The predicate ignores the accumulator. The first element window may
   // double as its slot because the element wins on overlap.
-  return {
-    kind: "call",
-    cat: "Bool",
-    param: foldParam(
+  return liveRead(
+    foldParam(
       ctx,
       "foldWords",
       array.words,
@@ -145,14 +142,15 @@ export async function compileQuantifier(
       all ? 1n : 0n,
       all ? FOLD_EXIT.All : FOLD_EXIT.Any,
     ),
-  };
+    "bool",
+  );
 }
 
 export async function compileFilter(
   ctx: CompileCtx,
   node: HelperFunctionNode,
   mode: "filter" | "count",
-): Promise<Operand> {
+): Promise<Scalar> {
   const [source, fn] = node.args;
   const array = await typedArrayArg(ctx, source, `${mode}!`);
   const { callbackSpec, output } = await predicateCallback(
@@ -163,7 +161,7 @@ export async function compileFilter(
   );
   if (mode === "count") {
     const reduced = await reduce(ctx, array, fn, REDUCE.Count);
-    if (reduced) return { kind: "call", cat: "Uint", param: reduced };
+    if (reduced) return liveRead(reduced, "uint256");
   }
   if (array.words) {
     const tpl = await wordCallbackTemplate(ctx, fn, [array.element], output, {
@@ -178,13 +176,8 @@ export async function compileFilter(
         tpl.elemOffsets,
       );
       return mode === "count"
-        ? { kind: "call", cat: "Uint", param: wordCountParam(ctx, param) }
-        : {
-            kind: "call",
-            cat: "Bytes",
-            param,
-            collection: { element: array.element, transport: "words" },
-          };
+        ? liveRead(wordCountParam(ctx, param), "uint256")
+        : liveArray(param, { element: array.element, transport: "words" });
     }
   }
   const kept = packedArrayOperand(
@@ -194,13 +187,9 @@ export async function compileFilter(
     { validated: true },
   );
   return mode === "count"
-    ? {
-        kind: "call",
-        cat: "Uint",
-        param: arrayLengthParam(
-          ctx,
-          typedArrayFromOperand(ctx, kept, "count!"),
-        ),
-      }
+    ? liveRead(
+        arrayLengthParam(ctx, typedArrayFromOperand(ctx, kept, "count!")),
+        "uint256",
+      )
     : kept;
 }

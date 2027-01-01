@@ -4,7 +4,7 @@ title: "@crypto:merkle.verify"
 
 Verify a Merkle inclusion proof against a root: with no index the sorted-pair convention (OpenZeppelin MerkleProof), with an index the positional one for unsorted trees.
 
-**On-chain (`@crypto:merkle.verify!`)**: Sorted-pair trees only: the positional (indexed) form has no on-chain face.
+**On-chain (`@crypto:merkle.verify!`)**: Root, leaf and proof may all be live. Sorted-pair trees only: the positional (indexed) form has no on-chain face.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -57,7 +57,7 @@ print "Included:" @crypto:merkle.verify($root 0x33333333333333333333333333333333
 ## On-chain face (@merkle.verify!)
 
 Verify a sorted-pair (OpenZeppelin MerkleProof) inclusion proof at
-assertion time: a live `bytes32[]` proof folds through a
+assertion time. The root and leaf may both be live `bytes32` reads. A live `bytes32[]` proof folds through a
 `foldWords` with the `hashPairSorted(accumulator, sibling)` lambda at
 the canonical 4/36 windows, init = leaf, Full exit — and the reproduced
 root compares against the expected one with `eq`.

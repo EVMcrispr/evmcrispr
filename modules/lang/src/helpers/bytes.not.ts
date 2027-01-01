@@ -1,13 +1,17 @@
 import {
+  bytes,
   defineHelper,
   ErrorException,
   bytes as evmlBytes,
   isHexString,
 } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   constBigInt,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   rawParam,
   toWord,
@@ -29,29 +33,27 @@ export default defineHelper({
     }
     return evmlBytes(toHex(UINT256_MAX ^ BigInt(value)));
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     const o = await compileOperand(ctx, node.args[0]);
-    if (o.kind === "call" && (o.cat === "String" || o.cat === "Bytes")) {
+    if (
+      isRuntimeValue(o) &&
+      (kindOf(o) === "String" || kindOf(o) === "Bytes")
+    ) {
       throw new ErrorException(
         "@bytes.not! complements a single word — a dynamic bytes value has no fixed width to complement",
       );
     }
-    if (!["Bytes32", "Bytes", "Address"].includes(o.cat))
+    if (!["Bytes32", "Bytes", "Address"].includes(kindOf(o)))
       throw new ErrorException("@bytes.not! expects a hex bytes value");
     // There is no NOT opcode in the operator set, and none is needed:
     // complementing is xor against the all-ones word.
     const all = rawParam(toWord(UINT256_MAX));
-    if (o.kind === "const") {
-      return {
-        kind: "const",
-        cat: "Bytes32",
-        value: toHex(UINT256_MAX ^ constBigInt(o), { size: 32 }),
-      };
+    if (!isRuntimeValue(o)) {
+      return bytes(toHex(UINT256_MAX ^ constBigInt(o), { size: 32 }));
     }
-    return {
-      kind: "call",
-      param: wordOpParam(ctx, "bitXor", false, materializeWord(ctx, o), all),
-      cat: "Bytes32",
-    };
+    return liveRead(
+      wordOpParam(ctx, "bitXor", false, materializeWord(ctx, o), all),
+      "bytes32",
+    );
   },
 });

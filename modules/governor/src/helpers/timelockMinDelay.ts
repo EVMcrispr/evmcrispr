@@ -1,8 +1,7 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Governor from "..";
 import { timelockAbi } from "../utils";
 
-export default defineReadHelper<Governor>({
+export default defineReadHelper({
   name: "timelockMinDelay",
   batchable: false,
   description:

@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   canonicalArgSpec,
@@ -62,26 +63,26 @@ export default defineHelper({
       ]);
       return packedArrayOperand(ctx, result, output, { validated: true });
     }
-    return {
-      kind: "call",
-      param: mapWordsParam(
+    return liveArray(
+      mapWordsParam(
         ctx,
         array.words!,
         tpl.target,
         tpl.template,
         tpl.elemOffsets,
       ),
-      cat: "Bytes",
-      collection: {
+      {
         element: output,
         transport: "words",
       },
-      mapOf: {
-        words: array.words!,
-        target: tpl.target,
-        template: tpl.template,
-        elemOffsets: tpl.elemOffsets,
+      {
+        mapOf: {
+          words: array.words!,
+          target: tpl.target,
+          template: tpl.template,
+          elemOffsets: tpl.elemOffsets,
+        },
       },
-    };
+    );
   },
 });

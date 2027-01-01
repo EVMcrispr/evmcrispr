@@ -1,9 +1,8 @@
 import { connectedAccount, defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Superfluid from "..";
 import { superTokenAbi } from "../abis";
 import { superTokenAddress } from "../utils/onchain";
 
-export default defineReadHelper<Superfluid>({
+export default defineReadHelper({
   name: "balance",
   batchable: false,
   description:

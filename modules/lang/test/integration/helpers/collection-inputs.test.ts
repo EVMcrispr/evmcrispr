@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import type { Num } from "@evmcrispr/sdk";
@@ -29,7 +30,7 @@ async function execute(
     module: "lang",
     preamble,
   });
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -418,4 +419,19 @@ test("collection lenses accept fixed arrays and arrays of dynamic elements", asy
       'def @twice! "$x!: number -> number" @calc!($x! * 2)',
     ),
   ).toEqual([-6n, 8n]);
+});
+
+test("literal collections preserve named ABI tuple components", async () => {
+  const output = {
+    type: "tuple[]",
+    components: [
+      { name: "a", type: "uint256" },
+      { name: "b", type: "bool" },
+    ],
+  } as const;
+  const row = { a: 7n, b: true };
+  const data = encodeAbiParameters([output], [[row]]);
+  const preamble = `set $rows @abi.decode("(uint256 a,bool b)[]" ${data} [$])`;
+  for (const expression of ["@reverse!($rows)", "@concat!($rows [])"])
+    expect(await execute(expression, output, preamble)).toEqual([row]);
 });

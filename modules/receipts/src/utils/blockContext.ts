@@ -1,4 +1,3 @@
-import type { Param } from "@evmcrispr/sdk";
 import {
   chainLabel,
   clientFor,
@@ -22,7 +21,7 @@ const BLOCK_TAGS = new Set<BlockTag>([
  */
 export async function blockClientFor(
   module: Module,
-  chainArg?: Param,
+  chainArg?: unknown,
 ): Promise<{ chainId: number; client: PublicClient }> {
   const chainId =
     chainArg !== undefined
@@ -60,7 +59,7 @@ function blockQuery(
 export async function resolveBlock(
   module: Module,
   blockArg?: unknown,
-  chainArg?: Param,
+  chainArg?: unknown,
 ): Promise<Block> {
   const query = blockQuery(blockArg);
   const { chainId, client } = await blockClientFor(module, chainArg);

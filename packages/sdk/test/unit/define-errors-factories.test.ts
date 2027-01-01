@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { DeclaredError } from "../../src/errors";
 import type { Module } from "../../src/Module";
-import type { Operand } from "../../src/onchain/types";
 import type {
   CommandExpressionNode,
   HelperFunctionNode,
@@ -263,15 +262,14 @@ describe("defineHelper declared errors", () => {
     });
 
     const node = helperNode("ctx");
-    expect(await fn(module, node, interpreters)).toBe("ok");
+    expect(await fn(module, node, interpreters)).toEqual(text("ok"));
     expect(seen.node).toBe(node);
     expect(seen.interpreters).toBe(interpreters);
     expect(seen.fail).toBe("function");
   });
 
   it("gives a compile-only helper no fail channel", () => {
-    const compile = async (...args: unknown[]) =>
-      ({ kind: "const", cat: "Uint", value: String(args.length) }) as Operand;
+    const compile = async (...args: unknown[]) => text(String(args.length));
     const fn = defineHelper({
       name: "onchainonly",
       args: [],

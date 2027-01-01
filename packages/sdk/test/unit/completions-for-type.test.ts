@@ -3,6 +3,7 @@ import { BindingsManager } from "../../src/BindingsManager";
 import { BindingsSpace, type Node } from "../../src/types";
 import { Num } from "../../src/utils/Num";
 import { type ArgType, completionsForType } from "../../src/utils/schema";
+import { dataOf } from "../../src/utils/value";
 
 const ADDRESS = "0x0000000000000000000000000000000000000001";
 const variables = {
@@ -21,7 +22,7 @@ const offered = async (type: ArgType, more: object = {}) => {
   for (const [name, value] of Object.entries(variables))
     if (typeof value === "object" && "type" in value)
       bindings.setUnresolved(name, value as Node);
-    else bindings.setBinding(name, value, BindingsSpace.USER);
+    else bindings.setBinding(name, dataOf(value), BindingsSpace.USER);
   const items = await completionsForType(type, {
     bindings,
     cache: new BindingsManager(),

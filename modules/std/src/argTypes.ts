@@ -8,6 +8,7 @@ import {
   tokenSymbolCompletions,
   viemChainById,
 } from "@evmcrispr/sdk";
+import { isAddress } from "viem";
 
 export { resolveChainId } from "@evmcrispr/sdk";
 
@@ -15,6 +16,14 @@ const { MODULE } = BindingsSpace;
 
 export const tokenSymbolArgType: CustomArgTypes[string] = {
   validate(name, input) {
+    if (
+      isTagged(input) &&
+      input.kind === "Text" &&
+      isAddress(input.value, { strict: false })
+    )
+      throw new ErrorException(
+        `${name} must be a token symbol or an address, got text`,
+      );
     const value =
       isTagged(input) && (input.kind === "Text" || input.kind === "Address")
         ? input.value

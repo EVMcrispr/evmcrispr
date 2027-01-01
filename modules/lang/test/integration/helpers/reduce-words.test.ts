@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
@@ -215,13 +216,11 @@ describeParity("@lang reductions", {
       name: "filter keeps the holders at the bound",
       run: `@filter(${HOLDERS} @rich)`,
       compile: `@filter!(${HOLDERS} @rich!)`,
-      decodeAs: "address[]",
     },
     {
       name: "filter against a live bound",
       run: `@filter(${HOLDERS} @aboveStored)`,
       compile: `@filter!(${HOLDERS} @aboveStored!)`,
-      decodeAs: "address[]",
     },
     {
       name: "the length of a filtered array",
@@ -232,13 +231,11 @@ describeParity("@lang reductions", {
       name: "filter over an empty array",
       run: `@filter(${EMPTY} @rich)`,
       compile: `@filter!(${EMPTY} @rich!)`,
-      decodeAs: "address[]",
     },
     {
       name: "map reads the balance of every holder",
       run: `@map(${HOLDERS} @bal)`,
       compile: `@map!(${HOLDERS} @bal!)`,
-      decodeAs: "uint256[]",
     },
     {
       // Signed results keep the signed fold: -6 + 4 - 2 + 14.
@@ -256,7 +253,7 @@ async function collectionCall(expression: string) {
     module: "lang",
     preamble: PREAMBLE,
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const [target, data] = decodeAbiParameters(
     [{ type: "address" }, { type: "bytes" }],
     operand.param.paramData,
@@ -413,7 +410,7 @@ describe("@lang reductions > routing", () => {
       module: "lang",
       preamble: PREAMBLE,
     });
-    expect(operand.kind === "call" && operand.collection?.transport).toBe(
+    expect(isRuntimeValue(operand) && operand.collection?.transport).toBe(
       "abi",
     );
   });
@@ -423,7 +420,7 @@ describe("@lang reductions > routing", () => {
       const { operand, ctx } = await compileExpression(expression, {
         module: "lang",
       });
-      if (operand.kind !== "call") throw new Error("expected a live operand");
+      if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
       const { data } = await client.call({
         to: ctx.core,
         data: encodeResolve(operand.param),

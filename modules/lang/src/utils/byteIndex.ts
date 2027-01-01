@@ -4,8 +4,8 @@ import {
   ErrorException,
   type HelperFunctionNode,
 } from "@evmcrispr/sdk";
-import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
-import { rawParam, toWord } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
+import { liveRead, rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import type { ArgSpec } from "@evmcrispr/sdk/onchain/compiler";
 import { buildCall, callParam } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem } from "viem";
@@ -33,7 +33,7 @@ export async function byteRange(
   ctx: CompileCtx,
   node: HelperFunctionNode,
   helper: `${"str" | "bytes"}.${"slice" | "at"}!`,
-): Promise<Operand> {
+): Promise<Scalar> {
   const [input, start, end] = node.args;
   const source = await byteSource(ctx, helper, input);
   const single = helper.endsWith(".at!");
@@ -65,5 +65,5 @@ export async function byteRange(
     rawParam(toWord(BigInt(ctx.operators))),
     buildCall(ctx, fn, specs),
   );
-  return { kind: "call", param, cat: strings ? "String" : "Bytes" };
+  return liveRead(param, strings ? "string" : "bytes");
 }

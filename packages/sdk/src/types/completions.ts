@@ -1,7 +1,6 @@
 import type { PublicClient } from "viem";
-
 import type { BindingsManager } from "../BindingsManager";
-import type { Param } from "../utils/encoders";
+import type { Value } from "../utils/value";
 import type { CommandExpressionNode, Node, Position } from "./ast";
 
 export type CompletionItemKind = "command" | "helper" | "variable" | "field";
@@ -50,9 +49,14 @@ export type CompletionOverrides = Record<string, ArgCompletionFn>;
 /** Callback that executes a helper with pre-resolved arguments and returns its result. */
 export type HelperResolver = (
   /** `words`: which arguments are barewords, and so may be operators. */
-  helper: { module?: string; name: string; words?: boolean[] },
-  resolvedArgs: string[],
+  helper: {
+    module?: string;
+    name: string;
+    words?: boolean[];
+    argNames?: (string | undefined)[];
+  },
+  resolvedArgs: Value[],
   chainId: number,
   client: PublicClient,
   bindings: BindingsManager,
-) => Promise<Param>;
+) => Promise<Value>;

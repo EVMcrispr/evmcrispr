@@ -79,7 +79,6 @@ export default defineHelper({
       config.registry,
       authorizedProxiesFn,
       [proxyNode],
-      "Address",
       1n,
     );
   },

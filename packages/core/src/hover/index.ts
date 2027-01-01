@@ -752,6 +752,7 @@ function formatVariableValue(
     return rendered == null ? null : truncate(rendered);
   }
 
+  if (isTagged(value)) return truncate(value.value);
   if (typeof value === "string") {
     return truncate(value);
   }
@@ -962,7 +963,11 @@ async function tryRenderAddressFromCache(
     resolveHelper: async () => undefined,
   };
   const { interpretNode } = createInterpreter(interpretCtx);
-  const cached = await interpretNode(node);
+  const resolved = await interpretNode(node);
+  const cached =
+    isTagged(resolved) && resolved.kind === "Address"
+      ? resolved.value
+      : resolved;
   if (typeof cached !== "string" || !isAddress(cached)) return null;
 
   const info = await addressCard(cached as Address, ctx);

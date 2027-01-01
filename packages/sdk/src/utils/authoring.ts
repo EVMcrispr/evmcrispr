@@ -146,6 +146,9 @@ export function validateFields(
       const converted = coerceArgType(item, type);
       const value =
         face === "command" && !resolve ? wholeArg(converted, def) : converted;
+      // Signature hints report both lists and tuples as "array". The ABI
+      // encoder checks the exact shape and orders named tuple fields.
+      if (resolve && type === "array" && Array.isArray(value)) return value;
       if (type !== "any")
         validateArgType(resolve ? `${label}[${i}]` : label, value, type, types);
       return value;

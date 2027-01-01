@@ -39,6 +39,6 @@ export default defineHelper({
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.prevrandao! takes no arguments");
-    return opsCall(ctx, encodeOperator("prevRandao"), "Uint");
+    return opsCall(ctx, encodeOperator("prevRandao"), "uint256");
   },
 });

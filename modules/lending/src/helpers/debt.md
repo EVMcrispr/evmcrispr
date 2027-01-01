@@ -39,8 +39,9 @@ struct, and the balance is read off whatever address that word holds at
 assertion time. A market that migrates its debt token between building a
 batch and executing it is followed rather than cached.
 
-Comet keeps the borrow on the market itself, so it is a single read.
+Both the account and the token may be live. The adapter is fixed.
+Aave and Spark check a live token’s listing before reading its debt.
+Comet keeps the borrow on the first market whose base matches the token.
+A missing market fails the read.
 
-The account may be a live value on either protocol; the token and the
-market resolve at composition time.
 ## See Also

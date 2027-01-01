@@ -1,5 +1,11 @@
-import type { Param } from "@evmcrispr/sdk";
-import { dataOf, defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import type { Data } from "@evmcrispr/sdk";
+import {
+  dataOf,
+  defineHelper,
+  ErrorException,
+  Num,
+  text,
+} from "@evmcrispr/sdk";
 import type Http from "..";
 
 const WILDCARD = Symbol("*");
@@ -79,10 +85,10 @@ function navigatePath(obj: unknown, path: string): unknown {
   return resolve(obj, parsePath(normalized), 0);
 }
 
-export function toParam(value: unknown): Param {
-  if (typeof value === "string") return value;
+export function jsonValue(value: unknown): Data {
+  if (typeof value === "string") return dataOf(value);
   if (typeof value === "boolean") return value;
-  if (value == null) return "null";
+  if (value == null) return text("null");
   if (typeof value === "number") {
     if (Number.isInteger(value)) {
       return Num.fromBigInt(BigInt(value));
@@ -90,8 +96,8 @@ export function toParam(value: unknown): Param {
     return Num.fromDecimalString(value.toString());
   }
   if (typeof value === "bigint") return Num.fromBigInt(value);
-  if (Array.isArray(value)) return value.map(toParam);
-  return JSON.stringify(value);
+  if (Array.isArray(value)) return value.map(jsonValue);
+  return text(JSON.stringify(value));
 }
 
 export default defineHelper({
@@ -122,6 +128,6 @@ export default defineHelper({
       throw new ErrorException(`@json: path "${path}" resolved to undefined`);
     }
 
-    return dataOf(toParam(result));
+    return jsonValue(result);
   },
 });

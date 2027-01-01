@@ -5,7 +5,6 @@ import {
   getAbiItem,
   parseAbiItem,
 } from "viem";
-
 import { ErrorInvalid } from "../errors";
 import {
   hasRuntimeValue,
@@ -13,60 +12,11 @@ import {
   type PlannedCall,
 } from "../onchain/smart-types";
 import type { Address, TransactionAction } from "../types";
+import { arrayValues, tupleValues } from "./abiShape";
 import { isHexString, isNum } from "./args";
 import { Num } from "./Num";
 import { coerceArgType, validateArgType } from "./schema";
-import { StringValue } from "./stringValue";
-import {
-  isPositionalArray,
-  isTagged,
-  named,
-  tupleNames,
-  type Value,
-} from "./value";
-
-export type Param =
-  | string
-  | StringValue
-  | boolean
-  | number
-  | bigint
-  | Num
-  | Live
-  | Param[]
-  | { [key: string]: Param };
-
-/** The value of each field of a tuple, given as a list or by name. Fields
- *  that are missing or left over are an error, never dropped. */
-export function tupleValues(
-  fields: readonly AbiParameter[],
-  value: unknown,
-): unknown[] {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype)
-  )
-    throw new ErrorInvalid("Expected a tuple");
-  const items = Array.isArray(value) ? value : Object.values(value);
-  if (items.length !== fields.length)
-    throw new ErrorInvalid(
-      `Expected a tuple of ${count(fields.length, "value")}, got ${items.length}`,
-    );
-  const keys = Array.isArray(value) ? tupleNames(value) : Object.keys(value);
-  if (!keys) return items;
-  if (!fields.some((f) => f.name))
-    return Array.isArray(value) ? items : named(items, keys);
-  const byName = new Map(keys.map((name, i) => [name, i]));
-  const names = fields.map((field, i) => field.name || String(i));
-  const ordered = names.map((name) => {
-    const at = byName.get(name);
-    if (at === undefined) throw new ErrorInvalid(`Missing tuple field ${name}`);
-    byName.delete(name);
-    return items[at];
-  });
-  return named(ordered, names);
-}
+import { isTagged } from "./value";
 
 /** Integer arguments and their smart-batch previews must use the same word.
  * Plain calculations truncate as before. An explicit unit encodes exactly. */
@@ -74,19 +24,19 @@ export function abiInteger(number: Num): bigint {
   return number.unit === 1n ? number.toBigInt() : number.toScaledBigInt();
 }
 
+/** Viem pads an odd nibble differently in ABI encoding and hexToBytes.
+ * Never choose the padding direction for the caller. */
+export function wholeBytes(hex: string): `0x${string}` {
+  if (hex.length % 2)
+    throw new ErrorInvalid(`expected whole bytes, got ${hex}`);
+  return hex as `0x${string}`;
+}
+
 /** Convert recursively to what the ABI encoder takes. */
 export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
-  const array = type.type.match(/\[(\d*)\]$/);
-  if (array) {
-    if (!isPositionalArray(value)) throw new ErrorInvalid("Expected an array");
-    if (array[1] && value.length !== Number(array[1]))
-      throw new ErrorInvalid(`Expected ${array[1]} array elements`);
-    const element = {
-      ...type,
-      type: type.type.slice(0, -array[0].length),
-    } as AbiParameter;
-    return value.map((entry) => coerceAbiValue(element, entry));
-  }
+  const array = arrayValues(type, value);
+  if (array)
+    return array.items.map((item) => coerceAbiValue(array.element, item));
   if (type.type === "tuple") {
     const fields = (type as { components: readonly AbiParameter[] }).components;
     const values = tupleValues(fields, value);
@@ -120,17 +70,8 @@ export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
       type.type === "bytes32" ? coerceArgType(value, "bytes32") : value;
     if (!isHexString(bytes))
       throw new ErrorInvalid(`must be bytes, got ${value}`);
-    // Viem can turn an odd nibble into different bytes in its ABI encoder
-    // and hexToBytes. Never choose the padding direction for the caller.
-    const hex = String(bytes);
-    if (hex.length % 2)
-      throw new ErrorInvalid(`expected whole bytes, got ${hex}`);
-    return hex;
+    return wholeBytes(String(bytes));
   }
-  if (type.type === "address" && value instanceof StringValue)
-    throw new ErrorInvalid(`must be an address, got ${value}`);
-  if (type.type === "string" && value instanceof StringValue)
-    return value.value;
   if (
     type.type === "string" &&
     (value === true || value === false || Array.isArray(value))
@@ -192,7 +133,7 @@ export const normalizeSignature = (signature: string): string =>
  */
 export const encodeSignatureCall = (
   signature: string,
-  params: (Param | Value)[],
+  params: unknown[],
 ): `0x${string}` => {
   let fnABI: AbiFunction;
   try {
@@ -214,7 +155,7 @@ export function nativeValue(value: unknown): bigint {
 export const encodeAction = (
   target: Address | Live,
   signature: string,
-  params: (Param | Value)[],
+  params: unknown[],
   opts?: {
     value?: bigint | Live;
     from?: Address;
@@ -244,7 +185,7 @@ export const encodeAction = (
   if (hasRuntimeValue(call)) return { plannedCall: call, from: opts?.from };
   const action: TransactionAction = {
     to: target as Address,
-    data: encodeCalldata(fnABI, params as Param[]),
+    data: encodeCalldata(fnABI, params),
   };
   if (opts?.value !== undefined) action.value = opts.value as bigint;
   if (opts?.from !== undefined) action.from = opts.from;
@@ -261,7 +202,7 @@ export const getEncodedCall = (
 
 export const encodeCalldata = (
   abiFn: AbiFunction,
-  params: (Param | Value)[],
+  params: unknown[],
 ): `0x${string}` => {
   const methodName = abiFn.name;
   const encodedParams = coerceAbiArgs(
@@ -297,7 +238,7 @@ export const encodeCalldata = (
  */
 export const encodeConstructorParams = (
   signature: string,
-  params: (Param | Value)[],
+  params: unknown[],
 ): `0x${string}` => {
   const trimmed = signature.trim();
   const fullSignature = trimmed.startsWith("constructor")
@@ -330,7 +271,7 @@ export const encodeConstructorParams = (
  */
 export const encodeParams = (
   inputs: readonly AbiParameter[],
-  params: (Param | Value)[],
+  params: unknown[],
   contextLabel = "params",
 ): `0x${string}` => {
   if (inputs.length !== params.length) {

@@ -32,6 +32,5 @@ export default defineHelper({
       await readTarget(ctx, "admin!", node.args[0]),
       parseAbiItem("function admin() view returns (address)") as AbiFunction,
       [],
-      "Address",
     ),
 });

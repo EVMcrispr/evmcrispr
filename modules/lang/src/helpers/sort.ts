@@ -8,15 +8,16 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
+  liveArray,
   OP_SELECTORS,
   opReadParam,
   opSelector,
   toWord,
 } from "@evmcrispr/sdk/onchain";
 import {
+  abiKind,
   arrayValuesParam,
   canonicalArgSpec,
-  categoryFromAbiType,
   collectionReadParam,
   compileCollectionCallback,
   formatParamType,
@@ -148,7 +149,7 @@ export default defineHelper({
 
     let order: "asc" | "desc" = "asc";
     if (node.args[1]) {
-      const value = await ctx.interpreters.interpretNode(node.args[1]);
+      const value = unwrap(await ctx.interpreters.interpretNode(node.args[1]));
       if (!isDirection(value))
         throw new ErrorException(
           "@sort! order must be asc, desc, or a comparator definition",
@@ -161,7 +162,7 @@ export default defineHelper({
     // order onto unsigned order exactly, so the fix is to flip on the way
     // in and back on the way out: two extra passes, one call per element
     // each, which is why it is only done when the elements are signed.
-    const signed = categoryFromAbiType(elemType) === "Int";
+    const signed = abiKind(elemType) === "Int";
     const flip = (words: typeof payload) => {
       const template: Hex = `0x${opSelector("bitXor").slice(2)}${toWord(0n).slice(2)}${toWord(SIGN_BIT).slice(2)}`;
       return mapWordsParam(ctx, words, ctx.operators, template, [4n]);
@@ -174,11 +175,6 @@ export default defineHelper({
     if (order === "desc") {
       out = opReadParam(ctx, OP_SELECTORS.reverseWords, [out]);
     }
-    return {
-      kind: "call",
-      param: out,
-      cat: "Bytes",
-      collection: { element: { type: elemType }, transport: "words" },
-    };
+    return liveArray(out, { element: { type: elemType }, transport: "words" });
   },
 });

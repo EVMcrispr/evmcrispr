@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { Num } from "@evmcrispr/sdk";
@@ -34,7 +35,7 @@ async function setup(values = [encodeString("a")], validated = true) {
   });
   const input = rawParam(encodeValues(values));
   const operand = packedArrayOperand(ctx, input, element, { validated });
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const array = { param: operand.param, element };
   const resolve = async (param: InputParam) =>
     (await client.call({ to: ctx.core, data: encodeResolve(param) }))

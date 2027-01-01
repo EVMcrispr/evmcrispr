@@ -97,7 +97,7 @@ export default defineHelper({
         args: [getNode(name)],
       }),
       EMPTY_DYNAMIC_RETURN,
-      "Bytes",
+      "bytes",
     );
   },
 });

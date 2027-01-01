@@ -35,8 +35,10 @@ import { lookupOnchainDef, requireLiveParameters } from "./defs";
 import { compileOnchainHelper } from "./dispatch";
 import type { InputParam } from "./erc8211";
 import { FETCHER_TYPE, rawParam } from "./erc8211";
+import { kindOf, liveRead } from "./live";
 import { opSelector, REDUCE_CMP, SIGNED_OVERLOADS } from "./operators";
-import type { Category, CompileCtx, Operand } from "./types";
+import { isRuntimeValue } from "./smart-types";
+import type { CompileCtx, Scalar } from "./types";
 import { firstWordOf } from "./unchecked-words";
 
 /** Shown when a face is handed something that is not a definition. */
@@ -57,8 +59,8 @@ export const ELEMENT_MARKER: Hex = keccak256(
  *  marker word passes through `materializeWord` untouched. The category
  *  is the array's element category, so bool-element predicates
  *  (`@bool!(not $x)`) take their boolean paths. */
-export function elementOperand(cat: Category = "Uint"): Operand {
-  return { kind: "call", param: rawParam(ELEMENT_MARKER), cat };
+export function elementOperand(type = "uint256"): Scalar {
+  return liveRead(rawParam(ELEMENT_MARKER), type);
 }
 
 /** The accumulator's marker, for the folds that carry one. Distinct from
@@ -68,8 +70,8 @@ export const ACCUMULATOR_MARKER: Hex = keccak256(
 );
 
 /** The accumulator placeholder, same shape as {@link elementOperand}. */
-export function accumulatorOperand(cat: Category = "Uint"): Operand {
-  return { kind: "call", param: rawParam(ACCUMULATOR_MARKER), cat };
+export function accumulatorOperand(type = "uint256"): Scalar {
+  return liveRead(rawParam(ACCUMULATOR_MARKER), type);
 }
 
 /** A single-staticcall lambda template: fixed calldata for `target` with
@@ -172,9 +174,9 @@ function findAllWindows(
 function astCapturesOuterElement(node: Node): boolean {
   const pre = (node as unknown as Record<string, unknown>)[
     PRECOMPILED_OPERAND
-  ] as Operand | undefined;
+  ] as Scalar | undefined;
   if (
-    pre?.kind === "call" &&
+    isRuntimeValue(pre) &&
     pre.param.fetcherType === FETCHER_TYPE.RawBytes &&
     pre.param.paramData.toLowerCase() === ELEMENT_MARKER.toLowerCase()
   ) {
@@ -219,7 +221,7 @@ function astCapturesOuterElement(node: Node): boolean {
  */
 export function extractLambdaTemplate(
   ctx: CompileCtx,
-  o: Operand,
+  o: Scalar,
   label: string,
   { direct = false }: { direct?: boolean } = {},
 ): LambdaTemplate {
@@ -229,12 +231,12 @@ export function extractLambdaTemplate(
     );
   };
 
-  if (o.kind !== "call") {
+  if (!isRuntimeValue(o)) {
     return fail("it folded to a build-time constant");
   }
-  if (o.cat === "Bytes" || o.cat === "String") {
+  if (kindOf(o) === "Bytes" || kindOf(o) === "String") {
     return fail(
-      `it produces a ${o.cat} value, and the engine reads ONE return word per element — a bytes/string result's first word is its ABI offset, not the value`,
+      `it produces a ${kindOf(o)} value, and the engine reads ONE return word per element — a bytes/string result's first word is its ABI offset, not the value`,
     );
   }
   if (o.param.fetcherType !== FETCHER_TYPE.StaticCall) {
@@ -367,10 +369,10 @@ const carriesElement = (p: InputParam): boolean =>
  */
 export function splitComparison(
   ctx: CompileCtx,
-  o: Operand,
+  o: Scalar,
 ): WordComparison | undefined {
   if (
-    o.kind !== "call" ||
+    !isRuntimeValue(o) ||
     o.param.fetcherType !== FETCHER_TYPE.StaticCall ||
     o.param.constraints.length !== 0
   )
@@ -439,9 +441,9 @@ export async function compileLambdaTemplate(
   ctx: CompileCtx,
   lambdaNode: Node | undefined,
   label: string,
-  elemCat: Category = "Uint",
+  elementType = "uint256",
   arity = 1,
-): Promise<LambdaTemplate & { operand: Operand }> {
+): Promise<LambdaTemplate & { operand: Scalar }> {
   const supplies =
     arity === 1
       ? "the face supplies the element"
@@ -491,10 +493,10 @@ export async function compileLambdaTemplate(
   const supplied =
     arity === 2
       ? [
-          operandNode(accumulatorOperand(elemCat)),
-          operandNode(elementOperand(elemCat)),
+          operandNode(accumulatorOperand(elementType)),
+          operandNode(elementOperand(elementType)),
         ]
-      : [operandNode(elementOperand(elemCat))];
+      : [operandNode(elementOperand(elementType))];
   const synthetic: HelperFunctionNode = {
     ...lambda,
     args: supplied as never,
@@ -509,15 +511,23 @@ export async function compilePredicateTemplate(
   ctx: CompileCtx,
   predNode: Node | undefined,
   label: string,
-  elemCat: Category = "Uint",
+  elementType = "uint256",
 ): Promise<LambdaTemplate> {
   if (predNode && predNode.type === NodeType.HelperFunctionExpression) {
     // Surface the category error before the template-shape error: a
     // numeric lambda may well be a single call yet still not a predicate.
-    const compiled = await compileLambdaTemplate(ctx, predNode, label, elemCat);
-    if (compiled.operand.kind === "call" && compiled.operand.cat !== "Bool") {
+    const compiled = await compileLambdaTemplate(
+      ctx,
+      predNode,
+      label,
+      elementType,
+    );
+    if (
+      isRuntimeValue(compiled.operand) &&
+      kindOf(compiled.operand) !== "Bool"
+    ) {
       throw new ErrorException(
-        `${label} predicate must evaluate to a boolean, got a ${compiled.operand.cat} value`,
+        `${label} predicate must evaluate to a boolean, got a ${kindOf(compiled.operand)} value`,
       );
     }
     return compiled;

@@ -52,7 +52,6 @@ describeParity("@lang records", {
       name: "flat concatenates two live arrays",
       run: `@flat([${AC} ${BC}])`,
       compile: `@flat!([${AC} ${BC}])`,
-      decodeAs: "uint256[]",
     },
     {
       // Off-chain a zip is an array of PAIRS, so @len counts 3; on-chain it is
@@ -67,13 +66,11 @@ describeParity("@lang records", {
       name: "keys of a zip recovers the first lane",
       run: `@keys(@zip(${AC} ${BC}))`,
       compile: `@keys!(@zip!(${AC} ${BC}))`,
-      decodeAs: "uint256[]",
     },
     {
       name: "values of a zip recovers the second lane",
       run: `@values(@zip(${AC} ${BC}))`,
       compile: `@values!(@zip!(${AC} ${BC}))`,
-      decodeAs: "uint256[]",
     },
     {
       name: "lookup finds a value by its key",
@@ -92,13 +89,11 @@ describeParity("@lang records", {
       name: "enumerate then keys is the index lane",
       run: `@keys(@enumerate(${AC}))`,
       compile: `@keys!(@enumerate!(${AC}))`,
-      decodeAs: "uint256[]",
     },
     {
       name: "enumerate then values is the original array",
       run: `@values(@enumerate(${AC}))`,
       compile: `@values!(@enumerate!(${AC}))`,
-      decodeAs: "uint256[]",
     },
     {
       // @unzip! takes a lane and returns ONE, where the plain face returns
@@ -106,7 +101,6 @@ describeParity("@lang records", {
       name: "unzip lane 0 matches the on-chain single-lane form",
       run: `@at(@unzip(@zip(${AC} ${BC})) 0)`,
       compile: `@unzip!(@zip!(${AC} ${BC}) 0)`,
-      decodeAs: "uint256[]",
     },
   ],
 });

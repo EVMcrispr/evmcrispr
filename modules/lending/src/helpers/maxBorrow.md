@@ -37,9 +37,10 @@ print "Can still borrow:" @lending:maxBorrow(@me 0xe91D153E0b41518A2Ce8Dd3D7944F
 
 Aave-style markets express the read as `availableBorrowsBase ×
 10^decimals ÷ oracle price` — the headroom (word 2 of
-`getUserAccountData`) and the price are live reads, the token's decimals
-are pinned at composition (the token is a constant), and the division is
-one 512-bit mul-div so zero headroom reads 0 with no branch. A zero
+`getUserAccountData`) and the price are live reads. A live token also
+defers its reserve listing check and decimals read until execution.
+A known token keeps its build-time checks. The division uses one
+full-precision multiply and divide. A zero
 oracle price also reads 0, matching the plain face, instead of reverting
 the judge on the division.
 

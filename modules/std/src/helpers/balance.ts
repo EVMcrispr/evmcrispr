@@ -1,10 +1,11 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   callReadOperand,
   coreCall,
   encodeOpRead,
   isLiveArg,
+  liveRead,
   OP_SELECTORS,
   readTarget,
 } from "@evmcrispr/sdk/onchain";
@@ -62,7 +63,7 @@ export default defineHelper({
 
     return Num.fromBigInt(balance);
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     if (node.args.length !== 2) {
       throw new ErrorException(
         "@balance! expects (token account), e.g. @balance!(ETH @me) or @balance!(WETH @me)",
@@ -78,7 +79,7 @@ export default defineHelper({
     // takes both as literals, so the read is the token's own
     // balanceOf(account), constructed when the assertion runs.
     if (typeof token !== "string" || (!native && isLiveArg(ctx, accountNode))) {
-      return callReadOperand(ctx, token, BALANCE_OF_ABI, [accountNode], "Uint");
+      return callReadOperand(ctx, token, BALANCE_OF_ABI, [accountNode]);
     }
     const account = await readTarget(ctx, "balance!", accountNode, (value) => {
       if (typeof value !== "string" || !isAddress(value)) {
@@ -94,16 +95,12 @@ export default defineHelper({
       return coreCall(
         ctx,
         encodeOpRead(ctx.operators, OP_SELECTORS.balance, [account]),
-        "Uint",
+        "uint256",
       );
     }
 
     // Native and ERC-20 both map onto the ERC-8211 BALANCE fetcher
     // (token == 0 reads the native balance).
-    return {
-      kind: "call",
-      param: balanceParam(token, account),
-      cat: "Uint",
-    };
+    return liveRead(balanceParam(token, account), "uint256");
   },
 });

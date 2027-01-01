@@ -3,7 +3,9 @@ import { asNum, ErrorException, isNum, Num } from "@evmcrispr/sdk";
 import {
   type CompileCtx,
   compileOperand,
-  type Operand,
+  isRuntimeValue,
+  kindOf,
+  type Scalar,
 } from "@evmcrispr/sdk/onchain";
 
 /**
@@ -46,16 +48,16 @@ export async function unsignedOperand(
   ctx: CompileCtx,
   node: Node,
   reason: string,
-): Promise<Operand> {
+): Promise<Scalar> {
   const operand = await compileOperand(ctx, node);
-  if (operand.cat === "Uint") return operand;
+  if (kindOf(operand) === "Uint") return operand;
   if (
-    operand.kind === "const" &&
-    operand.cat === "String" &&
-    isNum(operand.value)
+    !isRuntimeValue(operand) &&
+    kindOf(operand) === "String" &&
+    isNum(operand)
   ) {
-    const value = Num(operand.value);
-    if (!value.signed) return { kind: "const", cat: "Uint", value };
+    const value = Num(operand);
+    if (!value.signed) return value;
   }
   throw new ErrorException(reason);
 }

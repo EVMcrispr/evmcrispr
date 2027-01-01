@@ -12,8 +12,13 @@ import { abiBindingKey, fetchAbi } from "./abis";
 import { isBoolean, isHexString, isNum, isString } from "./args";
 import { checkedRange, roundExactInteger } from "./checkedArithmetic";
 import { Num } from "./Num";
-import { StringValue } from "./stringValue";
-import { type Data, dataOf, displayAddress, isTagged } from "./value";
+import {
+  type Data,
+  dataOf,
+  displayAddress,
+  isPositionalArray,
+  isTagged,
+} from "./value";
 import {
   isFunctionSignature,
   isReadAbiSignature,
@@ -72,6 +77,9 @@ export function wrongKeyword(name: string, node: Node): string {
 }
 
 export interface ArgDef {
+  /** Input accepted by a custom compile face when it differs from the plain
+   * face. Exported to hosts that validate live values before dispatch. */
+  compileType?: ArgType;
   /** A parameter of a definition written `$name!`: it accepts a live value. */
   live?: boolean;
   /** A number with decimals makes sense here, such as a percentage. Without
@@ -283,8 +291,9 @@ export function isChainGatewayDef(def: ModuleChainDef): def is ChainGatewayDef {
  */
 export function coerceArgType(value: any, type: ArgType): any {
   if (
-    value instanceof StringValue &&
-    (type === "string" || (type === "bytes" && value.kind === "Bytes"))
+    (type === "read-abi" || type === "write-abi") &&
+    isTagged(value) &&
+    value.kind === "Text"
   )
     return value.value;
   if (type !== "bytes32") return value;
@@ -325,10 +334,10 @@ export function wholeArg(
  */
 export function isRecordValue(value: any): boolean {
   return (
-    Array.isArray(value) &&
+    isPositionalArray(value) &&
     value.every(
       (entry) =>
-        Array.isArray(entry) &&
+        isPositionalArray(entry) &&
         entry.length === 2 &&
         (isString(entry[0]) || isNum(entry[0])),
     )
@@ -371,7 +380,7 @@ export function validateArgType(
       }
       break;
     case "array":
-      if (!Array.isArray(value)) {
+      if (!isPositionalArray(value)) {
         throw new ErrorException(`${name} must be an array, got ${value}`);
       }
       break;

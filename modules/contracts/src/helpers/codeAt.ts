@@ -1,6 +1,7 @@
 import { bytes, defineHelper } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
+  liveRead,
   OP_SELECTORS,
   opReadParam,
   rawParam,
@@ -28,19 +29,18 @@ export default defineHelper({
     const code = await client.getCode({ address });
     return bytes(code ?? "0x");
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     const address = await readTarget(ctx, "codeAt!", node.args[0]);
     // The address may itself be live — a factory's predicted address, or
     // a proxy's implementation — so it materializes as a word rather
     // than resolving here.
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.code, [
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.code, [
         typeof address === "string"
           ? rawParam(toWord(BigInt(address)))
           : address,
       ]),
-      cat: "Bytes",
-    };
+      "bytes",
+    );
   },
 });

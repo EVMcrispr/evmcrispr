@@ -7,7 +7,7 @@ import { resolveSuperToken } from "./supertoken";
 
 /** The `token` argument of a helper, as the SuperToken's address. */
 export async function superTokenAddress(
-  token: string,
+  token: unknown,
   module: Module,
 ): Promise<Address> {
   await requireCore(module);

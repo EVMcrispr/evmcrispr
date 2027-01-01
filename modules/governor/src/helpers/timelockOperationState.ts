@@ -1,10 +1,9 @@
 import { defineValueHelper, read, when } from "@evmcrispr/sdk/onchain";
-import type Governor from "..";
 import { timelockAbi } from "../utils";
 
 const STATES = ["Unset", "Waiting", "Ready", "Done"];
 
-export default defineValueHelper<Governor>({
+export default defineValueHelper({
   name: "timelockOperationState",
   batchable: false,
   description:

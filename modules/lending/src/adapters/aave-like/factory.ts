@@ -1,10 +1,14 @@
 import { ErrorException, encodeAction, sameAddress } from "@evmcrispr/sdk";
 import {
   compileValue,
+  type Expression,
   getSmartCompileContext,
   gt,
   isRuntimeValue,
   mulDiv,
+  ne,
+  orStop,
+  pow,
   read,
   runtimeValue,
   type SmartAmount,
@@ -12,9 +16,9 @@ import {
   when,
 } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
-import { erc20Abi, maxUint256 } from "viem";
+import { erc20Abi, maxUint256, zeroAddress } from "viem";
 import { compoundedApr } from "../../utils/rates";
-import type { LendingAdapter } from "../types";
+import { knownToken, type LendingAdapter } from "../types";
 import { oracleAbi, poolAbi } from "./abis";
 import type { AaveStyleMarket } from "./market";
 import { getMarket, readReserve, readVariableDebt } from "./market";
@@ -35,6 +39,30 @@ export function makeAaveStyleAdapter(
   providers: Record<number, Address>,
 ): LendingAdapter {
   const market: AaveStyleMarket = { name, providers };
+
+  async function listed(
+    module: Parameters<typeof readReserve>[0],
+    chainId: number,
+    pool: Address,
+    token: Address | Expression,
+  ) {
+    const fixed = knownToken(token);
+    if (fixed) await readReserve(module, market, chainId, fixed);
+    return (value: Expression) =>
+      fixed
+        ? value
+        : orStop(
+            value,
+            ne(
+              read(pool, poolAbi, "getReserveData", [token], {
+                word: "aTokenAddress",
+              }),
+              zeroAddress,
+            ),
+            "The token is not listed in this market",
+            "revert",
+          );
+  }
 
   return {
     name,
@@ -112,7 +140,7 @@ export function makeAaveStyleAdapter(
             ctx,
             await this.debt!(module, req.chainId, req.from, req.token),
           );
-          if (debt.kind !== "call")
+          if (!isRuntimeValue(debt))
             throw new ErrorException("expected a runtime debt read");
           amount = await snapshotSmartAmount(
             module,
@@ -199,49 +227,52 @@ export function makeAaveStyleAdapter(
 
     async apy(module, chainId, token, side) {
       const { pool } = await getMarket(module, market, chainId);
-      await readReserve(module, market, chainId, token);
-      return compoundedApr(
-        read(pool, poolAbi, "getReserveData", [token], {
-          word:
-            side === "supply"
-              ? "currentLiquidityRate"
-              : "currentVariableBorrowRate",
-          decimals: 27,
-        }),
+      const checked = await listed(module, chainId, pool, token);
+      return checked(
+        compoundedApr(
+          read(pool, poolAbi, "getReserveData", [token], {
+            word:
+              side === "supply"
+                ? "currentLiquidityRate"
+                : "currentVariableBorrowRate",
+            decimals: 27,
+          }),
+        ),
       );
     },
 
     async maxBorrowValue(module, chainId, account, token) {
       const { pool, oracle } = await getMarket(module, market, chainId);
-      await readReserve(module, market, chainId, token);
-      const client = await module.getClient();
-      const decimals = await client.readContract({
-        address: token,
-        abi: erc20Abi,
-        functionName: "decimals",
-      });
+      const checked = await listed(module, chainId, pool, token);
+      const fixed = knownToken(token);
+      const scale = fixed
+        ? 10n **
+          BigInt(
+            await (await module.getClient()).readContract({
+              address: fixed,
+              abi: erc20Abi,
+              functionName: "decimals",
+            }),
+          )
+        : pow(10n, read(token, erc20Abi, "decimals"));
       // What is left to borrow and the price are in the market's base currency
       // (8 decimals on every listed chain), so the units cancel.
       const available = read(pool, poolAbi, "getUserAccountData", [account], {
         word: "availableBorrowsBase",
       });
       const price = read(oracle, oracleAbi, "getAssetPrice", [token]);
-      return when(
-        gt(price, 0n),
-        mulDiv(available, 10n ** BigInt(decimals), price),
-        0n,
-      );
+      return checked(when(gt(price, 0n), mulDiv(available, scale, price), 0n));
     },
 
     async debt(module, chainId, account, token) {
       const { pool } = await getMarket(module, market, chainId);
-      await readReserve(module, market, chainId, token);
+      const checked = await listed(module, chainId, pool, token);
       // The debt token is read with the balance, so a market that changes it
       // before the assertion runs is followed.
       const debtToken = read(pool, poolAbi, "getReserveData", [token], {
         word: "variableDebtTokenAddress",
       });
-      return read(debtToken, erc20Abi, "balanceOf", [account]);
+      return checked(read(debtToken, erc20Abi, "balanceOf", [account]));
     },
   };
 }

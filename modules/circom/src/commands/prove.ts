@@ -4,6 +4,7 @@ import {
   downloadProgress,
   ErrorException,
   phrase,
+  text,
 } from "@evmcrispr/sdk";
 import type Circom from "..";
 import { circuitName, compileCircomCached } from "../utils/circom";
@@ -172,7 +173,10 @@ export default defineCommand({
       },
     );
 
-    module.setVariable(variable, JSON.stringify({ proof, publicSignals }));
+    module.setVariable(
+      variable,
+      text(JSON.stringify({ proof, publicSignals })),
+    );
     const count = publicSignals.length;
     task.done(
       phrase("Proof generated with $count public signal$plural", {

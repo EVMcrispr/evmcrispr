@@ -6,7 +6,9 @@ import {
   scaleOf,
 } from "../../src/onchain/compile";
 import { rawParam, toWord } from "../../src/onchain/erc8211";
-import type { CompileCtx, Operand } from "../../src/onchain/types";
+import { kindOf, liveRead } from "../../src/onchain/live";
+import { isRuntimeValue } from "../../src/onchain/smart-types";
+import type { CompileCtx, Scalar } from "../../src/onchain/types";
 import { Num } from "../../src/utils/Num";
 
 const CORE = "0x00000000000000000000000000000000000a55e7" as const;
@@ -21,34 +23,23 @@ const ctx = {
 
 /** A live read carrying `scale` decimal places — what an Aave ray rate
  *  (27) or a Comet wad rate (18) compiles to. */
-const live = (scale?: number): Operand => ({
-  kind: "call",
-  param: rawParam(toWord(1n)),
-  cat: "Uint",
-  ...(scale === undefined ? {} : { scale }),
-});
+const live = (scale?: number): Scalar =>
+  liveRead(rawParam(toWord(1n)), "uint256", {
+    ...(scale === undefined ? {} : { scale }),
+  });
 
-const constant = (v: string, scale?: number): Operand => ({
-  kind: "const",
-  cat: "Uint",
-  value: Num(v).scale(10n ** BigInt(scale ?? 0)),
-});
+const constant = (v: string, scale?: number): Scalar =>
+  Num(v).scale(10n ** BigInt(scale ?? 0));
 
 describe("operand scale", () => {
   it("uses the same signedness for folded and live arithmetic", () => {
-    const signed: Operand = {
-      kind: "const",
-      cat: "Int",
-      value: Num(1).scale(10n),
-    };
+    const signed: Scalar = Num(1).scale(10n).withSigned(true);
     for (const op of ["Add", "AbsDiff"] as const) {
       const folded = arithCombine(ctx, op, signed, constant("2"));
       const result = arithCombine(ctx, op, signed, live(1));
-      expect(folded.cat).toBe(result.cat);
+      expect(kindOf(folded)).toBe(kindOf(result));
       expect(
-        folded.kind === "const" &&
-          folded.value instanceof Num &&
-          folded.value.signed,
+        !isRuntimeValue(folded) && folded instanceof Num && folded.signed,
       ).toBe(op === "Add");
     }
   });
@@ -62,8 +53,8 @@ describe("operand scale", () => {
     // The point of the whole mechanism: 0.05 against a ray read is the
     // WHOLE number 5e25, so nothing has to be rounded.
     const out = cmpCombine(ctx, "Gt", live(27), constant("0.05"));
-    expect(out.kind).toBe("call");
-    expect(out.cat).toBe("Bool");
+    expect(isRuntimeValue(out)).toBe(true);
+    expect(kindOf(out)).toBe("Bool");
   });
 
   it("keeps a fraction exact when the scale absorbs its denominator", () => {
@@ -95,16 +86,16 @@ describe("operand scale", () => {
     // Plain integer exp would multiply the scale in too and leave the
     // word after about four steps; rpow divides the unit back out.
     const out = arithCombine(ctx, "Exp", live(18), constant("3"));
-    expect(out.kind).toBe("call");
+    expect(isRuntimeValue(out)).toBe(true);
     expect(scaleOf(out)).toBe(18);
   });
 
   it("folds a scaled exponentiation of constants exactly", () => {
     // 1.5^2 = 2.25 in wad, not the integer cube of 1.5e18.
     const out = arithCombine(ctx, "Exp", constant("1.5", 18), constant("2"));
-    expect(out.kind).toBe("const");
-    expect(String((out as { value: Num }).value)).toBe("2.25");
-    expect(out.kind === "const" && constBigInt(out)).toBe(2250000000000000000n);
+    expect(isRuntimeValue(out)).toBe(false);
+    expect(String(out)).toBe("2.25");
+    expect(!isRuntimeValue(out) && constBigInt(out)).toBe(2250000000000000000n);
     expect(scaleOf(out)).toBe(18);
   });
 
@@ -132,17 +123,13 @@ describe("operand scale", () => {
       constant("0.05", 18),
       constant("1", 27),
     );
-    expect(out).toEqual({
-      kind: "const",
-      cat: "Uint",
-      value: Num("1.05").scale(10n ** 27n),
-    });
-    expect(out.kind === "const" && constBigInt(out)).toBe(105n * 10n ** 25n);
+    expect(out).toEqual(Num("1.05").scale(10n ** 27n));
+    expect(!isRuntimeValue(out) && constBigInt(out)).toBe(105n * 10n ** 25n);
   });
 
   it("folds two scaled constants without losing the scale", () => {
     const out = arithCombine(ctx, "Add", constant("2", 18), constant("3", 18));
-    expect(out.kind).toBe("const");
+    expect(isRuntimeValue(out)).toBe(false);
     expect(scaleOf(out)).toBe(18);
   });
 });

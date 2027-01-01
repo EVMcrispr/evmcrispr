@@ -44,6 +44,7 @@ import {
   type ArgDef,
   type ArgType,
   coerceArgType,
+  findAbiArgForRest,
   type OptDef,
   validateArgType,
   wholeArg,
@@ -237,9 +238,10 @@ export function defineCommand<
       const fieldValue = async (
         node: import("../types").Node,
         runtime = false,
+        abiInput = false,
       ) => {
         if (smartApi && runtime)
-          return smartApi.interpretSmartValue(compileCtx!, node);
+          return smartApi.interpretSmartValue(compileCtx!, node, abiInput);
         const value = await interpretNode(node);
         if (smartTypes?.hasRuntimeValue(value))
           throw new ErrorException(
@@ -338,10 +340,11 @@ export function defineCommand<
         // All other types (or unmatched union fallthrough): auto-interpret
         if (def.rest) {
           const restNodes = astArgs.slice(cursor);
+          const abiInput = !!findAbiArgForRest(argDefs, i);
           parsedArgs[def.name] = await evaluateAll(
             interpreters,
             restNodes,
-            (node) => fieldValue(node, def.runtime),
+            (node) => fieldValue(node, def.runtime, abiInput),
           );
           cursor = astArgs.length;
         } else if (astArgs[cursor]) {

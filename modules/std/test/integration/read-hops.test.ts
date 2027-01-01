@@ -183,3 +183,23 @@ describe("std > ::! read hops (resolved)", () => {
     ).to.equal(BigInt(SHORT.length + LONG.length));
   }, 30_000);
 });
+
+it("@bool! converts a quoted boolean to the same constant as @bool", async () => {
+  for (const value of [true, false]) {
+    const { operand } = await compileExpression(`@bool!("${value}")`);
+    expect(operand).to.equal(value);
+  }
+});
+
+it("@bool! converts known text from bindings and nested helpers", async () => {
+  for (const input of [
+    "$word",
+    "@str(false)",
+    '@ifElse!(true ? "false" : "true")',
+  ]) {
+    const { operand } = await compileExpression(`@bool!(${input})`, {
+      preamble: 'set $word "false"',
+    });
+    expect(operand).to.equal(false);
+  }
+});

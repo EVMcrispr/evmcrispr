@@ -7,7 +7,7 @@ import {
   isString,
   Num,
 } from "@evmcrispr/sdk";
-import { wordPartParam } from "@evmcrispr/sdk/onchain";
+import { kindOf, wordPartParam } from "@evmcrispr/sdk/onchain";
 import type { Hex } from "viem";
 import { pad, toHex } from "viem";
 import type Contracts from "..";
@@ -72,11 +72,11 @@ export default defineHelper({
       node.args[1],
       encodeKey,
       (key) => {
-        if (key.cat === "String")
+        if (kindOf(key) === "String")
           throw new ErrorException(
             "@slot.mapping! the key is a string: use @contracts:slot.mapping.string!",
           );
-        if (key.cat === "Bytes")
+        if (kindOf(key) === "Bytes")
           throw new ErrorException(
             "@slot.mapping! cannot take a live key of type bytes",
           );

@@ -1,9 +1,8 @@
 import { encodeSignatureCall } from "@evmcrispr/sdk";
 import { defineValueHelper, read } from "@evmcrispr/sdk/onchain";
-import type AccessControl from "..";
 import { accessManagerAbi } from "../utils";
 
-export default defineValueHelper<AccessControl>({
+export default defineValueHelper({
   name: "operationId",
   batchable: false,
   description:
@@ -38,6 +37,6 @@ export default defineValueHelper<AccessControl>({
     read(manager, accessManagerAbi, "hashOperation", [
       caller,
       target,
-      encodeSignatureCall(signature, params),
+      encodeSignatureCall(signature.value, params),
     ]),
 });

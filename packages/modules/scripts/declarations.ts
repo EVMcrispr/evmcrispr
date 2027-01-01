@@ -89,7 +89,16 @@ for (const Module of entries) {
       .filter(Boolean)
       .join("");
     lines.push(`helper ${name} -> ${type}${flags}`);
-    lines.push(...args(about.helperArgDefs[name] ?? []));
+    const fields: ArgDef[] = about.helperArgDefs[name] ?? [];
+    const compiled: ArgDef[] | undefined = onchain ? helper.args : undefined;
+    lines.push(
+      ...args(
+        fields.map((field, i) => {
+          const type = compiled?.[i]?.compileType;
+          return type ? { ...field, type } : field;
+        }),
+      ),
+    );
     lines.push(...errors(helper.errors));
   }
   writeFileSync(

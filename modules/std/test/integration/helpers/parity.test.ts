@@ -58,6 +58,8 @@ const NOTE_RETURN = encodeAbiParameters(parseAbiParameters("bytes"), [
 const REPORT_CALL = `${REPORT_MOCK}::{lastReport()(uint256,bytes)}`;
 const BLOB_CALL = `${BLOB_MOCK}::{note()(bytes)}`;
 
+const ADDRESS_MOCK = "0x00000000000000000000000000000000000dec13";
+const ADDRESS_READ = `${ADDRESS_MOCK}::{owner()(address)}`;
 const FIXED_MOCK = "0x00000000000000000000000000000000000dec10";
 const FIXED_CALL = `${FIXED_MOCK}::{encoded()(bytes)}`;
 const FIXED_DATA = "0x00000000000000000000000000000000000dec11";
@@ -112,6 +114,11 @@ describeParity("@std", {
       args: [HOLDER],
     });
     await installConstantMock(client, FIXED_WORD, word);
+    await installConstantMock(
+      client,
+      ADDRESS_MOCK,
+      encodeAbiParameters([{ type: "address" }], [HOLDER]),
+    );
     await installConstantMock(
       client,
       FIXED_MOCK,
@@ -617,6 +624,16 @@ describeParity("@std", {
       name: "encodePacked of constants folds to the plain answer",
       run: `@abi.encodePacked("address,uint256" ${HOLDER} 42)`,
       compile: `@abi.encodePacked!("address,uint256" ${HOLDER} 42)`,
+    },
+    {
+      name: "encodePacked retains all twenty bytes of an address encoded as bytes20",
+      run: `@abi.encodePacked("bytes20" ${HOLDER})`,
+      compile: `@abi.encodePacked!("bytes20" ${ADDRESS_READ})`,
+    },
+    {
+      name: "encodePacked retains a bytes20 value encoded as an address",
+      run: `@abi.encodePacked("address" ${HOLDER})`,
+      compile: `@abi.encodePacked!("address" ${FIXED_READ})`,
     },
     {
       name: "encodePacked splices a live full-width word",

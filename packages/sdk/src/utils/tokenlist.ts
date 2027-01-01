@@ -7,6 +7,7 @@ import {
   type CompletionItem,
 } from "../types";
 import { truncateAddress } from "./format";
+import { text } from "./value";
 import { fetchJson } from "./webRequest";
 
 /** What a token list says about one token, as far as symbols go. */
@@ -94,7 +95,7 @@ export async function tokenSymbolCompletions<
   const cached = ctx.cache.getBindingValue(cacheKey, BindingsSpace.CACHE);
   if (cached) {
     try {
-      return JSON.parse(cached as string) as CompletionItem[];
+      return JSON.parse(String(cached)) as CompletionItem[];
     } catch {
       // Not what was stored: it is asked for again.
     }
@@ -135,7 +136,7 @@ export async function tokenSymbolCompletions<
     }
     ctx.cache.setBinding(
       cacheKey,
-      JSON.stringify(items),
+      text(JSON.stringify(items)),
       BindingsSpace.CACHE,
       false,
       undefined,

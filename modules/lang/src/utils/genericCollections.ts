@@ -1,6 +1,6 @@
 import type { Node } from "@evmcrispr/sdk";
 import { checkedInteger, checkedRange, ErrorException } from "@evmcrispr/sdk";
-import type { CompileCtx, InputParam, Operand } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, InputParam, Scalar } from "@evmcrispr/sdk/onchain";
 import {
   CORE_ABI,
   concatenateResolved,
@@ -8,6 +8,9 @@ import {
   constraint,
   constrainWord,
   encodeNav,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   rawParam,
   staticCallParam,
@@ -17,7 +20,6 @@ import {
   buildCall,
   callParam,
   canonicalArgSpec,
-  categoryFromAbiType,
   compileCheckedExpr,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction, AbiParameter } from "viem";
@@ -30,12 +32,12 @@ export async function indexParam(
   const value = await compileCheckedExpr(ctx, [node]);
   const param = materializeWord(ctx, value);
   const max = (1n << 255n) - 1n;
-  if (value.kind === "const") {
+  if (!isRuntimeValue(value)) {
     if (constBigInt(value) > max)
       throw new ErrorException("Array index must fit int256");
     return param;
   }
-  return value.cat === "Uint"
+  return kindOf(value) === "Uint"
     ? constrainWord(ctx, param, constraint("Lte", max))
     : param;
 }
@@ -75,15 +77,8 @@ export function indexedNav(
 export function typedValueOperand(
   param: InputParam,
   element: AbiParameter,
-): Operand {
-  return {
-    kind: "call",
-    param,
-    cat:
-      element.type.startsWith("tuple") || element.type.includes("[")
-        ? "Bytes"
-        : categoryFromAbiType(element.type),
-    abiType: element,
+): Scalar {
+  return liveRead(param, element, {
     ...(element.type.endsWith("[]")
       ? {
           collection: {
@@ -92,7 +87,7 @@ export function typedValueOperand(
           },
         }
       : {}),
-  };
+  });
 }
 
 import { Num } from "@evmcrispr/sdk";
@@ -124,11 +119,11 @@ export async function genericLane(
   node: Node,
   lane: 0 | 1,
   helper: string,
-): Promise<Operand | undefined> {
+): Promise<Scalar | undefined> {
   if (isBangHelperNode(node)) {
     const operand = await compileOnchainHelper(ctx, node);
     if (
-      operand.kind === "call" &&
+      isRuntimeValue(operand) &&
       operand.collection?.transport === "words" &&
       operand.collection.lanes
     )

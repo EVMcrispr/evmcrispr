@@ -1,5 +1,5 @@
 import { chainLabel, ErrorException, isChainFailure } from "@evmcrispr/sdk";
-import type { Category, CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
 import {
   coreCall,
   encodeChain,
@@ -74,8 +74,8 @@ export async function resolverGatedChain(
   ensNode: Hex,
   callData: Hex,
   emptyReturn: Hex,
-  cat: Category,
-): Promise<Operand> {
+  type: string,
+): Promise<Scalar> {
   const registry = await onchainRegistry(ctx);
   const resolverParam = staticCallParam(
     registry,
@@ -96,7 +96,7 @@ export async function resolverGatedChain(
       rawParam(emptyReturn),
       gated,
     ),
-    cat,
+    type,
   );
 }
 
@@ -143,8 +143,8 @@ export async function universalResolverRead(
   name: string,
   callData: Hex,
   emptyReturn: Hex,
-  cat: Category,
-): Promise<Operand> {
+  type: string,
+): Promise<Scalar> {
   await requireMainnet(ctx, "the Universal Resolver");
   const to = getChainContractAddress({
     chain: mainnet,
@@ -165,7 +165,7 @@ export async function universalResolverRead(
     ctx.core,
     encodeNav(resolved, "(bytes,address)", [0n, PAYLOAD_STEP]),
   );
-  return coreCall(ctx, encodeOrElse(result, rawParam(emptyReturn)), cat);
+  return coreCall(ctx, encodeOrElse(result, rawParam(emptyReturn)), type);
 }
 
 const universalResolverAbi = parseAbi([

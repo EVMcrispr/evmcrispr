@@ -12,6 +12,14 @@ import type Lending from "..";
  */
 export type LendingAdapterKind = "onchain" | "api";
 
+/** Keep the direct market lookup when the helper already knows its token.
+ * The helper's address argument has been validated before this point. */
+export function knownToken(token: Address | Expression): Address | undefined {
+  if (typeof token === "string") return token;
+  const e = token.expression;
+  return e.kind === "known" ? (String(e.value) as Address) : undefined;
+}
+
 export type RateSide = "supply" | "borrow";
 
 export interface LendingActionRequest {
@@ -79,7 +87,7 @@ export interface LendingAdapter {
   apy?(
     module: Lending,
     chainId: number,
-    token: Address,
+    token: Address | Expression,
     side: RateSide,
   ): Promise<Expression>;
   /** How much of a token can still be borrowed, in its base units, for both
@@ -88,7 +96,7 @@ export interface LendingAdapter {
     module: Lending,
     chainId: number,
     account: ExpressionInput,
-    token: Address,
+    token: Address | Expression,
   ): Promise<Expression>;
   /** The same for a protocol that has it only off-chain. Comet prices
    *  collateral by walking every listed asset, and a loop has no composition
@@ -104,6 +112,6 @@ export interface LendingAdapter {
     module: Lending,
     chainId: number,
     account: ExpressionInput,
-    token: Address,
+    token: Address | Expression,
   ): Promise<Expression>;
 }

@@ -197,7 +197,6 @@ export {
   getEncodedCall,
   nativeValue,
   normalizeSignature,
-  type Param,
 } from "./utils/encoders";
 export { normalizeEnsName, resolveName } from "./utils/ens";
 export { describeRevertData, extractRevertData } from "./utils/error-capture";
@@ -310,7 +309,6 @@ export {
   utcLabel,
   wallTime,
 } from "./utils/stages";
-export { stringValue } from "./utils/stringValue";
 export {
   type AddressRef,
   type AmountRef,

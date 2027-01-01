@@ -1,5 +1,6 @@
 import type { Data } from "@evmcrispr/sdk";
 import { checkedInteger, defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   constIntArg,
@@ -114,14 +115,9 @@ export default defineHelper({
       node.args[0],
       "unzip!",
     );
-    return {
-      kind: "call",
-      param: unzipParam(ctx, payload, which),
-      cat: "Bytes",
-      collection: {
-        element: lanes?.[Number(which)] ?? { type: elemType },
-        transport: "words",
-      },
-    };
+    return liveArray(unzipParam(ctx, payload, which), {
+      element: lanes?.[Number(which)] ?? { type: elemType },
+      transport: "words",
+    });
   },
 });

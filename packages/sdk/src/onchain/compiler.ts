@@ -47,7 +47,6 @@ export {
 export {
   applyValueLens,
   branchCompatible,
-  categoryFromAbiType,
   chainArgWithLens,
   cmpCombine,
   compileArgSpecs,
@@ -88,9 +87,6 @@ export {
 export { type ArgSpec, buildCall, callParam } from "./construct";
 export { encodeIsValid, encodeRevertData, LEN_STEP } from "./core";
 export {
-  abiTypeOfCategory,
-  decodeResolved,
-  decodeWord,
   type ResolveOperandOpts,
   resolveCall,
   resolveOperand,
@@ -118,6 +114,7 @@ export {
   type LambdaTemplate,
   splitComparison,
 } from "./lambda";
+export { abiKind, branchAbi } from "./live";
 export { compileMembership } from "./membership";
 export { mapNodes, plainForm, variablesOf } from "./nodes";
 export { FOLD_EXIT, OPERATIONS_ABI, REDUCE, REDUCE_CMP } from "./operators";

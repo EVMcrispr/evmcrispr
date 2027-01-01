@@ -53,7 +53,6 @@ export default defineHelper({
       await safeTarget(ctx, "isOwner!", node.args[1]),
       getAbiItem({ abi: safeAbi, name: "isOwner" }) as AbiFunction,
       [node.args[0]],
-      "Bool",
     );
   },
 });

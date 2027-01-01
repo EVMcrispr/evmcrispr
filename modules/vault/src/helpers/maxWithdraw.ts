@@ -1,8 +1,7 @@
 import { connectedAccount, defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Vault from "..";
 import { erc4626Abi } from "../erc4626";
 
-export default defineReadHelper<Vault>({
+export default defineReadHelper({
   name: "maxWithdraw",
   batchable: false,
   description:

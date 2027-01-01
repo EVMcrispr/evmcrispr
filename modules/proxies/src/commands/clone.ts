@@ -1,4 +1,4 @@
-import { defineCommand, phrase } from "@evmcrispr/sdk";
+import { address, defineCommand, phrase } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { concatHex, getContractAddress, pad } from "viem";
 import type Proxies from "..";
@@ -78,7 +78,7 @@ export default defineCommand({
       action = { data: initCode, from };
     }
 
-    module.setVariable(variable, predicted);
+    module.setVariable(variable, address(predicted));
 
     return report
       .task(

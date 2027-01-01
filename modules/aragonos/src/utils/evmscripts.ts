@@ -167,7 +167,7 @@ export function encodeSmartCallScript(
       ),
     );
     const length = isRuntimeValue(data)
-      ? byteLenParamOf(ctx, data.operand.param)
+      ? byteLenParamOf(ctx, data.param)
       : rawParam(toWord(BigInt((data.length - 2) / 2)));
     parts.push(
       unwrapBytesParam(
@@ -182,7 +182,7 @@ export function encodeSmartCallScript(
     );
     parts.push(
       isRuntimeValue(data)
-        ? unwrapBytesParam(ctx, data.operand.param)
+        ? unwrapBytesParam(ctx, data.param)
         : rawParam(data as `0x${string}`),
     );
   }

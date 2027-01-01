@@ -15,29 +15,18 @@ import type {
   Action,
   BlockExpressionNode,
   DestructureSlot,
+  NamedArgNode,
   Node,
   NodesInterpreters,
   TransactionAction,
 } from "../types";
 import { BindingsSpace, isTransactionAction, NodeType } from "../types";
-import {
-  abiInteger,
-  coerceAbiValue,
-  getEncodedCall,
-  tupleValues,
-} from "../utils/encoders";
+import { arrayDimension, arrayValues, tupleValues } from "../utils/abiShape";
+import { abiInteger, coerceAbiValue, getEncodedCall } from "../utils/encoders";
 import { evaluateAll } from "../utils/evaluateAll";
 import { Num } from "../utils/Num";
 import { withSender } from "../utils/sender";
-import { StringValue } from "../utils/stringValue";
-import type {
-  Bool,
-  Bytes,
-  Data,
-  Address as DataAddress,
-  Text,
-} from "../utils/value";
-import { isPositionalArray } from "../utils/value";
+import { isTagged, named, text } from "../utils/value";
 import { guardAbiInteger } from "./abi-guards";
 import {
   COLLECTIONS_ADDRESS,
@@ -49,15 +38,13 @@ import { typedArrayArg } from "./arrays";
 import { defaultCompileCtx } from "./assertion";
 import { concatenateResolved, encodeArgumentsParam } from "./collections";
 import {
-  categoryFromAbiType,
   compileCallValue,
   compileOperand,
-  constantValue,
   formatParamType,
+  returnWordParam,
 } from "./compile";
 import { headWords, isDynamicParam } from "./construct";
 import { encodeCond, encodeResolve } from "./core";
-import { abiTypeOfCategory } from "./decode";
 import { isBangHelperNode } from "./dispatch";
 import {
   type ComposableExecution,
@@ -70,6 +57,7 @@ import {
   targetParam,
   toWord,
 } from "./erc8211";
+import { kindOf } from "./live";
 import {
   hasRuntimeValue,
   isRuntimeValue,
@@ -79,7 +67,8 @@ import {
   type SmartBatchStep,
   type SmartBatchValue,
 } from "./smart-types";
-import type { CompileCtx, Operand } from "./types";
+import type { CompileCtx } from "./types";
+import { wordRange } from "./unchecked-words";
 import { constrainWord } from "./word-constraints";
 
 /** Biconomy ERC-8211 executor, revision 6233263800be445c99269f014a54cf99690ec333. */
@@ -91,67 +80,22 @@ export const COMPOSABLE_STORAGE_ABI = parseAbi([
   "function readStorage(bytes32 namespace, bytes32 slot) view returns (bytes32)",
 ]);
 
-function category(type: AbiParameter): Operand["cat"] {
-  if (/^bytes\d+$/.test(type.type)) return "Bytes32";
-  if (type.type.includes("[") || type.type.startsWith("tuple")) return "Bytes";
-  return categoryFromAbiType(type.type);
-}
+import { checkBatch, runtimeValue, scopeLive } from "./live";
+import type { PlanRead } from "./smart-types";
 
-// Literal declarations narrow the result. A dynamic ABI stays heterogeneous.
-type AbiData<T extends string> =
-  T extends `${infer Item}[${string}]${infer Tail}`
-    ? AbiData<`${Item}${Tail}`>[]
-    : T extends "tuple"
-      ? Data[]
-      : T extends "bool"
-        ? Bool
-        : T extends "address"
-          ? DataAddress
-          : T extends "string"
-            ? Text
-            : T extends `bytes${string}`
-              ? Bytes
-              : T extends `int${string}` | `uint${string}`
-                ? Num
-                : Data;
+export { checkBatch, runtimeValue } from "./live";
 
-export function runtimeValue<const A extends AbiParameter>(
-  param: InputParam,
-  abiType: A,
-  batchId: Hex,
-): Live<AbiData<A["type"]>>;
-export function runtimeValue(
-  param: InputParam,
-  abiType: AbiParameter,
-  batchId: Hex,
-): Live {
-  return liveFromOperand(
-    { kind: "call", param, cat: category(abiType), abiType },
+function planRead(value: Live): PlanRead {
+  const { kind, batchId, abiType, output, ...source } = value;
+  if (batchId === null)
+    throw new ErrorException("runtime values require a smart batch");
+  return structuredClone({
+    kind,
     batchId,
-  );
-}
-
-/** Compiled expressions already carry their type, scale and constraints. */
-export function liveFromOperand(
-  operand: Operand & { kind: "call" },
-  batchId: Hex,
-): Live {
-  return Object.defineProperty(
-    {
-      kind: "runtime-value",
-      operand,
-      abiType: operand.abiType ?? { type: abiTypeOfCategory(operand.cat) },
-      batchId,
-    } as Live,
-    Symbol.toPrimitive,
-    {
-      value() {
-        throw new ErrorException(
-          "runtime values cannot be coerced at build time; use an on-chain helper (!) in a runtime-capable field",
-        );
-      },
-    },
-  );
+    abiType,
+    operand: { kind: "call", ...source, cat: kindOf(value), abiType },
+    ...(output ? { output } : {}),
+  });
 }
 
 export function runtimeBinding(ctx: CompileCtx, node: Node): Live | undefined {
@@ -172,6 +116,7 @@ export function runtimeBinding(ctx: CompileCtx, node: Node): Live | undefined {
 export async function interpretSmartValue(
   ctx: CompileCtx,
   node: Node,
+  abiInput = false,
 ): Promise<any> {
   if (node.type === NodeType.DestructurePattern) {
     const resolve = async (slot: DestructureSlot): Promise<any> =>
@@ -197,13 +142,10 @@ export async function interpretSmartValue(
     if (hasRuntimeValue(composite)) {
       const validate = (value: any): void => {
         if (isRuntimeValue(value)) {
-          if (
-            value.batchId !==
-            ctx.interpreters.batchContext?.smartState?.plan.salt
-          )
-            throw new ErrorException(
-              "runtime value belongs to a different smart batch",
-            );
+          checkBatch(
+            value,
+            ctx.interpreters.batchContext?.smartState?.plan.salt,
+          );
         } else if (value && typeof value === "object")
           Object.values(value).forEach(validate);
       };
@@ -213,23 +155,33 @@ export async function interpretSmartValue(
   }
   if (node.type === NodeType.ArrayExpression) {
     const elements = (node as any).elements as Node[];
-    if (elements?.every((n) => n.type === NodeType.NamedArg)) {
-      return Object.fromEntries(
-        await evaluateAll(ctx.interpreters, elements, async (n: any) => [
-          n.name,
-          await interpretSmartValue(ctx, n.value),
-        ]),
+    if (elements?.some((n) => n.type === NodeType.NamedArg)) {
+      if (!elements.every((n) => n.type === NodeType.NamedArg))
+        throw new ErrorException(
+          "arrays cannot mix record entries (name:value) with positional elements",
+        );
+      const entries = elements as NamedArgNode[];
+      const items = await evaluateAll(ctx.interpreters, entries, (n) =>
+        interpretSmartValue(ctx, n.value, abiInput),
       );
+      // Only a call signature can make a record literal a named tuple.
+      // Ordinary records retain pair order, including repeated keys.
+      return abiInput
+        ? named(
+            items,
+            entries.map((n) => n.name),
+          )
+        : entries.map((n, i) => [text(n.name), items[i]]);
     }
     return evaluateAll(
       ctx.interpreters,
       (elements ?? node.value ?? []) as Node[],
-      (n) => interpretSmartValue(ctx, n),
+      (n) => interpretSmartValue(ctx, n, abiInput),
     );
   }
   if (isBangHelperNode(node)) {
     const operand = await compileOperand(ctx, node);
-    if (operand.kind === "const") return constantValue(operand);
+    if (!isRuntimeValue(operand)) return operand;
     const salt = ctx.interpreters.batchContext?.smartState?.plan.salt;
     if (!salt) throw new ErrorException("runtime values require a smart batch");
     if (operand.collection) {
@@ -240,7 +192,7 @@ export async function interpretSmartValue(
         salt,
       );
     }
-    return liveFromOperand(operand, salt);
+    return scopeLive(operand, salt);
   }
   // ::! is explicit. Plain :: retains its normal build-time read gate.
   if (node.type === NodeType.CallExpression && (node as any).bang) {
@@ -266,27 +218,19 @@ export function smartValueParam(
   value: any,
 ): InputParam {
   if (isRuntimeValue(value)) {
-    const snapshot =
-      ctx.interpreters.batchContext?.smartState?.snapshots.get(value);
+    const state = ctx.interpreters.batchContext?.smartState;
+    checkBatch(value, state?.plan.salt);
+    const snapshot = state?.snapshots.get(value);
     if (snapshot) return smartValueParam(ctx, type, snapshot);
-    if (value.batchId !== ctx.interpreters.batchContext?.smartState?.plan.salt)
-      throw new ErrorException(
-        "runtime value belongs to a different smart batch",
-      );
     if (
       /^(u?int)(\d*)$/.test(type.type) &&
       /^(u?int)(\d*)$/.test(value.abiType.type)
     ) {
-      if (value.operand.scale)
+      if (value.scale)
         throw new ErrorException(
           "convert scaled runtime values to raw integer units before ABI encoding",
         );
-      return guardAbiInteger(
-        ctx,
-        value.operand.param,
-        value.operand.cat,
-        type.type,
-      );
+      return guardAbiInteger(ctx, value.param, kindOf(value), type.type);
     }
     if (formatParamType(type) !== formatParamType(value.abiType))
       throw new ErrorException(
@@ -296,49 +240,30 @@ export function smartValueParam(
       const max = type.type === "bool" ? 1n : (1n << 160n) - 1n;
       return staticCallParam(
         ctx.core,
-        encodeResolve(
-          constrainWord(ctx, value.operand.param, constraint("Lte", max)),
-        ),
+        encodeResolve(constrainWord(ctx, value.param, constraint("Lte", max))),
       );
     }
-    return value.operand.param;
+    return value.param;
   }
   if (!hasRuntimeValue(value))
     return rawParam(encodeAbiParameters([type], [coerceAbiValue(type, value)]));
-  const array = type.type.match(/\[(\d*)\]$/);
+  const array = arrayValues(type, value);
   if (array) {
-    if (!isPositionalArray(value))
-      throw new ErrorException(`expected ${type.type}`);
-    if (array[1] && value.length !== Number(array[1]))
-      throw new ErrorException(`expected ${array[1]} array elements`);
-    const element = {
-      ...type,
-      type: type.type.slice(0, -array[0].length),
-    } as AbiParameter;
-    // A literal array has a build-time length; encode its typed elements as a tuple,
-    // including the ABI head/length of a dynamic array when appropriate.
-    const members = value.map((v) => smartValueParam(ctx, element, v));
-    if (array[1]) {
-      const body = encodeArgumentsParam(
-        ctx,
-        `(${members.map(() => formatParamType(element)).join(",")})`,
-        members,
-      );
-      if (!isDynamicParam(element)) return body;
-      return concatParams(ctx, [rawParam(toWord(32n)), body]);
-    }
+    const { items, element, length } = array;
+    const members = items.map((v) => smartValueParam(ctx, element, v));
     const body = encodeArgumentsParam(
       ctx,
       `(${members.map(() => formatParamType(element)).join(",")})`,
       members,
     );
-    return concatParams(ctx, [
-      rawParam(`${toWord(32n)}${toWord(BigInt(value.length)).slice(2)}`),
-      body,
-    ]);
+    if (length && !isDynamicParam(element)) return body;
+    const head = length
+      ? toWord(32n)
+      : (`${toWord(32n)}${toWord(BigInt(items.length)).slice(2)}` as const);
+    return concatParams(ctx, [rawParam(head), body]);
   }
-  if (type.type === "tuple") {
-    const fields = (type as any).components as AbiParameter[];
+  if (type.type === "tuple" && "components" in type) {
+    const fields = type.components;
     const values = tupleValues(fields, value);
     const body = encodeArgumentsParam(
       ctx,
@@ -391,14 +316,13 @@ function capturedValue(
       }),
     ),
   );
-  return Object.assign(
-    runtimeValue(
-      words.length === 1 ? words[0] : concatParams(ctx, words),
-      type,
-      plan.salt,
-    ),
-    { output: { step: producer, word: offset } },
-  );
+  // Storage preserves raw return words. Apply the same range and padding
+  // checks as a direct read before any consumer can slice the value.
+  const raw = words.length === 1 ? words[0] : concatParams(ctx, words);
+  const param = wordRange(type.type) ? returnWordParam(ctx, raw, [type]) : raw;
+  return Object.assign(runtimeValue(param, type, plan.salt), {
+    output: { step: producer, word: offset },
+  });
 }
 
 function rejectEnvelope(action: TransactionAction, plan: SmartBatchPlan): void {
@@ -433,11 +357,7 @@ export function smartCondition(ctx: CompileCtx): Live | undefined {
         ? runtimeValue(
             staticCallParam(
               ctx.core,
-              encodeCond(
-                flag.operand.param,
-                condition.operand.param,
-                rawParam(toWord(0n)),
-              ),
+              encodeCond(flag.param, condition.param, rawParam(toWord(0n))),
             ),
             { type: "bool" },
             state.plan.salt,
@@ -519,15 +439,15 @@ export function createSmartBatchState(
         const type = types[n];
         const name = slots[n];
         if (Array.isArray(name)) {
-          const match = type.type.match(/\[(\d+)\]$/);
+          const array = arrayDimension(type);
           const fields =
-            type.type === "tuple"
-              ? (type as any).components
-              : match
-                ? Array.from({ length: Number(match[1]) }, () => ({
-                    ...type,
-                    type: type.type.slice(0, -match[0].length),
-                  }))
+            type.type === "tuple" && "components" in type
+              ? type.components
+              : array?.length
+                ? Array.from(
+                    { length: Number(array.length) },
+                    () => array.element,
+                  )
                 : undefined;
           if (!fields)
             throw new ErrorException(
@@ -724,7 +644,7 @@ export function createSmartBatchState(
             ...staticCallParam(
               ctx.core,
               encodeCond(
-                condition!.operand.param,
+                condition!.param,
                 param,
                 rawParam(
                   param.paramType === PARAM_TYPE.CallData ? "0x" : toWord(0n),
@@ -738,17 +658,27 @@ export function createSmartBatchState(
         const serializableValue = (
           value: any,
           field: string,
+          type?: AbiParameter,
         ): SmartBatchValue => {
           if (isRuntimeValue(value)) {
             dynamicFields.push(field);
+            checkBatch(value, plan.salt);
             // A prior approval snapshot is the value the call actually consumes.
-            return structuredClone(state.snapshots.get(value) ?? value);
+            return planRead(state.snapshots.get(value) ?? value);
           }
           if (value instanceof Num) return abiInteger(value);
-          if (value instanceof StringValue) return value.value;
+          if (isTagged(value)) return value.value;
           if (typeof value === "number") return BigInt(value);
-          if (Array.isArray(value))
-            return value.map((v, n) => serializableValue(v, `${field}[${n}]`));
+          if (type?.type === "tuple" && "components" in type)
+            return tupleValues(type.components, value).map((v, n) =>
+              serializableValue(v, `${field}[${n}]`, type.components[n]),
+            );
+          if (Array.isArray(value)) {
+            const element = type && arrayDimension(type)?.element;
+            return value.map((v, n) =>
+              serializableValue(v, `${field}[${n}]`, element),
+            );
+          }
           if (value && typeof value === "object")
             return Object.fromEntries(
               Object.entries(value).map(([name, v]) => [
@@ -763,18 +693,19 @@ export function createSmartBatchState(
           ? {
               target: serializableValue(call.target, "target") as
                 | Address
-                | Live,
+                | PlanRead,
               abi: call.abi,
               args: call.args.map((value, n) =>
                 serializableValue(
                   value,
                   call.abi.inputs[n]?.name || `arg${n + 1}`,
+                  call.abi.inputs[n],
                 ),
               ),
               value: serializableValue(
                 call.value ?? action.value ?? 0n,
                 "value",
-              ) as bigint | Live,
+              ) as bigint | PlanRead,
               ...(call.rawData ? { rawData: call.rawData } : {}),
               ...(call.rawInput ? { rawInput: call.rawInput } : {}),
             }
@@ -804,7 +735,7 @@ export function createSmartBatchState(
           execution,
           ...(typedCall ? { call: typedCall } : {}),
           dynamicFields,
-          ...(condition ? { condition: condition } : {}),
+          ...(condition ? { condition: planRead(condition) } : {}),
           reads,
           label,
           line: node.loc?.start.line,
@@ -830,6 +761,8 @@ export function createSmartBatchState(
       );
     },
     async snapshot(ctx, value, options) {
+      checkBatch(value, plan.salt);
+      checkBatch(value, ctx.interpreters.batchContext?.smartState?.plan.salt);
       const condition = options?.control ? undefined : smartCondition(ctx);
       const previous = state.snapshots.get(value);
       if (previous) return previous;
@@ -857,18 +790,18 @@ export function createSmartBatchState(
             ? staticCallParam(
                 ctx.core,
                 encodeCond(
-                  condition.operand.param,
-                  value.operand.param,
+                  condition.param,
+                  value.param,
                   rawParam(`0x${"00".repeat(32 * headWords(value.abiType))}`),
                 ),
               )
-            : value.operand.param,
+            : value.param,
         ],
       });
       plan.steps.push({
         kind: "composable",
         label: condition ? "conditional snapshot" : "snapshot runtime value",
-        ...(condition ? { condition: condition } : {}),
+        ...(condition ? { condition: planRead(condition) } : {}),
         execution: {
           functionSig: "0x00000000",
           inputParams: [],
@@ -903,8 +836,7 @@ export function createSmartBatchState(
         0,
         plan.steps.length - 1,
       );
-      if (value.operand.scale !== undefined)
-        captured.operand.scale = value.operand.scale;
+      if (value.scale !== undefined) captured.scale = value.scale;
       // A skipped branch stores a zero fallback, which must never replace an
       // expression used later outside that branch.
       if (!condition) state.snapshots.set(value, captured);

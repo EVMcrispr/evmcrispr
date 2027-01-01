@@ -18,6 +18,9 @@ import {
   rawParam,
   runtimeValue,
   type SmartBatchPlan,
+  smartArithmetic,
+  smartArrayLength,
+  snapshotSmartValue,
   toWord,
 } from "@evmcrispr/sdk/onchain";
 import {
@@ -100,7 +103,7 @@ beforeAll(async () => {
 });
 afterAll(() => process?.kill());
 
-it("resolves packed CallsScript targets and unaligned dynamic calldata exactly on chain", async () => {
+function smartContext() {
   const evm = new Interpreter(tag.registry, {
     account: fixtureOwner.address,
     chainId: 1,
@@ -133,6 +136,42 @@ it("resolves packed CallsScript targets and unaligned dynamic calldata exactly o
       hasActions: false,
     },
   });
+  return { ctx, state, plan, module };
+}
+
+it("rejects foreign and unscoped values before taking a batch snapshot", async () => {
+  const { ctx, state, plan } = smartContext();
+  for (const scope of [null, "0x12"] as const) {
+    const value = runtimeValue(rawParam(toWord(1n)), { type: "uint8" }, scope);
+    await expect(state.snapshot(ctx, value)).rejects.toThrow(
+      /different smart batch/,
+    );
+    expect(plan.steps).toHaveLength(0);
+    expect(state.snapshots.has(value)).toBe(false);
+  }
+});
+
+it("rejects stale inputs before deriving arithmetic, lengths or snapshots", async () => {
+  const { ctx, module, plan } = smartContext();
+  const amount = runtimeValue(rawParam(toWord(1n)), { type: "uint8" }, "0x12");
+  const list = runtimeValue(rawParam(toWord(1n)), { type: "uint8[1]" }, "0x12");
+  await withSmartCompileContext(module, ctx, async () => {
+    await expect(smartArithmetic(module, "+", amount, 1n)).rejects.toThrow(
+      /different smart batch/,
+    );
+    expect(() => smartArrayLength(module, list)).toThrow(
+      /different smart batch/,
+    );
+    const captured = Object.assign(amount, { output: { step: 0, word: 0 } });
+    await expect(snapshotSmartValue(module, [captured])).rejects.toThrow(
+      /different smart batch/,
+    );
+  });
+  expect(plan.steps).toHaveLength(0);
+});
+
+it("resolves packed CallsScript targets and unaligned dynamic calldata exactly on chain", async () => {
+  const { ctx, plan, module } = smartContext();
   for (const length of [0, 1, 31, 32, 33]) {
     const payload = `0x${"ab".repeat(length)}` as const;
     const value = runtimeValue(
@@ -152,7 +191,7 @@ it("resolves packed CallsScript targets and unaligned dynamic calldata exactly o
       throw Error("expected a runtime CallsScript");
     const resolved = await client.call({
       to: CORE_ADDRESS,
-      data: encodeResolve(result.operand.param),
+      data: encodeResolve(result.param),
     });
     const [script] = decodeAbiParameters([{ type: "bytes" }], resolved.data!);
     const data = encodeFunctionData({
@@ -298,6 +337,22 @@ exec ${target} "getAddress() returns (address)" -> [$who!]
 assert @balance!(ETH $who!) == 42
 assert @balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) == 42`);
       expect(receipt.status).toBe("success");
+    });
+    it("checks narrow words before comparing captured values", async () => {
+      const prefix = 0x11223344n << 224n;
+      const check = (word: bigint, type: string, comparison: string) =>
+        submit(`
+exec ${target} "setValue(uint256)" ${word}
+exec ${target} "getValue() returns (${type})" -> [$v!]
+assert $v! ${comparison}`);
+      expect((await check(prefix, "bytes4", "== 0x11223344")).status).toBe(
+        "success",
+      );
+      await expect(
+        check(prefix + 1n, "bytes4", "== 0x11223344"),
+      ).rejects.toThrow();
+      await expect(check(256n, "uint8", "!= 0")).rejects.toThrow();
+      await expect(check(255n, "int8", "> 0")).rejects.toThrow();
     });
     it("compares nested lists captured in smart variables", async () => {
       const receipt = await submit(`

@@ -193,7 +193,7 @@ after a migration, an upgrade or a rotation cannot satisfy.
   by hand. `readTarget(ctx, "<name>!", node, resolve?)` gives the contract as
   a `ReadTarget` (an address, or a parameter resolved on-chain; `resolve`
   keeps a symbol or default lookup for the fixed case).
-  `callReadOperand(ctx, target, abiFn, args, cat, pickWord?)` takes that
+  `callReadOperand(ctx, target, abiFn, args, pickWord?)` takes that
   target and argument NODES, so a live argument needs nothing more than
   passing `node.args[i]`; pass `{ value }` only for something computed at
   composition time. `targetCallParam(ctx, target, data)` is for a helper
@@ -214,7 +214,9 @@ after a migration, an upgrade or a rotation cannot satisfy.
   what decides what is read (a market, a listing) is ordinary code around them,
   and its arguments go in `fixed`. `plainOnly` is what only the plain face can
   do, `show` the name it
-  says for a value, and `orStop` an error the on-chain face reads as zero.
+  says for a value. `orStop` raises a plain error when the live read
+  already gives zero for a missing value. Pass `"revert"` as its fourth
+  argument when the condition must also hold on-chain.
   `chain` is for contracts that are on one chain only. An operation is added when a helper needs it; a loop, or a face that
   reads something else than the other, writes its `compile` by hand, where
   `compileValue` still takes such a value (`@proxies:implementation!`). See
@@ -239,15 +241,12 @@ after a migration, an upgrade or a rotation cannot satisfy.
   fork. Decoder-level tests alone do not show that the constructed read
   returns the right word.
 - **Carry `pickWord` across a rewrite.** A face over a multi-value return
-  picks one word; converting `directReadOperand(..., cat, 0n)` to
-  `callReadOperand` without its last argument compiles, type-checks, and
-  returns the whole pair (it happened to `@acl:pendingDefaultAdmin!`; one
-  existing test caught it).
-- **Known gaps** (values still fixed, to close or to justify): the leaf of
-  `@crypto:merkle.verify!` (the fold lays its seed out as a literal), the
-  token of the `@lending:*!` faces (the adapter picks the market from it
-  off-chain), the group of `@semaphore:verify!`, and a fractional live
-  amount in `@token:amount!` (a live amount is whole tokens).
+  specifies its word as the last argument to `callReadOperand`. Preserve
+  explicit selections, including `0n` as in `@acl:pendingDefaultAdmin!`.
+- **Live inputs** include sorted Merkle leaves, Semaphore group IDs,
+  lending tokens and scaled unsigned token amounts. Keep proof JSON,
+  the adapter and the rate side fixed. CompoundV3 `maxBorrow` still
+  needs a plain collateral loop. See `docs/evml/value-migration.md`.
 - **Fixtures move with the contracts:** after `sync-assertions-bytecode.ts`,
   also run `sync-smart-dependency-hashes.ts`, or every smart-batch test
   fails with "unrecognized smart-batch bytecode".

@@ -31,6 +31,5 @@ export default defineHelper({
       await readTarget(ctx, "beacon!", node.args[0]),
       parseAbiItem("function beacon() view returns (address)") as AbiFunction,
       [],
-      "Address",
     ),
 });

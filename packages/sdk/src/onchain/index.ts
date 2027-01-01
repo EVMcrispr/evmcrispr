@@ -62,6 +62,7 @@ export {
   staticCallParam,
   toWord,
 } from "./erc8211";
+export { kindOf, liveArray, liveRead } from "./live";
 export { firstWordOf, firstWordParam } from "./narrow-words";
 export { encodeOperator, OP_SELECTORS, opSelector } from "./operators";
 export {
@@ -82,7 +83,6 @@ export {
   arrayWordsParam,
   type BytesPart,
   concatParam,
-  directReadOperand,
   wordPartParam,
 } from "./recipes";
 export {
@@ -128,11 +128,12 @@ export {
 } from "./smart-execution";
 export {
   hasRuntimeValue,
+  isPlanRead,
   isRuntimeValue,
   type Live,
   type SmartBatchPlan,
 } from "./smart-types";
-export type { Category, CompileCtx, HelperCompile, Operand } from "./types";
+export type { CompileCtx, HelperCompile, OperatorKind, Scalar } from "./types";
 export {
   add,
   compileValue,

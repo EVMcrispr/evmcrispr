@@ -1,7 +1,6 @@
 import { defineValueHelper, gt, orStop, read } from "@evmcrispr/sdk/onchain";
 import { labelhash, parseAbi } from "viem";
 import { mainnet } from "viem/chains";
-import type Ens from "..";
 import { baseRegistrarMap, requireAddress } from "../addresses";
 import { registered } from "../registered";
 import { eth2LDLabel, isEth2LD } from "../utils";
@@ -10,7 +9,7 @@ const registrarAbi = parseAbi([
   "function nameExpires(uint256 id) view returns (uint256)",
 ]);
 
-export default defineValueHelper<Ens>({
+export default defineValueHelper({
   name: "expiry",
   batchable: false,
   description: "Registration expiry timestamp of a .eth name.",
@@ -26,7 +25,7 @@ export default defineValueHelper<Ens>({
   ],
   fixed: ["name"],
   chain: mainnet.id,
-  value: ({ name }) => {
+  value: ({ name: { value: name } }) => {
     const registrar = requireAddress(
       baseRegistrarMap,
       mainnet.id,

@@ -1,6 +1,6 @@
 import { describe, it } from "bun:test";
 import type { Data } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import { expect } from "chai";
 import type { Address, PublicClient } from "viem";
 
@@ -28,8 +28,6 @@ export interface ParityCase {
    * where the two faces genuinely take different arguments.
    */
   compile: string;
-  /** Fallback type for a packed result with no collection metadata. */
-  decodeAs?: string;
   /** Local helper name (no module prefix, no `!`) this case is about.
    *  Required with `diverges`, which is gated on its `compileDescription`
    *  and its `facesDiffer`. */
@@ -166,9 +164,8 @@ export function describeParity(label: string, config: ParityConfig): void {
         }
 
         const onchain = await attempt(() =>
-          resolveValue(client, compiled.value!.operand as Operand, {
+          resolveValue(client, compiled.value!.operand as Scalar, {
             core: core as Address,
-            decodeAs: c.decodeAs,
           }),
         );
         if (c.reverts) {

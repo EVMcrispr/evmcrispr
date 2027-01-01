@@ -132,7 +132,7 @@ export const batchForwarderActions = async (
                 data: encodeAssertParam(
                   constrainWord(
                     smart,
-                    token.operand.param,
+                    token.param,
                     constraint("Eq", BigInt(feeTokenAddress)),
                   ),
                   "forwarder fee token changed",

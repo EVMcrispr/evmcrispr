@@ -1,4 +1,5 @@
 import { bytes, defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { kindOf } from "@evmcrispr/sdk/onchain";
 import type { Hex } from "viem";
 import { stringToHex } from "viem";
 import type Contracts from "..";
@@ -34,7 +35,7 @@ export default defineHelper({
       node.args[1],
       (key) => stringToHex(String(key)),
       (key) => {
-        if (key.cat !== "String")
+        if (kindOf(key) !== "String")
           throw new ErrorException(
             "@slot.mapping.string! the key is not a string: use @contracts:slot.mapping!",
           );

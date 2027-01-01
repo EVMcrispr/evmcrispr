@@ -13,7 +13,7 @@ import type {
   HelperFunctionNode,
   Node,
 } from "@evmcrispr/sdk";
-import { BindingsSpace, ExitSignal, Num } from "@evmcrispr/sdk";
+import { BindingsSpace, dataOf, ExitSignal, Num } from "@evmcrispr/sdk";
 import type {
   Comparison,
   NodeParser,
@@ -110,7 +110,9 @@ export const runInterpreterCases = async (
         if (res instanceof Num && expected instanceof Num) {
           expect(res.eq(expected), errorMsg).to.be.true;
         } else {
-          expect(res, errorMsg).to.equal(expected);
+          expect(res, errorMsg).to.deep.equal(
+            expected === undefined ? undefined : dataOf(expected),
+          );
         }
       },
     ),

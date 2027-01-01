@@ -6,6 +6,7 @@ import {
   fetchArtifact,
   outsideText,
   phrase,
+  text,
 } from "@evmcrispr/sdk";
 import type Noir from "..";
 import {
@@ -141,7 +142,7 @@ export default defineCommand({
 
     module.setVariable(
       variable,
-      JSON.stringify({ proof, publicInputs, oracle }),
+      text(JSON.stringify({ proof, publicInputs, oracle })),
     );
     const count = publicInputs.length;
     task.done(

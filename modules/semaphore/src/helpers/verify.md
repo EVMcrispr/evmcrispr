@@ -4,7 +4,7 @@ title: "@semaphore:verify"
 
 Check a Semaphore membership proof against a group with the contract's view verifier: no transaction and no nullifier recording.
 
-**On-chain (`@semaphore:verify!`)**: The proof and group id are taken as constants; validity is judged against the group's state when the assertion runs, so a root rotation flips the answer.
+**On-chain (`@semaphore:verify!`)**: The proof JSON must be known when the script is built. The group id and state may both be read when the assertion runs.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -27,13 +27,9 @@ Check a Semaphore membership proof against a group with the contract's view veri
 
 ## On-chain face (@semaphore:verify!)
 
-The proof JSON and group id are taken as composition-time constants — the
-proof tuple is all value types, so the whole verification is one flat
-literal staticcall to the singleton's view `verifyProof`. What the face
-buys over the plain one is WHEN it answers: validity is judged against the
-group's state at assertion time, so a root rotation between composition
-and judgement flips the answer. A group that does not exist reverts the
-judge on both faces.
+The proof JSON determines the tuple encoded when the script is built.
+A live group id can select the group at execution. The singleton judges
+the proof against its current root. A missing group reverts on both faces.
 
 ## See Also
 

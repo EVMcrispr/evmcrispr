@@ -59,13 +59,11 @@ describeParity("@lang lambdas", {
       name: "map doubles every element",
       run: `@map(${ARR} @dbl)`,
       compile: `@map!(${ARR} @dbl!)`,
-      decodeAs: "uint256[]",
     },
     {
       name: "filter keeps the elements above a bound",
       run: `@filter(${ARR} @big)`,
       compile: `@filter!(${ARR} @big!)`,
-      decodeAs: "uint256[]",
     },
     {
       // The bare-name reducer: no accumulator body, the fold does it.

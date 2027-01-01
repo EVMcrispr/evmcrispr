@@ -2,7 +2,6 @@ import type { Abi, AbiFunction, Address, BaseError, Hex } from "viem";
 import { decodeFunctionResult, getContractError } from "viem";
 import type { Module } from "../Module";
 import { clientFor } from "../utils/clients";
-import type { Param } from "../utils/encoders";
 
 /** What a function of a contract answers now to `data`, its call with `args`.
  *  An error is viem's, with the contract's own reason read from `abi`. The
@@ -13,7 +12,7 @@ export async function ask(
   address: Address,
   abi: Abi,
   fn: AbiFunction,
-  args: Param[],
+  args: unknown[],
   data: Hex,
   chain?: number,
 ): Promise<unknown> {

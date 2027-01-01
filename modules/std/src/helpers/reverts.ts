@@ -13,12 +13,13 @@ import {
   chainParam,
   compileOperand,
   coreCall,
+  isRuntimeValue,
+  liveRead,
   staticCallParam,
   unwrapBytesParam,
 } from "@evmcrispr/sdk/onchain";
 import {
   applyValueLens,
-  categoryFromAbiType,
   compileChain,
   encodeIsValid,
   encodeRevertData,
@@ -183,6 +184,7 @@ export default defineHelper({
     {
       name: "call",
       type: "address",
+      compileType: "expression",
       // The framework would resolve this before the helper ran, and the
       // resolution failing IS the answer — so the node arrives unevaluated.
       lazy: true,
@@ -290,11 +292,11 @@ export default defineHelper({
         const chain = await compileChain(ctx, callNode, { voidTail: true });
         return notCombine(
           ctx,
-          coreCall(ctx, encodeIsValid(chainParam(ctx, chain)), "Bool"),
+          coreCall(ctx, encodeIsValid(chainParam(ctx, chain)), "bool"),
         );
       }
       const o = await compileOperand(ctx, callNode);
-      if (o.kind !== "call") {
+      if (!isRuntimeValue(o)) {
         throw new ErrorException(
           "@reverts! needs a live call to probe, got a build-time constant",
         );
@@ -305,7 +307,7 @@ export default defineHelper({
       // `Eq 0` constraint on the raw `isValid` operand — so a bare
       // `assert @reverts!(x)` costs no extra call, and only composition
       // inside `@bool!` materializes the eq.
-      return notCombine(ctx, coreCall(ctx, encodeIsValid(o.param), "Bool"));
+      return notCombine(ctx, coreCall(ctx, encodeIsValid(o.param), "bool"));
     }
 
     const call = checkProbedCall(callNode, clause);
@@ -327,7 +329,7 @@ export default defineHelper({
       // `DidNotRevert`/`UnexpectedRevertData` rather than a flat
       // ConstraintFailed.
       return {
-        ...coreCall(ctx, encodeIsValid(revertDataParam), "Bool"),
+        ...coreCall(ctx, encodeIsValid(revertDataParam), "bool"),
         validOf: revertDataParam,
       };
     }
@@ -346,10 +348,6 @@ export default defineHelper({
       clause.lens,
       `${clause.errorName} error`,
     );
-    return {
-      kind: "call",
-      param: staticCallParam(ctx.core, data),
-      cat: categoryFromAbiType(terminal.type),
-    };
+    return liveRead(staticCallParam(ctx.core, data), terminal);
   },
 });

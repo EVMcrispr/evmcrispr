@@ -1,6 +1,6 @@
 import type { CallExpressionNode, Node } from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
-import type { Category } from "@evmcrispr/sdk/host";
+import type { OperatorKind } from "@evmcrispr/sdk/host";
 import { categoryOf, comparisonIssue } from "@evmcrispr/sdk/host";
 
 /**
@@ -11,7 +11,7 @@ import { categoryOf, comparisonIssue } from "@evmcrispr/sdk/host";
  * expression is refused only when every value it could have is refused when it
  * runs: the rule itself is the evaluator's own.
  */
-export type Kinds = readonly Category[] | undefined;
+export type Kinds = readonly OperatorKind[] | undefined;
 
 export interface TypeIssue {
   from: Node;
@@ -72,7 +72,7 @@ export function kindsOfLiteral(node: Node): Kinds {
   }
 }
 
-const every = (kinds: Kinds, test: (kind: Category) => boolean): boolean =>
+const every = (kinds: Kinds, test: (kind: OperatorKind) => boolean): boolean =>
   !!kinds?.length && kinds.every(test);
 
 /** Why `node` cannot be a condition, or undefined when it could be one. */

@@ -5,7 +5,11 @@ import {
   Num,
   validateArgType,
 } from "@evmcrispr/sdk";
-import { arrayWordsParam, lensedDataOperand } from "@evmcrispr/sdk/onchain";
+import {
+  arrayWordsParam,
+  lensedDataOperand,
+  liveArray,
+} from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { SENTINEL } from "../addresses";
@@ -71,15 +75,13 @@ export default defineHelper({
     const outputs = [{ type: "address[]" }, { type: "address" }] as const;
     // nav to the array component, then the array-face representation:
     // the live words payload with the count from a LEN-sentinel nav.
-    return {
-      kind: "call",
-      param: arrayWordsParam(
+    return liveArray(
+      arrayWordsParam(
         ctx,
         lensedDataOperand(ctx, { param, outputs, path: [0] }),
         "address",
       ),
-      cat: "Bytes",
-      collection: { element: { type: "address" }, transport: "words" },
-    };
+      { element: { type: "address" }, transport: "words" },
+    );
   },
 });

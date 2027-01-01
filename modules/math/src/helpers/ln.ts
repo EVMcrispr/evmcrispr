@@ -6,12 +6,15 @@ import {
   lnWad,
   Num,
 } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   constBigInt,
   constraint,
   constrainWord,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -37,32 +40,29 @@ export default defineHelper({
     checkedRange(integer, true);
     return Num.fromBigInt(lnWad(integer)).withSigned(true);
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     const o = await compileOperand(ctx, node.args[0]);
-    if (o.cat !== "Int" && o.cat !== "Uint")
+    if (kindOf(o) !== "Int" && kindOf(o) !== "Uint")
       throw new ErrorException("@ln! requires a numeric operand");
-    if (o.kind === "const" && constBigInt(o) <= 0n) {
+    if (!isRuntimeValue(o) && constBigInt(o) <= 0n) {
       throw new ErrorException("@ln! is undefined at or below zero");
     }
 
-    if (o.kind === "const") {
+    if (!isRuntimeValue(o)) {
       checkedRange(constBigInt(o), true);
-      return {
-        kind: "const",
-        cat: "Int",
-        value: Num.fromScaled(lnWad(constBigInt(o)), 10n ** 18n, true),
-      };
+      return Num.fromScaled(lnWad(constBigInt(o)), 10n ** 18n, true).withSigned(
+        true,
+      );
     }
     const param = materializeWord(ctx, o);
     const signedParam =
-      o.cat === "Uint"
+      kindOf(o) === "Uint"
         ? constrainWord(ctx, param, constraint("Lte", INT256_MAX))
         : param;
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.lnWad, [signedParam]),
-      cat: "Int",
-      scale: 18,
-    };
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.lnWad, [signedParam]),
+      "int256",
+      { scale: 18 },
+    );
   },
 });

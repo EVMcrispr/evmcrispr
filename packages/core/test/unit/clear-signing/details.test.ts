@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
 import { encodeAction } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
-import { rawParam, runtimeValue } from "@evmcrispr/sdk/onchain";
+import { rawParam } from "@evmcrispr/sdk/onchain";
 import { parseAbi } from "viem";
 import {
   abiDetails,
@@ -18,7 +18,17 @@ import type {
 } from "../../../src/clear-signing/types";
 import { ACCOUNT, runTasks } from "../interpreter/tasks";
 
-const live = runtimeValue(rawParam("0x"), { type: "uint256" }, "0x01");
+const planRead = (type: "uint256" | "address") => ({
+  kind: "runtime-value",
+  abiType: { type },
+  batchId: "0x01",
+  operand: {
+    kind: "call",
+    cat: type === "address" ? "Address" : "Uint",
+    param: rawParam("0x"),
+  },
+});
+const live = planRead("uint256");
 const A = "0x2222222222222222222222222222222222222222";
 const B = "0x3333333333333333333333333333333333333333";
 const AAVE = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2";
@@ -201,11 +211,7 @@ describe("What a transaction does", () => {
       plan: {
         chainId: 1,
         account: ACCOUNT,
-        steps: [
-          step([1n]),
-          step([live]),
-          step([1n], runtimeValue(rawParam("0x"), { type: "address" }, "0x01")),
-        ],
+        steps: [step([1n]), step([live]), step([1n], planRead("address"))],
       },
     } as unknown as Action);
     expect(calls.map((call) => abiDetails(call, names))).toEqual([

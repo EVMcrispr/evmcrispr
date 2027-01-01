@@ -3,22 +3,29 @@ import { parseAbiItem } from "viem";
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import { Num } from "../utils/Num";
-import { isTagged } from "../utils/value";
+import { isTagged, named, tupleNames } from "../utils/value";
 import { canonicalArgSpec } from "./collections";
-import { formatParamType, lensSelectData } from "./compile";
+import { constOperand, formatParamType, lensSelectData } from "./compile";
 import { buildCall, callParam, headWords, isDynamicParam } from "./construct";
 import { encodeNav, encodePick, encodeResolve, LEN_STEP } from "./core";
 import { constraint, staticCallParam, targetParam } from "./erc8211";
+import { scopeLive } from "./live";
 import {
+  checkBatch,
   getSmartCompileContext,
-  liveFromOperand,
   runtimeValue,
   smartValueParam,
 } from "./smart";
 import { isRuntimeValue, type Live } from "./smart-types";
+import type { CompileCtx } from "./types";
 import { constrainWord } from "./word-constraints";
-
 export type SmartAmount = bigint | Live;
+
+export function amountOperand(ctx: CompileCtx, value: SmartAmount) {
+  if (!isRuntimeValue(value)) return constOperand(Num.fromBigInt(value));
+  checkBatch(value, ctx.interpreters.batchContext?.smartState?.plan.salt);
+  return value;
+}
 
 /** Select a typed runtime tuple/array element without evaluating it at build time. */
 export function smartValueElement(
@@ -51,10 +58,11 @@ export function smartValueElement(
     );
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime arrays require a smart batch");
+  checkBatch(value, ctx.interpreters.batchContext?.smartState?.plan.salt);
   return runtimeValue(
     staticCallParam(
       ctx.core,
-      encodeNav(value.operand.param, `(${formatParamType(value.abiType)})`, [
+      encodeNav(value.param, `(${formatParamType(value.abiType)})`, [
         0n,
         BigInt(index),
       ]),
@@ -67,13 +75,14 @@ export function smartValueElement(
 export function smartArrayLength(module: Module, value: Live): SmartAmount {
   const match = value.abiType.type.match(/\[(\d*)\]$/);
   if (!match) throw new ErrorException("expected a runtime array");
-  if (match[1]) return BigInt(match[1]);
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime arrays require a smart batch");
+  checkBatch(value, ctx.interpreters.batchContext?.smartState?.plan.salt);
+  if (match[1]) return BigInt(match[1]);
   return runtimeValue(
     staticCallParam(
       ctx.core,
-      encodeNav(value.operand.param, `(${formatParamType(value.abiType)})`, [
+      encodeNav(value.param, `(${formatParamType(value.abiType)})`, [
         0n,
         LEN_STEP,
       ]),
@@ -89,14 +98,22 @@ export async function snapshotSmartValue(
   value: any,
 ): Promise<any> {
   if (isRuntimeValue(value)) {
-    if (value.output) return value;
+    if (value.output) {
+      checkBatch(
+        value,
+        getSmartCompileContext(module)?.interpreters.batchContext?.smartState
+          ?.plan.salt,
+      );
+      return value;
+    }
     return snapshotSmartAmount(module, value);
   }
   if (Array.isArray(value)) {
     const result = [];
     for (const item of value)
       result.push(await snapshotSmartValue(module, item));
-    return result;
+    const names = tupleNames(value);
+    return names ? named(result, names) : result;
   }
   if (
     value &&
@@ -244,24 +261,16 @@ export async function smartArithmetic(
   const ctx = getSmartCompileContext(module);
   if (!ctx)
     throw new ErrorException("runtime arithmetic requires a smart batch");
-  const { compileCheckedExpr, operandNode, constOperand } = await import(
-    "./compile"
-  );
+  const { compileCheckedExpr, operandNode } = await import("./compile");
   const { NodeType } = await import("../types");
   const operand = await compileCheckedExpr(ctx, [
-    operandNode(
-      isRuntimeValue(left) ? left.operand : constOperand(Num.fromBigInt(left)),
-    ),
+    operandNode(amountOperand(ctx, left)),
     { type: NodeType.Bareword, value: operator === "/" ? "//" : operator },
-    operandNode(
-      isRuntimeValue(right)
-        ? right.operand
-        : constOperand(Num.fromBigInt(right)),
-    ),
+    operandNode(amountOperand(ctx, right)),
   ]);
-  if (operand.kind !== "call")
+  if (!isRuntimeValue(operand))
     throw new ErrorException("expected a runtime arithmetic result");
-  return liveFromOperand(
+  return scopeLive(
     operand,
     ctx.interpreters.batchContext!.smartState!.plan.salt,
   );
@@ -317,7 +326,7 @@ export function smartReadOutput(
     .reduce((total, p) => total + (isDynamicParam(p) ? 1 : headWords(p)), 0);
   // Pick validates returndata length; it cannot turn short data into a stale value.
   return runtimeValue(
-    staticCallParam(ctx.core, encodePick(base.operand.param, BigInt(word))),
+    staticCallParam(ctx.core, encodePick(base.param, BigInt(word))),
     output,
     base.batchId,
   );
@@ -362,7 +371,7 @@ export function smartReadLens(
   if (!ctx) throw new ErrorException("runtime reads require a smart batch");
   const fn = parseAbiItem(`function ${signature}`) as AbiFunction;
   const base = smartRead(module, target, signature, args);
-  const lens = lensSelectData(base.operand.param, fn.outputs, slots, signature);
+  const lens = lensSelectData(base.param, fn.outputs, slots, signature);
   return runtimeValue(
     staticCallParam(ctx.core, lens.data),
     lens.terminal,
@@ -394,14 +403,9 @@ export async function assertSmartComparison(
   if (!ctx)
     throw new ErrorException("runtime assertions require a smart batch");
   const { compileAssertion, assertionAction } = await import("./assertion");
-  const { operandNode, constOperand } = await import("./compile");
+  const { operandNode } = await import("./compile");
   const { NodeType } = await import("../types");
-  const node = (value: SmartAmount) =>
-    operandNode(
-      isRuntimeValue(value)
-        ? value.operand
-        : constOperand(Num.fromBigInt(value)),
-    );
+  const node = (value: SmartAmount) => operandNode(amountOperand(ctx, value));
   const compiled = await compileAssertion(ctx, {
     call: node(left),
     operator,

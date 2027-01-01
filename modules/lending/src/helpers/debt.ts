@@ -1,8 +1,7 @@
 import { defineValueHelper } from "@evmcrispr/sdk/onchain";
-import type Lending from "..";
 import { requireRead, resolveAdapter } from "../adapters/registry";
 
-export default defineValueHelper<Lending>({
+export default defineValueHelper({
   name: "debt",
   batchable: false,
   description:
@@ -23,7 +22,7 @@ export default defineValueHelper<Lending>({
         "Lending protocol: AaveV3, Spark or CompoundV3 (default: the best available on the chain)",
     },
   ],
-  fixed: ["token", "adapter"],
+  fixed: ["adapter"],
   value: async ({ account, token, adapter }, module) => {
     const resolved = await resolveAdapter(module, adapter);
     const read = requireRead(resolved, "debt");

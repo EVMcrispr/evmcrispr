@@ -7,7 +7,12 @@ import {
   text,
 } from "@evmcrispr/sdk";
 import type { BytesPart } from "@evmcrispr/sdk/onchain";
-import { concatParam, rawParam, toWord } from "@evmcrispr/sdk/onchain";
+import {
+  concatParam,
+  liveRead,
+  rawParam,
+  toWord,
+} from "@evmcrispr/sdk/onchain";
 import {
   buildCall,
   callParam,
@@ -87,11 +92,10 @@ export default defineHelper({
               "param" in delimiter.part ? delimiter.part.param : delimiter.part,
             ),
       ]);
-      return {
-        kind: "call",
-        cat: "String",
-        param: callParam(ctx, rawParam(toWord(BigInt(ctx.operators))), call),
-      };
+      return liveRead(
+        callParam(ctx, rawParam(toWord(BigInt(ctx.operators))), call),
+        "string",
+      );
     }
     const elements = (node.args[0] as ArrayExpressionNode)
       .elements as unknown as Node[];
@@ -125,10 +129,6 @@ export default defineHelper({
       constRun = (constRun ?? "") + sep + value;
     }
     flushConstRun();
-    return {
-      kind: "call",
-      param: concatParam(ctx, parts),
-      cat: "String",
-    };
+    return liveRead(concatParam(ctx, parts), "string");
   },
 });

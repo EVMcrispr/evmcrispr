@@ -1,9 +1,8 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import { erc20Abi } from "viem";
-import type Token from "..";
 import { erc20 } from "../erc20";
 
-export default defineReadHelper<Token>({
+export default defineReadHelper({
   name: "totalSupply",
   inTitles: true,
   batchable: false,

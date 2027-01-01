@@ -6,7 +6,7 @@ import {
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
-import { encodeOrElse } from "@evmcrispr/sdk/onchain";
+import { encodeOrElse, isRuntimeValue, kindOf } from "@evmcrispr/sdk/onchain";
 import { compileTypedOperand } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 import { branchResult } from "../utils/branches";
@@ -73,15 +73,15 @@ export default defineHelper({
       );
     }
     const read = await compileTypedOperand(ctx, node.args[0]);
-    if (read.kind !== "call") {
+    if (!isRuntimeValue(read)) {
       throw new ErrorException(
         "@orElse! needs a live read as its first branch, got a build-time constant — a constant cannot revert, so the fallback would be unreachable",
       );
     }
     const second = await compileTypedOperand(ctx, node.args[1]);
     if (
-      second.kind === "const" &&
-      (second.cat === "String" || second.cat === "Bytes")
+      !isRuntimeValue(second) &&
+      (kindOf(second) === "String" || kindOf(second) === "Bytes")
     ) {
       // materializeWord encodes a constant as one raw word; a string or
       // bytes literal is not word-shaped, and the core splices words.

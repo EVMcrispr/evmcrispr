@@ -17,7 +17,6 @@ import type {
   ModuleContext,
   Node,
   NodesInterpreters,
-  Param,
   Value,
 } from "@evmcrispr/sdk";
 import {
@@ -25,6 +24,7 @@ import {
   abiResult,
   type BindingsManager,
   BindingsSpace,
+  bytes,
   ControlFlowSignal,
   checkConfigAccess,
   coerceAbiArgs,
@@ -40,6 +40,7 @@ import {
   Num,
   parseConfigVarName,
   readConfigValue,
+  text,
   tupleNames,
 } from "@evmcrispr/sdk";
 import type {
@@ -63,10 +64,9 @@ import {
   CommandError,
   captureListRequiresFailure,
   ExpressionError,
-  moduleValue,
+  hostValue,
   NodeError,
   noPlainFormMessage,
-  quotedValue,
   resolveCommand,
   resolveErrorCaptures,
   resolveEventCaptures,
@@ -194,7 +194,7 @@ function cacheIdentity(v: Value): unknown {
   if (v instanceof Num)
     return [
       "Num",
-      typeof moduleValue(v),
+      typeof hostValue(v),
       v.signed,
       String(v.unit),
       v.toFractionString(),
@@ -292,7 +292,7 @@ const {
   Signature,
 } = NodeType;
 
-/** Expressions stay typed until a module asks for its current argument format.
+/** Every expression returns an EVML value.
  * Commands, blocks and signatures never become EVML values. */
 export function createInterpreter(ctx: InterpretCtx) {
   async function interpretValues(
@@ -400,8 +400,7 @@ export function createInterpreter(ctx: InterpretCtx) {
             options,
           );
         default: {
-          const value = await interpretValue(n, options);
-          return value === undefined ? undefined : moduleValue(value);
+          return await interpretValue(n, options);
         }
       }
     } catch (err) {
@@ -481,7 +480,7 @@ function interpretLiteral(n: LiteralExpressionNode): unknown {
     case NodeType.BytesLiteral:
       return n.value;
     case NodeType.StringLiteral:
-      return quotedValue(n.value);
+      return n.value.length % 2 ? text(n.value) : n.value;
     case NodeType.NumberLiteral:
       return literalNumber(n as NumericLiteralNode);
     default:
@@ -1214,7 +1213,7 @@ export function makeExecutionResolveCallExpression(
 
       // Direct reads have always exposed a selected top-level bigint
       // as Num. Nested unsigned integers retain viem's host representation.
-      if (result instanceof Num && typeof moduleValue(result) === "bigint")
+      if (result instanceof Num && typeof hostValue(result) === "bigint")
         return Num.fromBigInt(result.toBigInt());
       return result;
     } catch (err) {
@@ -1575,7 +1574,7 @@ export function makeExecuteWithCaptures(
           bindings.assignAt(
             bindings.callDepth ?? 0,
             `$${capture.variable}`,
-            capture.all ? hashes : hashes[hashes.length - 1],
+            capture.all ? hashes.map(bytes) : bytes(hashes[hashes.length - 1]),
             BindingsSpace.USER,
           );
         }
@@ -1716,7 +1715,7 @@ export function makePrewarmResolveHelper(
 
     const localNode = localName === h.name ? h : { ...h, name: localName };
     const helper = await resolveHelperFn(instance.helpers[localName]);
-    return helper(instance, localNode, interpreters) as Promise<Param>;
+    return helper(instance, localNode, interpreters);
   };
 }
 

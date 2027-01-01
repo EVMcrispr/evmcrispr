@@ -1,5 +1,5 @@
 import { address, defineHelper } from "@evmcrispr/sdk";
-import { arrayWordsParam } from "@evmcrispr/sdk/onchain";
+import { arrayWordsParam, liveArray } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { getOwners, safeAbi } from "../utils";
@@ -45,11 +45,9 @@ export default defineHelper({
     // The array-face representation: the getOwners() envelope re-framed
     // as its live words payload (count via a LEN-sentinel nav), so the
     // operand nests into the lang array faces like any nested array face.
-    return {
-      kind: "call",
-      param: arrayWordsParam(ctx, param, "address"),
-      cat: "Bytes",
-      collection: { element: { type: "address" }, transport: "words" },
-    };
+    return liveArray(arrayWordsParam(ctx, param, "address"), {
+      element: { type: "address" },
+      transport: "words",
+    });
   },
 });

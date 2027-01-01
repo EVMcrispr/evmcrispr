@@ -1,8 +1,7 @@
 import { connectedAccount, defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Vault from "..";
 import { erc7540Abi } from "../erc7540";
 
-export default defineReadHelper<Vault>({
+export default defineReadHelper({
   name: "claimableDeposit",
   batchable: false,
   description:

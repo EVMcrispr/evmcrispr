@@ -10,6 +10,9 @@ import {
   compileOperand,
   fixedArg,
   isBangHelperNode,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   rawParam,
   wordOpParam,
@@ -67,34 +70,25 @@ export default defineHelper({
         !isBangHelperNode(indexNode))
     ) {
       const i = elementIndex(await ctx.interpreters.interpretNode(indexNode));
-      return {
-        kind: "const",
-        cat: "Bytes32",
-        value: toHex(BigInt.asUintN(256, BigInt(start) + i), {
+      return bytes(
+        toHex(BigInt.asUintN(256, BigInt(start) + i), {
           size: 32,
         }),
-      };
+      );
     }
     const o = await compileOperand(ctx, indexNode);
-    if (o.kind !== "call") {
+    if (!isRuntimeValue(o)) {
       throw new ErrorException(
         "@slot.array! could not compile the index — pass it as a plain constant",
       );
     }
-    if (o.cat !== "Uint")
+    if (kindOf(o) !== "Uint")
       throw new ErrorException(
         "@slot.array! index must be an unsigned integer",
       );
-    return {
-      kind: "call",
-      param: wordOpParam(
-        ctx,
-        "add",
-        false,
-        rawParam(start),
-        materializeWord(ctx, o),
-      ),
-      cat: "Bytes32",
-    };
+    return liveRead(
+      wordOpParam(ctx, "add", false, rawParam(start), materializeWord(ctx, o)),
+      "bytes32",
+    );
   },
 });

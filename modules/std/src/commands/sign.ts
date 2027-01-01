@@ -1,5 +1,6 @@
 import type { WalletAction } from "@evmcrispr/sdk";
 import {
+  bytes as asBytes,
   defineCommand,
   ErrorException,
   NodeType,
@@ -130,6 +131,6 @@ export default defineCommand({
     })) as string;
     task.done("Signed");
 
-    module.setVariable(varName, signature);
+    module.setVariable(varName, asBytes(signature));
   },
 });

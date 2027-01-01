@@ -1,6 +1,7 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
   activeSimMode,
+  bytes,
   compactAmount,
   defineCommand,
   ErrorException,
@@ -266,7 +267,7 @@ export default defineCommand({
         untilFilled: true,
       });
     rememberReference(module, ref);
-    module.setVariable(variable, hash);
+    module.setVariable(variable, bytes(hash));
     const actions: Action[] = [...setup.calls, provider.create(params)];
     if (native) actions.unshift(wrapAction(chainId, total));
     setup.commit();

@@ -6,12 +6,10 @@ import {
   type Address as ViemAddress,
 } from "viem";
 import { isRuntimeValue, type Live } from "../onchain/smart-types";
-import type { Param } from "./encoders";
 import { Num } from "./Num";
-import { StringValue, stringValue } from "./stringValue";
 
 // A named ABI tuple may itself have fields called "kind" and "value".
-// Recognize our scalars by their prototype when adapting old bindings.
+// Recognize our scalars by their prototype at native input boundaries.
 class Tagged<K extends string, V extends string> {
   constructor(
     readonly kind: K,
@@ -78,6 +76,8 @@ export type Bytes = Tagged<"Bytes", Hex>;
 
 /** Resolved at every depth, including inside ABI tuples. */
 export type Data = Num | Bool | Text | Address | Bytes | Data[];
+/** Native literals accepted in a module’s read and expression declarations. */
+export type LiteralInput = Data | string | number | bigint;
 /** An entire array can be live, or just some of its elements. */
 export type Value = Data | Live<Data> | Value[];
 
@@ -157,21 +157,16 @@ export function toValue(value: unknown): Value {
   }
   if (typeof value === "number" || typeof value === "bigint")
     return nativeNumber(value);
-  switch (
-    value instanceof StringValue
-      ? value.kind
-      : typeof value === "string"
-        ? stringKind(value)
-        : null
-  ) {
-    case "String":
-      return text(String(value));
-    case "Address":
-      return address(String(value));
-    case "Bytes":
-    case "Bytes32":
-      return bytes(String(value));
-  }
+  if (typeof value === "string")
+    switch (stringKind(value)) {
+      case "String":
+        return text(String(value));
+      case "Address":
+        return address(String(value));
+      case "Bytes":
+      case "Bytes32":
+        return bytes(String(value));
+    }
   if (
     value &&
     typeof value === "object" &&
@@ -195,32 +190,29 @@ function assertResolved(value: Value): asserts value is Data {
   if (Array.isArray(value)) value.forEach(assertResolved);
 }
 
-/** Transitional projection for modules that still consume Param. */
-export function moduleValue(value: Value): Param {
-  return project(value, false);
-}
-
-export function hostValue(value: Value): Param {
-  return project(value, true);
-}
-
-function project(value: Value, host: boolean): Param {
+/** Host bindings retain native viem integers, named tuples and address spelling. */
+type HostValue =
+  | string
+  | boolean
+  | number
+  | bigint
+  | Num
+  | Live
+  | HostValue[]
+  | { [key: string]: HostValue };
+export function hostValue(value: Value): HostValue {
   if (value instanceof Num) {
     const origin = native.get(value);
-    if (origin === "capture")
-      return host || !value.signed ? value.toBigInt() : value;
-    return origin ?? value;
+    return origin === "capture" ? value.toBigInt() : (origin ?? value);
   }
   if (Array.isArray(value)) {
     const fields = tupleNames(value);
-    const items = value.map((item) => project(item, host));
+    const items = value.map(hostValue);
     return fields
       ? Object.fromEntries(fields.map((name, i) => [name, items[i]]))
       : items;
   }
-  if (!isTagged(value)) return value;
-  if (host || value.kind === "Address") return value.value;
-  return stringValue(value.kind === "Text" ? "String" : "Bytes", value.value);
+  return isTagged(value) ? value.value : value;
 }
 
 /** A service or ABI call needs a primitive for a known scalar. A live one

@@ -1,7 +1,9 @@
 import { defineHelper, ErrorException, Num, rpow } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   constBigInt,
+  isRuntimeValue,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -41,7 +43,7 @@ export default defineHelper({
       rpow(Num(value).toBigInt(), Num(exponent).toBigInt(), b),
     );
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     const value = await unsignedOperand(
       ctx,
       node.args[0],
@@ -60,7 +62,7 @@ export default defineHelper({
         node.args[2],
         "@pow! needs unsigned operands",
       );
-      if (given.kind !== "const") {
+      if (isRuntimeValue(given)) {
         throw new ErrorException(
           "@pow! resolves its base at composition time — pass a literal unit like 1e18 or 1e27",
         );
@@ -84,25 +86,20 @@ export default defineHelper({
     }
     const resultScale = decimalScale(base);
 
-    if (value.kind === "const" && exponent.kind === "const") {
-      return {
-        kind: "const",
-        cat: "Uint",
-        value: Num.fromScaled(
-          rpow(constBigInt(value), constBigInt(exponent), base),
-          resultScale ? base : 1n,
-        ),
-      };
+    if (!isRuntimeValue(value) && !isRuntimeValue(exponent)) {
+      return Num.fromScaled(
+        rpow(constBigInt(value), constBigInt(exponent), base),
+        resultScale ? base : 1n,
+      );
     }
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.rpow, [
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.rpow, [
         materializeWord(ctx, value),
         materializeWord(ctx, exponent),
         rawParam(toWord(base)),
       ]),
-      cat: "Uint",
-      ...(resultScale ? { scale: resultScale } : {}),
-    };
+      "uint256",
+      { ...(resultScale ? { scale: resultScale } : {}) },
+    );
   },
 });

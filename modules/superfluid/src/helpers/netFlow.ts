@@ -1,11 +1,10 @@
 import { add, defineValueHelper, read } from "@evmcrispr/sdk/onchain";
-import type Superfluid from "..";
 import { cfaForwarderAbi, gdaForwarderAbi } from "../abis";
 import { cfaForwarder, GDA_FORWARDER } from "../addresses";
 import { superTokenAddress } from "../utils/onchain";
 import { requireCore } from "../utils/protocol";
 
-export default defineValueHelper<Superfluid>({
+export default defineValueHelper({
   name: "netFlow",
   batchable: false,
   description:

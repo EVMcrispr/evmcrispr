@@ -1,6 +1,6 @@
 import "../../setup";
 import { describe, it } from "bun:test";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import {
   compileExpression,
@@ -311,7 +311,7 @@ describe("@lang preimages > one word, two digests", () => {
     const env = { module: "lang", core, operators };
     const digestOf = async (expression: string) => {
       const { operand } = await compileExpression(expression, env);
-      const value = await resolveValue(client, operand as Operand, {
+      const value = await resolveValue(client, operand as Scalar, {
         core: core as Address,
       });
       if (

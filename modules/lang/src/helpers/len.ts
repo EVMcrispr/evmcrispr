@@ -5,7 +5,11 @@ import {
   NodeType,
   Num,
 } from "@evmcrispr/sdk";
-import { isBangHelperNode } from "@evmcrispr/sdk/onchain";
+import {
+  isBangHelperNode,
+  isRuntimeValue,
+  liveRead,
+} from "@evmcrispr/sdk/onchain";
 import {
   arrayLengthParam,
   compileCallValue,
@@ -40,26 +44,18 @@ export default defineHelper({
     const input = node.args[0];
     if (input.type !== NodeType.CallExpression && !isBangHelperNode(input)) {
       const array = await typedArrayArg(ctx, input, "len!");
-      return { kind: "call", cat: "Uint", param: arrayLengthParam(ctx, array) };
+      return liveRead(arrayLengthParam(ctx, array), "uint256");
     }
     if (node.args[0] && isBangHelperNode(node.args[0])) {
       const operand = await compileOnchainHelper(ctx, node.args[0]);
       if (
-        operand.kind === "call" &&
+        isRuntimeValue(operand) &&
         operand.collection?.transport === "words" &&
         !operand.collection.lanes
       )
-        return {
-          kind: "call",
-          cat: "Uint",
-          param: wordCountParam(ctx, operand.param),
-        };
+        return liveRead(wordCountParam(ctx, operand.param), "uint256");
       const array = typedArrayFromOperand(ctx, operand, "len!");
-      return {
-        kind: "call",
-        param: arrayLengthParam(ctx, array),
-        cat: "Uint",
-      };
+      return liveRead(arrayLengthParam(ctx, array), "uint256");
     }
     const { param, terminal } = await compileCallValue(
       ctx,
@@ -67,17 +63,13 @@ export default defineHelper({
     );
     if (/\[\d*\]$/.test(terminal.type)) {
       const array = typedArrayFromValue(ctx, param, terminal, "len!");
-      return { kind: "call", cat: "Uint", param: arrayLengthParam(ctx, array) };
+      return liveRead(arrayLengthParam(ctx, array), "uint256");
     }
     if (terminal.type !== "string" && terminal.type !== "bytes") {
       throw new ErrorException(
         `@len! needs an array, string or bytes value, got ${terminal.type}`,
       );
     }
-    return {
-      kind: "call",
-      param: lenParam(ctx, param, [terminal], [0]),
-      cat: "Uint",
-    };
+    return liveRead(lenParam(ctx, param, [terminal], [0]), "uint256");
   },
 });

@@ -1,6 +1,7 @@
-import { ErrorException, Num } from "@evmcrispr/sdk";
+import { ErrorException, Num, unwrap } from "@evmcrispr/sdk";
 
 export const decimalRounding = (value: unknown = "trunc"): 0 | 1 | 2 => {
+  value = unwrap(value);
   if (value === "trunc") return 0;
   if (value === "floor") return 1;
   if (value === "ceil") return 2;
@@ -15,6 +16,7 @@ export function decimalPrecision(value: unknown): number {
   return d.toNumber();
 }
 export function decimalSignedness(value: unknown = "signed"): boolean {
+  value = unwrap(value);
   if (value === "signed") return true;
   if (value === "unsigned") return false;
   throw new ErrorException("Signedness must be signed or unsigned");

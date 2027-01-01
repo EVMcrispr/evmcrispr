@@ -9,9 +9,11 @@ import { validateArgType } from "../utils/schema";
 import { guardAbiInteger } from "./abi-guards";
 import { isNumericCat } from "./composition";
 import { abiDescriptor } from "./expressions";
+import { kindOf, liveRead } from "./live";
 import { PRECOMPILED_OPERAND } from "./nodes";
 import { isLiveArg } from "./reads";
-import type { CompileCtx, Operand } from "./types";
+import { isRuntimeValue } from "./smart-types";
+import type { CompileCtx, Scalar } from "./types";
 import { uncheckedWord } from "./unchecked-words";
 
 type Compile = (ctx: CompileCtx, node: Node) => Promise<unknown>;
@@ -52,86 +54,62 @@ function contains(wanted: AbiParameter, given: AbiParameter): boolean {
     : given.type === wanted.type;
 }
 
-/** The type of a live operand, as far as it is known. */
-function typeOf(operand: Extract<Operand, { kind: "call" }>): AbiParameter {
-  if (operand.abiType) return operand.abiType;
-  const { collection, cat } = operand;
-  if (collection)
-    return {
-      ...collection.element,
-      type: `${collection.element.type}[]`,
-    } as AbiParameter;
-  return {
-    type:
-      cat === "Uint" || cat === "Int"
-        ? `${cat.toLowerCase()}256`
-        : cat.toLowerCase(),
-  };
-}
-
 /** `operand` as `type`. A live integer that may not fit is checked when the
  *  assertion runs. */
 export function operandAs(
   ctx: CompileCtx,
   name: string,
   type: DefinitionType,
-  operand: Operand,
-): Operand {
+  operand: Scalar,
+): Scalar {
   if (type === "number") {
-    if (operand.kind === "const") validateArgType(name, operand.value, type);
-    else if (operand.collection || !isNumericCat(operand.cat))
+    if (!isRuntimeValue(operand)) validateArgType(name, operand, type);
+    else if (operand.collection || !isNumericCat(kindOf(operand)))
       throw new ErrorException(
-        `${name} must be a number, got ${operand.collection ? "a list" : operand.cat}`,
+        `${name} must be a number, got ${operand.collection ? "a list" : kindOf(operand)}`,
       );
     return operand;
   }
   const wanted = range(type.type);
-  if (operand.kind === "const") {
-    const value = conformToAbi(name, type, operand.value);
-    return !wanted || value === operand.value
-      ? operand
-      : {
-          kind: "const",
-          cat: wanted[0] < 0n ? "Int" : "Uint",
-          value: value as Num,
-        };
+  if (!isRuntimeValue(operand)) {
+    const value = conformToAbi(name, type, operand);
+    return !wanted || value === operand ? operand : (value as Num);
   }
   if (!wanted) {
-    const given = typeOf(operand);
+    const given = operand.abiType;
     if (contains(type, given)) return operand;
     // The same word.
     if (type.type === "bytes32" && given.type === "uint256" && !operand.scale)
-      return { ...operand, cat: "Bytes32", abiType: type };
+      return { ...operand, abiType: type };
     const lists = given.type.endsWith("]") && type.type.endsWith("]");
     throw new ErrorException(
       `${name} is not a value for ${abiDescriptor(type)}: it is ${abiDescriptor(given)}${lists ? ". To check each item when it runs, use @map! with a definition that takes the type of one" : ""}`,
     );
   }
-  if (operand.collection || (operand.cat !== "Uint" && operand.cat !== "Int"))
+  if (
+    operand.collection ||
+    (kindOf(operand) !== "Uint" && kindOf(operand) !== "Int")
+  )
     throw new ErrorException(
-      `${name} is not a value for ${type.type}: it is ${operand.collection ? "a list" : (operand.abiType?.type ?? operand.cat.toLowerCase())}`,
+      `${name} is not a value for ${type.type}: it is ${operand.collection ? "a list" : operand.abiType.type}`,
     );
   if (operand.scale)
     throw new ErrorException(
       `${name} has decimals, and ${type.type} is a whole number: convert it to base units first`,
     );
-  const given =
-    operand.abiType?.type ?? (operand.cat === "Int" ? "int256" : "uint256");
-  const cat = wanted[0] < 0n ? "Int" : "Uint";
+  const given = operand.abiType.type;
   const has = range(given);
   if (has && has[0] >= wanted[0] && has[1] <= wanted[1])
-    return given === type.type ? operand : { ...operand, cat, abiType: type };
+    return given === type.type ? operand : { ...operand, abiType: type };
   // A read that is checked already stays so: what a call may take unchecked,
   // as its contract checks it, is any value here.
   const { max } = uncheckedWord(operand.param) ?? {};
   if (max !== undefined && wanted[0] === 0n && max <= wanted[1])
-    return { ...operand, cat, abiType: type };
-  return {
-    kind: "call",
-    param: guardAbiInteger(ctx, operand.param, operand.cat, type.type),
-    cat,
-    abiType: type,
-  };
+    return { ...operand, abiType: type };
+  return liveRead(
+    guardAbiInteger(ctx, operand.param, kindOf(operand), type.type),
+    type,
+  );
 }
 
 /** In quoted signatures, address and the other shared types have no ABI
@@ -164,7 +142,7 @@ export async function argumentAs(
   compile: Compile,
 ): Promise<Node> {
   if (isLiveArg(ctx, node)) {
-    const operand = (await compile(ctx, node)) as Operand;
+    const operand = (await compile(ctx, node)) as Scalar;
     const typed = operandAs(ctx, name, type, operand);
     return typed === operand && type !== "number"
       ? node

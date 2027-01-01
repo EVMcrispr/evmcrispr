@@ -16,9 +16,6 @@ export {
   runTypedExpression,
 } from "./compile";
 export {
-  abiTypeOfCategory,
-  decodeResolved,
-  decodeWord,
   sameValue,
   show,
 } from "./decode";

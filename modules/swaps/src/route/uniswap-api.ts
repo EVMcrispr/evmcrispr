@@ -1,4 +1,3 @@
-import type { Param } from "@evmcrispr/sdk";
 import { ErrorException, fetchJson, Num } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
@@ -55,7 +54,7 @@ async function post<T>(module: Swaps, path: string, body: unknown): Promise<T> {
 export async function fetchUniswapRoute(
   module: Swaps,
   req: QuoteRequest,
-): Promise<Param[]> {
+): Promise<ReturnType<typeof toVia>> {
   const response = await post<QuoteResponse>(module, "/quote", {
     type: req.kind === "exactIn" ? "EXACT_INPUT" : "EXACT_OUTPUT",
     amount: req.amount.toString(),
@@ -78,7 +77,7 @@ export async function fetchUniswapRoute(
 
 /** An API route as `--via`: one path as its pools, several as split
  *  paths weighed by the amount each takes. */
-export function toVia(route: ApiPool[][], kind: QuoteRequest["kind"]): Param[] {
+export function toVia(route: ApiPool[][], kind: QuoteRequest["kind"]) {
   const paths = route.map((path) => path.map(poolRecord));
   if (paths.length === 1) return paths[0];
   if (kind === "exactOut")
@@ -91,7 +90,8 @@ export function toVia(route: ApiPool[][], kind: QuoteRequest["kind"]): Param[] {
   ]);
 }
 
-function poolRecord(pool: ApiPool): Param {
+type PoolRecord = [string, string | Num][];
+function poolRecord(pool: ApiPool): PoolRecord {
   if (pool.type === "v2-pool" || pool.type === "v3-pool")
     return [["pool", pool.address]];
   if (pool.type === "v4-pool")

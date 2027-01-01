@@ -1,5 +1,4 @@
 import type { AstSymbol } from "jsymbol";
-import type { Param } from "../utils/encoders";
 import type {
   ArgDef,
   ArgType,
@@ -104,7 +103,7 @@ export interface UserBinding extends IBinding<Value> {
   syntax?: Node;
 }
 
-export interface CacheBinding extends IBinding<Param | Value> {
+export interface CacheBinding extends IBinding<Value> {
   type: BindingsSpace.CACHE;
 }
 

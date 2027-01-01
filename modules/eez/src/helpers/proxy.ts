@@ -53,12 +53,9 @@ export default defineHelper({
     const chain = await ctx.interpreters.interpretNode(chainNode);
     refuseBareOne(chain);
     const rollupId = resolveRollup(config, chain);
-    return callReadOperand(
-      ctx,
-      config.registry,
-      computeProxyFn,
-      [targetNode, { value: rollupId }],
-      "Address",
-    );
+    return callReadOperand(ctx, config.registry, computeProxyFn, [
+      targetNode,
+      { value: rollupId },
+    ]);
   },
 });

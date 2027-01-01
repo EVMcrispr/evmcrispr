@@ -1,13 +1,14 @@
 import { expect, it } from "bun:test";
 import type { Module } from "../../src/Module";
+import { rawParam } from "../../src/onchain/erc8211";
+import { liveRead } from "../../src/onchain/live";
 import type { HelperFunctionNode, NodesInterpreters } from "../../src/types";
 import { NodeType } from "../../src/types";
 import { argument, checkResult } from "../../src/utils/authoring";
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
 import { validateArgType } from "../../src/utils/schema";
-import { stringValue } from "../../src/utils/stringValue";
-import { dataOf, text } from "../../src/utils/value";
+import { bytes, dataOf, text } from "../../src/utils/value";
 
 const hex = "0x1111111111111111111111111111111111111111";
 const interpret = (value: unknown) =>
@@ -31,8 +32,8 @@ it("keeps the input kind in both orders of a string and bytes union", async () =
       },
     });
     for (const [input, kind] of [
-      [stringValue("String", hex), "Text"],
-      [stringValue("Bytes", hex), "Bytes"],
+      [text(hex), "Text"],
+      [bytes(hex), "Bytes"],
       ["0x1234", "Bytes"],
     ] as const) {
       const value = await helper(
@@ -40,7 +41,7 @@ it("keeps the input kind in both orders of a string and bytes union", async () =
         call,
         interpret(input),
       );
-      expect(dataOf(value)).toEqual(text(kind));
+      expect(value).toEqual(text(kind));
     }
   }
 });
@@ -60,12 +61,7 @@ it("checks actual return kinds even for an untyped caller", async () => {
 });
 
 it("checks live ABI kinds before passing a runtime field to a module", () => {
-  const value = {
-    kind: "runtime-value",
-    abiType: { type: "bool" },
-    batchId: "batch",
-    operand: { kind: "call" },
-  };
+  const value = liveRead(rawParam("0x"), "bool");
   const field = { name: "limit", type: "number", runtime: true };
   expect(() => argument(field, value)).toThrow("bool");
   expect(() => argument(field, [value])).toThrow("number");
@@ -74,14 +70,14 @@ it("checks live ABI kinds before passing a runtime field to a module", () => {
 });
 it("validates the original kind for custom arguments", () => {
   const seen: unknown[] = [];
-  validateArgType("role", stringValue("Bytes", hex), "role", {
+  validateArgType("role", bytes(hex), "role", {
     role: {
       validate(_, value) {
         seen.push(value);
       },
     },
   });
-  expect(seen).toEqual([dataOf(stringValue("Bytes", hex))]);
+  expect(seen).toEqual([dataOf(bytes(hex))]);
 });
 it("rejects raw leaves even inside untyped helper results", () => {
   expect(() => checkResult("raw", "array", ["plain"] as never)).toThrow(
@@ -182,7 +178,7 @@ it("honors record, custom and optional return alternatives", async () => {
     },
   });
   expect(await record(stub, { ...call, args: [] }, interpret(false))).toEqual([
-    ["x", true],
+    [text("x"), true],
   ]);
   const custom = defineHelper({
     name: "kind",
@@ -207,7 +203,21 @@ it("honors record, custom and optional return alternatives", async () => {
       { ...call, args: [] },
       interpret(false),
     ),
-  ).toBe("demo");
+  ).toEqual(text("demo"));
   expect(checked).toBe(true);
   checkResult("kind", ["any", "bool"], undefined);
+});
+
+it("forwards the typed result itself to the next helper", async () => {
+  const known = text("0x01");
+  const helper = defineHelper({
+    name: "echo",
+    args: [{ name: "input", type: "any" }],
+    returnType: "any",
+    async run(_, { input }) {
+      return input;
+    },
+  });
+  const result = await helper({ types: {} } as Module, call, interpret(known));
+  expect(result).toBe(known);
 });

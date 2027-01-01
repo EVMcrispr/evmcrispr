@@ -1,9 +1,17 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  coerceArgType,
+  defineHelper,
+  ErrorException,
+  Num,
+  validateArgType,
+} from "@evmcrispr/sdk";
 import {
   compileOperand,
-  fixedArg,
+  isRuntimeValue,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
+  rawParam,
   toWord,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
@@ -26,7 +34,7 @@ export default defineHelper({
   description:
     "Verify a Merkle inclusion proof against a root: with no index the sorted-pair convention (OpenZeppelin MerkleProof), with an index the positional one for unsorted trees.",
   compileDescription:
-    "Sorted-pair trees only: the positional (indexed) form has no on-chain face.",
+    "Root, leaf and proof may all be live. Sorted-pair trees only: the positional (indexed) form has no on-chain face.",
   returnType: "bool",
   args: [
     { name: "root", type: "bytes32", description: "Merkle root" },
@@ -73,18 +81,25 @@ export default defineHelper({
         "@merkle.verify! expects (root leaf proof), e.g. @merkle.verify!($root 0xleaf… $dist::!{proofOf(address)(bytes32[]) @me})",
       );
     }
-    const root = await compileOperand(ctx, node.args[0]);
-    if (
-      root.cat !== "Bytes32" &&
-      (root.kind === "call" || (root.cat !== "Uint" && root.cat !== "Int"))
-    ) {
-      throw new ErrorException(
-        `@merkle.verify! root must be a bytes32 value, got ${root.cat}`,
+    const word = async (label: "root" | "leaf") => {
+      const value = await compileOperand(
+        ctx,
+        node.args[label === "root" ? 0 : 1],
       );
-    }
-    const leaf = BigInt(
-      await fixedArg(ctx, node.args[1], "@merkle.verify! leaf", "bytes32"),
-    );
+      const name = `@merkle.verify! ${label}`;
+      if (isRuntimeValue(value)) {
+        if (value.abiType.type !== "bytes32")
+          throw new ErrorException(
+            `${name} must be a bytes32 value, got ${value.abiType.type}`,
+          );
+        return materializeWord(ctx, value);
+      }
+      const fixed = coerceArgType(value, "bytes32");
+      validateArgType(name, fixed, "bytes32");
+      return BigInt(String(fixed));
+    };
+    const root = await word("root");
+    const leaf = await word("leaf");
     const { payload } = await wordsArg(ctx, node.args[2], "merkle.verify!");
     // hashPairSorted(<accumulator>, <sibling>) folded from the leaf over
     // the whole proof — the canonical 4/36 windows, Full exit — then the
@@ -101,10 +116,15 @@ export default defineHelper({
       leaf,
       FOLD_EXIT.Full,
     );
-    return {
-      kind: "call",
-      param: wordOpParam(ctx, "eq", false, fold, materializeWord(ctx, root)),
-      cat: "Bool",
-    };
+    return liveRead(
+      wordOpParam(
+        ctx,
+        "eq",
+        false,
+        fold,
+        typeof root === "bigint" ? rawParam(toWord(root)) : root,
+      ),
+      "bool",
+    );
   },
 });

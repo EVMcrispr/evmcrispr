@@ -3,17 +3,18 @@ import type { Module } from "../Module";
 import { NodeType } from "../types";
 import { Num } from "../utils/Num";
 import { assertParamAction } from "./assert";
-import { cmpCombine, constOperand } from "./compile";
+import { cmpCombine } from "./compile";
 import { encodeCond } from "./core";
 import { constraint, rawParam, staticCallParam, toWord } from "./erc8211";
+import { scopeLive } from "./live";
 import {
   getSmartCompileContext,
-  liveFromOperand,
   runtimeValue,
   smartCondition,
   smartValueParam,
 } from "./smart";
 import {
+  amountOperand,
   assertSmartComparison,
   type SmartAmount,
   smartArrayLength,
@@ -62,11 +63,11 @@ export function smartLessThan(
   const result = cmpCombine(
     ctx,
     "Lt",
-    isRuntimeValue(left) ? left.operand : constOperand(Num.fromBigInt(left)),
-    isRuntimeValue(right) ? right.operand : constOperand(Num.fromBigInt(right)),
+    amountOperand(ctx, left),
+    amountOperand(ctx, right),
   );
-  if (result.kind === "const") return result.value === true;
-  return liveFromOperand(
+  if (!isRuntimeValue(result)) return result === true;
+  return scopeLive(
     result,
     ctx.interpreters.batchContext!.smartState!.plan.salt,
   );
@@ -87,7 +88,7 @@ export async function withSmartCondition<T>(
   if (parent)
     param = staticCallParam(
       ctx.core,
-      encodeCond(parent.operand.param, param, rawParam(toWord(0n))),
+      encodeCond(parent.param, param, rawParam(toWord(0n))),
     );
   const predicate =
     !parent && condition.output
@@ -153,9 +154,9 @@ export async function smartLoopControl(
     staticCallParam(
       ctx.core,
       encodeCond(
-        taken.operand.param,
+        taken.param,
         rawParam(toWord(0n)),
-        previous?.operand.param ?? rawParam(toWord(1n)),
+        previous?.param ?? rawParam(toWord(1n)),
       ),
     ),
     { type: "bool" },

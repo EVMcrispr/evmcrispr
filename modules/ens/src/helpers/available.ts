@@ -1,11 +1,10 @@
 import { defineValueHelper, read } from "@evmcrispr/sdk/onchain";
 import { mainnet } from "viem/chains";
-import type Ens from "..";
 import { ethRegistrarMap, requireAddress } from "../addresses";
 import { ethRegistrarAbi } from "../ethRegistrar";
 import { eth2LDLabel } from "../utils";
 
-export default defineValueHelper<Ens>({
+export default defineValueHelper({
   name: "available",
   batchable: false,
   description:
@@ -22,7 +21,7 @@ export default defineValueHelper<Ens>({
   ],
   fixed: ["name"],
   chain: mainnet.id,
-  value: ({ name }) =>
+  value: ({ name: { value: name } }) =>
     read(
       requireAddress(ethRegistrarMap, mainnet.id, "ETHRegistrar"),
       ethRegistrarAbi,

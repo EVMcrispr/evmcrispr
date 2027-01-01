@@ -19,8 +19,9 @@ import {
   extractLambdaTemplate,
   splitComparison,
 } from "../../src/onchain/lambda";
+import { liveRead } from "../../src/onchain/live";
 import { REDUCE_CMP } from "../../src/onchain/operators";
-import type { CompileCtx, Operand } from "../../src/onchain/types";
+import type { CompileCtx, Scalar } from "../../src/onchain/types";
 
 /**
  * The lambda-template contract, checked the way the chain consumes it.
@@ -46,11 +47,7 @@ const GT = selectorOf("gt(uint256,uint256)");
 const ADD = selectorOf("add(uint256,uint256)");
 const MUL = selectorOf("mul(uint256,uint256)");
 
-const call = (param: InputParam): Operand => ({
-  kind: "call",
-  param,
-  cat: "Bool",
-});
+const call = (param: InputParam): Scalar => liveRead(param, "bool");
 
 /** A compiled Operations expression: `read(operators, selector, args)`
  *  calldata at the core — what the expression compiler emits. */
@@ -281,7 +278,7 @@ describe("extractLambdaTemplate", () => {
   });
 
   it("rejects a build-time constant", () => {
-    const o: Operand = { kind: "const", cat: "Bool", value: true };
+    const o: Scalar = true;
     expect(() => extractLambdaTemplate(ctx, o, "@test")).toThrow(
       /build-time constant/,
     );
@@ -295,11 +292,11 @@ describe("extractLambdaTemplate", () => {
       rawParam(ELEMENT_MARKER),
       rawParam(toWord(100n)),
     ]);
-    const asBytes: Operand = { kind: "call", param: template, cat: "Bytes" };
+    const asBytes: Scalar = liveRead(template, "bytes");
     expect(() => extractLambdaTemplate(ctx, asBytes, "@test")).toThrow(
       /produces a Bytes value/,
     );
-    const asString: Operand = { kind: "call", param: template, cat: "String" };
+    const asString: Scalar = liveRead(template, "string");
     expect(() => extractLambdaTemplate(ctx, asString, "@test")).toThrow(
       /produces a String value/,
     );

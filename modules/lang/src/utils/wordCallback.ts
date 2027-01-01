@@ -3,12 +3,14 @@ import {
   type CompileCtx,
   FETCHER_TYPE,
   type InputParam,
-  type Operand,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   rawParam,
+  type Scalar,
 } from "@evmcrispr/sdk/onchain";
 import {
   ACCUMULATOR_MARKER,
-  categoryFromAbiType,
   compileOnchainHelper,
   ELEMENT_MARKER,
   extractLambdaTemplate,
@@ -27,16 +29,11 @@ async function compileOverMarkers(
   ctx: CompileCtx,
   node: Node,
   inputs: readonly AbiParameter[],
-): Promise<Operand> {
+): Promise<Scalar> {
   const supplied = inputs.map((type, index) => {
     const marker =
       inputs.length === 2 && index === 0 ? ACCUMULATOR_MARKER : ELEMENT_MARKER;
-    const operand: Operand = {
-      kind: "call",
-      param: rawParam(marker),
-      cat: categoryFromAbiType(type.type),
-      abiType: type,
-    };
+    const operand: Scalar = liveRead(rawParam(marker), type);
     return {
       type: NodeType.HelperFunctionExpression,
       name: "__graphParameter!",
@@ -70,11 +67,12 @@ export async function wordCallbackTemplate(
     return undefined;
   const operand = await compileOverMarkers(ctx, node, inputs);
   if (
-    operand.kind !== "call" ||
+    !isRuntimeValue(operand) ||
     operand.param.fetcherType !== FETCHER_TYPE.StaticCall
   )
     return undefined;
-  if (operand.cat === "Bytes" || operand.cat === "String") return undefined;
+  if (kindOf(operand) === "Bytes" || kindOf(operand) === "String")
+    return undefined;
   const [, data] = decodeAbiParameters(
     [{ type: "address" }, { type: "bytes" }],
     operand.param.paramData,
@@ -151,7 +149,7 @@ export async function wordReduction(
   if (!split) return undefined;
   const template = extractLambdaTemplate(
     ctx,
-    { kind: "call", cat: "Uint", param: split.inner },
+    liveRead(split.inner, "uint256"),
     "word reduction",
     { direct: true },
   );

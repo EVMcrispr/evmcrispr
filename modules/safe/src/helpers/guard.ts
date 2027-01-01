@@ -1,5 +1,5 @@
 import { address, defineHelper } from "@evmcrispr/sdk";
-import { encodePick, staticCallParam } from "@evmcrispr/sdk/onchain";
+import { encodePick, liveRead, staticCallParam } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT } from "../addresses";
@@ -64,10 +64,9 @@ export default defineHelper({
         args: [BigInt(slot), 1n],
       }),
     );
-    return {
-      kind: "call",
-      param: staticCallParam(ctx.core, encodePick(param, 2n)),
-      cat: "Address",
-    };
+    return liveRead(
+      staticCallParam(ctx.core, encodePick(param, 2n)),
+      "address",
+    );
   },
 });

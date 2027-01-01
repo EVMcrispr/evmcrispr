@@ -1,10 +1,18 @@
 import type { Node } from "@evmcrispr/sdk";
-import { defineHelper, ErrorException, valueKey } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  isTagged,
+  valueKey,
+} from "@evmcrispr/sdk";
 import type { CompileCtx, InputParam } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   constBigInt,
   hashParamOf,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
 } from "@evmcrispr/sdk/onchain";
 import {
   stringDigest,
@@ -25,17 +33,17 @@ async function keyWord(
   node: Node,
 ): Promise<bigint | InputParam> {
   const o = await compileOperand(ctx, node);
-  if (o.kind === "call") {
+  if (isRuntimeValue(o)) {
     // Live keys take the digest path: string/bytes values hash on-chain
     // to the same digest their build-time literals fold to; word values
     // pass through as themselves.
-    if (o.cat === "String" || o.cat === "Bytes") {
+    if (kindOf(o) === "String" || kindOf(o) === "Bytes") {
       return hashParamOf(ctx, o.param);
     }
     return o.param;
   }
-  return o.cat === "String"
-    ? BigInt(stringDigest(o.value as string))
+  return isTagged(o) && o.kind === "Text"
+    ? BigInt(stringDigest(o.value))
     : constBigInt(o);
 }
 
@@ -88,10 +96,6 @@ export default defineHelper({
     const keysLane = unzipParam(ctx, payload, 0n);
     const valuesLane = unzipParam(ctx, payload, 1n);
     const index = wordIndexOfParam(ctx, keysLane, key);
-    return {
-      kind: "call",
-      param: wordAtParam(ctx, valuesLane, index),
-      cat: "Uint",
-    };
+    return liveRead(wordAtParam(ctx, valuesLane, index), "uint256");
   },
 });

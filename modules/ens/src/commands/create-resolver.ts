@@ -1,4 +1,4 @@
-import { defineCommand, phrase } from "@evmcrispr/sdk";
+import { address, defineCommand, phrase } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { encodeFunctionData } from "viem";
 import type Ens from "..";
@@ -42,7 +42,7 @@ export default defineCommand({
     assertSupportedChain(chainId);
     const sender = (await module.getSender()) as Address;
     const admin: Address = opts.admin?.value ?? sender;
-    const { address, action } = await factoryDeployment(
+    const { address: predicted, action } = await factoryDeployment(
       module,
       chainId,
       requireAddress(
@@ -58,9 +58,9 @@ export default defineCommand({
       sender,
       opts.salt?.value as Hex | undefined,
     );
-    module.setVariable(variable, address);
+    module.setVariable(variable, address(predicted));
     return report
-      .task(phrase("Deploy a resolver at $address", { address }))
+      .task(phrase("Deploy a resolver at $address", { address: predicted }))
       .send("deploy the resolver", action, { noun: "deployment" });
   },
 });

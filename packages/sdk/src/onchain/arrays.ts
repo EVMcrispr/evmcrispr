@@ -9,11 +9,12 @@ import { concatHex, encodeAbiParameters, isAddress, isHex } from "viem";
 import { ErrorException } from "../errors";
 import type { CallExpressionNode, Node } from "../types";
 import { NodeType } from "../types";
+import { arrayDimension, arrayValues, tupleValues } from "../utils/abiShape";
 import { INT256_MAX } from "../utils/checkedArithmetic";
 import { asNum, categoryOf } from "../utils/compare";
-import { encodeParams, tupleValues } from "../utils/encoders";
+import { encodeParams } from "../utils/encoders";
 import { Num } from "../utils/Num";
-import { StringValue } from "../utils/stringValue";
+import { isPositionalArray, isTagged, tupleNames } from "../utils/value";
 import { COLLECTIONS_ABI } from "./collection-abi";
 import {
   compileCallValue,
@@ -27,9 +28,11 @@ import type { InputParam } from "./erc8211";
 import { toWord } from "./erc8211";
 import { GraphBuilder, graphParam } from "./graph";
 import { mergeSegments, wordPiece } from "./layout";
+import { kindOf, liveArray } from "./live";
 import { OP_SELECTORS, opSelector, REDUCE, REDUCE_CMP } from "./operators";
 import { arrayWordsParam } from "./recipes";
-import type { CompileCtx, Operand } from "./types";
+import { isRuntimeValue, type Live } from "./smart-types";
+import type { CompileCtx, Scalar } from "./types";
 
 const WORD_ELEMENT = /^(u?int\d*|address|bool|bytes32)$/;
 
@@ -100,11 +103,11 @@ export async function wordsArg(
   elemType: string;
   lanes?: readonly AbiParameter[];
   /** Set when the payload is a word map of another payload. */
-  mapOf?: Extract<Operand, { kind: "call" }>["mapOf"];
+  mapOf?: Live["mapOf"];
 }> {
   if (node && isBangHelperNode(node)) {
-    const o: Operand = await compileOnchainHelper(ctx, node);
-    if (o.kind !== "call" || o.cat !== "Bytes") {
+    const o: Scalar = await compileOnchainHelper(ctx, node);
+    if (!isRuntimeValue(o) || kindOf(o) !== "Bytes") {
       throw new ErrorException(
         `@${helper} nested argument must be an on-chain array face resolving a words payload (e.g. @map!, @sort!)`,
       );
@@ -150,7 +153,7 @@ export async function constWordsPayload(
   helper: string,
 ): Promise<Hex> {
   const value = await ctx.interpreters.interpretNode(node);
-  if (!Array.isArray(value)) {
+  if (!isPositionalArray(value)) {
     throw new ErrorException(
       `@${helper} constant parts must be array literals, got ${typeof value}`,
     );
@@ -158,7 +161,7 @@ export async function constWordsPayload(
   let payload = "0x" as string;
   for (const element of value) {
     const o = constOperand(element);
-    if (o.kind !== "const") {
+    if (isRuntimeValue(o)) {
       throw new ErrorException(
         `@${helper} constant parts must contain build-time words`,
       );
@@ -177,18 +180,6 @@ export interface TypedArrayArg {
 
 const arrayOf = (element: AbiParameter) =>
   ({ ...element, type: `${element.type}[]` }) as AbiParameter;
-
-export function arrayDimension(array: AbiParameter) {
-  const suffix = array.type.match(/\[(\d*)\]$/);
-  if (!suffix) return;
-  return {
-    length: suffix[1],
-    element: {
-      ...array,
-      type: array.type.slice(0, -suffix[0].length),
-    } as AbiParameter,
-  };
-}
 
 const mapCallbackType = (
   COLLECTIONS_ABI.find((fn) => fn.name === "mapValues") as AbiFunction
@@ -367,7 +358,7 @@ export async function typedArrayArg(
   if (!node) throw new ErrorException(`@${helper} expects an array`);
   if (node.type !== NodeType.CallExpression) {
     const value = await ctx.interpreters.interpretNode(node);
-    if (!Array.isArray(value))
+    if (!isPositionalArray(value))
       throw new ErrorException(`@${helper} expects an array`);
     return literalArrayArg(value, constantElement(value), helper);
   }
@@ -381,10 +372,10 @@ export async function typedArrayArg(
 /** Normalize an already compiled collection without compiling its source again. */
 export function typedArrayFromOperand(
   ctx: CompileCtx,
-  operand: Operand,
+  operand: Scalar,
   helper: string,
 ): TypedArrayArg {
-  if (operand.kind !== "call" || !operand.collection)
+  if (!isRuntimeValue(operand) || !operand.collection)
     throw new ErrorException(`@${helper} needs a typed collection result`);
   let { element } = operand.collection;
   const { transport, lanes } = operand.collection;
@@ -493,8 +484,15 @@ export function typedArrayFromValue(
 
 /** Infer a homogeneous literal's ABI type; empty arrays default to uint256[]. */
 export function constantAbiType(value: unknown): AbiParameter {
-  if (value instanceof StringValue)
-    return { type: value.kind === "String" ? "string" : "bytes" };
+  if (isTagged(value))
+    return {
+      type:
+        value.kind === "Text"
+          ? "string"
+          : value.kind === "Address"
+            ? "address"
+            : "bytes",
+    };
   if (
     value instanceof Num ||
     typeof value === "bigint" ||
@@ -517,6 +515,15 @@ export function constantAbiType(value: unknown): AbiParameter {
           : "string",
     };
   if (Array.isArray(value)) {
+    const fields = tupleNames(value);
+    if (fields)
+      return {
+        type: "tuple",
+        components: fields.map((name, i) => ({
+          ...constantAbiType(value[i]),
+          name,
+        })),
+      };
     const element = constantElement(value);
     return { ...element, type: `${element.type}[]` } as AbiParameter;
   }
@@ -537,7 +544,7 @@ function constantElement(values: unknown[]): AbiParameter {
   if (values.length === 0) return { type: "uint256" };
   // Infer nested arrays together so empty rows and mixed-sign rows use the
   // same element type as their nonempty siblings.
-  if (values.every(Array.isArray)) {
+  if (values.every(isPositionalArray)) {
     const element = constantElement(values.flat());
     return { ...element, type: `${element.type}[]` } as AbiParameter;
   }
@@ -556,9 +563,8 @@ function constantElement(values: unknown[]): AbiParameter {
 // A literal spliced into a live array inherits its type. Check its leaves
 // before the contract encoder can coerce text or truncate a fraction.
 function collectionValue(type: AbiParameter, value: unknown): unknown {
-  const row = arrayDimension(type);
-  if (row && Array.isArray(value))
-    return value.map((v) => collectionValue(row.element, v));
+  const row = arrayValues(type, value);
+  if (row) return row.items.map((v) => collectionValue(row.element, v));
   if (type.type === "tuple" && "components" in type)
     return tupleValues(type.components, value).map((v, i) =>
       collectionValue(type.components[i], v),
@@ -626,7 +632,7 @@ export async function typedArrayParts(
       if (node.type === NodeType.CallExpression || isBangHelperNode(node))
         return { array: await typedArrayArg(ctx, node, helper) };
       const value = await ctx.interpreters.interpretNode(node);
-      if (!Array.isArray(value))
+      if (!isPositionalArray(value))
         throw new ErrorException(`@${helper} expects array parts`);
       return { value };
     },
@@ -644,7 +650,7 @@ export function concatArrayOperand(
   ctx: CompileCtx,
   arrays: readonly TypedArrayArg[],
   helper: string,
-): Operand {
+): Scalar {
   const element = arrays[0]?.element ?? { type: "uint256" };
   const type = formatParamType(element);
   if (arrays.some((a) => formatParamType(a.element) !== type))
@@ -652,15 +658,13 @@ export function concatArrayOperand(
       `@${helper} requires matching array element types`,
     );
   if (arrays.every((a) => a.words))
-    return {
-      kind: "call",
-      param: concatParam(
+    return liveArray(
+      concatParam(
         ctx,
         arrays.map((a) => ({ param: a.words!, aligned: true })),
       ),
-      cat: "Bytes",
-      collection: { element, transport: "words" },
-    };
+      { element, transport: "words" },
+    );
   const nested = unwrapBytesParam(
     ctx,
     collectionReadParam(ctx, "packArray", [
@@ -738,7 +742,7 @@ export function packedArrayOperand(
   values: InputParam,
   element: AbiParameter,
   options: { validated?: boolean } = {},
-): Operand {
+): Scalar {
   const packed = collectionReadParam(ctx, "packArray", [
     { kind: "value", value: formatParamType(element) },
     canonicalArgSpec(ctx, { type: "bytes[]" }, values),
@@ -755,13 +759,7 @@ export function packedArrayOperand(
       fetcherType: param.fetcherType,
       paramData: param.paramData,
     });
-  return {
-    kind: "call",
-    param,
-    cat: "Bytes",
-    collection: { element, transport: "abi" },
-    abiType: { ...element, type: `${element.type}[]` } as AbiParameter,
-  };
+  return liveArray(param, { element, transport: "abi" });
 }
 
 import { evaluateAll } from "../utils/evaluateAll";

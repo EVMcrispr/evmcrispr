@@ -1,15 +1,8 @@
 import type { AbiParameter } from "viem";
-import { tupleValues } from "./encoders";
+import { arrayValues, tupleValues } from "./abiShape";
+
 import { Num } from "./Num";
-import {
-  address,
-  bytes,
-  type Data,
-  isPositionalArray,
-  named,
-  nativeNumber,
-  text,
-} from "./value";
+import { address, bytes, type Data, named, nativeNumber, text } from "./value";
 
 /** Viem returns small integers as numbers and larger ones as bigints. */
 export function abiNumber(
@@ -26,19 +19,8 @@ export function abiNumber(
 
 /** Resolve each leaf by its ABI declaration before any selection. */
 export function abiValue(type: AbiParameter, value: unknown): Data {
-  const array = type.type.match(/\[(\d*)\]$/);
-  if (array) {
-    if (
-      !isPositionalArray(value) ||
-      (array[1] && value.length !== Number(array[1]))
-    )
-      throw new Error(`Invalid shape for ${type.type}`);
-    const element = {
-      ...type,
-      type: type.type.slice(0, -array[0].length),
-    } as AbiParameter;
-    return value.map((item) => abiValue(element, item));
-  }
+  const array = arrayValues(type, value);
+  if (array) return array.items.map((item) => abiValue(array.element, item));
   if (type.type === "tuple" && "components" in type) {
     const fields = type.components;
     const items = abiValues(fields, tupleValues(fields, value));

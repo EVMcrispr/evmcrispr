@@ -8,11 +8,13 @@ import {
   evaluateCheckedExpression,
   NodeType,
 } from "@evmcrispr/sdk";
-import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
   compileOperand,
   encodeCond,
+  isRuntimeValue,
+  kindOf,
 } from "@evmcrispr/sdk/onchain";
 import {
   compileCheckedExpr,
@@ -192,7 +194,7 @@ export default defineHelper({
   compile: async (ctx, node) => compilePart(ctx, parseTernary(node.args)),
 });
 
-async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
+async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Scalar> {
   if (part.kind === "tokens") {
     return part.nodes.length === 1
       ? compileTypedOperand(ctx, part.nodes[0])
@@ -205,21 +207,24 @@ async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
     part.condition.length === 1
       ? await compileOperand(ctx, part.condition[0])
       : await compileExpr(ctx, part.condition, "bool");
-  if (cond.cat !== "Bool") {
+  if (kindOf(cond) !== "Bool") {
     throw new ErrorException(
-      `the condition of @ifElse! must be a boolean, got a ${cond.cat} value: compare it, as in \`$x > 0\``,
+      `the condition of @ifElse! must be a boolean, got a ${kindOf(cond)} value: compare it, as in \`$x > 0\``,
     );
   }
 
   // A build-time condition decides at build time: fold to the winning
   // branch and the loser is not even compiled into the operand.
-  if (cond.kind === "const") {
-    return compilePart(ctx, cond.value === true ? part.then_ : part.else_);
+  if (!isRuntimeValue(cond)) {
+    return compilePart(ctx, cond === true ? part.then_ : part.else_);
   }
 
-  const branch = async (p: Ternary, side: string): Promise<Operand> => {
+  const branch = async (p: Ternary, side: string): Promise<Scalar> => {
     const o = await compilePart(ctx, p);
-    if (o.kind === "const" && (o.cat === "String" || o.cat === "Bytes")) {
+    if (
+      !isRuntimeValue(o) &&
+      (kindOf(o) === "String" || kindOf(o) === "Bytes")
+    ) {
       // materializeWord encodes a constant as one raw word; a string or
       // bytes literal is not word-shaped, and the core splices words.
       throw new ErrorException(

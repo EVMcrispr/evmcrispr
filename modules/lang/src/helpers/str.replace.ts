@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
+import { liveRead } from "@evmcrispr/sdk/onchain";
 import { replaceParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { byteSource, stringArg } from "../utils/onchain";
@@ -14,6 +15,7 @@ export default defineHelper({
   args: [
     {
       name: "s",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
@@ -63,10 +65,6 @@ export default defineHelper({
       "str.replace!",
       "replacement",
     );
-    return {
-      kind: "call",
-      param: replaceParam(ctx, source, old, replacement),
-      cat: "String",
-    };
+    return liveRead(replaceParam(ctx, source, old, replacement), "string");
   },
 });

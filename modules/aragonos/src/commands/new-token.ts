@@ -1,4 +1,5 @@
 import {
+  address,
   chainLabel,
   defineCommand,
   ErrorException,
@@ -73,7 +74,7 @@ export default defineCommand({
     const factoryAddr = MINIME_TOKEN_FACTORIES.get(chainId)!;
     const newTokenAddress = await module.reserveNextAddress(factoryAddr);
 
-    module.setVariable(variable, newTokenAddress);
+    module.setVariable(variable, address(newTokenAddress));
 
     return report
       .task(

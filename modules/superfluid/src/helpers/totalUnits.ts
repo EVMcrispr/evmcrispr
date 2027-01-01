@@ -1,8 +1,7 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Superfluid from "..";
 import { superfluidPoolAbi } from "../abis";
 
-export default defineReadHelper<Superfluid>({
+export default defineReadHelper({
   name: "totalUnits",
   batchable: false,
   description: "Total units across all members of a GDA pool.",

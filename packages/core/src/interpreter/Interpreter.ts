@@ -7,7 +7,6 @@ import type {
   EntryHandle,
   Module,
   ModuleContext,
-  Param,
   Report,
   Suggestion,
   TransactionAction,
@@ -1053,7 +1052,7 @@ export class Interpreter {
   getBinding(
     name: string,
     memSpace: BindingsSpace.USER,
-  ): Param | null | undefined;
+  ): ReturnType<typeof hostValue> | null | undefined;
   getBinding<BSpace extends BindingsSpace>(
     name: string,
     memSpace: BSpace,

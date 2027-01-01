@@ -1,4 +1,3 @@
-import type { Param } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
@@ -207,10 +206,7 @@ export default defineCommand({
           amount: tokenAmount(token, amountList[i]),
           account: to,
         }),
-        encodeAction(token, "transfer(address,uint256)", [
-          to,
-          amountList[i] as Param,
-        ]),
+        encodeAction(token, "transfer(address,uint256)", [to, amountList[i]]),
         { noun: "transfer" },
       );
     });

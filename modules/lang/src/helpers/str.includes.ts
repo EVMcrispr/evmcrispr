@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { liveRead } from "@evmcrispr/sdk/onchain";
 import { includesParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { byteSource, stringArg } from "../utils/onchain";
@@ -14,6 +15,7 @@ export default defineHelper({
   args: [
     {
       name: "value",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
@@ -39,10 +41,6 @@ export default defineHelper({
       "str.includes!",
       "part",
     );
-    return {
-      kind: "call",
-      param: includesParam(ctx, source, part),
-      cat: "Bool",
-    };
+    return liveRead(includesParam(ctx, source, part), "bool");
   },
 });

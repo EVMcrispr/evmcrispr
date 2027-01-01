@@ -1,5 +1,5 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
+import { liveArray, OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   canonicalArgSpec,
@@ -41,11 +41,9 @@ export default defineHelper({
       );
     const payload = array.words!;
     const elemType = array.element.type;
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.reverseWords, [payload]),
-      cat: "Bytes",
-      collection: { element: { type: elemType }, transport: "words" },
-    };
+    return liveArray(opReadParam(ctx, OP_SELECTORS.reverseWords, [payload]), {
+      element: { type: elemType },
+      transport: "words",
+    });
   },
 });

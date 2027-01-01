@@ -6,7 +6,7 @@ import {
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
-import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
 import { CORE_ADDRESS, compileOperand } from "@evmcrispr/sdk/onchain";
 import {
   COLLECTIONS_ADDRESS,
@@ -73,7 +73,7 @@ export function readHops(expression: string): string {
 export async function compileExpression(
   expression: string,
   env: CompileEnv = {},
-): Promise<{ operand: Operand; ctx: CompileCtx; evm: Interpreter }> {
+): Promise<{ operand: Scalar; ctx: CompileCtx; evm: Interpreter }> {
   expression = readHops(expression);
   const preamble = preambleOf(env);
 

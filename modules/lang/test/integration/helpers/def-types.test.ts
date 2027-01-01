@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -29,7 +30,7 @@ async function read(expression: string, preamble: string): Promise<bigint> {
     module: "lang",
     preamble,
   });
-  if (operand.kind !== "call") throw new Error("expected live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),

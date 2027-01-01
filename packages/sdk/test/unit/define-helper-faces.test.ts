@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Operand } from "../../src/onchain/types";
+import type { Scalar } from "../../src/onchain/types";
 import type { HelperFunctionNode, NodesInterpreters } from "../../src/types";
 import { defineHelper } from "../../src/utils/defineHelper";
 import { text } from "../../src/utils/value";
@@ -12,7 +12,7 @@ const interpreters: NodesInterpreters = {
 const helperNode = (name: string) =>
   ({ name, args: [] }) as unknown as HelperFunctionNode;
 
-const constOperand: Operand = { kind: "const", cat: "Uint", value: "1" };
+const constOperand: Scalar = text("1");
 
 describe("defineHelper run/compile faces", () => {
   it("throws at definition time when neither face is present", () => {
@@ -51,7 +51,7 @@ describe("defineHelper run/compile faces", () => {
       })({} as any, helperNode("h"), interpreters);
     await expect(call("number", "18")).rejects.toThrow("must return a number");
     await expect(call("bool", "true")).rejects.toThrow("must return a bool");
-    expect(await call("string", "18")).toBe("18");
+    expect(await call("string", "18")).toEqual(text("18"));
   });
 
   it("poison-pills `!`-named nodes with the on-chain error", async () => {

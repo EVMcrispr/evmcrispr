@@ -1,7 +1,6 @@
-import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
-import { OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
+import { defineHelper, text } from "@evmcrispr/sdk";
 import type Lang from "..";
-import { byteSource } from "../utils/onchain";
+import { byteOperation } from "../utils/onchain";
 
 export default defineHelper({
   name: "str.upper",
@@ -14,24 +13,13 @@ export default defineHelper({
   args: [
     {
       name: "s",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
   ],
   async run(_: Lang, { s: { value: s } }) {
-    return text(String(s).replace(/[a-z]/g, (letter) => letter.toUpperCase()));
+    return text(s.replace(/[a-z]/g, (letter) => letter.toUpperCase()));
   },
-  compile: async (ctx, node) => {
-    if (node.args.length !== 1) {
-      throw new ErrorException(
-        "@str.upper! expects a single call argument, e.g. @str.upper!($pool::!{symbol()(string)})",
-      );
-    }
-    const source = await byteSource(ctx, "str.upper!", node.args[0]);
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.toUpper, [source]),
-      cat: "String",
-    };
-  },
+  compile: byteOperation("toUpper"),
 });

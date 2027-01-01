@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   enumerateParam,
   wordCountParam,
@@ -34,15 +35,10 @@ export default defineHelper({
       "enumerate!",
     );
     const n = wordCountParam(ctx, payload);
-    return {
-      kind: "call",
-      param: enumerateParam(ctx, payload, n),
-      cat: "Bytes",
-      collection: {
-        element: { type: "uint256" },
-        transport: "words",
-        lanes: [{ type: "uint256" }, { type: elemType }],
-      },
-    };
+    return liveArray(enumerateParam(ctx, payload, n), {
+      element: { type: "uint256" },
+      transport: "words",
+      lanes: [{ type: "uint256" }, { type: elemType }],
+    });
   },
 });

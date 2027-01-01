@@ -56,6 +56,7 @@ export function resolveChainId(value: unknown): number {
     const n = Number(String(value));
     if (Number.isInteger(n) && n > 0) return n;
   }
+  if (isTagged(value) && value.kind === "Text") value = value.value;
   if (typeof value === "string") {
     const id = chainIdForName(value);
     if (id !== undefined) return id;

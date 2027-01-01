@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -25,7 +26,7 @@ async function run(expression: string, preamble = "") {
     module: "lang",
     preamble,
   });
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -77,7 +78,7 @@ test("callback call target stays live", async () => {
       preamble: `def @identity! "$x!: string -> string" ${target}::!{get()(address)}::!{echo(string)(string) $x!}`,
     },
   );
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -113,7 +114,7 @@ test("composed revert probe accepts full dynamic parameters", async () => {
       preamble: `def @probe! "$x!: string -> bool" @reverts!(${revertTarget}::!{fail(string)(string) $x!})`,
     },
   );
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -138,7 +139,7 @@ test("composed selector-specific revert probe preserves original call wire", asy
       preamble: `def @specific! "$x!: string -> bool" @reverts!(${revertTarget}::!{fail(string)(string) $x!} -!> Unauthorized())`,
     },
   );
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -171,7 +172,7 @@ test("composed callback repeats a full multiword tuple", async () => {
       preamble: `def @pair! "$x!: (uint256,string) -> bytes" @abi.encode!("(uint256,string),(uint256,string)" $x! $x!)`,
     },
   );
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -193,7 +194,7 @@ test("word extraction rejects trailing data beyond the declared array count", as
     `@sum!(${malformed}::{get()(uint256[])})`,
     { module: "lang" },
   );
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   await expect(
     client.call({ to: ctx.core, data: encodeResolve(operand.param) }),
   ).rejects.toThrow();

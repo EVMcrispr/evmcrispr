@@ -12,12 +12,14 @@ import {
   BindingsManager,
   BindingsSpace,
   chainIdForName,
+  dataOf,
   isNum,
   isTagged,
   NodeType,
   parseImportList,
   registeredChain,
   resolveChain,
+  text,
 } from "@evmcrispr/sdk";
 import type {
   CompletionContext,
@@ -105,7 +107,14 @@ function tryApplyLiteralStdSet(
   const lit = extractLiteralSetRhs(rhs);
   if (lit === undefined) return;
   const bindingValue: string = typeof lit === "number" ? String(lit) : lit;
-  bindings.setBinding(lhs.value, bindingValue, USER, false, undefined, true);
+  bindings.setBinding(
+    lhs.value,
+    dataOf(bindingValue),
+    USER,
+    false,
+    undefined,
+    true,
+  );
 }
 
 /** Resolve a `switch` command's argument to a chain ID, or return undefined.
@@ -540,22 +549,18 @@ export function createNodeResolver(
     onError: "undefined",
     resolveHelper: async (h, interpreters) => {
       if (!resolveHelper) return undefined;
-      // The unified interpreter only invokes us with a synthetic
-      // HelperFunctionNode whose args are pre-resolved StringLiteral nodes
-      // (see `interpretHelperFunction` in ./interpreter). Read those values
-      // back via the passthrough interpreter and forward to the legacy
-      // HelperResolver. Pure helpers like `@num` don't need a client; we
-      // pass `undefined` so they can still run during prewarm. Helpers
-      // that do need a client will throw inside their `run` (when they
-      // call `getClient()`) and we swallow it via `onError: "undefined"`.
+      // Preserve the argument kinds and names when evaluating a completion.
       const resolvedArgs = await interpreters.interpretNodes(h.args);
       return resolveHelper(
         {
           module: h.module,
           name: h.name,
+          argNames: h.args.map((a) =>
+            a.type === NodeType.NamedArg ? a.name : undefined,
+          ),
           words: h.args.map((a) => a.type === NodeType.Bareword),
         },
-        resolvedArgs.map(String),
+        resolvedArgs,
         state.chainId,
         state.client as PublicClient,
         bindings,
@@ -635,7 +640,7 @@ function seedDestructureSlots(
   for (const s of slots) {
     if (typeof s === "string") {
       try {
-        bindings.setBinding(s, s, USER);
+        bindings.setBinding(s, text(s), USER);
       } catch {
         // binding already exists
       }
@@ -742,7 +747,7 @@ function seedCapturePlaceholders(
     if (typeof s === "string") {
       const key = `$${s}`;
       try {
-        bindings.setBinding(key, key, USER);
+        bindings.setBinding(key, text(key), USER);
       } catch {
         // binding already exists
       }
@@ -765,7 +770,7 @@ function seedCaptureBindings(
     seedCapturePlaceholders(cap.captures, bindings);
     if ("boolVar" in cap && cap.boolVar) {
       try {
-        bindings.setBinding(`$${cap.boolVar}`, `$${cap.boolVar}`, USER);
+        bindings.setBinding(`$${cap.boolVar}`, text(`$${cap.boolVar}`), USER);
       } catch {
         // binding already exists
       }

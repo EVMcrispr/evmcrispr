@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { expWad, lnWad } from "@evmcrispr/sdk";
@@ -28,7 +29,7 @@ async function resolve(name: string, value: bigint, type = "int256") {
     `@${name}!(${SOURCE}::{value()(${type})})`,
     { module: "math" },
   );
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   expect(operand.scale).toBe(18);
   const { data } = await client.call({
     to: ctx.core,

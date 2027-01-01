@@ -1,8 +1,9 @@
+type Rendered = string | Rendered[];
+
 import type { AbiParameter, PublicClient } from "viem";
 import { createPublicClient, getAddress } from "viem";
 import { mainnet } from "viem/chains";
 import type { Address } from "../types";
-import type { Param } from "./encoders";
 
 /**
  * Render a bigint as an EVML number literal, compacting only to the eth
@@ -70,7 +71,7 @@ export async function renderAbiValue(
   param: AbiParameter,
   value: unknown,
   resolveEns: EnsResolver,
-): Promise<Param> {
+): Promise<Rendered> {
   const arrayMatch = param.type.match(/^(.*)\[\d*\]$/);
   if (arrayMatch) {
     const elements = Array.isArray(value) ? value : [];

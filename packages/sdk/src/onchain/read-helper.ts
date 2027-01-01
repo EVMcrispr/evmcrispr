@@ -9,16 +9,16 @@ import { ErrorException, rethrowUnanswered } from "../errors";
 import type { Module } from "../Module";
 import type { HelperFunction, Node } from "../types";
 import { abiNumber, abiValue } from "../utils/abiNumbers";
+import { isSpecialArgType } from "../utils/argAlignment";
+import type { Arguments } from "../utils/authoring";
+import { argument as prepare } from "../utils/authoring";
 import { defineHelper, type HelperConfigShared } from "../utils/defineHelper";
-import { encodeCalldata, type Param } from "../utils/encoders";
-import { dataOf, moduleValue } from "../utils/value";
+import { encodeCalldata } from "../utils/encoders";
+import type { ArgDef } from "../utils/schema";
+import { coerceArgType, validateArgType } from "../utils/schema";
+import { dataOf, type LiteralInput, unwrap } from "../utils/value";
 import { ask } from "./ask";
-import {
-  categoryFromAbiType,
-  compileOperand,
-  constantValue,
-  operandNode,
-} from "./compile";
+import { compileOperand, operandNode } from "./compile";
 import {
   callReadOperand,
   isLiveArg,
@@ -26,34 +26,91 @@ import {
   type ReadTarget,
   readTarget,
 } from "./reads";
+import { isRuntimeValue } from "./smart-types";
 import type { CompileCtx } from "./types";
 
-type Default<M extends Module> = Param | ((module: M) => Promise<Param>);
+type Default<M extends Module> =
+  | LiteralInput
+  | ((module: M) => Promise<LiteralInput>);
 
-export interface ReadHelperConfig<M extends Module>
-  extends Omit<HelperConfigShared<M>, "run" | "compile" | "countsOwnArgs"> {
+// Each recipe input corresponds to one positional, evaluated argument.
+export type RecipeArg = ArgDef & {
+  rest?: false;
+  lazy?: false;
+  namedOnly?: false;
+  pattern?: false;
+};
+export function checkRecipeArgs(args: ArgDef[]) {
+  for (const def of args)
+    if (
+      def.rest ||
+      def.lazy ||
+      def.namedOnly ||
+      def.pattern ||
+      isSpecialArgType(def.type)
+    )
+      throw new ErrorException(`<${def.name}> must be a positional value`);
+}
+export function knownArgument(module: Module, def: ArgDef, raw: unknown) {
+  const value = coerceArgType(dataOf(raw), def.type);
+  validateArgType(`<${def.name}>`, value, def.type, module.types);
+  return dataOf(prepare(def, value));
+}
+
+type Native<T> = ReturnType<typeof unwrap<T>>;
+export type Resolvers<
+  M extends Module,
+  A extends ArgDef[],
+  K extends keyof Arguments<A> = keyof Arguments<A>,
+> = {
+  [P in K]?: (
+    value: Native<NonNullable<Arguments<A>[P]>>,
+    module: M,
+  ) => LiteralInput | Promise<LiteralInput>;
+};
+// Dynamic dispatch follows the same name lookup as validation. The generic
+// callback's input type is specific to the field picked by the caller.
+export function resolverFor<M extends Module>(map: object, name: string) {
+  if (!Object.hasOwn(map, name)) return undefined;
+  return (
+    map as Record<
+      string,
+      | ((value: unknown, module: M) => LiteralInput | Promise<LiteralInput>)
+      | undefined
+    >
+  )[name];
+}
+
+export interface ReadHelperConfig<
+  M extends Module,
+  A extends ArgDef[] = ArgDef[],
+> extends Omit<
+    HelperConfigShared<M>,
+    "args" | "run" | "compile" | "countsOwnArgs"
+  > {
+  args: A & RecipeArg[];
   read: {
     abi: Abi;
     function: string;
     /** The argument that holds the contract to read, or the contract itself
      *  for one the module knows. */
-    on: string | ((module: M) => Address | Promise<Address>);
+    on: A[number]["name"] | ((module: M) => Address | Promise<Address>);
     /** What that contract has to be ("an ERC-4626 vault"), for the error of
      *  one that does not answer. Leave it out where a revert means something
      *  else: the error is then the contract's own. */
     expects?: string;
     /** The arguments the function takes, in its order. None by default. */
-    args?: readonly string[];
+    args?: readonly A[number]["name"][];
     /** What each optional argument is when it is left out. */
-    defaults?: Record<string, Default<M>>;
+    defaults?: Partial<Record<A[number]["name"], Default<M>>>;
     /** How an argument becomes what the contract takes: a symbol its
      *  address. A live one is already that. */
-    resolve?: Record<string, (value: any, module: M) => Param | Promise<Param>>;
+    resolve?: Resolvers<M, A>;
     /** Which of the values the function returns, when it returns several. */
     word?: number;
     /** What the plain face returns for the value: the name of a state. The
      *  on-chain face returns the value itself. */
-    show?: (value: any) => Param;
+    show?: (value: unknown) => LiteralInput;
   };
 }
 
@@ -63,11 +120,13 @@ export const connectedAccount = (module: Module): Promise<Address> =>
 
 /** Define a helper that returns what one function of a contract answers. Every
  *  argument of the on-chain face may be live. */
-export function defineReadHelper<M extends Module>({
-  read,
-  ...config
-}: ReadHelperConfig<M>): HelperFunction<M> {
-  const { on, expects, args: names = [], defaults = {} } = read;
+export function defineReadHelper<
+  M extends Module,
+  const A extends ArgDef[] = ArgDef[],
+>({ read, ...config }: ReadHelperConfig<M, A>): HelperFunction<M> {
+  checkRecipeArgs(config.args);
+  const { on, expects, args: names = [] } = read;
+  const defaults: Partial<Record<string, Default<M>>> = read.defaults ?? {};
   const { resolve = {}, word, show } = read;
   const refuse = (why: string): never => {
     throw new ErrorException(`helper ${config.name}: ${why}`);
@@ -84,17 +143,32 @@ export function defineReadHelper<M extends Module>({
   for (const name of typeof on === "string" ? [on, ...names] : names) {
     const def = config.args.find((arg) => arg.name === name);
     if (!def) refuse(`it has no argument ${name}`);
-    else if (def.optional && !(name in defaults))
+    else if (
+      def.optional &&
+      (!Object.hasOwn(defaults, name) || defaults[name] === undefined)
+    )
       refuse(`<${name}> is optional and has no default`);
   }
-  const cat = categoryFromAbiType(output.type);
-  const defaultOf = async (module: M, name: string): Promise<Param> => {
+
+  const contractAddress = (value: LiteralInput): Address => {
+    validateArgType(`@${config.name} target`, value, "address");
+    return unwrap(value) as Address;
+  };
+  const defaultOf = async (module: M, name: string): Promise<LiteralInput> => {
     const value = defaults[name];
+    if (value === undefined)
+      throw new ErrorException(`Missing default for ${name}`);
     return typeof value === "function" ? value(module) : value;
   };
-  const resolved = async (module: M, name: string, value: Param) =>
-    resolve[name] ? resolve[name](value, module) : value;
+  const resolved = async (module: M, name: string, value: LiteralInput) => {
+    const convert = resolverFor<M>(resolve, name);
+    return convert ? convert(unwrap(value), module) : value;
+  };
 
+  const resolveKnown = (module: M, name: string, raw: unknown) => {
+    const def = config.args.find((arg) => arg.name === name)!;
+    return resolved(module, name, knownArgument(module, def, raw));
+  };
   /** An argument of the on-chain face, for a call. */
   const argument = async (
     ctx: CompileCtx,
@@ -103,19 +177,13 @@ export function defineReadHelper<M extends Module>({
   ): Promise<ReadArg> => {
     const module = ctx.module as M;
     if (!node) return { value: await defaultOf(module, name) };
-    if (!resolve[name]) return node;
-    if (!isLiveArg(ctx, node))
-      return {
-        value: await resolved(
-          module,
-          name,
-          (await ctx.interpreters.interpretNode(node)) as Param,
-        ),
-      };
-    const operand = await compileOperand(ctx, node);
-    return operand.kind === "const"
-      ? { value: await resolved(module, name, constantValue(operand)) }
-      : operandNode(operand);
+    if (!resolverFor(resolve, name)) return node;
+    const value = isLiveArg(ctx, node)
+      ? await compileOperand(ctx, node)
+      : await ctx.interpreters.interpretNode(node);
+    return isRuntimeValue(value)
+      ? operandNode(value)
+      : { value: await resolveKnown(module, name, value) };
   };
 
   return defineHelper<M>({
@@ -123,21 +191,19 @@ export function defineReadHelper<M extends Module>({
     inTitles: true,
     ...config,
     async run(module, given) {
-      const value = async (name: string): Promise<Param> =>
+      const value = async (name: string): Promise<LiteralInput> =>
         given[name] === undefined
           ? defaultOf(module, name)
-          : resolved(module, name, moduleValue(given[name]));
-      const address = (
-        typeof on === "string" ? await value(on) : await on(module)
-      ) as Address;
+          : resolved(module, name, given[name]);
+      const address = contractAddress(
+        typeof on === "string" ? await value(on) : await on(module),
+      );
       const args = await Promise.all(names.map(value));
       const data = encodeCalldata(fn, args);
-      let answer: Param;
+      let answer: unknown;
       try {
         const result = await ask(module, address, read.abi, fn, args, data);
-        answer = (
-          word === undefined ? result : (result as unknown[])[word]
-        ) as Param;
+        answer = word === undefined ? result : (result as unknown[])[word];
       } catch (err) {
         if (!expects) throw err;
         rethrowUnanswered(err);
@@ -155,16 +221,16 @@ export function defineReadHelper<M extends Module>({
       const nodeOf = (name: string): Node | undefined =>
         node.args[config.args.findIndex((arg) => arg.name === name)];
       const contract = async (): Promise<ReadTarget> => {
-        if (typeof on !== "string") return on(module);
+        if (typeof on !== "string") return contractAddress(await on(module));
         const target = nodeOf(on);
-        if (!target) return (await defaultOf(module, on)) as Address;
+        if (!target) return contractAddress(await defaultOf(module, on));
         return readTarget(
           ctx,
           `${config.name}!`,
           target,
-          resolve[on] &&
+          resolverFor(resolve, on) &&
             (async (value) =>
-              (await resolved(module, on, value as Param)) as Address),
+              contractAddress(await resolveKnown(module, on, value))),
         );
       };
       return callReadOperand(
@@ -174,7 +240,6 @@ export function defineReadHelper<M extends Module>({
         await Promise.all(
           names.map((name) => argument(ctx, name, nodeOf(name))),
         ),
-        cat,
         word === undefined ? undefined : BigInt(word),
       );
     },

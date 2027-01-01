@@ -5,7 +5,8 @@ import { NodeType } from "../../src/types/ast";
 import type { NodesInterpreters } from "../../src/types/modules";
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
-import { address, bytes, text } from "../../src/utils/value";
+import { validateArgType } from "../../src/utils/schema";
+import { address, bytes, named, text } from "../../src/utils/value";
 
 const VALID_ADDRESS = "0x0000000000000000000000000000000000000001";
 const VALID_BYTES32 =
@@ -52,7 +53,7 @@ describe("defineHelper return type validation", () => {
       stubHelperNode(),
       identityInterpreters,
     );
-    expect(result).toBe(VALID_ADDRESS);
+    expect(result).toEqual(address(VALID_ADDRESS));
   });
 
   it("should throw when returnType is address but run returns non-address", async () => {
@@ -100,7 +101,7 @@ describe("defineHelper return type validation", () => {
       stubHelperNode(),
       identityInterpreters,
     );
-    expect(result).toBe("42");
+    expect(result).toEqual(text("42"));
   });
 
   it("should skip validation when returnType is omitted", async () => {
@@ -117,7 +118,7 @@ describe("defineHelper return type validation", () => {
       stubHelperNode(),
       identityInterpreters,
     );
-    expect(result).toBe("anything");
+    expect(result).toEqual(text("anything"));
   });
 
   it("should pass for valid number return", async () => {
@@ -298,8 +299,10 @@ describe("bytes32 arg coercion", () => {
       stubHelperNode([literal(Num.fromBigInt(1n))]),
       identityInterpreters,
     );
-    expect(result).toBe(
-      "0x0000000000000000000000000000000000000000000000000000000000000001",
+    expect(result).toEqual(
+      bytes(
+        "0x0000000000000000000000000000000000000000000000000000000000000001",
+      ),
     );
   });
 
@@ -309,8 +312,10 @@ describe("bytes32 arg coercion", () => {
       stubHelperNode([literal(255n)]),
       identityInterpreters,
     );
-    expect(result).toBe(
-      "0x00000000000000000000000000000000000000000000000000000000000000ff",
+    expect(result).toEqual(
+      bytes(
+        "0x00000000000000000000000000000000000000000000000000000000000000ff",
+      ),
     );
   });
 
@@ -321,8 +326,10 @@ describe("bytes32 arg coercion", () => {
       stubHelperNode([literal(Num.fromBigInt(-1n))]),
       identityInterpreters,
     );
-    expect(result).toBe(
-      "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    expect(result).toEqual(
+      bytes(
+        "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      ),
     );
   });
 
@@ -353,6 +360,12 @@ describe("bytes32 arg coercion", () => {
       stubHelperNode([literal(VALID_BYTES32)]),
       identityInterpreters,
     );
-    expect(result).toBe(VALID_BYTES32);
+    expect(result).toEqual(bytes(VALID_BYTES32));
   });
+});
+
+it("keeps named ABI tuples distinct from lists and record entries", () => {
+  const row = named([text("key"), true], ["key", "value"]);
+  expect(() => validateArgType("row", row, "array")).toThrow("array");
+  expect(() => validateArgType("record", [row], "record")).toThrow("record");
 });

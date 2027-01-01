@@ -86,9 +86,7 @@ function toNum(v: unknown): Num {
 //  Operators
 // ---------------------------------------------------------------------------
 
-function applyArith(op: string, rawL: unknown, rawR: unknown): Num {
-  const l = toNum(rawL);
-  const r = toNum(rawR);
+function applyArith(op: string, l: Num, r: Num): Num {
   switch (op) {
     case "+":
       return l.add(r);
@@ -206,20 +204,36 @@ export function validateNoEmbeddedOps(
 
 type Nodes = readonly { type: string }[];
 
-/** `nodes`: what each token is in the script, to tell an operator from a text
- *  that reads like one. */
-export function evaluateArithmeticExpr(tokens: unknown[], nodes?: Nodes): Num {
-  if (tokens.length === 0)
-    throw new ErrorException("@num requires at least one argument");
-
-  for (const [i, original] of tokens.entries()) {
-    const t = unwrap(original);
-    if (typeof t === "string" && ALL_BOOL.has(t) && mayBeOperator(nodes, i)) {
+function checkOperators(
+  tokens: unknown[],
+  nodes: Nodes | undefined,
+  mode: "num" | "bool",
+) {
+  if (!tokens.length)
+    throw new ErrorException(`@${mode} requires at least one argument`);
+  const forbidden = mode === "num" ? ALL_BOOL : ALL_ARITH;
+  for (const [i, raw] of tokens.entries()) {
+    const op = unwrap(raw);
+    if (
+      typeof op === "string" &&
+      forbidden.has(op) &&
+      mayBeOperator(nodes, i)
+    ) {
+      const hint =
+        mode === "num"
+          ? "Use @bool(...) for comparisons and logic."
+          : "Use @num(...) for arithmetic.";
       throw new ErrorException(
-        `Operator '${t}' is not valid in @num. Use @bool(...) for comparisons and logic.`,
+        `Operator '${op}' is not valid in @${mode}. ${hint}`,
       );
     }
   }
+}
+
+/** `nodes`: what each token is in the script, to tell an operator from a text
+ *  that reads like one. */
+export function evaluateArithmeticExpr(tokens: unknown[], nodes?: Nodes): Num {
+  checkOperators(tokens, nodes, "num");
 
   // Preserve the expression tree until a following % can recognize a power.
   // Evaluating ^ eagerly would build enormous integers or lose inverse intent.
@@ -252,18 +266,7 @@ export function evaluateArithmeticExpr(tokens: unknown[], nodes?: Nodes): Num {
 }
 
 export function evaluateBoolExpr(tokens: unknown[], nodes?: Nodes): boolean {
-  if (tokens.length === 0)
-    throw new ErrorException("@bool requires at least one argument");
-
-  for (const [i, original] of tokens.entries()) {
-    const t = unwrap(original);
-    if (typeof t === "string" && ALL_ARITH.has(t) && mayBeOperator(nodes, i)) {
-      throw new ErrorException(
-        `Operator '${t}' is not valid in @bool. Use @num(...) for arithmetic.`,
-      );
-    }
-  }
-
+  checkOperators(tokens, nodes, "bool");
   const result = evaluateBoolean(tokens, nodes);
   return asCondition(result, "@bool: the result");
 }

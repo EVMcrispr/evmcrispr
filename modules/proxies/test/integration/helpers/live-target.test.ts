@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -38,7 +39,7 @@ async function resolved(
   const { operand, ctx } = await compileExpression(expression, {
     module: "proxies",
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -82,7 +83,7 @@ test("a beacon proxy is read through its beacon", async () => {
       `@proxies:implementation!(${proxy})`,
       { module: "proxies" },
     );
-    if (operand.kind !== "call") throw new Error("expected a live operand");
+    if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
     const { data } = await client.call({
       to: ctx.core,
       data: encodeResolve(operand.param),

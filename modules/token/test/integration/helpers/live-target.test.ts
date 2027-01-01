@@ -1,5 +1,6 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
-import { test } from "bun:test";
+import { expect as check, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import {
@@ -38,8 +39,9 @@ async function resolved(
   );
   const { operand, ctx } = await compileExpression(expression, {
     module: "token",
+    preamble: expression.includes("@math:") ? "load math" : "",
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -72,4 +74,40 @@ test("token reads resolve against the address a call returns", async () => {
       expression,
     ).to.equal(want);
   }
+});
+
+test("@decimals! refuses an address disguised as a symbol", async () => {
+  await check(
+    compileExpression(`@token:decimals!(@str(${ACCOUNT}))`, {
+      module: "token",
+    }),
+  ).rejects.toThrow("address");
+});
+
+test("scaled live amounts divide once, including native currency", async () => {
+  const source = getAddress("0x00000000000000000000000000000000000d0502");
+  const amount = `@math:pow!(${source}::!{amount()(uint256)} 1 1e18)`;
+  for (const n of [1_234567890123456789n, 10n ** 70n]) {
+    await installConstantMock(getPublicClient(), source, uint(n));
+    for (const [target, expected] of [
+      [LIVE, n / 10n ** 12n],
+      ["XDAI", n],
+    ] as const) {
+      expect(
+        await resolved(
+          `@token:amount!(${target} ${amount})`,
+          "uint256",
+          TOKEN,
+          uint(6n),
+        ),
+      ).to.equal(expected);
+    }
+  }
+});
+test("amount uses only the first decimals word and rejects impossible scales", async () => {
+  const expr = `@token:amount!(${LIVE} 2)`;
+  expect(
+    await resolved(expr, "uint256", TOKEN, `${uint(6n)}${uint(99n).slice(2)}`),
+  ).to.equal(2_000_000n);
+  await check(resolved(expr, "uint256", TOKEN, uint(78n))).rejects.toThrow();
 });

@@ -40,6 +40,6 @@ export default defineHelper({
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.number! takes no arguments");
-    return opsCall(ctx, encodeOperator("blockNumber"), "Uint");
+    return opsCall(ctx, encodeOperator("blockNumber"), "uint256");
   },
 });

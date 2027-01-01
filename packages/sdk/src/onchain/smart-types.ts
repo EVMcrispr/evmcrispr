@@ -8,18 +8,19 @@ import type {
 } from "../types";
 import type { Data } from "../utils/value";
 import type { ComposableExecution, InputParam } from "./erc8211";
-import type { CompileCtx, Operand } from "./types";
+import type { CompileCtx, OperatorKind, ReadHints } from "./types";
 
 declare const result: unique symbol;
 
 /** A typed value resolved by the executor, never a JavaScript preview. */
-export interface Live<T extends Data = Data> {
+export interface Live<T extends Data = Data> extends ReadHints {
   /** Type witness only. The serialized plan still contains just the source. */
   readonly [result]: T;
   readonly kind: "runtime-value";
-  readonly operand: Operand & { kind: "call" };
+  readonly param: InputParam;
   readonly abiType: AbiParameter;
-  readonly batchId: Hex;
+  /** Direct assertion reads have no batch. Only scoped values can enter a plan. */
+  readonly batchId: Hex | null;
   /** Producer position, retained for typed plans and review. */
   readonly output?: { step: number; word: number };
 }
@@ -29,14 +30,25 @@ export function isRuntimeValue(value: unknown): value is Live {
   const source = value as Partial<Live>;
   return (
     source.kind === "runtime-value" &&
-    source.operand?.kind === "call" &&
+    typeof source.param?.paramData === "string" &&
     typeof source.abiType?.type === "string" &&
-    typeof source.batchId === "string"
+    (source.batchId === null || typeof source.batchId === "string")
+  );
+}
+
+export function isPlanRead(value: unknown): value is PlanRead {
+  const read = value as Partial<PlanRead> | null;
+  return (
+    read?.kind === "runtime-value" &&
+    read.operand?.kind === "call" &&
+    typeof read.operand.param?.paramData === "string" &&
+    typeof read.abiType?.type === "string" &&
+    typeof read.batchId === "string"
   );
 }
 
 export function hasRuntimeValue(value: unknown): boolean {
-  if (isRuntimeValue(value)) return true;
+  if (isRuntimeValue(value) || isPlanRead(value)) return true;
   if (Array.isArray(value)) return value.some(hasRuntimeValue);
   return (
     !!value &&
@@ -57,19 +69,33 @@ export interface PlannedCall {
   value?: bigint | Live;
 }
 
+/** Version 1 plan data. The old wire fields exist only at serialization. */
+export interface PlanRead {
+  kind: "runtime-value";
+  batchId: Hex;
+  output?: Live["output"];
+  abiType: AbiParameter;
+  operand: ReadHints & {
+    kind: "call";
+    cat: OperatorKind;
+    param: InputParam;
+    abiType?: AbiParameter;
+  };
+}
+
 /** Serializable ABI values; numeric constants are canonical integer values. */
 export type SmartBatchValue =
   | string
   | bigint
   | boolean
-  | Live
+  | PlanRead
   | SmartBatchValue[]
   | { [name: string]: SmartBatchValue };
 export interface SmartBatchCall {
-  target: Address | Live;
+  target: Address | PlanRead;
   abi: AbiFunction;
   args: SmartBatchValue[];
-  value: bigint | Live;
+  value: bigint | PlanRead;
   rawData?: Hex;
   rawInput?: InputParam;
 }
@@ -82,7 +108,7 @@ export type SmartBatchStep =
       call?: SmartBatchCall;
       dynamicFields?: string[];
       /** A snapshotted predicate; false skips the call and its input reads. */
-      condition?: Live;
+      condition?: PlanRead;
       reads?: { name: string; step: number; word: number }[];
       label: string;
       line?: number;

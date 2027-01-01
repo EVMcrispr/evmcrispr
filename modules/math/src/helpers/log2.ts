@@ -1,7 +1,9 @@
 import { defineHelper, log2, Num } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   constBigInt,
+  isRuntimeValue,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -24,23 +26,18 @@ export default defineHelper({
   async run(_module: MathModule, { value }) {
     return Num.fromBigInt(log2(Num(value).toBigInt()));
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     const o = await unsignedOperand(
       ctx,
       node.args[0],
       "@log2! needs an unsigned operand",
     );
-    if (o.kind === "const") {
-      return {
-        kind: "const",
-        cat: "Uint",
-        value: Num.fromBigInt(log2(constBigInt(o))),
-      };
+    if (!isRuntimeValue(o)) {
+      return Num.fromBigInt(log2(constBigInt(o)));
     }
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.log2, [materializeWord(ctx, o)]),
-      cat: "Uint",
-    };
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.log2, [materializeWord(ctx, o)]),
+      "uint256",
+    );
   },
 });

@@ -41,7 +41,10 @@ word passes whole), and a live `string`/`bytes` value contributes its
 decoded payload raw. The type list, array and tuple values must be
 constants; any number of values may be live, since the core's `gather`
 resolves each part exactly once into the `bytes[]` `concat` consumes.
-All-constant calls fold to the plain face's exact bytes at composition.
+An address and `bytes20` can stand in for each other. Both contribute
+the same twenty bytes. Other live words must match the declared type,
+apart from checked integer conversions. All-constant calls fold to the
+plain face's exact bytes at composition.
 
 ## See Also
 

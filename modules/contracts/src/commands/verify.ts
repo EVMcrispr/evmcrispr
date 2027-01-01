@@ -1,4 +1,4 @@
-import type { EtherscanSourceResult, Param, Report } from "@evmcrispr/sdk";
+import type { EtherscanSourceResult, Report, Value } from "@evmcrispr/sdk";
 import {
   chainLabel,
   defineCommand,
@@ -351,7 +351,7 @@ export default defineCommand({
       ? // biome-ignore lint/complexity/useLiteralKeys: dot access resolves to Object.prototype.constructor (Function)
         (opts["constructor"]?.value as string | undefined)
       : undefined;
-    const ctorArgs = opts["constructor-args"] as Param[] | undefined;
+    const ctorArgs = opts["constructor-args"] as Value[] | undefined;
     const ctorArgsHex = opts["constructor-args-hex"]?.value as
       | `0x${string}`
       | undefined;

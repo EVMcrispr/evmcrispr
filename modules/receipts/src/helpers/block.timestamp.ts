@@ -35,6 +35,6 @@ export default defineHelper({
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.timestamp! takes no arguments");
-    return opsCall(ctx, encodeOperator("timestamp"), "Uint");
+    return opsCall(ctx, encodeOperator("timestamp"), "uint256");
   },
 });

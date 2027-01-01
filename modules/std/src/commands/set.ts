@@ -2,7 +2,6 @@ import type {
   DestructurePatternNode,
   DestructureSlot,
   Node,
-  Param,
   Value,
 } from "@evmcrispr/sdk";
 import {
@@ -149,14 +148,14 @@ export default defineCommand({
       live ? (smartState?.scope ?? bindings.depth) : 0,
       branch ?? 0,
     );
-    const pending: [string, Param | Value][] = [];
+    const pending: [string, Value][] = [];
     applyDestructure(module, [variable], [value], (name, item) => {
       const held = bindings.depthOf(name, USER);
       if (branch !== undefined && held !== undefined && held < branch)
         throw new ErrorException(
           `${name} is assigned outside this block, which may not run: that is decided on-chain. Use another name, or choose the value with @ifElse!`,
         );
-      pending.push([name, item as Param | Value]);
+      pending.push([name, item as Value]);
     });
     bindings.assignManyAt(Math.min(scope, bindings.depth), pending, USER);
   },

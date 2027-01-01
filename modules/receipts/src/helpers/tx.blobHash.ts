@@ -1,9 +1,12 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
   constBigInt,
   encodeOperator,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -24,25 +27,24 @@ export default defineHelper<Receipts>({
       description: "Blob index: a constant or an infix expression",
     },
   ],
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     if (node.args.length === 0) {
       throw new ErrorException("@tx.blobHash! expects a blob index");
     }
     const n = await compileExpr(ctx, node.args, "num");
-    if (n.cat === "Int") {
+    if (kindOf(n) === "Int") {
       throw new ErrorException("@tx.blobHash! index must be unsigned");
     }
-    if (n.kind === "const") {
+    if (!isRuntimeValue(n)) {
       return opsCall(
         ctx,
         encodeOperator("blobHash", [constBigInt(n)]),
-        "Bytes32",
+        "bytes32",
       );
     }
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.blobHash, [materializeWord(ctx, n)]),
-      cat: "Bytes32",
-    };
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.blobHash, [materializeWord(ctx, n)]),
+      "bytes32",
+    );
   },
 });

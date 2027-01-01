@@ -1,11 +1,10 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Superfluid from "..";
 import { cfaForwarderAbi } from "../abis";
 import { cfaForwarder } from "../addresses";
 import { superTokenAddress } from "../utils/onchain";
 import { requireCore } from "../utils/protocol";
 
-export default defineReadHelper<Superfluid>({
+export default defineReadHelper({
   name: "flow",
   batchable: false,
   description:

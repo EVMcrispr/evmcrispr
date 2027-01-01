@@ -6,7 +6,7 @@ import {
   markSignedInteger,
   Num,
 } from "@evmcrispr/sdk";
-import { opSelector, toWord } from "@evmcrispr/sdk/onchain";
+import { liveRead, opSelector, toWord } from "@evmcrispr/sdk/onchain";
 import {
   FOLD_EXIT,
   foldParam,
@@ -64,10 +64,8 @@ export default defineHelper({
     // it: one pass, and no mapped copy to sum afterwards. A signed sum
     // keeps the signed fold, since the fused sum is unsigned.
     if (mapOf && !signed)
-      return {
-        kind: "call",
-        cat: "Uint",
-        param: reduceWordsParam(
+      return liveRead(
+        reduceWordsParam(
           ctx,
           mapOf.words,
           mapOf.target,
@@ -75,10 +73,10 @@ export default defineHelper({
           mapOf.elemOffsets,
           REDUCE.Sum,
         ),
-      };
-    return {
-      kind: "call",
-      param: signed
+        "uint256",
+      );
+    return liveRead(
+      signed
         ? foldParam(
             ctx,
             "foldWords",
@@ -91,7 +89,7 @@ export default defineHelper({
             FOLD_EXIT.Full,
           )
         : sumWordsParam(ctx, payload),
-      cat: signed ? "Int" : "Uint",
-    };
+      signed ? "int256" : "uint256",
+    );
   },
 });

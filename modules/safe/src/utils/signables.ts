@@ -1,4 +1,5 @@
 import {
+  dataOf,
   decodeLocalCall,
   ErrorException,
   type Module,
@@ -155,7 +156,9 @@ export function bindSafeOutput(
   if (name)
     module.setVariable(
       name,
-      typeof value === "string" ? value : stringifySafeTransaction(value),
+      dataOf(
+        typeof value === "string" ? value : stringifySafeTransaction(value),
+      ),
     );
 }
 function bytes(value: unknown): Hex {

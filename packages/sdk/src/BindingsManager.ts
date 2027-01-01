@@ -4,13 +4,7 @@ import { ErrorException } from "./errors";
 import type { Binding, BindingOrigin, Node, RelativeBinding } from "./types";
 import { BindingsSpace } from "./types";
 
-import type { Param } from "./utils/encoders";
 import { toValue } from "./utils/value";
-
-// Existing module writers still supply native inputs. Read paths always see Value.
-type BindingInput<B extends BindingsSpace> =
-  | RelativeBinding<B>["value"]
-  | (B extends BindingsSpace.USER ? Param : never);
 
 type AllBindingsOpts = Partial<{
   onlyLocal: boolean;
@@ -79,7 +73,7 @@ export class BindingsManager {
   assignAt<BSpace extends BindingsSpace>(
     depth: number,
     name: string,
-    value: BindingInput<BSpace>,
+    value: RelativeBinding<BSpace>["value"],
     space: BSpace,
   ): void {
     this.assignManyAt(depth, [[name, value]], space);
@@ -88,7 +82,7 @@ export class BindingsManager {
   /** Validate all slots of a destructure before publishing any of them. */
   assignManyAt<BSpace extends BindingsSpace>(
     depth: number,
-    assignments: readonly [string, BindingInput<BSpace>][],
+    assignments: readonly [string, RelativeBinding<BSpace>["value"]][],
     space: BSpace,
   ): void {
     const symbols = this.#outer[depth] ?? this.#bindings.symbols;
@@ -199,7 +193,7 @@ export class BindingsManager {
   setBinding<BSpace extends BindingsSpace>(
     name: string,
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
-    value: BindingInput<BSpace>,
+    value: RelativeBinding<BSpace>["value"],
     memSpace: BSpace,
     isGlobal = false,
     parent?: RelativeBinding<BSpace>,

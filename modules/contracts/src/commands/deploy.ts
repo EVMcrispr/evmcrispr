@@ -1,5 +1,6 @@
-import type { Param, TransactionAction } from "@evmcrispr/sdk";
+import type { TransactionAction, Value } from "@evmcrispr/sdk";
 import {
+  address,
   applyTransactionOptions,
   chainLabel,
   chainName,
@@ -149,7 +150,7 @@ export default defineCommand({
       ? // biome-ignore lint/complexity/useLiteralKeys: dot access resolves to Object.prototype.constructor (Function)
         (opts["constructor"]?.value as string | undefined)
       : undefined;
-    const ctorArgs = opts["constructor-args"] as Param[] | undefined;
+    const ctorArgs = opts["constructor-args"] as Value[] | undefined;
 
     if (ctorSig && !ctorArgs) {
       throw new ErrorException(
@@ -351,7 +352,7 @@ export default defineCommand({
       throw new ErrorException("deploy: predicted address is zero");
     }
 
-    module.setVariable(variable, predicted);
+    module.setVariable(variable, address(predicted));
 
     return report
       .task(phrase("Deploy a contract at $address", { address: predicted }))

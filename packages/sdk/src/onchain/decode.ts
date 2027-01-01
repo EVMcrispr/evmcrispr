@@ -6,29 +6,13 @@
  * decoder, the same answer.
  */
 import type { AbiParameter, Address, Hex, PublicClient } from "viem";
-import { decodeAbiParameters, encodeAbiParameters, getAddress } from "viem";
+import { decodeAbiParameters, encodeAbiParameters } from "viem";
 import { abiNumber, abiValue } from "../utils/abiNumbers";
-import { Num } from "../utils/Num";
-import { address, bytes, type Data, text } from "../utils/value";
+import type { Data } from "../utils/value";
 import { CORE_ADDRESS } from "./addresses";
 import { encodeResolve } from "./core";
-import type { Category, Operand } from "./types";
-
-/** The inverse of `categoryFromAbiType`: the canonical ABI type a
- *  category's resolved bytes decode as. */
-export function abiTypeOfCategory(cat: Category): string {
-  return ABI_TYPE[cat];
-}
-
-const ABI_TYPE: Record<Category, string> = {
-  Uint: "uint256",
-  Int: "int256",
-  Address: "address",
-  Bool: "bool",
-  Bytes32: "bytes32",
-  String: "string",
-  Bytes: "bytes",
-};
+import { isRuntimeValue } from "./smart-types";
+import type { Scalar } from "./types";
 
 /** Viem can decode dirty padding and out-of-range narrow integers.
  * Check the canonical prefix, allowing extra words after a complete reply. */
@@ -40,8 +24,12 @@ function checkedReturn(type: AbiParameter, data: Hex) {
   return values[0];
 }
 
-/** Resolve a declared ABI result before falling back to category defaults. */
-function decodeAbi(data: Hex, type: AbiParameter, scale: number): Data {
+/** Decode the declared result, retaining widths and nested ABI components. */
+export function decodeResolved(data: Hex, type: AbiParameter, scale = 0): Data {
+  if (data.length < 66)
+    throw new Error(
+      `resolve returned ${(data.length - 2) / 2} bytes, expected at least a word`,
+    );
   const value = checkedReturn(type, data);
   if (/^u?int\d*$/.test(type.type))
     return abiNumber(type.type, value as bigint | number, scale);
@@ -50,7 +38,7 @@ function decodeAbi(data: Hex, type: AbiParameter, scale: number): Data {
 
 /** Collections returns bare words inside a bytes envelope. Each record
  * occupies one word per lane, with no array length or element offsets. */
-function decodeWords(
+export function decodeWords(
   data: Hex,
   element: string,
   scale: number,
@@ -61,7 +49,7 @@ function decodeWords(
   if (!width || (payload.length - 2) % width)
     throw new Error("Incomplete packed word or record");
   const read = (i: number, type: string) =>
-    decodeWord(`0x${payload.slice(i, i + 64)}`, type, scale);
+    decodeResolved(`0x${payload.slice(i, i + 64)}`, { type }, scale);
   const items: Data[] = [];
   for (let i = 2; i < payload.length; i += width) {
     items.push(
@@ -73,32 +61,6 @@ function decodeWords(
   return items;
 }
 
-/** A decodeAs array denotes packed words for older untyped producers. */
-export function decodeResolved(
-  data: Hex,
-  cat: Category,
-  scale = 0,
-  decodeAs?: string,
-): Data {
-  if (decodeAs?.endsWith("[]"))
-    return decodeWords(data, decodeAs.slice(0, -2), scale);
-  const type = decodeAs ?? ABI_TYPE[cat];
-  if (type === "string" || type === "bytes")
-    return decodeAbi(data, { type }, scale);
-  if (data.length < 66) {
-    throw new Error(
-      `resolve returned ${(data.length - 2) / 2} bytes, expected at least a word`,
-    );
-  }
-  return decodeWord(data.slice(0, 66) as Hex, type, scale);
-}
-
-/** Viem removes exactly the right padding declared by bytesN, including
- * when the actual value also ends in zeroes. */
-export function decodeWord(word: Hex, abiType: string, scale: number): Data {
-  return decodeAbi(word, { type: abiType }, scale);
-}
-
 /**
  * The `eth_call` that resolves a live operand: `Assertions.resolve` on
  * the core with the operand's OUTER constraints dropped (`resolve`
@@ -108,9 +70,9 @@ export function decodeWord(word: Hex, abiType: string, scale: number): Data {
  * never reaches the chain, so it has no call.
  */
 export function resolveCall(
-  operand: Operand,
+  operand: Scalar,
 ): { to: Address; data: Hex } | undefined {
-  if (operand.kind === "const") return undefined;
+  if (!isRuntimeValue(operand)) return undefined;
   return {
     to: CORE_ADDRESS,
     data: encodeResolve({ ...operand.param, constraints: [] }),
@@ -125,20 +87,6 @@ export interface ResolveOperandOpts {
    *  the zero address. */
   from?: Address;
   gasPrice?: bigint;
-  /** Fallback for operands without a declared ABI or collection layout. */
-  decodeAs?: string;
-}
-
-/** A build-time constant as the value it already is. */
-function resolvedConst(operand: Operand & { kind: "const" }): Data {
-  const { cat, value } = operand;
-  if (cat === "Bool") return value === true;
-  if (cat === "Address") return address(getAddress(String(value)));
-  if (cat === "String") return text(String(value));
-  if (cat === "Bytes" || cat === "Bytes32") {
-    return bytes(String(value));
-  }
-  return Num(value).withSigned(cat === "Int");
 }
 
 /**
@@ -148,10 +96,10 @@ function resolvedConst(operand: Operand & { kind: "const" }): Data {
  */
 export async function resolveOperand(
   client: PublicClient,
-  operand: Operand,
+  operand: Scalar,
   opts: ResolveOperandOpts = {},
 ): Promise<Data> {
-  if (operand.kind === "const") return resolvedConst(operand);
+  if (!isRuntimeValue(operand)) return operand;
   const call = resolveCall(operand) as { to: Address; data: Hex };
   const { data = "0x" } = await client.call({
     to: opts.core ?? call.to,
@@ -162,14 +110,5 @@ export async function resolveOperand(
   const { collection, abiType, scale = 0 } = operand;
   if (collection?.transport === "words")
     return decodeWords(data, collection.element.type, scale, collection.lanes);
-  if (abiType) return decodeAbi(data, abiType, scale);
-  if (collection) {
-    const { element } = collection;
-    return decodeAbi(
-      data,
-      { ...element, type: `${element.type}[]` } as AbiParameter,
-      scale,
-    );
-  }
-  return decodeResolved(data, operand.cat, scale, opts.decodeAs);
+  return decodeResolved(data, abiType, scale);
 }

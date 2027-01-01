@@ -1,8 +1,7 @@
 import { defineValueHelper, orElse, read } from "@evmcrispr/sdk/onchain";
-import type Vault from "..";
 import { erc7540Abi } from "../erc7540";
 
-export default defineValueHelper<Vault>({
+export default defineValueHelper({
   name: "share",
   batchable: false,
   description:

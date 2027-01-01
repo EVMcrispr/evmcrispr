@@ -107,7 +107,6 @@ export async function buildOperatorGrantActions(
     const unsigned = {
       ...currentRate,
       abiType: { type: "uint256" },
-      operand: { ...currentRate.operand, cat: "Uint" as const },
     };
     const wanted = await smartArithmetic(module, "+", unsigned, rateAllowance);
     return [

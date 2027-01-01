@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -32,7 +33,7 @@ async function execute(
     module: "lang",
     preamble,
   });
-  if (operand.kind !== "call") throw new Error("expected live expression");
+  if (!isRuntimeValue(operand)) throw new Error("expected live expression");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -90,7 +91,7 @@ describe("generic collection consumers", () => {
       [compiled, { type: "string" }, "ccc"],
       [sliced, { type: "string[]" }, ["ccc"]],
     ] as const) {
-      if (result.operand.kind !== "call") throw new Error("expected call");
+      if (!isRuntimeValue(result.operand)) throw new Error("expected call");
       const { data } = await client.call({
         to: result.ctx.core,
         data: encodeResolve(result.operand.param),

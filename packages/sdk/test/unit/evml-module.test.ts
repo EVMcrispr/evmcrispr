@@ -9,6 +9,7 @@ import type {
 } from "../../src/types";
 import { BindingsSpace, resolveHelper } from "../../src/types";
 import { resolveModuleSource } from "../../src/utils/moduleSource";
+import { Num } from "../../src/utils/Num";
 import { createOffchainOverlay } from "../../src/utils/offchain";
 import { encryptPayload, encryptScript } from "../../src/utils/shareEnvelope";
 
@@ -96,7 +97,7 @@ describe("EvmlModule", () => {
         "@fee",
         {
           kind: "helper",
-          run: (async () => "42") as any,
+          run: async () => Num(42),
           argDefs: [],
           bodyNode: {} as any,
         },
@@ -104,7 +105,7 @@ describe("EvmlModule", () => {
     ]);
     const mod = new EvmlModule("m", "m", defs, fakeContext());
     const helper = await resolveHelper(mod.helpers.fee);
-    expect(await helper(mod, {} as any, stubInterpreters)).toBe("42");
+    expect(await helper(mod, {} as any, stubInterpreters)).toEqual(Num(42));
   });
 
   it("binds sibling defs scope-locally during a run and cleans up after", async () => {

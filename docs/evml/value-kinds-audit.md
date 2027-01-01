@@ -4,9 +4,9 @@ This audit covers the generated declarations of all 27 bundled modules, their
 implementations and the SDK paths they share. There are 182 commands and 261
 distinct helpers, including 156 with an on-chain form. Each pair of helper
 forms counts once. The findings combine source review with selected interpreter
-and compiler probes. Only the changes in the following section have new
-regression tests. A successful compilation alone says nothing about whether
-a contract would accept the call.
+and compiler probes. The probes below record the original failures.
+The [migration guide](value-migration.md) describes the current API and
+the tests that execute compiled calls.
 
 ## What changes with hashing
 
@@ -63,32 +63,27 @@ set $t @str(0x01)
 
 ## Where to handle the kind
 
-The [SDK representation](../../packages/sdk/src/utils/stringValue.ts) uses
-ordinary strings when their spelling is sufficient. It tags hex-looking text
-as `String` and 20-byte payloads as `Bytes` because those could be mistaken for
-addresses. The tags are internal to evaluation. They disappear at the host
-boundary.
+The [SDK value model](../../packages/sdk/src/utils/value.ts) distinguishes
+`Text`, `Address` and `Bytes` even when all three have the same spelling.
+Use `text`, `address` or `bytes` to construct results. Preserve the kind of
+a forwarded value, including each element of an array. A service that
+expects a primitive can receive `unwrap(value)` after validation.
 
-- Prefer precise argument and return declarations. [Scalar coercion](../../packages/sdk/src/utils/schema.ts)
-  supplies primitive values for a declared string or matching bytes argument.
-  [Helper returns](../../packages/sdk/src/utils/defineHelper.ts) and
-  [ABI decoding](../../packages/sdk/src/utils/abiNumbers.ts) already preserve
-  the kind of typed results.
-- For `any`, unions, nested arrays and custom validators, a value may still be
-  tagged. `isString` accepts both kinds. `isHexString` respects the text tag
-  but also accepts a raw address. Check the domain first, then call `String`
-  for a library. A new string result in an array or union can use
-  `stringValue("String", part)`. Forward existing values unchanged.
-- For on-chain code, keep the operand category and the exact ABI type when
-  width matters. The same 32-byte word can hold an address aligned to the
-  right or fixed bytes aligned to the left. Arrays and tuples also have their
-  own ABI layout, even when the carrier category is `Bytes`.
+- Prefer precise declarations. The SDK infers callback arguments and
+  [checks inputs](../../packages/sdk/src/utils/schema.ts) on the way in.
+- For unions and custom validators, check the domain before converting to
+  a string. An address and a 20-byte payload can have different ABI
+  alignment and equality semantics.
+- A live value carries its ABI type. The [shape helpers](../../packages/sdk/src/utils/abiShape.ts)
+  check array lengths and tuple fields. Numeric range checks and live
+  word validation still depend on the target type.
 
 ## Module inventory
 
 The counts come from `packages/modules/scripts/declarations.ts`. Paths in
-the last column are relative to each module's `src` directory. Recommendations
-in this table are follow-up work unless listed as changed above.
+the last column are relative to each module's `src` directory. The table
+records the original review checklist. The corrections and migration
+guide above describe what has since changed.
 
 | Module | Commands | Helpers | With `!` | Findings and recommended checks |
 | --- | ---: | ---: | ---: | --- |
@@ -100,7 +95,7 @@ in this table are follow-up work unless listed as changed above.
 | contracts | 3 | 10 | 5 | Check `codeAt!` targets, `deploy` bytecode and salts, linked libraries, and mapping and array slots. Preserve bytes in compilation result arrays. |
 | cow | 4 | 3 | 0 | Transaction hashes already use typed words. |
 | crypto | 0 | 3 | 1 | Check the root and leaf in `helpers/merkle.verify.ts` before integer conversion. |
-| eez | 3 | 3 | 3 | `@on` forwards the inner value and its category. |
+| eez | 3 | 3 | 3 | `@on` forwards the inner value and its ABI type for live reads. |
 | ens | 14 | 18 | 9 | Validate `name!` targets and handle text in the scalar and list forms of `renew`. Scalar text reads already keep their kind. |
 | giveth | 8 | 11 | 0 | Preserve text for slugs from `boostedBy`. Check slug arguments in `boost` and `donate`. |
 | governor | 9 | 4 | 4 | Validate each `proposalId` calldata element as bytes before calling viem. |
@@ -108,10 +103,10 @@ in this table are follow-up work unless listed as changed above.
 | lang | 0 | 41 | 41 | Split results now preserve text. Check compiled `str.charset`, `bytes.not` and integer arguments in `reduce`. |
 | lending | 6 | 4 | 4 | Typed market reads cover the inspected values. |
 | math | 0 | 8 | 8 | Require unsigned numbers in `log2!` and `pow!`. Check constant text coercion in the SDK paths for `min!`, `max!` and `absDiff!`. Keep intentional decimal parsing. |
-| noir | 1 | 5 | 0 | Change the verification key declarations together. Handle tagged byte leaves in `utils/inputs.ts`. |
+| noir | 1 | 5 | 0 | Verification keys are bytes on both sides. Handle tagged byte leaves in `utils/inputs.ts`. |
 | proxies | 3 | 4 | 4 | Validate implementation, deployer and salt in `predictClone!` before converting them to strings. |
 | receipts | 0 | 22 | 12 | Transaction calldata uses bytes. Serialized transaction JSON is text. |
-| safe | 22 | 14 | 8 | Fix nonce selection in `utils/index.ts`. Check page size in `modules!` and address and hash lists in `utils/assess.ts`. |
+| safe | 22 | 14 | 8 | Check nonce selection in `utils/index.ts`. Check page size in `modules!` and address and hash lists in `utils/assess.ts`. |
 | semaphore | 6 | 6 | 4 | Exercise the shared Circom field conversion in proof, nullifier and member inputs. |
 | sim | 5 | 0 | 0 | Review RPC fields in `set-code` and `set-storage-at` for exact address, bytes and storage word requirements. |
 | std | 14 | 34 | 16 | Hash and live width handling changed. Check `sigValid!` signer and signature validation, packed string and bytes arguments in `utils/abiParts.ts`, and which blob inputs the two ABI decoders allow. Signing a text message is intentional. |

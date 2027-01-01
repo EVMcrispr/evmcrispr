@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -35,7 +36,7 @@ async function execute(
     module: "lang",
     preamble,
   });
-  if (operand.kind !== "call") throw new Error("expected live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -139,7 +140,7 @@ test("eligible checked arithmetic still uses the word template", async () => {
     module: "lang",
     preamble: `def @twice! "$x!: number -> number" @calc!($x! * 2)`,
   });
-  expect(operand.kind === "call" && operand.collection?.transport).toBe(
+  expect(isRuntimeValue(operand) && operand.collection?.transport).toBe(
     "words",
   );
   expect(

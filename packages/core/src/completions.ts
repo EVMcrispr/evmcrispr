@@ -6,6 +6,7 @@ import type {
   HelperFunctionNode,
   ICommand,
   ImportValue,
+  Node,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
@@ -29,6 +30,7 @@ import {
   findAbiArgForRest,
   getDeepestNodeWithArgs,
   hasCommandsBlock,
+  hostValue,
   isBuiltinType,
   isExperimentalEnabled,
   parseReadAbiParamTypes,
@@ -736,7 +738,7 @@ async function completionsAt(
     offline,
   };
 
-  const resolveNode = createNodeResolver(
+  const resolveValue = createNodeResolver(
     bindings,
     moduleCache,
     state,
@@ -748,8 +750,12 @@ async function completionsAt(
     bindings,
     moduleCache,
     state,
-    resolveNode,
+    resolveValue,
   );
+  const resolveNode = async (node: Node) => {
+    const value = await resolveValue(node);
+    return value === undefined ? undefined : hostValue(value);
+  };
 
   // Error-capture completions, from the one source the arrow's timing
   // selects. A refusal offers what the line itself declares (the command

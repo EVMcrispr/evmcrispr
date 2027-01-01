@@ -1,6 +1,5 @@
 import { ErrorException } from "@evmcrispr/sdk";
 import { defineValueHelper } from "@evmcrispr/sdk/onchain";
-import type Lending from "..";
 import { requireRead, resolveAdapter } from "../adapters/registry";
 import type { RateSide } from "../adapters/types";
 
@@ -13,7 +12,7 @@ function rateSide(side: unknown): RateSide {
   return side;
 }
 
-export default defineValueHelper<Lending>({
+export default defineValueHelper({
   name: "apy",
   batchable: false,
   description:
@@ -39,10 +38,10 @@ export default defineValueHelper<Lending>({
         "Lending protocol: AaveV3, Spark or CompoundV3 (default: the best available on the chain)",
     },
   ],
-  fixed: ["token", "side", "adapter"],
+  fixed: ["side", "adapter"],
   value: async ({ token, side, adapter }, module) => {
     const resolved = await resolveAdapter(module, adapter);
     const read = requireRead(resolved, "apy");
-    return read(module, await module.getChainId(), token, rateSide(side));
+    return read(module, await module.getChainId(), token, rateSide(side.value));
   },
 });

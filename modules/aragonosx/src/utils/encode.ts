@@ -1,8 +1,4 @@
-import {
-  encodeAction,
-  type Param,
-  type TransactionAction,
-} from "@evmcrispr/sdk";
+import { encodeAction, type TransactionAction } from "@evmcrispr/sdk";
 import type { Abi, Address } from "viem";
 
 /**
@@ -17,5 +13,5 @@ export function abiAction(
   args: readonly unknown[],
   value?: bigint,
 ): TransactionAction {
-  return encodeAction(to, functionName, args as Param[], { abi, value });
+  return encodeAction(to, functionName, [...args], { abi, value });
 }

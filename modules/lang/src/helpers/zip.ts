@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   canonicalArgSpec,
@@ -64,19 +65,17 @@ export default defineHelper({
         { validated: true },
       );
     }
-    return {
-      kind: "call",
-      param: zipParam(
+    return liveArray(
+      zipParam(
         ctx,
         { param: left.words, aligned: true },
         { param: right.words, aligned: true },
       ),
-      cat: "Bytes",
-      collection: {
+      {
         element: { type: "uint256" },
         transport: "words",
         lanes: [left.element, right.element],
       },
-    };
+    );
   },
 });

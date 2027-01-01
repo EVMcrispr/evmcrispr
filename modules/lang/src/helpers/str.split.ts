@@ -1,5 +1,5 @@
 import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
-import { rawParam, toWord } from "@evmcrispr/sdk/onchain";
+import { liveArray, liveRead, rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import {
   buildCall,
   callParam,
@@ -21,6 +21,7 @@ export default defineHelper({
   args: [
     {
       name: "s",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
@@ -91,23 +92,20 @@ export default defineHelper({
         call,
       );
       if (node.args[2])
-        return {
-          kind: "call",
-          cat: "String",
-          param: indexedNav(
+        return liveRead(
+          indexedNav(
             ctx,
             param,
             "(string[])",
             [0n],
             await indexParam(ctx, node.args[2]),
           ),
-        };
-      return {
-        kind: "call",
-        cat: "Bytes",
-        param,
-        collection: { element: { type: "string" }, transport: "abi" },
-      };
+          "string",
+        );
+      return liveArray(param, {
+        element: { type: "string" },
+        transport: "abi",
+      });
     }
   },
 });

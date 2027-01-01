@@ -6,7 +6,7 @@ import type {
   Node,
 } from "../types";
 import { NodeType } from "../types";
-import type { Operand } from "./types";
+import type { Scalar } from "./types";
 
 /** Keys whose values may hold child nodes. Mirrors the shapes the compiler
  *  walks elsewhere; anything else is copied by reference. */
@@ -133,7 +133,7 @@ export function definitionOfModule(
 export const PRECOMPILED_OPERAND = "__evmcrisprOperand";
 
 /** A synthetic bareword node that compiles to a fixed operand. */
-export function operandNode(operand: Operand): Node {
+export function operandNode(operand: Scalar): Node {
   return {
     type: NodeType.Bareword,
     value: "element",

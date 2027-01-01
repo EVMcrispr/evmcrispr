@@ -1,8 +1,7 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Vault from "..";
 import { erc4626Abi } from "../erc4626";
 
-export default defineReadHelper<Vault>({
+export default defineReadHelper({
   name: "asset",
   batchable: false,
   description: "Underlying asset token address of an ERC-4626 vault.",

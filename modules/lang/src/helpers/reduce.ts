@@ -5,19 +5,23 @@ import {
   ErrorException,
   encodeParams,
   NodeType,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   canonicalBytesParam,
   compileOperand,
   isBangHelperNode,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   opSelector,
   toWord,
   unwrapBytesParam,
 } from "@evmcrispr/sdk/onchain";
 import {
+  abiKind,
   arrayValuesParam,
   canonicalArgSpec,
-  categoryFromAbiType,
   collectionReadParam,
   compileArgSpecs,
   compileCallValue,
@@ -177,18 +181,18 @@ export default defineHelper({
           ).terminal;
         } else if (isBangHelperNode(initialNode)) {
           const initial = await compileOperand(ctx, initialNode);
-          accumulator = initial.kind === "call" ? initial.abiType : undefined;
+          accumulator = isRuntimeValue(initial) ? initial.abiType : undefined;
           accumulator ??= {
             type:
-              initial.cat === "Int"
+              kindOf(initial) === "Int"
                 ? "int256"
-                : initial.cat === "Uint"
+                : kindOf(initial) === "Uint"
                   ? "uint256"
-                  : initial.cat === "Bool"
+                  : kindOf(initial) === "Bool"
                     ? "bool"
-                    : initial.cat === "Address"
+                    : kindOf(initial) === "Address"
                       ? "address"
-                      : initial.cat === "String"
+                      : kindOf(initial) === "String"
                         ? "string"
                         : "bytes",
           };
@@ -244,9 +248,8 @@ export default defineHelper({
           [initial.value] as never,
           "reduce initial",
         );
-        return {
-          kind: "call",
-          param: foldParam(
+        return liveRead(
+          foldParam(
             ctx,
             "foldWords",
             array.words!,
@@ -257,9 +260,8 @@ export default defineHelper({
             BigInt(encoded),
             FOLD_EXIT.Full,
           ),
-          cat: categoryFromAbiType(output.type),
-          abiType: output,
-        };
+          output,
+        );
       }
       const initialSpec =
         initial.kind === "value"
@@ -287,14 +289,7 @@ export default defineHelper({
         initialSpec,
         callbackSpec,
       ]);
-      return {
-        kind: "call",
-        param: unwrapBytesParam(ctx, result),
-        cat:
-          output.type.startsWith("tuple") || output.type.includes("[")
-            ? "Bytes"
-            : categoryFromAbiType(output.type),
-        abiType: output,
+      return liveRead(unwrapBytesParam(ctx, result), output, {
         ...(output.type.endsWith("[]")
           ? {
               collection: {
@@ -303,10 +298,10 @@ export default defineHelper({
               },
             }
           : {}),
-      };
+      });
     }
     const { payload, elemType } = await wordsArg(ctx, node.args[0], "reduce!");
-    const elemCat = categoryFromAbiType(elemType);
+    const elemCat = abiKind(elemType);
 
     const fnNode = node.args[1];
 
@@ -314,7 +309,7 @@ export default defineHelper({
     if (fnNode.type === NodeType.HelperFunctionExpression) {
       name = (fnNode as HelperFunctionNode).name.replace(/!$/, "");
     } else {
-      const value = await ctx.interpreters.interpretNode(fnNode);
+      const value = unwrap(await ctx.interpreters.interpretNode(fnNode));
       if (typeof value === "string") name = value;
     }
     if (name && COMPARISONS.has(name)) {
@@ -348,9 +343,8 @@ export default defineHelper({
     // <fn>(<accumulator>, <element>): accumulator window at 4, element
     // window at 36 — the canonical foldWords convention.
     const template: Hex = `0x${opSelector(name, signed).slice(2)}${toWord(0n).slice(2)}${toWord(0n).slice(2)}`;
-    return {
-      kind: "call",
-      param: foldParam(
+    return liveRead(
+      foldParam(
         ctx,
         "foldWords",
         payload,
@@ -361,7 +355,7 @@ export default defineHelper({
         init,
         FOLD_EXIT.Full,
       ),
-      cat: signed ? "Int" : "Uint",
-    };
+      signed ? "int256" : "uint256",
+    );
   },
 });

@@ -210,7 +210,14 @@ export const interpretSafeBlock = async (
     );
     // The Safe's transaction is hashed, reviewed and signed now: it cannot
     // hold a value the smart batch only resolves when it runs.
-    if (smartBatch && hasRuntimeValue(actions))
+    // An assertion's compiler metadata can describe a read even though
+    // the transaction sent to the Assertions core is already fully encoded.
+    if (
+      smartBatch &&
+      actions.some(({ to, data, value, plannedCall }) =>
+        hasRuntimeValue([to, data, value, plannedCall]),
+      )
+    )
       throw new ErrorException(
         `${commandName} builds the Safe's transaction when the script is built, so its block cannot use a value the enclosing smart batch resolves on-chain; a Safe block that needs one is a smart block of its own, ${commandName} ${safe} !(...), outside the batch`,
       );

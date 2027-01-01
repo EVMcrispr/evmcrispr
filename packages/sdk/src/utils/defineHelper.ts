@@ -31,7 +31,7 @@ import {
 import { partitionHelperArgs } from "./namedArgs";
 import type { ArgDef, ArgType } from "./schema";
 import { silentReport } from "./silentReport";
-import { type Data, dataOf, moduleValue } from "./value";
+import { type Data, dataOf } from "./value";
 
 export interface HelperContext<E extends DeclaredErrors = DeclaredErrors> {
   node: HelperFunctionNode;
@@ -344,7 +344,7 @@ export function defineHelper<
     });
 
     checkResult(config.name, config.returnType, result, module.types);
-    return result === undefined ? undefined : moduleValue(result);
+    return result;
   };
 
   fn.errors = errors;

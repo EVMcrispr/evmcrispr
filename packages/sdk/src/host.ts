@@ -12,7 +12,7 @@ export {
   NodeError,
 } from "./errors";
 export { IPFS_GATEWAY, IPFSResolver } from "./IPFSResolver";
-export type { Category } from "./onchain/composition";
+export type { OperatorKind } from "./onchain/composition";
 export { plannedActions } from "./onchain/smart";
 export type { SmartBatchAction } from "./onchain/smart-types";
 export {
@@ -246,7 +246,6 @@ export {
   readStages,
   stageEnd,
 } from "./utils/stages";
-export { quotedValue } from "./utils/stringValue";
 export {
   BASE_UNITS_COMMENT,
   describeSentence,
@@ -255,7 +254,7 @@ export {
   suggestionSource,
 } from "./utils/suggestions";
 export { PLAIN_WORD } from "./utils/tokenlist";
-export { displayAddress, hostValue, moduleValue, toValue } from "./utils/value";
+export { displayAddress, hostValue, toValue } from "./utils/value";
 export {
   type IpfsEntity,
   isCid,

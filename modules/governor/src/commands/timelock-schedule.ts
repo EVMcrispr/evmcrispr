@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { bytes, defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { operationReader } from "../follow";
 import {
@@ -80,7 +80,7 @@ export default defineCommand({
       salt,
     );
     if (variable) {
-      module.setVariable(variable, operationId);
+      module.setVariable(variable, bytes(operationId));
     }
 
     return report

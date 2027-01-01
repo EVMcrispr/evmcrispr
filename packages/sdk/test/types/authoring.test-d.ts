@@ -63,3 +63,62 @@ defineHelper({
     return "17";
   },
 });
+
+import { defineReadHelper } from "../../src/onchain/read-helper";
+import { defineValueHelper, type Expression } from "../../src/onchain/value";
+
+defineValueHelper({
+  name: "market",
+  args: [
+    { name: "contract", type: "address" },
+    { name: "market", type: "string", optional: true },
+  ],
+  fixed: ["market"],
+  value({ contract, market, ...rest }) {
+    const target: Expression = contract;
+    const choice: Text | undefined = market;
+    // @ts-expect-error A misspelled field is not an argument.
+    void rest.markte;
+    // @ts-expect-error The value of the contract might only be known later.
+    void contract.value;
+    // @ts-expect-error Optional fixed arguments can be absent.
+    void market.value;
+    void choice;
+    return target;
+  },
+  show(result) {
+    // @ts-expect-error A computed value has to be narrowed.
+    return result.unchecked;
+  },
+});
+defineReadHelper({
+  name: "balance",
+  args: [{ name: "account", type: "address" }],
+  read: {
+    abi: [],
+    function: "balanceOf",
+    // @ts-expect-error A target must name a declared argument.
+    on: "acount",
+    // @ts-expect-error A read cannot take a nonexistent argument.
+    args: ["owner"],
+    // @ts-expect-error A default must be for a declared field.
+    defaults: { owner: true },
+    resolve: {
+      account(value) {
+        const address: string = value;
+        // @ts-expect-error The resolver receives the native address.
+        void value.kind;
+        return address;
+      },
+      // @ts-expect-error A resolver cannot name a nonexistent field.
+      owner: () => true,
+    },
+  },
+});
+
+defineValueHelper({
+  name: "variadic",
+  // @ts-expect-error A declarative helper binds exactly one node per field.
+  args: [{ name: "items", type: "address", rest: true }],
+  value: () => true,
+});

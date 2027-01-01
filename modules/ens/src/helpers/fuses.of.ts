@@ -1,4 +1,4 @@
-import { ErrorException } from "@evmcrispr/sdk";
+import { dataOf, ErrorException } from "@evmcrispr/sdk";
 import {
   defineValueHelper,
   eq,
@@ -7,13 +7,12 @@ import {
   when,
 } from "@evmcrispr/sdk/onchain";
 import { mainnet } from "viem/chains";
-import type Ens from "..";
 import { nameWrapperMap, registryMap, requireAddress } from "../addresses";
 import { v2Name } from "../ethRegistry";
 import { decodeFuses } from "../fuses";
 import { ensClient, getNode, nameWrapperAbi, registryAbi } from "../utils";
 
-export default defineValueHelper<Ens>({
+export default defineValueHelper({
   name: "fuses.of",
   experimental: true,
   batchable: false,
@@ -26,7 +25,7 @@ export default defineValueHelper<Ens>({
   args: [{ name: "name", type: "string", description: "Wrapped ENS name" }],
   fixed: ["name"],
   chain: mainnet.id,
-  value: async ({ name }, module) => {
+  value: async ({ name: { value: name } }, module) => {
     if (await v2Name(await ensClient(module), mainnet.id, name))
       throw new ErrorException(
         `${name} is an ENSv2 name: it has roles, not fuses`,
@@ -41,5 +40,5 @@ export default defineValueHelper<Ens>({
     });
     return orStop(when(wrapped, fuses, 0n), wrapped, `${name} is not wrapped`);
   },
-  show: (fuses) => decodeFuses(Number(fuses)),
+  show: (fuses) => dataOf(decodeFuses(Number(fuses))),
 });

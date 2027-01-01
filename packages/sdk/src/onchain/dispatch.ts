@@ -26,7 +26,9 @@ import {
 import { partitionHelperArgs } from "../utils/namedArgs";
 import type { ArgDef } from "../utils/schema";
 import { compileDefCall, lookupOnchainDef } from "./defs";
-import type { CompileCtx, HelperCompile, Operand } from "./types";
+import { checkedScalar } from "./live";
+import { PRECOMPILED_OPERAND } from "./nodes";
+import type { CompileCtx, HelperCompile, Scalar } from "./types";
 
 /** The trailing `!` is the language convention for on-chain-evaluated
  *  helpers, so inside an on-chain expression any `!`-named helper is
@@ -45,7 +47,7 @@ export function isBangHelperNode(node: Node): node is HelperFunctionNode {
  * `compile.ts` from here would close a cycle (compile → dispatch → compile),
  * so the dependency is inverted into this hook instead.
  */
-type OperandCompiler = (ctx: CompileCtx, node: Node) => Promise<Operand>;
+type OperandCompiler = (ctx: CompileCtx, node: Node) => Promise<Scalar>;
 let compileOperandRef: OperandCompiler | undefined;
 let compileTypedRef: OperandCompiler | undefined;
 
@@ -176,7 +178,7 @@ async function inlined(
   ctx: CompileCtx,
   def: DefValue,
   node: HelperFunctionNode,
-): Promise<Operand> {
+): Promise<Scalar> {
   if (!compileOperandRef || !compileTypedRef) {
     throw new ErrorException(
       "the on-chain compiler is not initialised; this is a bug in the SDK wiring",
@@ -188,7 +190,7 @@ async function inlined(
     node,
     compileOperandRef,
     compileTypedRef,
-  )) as Operand;
+  )) as Scalar;
 }
 
 /**
@@ -200,10 +202,11 @@ async function inlined(
 export async function compileOnchainHelper(
   ctx: CompileCtx,
   node: HelperFunctionNode,
-): Promise<Operand> {
-  const cached = (node as unknown as Record<string, unknown>)
-    .__evmcrisprOperand;
-  if (cached) return cached as Operand;
+): Promise<Scalar> {
+  const cached = (node as unknown as Record<string, unknown>)[
+    PRECOMPILED_OPERAND
+  ];
+  if (cached !== undefined) return checkedScalar(ctx, cached as Scalar);
   const resolved = resolveOwner(ctx, node);
   if (resolved.kind === "def") return inlined(ctx, resolved.def, node);
   const { owner, localName } = resolved;
@@ -231,8 +234,11 @@ export async function compileOnchainHelper(
   const bound = args ? inOrder(node, args, countsOwnArgs) : node;
   const localNode =
     localName === bound.name ? bound : { ...bound, name: localName };
-  return compile(
-    owner === ctx.module ? ctx : { ...ctx, module: owner },
-    localNode,
+  return checkedScalar(
+    ctx,
+    await compile(
+      owner === ctx.module ? ctx : { ...ctx, module: owner },
+      localNode,
+    ),
   );
 }

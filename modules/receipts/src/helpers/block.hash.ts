@@ -1,9 +1,12 @@
 import { bytes, defineHelper, ErrorException } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
   constBigInt,
   encodeOperator,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -48,27 +51,24 @@ export default defineHelper({
     }
     return bytes(sealed.hash);
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     if (node.args.length === 0) {
       throw new ErrorException("@block.hash! expects a block number");
     }
     const n = await compileExpr(ctx, node.args, "num");
-    if (n.cat === "Int") {
+    if (kindOf(n) === "Int") {
       throw new ErrorException("@block.hash! block number must be unsigned");
     }
-    if (n.kind === "const") {
+    if (!isRuntimeValue(n)) {
       return opsCall(
         ctx,
         encodeOperator("blockHash", [constBigInt(n)]),
-        "Bytes32",
+        "bytes32",
       );
     }
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.blockHash, [
-        materializeWord(ctx, n),
-      ]),
-      cat: "Bytes32",
-    };
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.blockHash, [materializeWord(ctx, n)]),
+      "bytes32",
+    );
   },
 });

@@ -1,29 +1,31 @@
 import { expect, it } from "bun:test";
 import { rawParam } from "../../src/onchain/erc8211";
+import { kindOf, liveRead } from "../../src/onchain/live";
 import { runtimeValue } from "../../src/onchain/smart";
 import type { Live } from "../../src/onchain/smart-types";
 import { Num } from "../../src/utils/Num";
-import { stringValue } from "../../src/utils/stringValue";
 import {
   address,
   type Bool,
+  bytes,
   type Data,
   dataOf,
+  text,
   tupleNames,
   type Value,
 } from "../../src/utils/value";
 
 it("keeps the interpreter's kind even when the spelling is ambiguous", () => {
   const hex = `0x${"12".repeat(20)}` as const;
-  expect(dataOf(stringValue("String", "0x01"))).toEqual({
+  expect(dataOf(text("0x01"))).toEqual({
     kind: "Text",
     value: "0x01",
   });
-  expect(dataOf(stringValue("String", hex))).toEqual({
+  expect(dataOf(text(hex))).toEqual({
     kind: "Text",
     value: hex,
   });
-  expect(dataOf(stringValue("Bytes", hex))).toEqual({
+  expect(dataOf(bytes(hex))).toEqual({
     kind: "Bytes",
     value: hex,
   });
@@ -67,7 +69,7 @@ it("accepts live leaves in an expression and refuses them in resolved data", () 
 });
 
 it("keeps typed leaves and tuple fields through repeated conversion", () => {
-  const tuple = dataOf({ kind: "Text", value: stringValue("String", "0x01") });
+  const tuple = dataOf({ kind: "Text", value: text("0x01") });
   if (!Array.isArray(tuple)) throw new Error("expected a tuple");
   const converted = dataOf(tuple);
   expect(converted).toEqual(tuple);
@@ -77,16 +79,11 @@ it("keeps typed leaves and tuple fields through repeated conversion", () => {
 
 it("derives the operand from the declared result even across a JS call", () => {
   const param = rawParam("0x");
-  const other = {
-    kind: "call",
-    param,
-    cat: "Bool",
-    abiType: { type: "bool" },
-  } as const;
+  const other = liveRead(param, { type: "bool" });
   // @ts-expect-error a caller cannot override the declared result with a different source
   const live = runtimeValue(param, { type: "uint256" }, "0x01", other);
-  expect(live.operand.cat).toBe("Uint");
-  expect(live.operand.abiType).toEqual({ type: "uint256" });
+  expect(kindOf(live)).toBe("Uint");
+  expect(live.abiType).toEqual({ type: "uint256" });
 });
 
 it("accepts a tuple whose kind field happens to be the smart plan tag", () => {

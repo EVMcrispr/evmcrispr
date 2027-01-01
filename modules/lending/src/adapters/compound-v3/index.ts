@@ -1,18 +1,45 @@
 import { ErrorException, encodeAction, sameAddress } from "@evmcrispr/sdk";
 import {
+  type Expression,
+  eq,
   getSmartCompileContext,
+  ne,
+  orStop,
   read,
   type SmartAmount,
   smartRead,
   snapshotSmartAmount,
+  when,
 } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
-import { maxUint256 } from "viem";
+import { maxUint256, zeroAddress } from "viem";
 import { COMPOUND_V3 } from "../../addresses";
 import { compounded } from "../../utils/rates";
-import type { LendingAdapter } from "../types";
+import { knownToken, type LendingAdapter } from "../types";
 import { cometAbi } from "./abis";
-import { marketForBase, marketForToken } from "./market";
+import { cometsOn, marketForBase, marketForToken } from "./market";
+
+/** Follow the same first matching base as marketForBase. Only the
+ * deployments on this chain are fixed when the script is built. */
+async function readMarket(
+  module: Parameters<typeof marketForBase>[0],
+  chainId: number,
+  token: Address | Expression,
+) {
+  const fixed = knownToken(token);
+  if (fixed) return (await marketForBase(module, chainId, fixed)).comet;
+  const selected = cometsOn(chainId).reduceRight<Address | Expression>(
+    (rest, { comet }) =>
+      when(eq(read(comet, cometAbi, "baseToken"), token), comet, rest),
+    zeroAddress,
+  );
+  return orStop(
+    selected,
+    ne(selected, zeroAddress),
+    "No CompoundV3 market for this base token",
+    "revert",
+  );
+}
 
 /**
  * Compound v3 (Comet). Each market lends a single base asset: borrowing is
@@ -135,7 +162,7 @@ const compoundV3: LendingAdapter = {
   // no healthFactor (Comet only exposes isBorrowCollateralized).
 
   async apy(module, chainId, token, side) {
-    const { comet } = await marketForBase(module, chainId, token);
+    const comet = await readMarket(module, chainId, token);
     // Comet quotes per second, by how much of the market is borrowed.
     return compounded(
       read(
@@ -195,7 +222,7 @@ const compoundV3: LendingAdapter = {
   },
 
   async debt(module, chainId, account, token) {
-    const { comet } = await marketForBase(module, chainId, token);
+    const comet = await readMarket(module, chainId, token);
     return read(comet, cometAbi, "borrowBalanceOf", [account]);
   },
 };

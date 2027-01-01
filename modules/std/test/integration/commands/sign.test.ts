@@ -185,7 +185,11 @@ describe("Std > commands > sign > its box", () => {
       transports: getTransports(),
       onEntry: boxListener((box) => boxes.push(box)),
     });
-    await evm.interpret(script, async () => "0xsigned");
+    await evm.interpret(
+      script,
+      async () =>
+        `0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111`,
+    );
     return boxes.map((box) => [box.title, box.state, box.detail]);
   };
 
@@ -226,7 +230,7 @@ describe("Std > commands > sign > under switch --as", () => {
     const asked: Action[] = [];
     await evm.interpret(script, async (action) => {
       asked.push(action);
-      return "0xsigned";
+      return `0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111`;
     });
     return asked.filter(isWalletAction);
   };
@@ -270,7 +274,7 @@ describe("Std > commands > sign > under switch --as", () => {
         `switch --as ${WHO} (\n  sign $sig "hello"\n)`,
         async (action) => {
           asked.push(action);
-          return "0xsigned";
+          return `0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111`;
         },
       );
     } catch (err) {

@@ -1,8 +1,7 @@
 import { defineValueHelper, read } from "@evmcrispr/sdk/onchain";
-import type AccessControl from "..";
 import { accessControlAbi, accessManagerAbi, resolveRole } from "../utils";
 
-export default defineValueHelper<AccessControl>({
+export default defineValueHelper({
   name: "hasRole",
   batchable: false,
   description:

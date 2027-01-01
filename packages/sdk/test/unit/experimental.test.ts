@@ -94,9 +94,9 @@ describe("defineHelper experimental gating", () => {
       ExperimentalDisabledError,
     );
     setEnv("true");
-    await expect(helper({ types: {} } as any, h, interpreters)).resolves.toBe(
-      "ok",
-    );
+    await expect(
+      helper({ types: {} } as any, h, interpreters),
+    ).resolves.toEqual(text("ok"));
   });
 });
 

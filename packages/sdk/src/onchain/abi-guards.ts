@@ -2,7 +2,7 @@ import { toFunctionSelector } from "viem";
 import { ErrorException } from "../errors";
 import { encodeCond, encodeRead } from "./core";
 import { type InputParam, rawParam, staticCallParam, toWord } from "./erc8211";
-import type { Category, CompileCtx } from "./types";
+import type { CompileCtx, OperatorKind } from "./types";
 import { uncheckedWord, wordRange } from "./unchecked-words";
 
 /** Validate a live integer before its word is used as an ABI argument.
@@ -13,7 +13,7 @@ import { uncheckedWord, wordRange } from "./unchecked-words";
 export function guardAbiInteger(
   ctx: CompileCtx,
   param: InputParam,
-  actual: Category,
+  actual: OperatorKind,
   destination: string,
 ): InputParam {
   const m = /^(u?int)(\d*)$/.exec(destination);

@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../setup";
 import { beforeAll, describe, it } from "bun:test";
 import {
@@ -6,7 +7,7 @@ import {
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
-import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
 import { compileOperand, encodeResolve } from "@evmcrispr/sdk/onchain";
 import { compileTopCall } from "@evmcrispr/sdk/onchain/compiler";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
@@ -41,7 +42,7 @@ const PREAMBLE = "load lang";
  * String/Bytes side into `hash(x) EQ digest`, after which the value cannot be
  * recovered. This mirrors assert.ts's own side dispatch and stops before it.
  */
-async function compileExpression(expression: string): Promise<Operand> {
+async function compileExpression(expression: string): Promise<Scalar> {
   const client = getPublicClient();
   const script = `${PREAMBLE}\nset $res ${readHops(expression)}`;
   const i = createInterpreter(script, client);
@@ -82,9 +83,9 @@ async function runOffchain(expression: string): Promise<unknown> {
 }
 
 /** Resolve an operand on-chain and return the raw returndata. */
-async function resolveRaw(operand: Operand): Promise<Hex> {
-  if (operand.kind !== "call") {
-    throw new Error(`expected a live operand, got a ${operand.kind}`);
+async function resolveRaw(operand: Scalar): Promise<Hex> {
+  if (!isRuntimeValue(operand)) {
+    throw new Error(`expected a live operand, got ${operand}`);
   }
   // `resolve` validates constraints before returning, so a judged param would
   // revert instead of yielding its value. Only the OUTER constraints are

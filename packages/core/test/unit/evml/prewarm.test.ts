@@ -1,7 +1,13 @@
 import { describe, it } from "bun:test";
 import Std from "@evmcrispr/module-std";
 import type { ModuleContext } from "@evmcrispr/sdk";
-import { BindingsManager, BindingsSpace } from "@evmcrispr/sdk";
+import {
+  BindingsManager,
+  BindingsSpace,
+  bytes,
+  text,
+  type Value,
+} from "@evmcrispr/sdk";
 import type { HelperResolver } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { gnosis, mainnet } from "viem/chains";
@@ -19,11 +25,15 @@ import { walkScript } from "../../../src/scriptWalk";
  */
 function makeSpy() {
   let counter = 0;
-  const calls: { name: string; args: string[]; chainId: number }[] = [];
+  const calls: {
+    name: Parameters<HelperResolver>[0];
+    args: Value[];
+    chainId: number;
+  }[] = [];
   const resolveHelper: HelperResolver = async (name, args, chainId) => {
     calls.push({ name, args, chainId });
     counter += 1;
-    return String(counter);
+    return text(String(counter));
   };
   return { calls, resolveHelper };
 }
@@ -68,6 +78,12 @@ async function walk(
 const USER = BindingsSpace.USER;
 
 describe("evml > incremental prewarm", () => {
+  it("passes odd-length quoted hex and bytes to completion helpers without erasing their kinds", async () => {
+    const { calls, resolveHelper } = makeSpy();
+    await walk('set $a @spy("0xabc" 0xab)', resolveHelper);
+    expect(calls[0].args).to.deep.equal([text("0xabc"), bytes("0xab")]);
+  });
+
   it("reuses the whole prefix when appending at the end", async () => {
     const { resolveHelper } = makeSpy();
     const scriptV1 = "set $a @spy(one)";
@@ -169,7 +185,7 @@ describe("evml > incremental prewarm", () => {
     });
     // The new command resolved on the switched-to chain restored from
     // the last reused checkpoint.
-    const newCall = calls.find((c) => c.args.includes("two"));
+    const newCall = calls.find((c) => c.args.some((v) => String(v) === "two"));
     expect(newCall?.chainId).to.equal(gnosis.id);
   });
 

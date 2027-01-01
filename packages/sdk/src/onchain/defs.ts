@@ -21,7 +21,8 @@ import type { ArgDef } from "../utils/schema";
 import { argumentAs, definitionType, operandAs } from "./def-types";
 import { CHILD_KEYS, mapNodes, variablesOf } from "./nodes";
 import { isLiveArg } from "./reads";
-import type { CompileCtx, Operand } from "./types";
+import { isRuntimeValue } from "./smart-types";
+import type { CompileCtx, Scalar } from "./types";
 
 /**
  * A copy of `node` with each `$name` identifier replaced by its bound node.
@@ -258,10 +259,10 @@ export async function compileDefCall(
   const result = (await compileBody(
     ctx,
     substitute(def.bodyNode, bound),
-  )) as Operand;
+  )) as Scalar;
   const type = definitionType(
     { type: def.returnType, abiType: def.returnAbiType },
-    result.kind === "call",
+    isRuntimeValue(result),
   );
   return type ? operandAs(ctx, `the result of @${name}`, type, result) : result;
 }

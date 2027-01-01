@@ -1,10 +1,13 @@
 import "../../setup";
 import { afterAll, beforeAll, describe, it } from "bun:test";
 import { Interpreter } from "@evmcrispr/core";
+import { Num } from "@evmcrispr/sdk";
 import {
   CORE_ADDRESS,
   encodeResolve,
   FETCHER_TYPE,
+  isRuntimeValue,
+  kindOf,
 } from "@evmcrispr/sdk/onchain";
 import { expect, getTransports } from "@evmcrispr/test-utils";
 import { createInterpreter, evml } from "@evmcrispr/test-utils/evml";
@@ -50,10 +53,8 @@ const env = () => ({
 });
 
 const param = (operand: unknown) => {
-  expect((operand as { kind: string }).kind).to.equal("call");
-  return (
-    operand as { param: { fetcherType: number; paramData: `0x${string}` } }
-  ).param;
+  if (!isRuntimeValue(operand)) throw new Error("expected a live read");
+  return operand.param;
 };
 
 describe("@eez:on! (on-chain face)", () => {
@@ -108,7 +109,7 @@ describe("@eez:on! (on-chain face)", () => {
     });
 
     const p = param(operand);
-    expect((operand as { cat: string }).cat).to.equal("Uint");
+    expect(kindOf(operand)).to.equal("Uint");
     expect(p.fetcherType).to.equal(FETCHER_TYPE.StaticCall);
     const [target, data] = decodeAbiParameters(
       [{ type: "address" }, { type: "bytes" }],
@@ -126,8 +127,7 @@ describe("@eez:on! (on-chain face)", () => {
       "@eez:on!(chiadoX 7)",
       env(),
     );
-    expect(operand.kind).to.equal("const");
-    expect(String((operand as { value: unknown }).value)).to.equal("7");
+    expect(operand).to.deep.equal(Num(7));
     expect(ctx.hints?.transact).to.not.be.true;
   });
 

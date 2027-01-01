@@ -8,10 +8,13 @@ import {
   isString,
   Num,
 } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   constBigInt,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -82,10 +85,10 @@ function foldBitwise(fn: string, l: bigint, r: bigint): bigint {
 
 /** Word-typed operands only (composition-table predicate) — dynamic
  *  values have no single word to operate on. */
-function requireWord(o: Operand, helper: string): Operand {
-  if (!isWordCat(o.cat)) {
+function requireWord(o: Scalar, helper: string): Scalar {
+  if (!isWordCat(kindOf(o))) {
     throw new ErrorException(
-      `@${helper} needs 32-byte word operands (numbers, bool, address, bytes32), got a ${o.cat} value`,
+      `@${helper} needs 32-byte word operands (numbers, bool, address, bytes32), got a ${kindOf(o)} value`,
     );
   }
   return o;
@@ -136,11 +139,11 @@ export default defineHelper({
       // Raw word cast: the value unchanged, recategorized as a number
       // (the explicit bool -> 0/1 bridge; also bytes32/address -> number).
       const o = requireWord(await compileOperand(ctx, node.args[0]), "bytes!");
-      if (o.kind === "const") {
+      if (!isRuntimeValue(o)) {
         const value = constBigInt(o) & WORD_MASK;
-        return { kind: "const", cat: "Uint", value: Num.fromBigInt(value) };
+        return Num.fromBigInt(value);
       }
-      return { kind: "call", param: o.param, cat: "Uint" };
+      return liveRead(o.param, "uint256");
     }
     if (node.args.length !== 3 || !node.args[1]) {
       throw new ErrorException(
@@ -159,42 +162,36 @@ export default defineHelper({
     // Signedness rides on the left operand, like everywhere else: `>>` on
     // an Int value is the arithmetic shift (EVM SAR, the sign fills in
     // from the left). `<<` has no sign semantics.
-    const signedShr = fn === "shr" && l.cat === "Int";
-    if (l.kind === "const" && r.kind === "const") {
+    const signedShr = fn === "shr" && kindOf(l) === "Int";
+    if (!isRuntimeValue(l) && !isRuntimeValue(r)) {
       if (signedShr) {
         const bits = constBigInt(r) & WORD_MASK;
         const lv = constBigInt(l);
         // bigint >> is arithmetic; past 255 the sign fills everything
         const value = bits > 255n ? (lv < 0n ? -1n : 0n) : lv >> bits;
-        return {
-          kind: "const",
-          cat: value < 0n ? "Int" : "Uint",
-          value: Num.fromBigInt(value),
-        };
+        return Num.fromBigInt(value);
       }
       const value = foldBitwise(fn, constBigInt(l), constBigInt(r));
-      return { kind: "const", cat: "Uint", value: Num.fromBigInt(value) };
+      return Num.fromBigInt(value);
     }
     if (signedShr) {
-      return {
-        kind: "call",
-        param: opReadParam(ctx, OP_SELECTORS.shrInt, [
+      return liveRead(
+        opReadParam(ctx, OP_SELECTORS.shrInt, [
           materializeWord(ctx, l),
           materializeWord(ctx, r),
         ]),
-        cat: "Int",
-      };
+        "int256",
+      );
     }
-    return {
-      kind: "call",
-      param: wordOpParam(
+    return liveRead(
+      wordOpParam(
         ctx,
         fn,
         false,
         materializeWord(ctx, l),
         materializeWord(ctx, r),
       ),
-      cat: "Uint",
-    };
+      "uint256",
+    );
   },
 });

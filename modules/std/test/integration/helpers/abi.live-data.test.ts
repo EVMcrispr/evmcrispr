@@ -1,3 +1,5 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { boundaries } from "../../abi-boundaries";
 import "../../setup";
 import { test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -26,7 +28,7 @@ async function resolved(expression: string, data: string) {
     encodeAbiParameters([{ type: "bytes" }], [`0x${data}` as Hex]),
   );
   const { operand, ctx } = await compileExpression(expression);
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const call = { to: ctx.core, data: encodeResolve(operand.param) };
   return client.call(call).then(
     (result) => result.data,
@@ -78,4 +80,33 @@ test("@abi.decodeCall! checks the argument it selects", async () => {
     );
   expect(await read("[$ _]")).to.equal("reverted");
   expect(await read("[_ $]")).to.equal(`0x${word("7")}`);
+});
+
+test("@abi.decode! checks live integer words at generated boundaries", async () => {
+  for (const { bits, high, signed } of boundaries()) {
+    for (const [type, value] of [
+      [`int${bits}`, signed],
+      [`uint${bits}`, signed < 0n ? 0n : high],
+    ] as const) {
+      const encoded = word(BigInt.asUintN(256, value).toString(16));
+      expect(
+        await resolved(`@abi.decode!("${type}" ${DATA} [$])`, encoded),
+      ).to.equal(`0x${encoded}`);
+    }
+    // Every 256-bit pattern is valid at full width. For narrower types
+    // missing sign extension or a stray high bit must fail in the EVM.
+    if (bits === 256) continue;
+    const invalid = signed < 0n ? signed - 1n : signed + 1n;
+    const encoded = word(BigInt.asUintN(256, invalid).toString(16));
+    expect(
+      await resolved(`@abi.decode!("int${bits}" ${DATA} [$])`, encoded),
+    ).to.equal("reverted");
+    if (signed < 0n)
+      expect(
+        await resolved(
+          `@abi.decode!("uint${bits}" ${DATA} [$])`,
+          word((high + 1n).toString(16)),
+        ),
+      ).to.equal("reverted");
+  }
 });

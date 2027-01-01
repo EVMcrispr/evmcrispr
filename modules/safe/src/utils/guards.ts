@@ -1,10 +1,11 @@
-import type { Action, Param, Report } from "@evmcrispr/sdk";
+import type { Action, Report } from "@evmcrispr/sdk";
 import {
   ErrorException,
   encodeAction,
   phrase,
   rethrowUnanswered,
 } from "@evmcrispr/sdk";
+import type { Live } from "@evmcrispr/sdk/onchain";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { isAddressEqual, parseAbi, zeroAddress } from "viem";
@@ -33,7 +34,7 @@ const supportsModuleGuards = (version: string): boolean => {
 export async function encodeGuardChange(
   module: Safe,
   commandName: string,
-  guard: Param,
+  guard: Address | Live,
   moduleGuard: boolean,
   report: Report,
 ): Promise<Action> {
@@ -66,11 +67,8 @@ export async function encodeGuardChange(
   }
 
   // A runtime guard is only known on chain; the zero address removes.
-  if (
-    !isRuntimeValue(guard) &&
-    !isAddressEqual(guard as Address, zeroAddress)
-  ) {
-    const address = guard as Address;
+  if (!isRuntimeValue(guard) && !isAddressEqual(guard, zeroAddress)) {
+    const address = guard;
     const interfaceId = moduleGuard
       ? MODULE_GUARD_INTERFACE_ID
       : TRANSACTION_GUARD_INTERFACE_ID;

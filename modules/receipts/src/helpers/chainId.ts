@@ -13,6 +13,6 @@ export default defineHelper({
     return Num(BigInt(await client.getChainId()));
   },
   compile: async (ctx) => {
-    return opsCall(ctx, encodeOperator("chainId"), "Uint");
+    return opsCall(ctx, encodeOperator("chainId"), "uint256");
   },
 });

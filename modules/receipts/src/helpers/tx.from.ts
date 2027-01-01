@@ -34,6 +34,6 @@ export default defineHelper({
       throw new ErrorException(
         "@tx.from! takes no arguments: it reads the origin of the transaction being written",
       );
-    return opsCall(ctx, encodeOperator("origin"), "Address");
+    return opsCall(ctx, encodeOperator("origin"), "address");
   },
 });

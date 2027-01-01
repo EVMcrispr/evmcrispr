@@ -959,6 +959,25 @@
       "source": "exec 0xDED166F3222BEF8621B6CBCE21B6EF95BED16442 \"f()\"",
       "error": "address",
       "errorRule": "V2"
+    },
+    {
+      "source": "assert [1 [false 0x2222222222222222222222222222222222222222::!{count()(uint8)}]] == [1 [false 7]]",
+      "liveReads": [
+        {
+          "to": "0x2222222222222222222222222222222222222222",
+          "data": "0x06661abd",
+          "result": "0x0000000000000000000000000000000000000000000000000000000000000007"
+        }
+      ],
+      "actions": [
+        {
+          "type": "assert",
+          "readOnly": true
+        }
+      ]
+    },
+    {
+      "source": "assert [true [1 2]] == [true [1 2]]"
     }
   ]
 }

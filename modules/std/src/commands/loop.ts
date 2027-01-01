@@ -1,4 +1,4 @@
-import type { Action, BlockExpressionNode, Node, Param } from "@evmcrispr/sdk";
+import type { Action, BlockExpressionNode, Node, Value } from "@evmcrispr/sdk";
 import {
   asCondition,
   BindingsSpace,
@@ -226,7 +226,7 @@ export default defineCommand({
         throw new ErrorException("<variable> must be a $variable");
       }
 
-      const runItem = (item: Param) => {
+      const runItem = (item: Value) => {
         module.bindingsManager.setBinding(
           variable,
           item,

@@ -68,6 +68,12 @@ describe("smart batch compiler", () => {
     expect(consumer.call?.args[0]).toMatchObject({
       kind: "runtime-value",
       abiType: { type: "uint256" },
+      batchId: action.plan.salt,
+      operand: {
+        kind: "call",
+        cat: "Uint",
+        param: { paramData: expect.any(String) },
+      },
       output: { step: 0, word: 0 },
     });
     const tx = lowerSmartBatch(action.plan)[0];

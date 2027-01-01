@@ -7,31 +7,34 @@
  * runs. Arguments arrive as AST nodes or as pre-resolved `{ value }`
  * defaults.
  */
-import type { AbiFunction, Address, Hex } from "viem";
+import type { AbiFunction, AbiParameter, Address, Hex } from "viem";
 import { getAddress } from "viem";
 import { ErrorException } from "../errors";
 import type { DestructurePatternNode, DestructureSlot, Node } from "../types";
 import { BindingsSpace, NodeType } from "../types";
 import { encodeCalldata } from "../utils/encoders";
 import { coerceArgType, validateArgType } from "../utils/schema";
-import { StringValue } from "../utils/stringValue";
-import { isAddressValue } from "../utils/value";
+import { isAddressValue, isTagged, unwrap } from "../utils/value";
 import {
   checkReturnOffset,
   compileOperand,
-  constantValue,
+  compileTypedOperand,
   materializeWord,
   PRECOMPILED_OPERAND,
   returnWordParam,
 } from "./compile";
 import type { ArgSpec } from "./construct";
 import { buildCall, callParam } from "./construct";
-import { encodePick, encodeRead } from "./core";
+import { encodeRead } from "./core";
+import { operandAs } from "./def-types";
 import { isBangHelperNode } from "./dispatch";
 import type { InputParam } from "./erc8211";
 import { rawParam, staticCallParam, toWord } from "./erc8211";
-import { hasRuntimeValue } from "./smart-types";
-import type { Category, CompileCtx, Operand } from "./types";
+import { kindOf, liveRead } from "./live";
+import { selectedOutput } from "./narrow-words";
+import type { Live } from "./smart-types";
+import { hasRuntimeValue, isRuntimeValue } from "./smart-types";
+import type { CompileCtx } from "./types";
 
 /** Validate fixed arguments before a primitive conversion can erase their kind. */
 export async function fixedArg(
@@ -101,18 +104,22 @@ export async function readTarget(
 ): Promise<ReadTarget> {
   let value: unknown;
   if (isLiveNode(ctx, node)) {
-    const o = await compileOperand(ctx, node);
-    if (o.kind !== "const") {
-      if (o.cat !== "Address") {
+    const o = await compileTypedOperand(ctx, node);
+    if (isRuntimeValue(o)) {
+      if (o.abiType.type !== "address") {
         throw new ErrorException(
-          `@${helper} reads a contract: its live target must resolve to an address, got a ${o.cat} value`,
+          `@${helper} reads a contract: its live target must resolve to an address, got a ${o.abiType.type} value`,
         );
       }
       return materializeWord(ctx, o);
     }
-    value = constantValue(o);
+    value = o;
   } else value = await ctx.interpreters.interpretNode(node);
-  if (value instanceof StringValue)
+  if (
+    isTagged(value) &&
+    value.kind !== "Address" &&
+    !(resolve && value.kind === "Text" && !isAddressValue(value.value))
+  )
     throw new ErrorException(
       `@${helper} reads a contract: expected an address, got ${value.kind}`,
     );
@@ -121,7 +128,7 @@ export async function readTarget(
     // A symbol can be resolved freely. Check literal casing before a lookup
     // can replace it with a checksummed address.
     if (isAddressValue(value)) validateArgType(name, value, "address");
-    value = await resolve(value);
+    value = await resolve(unwrap(value));
   }
   validateArgType(name, value, "address");
   return getAddress(String(value));
@@ -165,9 +172,10 @@ async function argSpec(
   ctx: CompileCtx,
   arg: ReadArg,
   fn: string,
+  input: AbiParameter,
 ): Promise<ArgSpec> {
   if (isValueArg(arg)) {
-    return { kind: "value", value: arg.value as never };
+    return { kind: "value", value: arg.value };
   }
   const node = arg;
   // An operand a caller already compiled (operandNode) is a value like any
@@ -175,19 +183,20 @@ async function argSpec(
   // sees only the synthetic bareword.
   if (isLiveNode(ctx, node)) {
     const o = await compileOperand(ctx, node);
-    if (o.kind === "const") {
-      return { kind: "value", value: constantValue(o) };
+    if (!isRuntimeValue(o)) {
+      return { kind: "value", value: o };
     }
-    if (o.cat === "String" || o.cat === "Bytes") {
+    if (kindOf(o) === "String" || kindOf(o) === "Bytes") {
       throw new ErrorException(
-        `a live argument of ${fn} must resolve a single word, got a ${o.cat} value`,
+        `a live argument of ${fn} must resolve a single word, got a ${kindOf(o)} value`,
       );
     }
-    return { kind: "word", param: materializeWord(ctx, o) };
+    const checked = operandAs(ctx, fn, input, o);
+    return { kind: "word", param: materializeWord(ctx, checked) };
   }
   return {
     kind: "value",
-    value: (await ctx.interpreters.interpretNode(node)) as never,
+    value: await ctx.interpreters.interpretNode(node),
   };
 }
 
@@ -195,8 +204,7 @@ async function argSpec(
  * Compile `target.fn(args)` into an operand: plain calldata when every
  * argument is a build-time value, a core `read`/`get` when any is live.
  * `pickWord` unwraps one word of a multi-value return through a core
- * `pick` (the same service `directReadOperand` provides for build-time
- * calldata), so the operand stays a single word wherever it
+ * `pick`, so the operand stays a single word wherever it
  * nests — a single constraint only inspects the first word, but a nested splice
  * would otherwise carry the whole returndata. A word that holds a narrow
  * value (`uint8`, `address`) is read through `nav`, which checks it for
@@ -207,22 +215,21 @@ export async function callReadOperand(
   target: ReadTarget,
   fnAbi: AbiFunction,
   args: readonly ReadArg[],
-  cat: Category,
   pickWord?: bigint,
-): Promise<Operand> {
+): Promise<Live> {
   if (args.length !== fnAbi.inputs.length) {
     throw new ErrorException(
       `${fnAbi.name} expects ${fnAbi.inputs.length} argument(s), got ${args.length}`,
     );
   }
   const specs: ArgSpec[] = [];
-  for (const arg of args) {
-    specs.push(await argSpec(ctx, arg, fnAbi.name));
+  for (const [i, arg] of args.entries()) {
+    specs.push(await argSpec(ctx, arg, fnAbi.name, fnAbi.inputs[i]));
   }
   let param: InputParam;
   if (typeof target === "string" && specs.every((s) => s.kind === "value")) {
     const values = specs.map((s) => (s as { value: unknown }).value);
-    param = staticCallParam(target, encodeCalldata(fnAbi, values as never));
+    param = staticCallParam(target, encodeCalldata(fnAbi, values));
   } else {
     param = callParam(
       ctx,
@@ -230,12 +237,11 @@ export async function callReadOperand(
       buildCall(ctx, fnAbi, specs),
     );
   }
-  if (cat !== "String" && cat !== "Bytes") {
+  const type = selectedOutput(fnAbi.outputs, pickWord);
+  if (type.type !== "string" && type.type !== "bytes") {
     param = returnWordParam(ctx, param, fnAbi.outputs, pickWord);
-  } else if (pickWord !== undefined) {
-    param = staticCallParam(ctx.core, encodePick(param, pickWord));
   } else {
     param = checkReturnOffset(ctx, param, fnAbi.outputs);
   }
-  return { kind: "call", param, cat };
+  return liveRead(param, type);
 }

@@ -1,13 +1,13 @@
 import type { Abi, BindingsManager } from "@evmcrispr/sdk";
 import {
   abiBindingKey,
+  address,
   BindingsSpace,
   defineCommand,
   ErrorException,
   encodeAction,
   encodeCalldata,
   fetchAbi,
-  getOptValue,
   phrase,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
@@ -128,22 +128,19 @@ export default defineCommand({
   async run(
     module: AragonOS,
     { variable, identifier: identifierArg, params = [] },
-    { node, interpreters, report },
+    { opts, report },
   ) {
     const identifier = String(identifierArg);
 
-    const { interpretNode } = interpreters;
-
     const dao = getModuleDAO(module);
 
-    const version = await getOptValue(node, "version", interpretNode);
     const [appName, registry] = parseRepoIdentifier(identifier);
 
     const client = await module.getClient();
     const { codeAddress, contentUri } = await fetchRepoData(
       appName,
       registry,
-      version ?? "latest",
+      opts.version?.value ?? "latest",
       client,
       module.getConfigBinding("ensResolver"),
     );
@@ -184,7 +181,7 @@ export default defineCommand({
       kernel.address,
     );
 
-    module.setVariable(variable, proxyContractAddress);
+    module.setVariable(variable, address(proxyContractAddress));
 
     setApp(
       dao,

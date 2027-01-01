@@ -60,7 +60,7 @@ export default defineHelper({
         args: [getNode(name), key],
       }),
       EMPTY_DYNAMIC_RETURN,
-      "String",
+      "string",
     );
   },
 });

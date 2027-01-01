@@ -1,5 +1,5 @@
 import { defineHelper, Num } from "@evmcrispr/sdk";
-import { firstWordParam } from "@evmcrispr/sdk/onchain";
+import { firstWordParam, liveRead } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { getSafeNonce, safeAbi } from "../utils";
@@ -38,6 +38,6 @@ export default defineHelper({
       node.args[0],
       encodeFunctionData({ abi: safeAbi, functionName: "nonce" }),
     );
-    return { kind: "call", param: firstWordParam(ctx, param), cat: "Uint" };
+    return liveRead(firstWordParam(ctx, param), "uint256");
   },
 });

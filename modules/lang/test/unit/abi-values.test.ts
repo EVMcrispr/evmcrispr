@@ -135,3 +135,12 @@ set $result @lang:map([[$row]] @keep)`);
     [{ name: account, id: account, count: 7, balances: [8n] }],
   ]);
 });
+
+it("requires whole bytes for a live membership needle", async () => {
+  const { registry } = createEvml().use(Lang);
+  const account = "0x1111111111111111111111111111111111111111";
+  await expect(
+    new Interpreter(registry, { account }).interpret(`load lang
+assert @lang:includes!(${account}::!{f()(bytes[])} @bytes(2))`),
+  ).rejects.toThrow(/whole bytes/);
+});

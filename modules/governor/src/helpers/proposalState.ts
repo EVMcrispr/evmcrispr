@@ -1,5 +1,4 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Governor from "..";
 import { governorAbi } from "../utils";
 
 const PROPOSAL_STATES = [
@@ -13,7 +12,7 @@ const PROPOSAL_STATES = [
   "Executed",
 ] as const;
 
-export default defineReadHelper<Governor>({
+export default defineReadHelper({
   name: "proposalState",
   batchable: false,
   description:
@@ -31,6 +30,6 @@ export default defineReadHelper<Governor>({
     function: "state",
     on: "governor",
     args: ["proposalId"],
-    show: (state: number) => PROPOSAL_STATES[state] ?? String(state),
+    show: (state) => PROPOSAL_STATES[Number(state)] ?? String(state),
   },
 });

@@ -4,7 +4,7 @@ import {
   ErrorException,
   encodeCalldata,
 } from "@evmcrispr/sdk";
-import { concatParam } from "@evmcrispr/sdk/onchain";
+import { concatParam, liveRead } from "@evmcrispr/sdk/onchain";
 import { payloadParam } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction } from "viem";
 import { parseAbiItem, toFunctionSelector } from "viem";
@@ -66,14 +66,11 @@ export default defineHelper({
     if (fixed) return fixed;
     const encoded = await buildStandardEncoding(ctx, fnABI.inputs, paramNodes);
     const selector = toFunctionSelector(fnABI);
-    return {
-      kind: "call",
-      param: concatParam(ctx, [selector, encoded]),
-      cat: "Bytes",
+    return liveRead(concatParam(ctx, [selector, encoded]), "bytes", {
       calldata: {
         selector,
         arguments: payloadParam(ctx, encoded, [{ type: "bytes" }], [0]),
       },
-    };
+    });
   },
 });

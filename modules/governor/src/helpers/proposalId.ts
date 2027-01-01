@@ -1,4 +1,10 @@
-import { ErrorException, isHexString, Num } from "@evmcrispr/sdk";
+import {
+  dataOf,
+  ErrorException,
+  isHexString,
+  isTagged,
+  Num,
+} from "@evmcrispr/sdk";
 import {
   defineValueHelper,
   orElse,
@@ -6,10 +12,9 @@ import {
   read,
 } from "@evmcrispr/sdk/onchain";
 import { isAddress, isHex } from "viem";
-import type Governor from "..";
 import { governorAbi, hashDescription, hashProposalLocal } from "../utils";
 
-export default defineValueHelper<Governor>({
+export default defineValueHelper({
   name: "proposalId",
   batchable: false,
   description:
@@ -31,12 +36,16 @@ export default defineValueHelper<Governor>({
   fixed: ["targets", "values", "calldatas", "description"],
   value: ({ governor, targets, values, calldatas, description }) => {
     const proposal = [
-      (targets as unknown[]).map((t) => {
-        if (typeof t !== "string" || !isAddress(t))
+      (targets as unknown[]).map((target) => {
+        if (
+          !isTagged(target) ||
+          target.kind !== "Address" ||
+          !isAddress(target.value)
+        )
           throw new ErrorException(
-            `<targets> must contain addresses, got ${t}`,
+            `<targets> must contain addresses, got ${target}`,
           );
-        return t;
+        return target.value;
       }),
       (values as unknown[]).map((v) =>
         (v instanceof Num ? v : Num(String(v))).toBigInt(),
@@ -48,13 +57,14 @@ export default defineValueHelper<Governor>({
           );
         return String(c) as `0x${string}`;
       }),
-      hashDescription(description),
+      hashDescription(description.value),
     ] as const;
+    const args = proposal.map(dataOf);
     // Modern governors have getProposalId, older ones only hashProposal.
     return orElse(
-      read(governor, governorAbi, "getProposalId", proposal),
+      read(governor, governorAbi, "getProposalId", args),
       orElse(
-        read(governor, governorAbi, "hashProposal", proposal),
+        read(governor, governorAbi, "hashProposal", args),
         plainOnly([], () => hashProposalLocal(...proposal)),
       ),
     );

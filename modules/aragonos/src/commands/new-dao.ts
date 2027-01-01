@@ -1,5 +1,6 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
+  address,
   chainLabel,
   defineCommand,
   ErrorException,
@@ -76,7 +77,7 @@ export default defineCommand({
     }
     const newDaoAddress = await module.reserveNextAddress(daoFactory);
 
-    module.setVariable(variable, newDaoAddress);
+    module.setVariable(variable, address(newDaoAddress));
 
     const registerName = await registerAragonId(module, daoName, newDaoAddress);
 

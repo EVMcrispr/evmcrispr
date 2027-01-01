@@ -4,16 +4,15 @@ import type {
   BlockExpressionNode,
   CommandExpressionNode,
   CompletionItem,
-  HelperFunctionNode,
   IModuleConstructor,
   ImportValue,
   ModuleContext,
-  Node,
-  Param,
+  Value,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
   BindingsSpace,
+  dataOf,
   ErrorException,
   ExperimentalDisabledError,
   NodeType,
@@ -55,6 +54,7 @@ import type { EvmlAST } from "./EvmlAST";
 import type { ModuleRegistry } from "./evml/registry";
 import type { EvmlConfig } from "./evml/types";
 import { getHoverInfo as getHoverInfoImpl, type HoverInfo } from "./hover";
+import { passthroughInterpreters, syntheticHelperNode } from "./interpreter";
 import { readDefinition } from "./interpreter/moduleFiles";
 import { parseScript } from "./parsers/script";
 import {
@@ -453,12 +453,17 @@ export class EvmlWorkspace {
    */
   #createHelperResolver(): HelperResolver {
     return async (
-      helper: { module?: string; name: string; words?: boolean[] },
-      resolvedArgs: string[],
+      helper: {
+        module?: string;
+        name: string;
+        words?: boolean[];
+        argNames?: (string | undefined)[];
+      },
+      resolvedArgs: Value[],
       chainId: number,
       client: PublicClient,
       bindings: BindingsManager,
-    ): Promise<Param> => {
+    ): Promise<Value> => {
       // Same resolution order as execution: qualified module → import
       // bindings (recorded by the walk) → std prelude.
       let ownerModuleName: string;
@@ -489,7 +494,7 @@ export class EvmlWorkspace {
           resolvedArgs.length === 0 &&
           data?.constants?.[localName] !== undefined
         ) {
-          return data.constants[localName];
+          return dataOf(data.constants[localName]);
         }
         throw new ErrorException(
           `helper @${helper.module ? `${helper.module}:` : ""}${helper.name} not found`,
@@ -554,28 +559,19 @@ export class EvmlWorkspace {
 
       const instance = new Ctor(ctx);
 
-      // Build a synthetic HelperFunctionNode with the resolved args,
-      // dispatching on the module-local name.
-      const syntheticNode: HelperFunctionNode = {
-        type: NodeType.HelperFunctionExpression,
-        name: localName,
-        args: resolvedArgs.map((value, i) => ({
-          type: (helper.words?.[i]
-            ? NodeType.Bareword
-            : NodeType.StringLiteral) as any,
-          value,
-        })),
-      };
-
-      // Passthrough interpreters — args are already resolved
-      const interpreters = {
-        interpretNode: async (n: Node) => (n as any).value,
-        interpretNodes: async (nodes: Node[]) =>
-          nodes.map((n) => (n as any).value),
-      };
-
+      const syntheticNode = syntheticHelperNode(
+        localName,
+        resolvedArgs,
+        undefined,
+        helper.argNames,
+        helper.words,
+      );
       const helperFn = await resolveHelperFn(instance.helpers[localName]);
-      const result = await helperFn(instance, syntheticNode, interpreters);
+      const result = await helperFn(
+        instance,
+        syntheticNode,
+        passthroughInterpreters,
+      );
       if (result === undefined)
         throw new ErrorException("Helper returned no value");
       return result;

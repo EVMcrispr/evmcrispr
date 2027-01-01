@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import {
   describeParity,
@@ -82,7 +83,7 @@ test("both faces reject slicing through a UTF-8 character", async () => {
       runExpression(plain, { module: "lang [@str.at @str.slice]" }),
     ).rejects.toThrow("UTF-8");
     const { operand, ctx } = await compileExpression(live, { module: "lang" });
-    if (operand.kind !== "call") throw new Error("Expected runtime operand");
+    if (!isRuntimeValue(operand)) throw new Error("Expected runtime operand");
     await expect(
       client.call({ to: ctx.core, data: encodeResolve(operand.param) }),
     ).rejects.toThrow();

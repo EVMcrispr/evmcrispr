@@ -40,20 +40,26 @@ import {
   compileComparisonInput,
   constOperand,
   isTuple,
-  operandNode,
   scalar,
   scaleOf,
 } from "./compile";
 import { CMP_SYMBOL } from "./composition";
 import { constraint, type InputParam, rawParam, toWord } from "./erc8211";
 import { judged, opJudge, rangedWordJudge, wordJudge } from "./judge";
+import { kindOf, liveRead } from "./live";
 import { uncheckedWord } from "./narrow-words";
 import { isLiveArg } from "./reads";
-import { hasSmartCondition } from "./smart-types";
-import type { Category, CompileCtx, CompileHints, Operand } from "./types";
+import { hasSmartCondition, isRuntimeValue, type Live } from "./smart-types";
+import type {
+  CompileCtx,
+  CompileHints,
+  Fixed,
+  OperatorKind,
+  Scalar,
+} from "./types";
 
 /** Operators each category supports at the top level of an assertion. */
-const PLAIN_OPERATORS: Record<Category, string[]> = {
+const PLAIN_OPERATORS: Record<OperatorKind, string[]> = {
   Uint: ["Eq", "Ne", "Gt", "Lt", "Ge", "Le", "ApproxEq"],
   Int: ["Eq", "Ne", "Gt", "Lt", "Ge", "Le", "ApproxEq"],
   Address: ["Eq", "Ne"],
@@ -97,10 +103,10 @@ export interface AssertionSpec {
 /** Everything a compiled assertion knows, beside the calldata. */
 export interface AssertionCompilation {
   /** The live side, after mirroring puts it on the left. */
-  subject: Operand & { kind: "call" };
+  subject: Live;
   /** The other side, mirrored with the subject; absent for a bare
    *  boolean assertion. */
-  expected?: Operand;
+  expected?: Scalar;
   /** The operator between `subject` and `expected`, mirrored with them. */
   operator?: string;
   /** The constraint fragment the operator lowered to (Eq, Ne, Gt, Lt,
@@ -147,14 +153,16 @@ async function assertionInput(ctx: CompileCtx, node: Node) {
 export async function compileAssertionSide(
   ctx: CompileCtx,
   node: Node,
-): Promise<Operand> {
-  return scalar(await assertionInput(ctx, node));
+): Promise<Scalar> {
+  return scalar(ctx, await assertionInput(ctx, node));
 }
 
-function requireNum(o: Operand & { kind: "const" }, what: string): Num {
-  const v = o.value;
+function requireNum(o: Fixed, what: string): Num {
+  const v = o;
   if (v instanceof Num) return v;
-  throw new ErrorException(`${what} must be a number, got a ${o.cat} value`);
+  throw new ErrorException(
+    `${what} must be a number, got a ${kindOf(o)} value`,
+  );
 }
 
 /** The read an EQ 0 or EQ 1 constraint judges: the raw word of a narrow
@@ -173,7 +181,7 @@ export async function prepareAssertion(
   if (!expected || (operator !== "==" && operator !== "!="))
     return compileAssertion(ctx, spec);
   if (spec.delta) throw new ErrorException("--delta requires the ~= operator");
-  let result: Operand;
+  let result: Scalar;
   if (!isLiveArg(ctx, call) && !isLiveArg(ctx, expected)) {
     const [l, r] = await ctx.interpreters.interpretNodes([call, expected]);
     result = constOperand(compareSymbol(operator, l, r, call, expected));
@@ -186,30 +194,19 @@ export async function prepareAssertion(
     if (
       !Array.isArray(left) &&
       !Array.isArray(right) &&
-      (left.kind === "call" || right.kind === "call") &&
+      (isRuntimeValue(left) || isRuntimeValue(right)) &&
       !isTuple(left) &&
       !isTuple(right)
     )
-      return compileAssertion(ctx, {
-        ...spec,
-        call: operandNode(left),
-        expected: operandNode(right),
-      });
+      return emitAssertion(ctx, spec, scalar(ctx, left), scalar(ctx, right));
     result = compareInputs(ctx, operator === "==" ? "Eq" : "Ne", left, right);
   }
-  if (result.kind === "const") {
+  if (!isRuntimeValue(result)) {
     const state = ctx.interpreters.batchContext?.smartState;
-    if (!state || !hasSmartCondition(state)) return result.value === true;
-    result = {
-      kind: "call",
-      cat: "Bool",
-      param: rawParam(toWord(result.value === true ? 1n : 0n)),
-    };
+    if (!state || !hasSmartCondition(state)) return result === true;
+    result = liveRead(rawParam(toWord(result === true ? 1n : 0n)), "bool");
   }
-  return compileAssertion(ctx, {
-    call: operandNode(result),
-    message: spec.message,
-  });
+  return emitAssertion(ctx, { call, message: spec.message }, result);
 }
 
 /**
@@ -223,10 +220,19 @@ export async function compileAssertion(
   ctx: CompileCtx,
   spec: AssertionSpec,
 ): Promise<AssertionCompilation> {
-  // Faces write into the hints bag; a context that came without one gets
-  // a fresh bag on a copy, so the caller's context stays untouched.
+  if (!ctx.hints) ctx = { ...ctx, hints: {} };
+  return emitAssertion(ctx, spec, await compileAssertionSide(ctx, spec.call));
+}
+
+/** Keep the original operands. Recompiling an already prepared comparison
+ * would discard the literal-only numeric interpretation of bare hex. */
+async function emitAssertion(
+  ctx: CompileCtx,
+  spec: AssertionSpec,
+  lhs: Scalar,
+  preparedRight?: Scalar,
+): Promise<AssertionCompilation> {
   const hints: CompileHints = ctx.hints ?? {};
-  if (!ctx.hints) ctx = { ...ctx, hints };
   const message = spec.message ?? "";
   const done = (
     param: InputParam,
@@ -242,14 +248,12 @@ export async function compileAssertion(
     hints,
   });
 
-  let lhs = await compileAssertionSide(ctx, spec.call);
-
   // Bare assertion (no operator): the value must be a live boolean.
   if (spec.operator === undefined) {
-    if (lhs.kind !== "call" || lhs.cat !== "Bool") {
+    if (!isRuntimeValue(lhs) || kindOf(lhs) !== "Bool") {
       throw new ErrorException(
-        lhs.kind === "const" && typeof lhs.value === "boolean"
-          ? `this is ${lhs.value} whatever the chain says, so the assertion would check nothing`
+        !isRuntimeValue(lhs) && typeof lhs === "boolean"
+          ? `this is ${lhs} whatever the chain says, so the assertion would check nothing`
           : "assert requires an operator and expected value, e.g. `assert <call> >= <value>` (a bare assert needs a boolean call)",
       );
     }
@@ -284,7 +288,7 @@ export async function compileAssertion(
     );
   }
 
-  let rhs = await compileAssertionSide(ctx, spec.expected);
+  let rhs = preparedRight ?? (await compileAssertionSide(ctx, spec.expected));
   [lhs, rhs] = [comparisonLiteral(lhs, rhs), comparisonLiteral(rhs, lhs)];
   let op = spec.operator;
   const tolerance =
@@ -296,19 +300,19 @@ export async function compileAssertion(
 
   if (
     op === "~=" &&
-    (tolerance?.kind === "call" || (lhs.kind === "call" && rhs.kind === "call"))
+    (isRuntimeValue(tolerance) || (isRuntimeValue(lhs) && isRuntimeValue(rhs)))
   ) {
     if (!tolerance)
       throw new ErrorException("the ~= operator requires a --delta value");
     if (
       ![lhs, rhs, tolerance].every(
-        (value) => value.cat === "Uint" || value.cat === "Int",
+        (value) => kindOf(value) === "Uint" || kindOf(value) === "Int",
       )
     )
       throw new ErrorException("~= requires numeric operands and tolerance");
     const distance = arithCombine(ctx, "AbsDiff", lhs, rhs);
     let bound = tolerance;
-    if (bound.kind === "const") {
+    if (!isRuntimeValue(bound)) {
       const value = requireNum(bound, "--delta");
       const scaled = value.mul(Num(10n ** BigInt(scaleOf(distance))));
       if (wholeDelta(scaled, value) < 0n)
@@ -316,12 +320,12 @@ export async function compileAssertion(
     } else {
       bound = {
         ...bound,
-        cat: "Uint",
-        param: guardAbiInteger(ctx, bound.param, bound.cat, "uint256"),
+        abiType: { type: "uint256" },
+        param: guardAbiInteger(ctx, bound.param, kindOf(bound), "uint256"),
       };
     }
     const comparison = cmpCombine(ctx, "Le", distance, bound);
-    if (comparison.kind !== "call")
+    if (!isRuntimeValue(comparison))
       throw new ErrorException(
         "nothing to assert on-chain: the comparison folded to a constant",
       );
@@ -334,22 +338,22 @@ export async function compileAssertion(
   }
 
   // Put the live side on the left: `5 < $t::f()` ≡ `$t::f() > 5`.
-  if (lhs.kind === "const" && rhs.kind === "call") {
+  if (!isRuntimeValue(lhs) && isRuntimeValue(rhs)) {
     [lhs, rhs] = [rhs, lhs];
     op = MIRRORED[op];
   }
 
-  if (lhs.kind === "const" && rhs.kind === "const") {
+  if (!isRuntimeValue(lhs) && !isRuntimeValue(rhs)) {
     throw new ErrorException(
       "nothing to assert on-chain: both sides are build-time constants",
     );
   }
 
   // ---- both sides live: nested comparison judged EQ 1 ----------------
-  if (lhs.kind === "call" && rhs.kind === "call") {
+  if (isRuntimeValue(lhs) && isRuntimeValue(rhs)) {
     const fragment = operatorFragment(op, ["Eq", "Ne", "Gt", "Lt", "Ge", "Le"]);
     const cmp = cmpCombine(ctx, CMP_SYMBOL[op], lhs, rhs);
-    if (cmp.kind !== "call") {
+    if (!isRuntimeValue(cmp)) {
       throw new ErrorException(
         "nothing to assert on-chain: the comparison folded to a constant",
       );
@@ -363,9 +367,9 @@ export async function compileAssertion(
   }
 
   // ---- live side vs constant: constraint mapping ---------------------
-  const live = lhs as Operand & { kind: "call" };
-  const cnst = rhs as Operand & { kind: "const" };
-  const category = live.cat;
+  const live = lhs as Live;
+  const cnst = rhs as Fixed;
+  const category = kindOf(live);
 
   const fragment = operatorFragment(op, PLAIN_OPERATORS[category]);
   const sides = { subject: live, expected: cnst, operator: op, fragment };
@@ -379,20 +383,20 @@ export async function compileAssertion(
     scale ? n.mul(Num(10n ** BigInt(scale))) : n;
   const asWord = (n: Num): bigint => boundWord(upscale(n), fragment, n);
 
-  if (category === "Bytes32" && cnst.cat === "Bytes") {
+  if (category === "Bytes32" && kindOf(cnst) === "Bytes") {
     const cmp = cmpCombine(ctx, CMP_SYMBOL[op], live, cnst);
-    if (cmp.kind === "call")
+    if (isRuntimeValue(cmp))
       return done(judged(cmp.param, [constraint("Eq", 1n)], ctx), sides);
   }
 
   // Booleans fold != into EQ 0 / EQ 1 constraints.
   if (category === "Bool") {
-    if (cnst.cat !== "Bool") {
+    if (kindOf(cnst) !== "Bool") {
       throw new ErrorException(
         "a boolean return must be compared against true or false",
       );
     }
-    const want = (cnst.value === true) === (fragment === "Eq");
+    const want = (cnst === true) === (fragment === "Eq");
     // x not-wrapped (eq(x, 0)): judge the inner value with the inverted
     // bound.
     if (live.notOf) {
@@ -419,10 +423,7 @@ export async function compileAssertion(
     if (tolerance === undefined) {
       throw new ErrorException("the ~= operator requires a --delta value");
     }
-    const value = requireNum(
-      tolerance as Operand & { kind: "const" },
-      "--delta",
-    );
+    const value = requireNum(tolerance as Fixed, "--delta");
     delta = wholeDelta(upscale(value), value);
     if (delta < 0n) throw new ErrorException("--delta must be nonnegative");
   }
@@ -432,11 +433,15 @@ export async function compileAssertion(
   // resolved envelope is spliced into `hash(bytes)`, whose digest covers
   // the payload itself, not the ABI envelope.
   if (category === "String" || category === "Bytes") {
-    if (category === "String" && cnst.cat !== "String")
+    if (category === "String" && kindOf(cnst) !== "String")
       throw new ErrorException(
         "a string return must be compared against a string",
       );
-    if (category === "Bytes" && cnst.cat !== "Bytes" && cnst.cat !== "Bytes32")
+    if (
+      category === "Bytes" &&
+      kindOf(cnst) !== "Bytes" &&
+      kindOf(cnst) !== "Bytes32"
+    )
       throw new ErrorException(
         "a bytes return must be compared against a hex value",
       );
@@ -469,21 +474,21 @@ export async function compileAssertion(
       break;
     }
     case "Address": {
-      if (cnst.cat !== "Address") {
+      if (kindOf(cnst) !== "Address") {
         throw new ErrorException(
           "an address return must be compared against an address",
         );
       }
-      expectedWord = BigInt(cnst.value as string);
+      expectedWord = BigInt(String(cnst));
       break;
     }
     case "Bytes32": {
-      if (cnst.cat !== "Bytes32") {
+      if (kindOf(cnst) !== "Bytes32") {
         throw new ErrorException(
           "a bytes32 return must be compared against a 32-byte hex value",
         );
       }
-      expectedWord = BigInt(cnst.value as string);
+      expectedWord = BigInt(String(cnst));
       break;
     }
     default:

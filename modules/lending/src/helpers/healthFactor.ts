@@ -1,8 +1,7 @@
 import { defineValueHelper } from "@evmcrispr/sdk/onchain";
-import type Lending from "..";
 import { requireRead, resolveAdapter } from "../adapters/registry";
 
-export default defineValueHelper<Lending>({
+export default defineValueHelper({
   name: "healthFactor",
   batchable: false,
   description:

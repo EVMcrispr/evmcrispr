@@ -8,12 +8,11 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import { mainnet } from "viem/chains";
-import type Ens from "..";
 import { nameWrapperMap, registryMap, requireAddress } from "../addresses";
 import { registered } from "../registered";
 import { getNode, nameWrapperAbi, registryAbi } from "../utils";
 
-export default defineValueHelper<Ens>({
+export default defineValueHelper({
   name: "owner",
   batchable: false,
   description:
@@ -30,7 +29,7 @@ export default defineValueHelper<Ens>({
   ],
   fixed: ["name"],
   chain: mainnet.id,
-  value: ({ name }) => {
+  value: ({ name: { value: name } }) => {
     const registry = requireAddress(registryMap, mainnet.id, "ENS");
     const wrapper = requireAddress(nameWrapperMap, mainnet.id, "NameWrapper");
     const node = getNode(name);

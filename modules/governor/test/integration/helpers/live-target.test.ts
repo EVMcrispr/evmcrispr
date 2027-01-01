@@ -1,5 +1,6 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
-import { test } from "bun:test";
+import { expect as check, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import {
@@ -38,7 +39,7 @@ async function resolved(
   const { operand, ctx } = await compileExpression(expression, {
     module: "governor",
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -74,4 +75,13 @@ test("governor reads resolve against the address a call returns", async () => {
       expression,
     ).to.equal(3n);
   }
+});
+
+test("@proposalId! refuses text that looks like a target address", async () => {
+  await check(
+    compileExpression(
+      `@governor:proposalId!(${GOVERNOR} [@str(${GOVERNOR})] [0] [0x] "test")`,
+      { module: "governor" },
+    ),
+  ).rejects.toThrow("must contain addresses");
 });

@@ -6,15 +6,18 @@ import {
   fieldItem,
   isHexString,
   isString,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   concatParam,
   hashParamOf,
   isLiveArg,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   wordPartParam,
 } from "@evmcrispr/sdk/onchain";
 import {
-  abiTypeOfCategory,
   compileTypedOperand,
   sha256Param,
   wordPreimageHint,
@@ -26,6 +29,7 @@ import { packedWidth } from "../utils/abiParts";
 const algorithms = { keccak256, sha256 };
 
 function algorithmOf(name: unknown = "keccak256") {
+  name = unwrap(name);
   if (name === "keccak256" || name === "sha256") return name;
   throw new ErrorInvalid(
     `unknown hash algorithm "${name}"; expected keccak256 or sha256`,
@@ -90,14 +94,10 @@ export default defineHelper({
       name && (await ctx.interpreters.interpretNode(name)),
     );
     const o = await compileTypedOperand(ctx, input);
-    if (o.kind === "const")
-      return {
-        kind: "const",
-        cat: "Bytes32",
-        value: digest(o.value, algorithm, o.cat !== "String"),
-      };
+    if (!isRuntimeValue(o))
+      return bytes(digest(o, algorithm, kindOf(o) !== "String"));
 
-    const type = o.abiType?.type ?? abiTypeOfCategory(o.cat);
+    const type = o.abiType.type;
     let param = o.param;
     if (type === "address" || /^bytes\d+$/.test(type)) {
       // Remove ABI padding on the correct side before hashing.
@@ -113,14 +113,11 @@ export default defineHelper({
         `@hash! needs a string or bytes value, got ${actual}. ${wordPreimageHint(actual, wrap)}`,
       );
     }
-    return {
-      kind: "call",
-      param:
-        algorithm === "sha256"
-          ? sha256Param(ctx, param)
-          : hashParamOf(ctx, param),
-      cat: "Bytes32",
-      abiType: { type: "bytes32" },
-    };
+    return liveRead(
+      algorithm === "sha256"
+        ? sha256Param(ctx, param)
+        : hashParamOf(ctx, param),
+      { type: "bytes32" },
+    );
   },
 });

@@ -6,7 +6,7 @@ import {
   outsideText,
   type TransactionAction,
 } from "@evmcrispr/sdk";
-import { hasRuntimeValue, isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { hasRuntimeValue, isPlanRead } from "@evmcrispr/sdk/onchain";
 import {
   type AbiFunction,
   type AbiParameter,
@@ -121,8 +121,8 @@ export function sentCalls(action: Action): SentCall[] {
       const sent = {
         chainId: plan.chainId,
         from: plan.account,
-        to: isRuntimeValue(call.target) ? null : call.target,
-        value: isRuntimeValue(call.value) ? null : call.value,
+        to: isPlanRead(call.target) ? null : call.target,
+        value: isPlanRead(call.value) ? null : call.value,
       };
       // The ABI on a raw call is a compiler placeholder. A selector alone
       // must never reach the registry as if it were the complete calldata.
@@ -155,7 +155,7 @@ const encoded = (abi: AbiFunction, args: readonly unknown[]) => {
 
 /** A value whole, in the notation of lists of the language. */
 function text(param: AbiParameter, value: unknown): string {
-  if (isRuntimeValue(value)) return LIVE;
+  if (isPlanRead(value)) return LIVE;
   if (Array.isArray(value) && param.type.endsWith("]")) {
     const element = { ...param, type: param.type.replace(/\[\d*\]$/, "") };
     return `[${value.map((item) => text(element, item)).join(", ")}]`;

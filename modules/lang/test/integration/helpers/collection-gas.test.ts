@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -42,7 +43,7 @@ test("measures composed collection word and generic paths", async () => {
         module: "lang",
         preamble,
       });
-      if (operand.kind !== "call")
+      if (!isRuntimeValue(operand))
         throw new Error("expected compiled collection");
       const gas = await client.estimateGas({
         to: ctx.core,

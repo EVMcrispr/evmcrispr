@@ -1,11 +1,5 @@
 import { type Data, Num, tupleNames } from "@evmcrispr/sdk";
 
-export {
-  abiTypeOfCategory,
-  decodeResolved,
-  decodeWord,
-} from "@evmcrispr/sdk/onchain/compiler";
-
 /** Parity is stricter than an EVML comparison. Different kinds must
  * report a mismatch even when a language conversion would be legal. */
 export function sameValue(a: Data, b: Data): boolean {

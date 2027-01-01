@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../setup";
 import { expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -48,7 +49,7 @@ function comparisons(
     const { operand, ctx } = await compileExpression(`@bool!(${comparison})`, {
       preamble,
     });
-    if (operand.kind !== "call") throw new Error("expected a live operand");
+    if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
     const { data } = await client.call({
       to: ctx.core,
       data: encodeResolve(operand.param),
@@ -103,6 +104,8 @@ test("a word is never compared as the number of another sign", async () => {
     [`${LARGEST} != -1`, true],
     [`${MINUS_ONE} != ${uintMax}`, true],
     [`${UINT_FIVE} == 0x05`, true],
+    [`0x05 == ${UINT_FIVE}`, true],
+    [`0x05 != ${UINT_FIVE}`, false],
     [`${UINT_FIVE} > -0.5`, true],
     [`-0.5 < ${UINT_FIVE}`, true],
     [`${UINT_FIVE} <= -0.5`, false],
@@ -376,7 +379,7 @@ test("two live arrays compare by value across integer types and encodings", asyn
     const { operand } = await compileExpression(
       `@bool!(${left} == ${read(b, type)})`,
     );
-    if (operand.kind !== "call") throw new Error("expected a live operand");
+    if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
     return encodeResolve(operand.param).length;
   };
   expect(await size("uint16[]")).toBe(await size("int16[]"));
@@ -682,7 +685,7 @@ test("live ABI arrays compare by length and by value at each depth", async () =>
     const { operand } = await compileExpression(
       `@bool!(${array} == @arr(0 ${count}))`,
     );
-    if (operand.kind !== "call") throw new Error("expected a live operand");
+    if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
     return encodeResolve(operand.param).length;
   };
   expect(await size(16)).toBe(await size(2));

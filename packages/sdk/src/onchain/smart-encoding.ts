@@ -130,7 +130,7 @@ export function smartRawAction(
   if (isRuntimeValue(data)) {
     const known = calls.get(data);
     if (known) return { plannedCall: { ...known, target, value } };
-    const encoded = data.operand.calldata;
+    const encoded = data.calldata;
     if (!encoded)
       throw new ErrorException(
         "runtime send calldata requires a known selector; use @abi.encodeCall! or exec",

@@ -35,6 +35,6 @@ export default defineHelper({
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.gasLimit! takes no arguments");
-    return opsCall(ctx, encodeOperator("gasLimit"), "Uint");
+    return opsCall(ctx, encodeOperator("gasLimit"), "uint256");
   },
 });

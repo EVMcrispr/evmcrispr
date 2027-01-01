@@ -3,6 +3,8 @@ import {
   canonicalBytesParam,
   constBigInt,
   isBangHelperNode,
+  isRuntimeValue,
+  liveRead,
   rawParam,
   toWord,
   unwrapBytesParam,
@@ -10,7 +12,6 @@ import {
 import {
   arrayValuesParam,
   canonicalArgSpec,
-  categoryFromAbiType,
   chainArgWithLens,
   collectionReadParam,
   compileCheckedExpr,
@@ -67,9 +68,9 @@ export default defineHelper({
     if (isBangHelperNode(node.args[0])) {
       const operand = await compileOnchainHelper(ctx, node.args[0]);
       if (
-        operand.kind === "call" &&
+        isRuntimeValue(operand) &&
         !operand.collection &&
-        operand.abiType?.type === "tuple" &&
+        operand.abiType.type === "tuple" &&
         "components" in operand.abiType
       ) {
         const components = operand.abiType.components;
@@ -78,7 +79,7 @@ export default defineHelper({
             "@at! tuple projection currently requires a pair",
           );
         const index = await compileCheckedExpr(ctx, [node.args[1]]);
-        if (index.kind !== "const")
+        if (isRuntimeValue(index))
           throw new ErrorException(
             "@at! a heterogeneous tuple requires a constant index to determine its result type",
           );
@@ -113,18 +114,16 @@ export default defineHelper({
       const element = { ...type, type: type.type.replace(/\[\d*\]$/, "") };
       if (!element.type.startsWith("tuple") && !element.type.includes("[")) {
         const index = await indexParam(ctx, node.args[1]);
-        return {
-          kind: "call",
-          cat: categoryFromAbiType(element.type),
-          abiType: element,
-          param: indexedNav(
+        return liveRead(
+          indexedNav(
             ctx,
             arg.param,
             formatReturnTuple(arg.outputs),
             (arg.path ?? [0]).map(BigInt),
             index,
           ),
-        };
+          element,
+        );
       }
     }
     const array = await arrayArg(ctx, node.args[0], "at!");
@@ -150,14 +149,7 @@ export default defineHelper({
             index,
           ),
         );
-    return {
-      kind: "call",
-      param,
-      cat:
-        element.type.startsWith("tuple") || element.type.includes("[")
-          ? "Bytes"
-          : categoryFromAbiType(element.type),
-      abiType: element,
+    return liveRead(param, element, {
       ...(element.type.endsWith("[]")
         ? {
             collection: {
@@ -166,6 +158,6 @@ export default defineHelper({
             },
           }
         : {}),
-    };
+    });
   },
 });

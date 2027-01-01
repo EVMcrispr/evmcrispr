@@ -1,4 +1,4 @@
-import { defineCommand, phrase } from "@evmcrispr/sdk";
+import { address, defineCommand, phrase } from "@evmcrispr/sdk";
 import { getAddress, isAddress, zeroAddress } from "viem";
 import type AragonOSx from "..";
 import { DAO_FACTORY_ABI } from "../abis";
@@ -102,7 +102,7 @@ export default defineCommand({
       account: await module.getSender(),
     });
 
-    module.setVariable(variable, daoAddress);
+    module.setVariable(variable, address(daoAddress));
 
     // Pre-cache the predicted DAO so a later `connect $variable` in the same
     // script works without waiting for indexing.

@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -40,7 +41,7 @@ test("a static tuple lens fills a whole call argument without duplicating its so
     `${consumer}::{consume((uint256,address),string)(uint256) ${source}::{record()(uint256,(uint256,address))}[_ $] "tail"}`,
     { module: "lang" },
   );
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const call = { to: ctx.core, data: encodeResolve(operand.param) };
   const { data } = await client.call(call);
   expect(decodeAbiParameters([{ type: "uint256" }], data as Hex)[0]).toBe(123n);
@@ -85,7 +86,7 @@ test("a fixed-array lens inside a dynamic array retains its signed element type"
   const { operand, ctx } = await compileExpression(`@sum!(@reverse!(${row}))`, {
     module: "lang",
   });
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -103,7 +104,7 @@ test("a truncated fixed-array lens reverts before producing a collection", async
     `@reverse!(${source}::{items()(uint256,int256[2])}[_ $])`,
     { module: "lang" },
   );
-  if (operand.kind !== "call") throw new Error("expected call");
+  if (!isRuntimeValue(operand)) throw new Error("expected call");
   await expect(
     client.call({ to: ctx.core, data: encodeResolve(operand.param) }),
   ).rejects.toThrow();

@@ -6,12 +6,15 @@ import {
   INT256_MAX,
   Num,
 } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   constBigInt,
   constraint,
   constrainWord,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -37,29 +40,28 @@ export default defineHelper({
     checkedRange(integer, true);
     return Num.fromBigInt(expWad(integer)).withSigned(true);
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     const o = await compileOperand(ctx, node.args[0]);
-    if (o.cat !== "Int" && o.cat !== "Uint")
+    if (kindOf(o) !== "Int" && kindOf(o) !== "Uint")
       throw new ErrorException("@exp! requires a numeric operand");
 
-    if (o.kind === "const") {
+    if (!isRuntimeValue(o)) {
       checkedRange(constBigInt(o), true);
-      return {
-        kind: "const",
-        cat: "Int",
-        value: Num.fromScaled(expWad(constBigInt(o)), 10n ** 18n, true),
-      };
+      return Num.fromScaled(
+        expWad(constBigInt(o)),
+        10n ** 18n,
+        true,
+      ).withSigned(true);
     }
     const param = materializeWord(ctx, o);
     const signedParam =
-      o.cat === "Uint"
+      kindOf(o) === "Uint"
         ? constrainWord(ctx, param, constraint("Lte", INT256_MAX))
         : param;
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.expWad, [signedParam]),
-      cat: "Int",
-      scale: 18,
-    };
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.expWad, [signedParam]),
+      "int256",
+      { scale: 18 },
+    );
   },
 });

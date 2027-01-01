@@ -1,3 +1,13 @@
+import {
+  byteLenParamOf,
+  type HelperCompile,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
+  OP_SELECTORS,
+  opReadParam,
+} from "@evmcrispr/sdk/onchain";
+
 /**
  * Word-array argument plumbing of the lang on-chain faces — now shared
  * across modules from `@evmcrispr/sdk/onchain` (the crypto merkle face
@@ -15,6 +25,7 @@ import {
   ErrorException,
   isHexString,
   isString,
+  isTagged,
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
@@ -25,7 +36,7 @@ import {
   type InputParam,
   isBangHelperNode,
   lensedDataOperand,
-  type Operand,
+  type Scalar,
 } from "@evmcrispr/sdk/onchain";
 import {
   chainArgWithLens,
@@ -51,15 +62,15 @@ export async function stringArg(
   label: string,
 ): Promise<{ part: BytesPart; text?: string }> {
   const o = await compileOperand(ctx, node);
-  if (o.kind === "call") {
-    if (o.cat !== "String" && o.cat !== "Bytes") {
+  if (isRuntimeValue(o)) {
+    if (o.abiType.type !== "string" && o.abiType.type !== "bytes") {
       throw new ErrorException(
-        `@${helper} ${label} must resolve a string or bytes value, got a ${o.cat} value`,
+        `@${helper} ${label} must resolve a string or bytes value, got a ${kindOf(o)} value`,
       );
     }
     return { part: o.param };
   }
-  if (typeof o.value !== "string") {
+  if (!isTagged(o)) {
     throw new ErrorException(`@${helper} ${label} must be a string`);
   }
   return { part: stringToHex(o.value), text: o.value };
@@ -76,6 +87,21 @@ export async function byteSource(
   return lensedDataOperand(ctx, arg);
 }
 
+/** Unary operations on the payload of an ABI string or bytes result. */
+export function byteOperation(
+  op: "length" | "toUpper" | "toLower",
+): HelperCompile {
+  return async (ctx, node) => {
+    const helper = node.name.endsWith("!") ? node.name : `${node.name}!`;
+    if (node.args.length !== 1)
+      throw new ErrorException(`@${helper} expects a single call argument`);
+    const source = await byteSource(ctx, helper, node.args[0]);
+    return op === "length"
+      ? liveRead(byteLenParamOf(ctx, source), "uint256")
+      : liveRead(opReadParam(ctx, OP_SELECTORS[op], [source]), "string");
+  };
+}
+
 type Join = "str.concat!" | "str.join!" | "bytes.concat!";
 
 /** A join coalesces literal runs around its delimiters, so the caller
@@ -90,8 +116,8 @@ export async function livePart(
   if (!isBangHelperNode(node)) return undefined;
   const operand = await compileOnchainHelper(ctx, node);
   if (
-    operand.kind !== "call" ||
-    (operand.cat !== "String" && operand.cat !== "Bytes")
+    !isRuntimeValue(operand) ||
+    (operand.abiType.type !== "string" && operand.abiType.type !== "bytes")
   )
     throw new ErrorException(
       `@${helper} live parts must resolve ${helper === "bytes.concat!" ? "bytes/string" : "string/bytes"} values`,
@@ -103,7 +129,7 @@ export async function concatOperands(
   ctx: CompileCtx,
   helper: Exclude<Join, "str.join!">,
   nodes: Node[],
-): Promise<Operand> {
+): Promise<Scalar> {
   const parts: BytesPart[] = [];
   for (const node of nodes) {
     const live = await livePart(ctx, helper, node);
@@ -124,9 +150,8 @@ export async function concatOperands(
       parts.push(stringToHex(String(value)));
     }
   }
-  return {
-    kind: "call",
-    param: concatParam(ctx, parts),
-    cat: helper === "bytes.concat!" ? "Bytes" : "String",
-  };
+  return liveRead(
+    concatParam(ctx, parts),
+    helper === "bytes.concat!" ? "bytes" : "string",
+  );
 }

@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { encodeAbiParameters, type Hex, parseAbi } from "viem";
 import { ErrorException } from "../../src/errors";
 import type { Module } from "../../src/Module";
+import { rawParam } from "../../src/onchain/erc8211";
+import { liveRead } from "../../src/onchain/live";
 import { defineReadHelper } from "../../src/onchain/read-helper";
 import type {
   CompileCtx,
   HelperCompile,
-  Operand,
+  Scalar,
 } from "../../src/onchain/types";
 import {
   add,
@@ -29,8 +31,14 @@ import { type Node, type NodesInterpreters, NodeType } from "../../src/types";
 import { checkedInteger } from "../../src/utils/checkedArithmetic";
 import { categoryOf } from "../../src/utils/compare";
 import { coerceAbiValue } from "../../src/utils/encoders";
+import { Num } from "../../src/utils/Num";
+import { address, text } from "../../src/utils/value";
 
 const abi = parseAbi([
+  "function list() view returns (uint256[])",
+  "function selector() view returns (bytes4)",
+  "function digest() view returns (bytes32)",
+  "function small() view returns (uint8)",
   "function count() view returns (uint256)",
   "function delta() view returns (int256)",
   "function pair() view returns (uint256, uint256)",
@@ -85,7 +93,7 @@ const plain = async (
   const got = await helper(value)(module, node as never, interpreters);
   return { got: String(got), value: got, asked };
 };
-const compiled = (value: () => Expression): Promise<Operand> =>
+const compiled = (value: () => Expression): Promise<Scalar> =>
   compileOf(helper(value))(
     {
       module: moduleOf([]).module,
@@ -224,12 +232,34 @@ describe("the on-chain face", () => {
 
   test("compiles the same value", async () => {
     expect(await compiled(() => add(live(), 3n))).toMatchObject({
-      kind: "call",
-      cat: "Uint",
+      kind: "runtime-value",
+      abiType: { type: "uint256" },
     });
     expect(
       await compiled(() => read(A, abi, "count", [], { decimals: 18 })),
-    ).toMatchObject({ kind: "call", scale: 18 });
+    ).toMatchObject({ kind: "runtime-value", scale: 18 });
+  });
+
+  test("a narrow read cannot narrow a wider fallback", async () => {
+    const narrow = () => read(A, abi, "small");
+    expect(await compiled(() => orElse(narrow(), 300n))).toMatchObject({
+      abiType: { type: "uint256" },
+    });
+    expect(await compiled(() => orElse(narrow(), narrow()))).toMatchObject({
+      abiType: { type: "uint8" },
+    });
+  });
+
+  test("a scalar read cannot expose an array offset as a whole array", async () => {
+    await expect(compiled(() => read(A, abi, "list"))).rejects.toThrow(
+      /single|scalar/,
+    );
+  });
+
+  test("a bytes4 result cannot represent a bytes32 fallback", async () => {
+    await expect(
+      compiled(() => orElse(read(A, abi, "selector"), read(A, abi, "digest"))),
+    ).rejects.toThrow(/same byte width/);
   });
 
   test("does not mix values of two kinds", async () => {
@@ -255,7 +285,7 @@ describe("the on-chain face", () => {
           plainOnly([], () => 1n),
         ),
       ),
-    ).toMatchObject({ kind: "call", param });
+    ).toMatchObject({ kind: "runtime-value", param });
     await expect(
       compiled(() =>
         orElse(
@@ -288,7 +318,7 @@ test("arguments are values, and the fixed ones what they are", async () => {
   const { module, asked } = moduleOf([word(1n)]);
   const args = [literal(A), literal(`0x${"22".repeat(20)}`)];
   await held(module, { name: "held", args } as never, interpreters);
-  expect(seen).toEqual(["object", A]);
+  expect(seen).toEqual(["object", address(A)]);
   expect(asked[0]).toMatchObject({ to: A });
 
   const ctx = { module, interpreters, core: A } as unknown as CompileCtx;
@@ -301,7 +331,7 @@ test("arguments are values, and the fixed ones what they are", async () => {
         args[0],
         {
           type: NodeType.Bareword,
-          __evmcrisprOperand: { kind: "call", param: {}, cat: "Address" },
+          __evmcrisprOperand: liveRead(rawParam("0x"), "address"),
         },
       ],
     } as never),
@@ -318,6 +348,7 @@ test("a value that is not clear is refused when it is written", () => {
     defineValueHelper({
       name: "x",
       args: [],
+      // @ts-expect-error Runtime validation for callers without TypeScript.
       fixed: ["y"],
       value: () => read(A, abi, "count"),
     }),
@@ -339,7 +370,7 @@ test("the plain face can say a name for the value", async () => {
   });
   const node = { name: "state", args: [] } as never;
   const { module } = moduleOf([word(1n)]);
-  expect(await state(module, node, interpreters)).toBe("Done");
+  expect(await state(module, node, interpreters)).toEqual(text("Done"));
 });
 
 test("the plain face stops with a message where something does not hold", async () => {
@@ -379,4 +410,73 @@ test("the read ABI determines the text kind even with no declared helper return 
   expect(
     categoryOf((await plain(() => read(A, abi, "name"), [data])).value),
   ).toBe("String");
+});
+
+test("read helpers check a default contract before using its address", async () => {
+  const compile = (
+    target: ReturnType<typeof text> | ReturnType<typeof address>,
+  ) =>
+    compileOf(
+      defineReadHelper({
+        name: "count",
+        args: [{ name: "target", type: "address", optional: true }],
+        read: { abi, function: "count", on: "target", defaults: { target } },
+      }),
+    )(
+      {
+        module: moduleOf([]).module,
+        interpreters,
+        core: A,
+        operators: A,
+        hints: {},
+      } as unknown as CompileCtx,
+      { args: [] } as never,
+    );
+  await expect(compile(address(A))).resolves.toMatchObject({
+    abiType: { type: "uint256" },
+  });
+  await expect(compile(text(A))).rejects.toThrow("address");
+});
+
+test("compiled fixed arguments have the same kind as on the plain face", async () => {
+  const helper = defineValueHelper({
+    name: "description",
+    args: [{ name: "description", type: "string" }],
+    fixed: ["description"],
+    value: ({ description }) => text(description.value.toUpperCase()),
+  });
+  const ctx = {
+    module: moduleOf([]).module,
+    interpreters,
+    core: A,
+    operators: A,
+    hints: {},
+  } as unknown as CompileCtx;
+  expect(
+    await compileOf(helper)(ctx, { args: [literal(Num(4))] } as never),
+  ).toEqual(text("4"));
+});
+
+test("compiled reads validate known inputs before resolving them", async () => {
+  const helper = defineReadHelper({
+    name: "held",
+    args: [{ name: "who", type: "address" }],
+    read: {
+      abi,
+      function: "held",
+      on: () => A,
+      args: ["who"],
+      resolve: { who: () => A },
+    },
+  });
+  const ctx = {
+    module: moduleOf([]).module,
+    interpreters,
+    core: A,
+    operators: A,
+    hints: {},
+  } as unknown as CompileCtx;
+  await expect(
+    compileOf(helper)(ctx, { args: [literal(true)] } as never),
+  ).rejects.toThrow("must be a valid address");
 });

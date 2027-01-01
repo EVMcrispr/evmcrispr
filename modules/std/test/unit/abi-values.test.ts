@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createEvml, Interpreter } from "@evmcrispr/core";
-import { BindingsSpace } from "@evmcrispr/sdk";
+import { BindingsSpace, isSmartBatchAction, Num } from "@evmcrispr/sdk";
 import { custom, encodeAbiParameters } from "viem";
 
 const { registry } = createEvml();
@@ -256,4 +256,41 @@ print ${call}[[_ $]]`,
       reply,
     ),
   ).toEqual(["2"]);
+});
+
+it("never guesses padding when comparing live bytes with an odd hex digit", async () => {
+  for (const test of [
+    `${one}::!{f()(bytes)} == @bytes(2)`,
+    `@bool!(${one}::!{f()(bytes)} == @bytes(2))`,
+  ])
+    await expect(run(`assert ${test}`)).rejects.toThrow(/whole bytes/);
+});
+
+it("keeps every record pair when assigning in a smart block", async () => {
+  const interpreter = new Interpreter(registry, { account: one });
+  await interpreter.interpret("batch !(\n set $r [x:1 x:2]\n)");
+  expect(interpreter.getBinding("$r", BindingsSpace.USER)).toEqual([
+    ["x", Num(1)],
+    ["x", Num(2)],
+  ]);
+});
+
+it("orders named tuple literals and bindings by the ABI in the smart plan and calldata", async () => {
+  const fields = [{ type: "uint256" }, { type: "uint256" }] as const;
+  const data = encodeAbiParameters(fields, [1n, 2n]);
+  for (const arg of ["$t", "[a:1 b:2]"]) {
+    const [action] = await new Interpreter(registry, {
+      account: one,
+    }).interpret(`set [$t] @abi.decode("(uint256 a,uint256 b)" ${data})
+batch !(
+ exec ${one} "foo((uint256 b,uint256 a),uint256)" ${arg} ${one}::!{read()(uint256)}
+)`);
+    if (!isSmartBatchAction(action)) throw new Error("expected a smart batch");
+    const [step] = action.plan.steps;
+    if (step.kind !== "composable") throw new Error("expected a typed call");
+    expect(step.execution.inputParams[2].paramData).toBe(
+      encodeAbiParameters(fields, [2n, 1n]),
+    );
+    expect(step.call?.args[0]).toEqual([2n, 1n]);
+  }
 });

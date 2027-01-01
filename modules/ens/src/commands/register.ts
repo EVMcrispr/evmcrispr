@@ -40,7 +40,7 @@ export default defineCommand({
   description:
     "Register a .eth name with ENSv2's ETHRegistrar: commit, wait, then approve the payment token (USDC by default) and reveal, in one go by default.",
   batchable: (_args, opts) => {
-    const step = (opts.step ?? "commit-wait-reveal") as string;
+    const step = String(opts.step ?? "commit-wait-reveal");
     return step === "only-commit" || step === "only-reveal"
       ? true
       : `register --step ${step} includes a wait step and cannot be batched (use --step only-commit / only-reveal)`;

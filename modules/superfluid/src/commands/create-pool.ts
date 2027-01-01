@@ -1,4 +1,5 @@
 import {
+  address,
   chainLabel,
   defineCommand,
   ErrorException,
@@ -80,7 +81,7 @@ export default defineCommand({
       throw new ErrorException("create-pool: predicted address is zero");
     }
 
-    module.setVariable(variable, predicted);
+    module.setVariable(variable, address(predicted));
 
     return report
       .task(

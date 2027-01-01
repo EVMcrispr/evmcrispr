@@ -5,7 +5,6 @@ import {
   defaultDeadline,
   ErrorException,
   Num,
-  type Param,
   pctToBps,
   phrase,
   sameAddress,
@@ -166,7 +165,7 @@ export async function runSwap(
         ? await defaultDeadline(module)
         : isRuntimeValue(opts.deadline)
           ? opts.deadline
-          : Num(opts.deadline as Param).toBigInt(),
+          : Num(opts.deadline as Num).toBigInt(),
     skipApproval,
   });
 

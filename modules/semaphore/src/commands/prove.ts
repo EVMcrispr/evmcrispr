@@ -10,6 +10,7 @@ import {
   downloadProgress,
   ErrorException,
   phrase,
+  text,
 } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { getGroupMembers } from "../utils/members";
@@ -177,14 +178,16 @@ export default defineCommand({
 
     module.setVariable(
       variable,
-      buildProofJson({
-        merkleTreeDepth: BigInt(depth),
-        merkleTreeRoot: BigInt(publicSignals[0]),
-        nullifier: BigInt(publicSignals[1]),
-        message: rawMessage,
-        scope: rawScope,
-        points: packPoints(proof),
-      }),
+      text(
+        buildProofJson({
+          merkleTreeDepth: BigInt(depth),
+          merkleTreeRoot: BigInt(publicSignals[0]),
+          nullifier: BigInt(publicSignals[1]),
+          message: rawMessage,
+          scope: rawScope,
+          points: packPoints(proof),
+        }),
+      ),
     );
     task.done("Membership proof generated");
   },

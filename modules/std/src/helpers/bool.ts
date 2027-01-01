@@ -1,11 +1,24 @@
-import { defineHelper, ErrorException, NodeType, unwrap } from "@evmcrispr/sdk";
-import { compileExpr } from "@evmcrispr/sdk/onchain";
+import type { Node } from "@evmcrispr/sdk";
+import { defineHelper, unwrap } from "@evmcrispr/sdk";
+import {
+  compileExpr,
+  compileOperand,
+  isLiveArg,
+  isRuntimeValue,
+  operandNode,
+} from "@evmcrispr/sdk/onchain";
 import type Std from "..";
 import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
 
-/** The boolean a text says, when it is asked for with `@bool("true")`. */
-const fromText = (value: unknown): boolean | undefined =>
-  value === "true" ? true : value === "false" ? false : undefined;
+/** Only explicit conversion can consume the text "true" or "false". */
+function convert(tokens: unknown[], nodes: Node[]) {
+  if (tokens.length === 1) {
+    validateNoEmbeddedOps(tokens[0], "boolean");
+    const word = unwrap(tokens[0]);
+    if (word === "true" || word === "false") return word === "true";
+  }
+  return evaluateBoolExpr(tokens, nodes);
+}
 
 export default defineHelper({
   name: "bool",
@@ -28,23 +41,16 @@ export default defineHelper({
     },
   ],
   async run(_: Std, { tokens }, { node }) {
-    if (!tokens || tokens.length === 0) {
-      throw new ErrorException("@bool requires at least one argument");
-    }
-    if (tokens.length === 1) {
-      validateNoEmbeddedOps(tokens[0], "boolean");
-      return fromText(unwrap(tokens[0])) ?? evaluateBoolExpr(tokens, node.args);
-    }
-    return evaluateBoolExpr(tokens, node.args);
+    return convert(tokens, node.args);
   },
-  // On-chain face: syntax entry point into the expression engine, which
-  // stays central — the shunting-yard over raw nodes is shared with
-  // @calc! and the assert command.
-  compile: async (ctx, node) => {
-    const [only, ...rest] = node.args;
-    if (only?.type === NodeType.StringLiteral && rest.length === 0) {
-      const value = fromText(await ctx.interpreters.interpretNode(only));
-      if (value !== undefined) return { kind: "const", cat: "Bool", value };
+  async compile(ctx, node) {
+    const [only] = node.args;
+    if (node.args.length === 1 && !isLiveArg(ctx, only))
+      return convert([await ctx.interpreters.interpretNode(only)], node.args);
+    if (node.args.length === 1) {
+      const value = await compileOperand(ctx, only);
+      if (!isRuntimeValue(value)) return convert([value], node.args);
+      return compileExpr(ctx, [operandNode(value)], "bool");
     }
     return compileExpr(ctx, node.args, "bool");
   },

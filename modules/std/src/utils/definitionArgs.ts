@@ -9,7 +9,7 @@ import type {
   Node,
   NodesInterpreters,
   OptDef,
-  Param,
+  Value,
 } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
@@ -170,7 +170,7 @@ export async function bindDefinitionArgs(
     const set = () =>
       module.bindingsManager.setBinding(
         name,
-        value as Param | DefHelperValue,
+        value as Value | DefHelperValue,
         space,
         false,
         undefined,

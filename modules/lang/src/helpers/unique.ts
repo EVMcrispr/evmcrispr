@@ -5,6 +5,7 @@ import {
   ErrorException,
   valueKey,
 } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   abiEqualityCallback,
   arrayValuesParam,
@@ -101,11 +102,9 @@ export default defineHelper({
         { validated: true },
       );
     }
-    return {
-      kind: "call",
-      param: uniqueWordsParam(ctx, array.words!, false),
-      cat: "Bytes",
-      collection: { element: array.element, transport: "words" },
-    };
+    return liveArray(uniqueWordsParam(ctx, array.words!, false), {
+      element: array.element,
+      transport: "words",
+    });
   },
 });

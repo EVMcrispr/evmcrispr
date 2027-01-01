@@ -115,12 +115,45 @@ The SDK requires unique export names across its entries. This milestone moves th
 - [x] Derive input and output types in the SDK. Keep syntax arguments and unavailable values distinct from data. Move native address imports to viem.
 - [x] Migrate bundled commands and helpers and check the remaining module inventory. Regenerate metadata and docs, run type-check, unit tests, integrations and Biome. Commit and review.
 
+## Live execution milestone
+
+### Task 9: Use Value in live expressions and comparisons
+
+- [x] Pin direct and captured reads, nested typed data, stale captures, exact ABI widths and literal-only coercion.
+- [x] Use Value for the comparison tree, expression stack, assertions and membership. Use Live for direct reads and batch captures, keeping the scope check on every capture. Lower only at operator boundaries.
+- [x] Verify TypeScript, unit and Anvil suites. Review and commit.
+
+### Task 10: Lower typed values into executor inputs
+
+- [x] Replace the separate constant and call representation throughout the compiler and module faces. Derive operation selection from typed data and the live ABI. Preserve smart plan serialization, collection transports, lazy branches, constraints and fusion.
+- [x] Run type-check, unit tests and Anvil integrations. Review and commit.
+
 ## Remaining migration milestones
 
 Each milestone starts by pinning behavior against the typed resolver and ends with a reviewable commit. A transitional adapter is removed as soon as its last consumer moves.
 
 - [x] **Interpreter and ABI inputs.** In `packages/core/src/interpreter/{index,Interpreter}.ts` and `packages/sdk/src/utils/{abiNumbers,encoders,compare,schema}.ts`, change expression results and user bindings from Param to Value. Normalize all ABI leaves. Test display, named tuple identity, numeric cache keys, nested callbacks and host projections in std and lang ABI tests.
 - [x] **Module API.** Infer typed arguments, options and returns in `defineCommand.ts` and `defineHelper.ts`. Migrate all 27 modules using the [module inventory](../../evml/value-kinds-audit.md). Check each reported probe, beginning with Safe classification, DAO targets, Noir binary keys and ENS inputs. Preserve syntax-only arguments and intentional face differences. Replace the SDK's native Address re-export with the typed address and use viem at native boundaries.
-- [ ] **Live execution.** In `packages/sdk/src/onchain/{value,types,compile,composition,smart,assertion}.ts`, share Live between direct and captured results. Eliminate the separate Operand, Category and ComparisonInput representations. Test stale captures, packed collections, narrowing, signedness, branches, full-precision multiplication and unchanged plans on Anvil.
-- [ ] **Rust and conformance.** In `../evml-reference/evml/src/{value,plan,abi}.rs` and all consumers, use Num and Array in value matches and keep Live. Validate numeric vs boolean live inputs, mixed arrays and known-only resolution. Regenerate declaration and conformance cases and run `./check.sh` against Alloy, viem and the shared fixtures.
-- [ ] **Retire adapters and document migration.** Remove Param, StringValue and temporary projections outside host boundaries, regenerate module declarations and docs, compare code size and performance against the baseline, and verify type-check, unit tests, integrations, signing output and worker serialization.
+- [x] **Live execution.** In `packages/sdk/src/onchain/{value,types,compile,composition,smart,assertion}.ts`, share Live between direct and captured results. Eliminate the separate Operand, Category and ComparisonInput representations. Test stale captures, packed collections, narrowing, signedness, branches, full-precision multiplication and unchanged plans on Anvil.
+- [x] **Rust and conformance.** In `../evml-reference/evml/src/{value,plan,abi}.rs` and all consumers, use Num and Array in value matches and keep Live. Validate numeric vs boolean live inputs, mixed arrays and known-only resolution. Regenerate declaration and conformance cases and run `./check.sh` against Alloy, viem and the shared fixtures.
+- [x] **Retire adapters and document migration.** Remove Param, StringValue and temporary projections outside host boundaries, regenerate module declarations and docs, compare code size and performance against the baseline, and verify type-check, unit tests, integrations, signing output and worker serialization.
+
+### Task 11: Align the Rust value model and shared fixtures
+
+- [x] Pin declared live kinds, mixed and nested arrays, resolution and refusal of unresolved inputs.
+- [x] Rename value variants to Num and Array without changing ABI or AST vocabulary. Validate live arguments before dispatch.
+- [x] Regenerate shared cases and declarations, compare with Alloy and viem, and run both conformance suites.
+
+### Task 12: Remove transitional adapters
+
+- [x] Preserve literal and binding kinds through SDK and module calls. Project only at host and service boundaries. Remove Param, StringValue and temporary conversions.
+- [x] Publish the migration guide and regenerate module metadata and docs. Compare size and execution against the pre-migration baseline.
+- [x] Verify type checks, unit and integration suites, signing and worker serialization. Review and commit locally.
+
+## Verification and measurements
+
+The [module migration guide](../../evml/value-migration.md) covers the API break and the host boundary. The fresh review identified named tuple ordering in smart plans, record identity, compiled argument checks and completion input projection. The regression tests cover literal and decoded tuple inputs, duplicate record keys, live ABI parameters, ACL roles, token and governor targets, helper defaults, and typed completion arguments.
+
+The baseline was `603b75371`, before typed execution. Counting TypeScript source in `packages/core/src`, `packages/sdk/src` and `modules/*/src`, excluding `_generated.ts` and `_wasm.ts`, gives 6,695 added and 4,931 removed lines, a net increase of 1,764. Task 12 alone adds 47 net lines on that basis. These counts exclude tests and Rust.
+
+A local Bun benchmark ran three scripts per iteration. They covered a nested array assertion and arithmetic, ABI encoding followed by hashing, and a live balance assertion. After 30 warmup iterations, the median of seven groups of 100 iterations was 435.82 ms at baseline and 439.40 ms after migration. Printed output, targets and calldata matched byte for byte. The difference is within run-to-run variation. This measures local interpretation and compilation only.

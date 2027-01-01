@@ -6,7 +6,6 @@ import {
   defaultDeadline,
   ErrorException,
   Num,
-  type Param,
   pctToBps,
   sameAddress,
 } from "@evmcrispr/sdk";
@@ -85,7 +84,7 @@ export async function orderCommand(
   const deadline =
     args.deadline === undefined
       ? await defaultDeadline(module)
-      : Num(args.deadline as Param).toBigInt();
+      : Num(args.deadline as Num).toBigInt();
 
   const request = {
     chainId,

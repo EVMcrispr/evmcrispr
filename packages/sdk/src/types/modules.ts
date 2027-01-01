@@ -2,9 +2,9 @@ import type { Address, Chain, PublicClient, Transport } from "viem";
 import type { BindingsManager } from "../BindingsManager";
 import type { IPFSResolver } from "../IPFSResolver";
 import type { Module } from "../Module";
-import type { Param } from "../utils/encoders";
 import type { ArgDef, ArgType, OptDef } from "../utils/schema";
 import type { EventImportMap, Suggestion } from "../utils/suggestions";
+import type { Value } from "../utils/value";
 import type { Action } from "./actions";
 import type {
   AST,
@@ -288,7 +288,7 @@ export type HelperFunction<
     module: T,
     h: HelperFunctionNode,
     interpreters: NodesInterpreters,
-  ): Promise<Param | undefined>;
+  ): Promise<Value | undefined>;
   /** The helper's declared errors, normalized and deeply frozen (an empty
    *  block when it declares none). Absent only on helpers built by hand
    *  rather than by `defineHelper` (EVML-defined modules). */

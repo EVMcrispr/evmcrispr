@@ -1,5 +1,5 @@
 import { bytes, defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
-import { concatParam } from "@evmcrispr/sdk/onchain";
+import { concatParam, liveRead } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
 import {
   buildAbiParts,
@@ -69,13 +69,7 @@ export default defineHelper({
       (values) => packedEncoding(types, values),
     );
     if (fixed) return fixed;
-    const parts = await buildAbiParts(
-      ctx,
-      types,
-      valueNodes,
-      "packed",
-      "abi.encodePacked!",
-    );
-    return { kind: "call", param: concatParam(ctx, parts), cat: "Bytes" };
+    const parts = await buildAbiParts(ctx, types, valueNodes);
+    return liveRead(concatParam(ctx, parts), "bytes");
   },
 });

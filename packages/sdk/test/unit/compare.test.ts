@@ -1,12 +1,19 @@
 import { describe, expect, it } from "bun:test";
 import {
+  compareInputs,
+  comparisonRead,
   compileComparisonInput,
   constOperand,
 } from "../../src/onchain/compile";
+import { rawParam } from "../../src/onchain/erc8211";
+import { kindOf } from "../../src/onchain/live";
+import { runtimeValue, smartValueParam } from "../../src/onchain/smart";
+import { isRuntimeValue } from "../../src/onchain/smart-types";
 import type { CompileCtx } from "../../src/onchain/types";
 import { NodeType } from "../../src/types/ast";
 import { naturalCompare, valueEq, valueKey } from "../../src/utils/compare";
 import { Num } from "../../src/utils/Num";
+import { address, bytes, named, text, type Value } from "../../src/utils/value";
 
 describe("values told apart whatever shape they come in", () => {
   it("compares lists by every element, and by how many there are", () => {
@@ -63,10 +70,52 @@ it("compares mixed-case addresses without relaxing read target validation", asyn
     type: NodeType.AddressLiteral,
     value,
   });
-  expect(input).toEqual({
-    kind: "const",
-    cat: "Address",
-    value: "0xaBcDEf0000000000000000000000000000000000",
-  });
-  expect(constOperand(value).cat).not.toBe("Address");
+  expect(input).toEqual(address(value));
+  expect(kindOf(constOperand(value))).not.toBe("Address");
+});
+
+it("keeps a direct read's ABI width and keeps it out of batch arguments", () => {
+  const ctx = { interpreters: {} } as CompileCtx;
+  const type = { type: "int24" } as const;
+  const param = rawParam("0x");
+  const direct: Value = comparisonRead(param, type);
+  expect(isRuntimeValue(direct)).toBe(true);
+  if (!isRuntimeValue(direct)) throw new Error("expected live read");
+  expect(direct.abiType).toEqual(type);
+  expect(direct.batchId).toBeNull();
+  expect(() => smartValueParam(ctx, type, direct)).toThrow(/batch/);
+});
+
+it("keeps live leaves and typed data together and checks nested capture scope", async () => {
+  const read = runtimeValue(rawParam("0x"), { type: "uint8" }, "0x12");
+  const hex = "0x1111111111111111111111111111111111111111";
+  const values = [text(hex), [address(hex), bytes(hex), read]];
+  const ctx = (salt: string) =>
+    ({
+      interpreters: { batchContext: { smartState: { plan: { salt } } } },
+      module: { bindingsManager: { getBindingValue: () => values } },
+    }) as unknown as CompileCtx;
+  const variable = { type: NodeType.VariableIdentifier, value: "$x" } as const;
+  const input: Value = await compileComparisonInput(ctx("0x12"), variable);
+  expect(input).toEqual(values);
+  if (!Array.isArray(input) || !Array.isArray(input[1]))
+    throw new Error("missing array");
+  expect(input[1][2]).toBe(read);
+  await expect(compileComparisonInput(ctx("0x34"), variable)).rejects.toThrow(
+    /different smart batch/,
+  );
+});
+
+it("compares stored tuples by field even inside lists in live expressions", () => {
+  const ctx = {} as CompileCtx;
+  const a = named([Num(1), Num(2)], ["a", "b"]);
+  const b = named([Num(2), Num(1)], ["b", "a"]);
+  const c = named([Num(1), Num(2)], ["a", "c"]);
+  const list = [Num(1), Num(2)];
+  for (const other of [b, c, list]) {
+    expect(compareInputs(ctx, "Eq", [a], [other])).toEqual(
+      constOperand(valueEq([a], [other])),
+    );
+  }
+  expect(() => compareInputs(ctx, "Eq", a, list)).toThrow(/cannot compare/);
 });

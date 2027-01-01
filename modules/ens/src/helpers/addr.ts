@@ -66,7 +66,7 @@ export default defineHelper({
         args: [getNode(name)],
       }),
       toWord(0n),
-      "Address",
+      "address",
     );
   },
 });

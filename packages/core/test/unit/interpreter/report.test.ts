@@ -140,6 +140,6 @@ describe("what a command reports", () => {
         interpretNode: async () => undefined,
         interpretNodes: async () => [],
       }),
-    ).toBe("done");
+    ).toEqual(text("done"));
   });
 });

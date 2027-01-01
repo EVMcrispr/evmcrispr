@@ -9,8 +9,10 @@ import {
   CORE_ADDRESS,
   compileOperand,
   encodeResolve,
+  isRuntimeValue,
+  liveRead,
   markCrossChain,
-  type Operand,
+  type Scalar,
   staticCallParam,
 } from "@evmcrispr/sdk/onchain";
 import type Eez from "..";
@@ -89,23 +91,22 @@ export default defineHelper({
       );
     }
 
-    const inner: Operand = await onChain(module, target, () =>
+    const inner: Scalar = await onChain(module, target, () =>
       compileOperand(ctx, exprNode),
     );
-    if (inner.kind === "const") return inner;
+    if (!isRuntimeValue(inner)) return inner;
 
     // `resolve(param)` on the far core raw-returns the resolved bytes, and
     // a STATICCALL to the proxy returns them inline: the same bytes the
-    // inner operand would have produced, so the category carries over.
+    // inner operand would have produced, so the ABI and packed layout carry over.
     // Composed only inside a transaction, which crosses chains: its
     // gateway prices it.
     if (ctx.hints) ctx.hints.transact = true;
     markCrossChain(ctx);
-    return {
-      kind: "call",
-      cat: inner.cat,
-      scale: inner.scale,
-      param: staticCallParam(proxy, encodeResolve(inner.param)),
-    };
+    return liveRead(
+      staticCallParam(proxy, encodeResolve(inner.param)),
+      inner.abiType,
+      { scale: inner.scale, collection: inner.collection },
+    );
   },
 });

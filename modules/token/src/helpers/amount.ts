@@ -2,7 +2,14 @@ import { getChainNativeCurrency, resolveToken } from "@evmcrispr/module-std";
 import { defineHelper, ErrorException, isNum, Num } from "@evmcrispr/sdk";
 import {
   compileOperand,
+  constraint,
+  constrainWord,
+  firstWordParam,
+  type InputParam,
   isLiveArg,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -26,7 +33,7 @@ export default defineHelper({
   description:
     "Convert a human-readable token amount to its base unit (applying decimals).",
   compileDescription:
-    "Scales against a live `decimals()` read rather than a build-time constant.",
+    "Uses the input’s decimal scale and a live `decimals()` read, dropping any fraction of a base unit after conversion.",
   returnType: "number",
   args: [
     {
@@ -72,84 +79,62 @@ export default defineHelper({
     const token = await readTarget(ctx, "amount!", node.args[0], (value) =>
       resolveToken(ctx.module, String(value)),
     );
-    const decimalsOf = () =>
-      targetCallParam(ctx, token, toFunctionSelector("function decimals()"));
-    if (isLiveArg(ctx, node.args[1])) {
-      // A live amount is a whole number of tokens read when the assertion
-      // runs: base units are mul(amount, exp(10, decimals)).
-      const live = await compileOperand(ctx, node.args[1]);
-      if (live.kind !== "const") {
-        if (live.cat !== "Uint") {
-          throw new ErrorException(
-            `@amount! live amount must resolve to an unsigned integer, got a ${live.cat} value`,
-          );
-        }
-        if (token === zeroAddress) {
-          const chain = await ctx.module.getChain();
-          const { decimals } = getChainNativeCurrency(chain);
-          return {
-            kind: "call",
-            param: wordOpParam(
+    const input = isLiveArg(ctx, node.args[1])
+      ? await compileOperand(ctx, node.args[1])
+      : await ctx.interpreters.interpretNode(node.args[1]);
+    const native =
+      token === zeroAddress
+        ? getChainNativeCurrency(await ctx.module.getChain()).decimals
+        : undefined;
+    let numerator: InputParam;
+    let denominator: bigint;
+    if (isRuntimeValue(input)) {
+      if (kindOf(input) !== "Uint")
+        throw new ErrorException(
+          `@amount! live amount must resolve to an unsigned integer, got a ${kindOf(input)} value`,
+        );
+      numerator = materializeWord(ctx, input);
+      denominator = 10n ** BigInt(input.scale ?? 0);
+    } else {
+      if (!isNum(input) || Num(input).lt(Num(0n)))
+        throw new ErrorException(
+          `@amount! amount must be a non-negative decimal number, got ${input}`,
+        );
+      const amount = Num(input);
+      if (native !== undefined) return toBaseUnits(amount, native);
+      numerator = rawParam(toWord(amount.num));
+      denominator = amount.den;
+    }
+    // A power of ten fits in one word through 10^77. Cut the reply before
+    // using it as an argument, even if the contract returns trailing words.
+    const scale =
+      native !== undefined
+        ? rawParam(toWord(10n ** BigInt(native)))
+        : opReadParam(ctx, opSelector("exp"), [
+            rawParam(toWord(10n)),
+            constrainWord(
               ctx,
-              "mul",
-              false,
-              materializeWord(ctx, live),
-              rawParam(toWord(10n ** BigInt(decimals))),
+              firstWordParam(
+                ctx,
+                targetCallParam(
+                  ctx,
+                  token,
+                  toFunctionSelector("function decimals()"),
+                ),
+              ),
+              constraint("Lte", 77n),
             ),
-            cat: "Uint",
-          };
-        }
-        const scale = opReadParam(ctx, opSelector("exp"), [
-          rawParam(toWord(10n)),
-          decimalsOf(),
-        ]);
-        return {
-          kind: "call",
-          param: wordOpParam(
-            ctx,
-            "mul",
-            false,
-            materializeWord(ctx, live),
-            scale,
-          ),
-          cat: "Uint",
-        };
-      }
-    }
-    const value = await ctx.interpreters.interpretNode(node.args[1]);
-    if (!isNum(value) || Num(value).lt(Num(0n))) {
-      throw new ErrorException(
-        `@amount! amount must be a non-negative decimal number, got ${value}`,
-      );
-    }
-    const amount = Num(value);
-    if (token === zeroAddress) {
-      // The native token's decimals are a chain constant: fold fully.
-      const chain = await ctx.module.getChain();
-      const { decimals } = getChainNativeCurrency(chain);
-      return {
-        kind: "const",
-        cat: "Uint",
-        value: toBaseUnits(amount, decimals),
-      };
-    }
-    // Base units are amount * 10^decimals against the LIVE decimals read;
-    // a fraction multiplies first and divides once, dropping the remainder.
-    const scale = opReadParam(ctx, opSelector("exp"), [
-      rawParam(toWord(10n)),
-      decimalsOf(),
-    ]);
-    return {
-      kind: "call",
-      param: amount.isInteger()
-        ? wordOpParam(ctx, "mul", false, rawParam(toWord(amount.num)), scale)
+          ]);
+    return liveRead(
+      denominator === 1n
+        ? wordOpParam(ctx, "mul", false, numerator, scale)
         : opReadParam(ctx, OP_SELECTORS.mulDiv, [
-            rawParam(toWord(amount.num)),
+            numerator,
             scale,
-            rawParam(toWord(amount.den)),
+            rawParam(toWord(denominator)),
             rawParam(toWord(0n)),
           ]),
-      cat: "Uint",
-    };
+      "uint256",
+    );
   },
 });

@@ -1,12 +1,11 @@
 import { defineValueHelper, ne, orStop, read } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import { mainnet } from "viem/chains";
-import type Ens from "..";
 import { registryMap, requireAddress } from "../addresses";
 import { registered } from "../registered";
 import { getNode, registryAbi } from "../utils";
 
-export default defineValueHelper<Ens>({
+export default defineValueHelper({
   name: "resolver",
   batchable: false,
   description: "Resolver contract address of an ENS name.",
@@ -26,7 +25,7 @@ export default defineValueHelper<Ens>({
   // an ancestor. The Universal Resolver does not name it: since ENS v2 it
   // answers its v1 bridge (ENSV1Resolver) for every v1 name, a contract
   // that only resolves through ENSIP-10 and that a record is not set on.
-  value: ({ name }) => {
+  value: ({ name: { value: name } }) => {
     const registry = requireAddress(registryMap, mainnet.id, "ENS");
     const resolver = registered(
       name,

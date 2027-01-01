@@ -5,6 +5,7 @@ import {
   encodeParams,
   HelperFunctionError,
 } from "@evmcrispr/sdk";
+import { liveRead } from "@evmcrispr/sdk/onchain";
 import type { AbiParameter } from "viem";
 import { parseAbiParameters } from "viem";
 import type Std from "..";
@@ -65,10 +66,9 @@ export default defineHelper({
       (values) => encodeParams(params, values, "abi.encode values"),
     );
     if (fixed) return fixed;
-    return {
-      kind: "call",
-      param: await buildStandardEncoding(ctx, params, valueNodes),
-      cat: "Bytes",
-    };
+    return liveRead(
+      await buildStandardEncoding(ctx, params, valueNodes),
+      "bytes",
+    );
   },
 });

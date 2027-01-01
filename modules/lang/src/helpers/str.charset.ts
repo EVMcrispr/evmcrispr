@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException, isString } from "@evmcrispr/sdk";
+import { liveRead } from "@evmcrispr/sdk/onchain";
 import { charsetParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { byteSource } from "../utils/onchain";
@@ -49,6 +50,7 @@ export default defineHelper({
   args: [
     {
       name: "value",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "String to check",
     },
@@ -79,10 +81,6 @@ export default defineHelper({
     const spec = requireSpec(
       await ctx.interpreters.interpretNode(node.args[1]),
     );
-    return {
-      kind: "call",
-      param: charsetParam(ctx, source, charsetMask(spec)),
-      cat: "Bool",
-    };
+    return liveRead(charsetParam(ctx, source, charsetMask(spec)), "bool");
   },
 });

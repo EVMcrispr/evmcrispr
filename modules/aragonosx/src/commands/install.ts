@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
+import { address, defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { getAddress, isAddress } from "viem";
 import type AragonOSx from "..";
 import { getDeployment, type KnownRepo } from "../addresses";
@@ -90,7 +90,7 @@ export default defineCommand({
       account: dao.address,
     });
 
-    module.setVariable(variable, pluginAddress);
+    module.setVariable(variable, address(pluginAddress));
 
     // Register the predicted plugin so later commands in the same script can
     // reference it by subdomain (and instance index).

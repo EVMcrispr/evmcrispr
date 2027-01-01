@@ -36,6 +36,6 @@ export default defineHelper({
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.coinbase! takes no arguments");
-    return opsCall(ctx, encodeOperator("coinbase"), "Address");
+    return opsCall(ctx, encodeOperator("coinbase"), "address");
   },
 });

@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { parseAbi, parseAbiParameters } from "viem";
 import { constOperand, operandNode } from "../../src/onchain/compile";
+import { rawParam } from "../../src/onchain/erc8211";
+import { kindOf, liveRead } from "../../src/onchain/live";
 import { callReadOperand, readTarget } from "../../src/onchain/reads";
+import { smartValueParam } from "../../src/onchain/smart";
 import type { CompileCtx } from "../../src/onchain/types";
 import { abiResult } from "../../src/utils/abiNumbers";
 import { isSignedInteger } from "../../src/utils/checkedArithmetic";
@@ -9,7 +12,7 @@ import { categoryOf, valueEq, valueKey } from "../../src/utils/compare";
 import { coerceAbiValue } from "../../src/utils/encoders";
 import { Num } from "../../src/utils/Num";
 import { conformToAbi } from "../../src/utils/paramTypes";
-import { hostValue, tupleNames } from "../../src/utils/value";
+import { bytes, hostValue, tupleNames } from "../../src/utils/value";
 
 describe("ABI numeric boundaries", () => {
   test("cuts decimals inside arrays and tuples", () => {
@@ -43,7 +46,7 @@ test("nested ABI fields retain their identity through comparison and compilation
   ]) as import("../../src/utils/value").Data[][];
   const values = entry;
   expect(values.map(categoryOf)).toEqual(["String", "Bytes", "Address"]);
-  expect(values.map((v) => constOperand(v).cat)).toEqual([
+  expect(values.map((v) => kindOf(constOperand(v)))).toEqual([
     "String",
     "Bytes",
     "Address",
@@ -55,13 +58,13 @@ test("nested ABI fields retain their identity through comparison and compilation
 
 test("a constant produced as bytes cannot become a read target or an address argument", async () => {
   const account = "0x0000000000000000000000000000000000000001";
-  const bytes = operandNode({ kind: "const", cat: "Bytes", value: account });
+  const input = operandNode(bytes(account));
   const ctx = {} as CompileCtx;
-  await expect(readTarget(ctx, "balance!", bytes)).rejects.toThrow("address");
+  await expect(readTarget(ctx, "balance!", input)).rejects.toThrow("address");
   const [fn] = parseAbi(["function balanceOf(address) view returns (uint256)"]);
-  await expect(
-    callReadOperand(ctx, account, fn, [bytes], "Uint"),
-  ).rejects.toThrow("address");
+  await expect(callReadOperand(ctx, account, fn, [input])).rejects.toThrow(
+    "address",
+  );
 });
 
 test("named ABI tuples retain their names through typed conversion and encode by field", () => {
@@ -118,4 +121,19 @@ test("an ABI array cannot discard a named tuple's fields", () => {
     expect(() => coerceAbiValue(type, tuple)).toThrow("array");
     expect(() => conformToAbi("arg", type, tuple)).toThrow("list");
   }
+});
+
+test("every ABI boundary reports the failed dimension in a nested fixed array", () => {
+  const inputs = parseAbiParameters("(uint8 a,bool b)[2][]");
+  const short = [[{ a: 1, b: true }]];
+  for (const convert of [
+    () => abiResult(inputs, short),
+    () => conformToAbi("arg", inputs[0], short),
+    () => coerceAbiValue(inputs[0], short),
+    () =>
+      smartValueParam({} as CompileCtx, inputs[0], [
+        [{ a: liveRead(rawParam("0x"), "uint8"), b: true }],
+      ]),
+  ])
+    expect(convert).toThrow("Expected 2 array elements, got 1");
 });

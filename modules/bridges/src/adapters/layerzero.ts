@@ -210,7 +210,6 @@ const layerzero: BridgeAdapter = {
       ? ({
           ...req.recipient,
           abiType: { type: "bytes32" },
-          operand: { ...req.recipient.operand, cat: "Bytes32" },
         } as Live)
       : addressToBytes32(req.recipient);
     const sendParam = {

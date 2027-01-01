@@ -1,15 +1,14 @@
 import { ErrorException } from "../errors";
 import {
-  type Category,
   CMP_SYMBOL,
   type CmpOpName,
   checkCmp,
   isNumericCat,
+  type OperatorKind,
 } from "../onchain/composition";
 import { NodeType } from "../types/ast";
 import { isHexString } from "./args";
 import { Num } from "./Num";
-import { StringValue } from "./stringValue";
 import { isTagged, stringKind, tupleNames } from "./value";
 
 /**
@@ -41,7 +40,7 @@ export function asNum(value: unknown): Num | null {
 
 /** The kind of a value known when the script is built, or null for one that
  *  is none of them (an array, a record). */
-export function categoryOf(value: unknown): Category | null {
+export function categoryOf(value: unknown): OperatorKind | null {
   if (typeof value === "boolean") return "Bool";
   const num = asNum(value);
   if (num) return num.signed ? "Int" : "Uint";
@@ -50,7 +49,6 @@ export function categoryOf(value: unknown): Category | null {
     if (value.kind === "Bytes" && value.value.length === 66) return "Bytes32";
     return value.kind;
   }
-  if (value instanceof StringValue) return value.kind;
   return typeof value === "string" ? stringKind(value) : null;
 }
 
@@ -59,7 +57,7 @@ const refuse = (why: string): never => {
 };
 
 /** What to write instead, when one side is text that has to be converted. */
-function hint(l: Category, r: Category): string {
+function hint(l: OperatorKind, r: OperatorKind): string {
   const other = l === "String" ? r : r === "String" ? l : undefined;
   if (other === "Bool") return ": convert the text with `@bool(...)`";
   if (other === "Uint" || other === "Int")
@@ -70,7 +68,7 @@ function hint(l: Category, r: Category): string {
 /** Only a literal directly beside a number can stand for an integer. */
 const numericHex = (
   node: { type: string } | undefined,
-  other: Category | null,
+  other: OperatorKind | null,
 ) =>
   node?.type === NodeType.BytesLiteral && other !== null && isNumericCat(other);
 
@@ -78,8 +76,8 @@ const numericHex = (
  *  or undefined when they can. */
 export function comparisonIssue(
   symbol: string,
-  l: Category,
-  r: Category,
+  l: OperatorKind,
+  r: OperatorKind,
   leftNode?: { type: string },
   rightNode?: { type: string },
 ): string | undefined {

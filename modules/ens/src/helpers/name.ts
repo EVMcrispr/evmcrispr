@@ -60,7 +60,7 @@ export default defineHelper({
         args: [reverseNode],
       }),
       EMPTY_DYNAMIC_RETURN,
-      "String",
+      "string",
     );
   },
 });

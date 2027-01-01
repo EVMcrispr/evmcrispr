@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import {
-  type Category,
   type CmpOpName,
   checkCmp,
+  type OperatorKind,
 } from "../../src/onchain/composition";
 
 const ORDER: CmpOpName[] = ["Gt", "Lt", "Ge", "Le"];
-const refused = (op: CmpOpName, l: Category, r: Category) => {
+const refused = (op: CmpOpName, l: OperatorKind, r: OperatorKind) => {
   const check = checkCmp(op, l, r) as { ok: boolean; reason?: string };
   return check.ok ? undefined : check.reason;
 };

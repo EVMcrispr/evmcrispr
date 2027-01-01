@@ -181,7 +181,7 @@ export const compileOnly = defineHelper<Module, typeof HOLDINGS_ERRORS>({
   async compile(ctx, _node) {
     // @ts-expect-error the on-chain face has no catchable failure channel
     void ctx.fail;
-    return { kind: "const", cat: "Uint", value: "1" };
+    return text("1");
   },
 });
 

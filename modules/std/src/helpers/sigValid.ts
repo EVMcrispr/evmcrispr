@@ -1,5 +1,5 @@
 import { defineHelper, ErrorException, isContract } from "@evmcrispr/sdk";
-import type { InputParam, Operand } from "@evmcrispr/sdk/onchain";
+import type { InputParam, Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   encodeOrElse,
@@ -7,6 +7,9 @@ import {
   firstWordParam,
   fixedArg,
   isLiveArg,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   rawParam,
   staticCallParam,
   toWord,
@@ -164,7 +167,7 @@ export default defineHelper({
     let sigConst: Hex | null = null;
     if (isLiveArg(ctx, sigNode)) {
       const o = await compileOperand(ctx, sigNode);
-      if (o.kind !== "call" || o.cat !== "Bytes") {
+      if (!isRuntimeValue(o) || kindOf(o) !== "Bytes") {
         throw new ErrorException(
           "@sigValid! a live signature must resolve a bytes value",
         );
@@ -183,11 +186,11 @@ export default defineHelper({
     // this is not a theoretical case.)
     const hasCode = await isContract(client, address);
 
-    const asBool = (eq: InputParam): Operand => ({
-      kind: "call",
-      param: staticCallParam(ctx.core, encodeOrElse(eq, rawParam(toWord(0n)))),
-      cat: "Bool",
-    });
+    const asBool = (eq: InputParam): Scalar =>
+      liveRead(
+        staticCallParam(ctx.core, encodeOrElse(eq, rawParam(toWord(0n)))),
+        "bool",
+      );
 
     if (hasCode) {
       const call = sigParam
@@ -225,7 +228,7 @@ export default defineHelper({
       );
     }
     const sigHex = (sigConst as Hex).slice(2);
-    const falseConst: Operand = { kind: "const", cat: "Bool", value: false };
+    const falseConst: Scalar = false;
     if (sigHex.length !== 130) return falseConst;
     const r = sigHex.slice(0, 64);
     const s = sigHex.slice(64, 128);

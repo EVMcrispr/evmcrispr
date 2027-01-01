@@ -68,11 +68,11 @@ export default defineCommand({
       ] as const) {
         if (!block) continue;
         let param = truth
-          ? predicate.operand.param
+          ? predicate.param
           : staticCallParam(
               ctx.core,
               encodeCond(
-                predicate.operand.param,
+                predicate.param,
                 rawParam(toWord(0n)),
                 rawParam(toWord(1n)),
               ),
@@ -80,7 +80,7 @@ export default defineCommand({
         if (parent)
           param = staticCallParam(
             ctx.core,
-            encodeCond(parent.operand.param, param, rawParam(toWord(0n))),
+            encodeCond(parent.param, param, rawParam(toWord(0n))),
           );
         state.condition = runtimeValue(
           param,

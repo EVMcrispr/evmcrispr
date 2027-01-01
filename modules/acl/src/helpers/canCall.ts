@@ -1,10 +1,9 @@
 import { ErrorException, normalizeSignature } from "@evmcrispr/sdk";
 import { defineValueHelper, read } from "@evmcrispr/sdk/onchain";
 import { toFunctionSelector } from "viem";
-import type AccessControl from "..";
 import { accessManagerAbi } from "../utils";
 
-export default defineValueHelper<AccessControl>({
+export default defineValueHelper({
   name: "canCall",
   batchable: false,
   description:
@@ -29,7 +28,7 @@ export default defineValueHelper<AccessControl>({
   value: ({ manager, caller, target, signature }) => {
     let selector: `0x${string}`;
     try {
-      selector = toFunctionSelector(normalizeSignature(signature));
+      selector = toFunctionSelector(normalizeSignature(signature.value));
     } catch {
       throw new ErrorException(`invalid function signature: ${signature}`);
     }

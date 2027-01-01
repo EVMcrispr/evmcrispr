@@ -1,4 +1,3 @@
-import type { Param } from "@evmcrispr/sdk";
 import {
   assertTxHash,
   chainLabel,
@@ -38,8 +37,8 @@ const cache = new WeakMap<Module, Map<string, TxContext>>();
  */
 export async function resolveTxContext(
   module: Module,
-  hashArg: Param,
-  chainArg?: Param,
+  hashArg: unknown,
+  chainArg?: unknown,
 ): Promise<TxContext> {
   const hash = assertTxHash(String(hashArg));
   const chainId =

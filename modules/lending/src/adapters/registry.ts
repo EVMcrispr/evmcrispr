@@ -1,4 +1,4 @@
-import type { Module } from "@evmcrispr/sdk";
+import type { Data, Module } from "@evmcrispr/sdk";
 import {
   activeSimMode,
   chainLabel,
@@ -25,13 +25,13 @@ export const DEFAULT_ORDER: LendingAdapter[] = [aaveV3, spark, compoundV3];
  */
 export async function resolveAdapter(
   module: Module,
-  name: string | undefined,
+  name: Data | string | undefined,
 ): Promise<LendingAdapter> {
   const chainId = await module.getChainId();
   const sim = activeSimMode(module);
 
   if (name !== undefined) {
-    const adapter = ADAPTERS[name.toLowerCase()];
+    const adapter = ADAPTERS[String(name).toLowerCase()];
     if (!adapter) {
       const known = Object.values(ADAPTERS)
         .map((a) => a.name)

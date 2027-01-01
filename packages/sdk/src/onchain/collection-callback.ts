@@ -4,11 +4,7 @@ import { type HelperFunctionNode, type Node, NodeType } from "../types";
 import { encodeParams } from "../utils/encoders";
 import { guardAbiInteger } from "./abi-guards";
 import type { CollectionCallback } from "./collections";
-import {
-  categoryFromAbiType,
-  compileTypedOperand,
-  PRECOMPILED_OPERAND,
-} from "./compile";
+import { compileTypedOperand, PRECOMPILED_OPERAND } from "./compile";
 import type { ArgSpec } from "./construct";
 import { convertible } from "./def-types";
 import { compileDefCall, lookupOnchainDef } from "./defs";
@@ -16,7 +12,9 @@ import { compileDirectCollectionCallback } from "./direct-callback";
 import { rawParam } from "./erc8211";
 import { abiDescriptor } from "./expressions";
 import { GraphBuilder } from "./graph";
-import type { CompileCtx, Operand } from "./types";
+import { abiOf, kindOf, liveRead } from "./live";
+import { isRuntimeValue } from "./smart-types";
+import type { CompileCtx, Scalar } from "./types";
 
 /** Parameters bind canonical whole values. Repeated references share one graph node. */
 export async function compileCollectionCallback(
@@ -94,15 +92,7 @@ export async function compileCollectionCallback(
       ],
     );
     markers.set(marker, { index, type });
-    const operand: Operand = {
-      kind: "call",
-      param: rawParam(marker),
-      cat:
-        type.type.startsWith("tuple") || type.type.includes("[")
-          ? "Bytes"
-          : categoryFromAbiType(type.type),
-      abiType: type,
-    };
+    const operand: Scalar = liveRead(rawParam(marker), type);
     if (type.type.endsWith("[]"))
       operand.collection = {
         element: { ...type, type: type.type.slice(0, -2) } as AbiParameter,
@@ -121,25 +111,10 @@ export async function compileCollectionCallback(
     { ...call, args: args as HelperFunctionNode["args"] },
     compileTypedOperand,
     compileTypedOperand,
-  )) as Operand;
-  const output = def.returnAbiType ??
-    (operand.kind === "call" ? operand.abiType : undefined) ?? {
-      type:
-        operand.cat === "Bool"
-          ? "bool"
-          : operand.cat === "String"
-            ? "string"
-            : operand.cat === "Bytes"
-              ? "bytes"
-              : operand.cat === "Address"
-                ? "address"
-                : operand.cat === "Int"
-                  ? "int256"
-                  : "uint256",
-    };
+  )) as Scalar;
+  const output = def.returnAbiType ?? abiOf(operand);
   if (
-    operand.kind === "call" &&
-    operand.abiType &&
+    isRuntimeValue(operand) &&
     abiDescriptor(output) !== abiDescriptor(operand.abiType)
   )
     throw new ErrorException(
@@ -148,12 +123,12 @@ export async function compileCollectionCallback(
   const graph = new GraphBuilder(ctx, markers);
   const result = graph.asType(
     graph.fragment(
-      operand.kind === "call"
-        ? guardAbiInteger(ctx, operand.param, operand.cat, output.type)
+      isRuntimeValue(operand)
+        ? guardAbiInteger(ctx, operand.param, kindOf(operand), output.type)
         : rawParam(
             encodeParams(
               [output],
-              [operand.value] as never,
+              [operand] as never,
               "collection callback result",
             ),
           ),
