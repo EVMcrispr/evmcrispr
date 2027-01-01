@@ -9,7 +9,6 @@ import {
   type Step,
 } from "@evmcrispr/sdk";
 import type { SimMode } from "..";
-import type { PendingDelivery } from "./relay";
 
 const RAN_ON: Record<SimMode, string> = {
   anvil: "on the Anvil fork",
@@ -86,28 +85,29 @@ export class ForkEntry {
 
   /** The block ended well. What is still on its way is no failure: it is
    *  for somebody else to do, or for a later script. */
-  ended(pending: PendingDelivery[], open: PendingTask[] = []): void {
-    const left = (claim: boolean) => pending.filter((d) => !!d.claim === claim);
-    const undelivered = left(false);
-    const waits = (transfers: PendingDelivery[], what: string) => {
-      const n = transfers.length;
-      const on = [...new Set(transfers.map((d) => chainLabel(d.dstChainId)))];
+  ended(transfers: PendingTask[], open: PendingTask[] = []): void {
+    const left = (state: PendingTask["state"]) =>
+      transfers.filter((t) => t.state === state);
+    const pending = left("pending");
+    const waits = (some: PendingTask[], one: string, many: string) => {
+      const n = some.length;
+      const on = [...new Set(some.map((t) => chainLabel(t.chainId)))];
       return n
         ? [
-            `${n} bridge transfer${n === 1 ? " is" : "s are"} ${what} on ${list(on, "and")}`,
+            `${n} bridge transfer${n === 1 ? ` is ${one}` : `s are ${many}`} ${list(on, "and")}`,
           ]
         : [];
     };
     // Chains only a branch not taken would have gone to leave no step.
     this.#chains = [
-      ...new Set([...this.#visited, ...undelivered.map((d) => d.dstChainId)]),
+      ...new Set([...this.#visited, ...pending.map((t) => t.chainId)]),
     ];
     this.#draw(true);
     this.#entry.done(
       [
         `All transactions succeeded ${RAN_ON[this.#mode]}`,
-        ...waits(undelivered, "waiting to be delivered"),
-        ...waits(left(true), "left to claim"),
+        ...waits(pending, "on its way to", "on their way to"),
+        ...waits(left("claimable"), "left to claim on", "left to claim on"),
         ...open.map(({ title }) => `Still pending: ${title}`),
       ].join(". "),
     );
@@ -115,8 +115,8 @@ export class ForkEntry {
 
   /** The block stopped with `err`; `exit` and a loop's `break` are ways
    *  of ending well. */
-  stopped(err: unknown, undelivered: PendingDelivery[]): void {
-    if (err instanceof ControlFlowSignal) this.ended(undelivered);
+  stopped(err: unknown, transfers: PendingTask[]): void {
+    if (err instanceof ControlFlowSignal) this.ended(transfers);
     else if (this.#module.context.signal?.aborted)
       this.#entry.stop("Cancelled");
     else {

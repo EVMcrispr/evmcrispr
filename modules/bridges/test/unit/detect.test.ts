@@ -3,8 +3,7 @@ import type { Address, Log } from "viem";
 import { arbitrum, base, mainnet, optimism } from "viem/chains";
 import { ADAPTERS } from "../../src/adapters/registry";
 import { CCTP_MESSAGE_TRANSMITTER_V2 } from "../../src/addresses";
-import { detectAdapter } from "../../src/utils/detect";
-import { ambiguousTransfer } from "../../src/utils/follow";
+import { ambiguousTransfer, detectAdapter } from "../../src/utils/detect";
 import { MESSAGE_SENT_TOPIC } from "../fixtures/cctp-transfer";
 
 /** `MessagePassed` and `L2ToL1Tx`, as real withdrawals log them. */

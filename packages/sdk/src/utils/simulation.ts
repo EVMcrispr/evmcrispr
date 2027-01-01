@@ -87,7 +87,8 @@ export interface SimulationSession {
   /** What it runs on ("revm", "anvil"…). */
   readonly mode: string;
   readonly scope: SimulationScope;
-  transferOf(txHash: Hex, handlerId?: string): SimulatedTransfer | undefined;
+  /** What its transactions sent that a relay carries, in that order. */
+  transfers(): SimulatedTransfer[];
   /**
    * Does something on the fork of another chain, then comes back. The
    * client points at that fork while `fn` runs; putting the caller's back is
@@ -135,28 +136,35 @@ export const activeSimMode = (module: Module): string | null =>
 
 /** A transfer a transaction of the running simulation sent. */
 export interface SimulatedTransfer {
+  /** The transaction that sent it, and the log that says so. */
+  txHash: Hex;
+  log: ReceiptLog;
   /** The {@link Relay} that carries it. */
   handlerId: string;
   /** All the source transaction’s logs, including transfers sharing its hash. */
-  txLogs?: ReceiptLog[];
+  txLogs: ReceiptLog[];
   srcChainId: number;
   dstChainId: number;
-  /** `pending`: delivered when the script switches to its destination;
+  /** `pending`: on its way, until something makes it go on (`advance`);
    *  `claimable`: waits for the script to claim it; `done`: arrived. */
   state: "pending" | "claimable" | "done";
+  /** Does what others do for a pending one: delivers it, or makes it
+   *  claimable. Nothing else does, such as a change of chain. */
+  advance(report: Report): Promise<void>;
   /** Prepare the claim on its destination fork. A collected claim must
    *  execute as part of the batch or proposal that carries it. */
   claim(report: Report, options: { collected: boolean }): Promise<Action[]>;
 }
 
-/** The transfer that `txHash` sent inside the running simulation, or
- *  undefined when it was not sent there. */
-export const simulatedTransfer = (
+/** The transfers that `txHash` sent inside the running simulation: none when
+ *  it was not sent there. */
+export const simulatedTransfers = (
   module: Module,
   txHash: Hex,
-  handlerId?: string,
-): SimulatedTransfer | undefined =>
-  module.context.simulation?.transferOf(txHash, handlerId);
+): SimulatedTransfer[] =>
+  module.context.simulation
+    ?.transfers()
+    .filter((sent) => sent.txHash === txHash.toLowerCase()) ?? [];
 
 /**
  * Log shape shared by real receipts (viem) and the synthetic receipts the
@@ -211,12 +219,10 @@ interface RecognizingRelay<M extends Module> {
   /**
    * Decode a matched log into its destination chain. Runs while the SOURCE
    * fork is still active (reads through `module.getClient()` see source
-   * state). Return undefined when there is nothing to deliver. A destination
-   * equal to the source is delivered right after the transaction that
-   * emitted the log (what happens off-chain on the same chain, such as a
-   * solver's fill). With `claim`, it is not delivered by itself: it waits
-   * for the script to claim it, as the real one does
-   * ({@link simulatedTransfer}).
+   * state). Return undefined when there is nothing to deliver. What is found
+   * is on its way until a task waits for it
+   * ({@link SimulatedTransfer.advance}). With `claim`, it is then for the
+   * script to claim, as the real one is.
    */
   recognize(
     module: M,

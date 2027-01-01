@@ -2,62 +2,82 @@ import {
   defineHelper,
   ErrorException,
   ErrorNotFound,
-  resolveChainId,
   text,
 } from "@evmcrispr/sdk";
 import type Bridges from "..";
 import { ADAPTERS } from "../adapters/registry";
 import type { BridgeAdapter } from "../adapters/types";
-import { detectAdapter, simulatedAdapter } from "../utils/detect";
-import { ambiguousTransfer } from "../utils/follow";
-import { assertTxHash, findSourceReceipt } from "../utils/receipts";
+import {
+  ambiguousTransfer,
+  detectAdapter,
+  onlyTransfer,
+  simulatedAdapter,
+  stateOfAll,
+} from "../utils/detect";
+import { findSourceReceipt } from "../utils/receipts";
+import { givenTransfer } from "../utils/transfer";
 
 export default defineHelper({
   name: "status",
   batchable: false,
   description:
-    "Progress of a bridge transfer: pending, claimable, done, failed (arrived but did not execute; retry it on the destination), refunded (it will not arrive; the funds go back to the sender), or unknown. Poll it with `loop until` to wait for a transfer to become claimable or arrive.",
+    "Progress of a bridge transfer: pending, claimable, done, failed (arrived but did not execute; retry it on the destination), refunded (it will not arrive; the funds go back to the sender), or unknown. It never waits: `wait for` does.",
   returnType: "string",
   args: [
     {
       name: "transferId",
-      type: "string",
-      description: "Transaction hash of the bridge on the source chain",
+      type: ["string", "task"],
+      description:
+        "The transfer, as bridges:bridge gave it with => [$transfer], or the transaction hash of the bridge on the source chain",
+    },
+    {
+      name: "index",
+      type: "number",
+      optional: true,
+      description:
+        "Which transfer of the transaction, counted from 0, when it holds several with the same adapter",
     },
     {
       name: "adapter",
       type: "bridge-adapter",
-      optional: true,
+      namedOnly: true,
       description:
         "Adapter that initiated the transfer (default: detected from the source transaction)",
     },
     {
       name: "fromChain",
       type: "chain",
-      optional: true,
+      namedOnly: true,
       description:
         "Source chain of the transfer (default: probed across supported chains)",
     },
   ],
   async run(
     module: Bridges,
-    {
-      transferId: { value: transferId },
-      adapter: adapterArg,
-      fromChain: fromChainArg,
-    },
+    { transferId, index: given, adapter: using, fromChain: from },
   ) {
-    const adapter = adapterArg?.toString();
-    const fromChain =
-      fromChainArg !== undefined ? resolveChainId(fromChainArg) : undefined;
-
-    const hash = assertTxHash(String(transferId));
-    const simulated = simulatedAdapter(module, hash, fromChain, adapter);
-    if (simulated) {
-      if (ambiguousTransfer(simulated.adapter, simulated.src))
-        return text("unknown");
-      return text(simulated.transfer.state);
-    }
+    const {
+      hash,
+      fromChain,
+      using: adapter,
+      index,
+      named,
+    } = givenTransfer(module, transferId, {
+      index: given,
+      fromChain: from,
+      using: using?.toString(),
+    });
+    const simulated = simulatedAdapter(
+      module,
+      hash,
+      fromChain,
+      adapter,
+      index ?? named?.(),
+    );
+    if (simulated)
+      return text(
+        simulated.ambiguous ? "unknown" : stateOfAll(simulated.transfers),
+      );
 
     const src = await findSourceReceipt(module, hash, fromChain);
 
@@ -81,11 +101,13 @@ export default defineHelper({
 
     if (!bridge) {
       throw new ErrorException(
-        `couldn't tell which bridge produced ${hash}; pass the adapter as the second argument`,
+        `couldn't tell which bridge produced ${hash}; add adapter:<name>`,
       );
     }
 
-    if (ambiguousTransfer(bridge, src)) return text("unknown");
-    return text(await bridge.status(module, src));
+    const chosen = index ?? named?.(src);
+    if (chosen === undefined && ambiguousTransfer(bridge, src))
+      return text("unknown");
+    return text(await bridge.status(module, onlyTransfer(bridge, src, chosen)));
   },
 });

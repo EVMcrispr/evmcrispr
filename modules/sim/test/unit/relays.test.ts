@@ -4,7 +4,12 @@ import { addNative, defineModule, defineRelay } from "@evmcrispr/sdk";
 import { evml } from "@evmcrispr/test-utils/evml";
 import { type Address, http, zeroAddress } from "viem";
 import { stubNode } from "../fixtures/stub-node";
-import { EMITTER, EMITTER_BYTECODE, FAKE_TOPIC } from "../fixtures/test-bridge";
+import {
+  deliver,
+  EMITTER,
+  EMITTER_BYTECODE,
+  FAKE_TOPIC,
+} from "../fixtures/test-bridge";
 
 // A module says what works outside the chain for its protocol, and the
 // simulation finds its work in the receipts, whoever sent the transaction.
@@ -41,6 +46,12 @@ evml.use({
   load: async () => ({
     default: defineModule({
       name: "paid",
+      commands: {
+        deliver: {
+          load: async () => ({ default: deliver }),
+          description: "Deliver",
+        },
+      },
       relays: async () => {
         fetched++;
         return [payer];
@@ -66,6 +77,10 @@ for (const using of ["revm", "ethereumjs"] as const)
         "load paid",
         pay(5n),
         pay(6n),
+        holds(0n),
+        "paid:deliver",
+        holds(11n),
+        "paid:deliver",
         holds(11n),
       );
       expect(result.error).toBeUndefined();
@@ -87,6 +102,7 @@ for (const using of ["revm", "ethereumjs"] as const)
         "load paid",
         pay(404n),
         pay(5n),
+        "paid:deliver",
         holds(5n),
       );
       expect(result.error).toBeUndefined();
@@ -101,8 +117,11 @@ for (const using of ["revm", "ethereumjs"] as const)
         pay(5n),
         "sim:fork (",
         pay(6n),
+        "paid:deliver",
         holds(11n),
         ")",
+        holds(0n),
+        "paid:deliver",
         holds(5n),
       );
       expect(result.error).toBeUndefined();

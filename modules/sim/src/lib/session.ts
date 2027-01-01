@@ -35,6 +35,7 @@ import {
   phrase,
   RevertError,
   resolveChain,
+  type SimulatedTransfer,
   simulatedTasks,
   synthesizeChain,
   timeText,
@@ -143,8 +144,10 @@ interface Scope extends SimulationSession {
 /** The transfers on their way in one scope. */
 interface RelayState {
   pending: PendingDelivery[];
-  /** Those that reached their destination, for `transferOf`. */
+  /** Those that reached their destination. */
   delivered: PendingDelivery[];
+  /** Those the script can claim now. */
+  claimable: Set<PendingDelivery>;
   confirmations: Map<PendingDelivery, (log: ReceiptLog) => boolean>;
   standIns: Map<
     PendingDelivery,
@@ -157,6 +160,7 @@ interface RelayState {
 const inherited = (from?: RelayState): RelayState => ({
   pending: [...(from?.pending ?? [])],
   delivered: [...(from?.delivered ?? [])],
+  claimable: new Set(from?.claimable),
   confirmations: new Map(from?.confirmations),
   standIns: new Map(from?.standIns),
   seq: from?.seq ?? 0,
@@ -485,6 +489,7 @@ export async function openScope(
   const markDelivered = (delivery: PendingDelivery) => {
     relay.confirmations.delete(delivery);
     relay.standIns.delete(delivery);
+    relay.claimable.delete(delivery);
     const at = relay.pending.indexOf(delivery);
     if (at === -1) return;
     relay.pending.splice(at, 1);
@@ -526,8 +531,6 @@ export async function openScope(
     context.setClient(handle.publicClient);
     entry.running(dstChainId, manager.tenderlyLinks);
     await prepareFork(dstChainId);
-    await drainDeliveries(dstChainId);
-    entry.running(dstChainId, manager.tenderlyLinks);
   };
 
   const scanAndQueue = async (receipt: {
@@ -582,9 +585,6 @@ export async function openScope(
           );
       }
     }
-    // What happens off-chain on this same chain (a solver filling an
-    // order) follows the transaction at once.
-    await drainDeliveries(srcChainId);
   };
 
   const deliveryActions = (
@@ -611,41 +611,47 @@ export async function openScope(
       report: to,
     });
 
-  const drainDeliveries = async (dstChainId: number): Promise<void> => {
-    for (;;) {
-      const idx = relay.pending.findIndex(
-        (d) => d.dstChainId === dstChainId && !d.claim,
-      );
-      if (idx === -1) return;
-      const delivery = relay.pending[idx];
-      if (delivery.srcChainId !== dstChainId)
-        entry.say(
-          `Delivering the ${delivery.relay.name ?? delivery.relay.id} transfer from ${chainLabel(delivery.srcChainId)} to ${chainLabel(dstChainId)}`,
-        );
-      const actions = await deliveryActions(delivery, options.report);
-      // Delivery receipts are deliberately not relay-scanned: a mocked
-      // destination leg that emits a watched event must not chain-relay.
-      for (const action of actions) {
-        await execAction(action, { relayScan: false });
-      }
-      markDelivered(delivery);
+  /** What others do for a transfer: no change of chain does it. */
+  const advance = async (
+    delivery: PendingDelivery,
+    to: Report,
+  ): Promise<void> => {
+    if (!relay.pending.includes(delivery) || relay.claimable.has(delivery))
+      return;
+    const { srcChainId, dstChainId, claim } = delivery;
+    if (claim) {
+      relay.claimable.add(delivery);
+      return;
     }
+    const name = delivery.relay.name ?? delivery.relay.id;
+    entry.say(
+      `Delivering the ${name} transfer from ${chainLabel(srcChainId)} to ${chainLabel(dstChainId)}`,
+    );
+    await act(dstChainId, () => deliveryActions(delivery, to));
+    markDelivered(delivery);
   };
 
-  const transferOf: SimulationSession["transferOf"] = (txHash, handler) => {
-    const sent = (d: PendingDelivery) =>
-      d.txHash === txHash.toLowerCase() &&
-      (handler === undefined || handler === d.relay.id);
-    const waiting = relay.pending.find(sent);
-    const found = waiting ?? relay.delivered.find(sent);
-    if (!found) return undefined;
+  const stateOf = (delivery: PendingDelivery): SimulatedTransfer["state"] => {
+    if (!relay.pending.includes(delivery)) return "done";
+    return relay.claimable.has(delivery) ? "claimable" : "pending";
+  };
+
+  const transfers: SimulationSession["transfers"] = () =>
+    [...relay.pending, ...relay.delivered]
+      .sort((a, b) => a.seq - b.seq)
+      .map(asTransfer);
+
+  const asTransfer = (found: PendingDelivery): SimulatedTransfer => {
     const { srcChainId, dstChainId } = found;
     return {
+      txHash: found.txHash as Hex,
+      log: found.log,
       handlerId: found.relay.id,
       txLogs: found.txLogs,
       srcChainId,
       dstChainId,
-      state: !waiting ? "done" : found.claim ? "claimable" : "pending",
+      state: stateOf(found),
+      advance: (to) => advance(found, to),
       claim: async (to, { collected }) => {
         const actions = await deliveryActions(found, to, collected);
         const at = actions.findLastIndex(isTransactionAction);
@@ -1377,6 +1383,27 @@ export async function openScope(
     return undefined;
   };
 
+  const act: SimulationSession["act"] = async (chainId, prepare) => {
+    await start();
+    await looking?.close();
+    const back = manager.active.chainId;
+    const client = await module.getClient();
+    try {
+      const { publicClient } = await manager.activate(chainId);
+      context.setClient(publicClient);
+      await prepareFork(chainId);
+      const receipts: unknown[] = [];
+      // What others do is no work of a relay, and no suggestion.
+      for (const action of await prepare())
+        receipts.push(await execAction(action, { relayScan: false }));
+      changed = true;
+      return receipts;
+    } finally {
+      await manager.activate(back);
+      context.setClient(client);
+    }
+  };
+
   const setCode = (address: Address, code: `0x${string}`) =>
     execAction(
       { type: "rpc", method: `${prefix}_setCode`, params: [address, code] },
@@ -1711,7 +1738,7 @@ export async function openScope(
   const openTasks = (): Promise<PendingTask[]> =>
     Promise.all(
       simulatedTasks(context.offchain)
-        .filter(({ outcome }) => !outcome)
+        .filter(({ task, outcome }) => !outcome && !task.kind.relayed)
         .map(
           async ({ task }): Promise<PendingTask> => ({
             title: await detailOf(task, task.title),
@@ -1724,12 +1751,11 @@ export async function openScope(
   const transfersLeft = (): PendingTask[] =>
     relay.pending.map((delivery) => {
       const destination = chainLabel(delivery.dstChainId);
+      const claimable = relay.claimable.has(delivery);
       return {
         title: `${delivery.relay.name ?? delivery.relay.id} transfer from ${chainLabel(delivery.srcChainId)} to ${destination}`,
-        detail: delivery.claim
-          ? `To be claimed on ${destination}`
-          : `To be delivered on ${destination}`,
-        state: delivery.claim ? "claimable" : "pending",
+        detail: `${claimable ? "To be claimed on" : "On its way to"} ${destination}`,
+        state: claimable ? "claimable" : "pending",
         chainId: delivery.dstChainId,
       };
     });
@@ -1782,28 +1808,9 @@ export async function openScope(
     },
     forks: () => started,
     changed: () => changed,
-    transferOf,
+    transfers,
     openCalls,
-    async act(chainId, prepare) {
-      await start();
-      await looking?.close();
-      const back = manager.active.chainId;
-      const client = await module.getClient();
-      try {
-        const { publicClient } = await manager.activate(chainId);
-        context.setClient(publicClient);
-        await prepareFork(chainId);
-        const receipts: unknown[] = [];
-        // What others do is no work of a relay, and no suggestion.
-        for (const action of await prepare())
-          receipts.push(await execAction(action, { relayScan: false }));
-        changed = true;
-        return receipts;
-      } finally {
-        await manager.activate(back);
-        context.setClient(client);
-      }
-    },
+    act,
     async visitFork(chainId, fn) {
       if (!started) return fn();
       const back = manager.active.chainId;
@@ -1845,10 +1852,10 @@ export async function openScope(
         scope.success = !failed;
         if (failed) {
           scope.error = error instanceof Error ? error.message : String(error);
-          entry?.stopped(error, relay.pending);
+          entry?.stopped(error, transfersLeft());
         } else {
           await suggestAll();
-          entry?.ended(relay.pending, open);
+          entry?.ended(transfersLeft(), open);
         }
       } finally {
         await putBack();

@@ -20,7 +20,8 @@ import { maxUint256, parseAbiItem, zeroAddress } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
 import type { BridgeFeeQuote } from "../adapters/types";
-import { transferReading, transferTitle } from "../utils/follow";
+import { transferTitle } from "../utils/follow";
+import { transferTask } from "../utils/transfer";
 
 const balanceOfAbi = parseAbiItem(
   "function balanceOf(address owner) view returns (uint256)",
@@ -32,6 +33,14 @@ export default defineCommand({
   primaryCall: -1,
   description:
     "Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet.",
+  outputs: [
+    {
+      name: "transfer",
+      type: "task",
+      description:
+        "The transfer, or its transaction hash where a text is asked for. `wait for` waits until it arrives or can be claimed; in a simulation it can `deliver`, or be `ready` when it has to be claimed",
+    },
+  ],
   args: [
     {
       name: "amount",
@@ -90,7 +99,7 @@ export default defineCommand({
   async run(
     module: Bridges,
     { amount, token: { value: token }, destChain },
-    { opts, interpreters, report },
+    { opts, interpreters, report, output },
   ) {
     const srcChainId = await module.getChainId();
     const dstChainId = resolveChainId(destChain);
@@ -252,19 +261,29 @@ export default defineCommand({
 
     const format = await tokenAmountFormatter(module, token, { compact: true });
     const amountText = format(amountIn);
+    const title = transferTitle(
+      "Bridge",
+      adapter,
+      srcChainId,
+      dstChainId,
+      amountText,
+    );
+    const transfer = transferTask(module, title, {
+      adapter,
+      srcChainId,
+      dstChainId,
+      amount: amountText,
+      format,
+    });
+    output("transfer", transfer);
     return report
-      .task(
-        transferTitle("Bridge", adapter, srcChainId, dstChainId, amountText),
-      )
+      .task(title)
       .send("approve", approvals, { noun: "approval" })
       .send("send", plan.actions, { noun: "transfer" })
-      .wait(
-        adapter.stepsAfterSend(srcChainId, dstChainId),
-        transferReading(module, adapter, srcChainId, {
-          dstChainId,
-          amount: amountText,
-          format,
-        }),
-      );
+      .wait(adapter.stepsAfterSend(srcChainId, dstChainId), {
+        ...transfer.reading(),
+        simulated: () => phrase("Sent, on its way (simulated)"),
+        of: transfer,
+      });
   },
 });

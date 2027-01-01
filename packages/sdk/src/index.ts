@@ -320,7 +320,7 @@ export {
   type SimulationProvider,
   type SimulationScope,
   type SimulationSession,
-  simulatedTransfer,
+  simulatedTransfers,
 } from "./utils/simulation";
 export {
   collectSources,
@@ -390,6 +390,7 @@ export {
   simulatedOutcome,
   simulatedTasks,
   type TaskEnd,
+  type TaskEvent,
   type TaskEventContext,
   type TaskKind,
   type TaskOutcome,

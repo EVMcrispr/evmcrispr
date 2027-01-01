@@ -11,7 +11,7 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-bridges:bridge <amount> <token> <to> <destChain>
+bridges:bridge <amount> <token> <to> <destChain> [=> [$transfer]]
 ```
 
 ## Arguments
@@ -32,6 +32,14 @@ bridges:bridge <amount> <token> <to> <destChain>
 | `--max-fee` | `number` | Build time | Abort when the bridge fee, in base units of <token>, exceeds this bound |
 | `--remote-token` | `address` | Build time | Destination-chain address of <token> (NativeBridge ERC-20 transfers only) |
 | `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `transfer` | `task` | The transfer, or its transaction hash where a text is asked for. `wait for` waits until it arrives or can be claimed; in a simulation it can `deliver`, or be `ready` when it has to be claimed |
 
 ## Examples
 
@@ -75,7 +83,9 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
 
 Once the transaction is mined, the command's status box follows the transfer until it arrives, until it needs a `bridges:claim`, or until the only thing left is a wait of more than an hour, which it gives the date of. The rest of the script does not wait for it, but the run stays open while it follows: stop it whenever you like, the transfer goes on.
 
-To act on a transfer from a script, or to look at it later, the transfer id is the **source-chain transaction hash**: poll it and finalize two-step bridges on the destination chain:
+To act on a transfer from the script that sends it, name it with `=> [$transfer]`. `wait for $transfer` goes on once it arrives or can be claimed, and [@bridges:status](../helpers/status.md) and [bridges:claim](./claim.md) take it. Where a text is asked for it is its transaction hash.
+
+To look at it later, the transfer id is the **source-chain transaction hash**:
 
 ```evml
 load bridges
@@ -87,10 +97,10 @@ print @bridges:status($transferId)
 
 ## Simulating a cross-chain script
 
-Inside `sim:fork`, `switch` moves between per-chain forks, and each transfer arrives the way the real one does:
+Inside `sim:fork`, `switch` moves between per-chain forks. A transfer stays on its way until the script makes something of it, as it would live: changing chain, reading or letting time pass do not deliver it.
 
-- **One that has to be claimed** (CCTP, or a canonical withdrawal to Ethereum) waits for `bridges:claim` on the destination chain. The simulation makes the attestation or stands in for the proof.
-- **The others** (Across, LayerZero, CCIP, and canonical deposits) are delivered when the script switches to the destination chain.
+- `wait for $transfer` makes it go as it should: Across, LayerZero, CCIP and canonical deposits arrive. CCTP and canonical withdrawals to Ethereum become claimable, and the script claims them with `bridges:claim`. The simulation makes the attestation or stands in for the proof.
+- `sim:trigger $transfer deliver` does the same for one that arrives by itself, and `sim:trigger $transfer ready` for one that has to be claimed.
 
 The whole trip is verifiable with `sim:expect`:
 
@@ -100,16 +110,17 @@ load sim
 
 switch mainnet
 sim:fork --using anvil (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 $> $tx
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 => [$transfer]
+  wait for $transfer
   switch base
   sim:set-balance @me 1e18
-  bridges:claim $tx
+  bridges:claim $transfer
   set $balance @get(0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 "balanceOf(address)(uint256)" @me)
   sim:expect @bool($balance > 0)
 )
 ```
 
-What is left to claim is said when the fork ends. A transfer that needs no claim, and whose destination chain the script never switches to, is said to be waiting to be delivered there; that is no failure. The one exception is the chain the fork started on: the fork returns to it when its block ends, like any block does, so such a transfer bridged back to it is delivered then.
+What is still on its way or left to claim is said when the fork ends. That is no failure.
 
 ## See Also
 

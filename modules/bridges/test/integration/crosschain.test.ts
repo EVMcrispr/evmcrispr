@@ -52,9 +52,12 @@ describe("Bridges > cross-chain simulation", () => {
     await evm.interpret(`load sim
 load bridges
 sim:fork --using anvil --as ${USDC_WHALE} (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} $> $tx
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} => [$tx]
   switch base
   sim:set-balance @me 1e18
+  sim:expect @bool(@bridges:status($tx) == "pending")
+  wait for $tx
+  wait for $tx
   sim:expect @bool(@get(${USDC_BASE} "balanceOf(address)(uint256)" ${recipient}) == 0)
   sim:expect @bool(@bridges:status($tx) == "claimable")
   bridges:claim $tx
@@ -108,15 +111,55 @@ sim:fork --using revm (
     expect(error).to.include("several CCTPv2 transfers");
   }, 180_000);
 
+  const named = (line: string, name: string) => `${line} => [${name}]`;
+  const two = (checks: string) =>
+    grouped(named(cctp, "$second"), checks).replace(
+      `${cctp}\n`,
+      `${named(cctp, "$first")}\n`,
+    );
+
+  it("tells two burns of one transaction apart, by name and by index", async () => {
+    const { evm } = createRunner();
+    await evm.interpret(
+      two(`wait for $second
+  sim:expect @bool(@bridges:status($tx 0) == "pending")
+  sim:expect @bool(@bridges:status($tx 1) == "claimable")
+  sim:expect @bool(@bridges:status($first) == "pending")
+  bridges:claim $tx 1 --using CCTPv2 --from-chain mainnet
+  sim:expect @bool(@bridges:status($second) == "done")
+  sim:expect @bool(@bridges:status($tx 1 adapter:CCTPv2 fromChain:mainnet) == "done")
+  sim:expect @bool(@bridges:status($first) == "pending")
+  bridges:claim $first
+  sim:expect @bool(@bridges:status($tx 0) == "done")`),
+    );
+  }, 180_000);
+
+  it("refuses an index the transaction does not reach", async () => {
+    for (const line of [
+      "print @bridges:status($tx 2)",
+      "bridges:claim $tx 2",
+    ]) {
+      const error = await createRunner()
+        .evm.interpret(two(line))
+        .then(
+          () => "",
+          (e) => e.message,
+        );
+      expect(error).to.include("holds 2 CCTPv2 transfers");
+    }
+  }, 180_000);
+
   it("keeps a delivered and a pending transfer of different bridges distinct", async () => {
     const { evm } = createRunner();
     await evm.interpret(
       grouped(
-        native,
-        `sim:expect @bool(@bridges:status($tx NativeBridge) == "done")
-  sim:expect @bool(@bridges:status($tx CCTPv2) == "claimable")
+        named(native, "$ether"),
+        `sim:expect @bool(@bridges:status($tx adapter:NativeBridge) == "pending")
+  wait for $ether
+  sim:expect @bool(@bridges:status($tx adapter:NativeBridge) == "done")
+  sim:expect @bool(@bridges:status($tx adapter:CCTPv2) == "pending")
   bridges:claim $tx --using CCTPv2
-  sim:expect @bool(@bridges:status($tx CCTPv2) == "done")`,
+  sim:expect @bool(@bridges:status($tx adapter:CCTPv2) == "done")`,
       ),
     );
   }, 180_000);
@@ -138,9 +181,10 @@ sim:fork --using revm (
     await evm.interpret(`load sim
 load bridges
 sim:fork --using revm (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} $> $tx
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 --receiver ${recipient} => [$tx]
   switch base --as ${recipient}
   sim:set-balance @me 1e18
+  wait for $tx
   batch (
     bridges:claim $tx
     exec ${USDC_BASE} "transfer(address,uint256)" ${USDC_WHALE} ${AMOUNT + 1n}
@@ -167,7 +211,7 @@ load bridges
 switch base
 sim:fork --using ${mode} (
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} $> $tx
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} => [$tx]
   switch base --as ${L2_BRIDGE} (
     sim:set-balance @me 1e18
     exec ${DAI_BASE} "mint(address,uint256)" ${USDC_WHALE} 5e18
@@ -176,6 +220,7 @@ sim:fork --using ${mode} (
   switch mainnet
   sim:set-balance @me 1e18
   set $before @balance(ETH ${recipient})
+  wait for $tx
   sim:expect @bool(@bridges:status($tx) == "claimable")
   bridges:claim $tx
   sim:expect @bool(@bridges:status($tx) == "done")
@@ -203,12 +248,13 @@ switch arbitrum
 sim:fork --using ${mode} (
   sim:set-balance @me 10e18
   exec ${WETH_ARBITRUM} "deposit()" --value 2e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} $> $ether
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to mainnet --using NativeBridge --receiver ${recipient} => [$ether]
   wait 1
   bridges:bridge 2e18 ${WETH_MAINNET} to mainnet --using NativeBridge --receiver ${recipient} $> $token
   set $remaining @balance(ETH @me)
   switch mainnet
   sim:set-balance @me 1e18
+  wait for $ether
   sim:expect @bool(@bridges:status($ether) == "claimable")
   set $expected @num(@balance(ETH ${recipient}) + 1e18)
   bridges:claim $ether
@@ -233,10 +279,14 @@ sim:fork --using revm --as ${depositor} (
   sim:set-balance @me 2e18
   switch mainnet
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to arbitrum --using NativeBridge $> $tx
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to arbitrum --using NativeBridge => [$tx]
   switch arbitrum
+  sim:expect @bool(@bridges:status($tx) == "pending")
+  sim:expect @bool(@balance(ETH @me) == 2e18)
+  wait for $tx
   sim:expect @bool(@bridges:status($tx) == "done")
   sim:expect @bool(@balance(ETH @me) == 3e18)
+  wait for $tx
   switch mainnet
   switch arbitrum
   sim:expect @bool(@balance(ETH @me) == 3e18)
@@ -251,7 +301,8 @@ load bridges
 sim:fork --using revm --as ${depositor} (
   sim:set-balance @me 10e18
   exec ${WETH_MAINNET} "deposit()" --value 1e18
-  bridges:bridge 1e18 ${WETH_MAINNET} to arbitrum --using NativeBridge $> $tx
+  bridges:bridge 1e18 ${WETH_MAINNET} to arbitrum --using NativeBridge => [$tx]
+  wait for $tx
   switch arbitrum
   sim:expect @bool(@bridges:status($tx) == "done")
   sim:expect @bool(@get(${WETH_ARBITRUM} "balanceOf(address)(uint256)" @me) == 1e18)
@@ -290,7 +341,7 @@ sim:fork --using revm (
   // Token contracts that reject a plain ETH payment cause the inner
   // relay to fail even though the messenger transaction succeeds.
   for (const [source, destination, receiver, claim] of [
-    ["mainnet", "base", USDC_BASE, ""],
+    ["mainnet", "base", USDC_BASE, "wait for $tx"],
     ["base", "mainnet", USDC_MAINNET, "bridges:claim $tx"],
     [
       "base",
@@ -307,7 +358,7 @@ load bridges
 switch ${source}
 sim:fork --using revm (
   sim:set-balance @me 10e18
-  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to ${destination} --using NativeBridge --receiver ${receiver} $> $tx
+  bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to ${destination} --using NativeBridge --receiver ${receiver} => [$tx]
   switch ${destination}
   sim:set-balance @me 1e18
   ${claim}
@@ -348,9 +399,10 @@ sim:fork --using revm (
         "switch base\n  bridges:claim $tx --from-chain gnosis",
         "originated on Ethereum",
       ],
-      ["print @bridges:status($tx CCTPv2 gnosis)", "originated on Ethereum"],
+      ["print @bridges:status($tx fromChain:gnosis)", "originated on Ethereum"],
+      ["print @bridges:status($tx CCTPv2 mainnet)", "invalid number"],
       [
-        "print @bridges:status($tx Across mainnet)",
+        "print @bridges:status($tx adapter:Across)",
         "was made with CCTPv2, not Across",
       ],
       [
@@ -390,7 +442,8 @@ sim:fork --using revm --as ${USDC_WHALE} (
     await evm.interpret(`load sim
 load bridges
 sim:fork --using anvil --as ${USDC_WHALE} (
-  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to arbitrum --using CCIP --receiver ${recipient}
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to arbitrum --using CCIP --receiver ${recipient} => [$transfer]
+  wait for $transfer
   switch arbitrum
   set $balance @get(${USDC_ARBITRUM} "balanceOf(address)(uint256)" ${recipient})
   sim:expect @bool($balance == ${AMOUNT})
@@ -430,8 +483,11 @@ sim:fork --using ethereumjs --as ${broke} (
 
   it("says what is left to claim or to be delivered", async () => {
     for (const [bridge, said] of [
-      ["CCTPv2", "1 bridge transfer is left to claim on Base"],
-      ["CCIP", "1 bridge transfer is waiting to be delivered on Arbitrum"],
+      ["CCTPv2", "1 bridge transfer is on its way to Base"],
+      [
+        "CCIP", // CCIP carries USDC over CCTP, whose burn is seen too.
+        "2 bridge transfers are on their way to Arbitrum",
+      ],
     ]) {
       const { evm, logs } = createRunner();
       await evm.interpret(
@@ -443,5 +499,19 @@ sim:fork --using anvil --as ${USDC_WHALE} (
       );
       expect(logs.join("\n")).to.include(said);
     }
+  }, 180_000);
+
+  it("says what is left to claim once it can be", async () => {
+    const { evm, logs } = createRunner();
+    await evm.interpret(`load sim
+load bridges
+sim:fork --using revm (
+  bridges:bridge ${AMOUNT} ${USDC_MAINNET} to base --using CCTPv2 => [$tx]
+  sim:trigger $tx ready
+  switch base
+)`);
+    expect(logs.join("\n")).to.include(
+      "1 bridge transfer is left to claim on Base",
+    );
   }, 180_000);
 });

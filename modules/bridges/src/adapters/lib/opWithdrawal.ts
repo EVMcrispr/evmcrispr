@@ -395,6 +395,7 @@ export async function opWithdrawalStage(
       return {
         over: 2,
         end: "done",
+        next: "yours",
         detail: phrase("Proven. Run `bridges:claim` on $on to finalize it", {
           on,
         }),
@@ -403,6 +404,7 @@ export async function opWithdrawalStage(
       return {
         over: 2,
         end: "done",
+        next: "later",
         detail:
           phase.finalizableAt !== undefined
             ? phrase("Proven. It can be finalized from $date", {
@@ -418,12 +420,14 @@ export async function opWithdrawalStage(
         return {
           over: 1,
           end: "done",
+          next: "yours",
           detail: phrase("Ready to prove. Run `bridges:claim` on $on", { on }),
         };
       if (at === undefined || isNear(at)) return provingWait(l2ChainId, at);
       return {
         over: 0,
         end: "done",
+        next: "later",
         detail: phrase(
           "Sent. `bridges:claim` can prove it on $on from around $date",
           { on, date: utcLabel(at) },

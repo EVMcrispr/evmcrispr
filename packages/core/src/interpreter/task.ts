@@ -760,7 +760,10 @@ class RunTask implements ReturnedTask {
           instead && (await readPhrase(instead, module)),
         );
       }
-      if (confirmed && of && !simulation) openTask(of);
+      if (confirmed && of) {
+        of.started?.(outcome.receipt);
+        if (!simulation) openTask(of);
+      }
       if (simulation) {
         settle(outcome);
         return entry.done(await readPhrase(reading.simulated!(), module));

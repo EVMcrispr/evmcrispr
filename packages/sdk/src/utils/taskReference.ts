@@ -60,6 +60,9 @@ export interface TaskKind<M extends Module = Module, D = any> {
   events: Record<string, TaskEvent<M, D>>;
   /** The event that stands for "it goes well", for `wait for`. */
   completes: string;
+  /** A relay of its module counts it among what a simulation leaves undone,
+   *  whoever started it. */
+  relayed?: boolean;
 }
 
 /** Declares a {@link TaskKind}. */
@@ -97,6 +100,9 @@ export class TaskReference<D = any> {
     readonly data: D,
     /** Its plain value, once there is one. */
     readonly plain: () => Value | undefined,
+    /** Told the receipt of the transaction that starts it, whatever sent
+     *  that transaction (a batch, a proposal). */
+    readonly started?: (receipt: unknown) => void,
   ) {
     this.simulated = module.context.simulation !== undefined;
   }
@@ -137,11 +143,21 @@ export function reference<D>(
     data: D;
     /** Its plain value, or what reads it when only a receipt says it. */
     value: Value | (() => Value | undefined);
+    started?: (receipt: unknown) => void;
   },
 ): TaskReference<D> {
-  const { id, title, chainId, data, value } = task;
+  const { id, title, chainId, data, value, started } = task;
   const plain = typeof value === "function" ? value : () => value;
-  return new TaskReference(module, kind, id, title, chainId, data, plain);
+  return new TaskReference(
+    module,
+    kind,
+    id,
+    title,
+    chainId,
+    data,
+    plain,
+    started,
+  );
 }
 
 /** A task as one simulation has it. */

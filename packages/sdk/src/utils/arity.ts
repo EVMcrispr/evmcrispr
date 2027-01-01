@@ -3,7 +3,7 @@ import { NodeType } from "../types";
 import { type Comparison, ComparisonType, checkComparisonError } from "./args";
 import type { ArgDef, ArgType } from "./schema";
 
-function typeIncludes(type: ArgType, target: string): boolean {
+export function typeIncludes(type: ArgType, target: string): boolean {
   return Array.isArray(type) ? type.includes(target) : type === target;
 }
 

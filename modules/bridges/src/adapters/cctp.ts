@@ -304,6 +304,7 @@ const cctp: BridgeAdapter = {
       return {
         over: 1,
         end: "done",
+        next: "yours",
         detail: phrase(
           "Attested. Run `bridges:claim` on $chain to receive it",
           { chain: chainLabel(transfer.dstChainId) },

@@ -414,6 +414,7 @@ export async function arbWithdrawalStage(
     return {
       over: 1,
       end: "done",
+      next: "yours",
       detail: phrase("Ready to claim. Run `bridges:claim` on $chain", {
         chain: on,
       }),
@@ -423,6 +424,7 @@ export async function arbWithdrawalStage(
   return {
     over: 0,
     end: "done",
+    next: "later",
     detail: phrase("Sent. `bridges:claim` can receive it on $chain $when", {
       chain: on,
       when:

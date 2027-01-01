@@ -2,14 +2,15 @@ import { progressOf } from "@evmcrispr/test-utils/evml";
 import "../../setup";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
-import { phrase } from "@evmcrispr/sdk";
+import { BindingsSpace, phrase } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import type { Log } from "viem";
 import { base, mainnet } from "viem/chains";
 import native from "../../../src/adapters/native";
 import type { TransferStage } from "../../../src/adapters/types";
 import { claimTiming } from "../../../src/commands/claim";
-import { ambiguousTransfer, transferTiming } from "../../../src/utils/follow";
+import { ambiguousTransfer } from "../../../src/utils/detect";
+import { transferTiming } from "../../../src/utils/follow";
 import { NotClaimableYet } from "../../../src/utils/wait";
 import { USDC_MAINNET } from "../../fixtures";
 import {
@@ -62,6 +63,7 @@ function runOn(
   });
   return {
     snapshots,
+    value: (name: string) => String(evm.getBinding(name, BindingsSpace.USER)),
     done: evm.interpret(`load bridges\n${script}`, send, { signal }),
   };
 }
@@ -107,6 +109,45 @@ describe("Bridges > following a transfer", () => {
     expect(last.title).toBe("Bridge 100 USDC Ethereum → Base (CCTP)");
     expect(last.state).toBe("done");
     expect(progressOf(last)).toEqual([3, 4]);
+  });
+
+  it("is waited for in its own box, and then read and claimed by name", async () => {
+    irisState.messages = [pending()];
+    const sent: Action[] = [];
+    let used = 0n;
+    const { snapshots, value, done } = runOn(
+      mainnet.id,
+      `${BRIDGE} => [$transfer]
+set $before @bridges:status($transfer)
+wait for $transfer
+set $after @bridges:status($transfer)
+set $hash $transfer
+switch base
+bridges:claim $transfer`,
+      {
+        usedNonce: () => used,
+        send: async (action) => {
+          sent.push(action);
+          if (sent.length === 4) used = 1n;
+          return mined;
+        },
+        onDetail: (detail) => {
+          if (detail.startsWith("Waiting for Circle"))
+            setTimeout(() => {
+              irisState.messages = [attested];
+            }, 20);
+        },
+      },
+    );
+    await done;
+    const titles = new Set(snapshots.map((s) => s.title));
+    expect([...titles].filter((t) => t.startsWith("Bridge"))).toHaveLength(1);
+    expect(["$before", "$after", "$hash"].map(value)).toEqual([
+      "pending",
+      "claimable",
+      BURN_HASH,
+    ]);
+    expect([...titles].some((t) => t.startsWith("Claim"))).toBe(true);
   });
 
   it("says it was received when someone claimed it meanwhile", async () => {

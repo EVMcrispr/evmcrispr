@@ -28,6 +28,7 @@ import {
   commandBlockArguments,
   computeCommandArity,
   prepareCommandArity,
+  typeIncludes,
   unsupportedSmartBlockMessage,
 } from "./arity";
 import {
@@ -46,7 +47,6 @@ import {
 import type { PassedOn } from "./passOn";
 import {
   type ArgDef,
-  type ArgType,
   coerceArgType,
   findAbiArgForRest,
   type OptDef,
@@ -57,10 +57,6 @@ import {
 import { silentReport } from "./silentReport";
 import { asTask, TaskReference } from "./taskReference";
 import { type Data, text, type Value } from "./value";
-
-function typeIncludes(type: ArgType, target: string): boolean {
-  return Array.isArray(type) ? type.includes(target) : type === target;
-}
 
 type ExtractResult = { ok: true; value: any } | { ok: false };
 

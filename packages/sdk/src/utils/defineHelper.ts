@@ -15,7 +15,7 @@ import type {
 } from "../types";
 import { BindingsSpace, NodeType } from "../types";
 import { buildArgsLengthErrorMsg } from "./args";
-import { computeCommandArity } from "./arity";
+import { computeCommandArity, typeIncludes } from "./arity";
 import {
   type Arguments,
   checkResult,
@@ -323,7 +323,7 @@ export function defineHelper<
         if (node) {
           parsedArgs[def.name] = await interpretNode(
             node,
-            def.type === "task" ? { task: true } : undefined,
+            typeIncludes(def.type, "task") ? { task: true } : undefined,
           );
         }
       }

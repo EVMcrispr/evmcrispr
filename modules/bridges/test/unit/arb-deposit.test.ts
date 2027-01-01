@@ -16,7 +16,7 @@ import {
 } from "../../src/adapters/lib/arbDeposit";
 import native from "../../src/adapters/native";
 import { ARB_INBOX } from "../../src/addresses";
-import { ambiguousTransfer } from "../../src/utils/follow";
+import { ambiguousTransfer } from "../../src/utils/detect";
 import fixtures from "../fixtures/arb-deposits.json";
 
 // Two real deposits from Ethereum (December 2026) and the Arbitrum

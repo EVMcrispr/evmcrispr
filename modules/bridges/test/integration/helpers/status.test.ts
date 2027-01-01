@@ -18,7 +18,7 @@ async function statusOf(usedNonce: bigint): Promise<string[]> {
   const logs: string[] = [];
   evm.registerLogListener((message) => logs.push(message));
   await evm.interpret(`load bridges
-print @bridges:status(${BURN_HASH} CCTPv2 mainnet)`);
+print @bridges:status(${BURN_HASH} adapter:CCTPv2 fromChain:mainnet)`);
   return logs;
 }
 

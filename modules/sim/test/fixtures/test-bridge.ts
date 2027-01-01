@@ -99,10 +99,26 @@ const assertBalance = defineCommand({
   },
 });
 
+/** What a real bridge does when a script waits for its transfer. */
+export const deliver = defineCommand({
+  name: "deliver",
+  description: "Deliver every transfer that is on its way.",
+  batchable: false,
+  args: [],
+  async run(module, _args, { report }) {
+    for (const transfer of module.context.simulation!.transfers())
+      if (transfer.state === "pending") await transfer.advance(report);
+  },
+});
+
 const commands: CommandImportMap = {
   send: {
     load: async () => ({ default: send }),
     description: send.description ?? "",
+  },
+  deliver: {
+    load: async () => ({ default: deliver }),
+    description: deliver.description ?? "",
   },
   "assert-balance": {
     load: async () => ({ default: assertBalance }),
