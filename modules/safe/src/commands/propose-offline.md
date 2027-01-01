@@ -2,7 +2,7 @@
 title: "safe:propose-offline"
 ---
 
-Create an unsigned Safe transaction, rejection or Safe message without the Safe Transaction Service and bind its JSON to a variable, for owners to sign with safe:confirm-offline.
+Create an unsigned Safe transaction, rejection or Safe message without the Safe Transaction Service, for owners to sign with safe:confirm-offline.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -13,14 +13,13 @@ Accepts ordinary `(...)` and smart `!(...)` payload blocks. Smart blocks support
 ## Syntax
 
 ```evml
-safe:propose-offline <variable> <safe> <proposal>
+safe:propose-offline <safe> <proposal> [=> [$unsigned]]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable that receives the unsigned JSON |
 | `safe` | `address` | Build time | Safe address |
 | `proposal` | `block \| string` | Build time | Commands composing the transaction, `cancel` (with --nonce) to reject a pending one, or a message (text or EIP-712 typed data) |
 
@@ -31,6 +30,14 @@ safe:propose-offline <variable> <safe> <proposal>
 | `--salt` | `bytes32` | Build time | Smart-batch storage salt for reproducible offline signing (block forms with !) |
 | `--nonce` | `number` | Build time | Safe nonce for a command block (defaults to the on-chain nonce, after the executions the script already collected), or of the pending transaction to cancel |
 | `--hash` | `bytes32` | Build time | safeTxHash (or safeMessageHash) the transaction or message must have: when it differs the command stops before signing or sending anything |
+
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `unsigned` | `any` | The unsigned JSON, for safe:confirm-offline |
 
 <!-- HAND-WRITTEN -->
 
@@ -73,9 +80,9 @@ A transaction, at the current on-chain nonce unless `--nonce` is given:
 load safe
 
 set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
-safe:propose-offline $tx $mySafe (
+safe:propose-offline $mySafe (
   safe:change-threshold 2
-)
+) => [$tx]
 ```
 
 A rejection of the transaction pending at a nonce:
@@ -84,7 +91,7 @@ A rejection of the transaction pending at a nonce:
 load safe
 
 set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
-safe:propose-offline $rejection $mySafe cancel --nonce 42
+safe:propose-offline $mySafe cancel --nonce 42 => [$rejection]
 ```
 
 A message a dapp asks the Safe to sign:
@@ -93,5 +100,5 @@ A message a dapp asks the Safe to sign:
 load safe
 
 set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
-safe:propose-offline $msg $mySafe "I agree to the terms"
+safe:propose-offline $mySafe "I agree to the terms" => [$msg]
 ```

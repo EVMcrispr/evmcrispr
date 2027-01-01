@@ -48,7 +48,7 @@ nonempty creation code.
 
 ## Revert Captures
 
-Like `exec`, `send` supports revert captures (`-!>` / `-?!>`) on the transaction it sends, and refusal captures (`-/>` / `-?/>`) on a failure raised before the send:
+Like `exec`, `send` supports revert captures (`-!>` / `-?!>`) on the transaction it sends, and refusal captures (`=!>` / `=?!>`) on a failure raised before the send:
 
 ```evml
 set $contract 0x44fA8E6f47987339850636F88629646662444217

@@ -111,7 +111,7 @@ describeCommand("connect", {
           await makeManager(client, DAO3.acl, from, DAO3[app], role);
         await giveRole(client, DAO3.acl, from, DAO3.kernel, "APP_MANAGER_ROLE");
       },
-      script: `load aragonos [forward grant revoke new-token install act @app @nextApp]\naragonos:connect ${DAO3.kernel} (\n  forward ${COMPLETE_FORWARDER_PATH.map((f) => `@app(${f})`).join(" ")} (\n    grant TRANSFER_ROLE on @app(agent) to @me\n    grant ISSUE_ROLE on @app(token-manager) to @app(dandelion-voting.1hive) @app(dandelion-voting.1hive)\n    revoke CHANGE_AMOUNT_ROLE on @app(tollgate.1hive) from @app(dandelion-voting.1hive) true\n    new-token $token "Other Token" OT @nextApp\n    install $tm token-manager $token true 0\n    act @app(agent) @app(agent 1) "transfer(address,address,uint256)" @token(DAI) @me 10.50e18\n  )\n)`,
+      script: `load aragonos [forward grant revoke new-token install act @app @nextApp]\naragonos:connect ${DAO3.kernel} (\n  forward ${COMPLETE_FORWARDER_PATH.map((f) => `@app(${f})`).join(" ")} (\n    grant TRANSFER_ROLE on @app(agent) to @me\n    grant ISSUE_ROLE on @app(token-manager) to @app(dandelion-voting.1hive) @app(dandelion-voting.1hive)\n    revoke CHANGE_AMOUNT_ROLE on @app(tollgate.1hive) from @app(dandelion-voting.1hive) true\n    new-token "Other Token" OT @nextApp => [$token]\n    install token-manager $token true 0 => [$tm]\n    act @app(agent) @app(agent 1) "transfer(address,address,uint256)" @token(DAI) @me 10.50e18\n  )\n)`,
       validate: async (forwardingAction) => {
         const client = getPublicClient();
         const me = TEST_ACCOUNT_ADDRESS;

@@ -33,7 +33,7 @@ superfluid:distribute-flow <rate> <token> <to> <pool>
 
 ```evml
 # Stream 1000 xDAIx a month to all members of a rewards pool
-superfluid:create-pool $rewards xDAIx
+superfluid:create-pool xDAIx => [$rewards]
 superfluid:set-units 1 to 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71 in $rewards
 superfluid:distribute-flow 1000e18/mo xDAIx to $rewards
 ```

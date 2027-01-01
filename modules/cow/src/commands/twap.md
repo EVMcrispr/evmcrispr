@@ -11,14 +11,13 @@ Smart blocks: build-time inputs only. Order scheduling, hashing and signed/offli
 ## Syntax
 
 ```evml
-cow:twap <variable> <amount> <tokenIn> <to> <tokenOut>
+cow:twap <amount> <tokenIn> <to> <tokenOut> [=> [$order]]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the order hash to |
 | `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the Safe's whole balance; rounded down to a multiple of --parts, the remainder stays in the Safe |
 | `tokenIn` | `address` | Build time | Token to sell; the zero address sells the native token, which the Safe wraps in the same transaction |
 | `to` | `keyword` | Build time | Keyword `to` |
@@ -39,9 +38,17 @@ cow:twap <variable> <amount> <tokenIn> <to> <tokenOut>
 | `--to` | `address` | Build time | Recipient of bought tokens (default: the Safe) |
 | `--salt` | `bytes32` | Build time | Order salt (default: fresh random bytes32) |
 
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `bytes32` | The hash of the order |
+
 ## Errors
 
-Failures this command declares. Capture them by name with the refusal arrows `-?/>` or `-/>` — see [Refusal captures](/language/captures/#refusal-captures).
+Failures this command declares. Capture them by name with the refusal arrows `=?!>` or `=!>` — see [Refusal captures](/language/captures/#refusal-captures).
 
 | Error | Description |
 |-------|-------------|
@@ -76,7 +83,7 @@ set $safe 0x1111111111111111111111111111111111111111
 # Sell 12 WXDAI of the Safe in three hourly parts; each filled part buys at
 # least 0.01 GNO.
 safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 => [$order]
 )
 
 print @cow:twapStatus($order)
@@ -100,7 +107,7 @@ safe:new @me --salt $salt
 exec @token(WXDAI) "transfer(address,uint256)" $safe 12e18
 
 safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 => [$order]
 )
 ```
 
@@ -162,7 +169,7 @@ set $tokens @token:holdings($safe)
 
 safe:execute $safe (
   loop $token of $tokens (
-    cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded -?/> NoQuote
+    cow:twap max $token to $usdc --parts 4 --every 1800 --price-protection 1 => [$order] =?!> SameToken =?!> BelowMinimum =?!> NoBalance =?!> Unfunded =?!> NoQuote
   )
 )
 ```
@@ -173,7 +180,7 @@ A refusal carries its fields, so a script can read the limit it missed:
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 -?/> BelowMinimum [$minimum]
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 => [$order] =?!> BelowMinimum [$minimum]
 )
 ```
 
@@ -198,13 +205,13 @@ declines to quote a token or an order — `NoLiquidity`, `InsufficientLiquidity`
 An unknown code, a server error, a timeout, a malformed response, an
 unavailable valuation, a temporarily suspended token and a quote that does not
 verify or does not match the requested order are **not** declared: they stop
-the script even under a `-?/> NoQuote` capture.
+the script even under a `=?!> NoQuote` capture.
 
 ```evml
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 0.50
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 0.50 => [$order]
 )
 ```
 
@@ -229,7 +236,7 @@ separate matter, most of all on Ethereum, where gas can outweigh it.
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap $order 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true
+  cow:twap 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true => [$order]
 )
 ```
 
@@ -251,7 +258,7 @@ sim:fork --using anvil (
   safe:new @me --salt 1
   send $safe --value 12e18
   safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-    cow:twap $order 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true
+    cow:twap 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true => [$order]
   )
 )
 ```

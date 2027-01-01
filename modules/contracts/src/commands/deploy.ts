@@ -57,17 +57,12 @@ export default defineCommand({
   },
   name: "deploy",
   description:
-    "Deploy a contract from raw creation bytecode. Binds the predicted address to <variable>. Mirror an existing deployment with --mirror-chain / --mirror-address (fetches the original creation bytecode from Etherscan).",
+    "Deploy a contract from raw creation bytecode. Mirror an existing deployment with --mirror-chain / --mirror-address (fetches the original creation bytecode from Etherscan).",
   batchable: (_args, opts) =>
     opts.create2 !== undefined || opts.create3 !== undefined
       ? true
       : "plain CREATE deployments cannot be batched (use --create2 or --create3)",
   args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the deployed contract address to",
-    },
     {
       name: "bytecode",
       runtime: true,
@@ -142,7 +137,15 @@ export default defineCommand({
         "Transaction nonce override. For plain CREATE deployments it also pins the predicted contract address.",
     },
   ],
-  async run(module: Contracts, { variable, bytecode: code }, { opts, report }) {
+  outputs: [
+    {
+      name: "contract",
+      type: "address",
+      description: "The address the contract gets",
+    },
+  ],
+  outputWasFirst: (rest, has) => rest > 0 || has("mirror-address"),
+  async run(module: Contracts, { bytecode: code }, { opts, report, output }) {
     const bytecode = Array.isArray(code)
       ? parseCompilation("deploy: <bytecode>", code)[0]
       : unwrap(code);
@@ -352,7 +355,7 @@ export default defineCommand({
       throw new ErrorException("deploy: predicted address is zero");
     }
 
-    module.setVariable(variable, address(predicted));
+    output("contract", address(predicted));
 
     return report
       .task(phrase("Deploy a contract at $address", { address: predicted }))

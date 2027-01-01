@@ -248,11 +248,11 @@ own:setting`;
 
   it("does not take a revert for a refusal", async () => {
     await expect(
-      run(`own:give ${A} -?/> $refused`, async () => {
+      run(`own:give ${A} =?!> $refused`, async () => {
         throw new RevertError("execution reverted");
       }).done,
     ).rejects.toThrow("execution reverted");
-    expect((await ran(`own:broken ${A} -?/> $refused`)).value("$refused")).toBe(
+    expect((await ran(`own:broken ${A} =?!> $refused`)).value("$refused")).toBe(
       true,
     );
   });

@@ -39,14 +39,8 @@ export default defineCommand({
   },
   name: "prove",
   description:
-    "Generate an UltraHonk proof with Barretenberg and bind the result (proof + public inputs, as JSON) to <variable>. Compile Noir source in-place (--noir) or prove from a pre-built compiled-program artifact (--artifact). Defaults to the keccak transcript so proofs verify on-chain against the @noir:verifier contract; read the verifier-call arguments back with @noir:proof.",
-  args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the proof JSON string to",
-    },
-  ],
+    "Generate an UltraHonk proof with Barretenberg. Compile Noir source in-place (--noir) or prove from a pre-built compiled-program artifact (--artifact). Defaults to the keccak transcript so proofs verify on-chain against the @noir:verifier contract; read the verifier-call arguments back with @noir:proof.",
+  args: [],
   opts: [
     {
       name: "noir",
@@ -73,7 +67,14 @@ export default defineCommand({
         "Circuit inputs: an entries array like [[x 3] [y 11]] (nest values for array inputs), or a JSON object string (required for struct inputs)",
     },
   ],
-  async run(module: Noir, { variable }, { opts, report }) {
+  outputs: [
+    {
+      name: "proof",
+      type: "string",
+      description: "The proof, its public inputs and the oracle, as JSON",
+    },
+  ],
+  async run(module: Noir, _, { opts, report, output }) {
     if (opts.noir?.value !== undefined && opts.artifact?.value !== undefined) {
       throw new ErrorException(
         "noir:prove: --noir is mutually exclusive with --artifact",
@@ -140,10 +141,7 @@ export default defineCommand({
       { failed: unsatisfied },
     );
 
-    module.setVariable(
-      variable,
-      text(JSON.stringify({ proof, publicInputs, oracle })),
-    );
+    output("proof", text(JSON.stringify({ proof, publicInputs, oracle })));
     const count = publicInputs.length;
     task.done(
       phrase("Proof generated with $count public input$plural", {

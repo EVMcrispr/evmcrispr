@@ -415,7 +415,7 @@ sim:fork (
   aragonos:connect my-dao.aragonid.eth (
     # Test a governance action
     grant CREATE_VOTES_ROLE on @app(voting) to @me
-    install $agent agent
+    install agent => [$agent]
   )
 )
 ```

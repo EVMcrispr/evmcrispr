@@ -48,7 +48,7 @@ load contracts
 sim:fork --using anvil (
   sim:set-balance @me 1e18
   sim:set-storage-at ${USDC} @contracts:slot.mapping(9 @me) @abi.encode("uint256" 1000e6)
-  ens:create-resolver $resolver --salt @hash("subnames fork test")
+  ens:create-resolver --salt @hash("subnames fork test") => [$resolver]
   ens:register ${NAME}.eth @me 1y --secret @hash("subnames fork test") --resolver $resolver
   sim:expect @bool(@get(${ETH_REGISTRY} "getSubregistry(string)(address)" "${NAME}") == 0x0000000000000000000000000000000000000000)
   ens:create-subname ${NAME}.eth vault @me

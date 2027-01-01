@@ -46,7 +46,7 @@ Name them after the line with `=> [$name]`.
 
 ## Errors
 
-Failures this command declares. Capture them by name with the refusal arrows `-?/>` or `-/>` — see [Refusal captures](/language/captures/#refusal-captures).
+Failures this command declares. Capture them by name with the refusal arrows `=?!>` or `=!>` — see [Refusal captures](/language/captures/#refusal-captures).
 
 | Error | Description |
 |-------|-------------|
@@ -118,14 +118,14 @@ currency).
 The next line of the script runs once the order is filled, so it has what
 the order bought. `=> [$order $spent $received]` names the order and what it
 traded. An order that expires or is cancelled stops the script, unless the
-line captures it: `-/> Expired`, `-?/> Cancelled $cancelled`.
+line captures it: `=!> Expired`, `=?!> Cancelled $cancelled`.
 
 `--async true` goes on once the order is placed. `wait for $order` waits
 for it later, and gives `[$spent $received]`. It is needed for an order that
 is valid for more than an hour, which a contract's is without `--deadline`,
 and inside a block that is sent as one transaction.
 
-A simulation fills the order, so there a line that requires `-/> Expired`
+A simulation fills the order, so there a line that requires `=!> Expired`
 fails. To simulate an expiry, use `--async true` and `sim:trigger $order expire`.
 
 ## The order's box

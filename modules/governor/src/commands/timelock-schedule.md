@@ -2,7 +2,7 @@
 title: "governor:timelock-schedule"
 ---
 
-Schedule a batch of actions on a TimelockController. Optionally binds the operation id to a variable for later state checks or cancellation.
+Schedule a batch of actions on a TimelockController.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,14 +11,13 @@ Smart blocks: cannot be nested. This command opens a separate atomic execution c
 ## Syntax
 
 ```evml
-governor:timelock-schedule [variable] <timelock> <delay> <actions>
+governor:timelock-schedule <timelock> <delay> <actions> [=> [$operation]]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `[variable]` | `variable` | Build time | Variable to bind the operation id to |
 | `timelock` | `address` | Build time | TimelockController address |
 | `delay` | `number` | Build time | Delay, in time units (e.g. 2d; at least the timelock minimum delay) |
 | `actions` | `block` | Build time | Block of commands making up the operation |
@@ -29,6 +28,14 @@ governor:timelock-schedule [variable] <timelock> <delay> <actions>
 |------|------|------------|-------------|
 | `--predecessor` | `bytes32` | Build time | Operation id that must execute first (default none) |
 | `--salt` | `bytes32` | Build time | Salt to disambiguate identical operations (default zero) |
+
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `operation` | `bytes32` | The id of the operation, to read its state or cancel it |
 
 <!-- HAND-WRITTEN -->
 
@@ -45,10 +52,10 @@ set $token 0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb
 set $grantee 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
 
 # Schedule a batch and remember its operation id
-governor:timelock-schedule $opId $timelock 2d (
+governor:timelock-schedule $timelock 2d (
   exec $token transfer(address,uint256) $grantee 100e18
   acl:grant MINTER_ROLE on $token to $grantee
-)
+) => [$opId]
 print @governor:timelockOperationState($timelock $opId)
 ```
 

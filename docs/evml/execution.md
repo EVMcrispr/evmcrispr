@@ -133,7 +133,7 @@ retains its text kind even if it looks like hex. Hash both as UTF-8.
 | --- | --- |
 | `exec target "f(inputs)" args…` | Typed call with `to`, selector and ABI data. A human-readable signature can include `function` and `returns (…)` |
 | `send [to] [--data bytes] [--value wei]` | Raw call. Require a target or data. No target denotes creation. Omit empty data |
-| `sign $v message` or `sign $v --typed json` | Require wallet dispatch, exactly one message form and no simulation. Request `personal_sign` or `eth_signTypedData_v4` and bind the returned signature |
+| `sign message => [$v]` or `sign --typed json => [$v]` | Require wallet dispatch, exactly one message form and no simulation. Request `personal_sign` or `eth_signTypedData_v4` and bind the returned signature |
 | `wait duration` | Terminal wait action in seconds. A fork can advance its clock |
 
 Both `exec` and `send` accept `--value`, `--gas`, `--max-fee-per-gas`,
@@ -377,7 +377,7 @@ parenthesis. Textual order across families does not change phase order.
 | `-> [$x _]` | Smart return words, described above |
 | `-> [emitter:]Event[(types)][#n] [slots]` | Decoded log at zero-based occurrence `n`, default first |
 | `$> $id`, `$*> $ids` | Last available transaction hash, or all in dispatch order |
-| `-/> failure`, `-?/> failure` | Required or optional refusal while composing the line |
+| `=!> failure`, `=?!> failure` | Required or optional refusal while composing the line |
 | `-!> failure`, `-?!> failure` | Required or optional on-chain revert during dispatch |
 
 ### Structural checks

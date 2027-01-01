@@ -114,7 +114,7 @@ load aragonos [grant install @app]
 
 aragonos:connect my-dao.aragonid.eth (
   grant CREATE_VOTES_ROLE on @app(voting) to @me
-  install $agent agent
+  install agent => [$agent]
 )
 ```
 

@@ -303,7 +303,7 @@ describe("Safe > integration", () => {
       ["3600 @num(-1 / 2)", "[expiration]"],
     ]) {
       const error = await run(
-        `load safe\nsafe:propose-offline $tx ${target} (\n  safe:install-delay ${args}\n)`,
+        `load safe\nsafe:propose-offline ${target} (\n  safe:install-delay ${args}\n) => [$tx]`,
       ).then(
         () => "",
         (e: Error) => e.message,
@@ -854,19 +854,19 @@ describe("Safe > integration", () => {
       result.logs.find((l) => l.startsWith('{"chainId"'))!;
     const prepared = jsonFrom(
       await run(
-        `load safe\nsafe:propose-offline $tx ${localSafe} (\n  safe:change-threshold 1\n)`,
+        `load safe\nsafe:propose-offline ${localSafe} (\n  safe:change-threshold 1\n) => [$tx]`,
         ownerC,
       ),
     );
     const first = jsonFrom(
       await run(
-        `load safe\nsafe:confirm-offline $tx ${localSafe} ${JSON.stringify(prepared)} --allow-change-threshold-to 1`,
+        `load safe\nsafe:confirm-offline ${localSafe} ${JSON.stringify(prepared)} --allow-change-threshold-to 1 => [$tx]`,
         ownerA,
       ),
     );
     const second = jsonFrom(
       await run(
-        `load safe\nsafe:confirm-offline $tx ${localSafe} ${JSON.stringify(first)} --allow-change-threshold-to 1`,
+        `load safe\nsafe:confirm-offline ${localSafe} ${JSON.stringify(first)} --allow-change-threshold-to 1 => [$tx]`,
         ownerB,
       ),
     );
@@ -1053,7 +1053,7 @@ describe("Safe > integration", () => {
     serviceState.reset();
     const localSafe = await deployTwoOfTwo(deploySalt + 4n);
     const block = `(\n  safe:change-threshold 1\n)`;
-    const prepare = `safe:propose-offline $tx ${localSafe} ${block}`;
+    const prepare = `safe:propose-offline ${localSafe} ${block} => [$tx]`;
 
     // Owner B confirms on-chain; a second confirmation is a no-op.
     await run(
@@ -1108,7 +1108,7 @@ describe("Safe > integration", () => {
       .match(/0x[0-9a-fA-F]{40}/)![0] as Address;
     const block = `(\n  safe:change-threshold 1\n)`;
 
-    const prepare = `safe:propose-offline $tx ${parent} ${block}`;
+    const prepare = `safe:propose-offline ${parent} ${block} => [$tx]`;
 
     // Flow 6a: the owner Safe's confirmation, queued on its own service queue.
     serviceState.reset();
@@ -1231,7 +1231,7 @@ describe("Safe > integration", () => {
     // Flow 5: owner A exports the queued transaction with B's confirmation
     // plus its own signature, and anyone executes the JSON.
     const exported = await run(
-      `load safe\nsafe:confirm-offline $tx ${localSafe} ${safeTxHash} --allow-change-threshold-to 1\nsafe:execute ${localSafe} $tx --allow-change-threshold-to 1`,
+      `load safe\nsafe:confirm-offline ${localSafe} ${safeTxHash} --allow-change-threshold-to 1 => [$tx]\nsafe:execute ${localSafe} $tx --allow-change-threshold-to 1`,
       ownerA,
     );
     expect(
@@ -1542,8 +1542,8 @@ describe("Safe > integration", () => {
     const block = `(\n  safe:change-threshold 1\n)`;
     const script = [
       "load safe",
-      `safe:propose-offline $tx ${parent} ${block}`,
-      `safe:confirm-offline $tx ${parent} $tx --allow-change-threshold-to 1`,
+      `safe:propose-offline ${parent} ${block} => [$tx]`,
+      `safe:confirm-offline ${parent} $tx --allow-change-threshold-to 1 => [$tx]`,
     ].join("\n");
     // ownerA does not own the parent: it signs through owner Safe B.
     const viaB = await run(script, ownerA);
@@ -1564,7 +1564,7 @@ describe("Safe > integration", () => {
       progress: "1 of 1",
     });
     await run(
-      `load safe\nsafe:confirm-offline $tx ${parent} ${JSON.stringify(tx)} --allow-change-threshold-to 1\nsafe:execute ${parent} $tx --allow-change-threshold-to 1`,
+      `load safe\nsafe:confirm-offline ${parent} ${JSON.stringify(tx)} --allow-change-threshold-to 1 => [$tx]\nsafe:execute ${parent} $tx --allow-change-threshold-to 1`,
       ownerB,
     );
     expect(await thresholdOf(parent)).to.equal(1n);
@@ -1640,7 +1640,7 @@ describe("Safe > integration", () => {
     const { b, parent } = await deployNested(deploySalt + 11n, 2n);
     const prepared = (
       await run(
-        `load safe\nsafe:propose-offline $tx ${parent} (\n  safe:change-threshold 1\n)`,
+        `load safe\nsafe:propose-offline ${parent} (\n  safe:change-threshold 1\n) => [$tx]`,
       )
     ).getBinding("$tx", BindingsSpace.USER) as string;
     const { safeTxHash } = JSON.parse(prepared);

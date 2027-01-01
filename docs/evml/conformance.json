@@ -72,7 +72,7 @@
       ]
     },
     {
-      "source": "go --x @h(k:1) -?/> Bad $b -!> Panic(uint256) [$code]",
+      "source": "go --x @h(k:1) =?!> Bad $b -!> Panic(uint256) [$code]",
       "body": [
         {
           "type": "CommandExpression",
@@ -422,11 +422,11 @@
       "output": ["| a | b |\n| --- | --- |\n| 1 | 3 |\n| 2 | 4 |"]
     },
     {
-      "source": "send -/> $bad\nprint $bad",
+      "source": "send =!> $bad\nprint $bad",
       "output": ["true"]
     },
     {
-      "source": "set $n 2 -?/> $bad\nprint $bad",
+      "source": "set $n 2 =?!> $bad\nprint $bad",
       "output": ["false"]
     },
     {
@@ -462,7 +462,7 @@
       "error": "fractional"
     },
     {
-      "source": "print @num(1 / 0) -/> $bad",
+      "source": "print @num(1 / 0) =!> $bad",
       "error": "Division by zero"
     },
     {
@@ -489,7 +489,7 @@
       "error": "cannot be combined"
     },
     {
-      "source": "send @me -/> $bad",
+      "source": "send @me =!> $bad",
       "error": "expected the line to refuse"
     },
     {

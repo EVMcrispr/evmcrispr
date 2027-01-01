@@ -18,7 +18,6 @@ export default defineCommand({
   description:
     "Create a new MiniMe token with configurable name, symbol, and decimals.",
   args: [
-    { name: "variable", type: "variable", description: "Variable name" },
     { name: "name", type: "string", runtime: true, description: "Token name" },
     {
       name: "symbol",
@@ -47,17 +46,24 @@ export default defineCommand({
       optional: true,
     },
   ],
+  outputs: [
+    {
+      name: "token",
+      type: "address",
+      description: "The address the token gets",
+    },
+  ],
+  outputWasFirst: true,
   async run(
     module: AragonOS,
     {
-      variable,
       name: nameArg,
       symbol: symbolArg,
       controller: controllerArg,
       decimals = 18,
       transferable = true,
     },
-    { report },
+    { report, output },
   ) {
     const name = unwrap(nameArg);
     const symbol = unwrap(symbolArg);
@@ -81,7 +87,7 @@ export default defineCommand({
     );
     const newTokenAddress = await module.reserveNextAddress(factoryAddr);
 
-    module.setVariable(variable, address(newTokenAddress));
+    output("token", address(newTokenAddress));
 
     return report
       .task(

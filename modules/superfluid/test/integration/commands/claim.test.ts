@@ -51,7 +51,7 @@ describeCommand("claim", {
     {
       description:
         "Claim a member's accrued pool earnings without connecting them",
-      code: `superfluid:create-pool $rewards xDAIx
+      code: `superfluid:create-pool xDAIx => [$rewards]
 superfluid:set-units 1 to 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71 in $rewards
 superfluid:claim from $rewards --for 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71`,
     },

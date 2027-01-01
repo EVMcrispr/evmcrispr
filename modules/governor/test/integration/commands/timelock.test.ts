@@ -55,7 +55,7 @@ describeCommand("timelock-schedule", {
     },
     {
       name: "should bind the operation id to the optional variable",
-      script: `governor:timelock-schedule $opId ${TIMELOCK} 86400 --salt ${SALT} ${BLOCK}`,
+      script: `governor:timelock-schedule ${TIMELOCK} 86400 --salt ${SALT} ${BLOCK} => [$opId]`,
       validate: (_result, interpreter) => {
         const bound = interpreter.getBinding("$opId", BindingsSpace.USER);
         expect(bound).to.equal(

@@ -99,7 +99,7 @@ exec ${target} "f() returns (uint256)" -> [$amount!]
   it("accepts refusal captures inside a smart batch", async () => {
     expect(
       await diagnostics(
-        `batch !(\nexec ${target} "x()" -/> Failure()\nexec ${target} "y()" -?/> $e\n)`,
+        `batch !(\nexec ${target} "x()" =!> Failure()\nexec ${target} "y()" =?!> $e\n)`,
       ),
     ).toEqual([]);
   });

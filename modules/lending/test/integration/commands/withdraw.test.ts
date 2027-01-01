@@ -47,7 +47,7 @@ sim:fork --using revm --on mainnet (
   exec $weth deposit() --value 10e18
   exec $weth approve(address,uint256) $comet 10e18
   exec $comet supply(address,uint256) $weth 10e18
-  lending:withdraw 500e6 $usdc --using CompoundV3 -?/> $refused
+  lending:withdraw 500e6 $usdc --using CompoundV3 =?!> $refused
   sim:expect @bool(@get($comet "borrowBalanceOf(address)(uint256)" @me) == 0)
   sim:expect $refused
   lending:borrow 500e6 $usdc --using CompoundV3

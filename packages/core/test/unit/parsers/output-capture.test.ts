@@ -35,7 +35,7 @@ describe("=> [...] after a command", () => {
 
   it("goes with the captures of a refusal", () => {
     const { command, errors } = read(
-      "wait for $order => [_ $got] -?/> Expired $expired",
+      "wait for $order => [_ $got] =?!> Expired $expired",
     );
     expect(errors).toEqual([]);
     expect(command.outputCapture).toEqual([null, "got"]);

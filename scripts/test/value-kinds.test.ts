@@ -38,7 +38,7 @@ for (const [mod, script, reason] of [
   ["aragonosx", "aragonosx:connect $b (\nprint hello\n)", /string or address/],
   [
     "safe",
-    'safe:propose-offline $p @me "0xabc" --nonce 1',
+    'safe:propose-offline @me "0xabc" --nonce 1 => [$p]',
     /messages have no nonce/,
   ],
   ["ens", 'ens:renew "0xabc" 1y', /0xabc.eth cannot be renewed/],
@@ -202,7 +202,7 @@ it("encodes fixed constructor inputs with live creation code", async () => {
   await run(
     "contracts",
     `batch !(
-contracts:deploy $result @me::!{initCode()(bytes)} --create3 1 --constructor "constructor(address,bytes)" --constructor-args [@me 0x1234]
+contracts:deploy @me::!{initCode()(bytes)} --create3 1 --constructor "constructor(address,bytes)" --constructor-args [@me 0x1234] => [$result]
 )`,
   );
 });
@@ -210,7 +210,7 @@ it("checks bytecode inside a compilation before deploying it", async () => {
   await expect(
     run(
       "contracts",
-      "contracts:deploy $result [@str(0x6000) hello name compiler] --create2 1",
+      "contracts:deploy [@str(0x6000) hello name compiler] --create2 1 => [$result]",
     ),
   ).rejects.toThrow(/bytecode/);
 });

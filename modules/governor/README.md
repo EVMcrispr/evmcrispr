@@ -15,11 +15,11 @@ load governor
 | [governor:cancel](src/commands/cancel.md) | Cancel a pending Governor proposal (only its proposer, before voting starts). Takes the same description and action block used in governor:propose. |
 | [governor:delegate](src/commands/delegate.md) | Delegate the votes of `token` to `delegatee`. Moves the voting power that the connected account holds in an ERC20Votes/ERC721Votes token. |
 | [governor:execute](src/commands/execute.md) | Execute a succeeded (and queued, if the Governor uses a timelock) proposal. Takes the same description and action block used in governor:propose. |
-| [governor:propose](src/commands/propose.md) | Create a Governor proposal from a block of commands: each action in the block becomes one of the proposal calls. Optionally binds the proposal id to a variable. |
+| [governor:propose](src/commands/propose.md) | Create a Governor proposal from a block of commands: each action in the block becomes one of the proposal calls. |
 | [governor:queue](src/commands/queue.md) | Queue a succeeded Governor proposal into its timelock. Takes the same description and action block used in governor:propose. |
 | [governor:timelock-cancel](src/commands/timelock-cancel.md) | Cancel scheduled operation `operationId`. The operation is pending in a TimelockController, and the sender needs its CANCELLER_ROLE. |
 | [governor:timelock-execute](src/commands/timelock-execute.md) | Execute a ready TimelockController operation. Takes the same action block, predecessor and salt used in governor:timelock-schedule. |
-| [governor:timelock-schedule](src/commands/timelock-schedule.md) | Schedule a batch of actions on a TimelockController. Optionally binds the operation id to a variable for later state checks or cancellation. |
+| [governor:timelock-schedule](src/commands/timelock-schedule.md) | Schedule a batch of actions on a TimelockController. |
 | [governor:vote](src/commands/vote.md) | Cast a vote on an active Governor proposal. |
 
 ## Helpers

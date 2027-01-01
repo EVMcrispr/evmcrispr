@@ -30,7 +30,7 @@ describeCommand("disconnect-pool", {
       script: `load sim
 sim:fork --using anvil (
   sim:set-balance @me 100e18
-  superfluid:create-pool $pool xDAIx
+  superfluid:create-pool xDAIx => [$pool]
   superfluid:connect-pool $pool
   superfluid:disconnect-pool $pool
   sim:expect @bool(@superfluid:connected($pool @me) == false)
@@ -45,7 +45,7 @@ sim:fork --using anvil (
     {
       description:
         "Disconnect from a pool (earnings keep accruing, claim later)",
-      code: `superfluid:create-pool $rewards xDAIx
+      code: `superfluid:create-pool xDAIx => [$rewards]
 superfluid:connect-pool $rewards
 superfluid:disconnect-pool $rewards`,
     },

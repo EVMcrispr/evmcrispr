@@ -24,7 +24,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [safe:add-owner](src/commands/add-owner.md) | Add an owner to the Safe, optionally updating the threshold (keeps the current one by default). |
 | [safe:change-threshold](src/commands/change-threshold.md) | Change the signature threshold of the Safe. |
 | [safe:confirm](src/commands/confirm.md) | Confirm a Safe transaction or Safe message queued on the Safe Transaction Service, as an owner or through an owner Safe. |
-| [safe:confirm-offline](src/commands/confirm-offline.md) | Sign a Safe transaction or Safe message as an owner, or through an owner Safe, and bind the signed JSON to a variable without posting it to the Safe Transaction Service. |
+| [safe:confirm-offline](src/commands/confirm-offline.md) | Sign a Safe transaction or Safe message as an owner, or through an owner Safe, without posting it to the Safe Transaction Service. |
 | [safe:confirm-onchain](src/commands/confirm-onchain.md) | Confirm a Safe transaction or Safe message on-chain with approveHash, as an owner or through an owner Safe you complete alone, instead of signing it off-chain. |
 | [safe:delegate](src/commands/delegate.md) | Add or remove an account that proposes Safe transactions on the Safe Transaction Service on behalf of the connected owner, without confirming them. |
 | [safe:delegate-exec](src/commands/delegate-exec.md) | Call a contract function via DELEGATECALL from the Safe. The code runs in the storage context of the Safe — only use audited libraries you trust. |
@@ -36,7 +36,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [safe:install-scope-guard](src/commands/install-scope-guard.md) | Deploy a Zodiac ScopeGuard owned by the Safe and set it as the transaction guard of the Safe, limiting which targets and functions owners can call. |
 | [safe:new](src/commands/new.md) | Deploy a Safe v1.5.0 at an address determined by the deployment contracts, owners, threshold and salt. |
 | [safe:propose](src/commands/propose.md) | Queue a Safe transaction, rejection or Safe message on the Safe Transaction Service: a command block, cancel or a message, signed by the wallet as an owner (its confirmation) or a delegate, or signed JSON. |
-| [safe:propose-offline](src/commands/propose-offline.md) | Create an unsigned Safe transaction, rejection or Safe message without the Safe Transaction Service and bind its JSON to a variable, for owners to sign with safe:confirm-offline. |
+| [safe:propose-offline](src/commands/propose-offline.md) | Create an unsigned Safe transaction, rejection or Safe message without the Safe Transaction Service, for owners to sign with safe:confirm-offline. |
 | [safe:remove-guard](src/commands/remove-guard.md) | Remove the transaction guard of the Safe, or with --module its module guard (Safe v1.5.0 or later). |
 | [safe:remove-owner](src/commands/remove-owner.md) | Remove an owner from the Safe, lowering the threshold if it would exceed the remaining owners. |
 | [safe:set-fallback-handler](src/commands/set-fallback-handler.md) | Set the fallback handler contract of the Safe. |

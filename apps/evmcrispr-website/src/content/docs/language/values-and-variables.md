@@ -48,7 +48,7 @@ set $names @keys($inputs)      # ["a" "b"]
 set $signals @values($inputs)  # [3 11]
 set $a @lookup($inputs a)      # 3
 
-circom:prove $proof --wasm ipfs://QmWasm --zkey ipfs://QmZkey --inputs $inputs
+circom:prove --wasm ipfs://QmWasm --zkey ipfs://QmZkey --inputs $inputs => [$proof]
 ```
 
 ## Arithmetic & Boolean Expressions

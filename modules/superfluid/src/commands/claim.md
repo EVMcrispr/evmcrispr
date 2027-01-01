@@ -31,7 +31,7 @@ superfluid:claim <from> <pool>
 
 ```evml
 # Claim a member's accrued pool earnings without connecting them
-superfluid:create-pool $rewards xDAIx
+superfluid:create-pool xDAIx => [$rewards]
 superfluid:set-units 1 to 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71 in $rewards
 superfluid:claim from $rewards --for 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71
 ```

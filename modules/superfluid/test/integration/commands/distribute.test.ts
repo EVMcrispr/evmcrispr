@@ -48,7 +48,7 @@ describeCommand("distribute", {
     {
       description:
         "Distribute 400 xDAIx instantly to all pool members, pro-rata to units",
-      code: `superfluid:create-pool $rewards xDAIx
+      code: `superfluid:create-pool xDAIx => [$rewards]
 superfluid:set-units 1 to 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71 in $rewards
 superfluid:distribute 400e18 xDAIx to $rewards`,
     },

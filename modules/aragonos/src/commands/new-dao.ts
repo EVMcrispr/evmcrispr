@@ -43,13 +43,16 @@ export default defineCommand({
   name: "new-dao",
   description: "Create a new Aragon DAO and register it with an ENS name.",
   args: [
-    { name: "variable", type: "variable", description: "Variable name" },
     { name: "daoName", type: "string", description: "ENS name for the DAO" },
   ],
+  outputs: [
+    { name: "dao", type: "address", description: "The address the DAO gets" },
+  ],
+  outputWasFirst: true,
   async run(
     module: AragonOS,
-    { variable, daoName: { value: daoName } },
-    { report },
+    { daoName: { value: daoName } },
+    { report, output },
   ) {
     const provider = await module.getClient();
 
@@ -77,7 +80,7 @@ export default defineCommand({
     }
     const newDaoAddress = await module.reserveNextAddress(daoFactory);
 
-    module.setVariable(variable, address(newDaoAddress));
+    output("dao", address(newDaoAddress));
 
     const registerName = await registerAragonId(module, daoName, newDaoAddress);
 

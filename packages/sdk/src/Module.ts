@@ -278,8 +278,8 @@ export abstract class Module {
     });
   }
 
-  /** Set a variable of the script, as `set $name value` does: for a command
-   *  that stores what it made in a `variable` argument. */
+  /** Set a variable of the script, as `set $name value` does. What a command
+   *  makes is one of its `outputs` instead. */
   setVariable(name: string, value: Value): void {
     this.bindingsManager.setBinding(
       name,

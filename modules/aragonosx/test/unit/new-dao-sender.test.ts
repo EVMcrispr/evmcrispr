@@ -32,7 +32,6 @@ it("predicts the DAO as the account that creates it", async () => {
         return { result: [DAO, []] };
       },
     }),
-    setVariable: () => {},
     setCachedDao: () => {},
   };
   const report = { task: () => ({ send: async () => [] }) };
@@ -40,10 +39,7 @@ it("predicts the DAO as the account that creates it", async () => {
     module as never,
     {
       name: "new-dao",
-      args: [
-        { type: NodeType.VariableIdentifier, value: "$dao" },
-        { type: NodeType.Bareword, value: REPO },
-      ],
+      args: [{ type: NodeType.Bareword, value: REPO }],
       opts: [],
     } as never,
     {

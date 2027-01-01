@@ -2,24 +2,48 @@
 title: Captures
 ---
 
-Captures pull data out of a command line into script variables: the hash of
-its transaction (`$>`, `$*>`), the events that transaction emitted (`->`), or
-the failure it ran into.
+Captures pull data out of a command line into script variables: what the
+command gives (`=>`), the hash of its transaction (`$>`, `$*>`), the events that
+transaction emitted (`->`), or the failure it ran into.
+
+## What a command gives
+
+`=> [$name]` at the end of a line, after its options and its block, names what
+the command gives: the address of a new contract, a signature, an order. The
+**Outputs** section of its reference page lists them in order, and `_` skips
+one:
+
+```evml
+load contracts
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe => [$vault]
+sign "hello" => [$signature]
+```
+
+A line that fails gives nothing: its names have no value after it.
+
+`sign`, `contracts:deploy`, `aragonos:new-dao`, `aragonos:new-token` and
+`aragonos:install` used to take that name as their first argument. They still
+do, and the editor says how the line is written now. A line of theirs whose
+first argument is a variable and that could be read both ways is the old one,
+so add `=> [_]` when you do not want a name.
+
+## Failures
 
 A line can fail at two different times, and each timing has its own arrow.
 It can **refuse** while the script is being prepared — a declared error, a
 helper that cannot answer, a failed preflight, a missing argument — and
 nothing is sent. Or its transaction can **revert** on chain, after it was
-sent. `-/>` and `-?/>` capture a refusal; `-!>` and `-?!>` capture a revert.
+sent. `=!>` and `=?!>` capture a refusal; `-!>` and `-?!>` capture a revert.
 
 | Timing | Required | Optional |
 |---|---|---|
-| Build time, before anything is sent | `-/>` | `-?/>` |
+| Build time, before anything is sent | `=!>` | `=?!>` |
 | On chain, after the transaction executes | `-!>` | `-?!>` |
 
-The `!` keeps the meaning it has in `@helper!`, `::!` and `batch !(...)`: on chain.
-The `/` strikes the arrow through — the line was cut off before it reached
-the chain. The `?` makes the failure optional either way.
+The arrows that start with `=` are about the command: `=>` what it gives, `=!>`
+that it refused. Those that start with `-` are about the chain: `->` what a
+transaction emitted, `-!>` that it reverted. The `?` makes the failure optional
+either way.
 
 The two families never compete for one failure. A line that refuses is judged
 by its refusal clauses only; a line that sends and reverts, by its revert
@@ -41,7 +65,7 @@ never by matching message text:
 
 ```evml novalidate
 loop $token of @token:holdings(@sender) (
-  cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded
+  cow:twap max $token to $usdc --parts 4 --every 1800 --price-protection 1 => [$order] =?!> SameToken =?!> BelowMinimum =?!> NoBalance =?!> Unfunded
 )
 ```
 
@@ -52,7 +76,7 @@ A declared error carries its fields the same way a contract's custom error
 does, so the destructure works identically, and `_` skips a field:
 
 ```evml novalidate
-cow:twap $order max $gno to $usdc --parts 4 --every 1800 --min 1 -?/> BelowMinimum [$minimum]
+cow:twap max $gno to $usdc --parts 4 --every 1800 --min 1 => [$order] =?!> BelowMinimum [$minimum]
 ```
 
 A **bare** name after a refusal arrow is resolved **only** against the
@@ -60,7 +84,7 @@ declarations of the line: the command's own, then those of every helper
 reachable in its arguments and options. A contract's custom error never
 answers to a bare name there, and a declared name never answers to a bare
 name after a revert arrow. An inline signature skips the lookup on either
-side, so `-?/> Unauthorized(address)` does decode a chain-shaped refusal —
+side, so `=?!> Unauthorized(address)` does decode a chain-shaped refusal —
 the revert of an inline `::{…}` read, for instance.
 
 Declarations list a module's **supported refusals, not every possible
@@ -75,24 +99,24 @@ A helper declares errors the same way, and raises them while the command line
 evaluates its arguments. The capture belongs to the command line — a helper
 only ever runs as part of one — and it is a refusal of that line.
 
-Permit the refusal with `-?/>` — the line may also succeed, and the script
+Permit the refusal with `=?!>` — the line may also succeed, and the script
 carries on either way:
 
 ```evml
 load token
 set $safe 0x44fA8E6f47987339850636F88629646662444217
 
-set $tokens @token:holdings($safe) -?/> NoExplorer
+set $tokens @token:holdings($safe) =?!> NoExplorer
 ```
 
-Or require it with `-/>`, where a successful line is an assertion failure
+Or require it with `=!>`, where a successful line is an assertion failure
 ("expected the line to refuse, but it succeeded"):
 
 ```evml
 load token
 set $safe 0x44fA8E6f47987339850636F88629646662444217
 
-set $tokens @token:holdings($safe) -/> NoExplorer [$chain]
+set $tokens @token:holdings($safe) =!> NoExplorer [$chain]
 ```
 
 When a helper's refusal is captured, the command body never runs: `set` does
@@ -104,23 +128,23 @@ destructure:
 
 ```evml novalidate
 # Failure(first second) — bind the second field to $x.
-set $x @gonnaFail -/> Failure [_ $x]
+set $x @gonnaFail =!> Failure [_ $x]
 ```
 
 ### Any refusal at all
 
 Leave the name out and the clause takes **any** capturable failure raised
 before sending: a declared error of the command or of a helper on the line, or
-an ordinary failure the command raises itself. `-?/> $e` turns `true`, and
-`-?/> [$reason]` receives the message written where the failure was raised.
+an ordinary failure the command raises itself. `=?!> $e` turns `true`, and
+`=?!> [$reason]` receives the message written where the failure was raised.
 
 ```evml novalidate
 loop $token of @token:holdings(@sender) (
-  cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> $skipped
+  cow:twap max $token to $usdc --parts 4 --every 1800 --price-protection 1 => [$order] =?!> $skipped
 )
 ```
 
-A blanket `-?/> $skipped` swallows a lot, though — a bad option value and a
+A blanket `=?!> $skipped` swallows a lot, though — a bad option value and a
 token the command genuinely cannot serve read the same. Named declared errors
 are the precise version of that loop.
 
@@ -132,14 +156,14 @@ transaction:
 ```evml
 set $c 0x44fA8E6f47987339850636F88629646662444217
 
-exec $c "withdraw(uint256)" $c::{limitOf(address)(uint256) @me} -?/> $unavailable
+exec $c "withdraw(uint256)" $c::{limitOf(address)(uint256) @me} =?!> $unavailable
 ```
 
 ### Refusals on commands that send nothing
 
 Refusal captures work on commands that send no transaction at all, such as
 `set`: an optional flag reads `false` when the line succeeds, and a required
-`-/>` fails the script because the line succeeded.
+`=!>` fails the script because the line succeeded.
 
 ### Refusals inside blocks
 
@@ -160,7 +184,7 @@ set $tokens @token:holdings($safe)
 
 safe:execute $safe (
   loop $token of $tokens (
-    cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded
+    cow:twap max $token to $usdc --parts 4 --every 1800 --price-protection 1 => [$order] =?!> SameToken =?!> BelowMinimum =?!> NoBalance =?!> Unfunded
   )
 )
 ```
@@ -222,7 +246,7 @@ with no data to decode — can match, since there is no name to resolve.
 A declared name is not in that source. If the line's command or one of its
 helpers declares an error with the same name, spelling it bare after a revert
 arrow is an error — `"SameToken" is a refusal declared by this line; capture
-it with -/> or -?/>`. When the contract really does revert with an error of
+it with =!> or =?!>`. When the contract really does revert with an error of
 that name, spell the signature inline (`-?!> SameToken(uint256)`) and the
 clause reads it from the ABI.
 
@@ -244,7 +268,7 @@ untouched, with its own message and location, and the revert flags stay unset.
 commands dispatch a transaction from inside their body — `giveth:donate`,
 `token:permit`, `safe:propose`, `std:sign` — so a revert there surfaces while
 the line is still running and counts as a refusal of the line. Catch it with a
-generic `-?/> $e`, or with an inline signature after a refusal arrow, not with
+generic `=?!> $e`, or with an inline signature after a refusal arrow, not with
 a revert capture.
 
 ### Reverts cannot be caught inside a block
@@ -292,7 +316,7 @@ set $c 0x44fA8E6f47987339850636F88629646662444217
 exec $c "deny()" -?!> Unauthorized() $denied -?!> Error(string) [$reason]
 ```
 
-A required clause makes failure required for its own family: any `-/>` on the
+A required clause makes failure required for its own family: any `=!>` on the
 line requires the line to refuse, any `-!>` requires its transaction to
 revert. When every clause is optional and the line succeeds, all their flags
 read `false`.
@@ -306,11 +330,11 @@ the revert clauses are consulted against the transaction's outcome:
 load token
 set $c 0x44fA8E6f47987339850636F88629646662444217
 
-exec $c "withdraw(uint256)" @token:amount(DAI 1) -?/> $refused -?!> Error(string) [$reason]
+exec $c "withdraw(uint256)" @token:amount(DAI 1) =?!> $refused -?!> Error(string) [$reason]
 ```
 
 Requiring both is a contradiction — a line cannot refuse before sending *and*
-revert after — so `-/>` together with `-!>` is rejected before the script
+revert after — so `=!>` together with `-!>` is rejected before the script
 runs. Requiring one while permitting the other is fine.
 
 ### When nothing matches
@@ -325,7 +349,7 @@ a named clause that did not match never reports a decoding error of its own.
 Matching needs the selector *and* a payload that decodes, so a declared
 `SameToken()` matches a raised `SameToken()` but never `SameToken(uint256)`.
 
-Spell the signature to pick one exactly — `-/> SameToken(uint256)`. You have
+Spell the signature to pick one exactly — `=!> SameToken(uint256)`. You have
 to when two declarations on the same line share a name with different
 signatures: that bare name is ambiguous and the script stops before the line
 runs. A bare *contract* error name matches whichever overload reverted, so
@@ -346,7 +370,7 @@ refusal truncates the plan to the failing line's checkpoint.
 
 Only what a module declares is part of its contract. A helper failure that is
 not declared — a missing variable, a typo in a helper name, a read that
-reverts inside the helper — is a script error, and neither `-?/> $e` nor
+reverts inside the helper — is a script error, and neither `=?!> $e` nor
 `-?!> $e` swallows it. Control-flow signals (`break`, `continue`, `return`,
 `exit`) are not errors and pass through untouched.
 

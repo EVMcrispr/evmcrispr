@@ -58,7 +58,7 @@ ${body}
 
     it("verifies a matching deploy locally without Etherscan", async () => {
       const { done, logs } = run(
-        `  contracts:deploy $c @contracts:solidity('${SRC}')
+        `  contracts:deploy @contracts:solidity('${SRC}') => [$c]
   contracts:verify $c --source @contracts:solidity('${SRC}')`,
       );
       await done;
@@ -69,7 +69,7 @@ ${body}
 
     it("fails the dry-run when the source does not match the deployed code", async () => {
       const { done } = run(
-        `  contracts:deploy $c @contracts:solidity('${SRC}')
+        `  contracts:deploy @contracts:solidity('${SRC}') => [$c]
   contracts:verify $c --source @contracts:solidity('${OTHER_SRC}')`,
       );
       let caught: Error | undefined;
@@ -84,7 +84,7 @@ ${body}
 
     it("masks immutables set by the constructor", async () => {
       const { done, logs } = run(
-        `  contracts:deploy $c @contracts:solidity('${IMMUT_SRC}') --constructor "constructor(uint256)" --constructor-args [42]
+        `  contracts:deploy @contracts:solidity('${IMMUT_SRC}') --constructor "constructor(uint256)" --constructor-args [42] => [$c]
   contracts:verify $c --source @contracts:solidity('${IMMUT_SRC}')`,
       );
       await done;

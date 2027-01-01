@@ -9,7 +9,7 @@ import { evml, Interpreter } from "../../../src/index";
 
 // A command that refuses to run in the first place (a failed preflight, an
 // invalid amount, a missing argument) is observed by the line's refusal
-// captures (`-?/>` / `-/>`); its revert captures (`-?!>` / `-!>`) only ever
+// captures (`=?!>` / `=!>`); its revert captures (`-?!>` / `-!>`) only ever
 // see a sent transaction. These tests pin the refusal side.
 describe("Interpreter - error captures on command failures", () => {
   const ACCOUNT = "0x000000000000000000000000000000000000dEaD";
@@ -54,20 +54,20 @@ describe("Interpreter - error captures on command failures", () => {
     return { seen, returned, binding };
   };
 
-  it("-?/> $var is true when the command fails before sending", async () => {
-    const { seen, returned, binding } = await run(`${FAILING} -?/> $failed`);
+  it("=?!> $var is true when the command fails before sending", async () => {
+    const { seen, returned, binding } = await run(`${FAILING} =?!> $failed`);
     expect(binding("$failed")).toBe(true);
     expect(seen.length).toBe(0);
     expect(returned.length).toBe(0);
   });
 
-  it("-?/> [$reason] binds the failure message", async () => {
-    const { binding } = await run(`${FAILING} -?/> [$reason]`);
+  it("=?!> [$reason] binds the failure message", async () => {
+    const { binding } = await run(`${FAILING} =?!> [$reason]`);
     expect(String(binding("$reason"))).toMatch(/expects 2 arguments, got 1/);
   });
 
-  it("-/> $var accepts a command failure as the expected error", async () => {
-    const { binding } = await run(`${FAILING} -/> $failed`);
+  it("=!> $var accepts a command failure as the expected error", async () => {
+    const { binding } = await run(`${FAILING} =!> $failed`);
     expect(binding("$failed")).toBe(true);
   });
 
@@ -77,11 +77,11 @@ describe("Interpreter - error captures on command failures", () => {
   it("an unmatched named capture propagates the original failure", async () => {
     const { binding, exec } = session();
     await expect(
-      exec(`${FAILING} -?/> Unauthorized() $denied`),
+      exec(`${FAILING} =?!> Unauthorized() $denied`),
     ).rejects.toThrow(/expects 2 arguments, got 1/);
     expect(binding("$denied")).toBeUndefined();
 
-    await expect(run(`${FAILING} -/> Unauthorized()`)).rejects.toThrow(
+    await expect(run(`${FAILING} =!> Unauthorized()`)).rejects.toThrow(
       /expects 2 arguments, got 1/,
     );
   });
@@ -89,7 +89,7 @@ describe("Interpreter - error captures on command failures", () => {
   it("the propagated failure keeps its location and cause", async () => {
     let thrown: unknown;
     try {
-      await run(`${FAILING} -?/> Unauthorized() $denied`);
+      await run(`${FAILING} =?!> Unauthorized() $denied`);
     } catch (err) {
       thrown = err;
     }
@@ -102,7 +102,7 @@ describe("Interpreter - error captures on command failures", () => {
 
   it("the script continues after a captured failure", async () => {
     const { seen, binding } = await run(
-      `${FAILING} -?/> $failed\nset $after 1\n${WORKING}`,
+      `${FAILING} =?!> $failed\nset $after 1\n${WORKING}`,
     );
     expect(binding("$failed")).toBe(true);
     expect(binding("$after")?.toString()).toBe("1");
@@ -127,14 +127,14 @@ describe("Interpreter - error captures on command failures", () => {
 
   it("a required refusal on a line that composes fails before sending", async () => {
     const { seen, exec } = session();
-    await expect(exec(`${WORKING} -/> $failed`)).rejects.toThrow(
+    await expect(exec(`${WORKING} =!> $failed`)).rejects.toThrow(
       "expected the line to refuse, but it succeeded",
     );
     expect(seen.length).toBe(0);
   });
 
   it("an optional refusal flag clears when the line composes and sends", async () => {
-    const { seen, binding } = await run(`${WORKING} -?/> $failed`);
+    const { seen, binding } = await run(`${WORKING} =?!> $failed`);
     expect(binding("$failed")).toBe(false);
     expect(seen.length).toBe(1);
   });

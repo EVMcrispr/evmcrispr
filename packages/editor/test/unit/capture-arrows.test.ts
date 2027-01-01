@@ -4,8 +4,8 @@ import grammar from "../../src/grammars/evml.tmLanguage.json";
 import { evmlTheme } from "../../src/grammars/evml-theme";
 
 /** The four error-capture arrows, longest first — the order a scanner has
- *  to try them in so `-?/>` is never read as `-?` followed by `/>`. */
-const ARROWS = ["-?/>", "-/>", "-?!>", "-!>"] as const;
+ *  to try them in so `=?!>` is never read as `-?` followed by `/>`. */
+const ARROWS = ["=?!>", "=!>", "-?!>", "-!>"] as const;
 
 describe("capture arrows", () => {
   const patterns = grammar.repository.operator.patterns as {
@@ -16,10 +16,10 @@ describe("capture arrows", () => {
   it("gives each capture arrow its own tmLanguage operator scope", () => {
     const byArrow = (arrow: string) =>
       patterns.find((p) => new RegExp(`^(?:${p.match})$`).test(arrow));
-    expect(byArrow("-?/>")?.name).toBe(
+    expect(byArrow("=?!>")?.name).toBe(
       "keyword.operator.refusal-capture-optional.evml",
     );
-    expect(byArrow("-/>")?.name).toBe("keyword.operator.refusal-capture.evml");
+    expect(byArrow("=!>")?.name).toBe("keyword.operator.refusal-capture.evml");
     expect(byArrow("-?!>")?.name).toBe(
       "keyword.operator.error-capture-optional.evml",
     );
@@ -29,7 +29,7 @@ describe("capture arrows", () => {
   it("matches every arrow whole, longest first", () => {
     for (const arrow of ARROWS) {
       // The first pattern that matches at the start of the arrow has to
-      // consume all of it — otherwise `-?/>` highlights as two tokens.
+      // consume all of it — otherwise `=?!>` highlights as two tokens.
       const first = patterns.find((p) =>
         new RegExp(`^(?:${p.match})`).test(arrow),
       );
@@ -45,8 +45,8 @@ describe("capture arrows", () => {
     const arrowIndex = patterns.findIndex((p) =>
       new RegExp(`^(?:${p.match})$`).test("->"),
     );
-    expect(indexOfArrow("-?/>")).toBeLessThan(indexOfArrow("-/>"));
-    expect(indexOfArrow("-/>")).toBeLessThan(indexOfArrow("-?!>"));
+    expect(indexOfArrow("=?!>")).toBeLessThan(indexOfArrow("=!>"));
+    expect(indexOfArrow("=!>")).toBeLessThan(indexOfArrow("-?!>"));
     expect(indexOfArrow("-?!>")).toBeLessThan(indexOfArrow("-!>"));
     expect(indexOfArrow("-!>")).toBeLessThan(arrowIndex);
   });

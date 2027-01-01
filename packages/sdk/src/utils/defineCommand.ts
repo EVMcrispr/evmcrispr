@@ -44,6 +44,7 @@ import {
   experimentalDisabledMessage,
   isExperimentalEnabled,
 } from "./experimental";
+import type { OutputWasFirst } from "./formerOutput";
 import type { PassedOn } from "./passOn";
 import {
   type ArgDef,
@@ -143,6 +144,9 @@ export interface CommandConfig<
   /** What it gives, for a script to name with `=> [$name]` after the line.
    *  `run` leaves each with `output`. */
   outputs?: OutputDef[];
+  /** Its only output was its first argument, `$name`, before it was named
+   *  after the line: what becomes of a script that still says so. */
+  outputWasFirst?: OutputWasFirst;
   /**
    * The named ways this command refuses to run, raised with `fail` and
    * captured by scripts with `-?!> Name [$field]`. Validated and deeply
@@ -309,9 +313,8 @@ export function defineCommand<
         // `def return` depends on the conditions inside its definition only.
         !(config.name === "def" && c.args.length === 1) &&
         (config.smartSupport?.kind !== "runtime" ||
-          (argDefs.some((arg) => arg.type === "variable") &&
-            config.name !== "set" &&
-            config.name !== "loop"))
+          // Its output is known before the condition is.
+          config.outputs?.some((o) => o.type !== "task" && !o.waited))
       )
         throw new ErrorException(
           `command "${config.name}" cannot perform build-time operations inside a runtime conditional`,
@@ -610,6 +613,7 @@ export function defineCommand<
     argDefs,
     optDefs,
     ...(config.outputs ? { outputs: config.outputs } : {}),
+    outputWasFirst: config.outputWasFirst,
     errors,
     completions: config.completions,
     description: config.description,

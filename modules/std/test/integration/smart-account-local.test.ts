@@ -738,7 +738,7 @@ token:disperse ${protocol} ${protocol}::!{recipients()(address[])} [3 4] --max-r
       it(`deploys CREATE3 with live bytecode, value and the constructor signature ${signature}`, async () => {
         await submit(`
 exec ${target} "setValue(uint256)" 7
-contracts:deploy $child ${protocol}::!{creationCode()(bytes)} --via ${protocol} --create3 0x${"00".repeat(31)}${salt} --constructor "${signature}" --constructor-args [${target}::!{getValue()(uint256)}] --value ${target}::!{getValue()(uint256)}
+contracts:deploy ${protocol}::!{creationCode()(bytes)} --via ${protocol} --create3 0x${"00".repeat(31)}${salt} --constructor "${signature}" --constructor-args [${target}::!{getValue()(uint256)}] --value ${target}::!{getValue()(uint256)} => [$child]
 assert $child::!{amount()(uint256)} == 7
 assert @balance!(ETH $child) == 7
 `);

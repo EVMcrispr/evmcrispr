@@ -34,7 +34,7 @@ describe("TWAP > creation preflight", () => {
   // The Safe the orders are placed from; the wallet is its only owner.
   let safe: Address;
   const source = (opts: string) =>
-    `cow:twap $order 12e18 ${WXDAI} to ${GNO} --parts 3 --every 3600 ${opts}`;
+    `cow:twap 12e18 ${WXDAI} to ${GNO} --parts 3 --every 3600 ${opts} => [$order]`;
   const salt = BigInt(Date.now());
   /** Deploys the Safe again when a simulation reset the chain under it. */
   async function ensureSafe() {
@@ -157,7 +157,7 @@ describe("TWAP > creation preflight", () => {
   it("refuses a part below the network minimum with BelowMinimum", async () => {
     // 0.1 WXDAI per part is 0.1 USDC at the mocked native prices, below
     // Gnosis' 1 USDC minimum.
-    const small = `cow:twap $order 3e17 ${WXDAI} to ${GNO} --parts 3 --every 3600 --min 1`;
+    const small = `cow:twap 3e17 ${WXDAI} to ${GNO} --parts 3 --every 3600 --min 1 => [$order]`;
     await expectDeclaredFailure(
       () => run(small),
       { name: "BelowMinimum", fields: { minimum: 1_000000 } },
@@ -165,15 +165,17 @@ describe("TWAP > creation preflight", () => {
       /1 USDC-equivalent minimum/,
     );
     // The field is what the script destructures, in USDC base units.
-    const { interpreter } = await run(`${small} -?/> BelowMinimum [$minimum]`);
+    const { interpreter } = await run(`${small} =?!> BelowMinimum [$minimum]`);
     expect(interpreter.getBinding("$minimum", BindingsSpace.USER)).toEqual(
       Num.fromBigInt(1000000n),
     );
   }, 120000);
 
   it("creates an order with parts below the minimum under --allow-small-parts, keeping the live quote", async () => {
-    const small = `cow:twap $order 3e17 ${WXDAI} to ${GNO} --parts 3 --every 3600 --price-protection 0.01`;
-    const { actions } = await run(`${small} --allow-small-parts true`);
+    const small = `cow:twap 3e17 ${WXDAI} to ${GNO} --parts 3 --every 3600 --price-protection 0.01 => [$order]`;
+    const { actions } = await run(
+      small.replace(" =>", " --allow-small-parts true =>"),
+    );
     const schedule = decodeSchedule(plannedTwap(actions).params);
     expect(schedule.partSellAmount).toBe(10n ** 17n);
     expect(schedule.minPartLimit).toBe(
@@ -185,7 +187,7 @@ describe("TWAP > creation preflight", () => {
     });
     // An explicit false is the default: the minimum still applies.
     await expectDeclaredFailure(
-      () => run(`${small} --allow-small-parts false`),
+      () => run(small.replace(" =>", " --allow-small-parts false =>")),
       { name: "BelowMinimum", fields: { minimum: 1_000000 } },
       "a part worth 0.1 USDC",
       /1 USDC-equivalent minimum/,
@@ -211,14 +213,14 @@ describe("TWAP > creation preflight", () => {
       /UnsupportedToken/,
     );
     const { interpreter, actions } = await run(
-      `${source("--min 1")} -?/> NoQuote $skipped`,
+      `${source("--min 1")} =?!> NoQuote $skipped`,
     );
     expect(actions).toEqual([]);
     expect(interpreter.getBinding("$skipped", BindingsSpace.USER)).toBe(true);
   }, 120000);
 
   it("lets a failing quote service through a named capture", async () => {
-    const captured = `${source("--min 1")} -?/> NoQuote -?/> BelowMinimum -?/> SameToken`;
+    const captured = `${source("--min 1")} =?!> NoQuote =?!> BelowMinimum =?!> SameToken`;
     for (const [what, response] of [
       [
         "an upstream outage",

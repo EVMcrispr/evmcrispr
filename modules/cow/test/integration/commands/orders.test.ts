@@ -316,7 +316,7 @@ set [$status [$sold $bought]] @cow:order($order)`,
       expect(message).to.match(/expired/i);
       const captured = createRunner();
       await captured.evm.interpret(
-        `${order} -?/> Expired $expired`,
+        `${order} =?!> Expired $expired`,
         captured.actionCallback,
       );
       expect(
@@ -1170,13 +1170,13 @@ sim:fork --using anvil (
     await fork(
       OPEN_SELL,
       "sim:trigger $order expire",
-      "wait for $order => [$spent $received] -?/> Expired $expired",
+      "wait for $order => [$spent $received] =?!> Expired $expired",
       "sim:expect $expired",
       `sim:expect @bool(@balance(${WXDAI} @me) == $wxdai)`,
       // And by itself when the script lets it pass.
       OPEN_SELL,
       "wait 1h",
-      "wait for $order -/> Expired",
+      "wait for $order =!> Expired",
       `sim:expect @bool(@balance(${GNO} @me) == $gno)`,
     );
   });
@@ -1190,7 +1190,7 @@ sim:fork --using anvil (
         `set $native @balance(${ZERO_ADDRESS} @me)`,
         `cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17 --async true => [$order]`,
         `sim:trigger $order ${event}`,
-        `wait for $order -/> ${refusal}`,
+        `wait for $order =!> ${refusal}`,
         // All but the gas.
         `sim:expect @bool(@balance(${ZERO_ADDRESS} @me) > @num($native - 1e17))`,
       );

@@ -15,14 +15,8 @@ export default defineCommand({
   },
   name: "create-resolver",
   description:
-    "Deploy an ENSv2 resolver (PermissionedResolver) through ENS's VerifiableFactory and bind its predicted address to <variable>. Its admin (the sender by default) gets every role, so it can set records of any name that uses it.",
-  args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the new resolver's address to",
-    },
-  ],
+    "Deploy an ENSv2 resolver (PermissionedResolver) through ENS's VerifiableFactory. Its admin (the sender by default) gets every role, so it can set records of any name that uses it.",
+  args: [],
   opts: [
     {
       name: "admin",
@@ -37,7 +31,14 @@ export default defineCommand({
         "Salt of the resolver's address, with the sender (default: random)",
     },
   ],
-  async run(module: Ens, { variable }, { opts, report }) {
+  outputs: [
+    {
+      name: "resolver",
+      type: "address",
+      description: "The address the resolver gets",
+    },
+  ],
+  async run(module: Ens, _, { opts, report, output }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const sender = (await module.getSender()) as Address;
@@ -58,7 +59,7 @@ export default defineCommand({
       sender,
       opts.salt?.value as Hex | undefined,
     );
-    module.setVariable(variable, address(predicted));
+    output("resolver", address(predicted));
     return report
       .task(phrase("Deploy a resolver at $address", { address: predicted }))
       .send("deploy the resolver", action, { noun: "deployment" });

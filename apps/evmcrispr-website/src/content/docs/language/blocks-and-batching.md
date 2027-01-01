@@ -123,8 +123,8 @@ batch (
 A revert capture belongs on the batch command, not on a line inside it: the
 combined transaction is sent after the block is composed, so an inner line
 cannot observe its revert and the script stops before the block runs. A line
-inside the block can still capture its own build-time refusal with `-/>` /
-`-?/>` — see [Refusal captures](captures.md#refusal-captures).
+inside the block can still capture its own build-time refusal with `=!>` /
+`=?!>` — see [Refusal captures](captures.md#refusal-captures).
 
 ## Nested Batching
 

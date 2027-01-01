@@ -19,7 +19,7 @@ import { gnosis } from "viem/chains";
 import { IDENTITY_MESSAGE } from "../../../src/utils/identity";
 import { ANVIL0_COMMITMENT } from "../../fixtures/vectors";
 
-describe("Semaphore > commands > identity <$variable>", () => {
+describe("Semaphore > commands > identity", () => {
   it("derives the identity from the wallet signature (deterministic per wallet)", async () => {
     const walletClient = getWalletClients()[0];
     const account = walletClient.account!;
@@ -44,7 +44,7 @@ describe("Semaphore > commands > identity <$variable>", () => {
     };
 
     await evm.interpret(
-      "load semaphore\nsemaphore:identity $id",
+      "load semaphore\nsemaphore:identity => [$id]",
       actionCallback,
     );
     bunExpect(signed).toEqual([stringToHex(IDENTITY_MESSAGE)]);
@@ -68,7 +68,7 @@ describeCommand("identity", {
   errorCases: [
     {
       name: "should fail without an execution context",
-      script: "semaphore:identity $id",
+      script: "semaphore:identity => [$id]",
       error: "requires an execution context with wallet access",
     },
   ],

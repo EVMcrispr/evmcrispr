@@ -169,7 +169,7 @@ describe("what is sent is what was written", () => {
   it("C11: an event capture does not go with a required failure", async () => {
     const line = "send @me --value 1 -> Amount(uint256) [$a]";
     await refuses(`${line} -!> $failed`, /event capture/, [receipt]);
-    await refuses(`${line} -/> $failed`, /event capture/, [receipt]);
+    await refuses(`${line} =!> $failed`, /event capture/, [receipt]);
   });
 
   it("V12a: a text is never an operator", async () => {
@@ -279,7 +279,7 @@ describe("whole numbers", () => {
 set $x 2.5
 set $y 4
 set $items [$x $y]
-contracts:deploy $c 0x6000 --constructor "constructor(uint256,uint256)" --constructor-args ${args}`,
+contracts:deploy 0x6000 --constructor "constructor(uint256,uint256)" --constructor-args ${args} => [$c]`,
       );
       expect(diagnostics).toMatchObject([
         { code: "decimals-without-unit", line: 5, severity: "error" },

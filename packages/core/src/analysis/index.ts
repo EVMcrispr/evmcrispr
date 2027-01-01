@@ -41,6 +41,7 @@ import {
   isSpecialArgType,
   nodeMatchesSpecialType,
   noPlainFormMessage,
+  outputAtEnd,
   resolveArgDefIndex,
   selectCaptureErrorAbis,
   unsupportedSmartBlockMessage,
@@ -468,7 +469,8 @@ export class SemanticAnalyzer {
   // --- Pass 1: metadata (imports, def names, all variable definitions) -----
 
   async #collectMeta(body: CommandExpressionNode[]): Promise<void> {
-    for (const c of body) {
+    for (const written of body) {
+      let c = written;
       // Inline `def module` blocks: synthesize a schema under the module
       // name so qualified calls validate; don't descend (their defs are
       // module-scoped, not script-level).
@@ -547,11 +549,12 @@ export class SemanticAnalyzer {
         continue; // don't descend into def bodies
       }
 
+      const cmd = await this.#resolveCommand(written);
+      c = this.#outputAtEnd(written, cmd);
       // Variable definitions from capture clauses.
       this.#collectCaptureDefs(c, this.#meta.everDefined);
 
       // Variable definitions from variable-typed argDefs.
-      const cmd = await this.#resolveCommand(c);
       if (cmd) this.#collectVariableDefs(c, cmd, this.#meta.everDefined);
 
       this.#collectAssignments(c, cmd);
@@ -975,9 +978,10 @@ export class SemanticAnalyzer {
   }
 
   async #checkCommand(
-    c: CommandExpressionNode,
+    written: CommandExpressionNode,
     batchStack: BatchFrame[],
   ): Promise<void> {
+    let c = written;
     const isDef = !c.module && this.#meta.defCommands.has(c.name);
     const imported = c.module
       ? undefined
@@ -1098,7 +1102,8 @@ export class SemanticAnalyzer {
       return;
     }
 
-    const cmd = await this.#resolveCommand(c);
+    const cmd = await this.#resolveCommand(written);
+    c = this.#outputAtEnd(written, cmd, true);
 
     // 2. Unknown command (only when the owning module is loaded and not an
     //    opaque external placeholder).
@@ -1137,6 +1142,7 @@ export class SemanticAnalyzer {
     // 3-6. Schema-driven checks for resolved commands.
     if (cmd) {
       this.#checkArity(c, cmd);
+      this.#checkOutputs(c, cmd);
       this.#checkOptions(c, cmd);
       this.#checkKeywords(c, cmd);
       this.#checkLiteralTypes(c, cmd);
@@ -1351,6 +1357,39 @@ export class SemanticAnalyzer {
           "switch-needs-target",
         ),
       );
+    }
+  }
+
+  /** The line as it is written now: see `outputAtEnd` of the SDK. */
+  #outputAtEnd(
+    c: CommandExpressionNode,
+    cmd: ICommand | undefined,
+    report = false,
+  ): CommandExpressionNode {
+    if (!cmd) return c;
+    try {
+      const { line, former } = outputAtEnd(c, cmd);
+      if (report && former)
+        this.#diagnostics.push(
+          diag(
+            c,
+            `What ${this.#displayName(c)} gives is named after the line now: write \`=> [${former}]\` at its end`,
+            "deprecated-output",
+            "warning",
+          ),
+        );
+      return line;
+    } catch (err) {
+      if (report)
+        this.#diagnostics.push(diag(c, (err as Error).message, "outputs"));
+      // Read as it was meant: nothing else of it is wrong.
+      return {
+        ...c,
+        args: c.args.slice(1),
+        outputCapture: c.outputCapture ?? [
+          String((c.args[0] as { value?: unknown }).value).replace(/^\$/, ""),
+        ],
+      };
     }
   }
 
@@ -2610,6 +2649,7 @@ export class SemanticAnalyzer {
     const checker = new NameChecker({
       isStd: (c, name) => this.#isStd(c, name),
       resolve: (c) => this.#resolveCommand(c),
+      outputAtEnd: (c, cmd) => this.#outputAtEnd(c, cmd),
       variables: (c, cmd) => {
         const names = new Set<string>();
         this.#collectVariableDefs(c, cmd, names);
@@ -2734,7 +2774,8 @@ export class SemanticAnalyzer {
     body: CommandExpressionNode[],
     scope: WrittenScope,
   ): Promise<void> {
-    for (const c of body) {
+    for (const written of body) {
+      let c = written;
       const definition = isDefCommand(c);
       const lineScope = definition ? new WrittenScope() : scope;
       const own = !c.module && this.#meta.defCommands.has(c.name);
@@ -2742,7 +2783,8 @@ export class SemanticAnalyzer {
       const cmd =
         definition || own || synthetic
           ? undefined
-          : await this.#resolveCommand(c);
+          : await this.#resolveCommand(written);
+      c = this.#outputAtEnd(written, cmd);
 
       for (const h of lineHelpers(c)) {
         const owner = this.#helperOwner(h);
@@ -2918,7 +2960,7 @@ export class SemanticAnalyzer {
   }
 
   /**
-   * Error-capture checks by timing. A refusal clause (`-/>`, `-?/>`) names
+   * Error-capture checks by timing. A refusal clause (`=!>`, `=?!>`) names
    * an error the line itself declares: the command's declarations plus
    * those of every helper reachable in its arguments and options — the
    * same union the interpreter resolves against, gathered offline.
@@ -2954,7 +2996,7 @@ export class SemanticAnalyzer {
       const refusal = capture.timing === "refusal";
 
       // Cross-family hints. An inline signature never triggers one: it
-      // carries its own decoding, and `-/> Error(string)` is a legal
+      // carries its own decoding, and `=!> Error(string)` is a legal
       // refusal clause — a read that reverted while the line's arguments
       // were evaluated fails before any send.
       if (capture.errorParams == null) {
@@ -2962,7 +3004,7 @@ export class SemanticAnalyzer {
           this.#diagnostics.push(
             diag(
               capture,
-              `"${errorName}" is a refusal declared by this line; capture it with -/> or -?/>`,
+              `"${errorName}" is a refusal declared by this line; capture it with =!> or =?!>`,
               "refusal-under-revert-arrow",
             ),
           );

@@ -4,7 +4,6 @@ import {
   assertTypedDataIntegers,
   defineCommand,
   ErrorException,
-  NodeType,
   outsideText,
   type Phrase,
   phrase,
@@ -18,8 +17,6 @@ import {
 } from "viem";
 import type Std from "..";
 
-const { VariableIdentifier } = NodeType;
-
 export default defineCommand({
   smartSupport: {
     kind: "incompatible",
@@ -30,7 +27,6 @@ export default defineCommand({
   description: "Sign a message or typed data with the connected wallet.",
   batchable: false,
   args: [
-    { name: "variable", type: "variable", description: "Variable name" },
     {
       name: "message",
       type: "string",
@@ -45,31 +41,16 @@ export default defineCommand({
       description: "EIP-712 typed data JSON string",
     },
   ],
+  outputs: [{ name: "signature", type: "bytes", description: "The signature" }],
+  outputWasFirst: (rest, has) => rest > 0 || has("typed"),
   async run(
     module: Std,
     { message: messageArg },
-    { opts, node, interpreters, report },
+    { opts, interpreters, report, output },
   ) {
     const typedDataJSON = opts.typed?.value;
-    const [varNode] = node.args;
-
-    if (varNode.type !== VariableIdentifier) {
-      throw new ErrorException(
-        "expected a variable identifier as first argument",
-      );
-    }
-
-    // If --typed is provided, only 1 arg needed; otherwise 2
-    if (typedDataJSON !== undefined && node.args.length !== 1) {
-      throw new ErrorException(
-        "sign --typed expects exactly 1 argument (the variable name)",
-      );
-    }
-    if (typedDataJSON === undefined && node.args.length !== 2) {
-      throw new ErrorException(
-        "sign expects exactly 2 arguments (variable and message)",
-      );
-    }
+    if ((typedDataJSON === undefined) === (messageArg === undefined))
+      throw new ErrorException("sign takes a message, or --typed");
 
     const { actionCallback, dispatch } = interpreters;
     if (!actionCallback || !dispatch) {
@@ -82,7 +63,6 @@ export default defineCommand({
       throw new ErrorException(
         "sign cannot request wallet signatures during simulation",
       );
-    const varName = varNode.value;
     let action: WalletAction;
     let title: Phrase | "Sign a message" = "Sign a message";
     let hashes: Phrase | undefined;
@@ -138,6 +118,6 @@ export default defineCommand({
     })) as string;
     task.done("Signed");
 
-    module.setVariable(varName, asBytes(signature));
+    output("signature", asBytes(signature));
   },
 });

@@ -31,15 +31,9 @@ export default defineCommand({
   },
   name: "prove",
   description:
-    "Prove membership in a Semaphore group anonymously, signaling a message nullified per scope, and bind the proof JSON to <variable>. Uses the production ceremony artifacts for the group's tree depth. Requires an identity derived this session (semaphore:identity).",
+    "Prove membership in a Semaphore group anonymously, signaling a message nullified per scope. Uses the production ceremony artifacts for the group's tree depth. Requires an identity derived this session (semaphore:identity).",
   batchable: false,
-  args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the proof JSON to",
-    },
-  ],
+  args: [],
   opts: [
     {
       name: "group",
@@ -64,7 +58,10 @@ export default defineCommand({
         "Identity commitment to prove with (default: the only identity of this session)",
     },
   ],
-  async run(module: Semaphore, { variable }, { opts, report }) {
+  outputs: [
+    { name: "proof", type: "string", description: "The proof, as JSON" },
+  ],
+  async run(module: Semaphore, _, { opts, report, output }) {
     const missing = (["group", "message", "scope"] as const).filter(
       (name) => opts[name] === undefined,
     );
@@ -176,8 +173,8 @@ export default defineCommand({
       },
     );
 
-    module.setVariable(
-      variable,
+    output(
+      "proof",
       text(
         buildProofJson({
           merkleTreeDepth: BigInt(depth),

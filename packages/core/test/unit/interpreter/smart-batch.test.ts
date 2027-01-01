@@ -231,7 +231,7 @@ loop ${control} extra
     }
     const [action] = await evm.interpret(`batch !(
       remember
-      discardread -/> $failed
+      discardread =!> $failed
       reuse
     )`);
     expect(kept[0].scale).toBe(6);
@@ -266,7 +266,7 @@ loop ${control} extra
       });
       const [action] = await evm.interpret(`batch !(
         ${prior ? "remote" : ""}
-        remote -> [$unavailable] -/> $failed
+        remote -> [$unavailable] =!> $failed
         send @me --value 1
       )`);
       const plan = (action as SmartBatchAction).plan;
@@ -311,7 +311,7 @@ loop ${control} extra
     const [action] = await evm.interpret(`batch !(
 loop $i of [1] (
 if @bool!(${target}::!{f()(uint256)} > 0) (
-discard -?/> $failed
+discard =?!> $failed
 )
 exec ${target} "g(uint256)" 7
 )
@@ -438,7 +438,7 @@ exec ${target} "g(uint256)" $v
       },
     });
     const [action] = await evm.interpret(`batch !(
-      send ${target} --gas 21000 -/> $failed
+      send ${target} --gas 21000 =!> $failed
       set $amount ${target}::{amount()(uint256)}
       exec ${target} "g(uint256)" $amount
     )`);
@@ -562,7 +562,7 @@ exec ${target} "g(uint256)" $v
 
   it("does not leave partial steps after optional compilation error capture", async () => {
     const action = await compile(
-      `exec ${target} "f() returns (uint256,bool)" -> [$x [$bad]] -?/> $failed\nexec ${target} "g(uint256)" 7`,
+      `exec ${target} "f() returns (uint256,bool)" -> [$x [$bad]] =?!> $failed\nexec ${target} "g(uint256)" 7`,
     );
     expect(action.plan.steps).toHaveLength(1);
     expect(action.plan.captures).toHaveLength(0);
@@ -574,14 +574,14 @@ exec ${target} "g(uint256)" $v
   it("allows refusal captures and rolls a matched required one back", async () => {
     const evm = new Interpreter(tag.registry, { account, chainId: 1 });
     const [action] = await evm.interpret(
-      `batch !(\nexec ${target} "f() returns (uint256,bool)" -> [$x [$bad]] -/> $failed\nexec ${target} "g(uint256)" 7\n)`,
+      `batch !(\nexec ${target} "f() returns (uint256,bool)" -> [$x [$bad]] =!> $failed\nexec ${target} "g(uint256)" 7\n)`,
     );
     const plan = (action as SmartBatchAction).plan;
     expect(plan.steps).toHaveLength(1);
     expect(plan.captures).toHaveLength(0);
     expect(String(evm.getBinding("$failed", BindingsSpace.USER))).toBe("true");
 
-    await expect(compile(`exec ${target} "f()" -/> $failed`)).rejects.toThrow(
+    await expect(compile(`exec ${target} "f()" =!> $failed`)).rejects.toThrow(
       "expected the line to refuse, but it succeeded",
     );
   });

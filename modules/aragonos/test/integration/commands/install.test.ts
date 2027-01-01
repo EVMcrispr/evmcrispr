@@ -35,19 +35,19 @@ const {
 const preamble = `load aragonos [install new-token @app @nextApp]\naragonos:connect ${DAO.kernel} (`;
 
 describeCommand("install", {
-  describeName: "AragonOS > commands > install <$var> <repo> [initParams]",
+  describeName: "AragonOS > commands > install <repo> [initParams]",
   module: "aragonos",
   preamble,
   docCases: [
     {
       description: "Install a token-manager app",
-      code: "aragonos:connect 0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8 (\n  aragonos:install $tm token-manager @aragonos:app(agent) false 1000e18\n)",
+      code: "aragonos:connect 0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8 (\n  aragonos:install token-manager @aragonos:app(agent) false 1000e18 => [$tm]\n)",
     },
   ],
   cases: [
     {
       name: "should return a correct install action",
-      script: `install $app ${appIdentifier} ${initializeUnresolvedParams.join(" ")}\n)`,
+      script: `install ${appIdentifier} ${initializeUnresolvedParams.join(" ")} => [$app]\n)`,
       validate: async (installationActions, interpreter) => {
         const expectedInstallationActions: Action[] = [
           createTestAction("newAppInstance", DAO.kernel, [
@@ -71,9 +71,9 @@ describeCommand("install", {
     },
     {
       name: "should return a correct install action given a specific version",
-      script: `install $app ${appIdentifier} ${initializeUnresolvedParams.join(
+      script: `install ${appIdentifier} ${initializeUnresolvedParams.join(
         " ",
-      )} --version 1.0.1\n)`,
+      )} --version 1.0.1 => [$app]\n)`,
       validate: async (installationActions, _interpreter) => {
         const specificVersion = "0x714c925ede405687752c4ad32078137c4f179538";
 
@@ -101,10 +101,10 @@ describeCommand("install", {
           DAO.kernel,
           "APP_MANAGER_ROLE",
         ),
-      script: `new-token $one "One" ONE @nextApp
-install $app1 ${appIdentifier} $one false 0
-new-token $two "Two" TWO @nextApp
-install $app2 ${appIdentifier} $two false 0
+      script: `new-token "One" ONE @nextApp => [$one]
+install ${appIdentifier} $one false 0 => [$app1]
+new-token "Two" TWO @nextApp => [$two]
+install ${appIdentifier} $two false 0 => [$app2]
 set $resolved1 @app(${appIdentifier})
 set $resolved2 @app(${appIdentifier} 1)
 )`,
@@ -126,7 +126,7 @@ set $resolved2 @app(${appIdentifier} 1)
   errorCases: [
     {
       name: "should fail passing an invalid repo identifier",
-      script: `install $app Invalid-Repo ${initializeUnresolvedParams.join(" ")}\n)`,
+      script: `install Invalid-Repo ${initializeUnresolvedParams.join(" ")} => [$app]\n)`,
       error: (interpreter) => {
         const c = findAragonOSCommandNode(interpreter.ast, "install")!;
         return new CommandError(
@@ -137,7 +137,7 @@ set $resolved2 @app(${appIdentifier} 1)
     },
     {
       name: "should fail when passing a repo that can not be resolved",
-      script: `install $app non-existent-repo ${initializeUnresolvedParams.join(" ")}\n)`,
+      script: `install non-existent-repo ${initializeUnresolvedParams.join(" ")} => [$app]\n)`,
       error: (interpreter) => {
         const c = findAragonOSCommandNode(interpreter.ast, "install")!;
         return new CommandError(
@@ -148,9 +148,9 @@ set $resolved2 @app(${appIdentifier} 1)
     },
     {
       name: "should fail when passing an invalid --version option",
-      script: `install $app ${appIdentifier} ${initializeUnresolvedParams.join(
+      script: `install ${appIdentifier} ${initializeUnresolvedParams.join(
         " ",
-      )} --version 1e18\n)`,
+      )} --version 1e18 => [$app]\n)`,
       error: (interpreter) => {
         const c = findAragonOSCommandNode(interpreter.ast, "install")!;
         return new CommandError(
@@ -161,7 +161,7 @@ set $resolved2 @app(${appIdentifier} 1)
     },
     {
       name: "should fail when passing invalid initialize params",
-      script: `install $app ${appIdentifier} 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a 1e18 false\n)`,
+      script: `install ${appIdentifier} 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a 1e18 false => [$app]\n)`,
       error: (interpreter) => {
         const paramsErrors = [
           "-param _token of type address: must be an address, got 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a. Got 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a",
@@ -184,7 +184,7 @@ describeCommand("install", {
   errorCases: [
     {
       name: 'should fail when executing it outside a "connect" command',
-      script: `load aragonos\naragonos:install $app ${appIdentifier} 0x0000000000000000000000000000000000000001 false 1000e18`,
+      script: `load aragonos\naragonos:install ${appIdentifier} 0x0000000000000000000000000000000000000001 false 1000e18 => [$app]`,
       error: (interpreter) => {
         const c = interpreter.ast.body[1];
         return new CommandError(c, 'must be used within a "connect" command');
@@ -196,7 +196,7 @@ describeCommand("install", {
 function withInitializers(signatures: string[]) {
   const interpreter = createInterpreter(
     `${preamble}
-      install $app ${appIdentifier} 42
+      install ${appIdentifier} 42 => [$app]
     )`,
     getPublicClient(),
   );

@@ -341,7 +341,7 @@ describeCommand("on", {
     },
     {
       name: "refuses a deployment inside the block",
-      script: `load contracts\neez:on chiadoX (\n  contracts:deploy $value ${VALUE_BYTECODE}\n)`,
+      script: `load contracts\neez:on chiadoX (\n  contracts:deploy ${VALUE_BYTECODE} => [$value]\n)`,
       error: "cannot deploy a contract inside eez:on",
     },
     {

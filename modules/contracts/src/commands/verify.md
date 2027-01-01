@@ -63,7 +63,7 @@ contract Counter {
 }
 SOL
   set $build @contracts:solidity($src)
-  contracts:deploy $counter $build
+  contracts:deploy $build => [$counter]
   contracts:verify $counter --source $build
 )
 ```
@@ -94,7 +94,7 @@ set $myToken 0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb
 contracts:verify $myToken --mirror-chain 1 --constructor "constructor(address)" --constructor-args [@me]
 
 # Pair with deploy: same source, deterministic CREATE2 address on a new chain
-contracts:deploy $token 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 --constructor "constructor(string,uint8)" --constructor-args ["MyToken" 18]
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 --constructor "constructor(string,uint8)" --constructor-args ["MyToken" 18] => [$token]
 contracts:verify $token --mirror-chain 1 --constructor "constructor(string,uint8)" --constructor-args ["MyToken" 18]
 
 # Explicit Standard JSON Input fetched from a URL

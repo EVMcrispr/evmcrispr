@@ -1304,14 +1304,14 @@ print @x:whatever(5)`,
       codes(ds).filter((c) => DECLARATION_CODES.includes(c));
 
     it("accepts a declared name, with and without a destructure", async () => {
-      expect(await semantic("load stub\nstub:risky -?/> SameToken")).to.be
+      expect(await semantic("load stub\nstub:risky =?!> SameToken")).to.be
         .empty;
-      expect(await semantic("load stub\nstub:risky -/> BelowMinimum [$min]")).to
+      expect(await semantic("load stub\nstub:risky =!> BelowMinimum [$min]")).to
         .be.empty;
     });
 
     it("warns with a did-you-mean on a near-miss name", async () => {
-      const ds = await semantic("load stub\nstub:risky -?/> BelowMinimun");
+      const ds = await semantic("load stub\nstub:risky =?!> BelowMinimun");
       const d = ds.find((x) => x.code === "unknown-declared-error");
       expect(d).to.exist;
       expect(d!.severity).to.equal("warning");
@@ -1321,7 +1321,7 @@ print @x:whatever(5)`,
     it("stays silent on an unknown name with no close declaration", async () => {
       // Declarations are not exhaustive: the command may raise a contract
       // error the analyzer cannot see.
-      expect(await semantic("load stub\nstub:risky -?/> Unauthorized")).to.be
+      expect(await semantic("load stub\nstub:risky =?!> Unauthorized")).to.be
         .empty;
     });
 
@@ -1380,7 +1380,7 @@ print @x:whatever(5)`,
     });
 
     it("flags a malformed inline signature under either timing", async () => {
-      for (const arrow of ["-?!>", "-?/>"]) {
+      for (const arrow of ["-?!>", "=?!>"]) {
         const ds = await semantic(
           `load stub\nstub:risky ${arrow} Weird(notatype)`,
         );
@@ -1392,7 +1392,7 @@ print @x:whatever(5)`,
 
     it("flags a destructure wider than the declared signature", async () => {
       const ds = await semantic(
-        "load stub\nstub:risky -/> BelowMinimum [$min $extra]",
+        "load stub\nstub:risky =!> BelowMinimum [$min $extra]",
       );
       const d = ds.find((x) => x.code === "error-capture-destructure");
       expect(d).to.exist;
@@ -1403,34 +1403,34 @@ print @x:whatever(5)`,
     it("accepts trailing holes past the declared fields", async () => {
       // The runtime skips holes before bounds-checking, so a trailing `_`
       // binds nothing and costs no field.
-      expect(await semantic("load stub\nstub:risky -/> BelowMinimum [$min _]"))
+      expect(await semantic("load stub\nstub:risky =!> BelowMinimum [$min _]"))
         .to.be.empty;
-      expect(await semantic("load stub\nstub:risky -/> SameToken [_]")).to.be
+      expect(await semantic("load stub\nstub:risky =!> SameToken [_]")).to.be
         .empty;
     });
 
     it("sees a helper's declarations under a refusal arrow", async () => {
-      expect(await semantic("load stub\nset $x @stub:hfail -?/> NoExplorer")).to
+      expect(await semantic("load stub\nset $x @stub:hfail =?!> NoExplorer")).to
         .be.empty;
       expect(
-        await semantic("load stub\nset $x @stub:hfail -/> NoExplorer [$chain]"),
+        await semantic("load stub\nset $x @stub:hfail =!> NoExplorer [$chain]"),
       ).to.be.empty;
       // Binding a field straight into the assignment target.
-      expect(await semantic("load stub\nset $x @stub:hfail -/> Failure [_ $x]"))
+      expect(await semantic("load stub\nset $x @stub:hfail =!> Failure [_ $x]"))
         .to.be.empty;
 
       const ds = await semantic(
-        "load stub\nset $x @stub:hfail -/> NoExplorer [$chain $extra]",
+        "load stub\nset $x @stub:hfail =!> NoExplorer [$chain $extra]",
       );
       expect(declarationCodes(ds)).to.deep.equal(["error-capture-destructure"]);
     });
 
     it("finds a helper nested in an array and in an option value", async () => {
       expect(
-        await semantic("load stub\nset $x [1 @stub:hfail] -?/> NoExplorer"),
+        await semantic("load stub\nset $x [1 @stub:hfail] =?!> NoExplorer"),
       ).to.be.empty;
       const ds = await semantic(
-        "load stub\nstub:optone --foo @stub:hfail -?/> NoExplorre",
+        "load stub\nstub:optone --foo @stub:hfail =?!> NoExplorre",
       );
       const d = ds.find((x) => x.code === "unknown-declared-error");
       expect(d).to.exist;
@@ -1439,7 +1439,7 @@ print @x:whatever(5)`,
 
     it("flags an ambiguous bare name declared by both owners", async () => {
       const ds = await semantic(
-        "load stub\nstub:risky @stub:hfail -?/> Shared",
+        "load stub\nstub:risky @stub:hfail =?!> Shared",
       );
       const d = ds.find((x) => x.code === "ambiguous-declared-error");
       expect(d).to.exist;
@@ -1461,21 +1461,21 @@ print @x:whatever(5)`,
     it("accepts the inline signature that resolves an ambiguous name", async () => {
       expect(
         await semantic(
-          "load stub\nstub:risky @stub:hfail -?/> Shared(uint256) [$code]",
+          "load stub\nstub:risky @stub:hfail =?!> Shared(uint256) [$code]",
         ),
       ).to.be.empty;
-      expect(await semantic("load stub\nstub:risky @stub:hfail -?/> Shared()"))
+      expect(await semantic("load stub\nstub:risky @stub:hfail =?!> Shared()"))
         .to.be.empty;
     });
 
     it("accepts a signature declared identically by both owners", async () => {
-      expect(await semantic("load stub\nstub:risky @stub:hfail -/> Twin")).to.be
+      expect(await semantic("load stub\nstub:risky @stub:hfail =!> Twin")).to.be
         .empty;
     });
 
     it("checks helpers on a command that takes an abi signature", async () => {
       const ds = await semantic(
-        'load stub\nstub:abicall 0x4F2083f5fBede34C2714aFfb3105539775f7FE64 "transfer(address,uint256)" @stub:hfail 1 -?/> NoExplorre',
+        'load stub\nstub:abicall 0x4F2083f5fBede34C2714aFfb3105539775f7FE64 "transfer(address,uint256)" @stub:hfail 1 =?!> NoExplorre',
       );
       const d = ds.find((x) => x.code === "unknown-declared-error");
       expect(d).to.exist;
@@ -1486,16 +1486,16 @@ print @x:whatever(5)`,
       // Unknown module, unknown command and an opaque def command each
       // leave the line's declaration set unknown, not empty.
       expect(
-        declarationCodes(await semantic("ghost:thing -?/> Whatever [$a $b]")),
+        declarationCodes(await semantic("ghost:thing =?!> Whatever [$a $b]")),
       ).to.be.empty;
       expect(
         declarationCodes(
-          await semantic("load stub\nstub:nosuch -?/> Whatever [$a $b]"),
+          await semantic("load stub\nstub:nosuch =?!> Whatever [$a $b]"),
         ),
       ).to.be.empty;
 
       const defDs = await semantic(
-        'def go "()" (\n  set $x 5\n)\ngo -/> Whatever [$a $b]',
+        'def go "()" (\n  set $x 5\n)\ngo =!> Whatever [$a $b]',
       );
       expect(codes(defDs)).to.include("capture-on-block-command");
       expect(declarationCodes(defDs)).to.be.empty;
@@ -1503,7 +1503,7 @@ print @x:whatever(5)`,
 
     it("keeps the structural checks on a declaring command", async () => {
       const ds = await semantic(
-        "load stub\nstub:risky $> $tx -/> BelowMinimum [$min]",
+        "load stub\nstub:risky $> $tx =!> BelowMinimum [$min]",
       );
       expect(codes(ds)).to.include("tx-capture-with-error-capture");
     });
@@ -1511,8 +1511,8 @@ print @x:whatever(5)`,
     it("says nothing about a generic clause", async () => {
       expect(await semantic("load stub\nstub:risky -?!> $failed")).to.be.empty;
       expect(await semantic("load stub\nstub:risky -!> [$reason]")).to.be.empty;
-      expect(await semantic("load stub\nstub:risky -?/> $refused")).to.be.empty;
-      expect(await semantic("load stub\nstub:risky -/> [$reason]")).to.be.empty;
+      expect(await semantic("load stub\nstub:risky =?!> $refused")).to.be.empty;
+      expect(await semantic("load stub\nstub:risky =!> [$reason]")).to.be.empty;
     });
   });
 
@@ -1523,13 +1523,13 @@ print @x:whatever(5)`,
       expect(d).to.exist;
       expect(d!.severity).to.equal("error");
       expect(d!.message).to.equal(
-        '"SameToken" is a refusal declared by this line; capture it with -/> or -?/>',
+        '"SameToken" is a refusal declared by this line; capture it with =!> or =?!>',
       );
     });
 
     it("points a builtin name under a refusal arrow at the revert arrows", async () => {
       for (const name of ["Error", "Panic"]) {
-        const ds = await semantic(`load stub\nstub:risky -?/> ${name}`);
+        const ds = await semantic(`load stub\nstub:risky =?!> ${name}`);
         const d = ds.find((x) => x.code === "revert-under-refusal-arrow");
         expect(d, name).to.exist;
         expect(d!.severity).to.equal("error");
@@ -1540,9 +1540,9 @@ print @x:whatever(5)`,
     });
 
     it("leaves inline signatures out of both hints", async () => {
-      // `-/> Error(string)` is a legal refusal clause: a read that reverted
+      // `=!> Error(string)` is a legal refusal clause: a read that reverted
       // while the line's arguments were evaluated fails before any send.
-      expect(await semantic("load stub\nstub:risky -?/> Error(string)")).to.be
+      expect(await semantic("load stub\nstub:risky =?!> Error(string)")).to.be
         .empty;
       expect(await semantic("load stub\nstub:risky -!> SameToken()")).to.be
         .empty;
@@ -1550,13 +1550,13 @@ print @x:whatever(5)`,
 
     it("rejects both required timings on one line", async () => {
       const ds = await semantic(
-        "load stub\nstub:risky -/> SameToken -!> Failure()",
+        "load stub\nstub:risky =!> SameToken -!> Failure()",
       );
       const d = ds.find((x) => x.code === "mixed-required-capture-timing");
       expect(d).to.exist;
       expect(d!.severity).to.equal("error");
       expect(
-        await semantic("load stub\nstub:risky -?/> SameToken -!> Failure()"),
+        await semantic("load stub\nstub:risky =?!> SameToken -!> Failure()"),
       ).to.be.empty;
     });
 
@@ -1568,7 +1568,7 @@ print @x:whatever(5)`,
       expect(d).to.exist;
       expect(d!.severity).to.equal("error");
       expect(d!.message).to.match(/capture it on the block command instead/);
-      expect(await semantic("load stub\nbatch (\nstub:risky -?/> SameToken\n)"))
+      expect(await semantic("load stub\nbatch (\nstub:risky =?!> SameToken\n)"))
         .to.be.empty;
     });
 
@@ -1578,7 +1578,7 @@ print @x:whatever(5)`,
       expect(d).to.exist;
       expect(d!.severity).to.equal("error");
       expect(d!.message).to.match(/sends no transaction/);
-      expect(await semantic("load stub\nset $x @stub:hfail -?/> NoExplorer")).to
+      expect(await semantic("load stub\nset $x @stub:hfail =?!> NoExplorer")).to
         .be.empty;
     });
   });

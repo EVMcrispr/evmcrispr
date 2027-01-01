@@ -125,6 +125,11 @@ interface Definition {
 export interface NameHost {
   isStd(c: CommandExpressionNode, name: string): boolean;
   resolve(c: CommandExpressionNode): Promise<ICommand | undefined>;
+  /** The line with the name of what it gives after it. */
+  outputAtEnd(
+    c: CommandExpressionNode,
+    cmd: ICommand | undefined,
+  ): CommandExpressionNode;
   /** The variables a command assigns through its arguments and options. */
   variables(c: CommandExpressionNode, cmd: ICommand): Set<string>;
   report(
@@ -296,7 +301,8 @@ export class NameChecker {
   }
 
   async #collect(body: CommandExpressionNode[]): Promise<void> {
-    for (const c of body) {
+    for (const written of body) {
+      let c = written;
       if (this.#host.isStd(c, "def")) {
         const signature = this.#signature(c);
         for (const { name } of signature?.params ?? [])
@@ -304,6 +310,7 @@ export class NameChecker {
         for (const name of signature?.opts ?? []) this.#passing.add(`$${name}`);
       } else {
         const cmd = await this.#host.resolve(c);
+        c = this.#host.outputAtEnd(c, cmd);
         const assigned = cmd ? this.#host.variables(c, cmd) : [];
         const loop = this.#host.isStd(c, "loop");
         for (const name of assigned)
@@ -376,13 +383,15 @@ export class NameChecker {
     defined.add(key);
   }
 
-  async #line(c: CommandExpressionNode, place: Place): Promise<void> {
+  async #line(written: CommandExpressionNode, place: Place): Promise<void> {
+    let c = written;
     if (this.#host.isStd(c, "def")) {
       this.#at(place, false);
       return this.#define(c, place);
     }
 
     const cmd = await this.#host.resolve(c);
+    c = this.#host.outputAtEnd(c, cmd);
     const definition = this.#definitions.get(
       c.module ? `${c.module}:${c.name}` : c.name,
     );

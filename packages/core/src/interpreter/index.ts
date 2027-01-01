@@ -73,6 +73,7 @@ import {
   NodeError,
   noPlainFormMessage,
   notePreparedTransaction,
+  outputAtEnd,
   resolveCommand,
   resolveErrorCaptures,
   resolveEventCaptures,
@@ -857,12 +858,26 @@ export function makeExecutionResolveCommand(
   const observed = new WeakSet<DeclaredError>();
   const prepared = new WeakSet<Action>();
 
-  return async (c, rawInterpreters, options) => {
+  return async (written, rawInterpreters, options) => {
+    const target = locateCommand(written, input);
+    if (target.kind === "missing") panic(written, target.message);
+    const schema =
+      target.kind === "module"
+        ? await resolveCommand(target.module.commands[target.localName])
+        : undefined;
+    let c = written;
+    if (schema) {
+      try {
+        c = outputAtEnd(written, schema).line;
+      } catch (err) {
+        panic(written, (err as Error).message, err);
+      }
+    }
     const actionCallback: ActionCallback | undefined = options?.actionCallback;
     const simulated = options?.simulation === true;
     const batchContext: BatchContext | undefined = options?.batchContext;
     // The two capture families observe different phases of the line:
-    // refusals (`-/>`, `-?/>`) the failure of the line before anything is
+    // refusals (`=!>`, `=?!>`) the failure of the line before anything is
     // sent, reverts (`-!>`, `-?!>`) the outcome of its own transaction.
     const { refusal, revert } = splitByTiming(
       (c.errorCaptures ?? []) as ErrorCaptureNode[],
@@ -929,9 +944,6 @@ export function makeExecutionResolveCommand(
       return res;
     };
 
-    const target = locateCommand(c, input);
-    if (target.kind === "missing") panic(c, target.message);
-
     // Before its arguments are evaluated, and for good: also when the line
     // turns out to make no action, or is refused.
     if (
@@ -953,10 +965,7 @@ export function makeExecutionResolveCommand(
     );
     // One of a bundled module written in EVML: a definition, that a script
     // uses as any other command.
-    const ofModule =
-      target.kind === "module" &&
-      !!(await resolveCommand(target.module.commands[target.localName]))
-        .definition;
+    const ofModule = target.kind === "module" && !!schema?.definition;
     const defines =
       ofModule || target.kind === "def" || target.module instanceof EvmlModule;
     const box = defines
@@ -1154,7 +1163,7 @@ export function makeExecutionResolveCommand(
               names: input.names(),
               interpreters: commandInterpreters,
               realRun: input.realRun,
-              of: input.placeOf(c),
+              of: input.placeOf(written),
               carry,
               box: defines ? undefined : box,
             });

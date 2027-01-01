@@ -2,7 +2,7 @@
 title: "semaphore:identity"
 ---
 
-Derive a Semaphore v4 identity and bind its public commitment to <variable>. The connected wallet signs a fixed message and the signature seeds the identity - deterministic per wallet, recoverable anywhere by re-signing. The secret never leaves module memory.
+Derive a Semaphore v4 identity from a signature. The connected wallet signs a fixed message and the signature seeds the identity - deterministic per wallet, recoverable anywhere by re-signing. The secret never leaves module memory.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,14 +11,16 @@ Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, 
 ## Syntax
 
 ```evml
-semaphore:identity <variable>
+semaphore:identity [=> [$commitment]]
 ```
 
-## Arguments
+## Outputs
 
-| Name | Type | Evaluation | Description |
-|------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the identity commitment to |
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `commitment` | `number` | The public commitment of the identity |
 
 <!-- HAND-WRITTEN -->
 
@@ -64,14 +66,14 @@ ends up in script text.
 load semaphore
 
 # One-time: derive your identity (the wallet signs a fixed message)
-semaphore:identity $me
+semaphore:identity => [$me]
 
 # Group admin
-semaphore:create-group $group
+semaphore:create-group => [$group]
 semaphore:add-member $me to $group
 
 # Anonymous signal: prove membership, nullified per scope
-semaphore:prove $proof --group $group --message "approve proposal 42" --scope 42
+semaphore:prove --group $group --message "approve proposal 42" --scope 42 => [$proof]
 semaphore:validate $proof for $group
 ```
 

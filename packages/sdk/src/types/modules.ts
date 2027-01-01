@@ -2,6 +2,7 @@ import type { Address, Chain, PublicClient, Transport } from "viem";
 import type { BindingsManager } from "../BindingsManager";
 import type { IPFSResolver } from "../IPFSResolver";
 import type { Module } from "../Module";
+import type { OutputWasFirst } from "../utils/formerOutput";
 import type { ArgDef, ArgType, OptDef } from "../utils/schema";
 import type { Relay, SimulationSession } from "../utils/simulation";
 import type { EventImportMap } from "../utils/suggestions";
@@ -404,6 +405,7 @@ export interface ICommand<
   optDefs: OptDef[];
   /** What `=> [...]` names of it. */
   outputs?: OutputDef[];
+  outputWasFirst?: OutputWasFirst;
   /** The command's declared errors, normalized and deeply frozen (an empty
    *  block when it declares none). Absent only on commands built by hand
    *  rather than by `defineCommand` (EVML-defined modules). */

@@ -117,7 +117,7 @@ contract Minter {
   function mintBadge(IBadge badge) external { badge.mint(msg.sender); }
 }
 SOL
-contracts:deploy $minter @contracts:solidity($minterSrc)
+contracts:deploy @contracts:solidity($minterSrc) => [$minter]
 
 # ── L2: a badge only the minter's proxy may mint ──────────────────
 switch chiadoX
@@ -131,7 +131,7 @@ contract Badge {
   function mint(address to) external { require(msg.sender == minter, "only minter"); balanceOf[to] += 1; }
 }
 SOL
-contracts:deploy $badge @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $minter)]
+contracts:deploy @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $minter)] => [$badge]
 eez:deploy-proxy $minter                      # create the proxy the callback resolves to
 
 # ── L1 → L2, in one transaction ───────────────────────────────
@@ -376,7 +376,7 @@ contract Gate {
 # L1: prove and admit
 exec $gate "admit(uint256[2],uint256[2][2],uint256[2],uint256[1])" $a $b $c $signals
 # L2: the Badge is pinned to the Gate's proxy there
-contracts:deploy $badge @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $gate)]
+contracts:deploy @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $gate)] => [$badge]
 # L1 → L2: mint, atomically with this transaction
 exec $gate mintBadge(address) @eez:proxy(chiadoX $badge)
 ```

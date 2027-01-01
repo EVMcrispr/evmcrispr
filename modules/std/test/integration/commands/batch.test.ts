@@ -30,7 +30,7 @@ describeCommand("batch", {
       name: "should batch a --create2 deployment (factory call has a target address)",
       script: `load contracts
 batch (
-  contracts:deploy $addr 0x6080604052 --create2 0x0000000000000000000000000000000000000000000000000000000000000001
+  contracts:deploy 0x6080604052 --create2 0x0000000000000000000000000000000000000000000000000000000000000001 => [$addr]
   exec ${target} ${fnSig} ${spender} 100e18
 )`,
       validate: (actions) => {
@@ -186,7 +186,7 @@ batch (
       name: "should fail on plain CREATE deployments inside a batch",
       script: `load contracts
 batch (
-  contracts:deploy $addr 0x6080604052
+  contracts:deploy 0x6080604052 => [$addr]
 )`,
       error: "plain CREATE deployments cannot be batched",
     },

@@ -94,7 +94,7 @@ describe("in a simulation", () => {
       ")",
       "sim:fork (",
       "sim:trigger $o expire",
-      "wait for $o -/> Expired",
+      "wait for $o =!> Expired",
       paid(0),
       ")",
       paid(0),
@@ -118,7 +118,7 @@ describe("in a simulation", () => {
       "set $got 1",
       "shop:order 1 => [$o]",
       "sim:trigger $o expire",
-      "wait for $o => [$got] -?/> Expired $expired",
+      "wait for $o => [$got] =?!> Expired $expired",
       last,
     ];
     const handled = await simulate(...lines("sim:expect $expired"));
@@ -182,7 +182,7 @@ describe("a command that waits, in a simulation", () => {
       "shop:buy 1 --async true => [$o]",
       paid(0),
       "sim:trigger $o expire",
-      "wait for $o -/> Expired",
+      "wait for $o =!> Expired",
     );
     expect(result.error).toBeUndefined();
   });
@@ -296,14 +296,14 @@ describe("in a run", () => {
     await expect(run("shop:order 1 => [$o]", "wait for $o")).rejects.toThrow(
       "Expired without a fill",
     );
-    await run("shop:order 1 => [$o]", "wait for $o -/> Expired");
+    await run("shop:order 1 => [$o]", "wait for $o =!> Expired");
   });
 
   it("a timeout ends the wait, not the task", async () => {
     setTimeout(() => service.status.set("1", "filled"), 1_300);
     await run(
       "shop:order 1 => [$o]",
-      "wait for $o --timeout 1s -/> Timeout",
+      "wait for $o --timeout 1s =!> Timeout",
       "wait for $o => [$got]",
     );
   });
@@ -327,12 +327,12 @@ describe("in a run", () => {
     expect(service.sent).toBe(1);
     service.status.set("3", "filled");
     await run(
-      "shop:buy 1 => [$o $got] -?/> Expired $expired",
+      "shop:buy 1 => [$o $got] =?!> Expired $expired",
       "if @bool($expired == false) (\n  print $undefined\n)",
-      "shop:buy 3 -?/> Expired $expired",
+      "shop:buy 3 =?!> Expired $expired",
       "if $expired (\n  print $undefined\n)",
     );
-    await expect(run("shop:buy 3 -/> Expired")).rejects.toThrow(
+    await expect(run("shop:buy 3 =!> Expired")).rejects.toThrow(
       "expected the line to refuse",
     );
   });
@@ -396,8 +396,8 @@ describe("in a run", () => {
       "shop:order 2 --quiet true => [$b]",
     ];
     for (const [status, line] of [
-      ["expired", "wait for $a $b -/> Expired"],
-      ["filled", "wait for $a $b --timeout 0.1s -/> Timeout"],
+      ["expired", "wait for $a $b =!> Expired"],
+      ["filled", "wait for $a $b --timeout 0.1s =!> Timeout"],
     ] as const) {
       service.status.clear();
       setTimeout(() => service.status.set("2", status), 30);
@@ -422,20 +422,20 @@ describe("in a run", () => {
     node.answers.eth_getTransactionReceipt = { ...receipt, status: "0x0" };
     try {
       await expect(
-        run("shop:buy 1 -/> Expired -?!> $reverted"),
+        run("shop:buy 1 =!> Expired -?!> $reverted"),
       ).rejects.toThrow("expected the line to refuse");
-      await run("shop:buy 1 -?/> Expired $expired -?!> $reverted");
+      await run("shop:buy 1 =?!> Expired $expired -?!> $reverted");
     } finally {
       node.answers.eth_getTransactionReceipt = receipt;
     }
-    for (const arrow of ["-/> Expired", "-?/> Expired $e"]) {
+    for (const arrow of ["=!> Expired", "=?!> Expired $e"]) {
       service.sent = 0;
       await expect(
         run(`shop:buy 1 --signed true --async true ${arrow}`),
       ).rejects.toThrow("wait for $order");
       expect(service.sent).toBe(0);
     }
-    await expect(script("shop:buy 1 -/> Expired").interpret()).rejects.toThrow(
+    await expect(script("shop:buy 1 =!> Expired").interpret()).rejects.toThrow(
       "when the script runs",
     );
   });
@@ -445,7 +445,7 @@ describe("in a run", () => {
     await run(
       "shop:order 1 => [$a]",
       "shop:order 2 --quiet true => [$b]",
-      "wait for $a $b --timeout 0.1s -/> Timeout",
+      "wait for $a $b --timeout 0.1s =!> Timeout",
     );
   });
 
@@ -454,7 +454,7 @@ describe("in a run", () => {
       service.status.set("1", status);
       await run(
         "shop:order 1 --quiet true => [$o]",
-        "wait for $o --timeout 0.1s -/> Timeout",
+        "wait for $o --timeout 0.1s =!> Timeout",
       );
     });
 
@@ -497,7 +497,7 @@ describe("in a run", () => {
       "shop:order 1 => [$o]",
       "sim:fork --using revm (",
       "sim:trigger $o expire",
-      "wait for $o -/> Expired",
+      "wait for $o =!> Expired",
       ")",
       "wait for $o => [$got]",
       "sim:fork --using revm (",

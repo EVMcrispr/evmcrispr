@@ -187,6 +187,7 @@ export {
   transformExperimentalMd,
 } from "./utils/experimental";
 export { progressAmount } from "./utils/format";
+export { outputAtEnd } from "./utils/formerOutput";
 export {
   chainGateway,
   gatewayEstimateFailure,

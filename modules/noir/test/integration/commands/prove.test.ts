@@ -55,12 +55,12 @@ describeCommand("prove", {
   module: "noir",
   preamble: "load noir",
   describeName:
-    "Noir > commands > prove <$variable> --noir | --artifact [--oracle] --inputs <entries|json>",
+    "Noir > commands > prove --noir | --artifact [--oracle] --inputs <entries|json>",
   cases: [
     {
       name: "compiles in-place, generates a keccak proof and binds it as JSON",
       script: `${ASSERT_HEREDOC}
-noir:prove $proof --noir $src --inputs [[x 3] [y 5]]`,
+noir:prove --noir $src --inputs [[x 3] [y 5]] => [$proof]`,
       timeout: 120000,
       validate: (_actions, interpreter) => {
         const { proof, publicInputs, oracle } = boundProof(interpreter);
@@ -74,7 +74,7 @@ noir:prove $proof --noir $src --inputs [[x 3] [y 5]]`,
     {
       name: "still accepts JSON-string inputs for Prover.toml interop",
       script: `${ASSERT_HEREDOC}
-noir:prove $proof --noir $src --inputs '{"x":"3","y":"5"}'`,
+noir:prove --noir $src --inputs '{"x":"3","y":"5"}' => [$proof]`,
       timeout: 120000,
       validate: (_actions, interpreter) => {
         expect(boundProof(interpreter).publicInputs).to.deep.equal([Y5]);
@@ -82,7 +82,7 @@ noir:prove $proof --noir $src --inputs '{"x":"3","y":"5"}'`,
     },
     {
       name: "proves from a hosted pre-built artifact (--artifact)",
-      script: `noir:prove $proof --artifact ${ARTIFACT_URL} --inputs [[x 3] [y 7]]`,
+      script: `noir:prove --artifact ${ARTIFACT_URL} --inputs [[x 3] [y 7]] => [$proof]`,
       timeout: 120000,
       validate: (_actions, interpreter) => {
         expect(boundProof(interpreter).publicInputs).to.deep.equal([
@@ -93,7 +93,7 @@ noir:prove $proof --noir $src --inputs '{"x":"3","y":"5"}'`,
     {
       name: "proves with the poseidon transcript (--oracle poseidon) and verifies off-chain",
       script: `${ASSERT_HEREDOC}
-noir:prove $proof --noir $src --oracle poseidon --inputs [[x 3] [y 5]]
+noir:prove --noir $src --oracle poseidon --inputs [[x 3] [y 5]] => [$proof]
 set $valid @noir:verify($proof @noir:vkey($src oracle:poseidon))`,
       timeout: 120000,
       validate: (_actions, interpreter) => {
@@ -106,9 +106,9 @@ set $valid @noir:verify($proof @noir:vkey($src oracle:poseidon))`,
     {
       name: "reuses cached compiles across proves in one script",
       script: `${ASSERT_HEREDOC}
-noir:prove $proof --noir $src --inputs [[x 3] [y 5]]
+noir:prove --noir $src --inputs [[x 3] [y 5]] => [$proof]
 set $first $proof
-noir:prove $proof --noir $src --inputs [[x 3] [y 9]]
+noir:prove --noir $src --inputs [[x 3] [y 9]] => [$proof]
 set $second $proof`,
       timeout: 180000,
       validate: (_actions, interpreter) => {
@@ -131,10 +131,10 @@ ${ASSERT_HEREDOC}
 set $vsrc @noir:verifier($src)
 sim:fork --using anvil (
   sim:set-balance @me 1000000e18
-  contracts:deploy $translib @contracts:solidity($vsrc contract:ZKTranscriptLib version:${SOLC_VERSION})
-  contracts:deploy $rellib @contracts:solidity($vsrc contract:RelationsLib version:${SOLC_VERSION})
-  contracts:deploy $verifier @contracts:solidity($vsrc contract:HonkVerifier version:${SOLC_VERSION} libraries:[[ZKTranscriptLib $translib] [RelationsLib $rellib]])
-  noir:prove $proof --noir $src --inputs [[x 3] [y 5]]
+  contracts:deploy @contracts:solidity($vsrc contract:ZKTranscriptLib version:${SOLC_VERSION}) => [$translib]
+  contracts:deploy @contracts:solidity($vsrc contract:RelationsLib version:${SOLC_VERSION}) => [$rellib]
+  contracts:deploy @contracts:solidity($vsrc contract:HonkVerifier version:${SOLC_VERSION} libraries:[[ZKTranscriptLib $translib] [RelationsLib $rellib]]) => [$verifier]
+  noir:prove --noir $src --inputs [[x 3] [y 5]] => [$proof]
   set [$p $signals] @noir:proof($proof)
   sim:expect @bool(@get($verifier "verify(bytes,bytes32[])(bool)" $p $signals) == true)
 )`,
@@ -148,60 +148,60 @@ sim:fork --using anvil (
   errorCases: [
     {
       name: "should reject --noir combined with --artifact",
-      script: `noir:prove $proof --noir "src" --artifact ${ARTIFACT_URL} --inputs [[x 1] [y 2]]`,
+      script: `noir:prove --noir "src" --artifact ${ARTIFACT_URL} --inputs [[x 1] [y 2]] => [$proof]`,
       error: "noir:prove: --noir is mutually exclusive with --artifact",
     },
     {
       name: "should require --noir or --artifact",
-      script: "noir:prove $proof --inputs [[x 1] [y 2]]",
+      script: "noir:prove --inputs [[x 1] [y 2]] => [$proof]",
       error: "noir:prove: --noir or --artifact is required",
     },
     {
       name: "should require --inputs",
-      script: `noir:prove $proof --artifact ${ARTIFACT_URL}`,
+      script: `noir:prove --artifact ${ARTIFACT_URL} => [$proof]`,
       error: "noir:prove: --inputs is required",
     },
     {
       name: "should reject an unknown --oracle value",
-      script: `noir:prove $proof --artifact ${ARTIFACT_URL} --oracle sha --inputs [[x 1] [y 2]]`,
+      script: `noir:prove --artifact ${ARTIFACT_URL} --oracle sha --inputs [[x 1] [y 2]] => [$proof]`,
       error: 'unknown oracle "sha"',
     },
     {
       name: "should surface Noir diagnostics from --noir",
-      script: `noir:prove $proof --noir "fn main( {" --inputs [[x 1] [y 2]]`,
+      script: `noir:prove --noir "fn main( {" --inputs [[x 1] [y 2]] => [$proof]`,
       error: "@noir:compile: compilation failed",
     },
     {
       name: "should fail on invalid inputs",
-      script: `noir:prove $proof --artifact ${ARTIFACT_URL} --inputs 'nope'`,
+      script: `noir:prove --artifact ${ARTIFACT_URL} --inputs 'nope' => [$proof]`,
       error: "noir:prove: --inputs must be an entries array",
     },
     {
       name: "should fail on a non-URL artifact",
       script:
-        "noir:prove $proof --artifact ./target/main.json --inputs [[x 1] [y 2]]",
+        "noir:prove --artifact ./target/main.json --inputs [[x 1] [y 2]] => [$proof]",
       error: "<artifact> must be an http(s):// or ipfs:// URL",
     },
     {
       name: "should fail when the artifact is missing",
       script:
-        "noir:prove $proof --artifact https://noir.test/missing/artifact.json --inputs [[x 1] [y 2]]",
+        "noir:prove --artifact https://noir.test/missing/artifact.json --inputs [[x 1] [y 2]] => [$proof]",
       error: "404",
     },
     {
       name: "should fail when the artifact is not a compiled program",
-      script: `noir:prove $proof --artifact https://noir.test/assert/main.nr --inputs [[x 1] [y 2]]`,
+      script: `noir:prove --artifact https://noir.test/assert/main.nr --inputs [[x 1] [y 2]] => [$proof]`,
       error: "not valid JSON",
     },
     {
       name: "should surface circuit execution failures (failed assertion)",
       script: `${ASSERT_HEREDOC}
-noir:prove $proof --noir $src --inputs [[x 5] [y 5]]`,
+noir:prove --noir $src --inputs [[x 5] [y 5]] => [$proof]`,
       error: "noir:prove: circuit execution failed",
     },
     {
       name: "should surface execution errors on wrong input names",
-      script: `noir:prove $proof --artifact ${ARTIFACT_URL} --inputs [[x 3] [wrong 5]]`,
+      script: `noir:prove --artifact ${ARTIFACT_URL} --inputs [[x 3] [wrong 5]] => [$proof]`,
       error: "noir:prove: circuit execution failed",
     },
   ],
@@ -209,7 +209,7 @@ noir:prove $proof --noir $src --inputs [[x 5] [y 5]]`,
     {
       description:
         "Prove a statement about a secret and check the proof off-chain — here: I know an x that differs from the public y",
-      code: 'set $src <<<NOIR\nfn main(x: Field, y: pub Field) {\n    assert(x != y);\n}\nNOIR\nnoir:prove $proof --noir $src --inputs [[x 3] [y 5]]\nprint "Valid:" @noir:verify($proof @noir:vkey($src))',
+      code: 'set $src <<<NOIR\nfn main(x: Field, y: pub Field) {\n    assert(x != y);\n}\nNOIR\nnoir:prove --noir $src --inputs [[x 3] [y 5]] => [$proof]\nprint "Valid:" @noir:verify($proof @noir:vkey($src))',
     },
   ],
 });
@@ -223,7 +223,7 @@ describe("Noir > commands > prove > box", () => {
     });
     await interpreter
       .interpret(
-        `load noir\n${ASSERT_HEREDOC}\nnoir:prove $proof --noir $src --inputs ${inputs}`,
+        `load noir\n${ASSERT_HEREDOC}\nnoir:prove --noir $src --inputs ${inputs} => [$proof]`,
       )
       .catch(() => {});
     return boxes.at(-1)!;

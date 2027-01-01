@@ -11,7 +11,9 @@ const BYTECODE = "0x6080604052";
 describe("Contracts > deploy and the acting account", () => {
   it("warns on contracts:deploy --from and points at switch --as", async () => {
     const { diagnostics } = await evml
-      .script(`load contracts\ncontracts:deploy $a ${BYTECODE} --from ${WHO}`)
+      .script(
+        `load contracts\ncontracts:deploy ${BYTECODE} --from ${WHO} => [$a]`,
+      )
       .validate();
     const found = diagnostics.find((d) => d.code === "deprecated-option");
     expect(found?.severity).toBe("warning");
@@ -24,7 +26,7 @@ describe("Contracts > deploy and the acting account", () => {
       `load contracts
 set $addr 0
 switch --as ${WHO} (
-  contracts:deploy $addr ${BYTECODE}
+  contracts:deploy ${BYTECODE} => [$addr]
 )`,
       client,
     );

@@ -14,15 +14,15 @@ import {
   splitByTiming,
 } from "../../../src/errors/captureStructure";
 
-/** `-/>` / `-?/>` / `-!>` / `-?!>` as a bare clause node. */
+/** `=!>` / `=?!>` / `-!>` / `-?!>` as a bare clause node. */
 function cap(
-  arrow: "-/>" | "-?/>" | "-!>" | "-?!>",
+  arrow: "=!>" | "=?!>" | "-!>" | "-?!>",
   errorName?: string,
 ): ErrorCaptureNode {
   return {
     type: NodeType.ErrorCapture,
-    timing: arrow.includes("/") ? "refusal" : "revert",
-    optional: arrow.startsWith("-?"),
+    timing: arrow.startsWith("=") ? "refusal" : "revert",
+    optional: arrow[1] === "?",
     errorName,
     captures: [],
   };
@@ -66,7 +66,7 @@ function issues(
 describe("Core > captureStructureIssues", () => {
   describe("mixed required timings", () => {
     it("refuses a required refusal and a required revert on one line", () => {
-      const refusal = cap("-/>", "SameToken");
+      const refusal = cap("=!>", "SameToken");
       const revert = cap("-!>", "Failure");
       const [issue, ...rest] = issues(
         command("exec", { errorCaptures: [refusal, revert] }),
@@ -75,7 +75,7 @@ describe("Core > captureStructureIssues", () => {
       expect(issue!.code).to.equal("mixed-required-capture-timing");
       expect(issue!.node).to.equal(refusal);
       expect(issue!.message).to.equal(
-        "a line cannot both refuse before sending (-/>) and revert after (-!>); keep one required timing",
+        "a line cannot both refuse before sending (=!>) and revert after (-!>); keep one required timing",
       );
     });
 
@@ -83,7 +83,7 @@ describe("Core > captureStructureIssues", () => {
       expect(
         issues(
           command("exec", {
-            errorCaptures: [cap("-?/>", "SameToken"), cap("-!>", "Failure")],
+            errorCaptures: [cap("=?!>", "SameToken"), cap("-!>", "Failure")],
           }),
         ),
       ).to.be.empty;
@@ -93,7 +93,7 @@ describe("Core > captureStructureIssues", () => {
       expect(
         issues(
           command("exec", {
-            errorCaptures: [cap("-/>", "SameToken"), cap("-?!>", "Failure")],
+            errorCaptures: [cap("=!>", "SameToken"), cap("-?!>", "Failure")],
           }),
         ),
       ).to.be.empty;
@@ -132,7 +132,7 @@ describe("Core > captureStructureIssues", () => {
       expect(
         issues(
           command("exec", {
-            errorCaptures: [cap("-/>", "A"), cap("-?/>", "B")],
+            errorCaptures: [cap("=!>", "A"), cap("=?!>", "B")],
           }),
           { context: "collecting" },
         ),
@@ -174,7 +174,7 @@ describe("Core > captureStructureIssues", () => {
       expect(
         issues(
           command("exec", {
-            errorCaptures: [cap("-/>", "A"), cap("-?/>", "B")],
+            errorCaptures: [cap("=!>", "A"), cap("=?!>", "B")],
           }),
           { context: "smart" },
         ),
@@ -193,13 +193,13 @@ describe("Core > captureStructureIssues", () => {
       expect(issue!.code).to.equal("revert-capture-without-transaction");
       expect(issue!.node).to.equal(revert);
       expect(issue!.message).to.equal(
-        '"set" sends no transaction, so a revert capture can never match; a refusal capture (-/>, -?/>) observes what it does before sending',
+        '"set" sends no transaction, so a revert capture can never match; a refusal capture (=!>, =?!>) observes what it does before sending',
       );
     });
 
     it("allows refusal captures on the same line", () => {
       expect(
-        issues(command("set", { errorCaptures: [cap("-?/>", "A")] }), {
+        issues(command("set", { errorCaptures: [cap("=?!>", "A")] }), {
           sendsNothing: true,
         }),
       ).to.be.empty;
@@ -212,7 +212,7 @@ describe("Core > captureStructureIssues", () => {
       const [issue] = issues(
         command("exec", {
           txCaptures: [hash],
-          errorCaptures: [cap("-?/>", "A")],
+          errorCaptures: [cap("=?!>", "A")],
         }),
       );
       expect(issue!.code).to.equal("tx-capture-with-error-capture");
@@ -220,13 +220,13 @@ describe("Core > captureStructureIssues", () => {
     });
 
     it("still refuses a capture on a block command, listing all four arrows", () => {
-      const refusal = cap("-?/>", "A");
+      const refusal = cap("=?!>", "A");
       const [issue] = issues(command("if", { errorCaptures: [refusal] }), {
         blockCommand: true,
       });
       expect(issue!.code).to.equal("capture-on-block-command");
       expect(issue!.node).to.equal(refusal);
-      for (const arrow of ["-/>", "-?/>", "-!>", "-?!>"])
+      for (const arrow of ["=!>", "=?!>", "-!>", "-?!>"])
         expect(issue!.message).to.include(arrow);
     });
 
@@ -240,9 +240,9 @@ describe("Core > captureStructureIssues", () => {
 
   describe("splitByTiming", () => {
     it("keeps source order within each family", () => {
-      const a = cap("-?/>", "A");
+      const a = cap("=?!>", "A");
       const b = cap("-!>", "B");
-      const c = cap("-/>", "C");
+      const c = cap("=!>", "C");
       const d = cap("-?!>", "D");
       expect(splitByTiming([a, b, c, d])).to.deep.equal({
         refusal: [a, c],

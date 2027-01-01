@@ -561,7 +561,7 @@ describe("Parsers - error capture", () => {
     });
 
     it("should parse a required refusal capture with named error", () => {
-      const result = runParser(errorCaptureParser, "-/> SameToken");
+      const result = runParser(errorCaptureParser, "=!> SameToken");
       expect(result).to.deep.include({
         type: "ErrorCapture",
         timing: "refusal",
@@ -571,7 +571,7 @@ describe("Parsers - error capture", () => {
     });
 
     it("should parse an optional refusal capture with named error and destructure", () => {
-      const result = runParser(errorCaptureParser, "-?/> NoExplorer [$chain]");
+      const result = runParser(errorCaptureParser, "=?!> NoExplorer [$chain]");
       expect(result).to.deep.include({
         type: "ErrorCapture",
         timing: "refusal",
@@ -581,7 +581,7 @@ describe("Parsers - error capture", () => {
     });
 
     it("should parse an optional generic refusal capture with bool var", () => {
-      const result = runParser(errorCaptureParser, "-?/> $refused");
+      const result = runParser(errorCaptureParser, "=?!> $refused");
       expect(result).to.deep.include({
         type: "ErrorCapture",
         timing: "refusal",
@@ -593,7 +593,7 @@ describe("Parsers - error capture", () => {
     });
 
     it("should parse a required generic refusal capture with destructure", () => {
-      const result = runParser(errorCaptureParser, "-/> [$reason]");
+      const result = runParser(errorCaptureParser, "=!> [$reason]");
       expect(result).to.deep.include({
         type: "ErrorCapture",
         timing: "refusal",
@@ -768,7 +768,7 @@ describe("Parsers - error capture", () => {
     it("should parse mixed refusal and revert captures in source order", () => {
       const result = runParser(
         commandExpressionParser,
-        'exec $c "f()" -?/> A -?!> B()',
+        'exec $c "f()" =?!> A -?!> B()',
       );
       expect(result.errorCaptures).to.have.lengthOf(2);
       expect(result.errorCaptures[0]).to.deep.include({
@@ -786,16 +786,16 @@ describe("Parsers - error capture", () => {
       });
     });
 
-    it("should not lex a -/> glued to a preceding token as an arrow", () => {
+    it("should not lex a =!> glued to a preceding token as an arrow", () => {
       const result = runParser(
         commandExpressionParser,
-        "exec $c foo-/> SameToken",
+        "exec $c foo=!> SameToken",
       );
       expect(result.errorCaptures).to.be.undefined;
       expect(result.args).to.have.lengthOf(3);
       expect(result.args[1]).to.deep.include({
         type: "Bareword",
-        value: "foo-/>",
+        value: "foo=!>",
       });
       expect(result.args[2]).to.deep.include({
         type: "Bareword",

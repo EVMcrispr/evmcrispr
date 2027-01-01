@@ -197,11 +197,11 @@
           "name": "keyword.operator.namespace.evml"
         },
         {
-          "match": "-\\?/>",
+          "match": "=\\?!>",
           "name": "keyword.operator.refusal-capture-optional.evml"
         },
         {
-          "match": "-/>",
+          "match": "=!>",
           "name": "keyword.operator.refusal-capture.evml"
         },
         {
@@ -213,7 +213,7 @@
           "name": "keyword.operator.error-capture.evml"
         },
         {
-          "match": "->",
+          "match": "->|(?<=\\s)=>(?=\\s)",
           "name": "keyword.operator.arrow.evml"
         },
         {

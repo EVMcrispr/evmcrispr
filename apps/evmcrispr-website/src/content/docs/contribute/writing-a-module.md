@@ -310,6 +310,10 @@ It throws in an editor preview, a simulation, a dry run and a cancelled run.
 Call it again after anything slow, such as filling the transaction, and
 before signing. What a simulation does instead comes before that call.
 
+What a command makes (an address, a signature, an id) is declared in `outputs`
+and given with `output(name, value)`. A script names it at the end of the line:
+`contracts:deploy $code => [$contract]`. Never take the name as an argument.
+
 A command whose work goes on after its transaction (an order, a transfer) gives
 a task that the script can name with `=>`. Describe its kind once with
 `defineTaskKind`: how to read where it stands (`reading`), what can happen to
@@ -356,7 +360,7 @@ same way:
 | Name | From | What it does |
 |------|------|--------------|
 | `requireLive(module, does, instead?)` | `@evmcrispr/sdk` | Stops what the real world would see in a run that is not live or was cancelled |
-| `module.setVariable(name, value)` | the module | Stores what a command made in its `variable` argument |
+| `output(name, value)` | the third argument of `run` | Gives what the command made, one of its `outputs`, for `=> [$name]` |
 | `collectBlock(module, block, interpreters, { name, sender })` | `@evmcrispr/sdk` | Runs the block of a command that sends its calls itself, and returns its transactions |
 | `asCalls(actions, name)` | `@evmcrispr/sdk` | Those transactions as `(to, value, data)`, refusing deployments and delegatecalls |
 | `chainArgType` | `@evmcrispr/sdk` | Argument type for a chain, by name or id |

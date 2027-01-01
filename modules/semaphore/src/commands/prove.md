@@ -2,7 +2,7 @@
 title: "semaphore:prove"
 ---
 
-Prove membership in a Semaphore group anonymously, signaling a message nullified per scope, and bind the proof JSON to <variable>. Uses the production ceremony artifacts for the group's tree depth. Requires an identity derived this session (semaphore:identity).
+Prove membership in a Semaphore group anonymously, signaling a message nullified per scope. Uses the production ceremony artifacts for the group's tree depth. Requires an identity derived this session (semaphore:identity).
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,14 +11,8 @@ Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, 
 ## Syntax
 
 ```evml
-semaphore:prove <variable>
+semaphore:prove [=> [$proof]]
 ```
-
-## Arguments
-
-| Name | Type | Evaluation | Description |
-|------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the proof JSON to |
 
 ## Options
 
@@ -28,6 +22,14 @@ semaphore:prove <variable>
 | `--message` | `any` | Build time | Message (number, hex or string) the proof signals |
 | `--scope` | `any` | Build time | Scope (external nullifier) — one accepted proof per identity per scope |
 | `--identity` | `number` | Build time | Identity commitment to prove with (default: the only identity of this session) |
+
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `proof` | `string` | The proof, as JSON |
 
 <!-- HAND-WRITTEN -->
 
@@ -54,14 +56,14 @@ production-grade.
 load semaphore
 
 # One-time: derive your identity (the wallet signs a fixed message)
-semaphore:identity $me
+semaphore:identity => [$me]
 
 # Group admin
-semaphore:create-group $group
+semaphore:create-group => [$group]
 semaphore:add-member $me to $group
 
 # Anonymous signal: prove membership, nullified per scope
-semaphore:prove $proof --group $group --message "approve proposal 42" --scope 42
+semaphore:prove --group $group --message "approve proposal 42" --scope 42 => [$proof]
 semaphore:validate $proof for $group
 ```
 

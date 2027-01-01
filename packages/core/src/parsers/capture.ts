@@ -342,10 +342,10 @@ export const eventCaptureParser: NodeParser<EventCaptureNode> = recursiveParser(
  * The four error-capture arrow tokens, longest first so the parser choice
  * doesn't stop on a shorter prefix of a longer token.
  *
- *   `-?/>` optional refusal   `-/>` required refusal
+ *   `=?!>` optional refusal   `=!>` required refusal
  *   `-?!>` optional revert    `-!>` required revert
  */
-export const ERROR_CAPTURE_ARROWS = ["-?/>", "-/>", "-?!>", "-!>"] as const;
+export const ERROR_CAPTURE_ARROWS = ["=?!>", "=!>", "-?!>", "-!>"] as const;
 
 /**
  * Matches one of the four error-capture arrows and maps it to its timing
@@ -353,8 +353,8 @@ export const ERROR_CAPTURE_ARROWS = ["-?/>", "-/>", "-?!>", "-!>"] as const;
  * failure of its transaction) and whether it's optional.
  */
 const errorCaptureArrowParser = choice([
-  str("-?/>").map(() => ({ timing: "refusal", optional: true }) as const),
-  str("-/>").map(() => ({ timing: "refusal", optional: false }) as const),
+  str("=?!>").map(() => ({ timing: "refusal", optional: true }) as const),
+  str("=!>").map(() => ({ timing: "refusal", optional: false }) as const),
   str("-?!>").map(() => ({ timing: "revert", optional: true }) as const),
   str("-!>").map(() => ({ timing: "revert", optional: false }) as const),
 ]);
@@ -372,9 +372,9 @@ export const errorCaptureArrowLookahead = lookAhead(
 
 /**
  * Matches a complete error capture clause:
- *   `(-/> | -?/> | -!> | -?!>) ErrorName(params)? ([captures] | $boolVar)?`
- *   `(-/> | -?/> | -!> | -?!>) [captures]`  (generic catch-all + destructure)
- *   `(-/> | -?/> | -!> | -?!>) $boolVar`    (generic catch-all + bool var)
+ *   `(=!> | =?!> | -!> | -?!>) ErrorName(params)? ([captures] | $boolVar)?`
+ *   `(=!> | =?!> | -!> | -?!>) [captures]`  (generic catch-all + destructure)
+ *   `(=!> | =?!> | -!> | -?!>) $boolVar`    (generic catch-all + bool var)
  *
  * Examples:
  *   `-!> InsufficientBalance(uint256,uint256) [$balance $required]`
@@ -385,8 +385,8 @@ export const errorCaptureArrowLookahead = lookAhead(
  *   `-!> $e`
  *   `-?!> Unauthorized() $e`
  *   `-?!> CustomError(address) [$addr]`
- *   `-/> SameToken`
- *   `-?/> NoExplorer [$chain]`
+ *   `=!> SameToken`
+ *   `=?!> NoExplorer [$chain]`
  */
 export const errorCaptureParser: NodeParser<ErrorCaptureNode> = recursiveParser(
   () =>
@@ -447,7 +447,7 @@ export const errorCaptureParser: NodeParser<ErrorCaptureNode> = recursiveParser(
         buildParserError(
           err,
           CAPTURE_PARSER_ERROR,
-          "Invalid error capture. Syntax: (-/> | -?/> | -!> | -?!>) ErrorName(types)? ([$var …] | $boolVar)?",
+          "Invalid error capture. Syntax: (=!> | =?!> | -!> | -?!>) ErrorName(types)? ([$var …] | $boolVar)?",
         ),
       ),
       ({

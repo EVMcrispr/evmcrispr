@@ -10,7 +10,7 @@ load ens
 
 | Command | Description |
 |---------|-------------|
-| [ens:create-resolver](src/commands/create-resolver.md) | Deploy an ENSv2 resolver (PermissionedResolver) through ENS's VerifiableFactory and bind its predicted address to <variable>. Its admin (the sender by default) gets every role, so it can set records of any name that uses it. |
+| [ens:create-resolver](src/commands/create-resolver.md) | Deploy an ENSv2 resolver (PermissionedResolver) through ENS's VerifiableFactory. Its admin (the sender by default) gets every role, so it can set records of any name that uses it. |
 | [ens:create-subname](src/commands/create-subname.md) ⚗️ | Create a subname under an ENS name you own. Under an ENSv2 name it registers the subname in the name's subregistry, deploying and attaching one first when the name has none. |
 | [ens:migrate](src/commands/migrate.md) | Move a .eth name from ENS v1 to ENSv2: its owner transfers it to ENSv2's migration controller, which registers it in ENSv2 with the same expiry plus 62 days. Unwrapped and unlocked wrapped names go to the unlocked controller, locked ones (CANNOT_UNWRAP burned) to the locked one. |
 | [ens:register](src/commands/register.md) | Register a .eth name with ENSv2's ETHRegistrar: commit, wait, then approve the payment token (USDC by default) and reveal, in one go by default. |

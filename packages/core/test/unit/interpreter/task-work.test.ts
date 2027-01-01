@@ -443,7 +443,7 @@ describe("A task that asks the wallet", () => {
           throw new ErrorException("could not save the receipt");
         },
       },
-      "stub:go -?/> $ignored",
+      "stub:go =?!> $ignored",
       {
         send: async () => {
           calls++;

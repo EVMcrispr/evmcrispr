@@ -354,7 +354,7 @@ def pay [who!: address  n: uint256 = 1] (
   });
 
   it("forgets a command that refused", async () => {
-    const refused = `exec ${B} "g()"\nexec ${B} "g(uint256)" -/> $no`;
+    const refused = `exec ${B} "g()"\nexec ${B} "g(uint256)" =!> $no`;
     expect(await smart(refused)).toEqual([`Call g on ${B}`]);
   });
 

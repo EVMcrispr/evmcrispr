@@ -42,7 +42,7 @@ for (const script of [
   scripts.add(script);
 
 const PIECES =
-  "( ) [ ] { } :: ::! ! $ @ # \" ' -- -> -!> -?/> $> _ ... \\ , : e18 0x 1.5 é / mo else if $x! a:1"
+  "( ) [ ] { } :: ::! ! $ @ # \" ' -- -> -!> =?!> $> _ ... \\ , : e18 0x 1.5 é / mo else if $x! a:1"
     .split(" ")
     .concat([
       " ",

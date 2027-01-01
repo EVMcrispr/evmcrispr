@@ -153,8 +153,8 @@ describe("safe:execute inside a batch (isolated local chain)", () => {
     const safe = await newSafe(owner, 88n);
     const salt = `0x${"33".repeat(32)}`;
     for (const command of [
-      `contracts:deploy $target 0x6080 --create2 ${salt}`,
-      `proxies:clone $target ${stranger} --salt ${salt}`,
+      `contracts:deploy 0x6080 --create2 ${salt} => [$target]`,
+      `proxies:clone ${stranger} --salt ${salt} => [$target]`,
     ]) {
       const interpreter = new Interpreter(evml.registry, {
         account: owner,
@@ -180,9 +180,9 @@ safe:execute ${safe} (
       ["--nonce 0", "per-call nonce"],
     ]) {
       await expect(
-        compile(`safe:propose-offline $tx ${safe} (
+        compile(`safe:propose-offline ${safe} (
   send ${stranger} --value 0 ${option}
-) --nonce 1`),
+) --nonce 1 => [$tx]`),
       ).rejects.toThrow(reason);
     }
   });
@@ -214,9 +214,9 @@ safe:execute ${safe} (
 
   it("executes a transaction prepared for the nonce the batch reaches", async () => {
     const safe = await newSafe(owner, 2n);
-    const prepared = `safe:propose-offline $tx ${safe} (
+    const prepared = `safe:propose-offline ${safe} (
   send ${stranger} --value 0
-) --nonce 1`;
+) --nonce 1 => [$tx]`;
     // Alone it is one nonce early.
     await expect(
       compile(`${prepared}\nsafe:execute ${safe} $tx`),
@@ -332,9 +332,9 @@ batch (
   it("counts an approval made earlier in the batch", async () => {
     const ownerSafe = await newSafe(owner, 11n);
     const safe = await newSafe(owner, 12n, [ownerSafe], 2n);
-    const prepared = `safe:propose-offline $tx ${safe} (
+    const prepared = `safe:propose-offline ${safe} (
   send ${stranger} --value 0
-)`;
+) => [$tx]`;
     // The wallet alone is one of two.
     await expect(
       compile(`${prepared}\nsafe:execute ${safe} $tx`),
@@ -399,9 +399,9 @@ safe:execute ${safe} (
   safe:execute ${safe} (
     send ${stranger} --value 0
   )
-  safe:propose-offline $tx ${safe} (
+  safe:propose-offline ${safe} (
     send ${owner} --value 0
-  )
+  ) => [$tx]
   safe:execute ${safe} $tx
 )`,
     );
@@ -418,11 +418,11 @@ safe:execute ${safe} (
     // takes no nonce from the batch.
     const { logs } = await compile(
       `batch (
-  safe:propose-offline $tx ${parent} (
+  safe:propose-offline ${parent} (
     safe:execute ${child} (
       send ${stranger} --value 0
     )
-  )
+  ) => [$tx]
   print @safe:nonce(${child})
 )`,
     );
@@ -691,10 +691,10 @@ safe:execute ${safe} (
     });
     await interpreter.interpret(
       `load safe
-safe:propose-offline $tx ${safe} (
+safe:propose-offline ${safe} (
   send ${stranger} --value 0
-)
-safe:confirm-offline $signed ${safe} $tx
+) => [$tx]
+safe:confirm-offline ${safe} $tx => [$signed]
 safe:execute ${safe} $signed`,
       async (action) => {
         if (isWalletAction(action)) {

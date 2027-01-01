@@ -80,7 +80,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
   const allowHandler =
     "--allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5";
   const script = (name = "$order", extra = "") =>
-    `cow:twap ${name} ${total} ${WXDAI} to ${GNO} --parts 3 --every 3600 --min 4 --offline true ${extra}`;
+    `cow:twap ${total} ${WXDAI} to ${GNO} --parts 3 --every 3600 --min 4 --offline true ${extra} => [${name}]`;
   /** The body run from the Safe, one Safe transaction. */
   const inSafe = (body: string, owner = safe) =>
     `load safe\nsafe:execute ${owner} ${allowHandler} (\n${body}\n)`;
@@ -477,7 +477,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       `set $tokens [${WXDAI} ${GNO} ${usdc} ${sdai}]`,
       `safe:execute ${outer} ${allowHandler} (`,
       "  loop $token of $tokens (",
-      `    cow:twap $order max $token to ${sdai} --parts 3 --every 3600 --min 4 --offline true -?/> SameToken $same -?/> BelowMinimum $small -?/> NoBalance $empty`,
+      `    cow:twap max $token to ${sdai} --parts 3 --every 3600 --min 4 --offline true => [$order] =?!> SameToken $same =?!> BelowMinimum $small =?!> NoBalance $empty`,
       "  )",
       ")",
     ].join("\n");
@@ -533,9 +533,9 @@ describe("Cow > TWAP on a Gnosis fork", () => {
   it("counts neither a proposed order nor a cancelled one in what it approves", async () => {
     const outer = await newSafe();
     await run(`load safe
-safe:propose-offline $later ${outer} (
+safe:propose-offline ${outer} (
 ${script("$proposed")}
-)
+) => [$later]
 safe:execute ${outer} ${allowHandler} (
 ${script()}
 )`);
@@ -752,7 +752,7 @@ ${script("$second")}
     );
   });
 
-  it("lets -?/> skip an order the command refuses and pass a prepared one through", async () => {
+  it("lets =?!> skip an order the command refuses and pass a prepared one through", async () => {
     // Below --parts base units: the command fails before any action exists.
     const tooSmall = script().replace(total.toString(), "2");
     await expectDeclaredFailure(
@@ -763,7 +763,7 @@ ${script("$second")}
     );
     // A clause carries either a destructure or a flag, so pin both in turn.
     const refused = await run(
-      inSafe(`${tooSmall} -?/> Unfunded [$parts]`),
+      inSafe(`${tooSmall} =?!> Unfunded [$parts]`),
       false,
     );
     expect(refused.actions).toEqual([]);
@@ -771,7 +771,7 @@ ${script("$second")}
       refused.interpreter.getBinding("$parts", BindingsSpace.USER),
     ).toEqual(Num.fromBigInt(3n));
     const flagged = await run(
-      inSafe(`${tooSmall} -?/> Unfunded $skipped`),
+      inSafe(`${tooSmall} =?!> Unfunded $skipped`),
       false,
     );
     expect(flagged.actions).toEqual([]);
@@ -781,7 +781,7 @@ ${script("$second")}
     // A valid order inside a collecting block (no send context) is handed
     // through untouched and the flag reads false.
     const prepared = await run(
-      inSafe(script("$order", "-?/> Unfunded $skipped")),
+      inSafe(`${script()} =?!> Unfunded $skipped`),
       false,
     );
     expect(prepared.actions.length).toBeGreaterThan(0);
@@ -793,10 +793,10 @@ ${script("$second")}
 
   it("rejects missing bounds, fractions and indivisible input in the DSL", async () => {
     for (const [source, message] of [
-      [`cow:twap $order 12 ${ZERO_ADDRESS} to ${WXDAI}`, "use swaps:wrap"],
-      [`cow:twap $order 12 ${WXDAI} to ${GNO}`, "--parts is required"],
+      [`cow:twap 12 ${ZERO_ADDRESS} to ${WXDAI} => [$order]`, "use swaps:wrap"],
+      [`cow:twap 12 ${WXDAI} to ${GNO} => [$order]`, "--parts is required"],
       [
-        `cow:twap $order 12 ${WXDAI} to ${GNO} --parts 3 --every 60`,
+        `cow:twap 12 ${WXDAI} to ${GNO} --parts 3 --every 60 => [$order]`,
         "Exactly one of --min or --price-protection",
       ],
       [script().replace(total.toString(), "2"), "at least --parts"],

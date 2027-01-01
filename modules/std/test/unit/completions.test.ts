@@ -249,21 +249,15 @@ describe("Completions – std commands", () => {
   // -------------------------------------------------------------------------
 
   describe("sign", () => {
-    it("sign <cursor> should return empty (variable type)", async () => {
+    it("sign <cursor> should show string completions and --typed opt", async () => {
       const script = "sign ";
-      const items = await evm.getCompletions(script, pos(script));
-      expect(items).to.have.lengthOf(0);
-    });
-
-    it("sign $v <cursor> should show string completions and --typed opt", async () => {
-      const script = "sign $v ";
       const items = await evm.getCompletions(script, pos(script));
       // Optional arg is "string" type; should show all helpers (string is compatible with all)
       expect(hasLabel(items, "--typed")).to.be.true;
     });
 
-    it('sign $v "msg" <cursor> should show only --typed opt', async () => {
-      const script = 'sign $v "msg" ';
+    it('sign "msg" <cursor> should show only --typed opt', async () => {
+      const script = 'sign "msg" ';
       const items = await evm.getCompletions(script, pos(script));
       expect(labels(items)).to.deep.equal(["--typed"]);
     });

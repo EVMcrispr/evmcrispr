@@ -85,14 +85,8 @@ describe("Completions – aragonos commands", () => {
   // -------------------------------------------------------------------------
 
   describe("new-dao", () => {
-    it("new-dao <cursor> should return empty (variable type)", async () => {
+    it("new-dao <cursor> should show string-compatible items for daoName", async () => {
       const { script, line } = inConnect("new-dao ");
-      const items = await evm.getCompletions(script, pos(script, line));
-      expect(items).to.have.lengthOf(0);
-    });
-
-    it("new-dao $dao <cursor> should show string-compatible items for daoName", async () => {
-      const { script, line } = inConnect("new-dao $dao ");
       const items = await evm.getCompletions(script, pos(script, line));
       // "string" type accepts all helpers
       expect(hasLabel(items, "@me")).to.be.true;
@@ -105,42 +99,36 @@ describe("Completions – aragonos commands", () => {
   // -------------------------------------------------------------------------
 
   describe("new-token", () => {
-    it("new-token <cursor> should return empty (variable type)", async () => {
+    it("new-token <cursor> should show string-compatible items for name", async () => {
       const { script, line } = inConnect("new-token ");
       const items = await evm.getCompletions(script, pos(script, line));
-      expect(items).to.have.lengthOf(0);
+      expect(hasLabel(items, "@me")).to.be.true;
     });
 
-    it("new-token $t <cursor> should show string-compatible items for name", async () => {
-      const { script, line } = inConnect("new-token $t ");
+    it("new-token MyToken <cursor> should show string-compatible items for symbol", async () => {
+      const { script, line } = inConnect("new-token MyToken ");
       const items = await evm.getCompletions(script, pos(script, line));
       expect(hasLabel(items, "@me")).to.be.true;
     });
 
-    it("new-token $t MyToken <cursor> should show string-compatible items for symbol", async () => {
-      const { script, line } = inConnect("new-token $t MyToken ");
-      const items = await evm.getCompletions(script, pos(script, line));
-      expect(hasLabel(items, "@me")).to.be.true;
-    });
-
-    it("new-token $t MyToken MTK <cursor> should show address-compatible items for controller", async () => {
-      const { script, line } = inConnect("new-token $t MyToken MTK ");
+    it("new-token MyToken MTK <cursor> should show address-compatible items for controller", async () => {
+      const { script, line } = inConnect("new-token MyToken MTK ");
       const items = await evm.getCompletions(script, pos(script, line));
       expect(hasLabel(items, "@me")).to.be.true;
       expect(hasLabel(items, "@ens")).to.be.true;
       expect(hasLabel(items, "@date")).to.be.false;
     });
 
-    it("new-token $t MyToken MTK $ctrl <cursor> should show number items for optional decimals", async () => {
-      const { script, line } = inConnect("new-token $t MyToken MTK $ctrl ");
+    it("new-token MyToken MTK $ctrl <cursor> should show number items for optional decimals", async () => {
+      const { script, line } = inConnect("new-token MyToken MTK $ctrl ");
       const items = await evm.getCompletions(script, pos(script, line));
       // Optional "number" arg
       expect(hasLabel(items, "@date")).to.be.true;
       expect(hasLabel(items, "@me")).to.be.false;
     });
 
-    it("new-token $t MyToken MTK $ctrl 18 <cursor> should show bool items for optional transferable", async () => {
-      const { script, line } = inConnect("new-token $t MyToken MTK $ctrl 18 ");
+    it("new-token MyToken MTK $ctrl 18 <cursor> should show bool items for optional transferable", async () => {
+      const { script, line } = inConnect("new-token MyToken MTK $ctrl 18 ");
       const items = await evm.getCompletions(script, pos(script, line));
       expect(hasLabel(items, "true")).to.be.true;
       expect(hasLabel(items, "false")).to.be.true;
@@ -251,29 +239,21 @@ describe("Completions – aragonos commands", () => {
   // -------------------------------------------------------------------------
 
   describe("install", () => {
-    it("install <cursor> should return empty (variable type)", async () => {
+    it("install <cursor> should show items for repo type", async () => {
       const { script, line } = inConnect("install ");
-      const items = await evm.getCompletions(script, pos(script, line));
-      expect(items).to.have.lengthOf(0);
-    });
-
-    it("install $app <cursor> should show items for repo type", async () => {
-      const { script, line } = inConnect("install $app ");
       const items = await evm.getCompletions(script, pos(script, line));
       // "repo" is a custom type; should at least not crash
       expect(items).to.be.an("array");
     });
 
-    it("install $app token-manager <cursor> should show items for rest params", async () => {
-      const { script, line } = inConnect("install $app token-manager ");
+    it("install token-manager <cursor> should show items for rest params", async () => {
+      const { script, line } = inConnect("install token-manager ");
       const items = await evm.getCompletions(script, pos(script, line));
       expect(items).to.be.an("array");
     });
 
-    it("install $app token-manager $param --<cursor> should show the --version opt", async () => {
-      const { script, line } = inConnect(
-        "install $app token-manager $param --",
-      );
+    it("install token-manager $param --<cursor> should show the --version opt", async () => {
+      const { script, line } = inConnect("install token-manager $param --");
       const items = await evm.getCompletions(script, pos(script, line));
       const optLabels = labels(items);
       expect(optLabels).to.include("--version");

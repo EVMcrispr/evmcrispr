@@ -12,7 +12,7 @@ load proxies
 
 | Command | Description |
 |---------|-------------|
-| [proxies:clone](src/commands/clone.md) | Deploy an ERC-1167 minimal proxy (clone) of an implementation contract. Binds the predicted clone address to <variable>. Pass --salt for a deterministic CREATE2 deployment. |
+| [proxies:clone](src/commands/clone.md) | Deploy an ERC-1167 minimal proxy (clone) of an implementation contract. Pass --salt for a deterministic CREATE2 deployment. |
 | [proxies:upgrade](src/commands/upgrade.md) | Upgrade an ERC-1967 proxy to a new implementation, detecting whether it is a transparent proxy (upgraded through its ProxyAdmin) or a UUPS proxy (upgraded through itself). Optionally calls an initializer on the new implementation. |
 | [proxies:upgrade-beacon](src/commands/upgrade-beacon.md) | Upgrade the beacon `beacon` to `implementation`. Upgrades every beacon proxy that points to the UpgradeableBeacon at once. |
 

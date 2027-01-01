@@ -167,7 +167,7 @@ export interface ErrorCaptureNode extends Node {
   type: NodeType.ErrorCapture;
   /**
    * When the failure this clause catches happens: "refusal" is a
-   * build-time failure of the line itself (`-/>` / `-?/>`, never reaches
+   * build-time failure of the line itself (`=!>` / `=?!>`, never reaches
    * the chain); "revert" is an on-chain failure of its transaction
    * (`-!>` / `-?!>`).
    */

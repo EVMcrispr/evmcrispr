@@ -9,14 +9,13 @@ Smart blocks: build-time inputs only. Package lookup, initializer ABI selection 
 ## Syntax
 
 ```evml
-aragonos:install <variable> <identifier> [...params]
+aragonos:install <identifier> [...params] [=> [$app]]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable name |
 | `identifier` | `repo` | Build time | App APM repository name |
 | `[...params]` | `any` | Build time | App initialization arguments |
 
@@ -26,12 +25,20 @@ aragonos:install <variable> <identifier> [...params]
 |------|------|------------|-------------|
 | `--version` | `string` | Build time | Specific app version to install |
 
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `app` | `address` | The address the app's proxy gets |
+
 ## Examples
 
 ```evml
 # Install a token-manager app
 aragonos:connect 0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8 (
-  aragonos:install $tm token-manager @aragonos:app(agent) false 1000e18
+  aragonos:install token-manager @aragonos:app(agent) false 1000e18 => [$tm]
 )
 ```
 

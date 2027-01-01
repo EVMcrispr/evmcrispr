@@ -37,7 +37,7 @@ load ens
 ens:migrate mydao.eth
 
 # Hand it to the DAO's agent on the way, with a resolver of ENSv2
-ens:create-resolver $resolver
+ens:create-resolver => [$resolver]
 ens:migrate mydao.eth --owner 0x1234567890abcdef1234567890abcdef12345678 --resolver $resolver
 ```
 

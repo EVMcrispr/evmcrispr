@@ -162,12 +162,12 @@ export function editorErrorContext(
 
 /** The timing an arrow selects: what the clause can ever observe. */
 const arrowTiming = (arrow: string): CaptureTiming =>
-  arrow.includes("/") ? "refusal" : "revert";
+  arrow.startsWith("=") ? "refusal" : "revert";
 
 export interface CaptureNamePosition {
   /** Column of the `-` starting the clause the cursor is typing into. */
   readonly arrowStart: number;
-  /** Which family the arrow opens — refusals (`-/>`, `-?/>`) name what the
+  /** Which family the arrow opens — refusals (`=!>`, `=?!>`) name what the
    *  line declares, reverts (`-!>`, `-?!>`) name what the chain raises. */
   readonly timing: CaptureTiming;
 }
@@ -224,7 +224,7 @@ export function findCaptureNamePosition(
       i++;
       continue;
     }
-    // Longest first (`ERROR_CAPTURE_ARROWS` is ordered that way), so `-?/>`
+    // Longest first (`ERROR_CAPTURE_ARROWS` is ordered that way), so `=?!>`
     // is one arrow and never a `-?` followed by a stray `/>`.
     const arrow = ERROR_CAPTURE_ARROWS.find((a) => text.startsWith(a, i));
     if (arrow) {
@@ -310,7 +310,7 @@ function destructureTemplate(abi: ErrorAbi): string {
  * What a script may capture on this line under the arrow it just typed —
  * one source per timing, never a mix.
  *
- * A refusal (`-/>`, `-?/>`) offers the line's declarations: the command's
+ * A refusal (`=!>`, `=?!>`) offers the line's declarations: the command's
  * first, then the reachable helpers'. A revert (`-!>`, `-?!>`) offers
  * Solidity's builtins, then the custom errors of a contract ABI the editor
  * already holds. Identical signatures collapse (first wins); a bare name
@@ -394,7 +394,7 @@ export function formatDeclaredErrorsSection(
   );
   // A declaration is refused before anything is sent, so only the refusal
   // arrows can ever observe it.
-  return `**Errors**\n\n${lines.join("\n")}\n\nCapture with \`-/> Name\` or \`-?/> Name [$field]\`.`;
+  return `**Errors**\n\n${lines.join("\n")}\n\nCapture with \`=!> Name\` or \`=?!> Name [$field]\`.`;
 }
 
 /** The Solidity builtin a revert clause may name, with the description and

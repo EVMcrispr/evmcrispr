@@ -40,11 +40,11 @@ fn main(x: Field, y: pub Field) {
 NOIR
 set $vsrc @noir:verifier($src)
 
-contracts:deploy $translib @contracts:solidity($vsrc contract:ZKTranscriptLib version:0.8.28)
-contracts:deploy $rellib @contracts:solidity($vsrc contract:RelationsLib version:0.8.28)
-contracts:deploy $verifier @contracts:solidity($vsrc contract:HonkVerifier version:0.8.28 libraries:[[ZKTranscriptLib $translib] [RelationsLib $rellib]])
+contracts:deploy @contracts:solidity($vsrc contract:ZKTranscriptLib version:0.8.28) => [$translib]
+contracts:deploy @contracts:solidity($vsrc contract:RelationsLib version:0.8.28) => [$rellib]
+contracts:deploy @contracts:solidity($vsrc contract:HonkVerifier version:0.8.28 libraries:[[ZKTranscriptLib $translib] [RelationsLib $rellib]]) => [$verifier]
 
-noir:prove $proof --noir $src --inputs [x:3 y:5]
+noir:prove --noir $src --inputs [x:3 y:5] => [$proof]
 set [$p $signals] @noir:proof($proof)
 exec $verifier "verify(bytes,bytes32[])(bool)" $p $signals
 ```

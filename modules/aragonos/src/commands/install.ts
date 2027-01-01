@@ -106,7 +106,6 @@ export default defineCommand({
   name: "install",
   description: "Install an Aragon app into the connected DAO.",
   args: [
-    { name: "variable", type: "variable", description: "Variable name" },
     {
       name: "identifier",
       type: "repo",
@@ -126,10 +125,18 @@ export default defineCommand({
       description: "Specific app version to install",
     },
   ],
+  outputs: [
+    {
+      name: "app",
+      type: "address",
+      description: "The address the app's proxy gets",
+    },
+  ],
+  outputWasFirst: true,
   async run(
     module: AragonOS,
-    { variable, identifier: identifierArg, params = [] },
-    { opts, report },
+    { identifier: identifierArg, params = [] },
+    { opts, report, output },
   ) {
     const identifier = String(identifierArg);
 
@@ -170,7 +177,7 @@ export default defineCommand({
       kernel.address,
     );
 
-    module.setVariable(variable, address(proxyContractAddress));
+    output("app", address(proxyContractAddress));
 
     setApp(
       dao,

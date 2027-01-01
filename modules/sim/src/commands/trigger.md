@@ -38,7 +38,7 @@ load cow
 sim:fork --on gnosis (
   cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.1e18 --async true => [$order]
   sim:trigger $order expire
-  wait for $order -/> Expired
+  wait for $order =!> Expired
 )
 ```
 

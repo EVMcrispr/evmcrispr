@@ -120,7 +120,7 @@ lens      = "[" H (("$" | "_" | "..." | lens) H)* "]"
 
 capture   = "->" S (slots | event S slots)
           | ("$*>" | "$>") S capVar
-          | ("-?/>" | "-/>" | "-?!>" | "-!>") S failure
+          | ("=?!>" | "=!>" | "-?!>" | "-!>") S failure
 event     = (emitter ":")? method types? ("#" digit+)?
 emitter   = filterVar | address | helper | symbol
 failure   = slots | capVar | method types? (S (slots | capVar))?

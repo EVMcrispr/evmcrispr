@@ -258,7 +258,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
         transports: { 1: transport },
       });
       await i.interpret(
-        `load safe\nsafe:propose-offline $tx ${safe} --salt 0x${"77".repeat(32)} !(\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" $x\n)`,
+        `load safe\nsafe:propose-offline ${safe} --salt 0x${"77".repeat(32)} !(\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" $x\n) => [$tx]`,
       );
       return i.getBinding("$tx", BindingsSpace.USER);
     };
@@ -273,7 +273,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       transports: { 1: transport },
     });
     await build.interpret(
-      `load safe\nsafe:propose-offline $tx ${safe} ${options} ${body}`,
+      `load safe\nsafe:propose-offline ${safe} ${options} ${body} => [$tx]`,
     );
     const signable = build.getBinding("$tx", BindingsSpace.USER) as string;
     // Blocks are prepared first: the report helper takes Safe transaction JSON.
@@ -284,7 +284,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
         transports: { 1: transport },
       });
       const script = input.startsWith("!(")
-        ? `safe:propose-offline $tx ${safe} ${opts} ${input}\nset $review @safe:verify(${safe} $tx${reviewOpts})`
+        ? `safe:propose-offline ${safe} ${opts} ${input} => [$tx]\nset $review @safe:verify(${safe} $tx${reviewOpts})`
         : `set $review @safe:verify(${safe} ${input}${reviewOpts})`;
       expect(await interpreter.interpret(`load safe\n${script}`)).toEqual([]);
       return JSON.parse(
@@ -312,7 +312,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       });
       expect(
         await interpreter.interpret(
-          `load safe\nsafe:propose-offline $tx ${safe} !(\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" $x\n)\nset $review @safe:verify(${safe} $tx)`,
+          `load safe\nsafe:propose-offline ${safe} !(\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" $x\n) => [$tx]\nset $review @safe:verify(${safe} $tx)`,
         ),
       ).toEqual([]);
       return JSON.parse(
@@ -333,7 +333,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
         transports: { 1: transport },
       }).interpret(`load safe\n${script}`);
     const salt = `--salt 0x${"99".repeat(32)}`;
-    for (const command of ["propose", "propose-offline $tx", "execute"]) {
+    for (const command of ["propose", "propose-offline", "execute"]) {
       await expect(
         interpret(
           `safe:${command} ${safe} ${salt} (\nexec ${target} "setValue(uint256)" 1\n)`,

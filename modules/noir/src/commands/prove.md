@@ -2,7 +2,7 @@
 title: "noir:prove"
 ---
 
-Generate an UltraHonk proof with Barretenberg and bind the result (proof + public inputs, as JSON) to <variable>. Compile Noir source in-place (--noir) or prove from a pre-built compiled-program artifact (--artifact). Defaults to the keccak transcript so proofs verify on-chain against the @noir:verifier contract; read the verifier-call arguments back with @noir:proof.
+Generate an UltraHonk proof with Barretenberg. Compile Noir source in-place (--noir) or prove from a pre-built compiled-program artifact (--artifact). Defaults to the keccak transcript so proofs verify on-chain against the @noir:verifier contract; read the verifier-call arguments back with @noir:proof.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,14 +11,8 @@ Smart blocks: build-time inputs only. Witness generation and proving artifacts a
 ## Syntax
 
 ```evml
-noir:prove <variable>
+noir:prove [=> [$proof]]
 ```
-
-## Arguments
-
-| Name | Type | Evaluation | Description |
-|------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the proof JSON string to |
 
 ## Options
 
@@ -29,6 +23,14 @@ noir:prove <variable>
 | `--oracle` | `string` | Build time | Proof transcript: keccak (default; verifiable on-chain by the @noir:verifier contract) or poseidon (bb's native transcript, off-chain use only) |
 | `--inputs` | `any` | Build time | Circuit inputs: an entries array like [[x 3] [y 11]] (nest values for array inputs), or a JSON object string (required for struct inputs) |
 
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `proof` | `string` | The proof, its public inputs and the oracle, as JSON |
+
 ## Examples
 
 ```evml
@@ -38,7 +40,7 @@ fn main(x: Field, y: pub Field) {
     assert(x != y);
 }
 NOIR
-noir:prove $proof --noir $src --inputs [[x 3] [y 5]]
+noir:prove --noir $src --inputs [[x 3] [y 5]] => [$proof]
 print "Valid:" @noir:verify($proof @noir:vkey($src))
 ```
 

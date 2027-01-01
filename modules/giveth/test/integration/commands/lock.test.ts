@@ -41,7 +41,7 @@ describeCommand("lock", {
       name: "a refused lock leaves all the pending stake available",
       setup: (client) => holdGiv(client, 500n * 10n ** 18n),
       script: `giveth:stake 500e18 --no-approve true
-giveth:lock 400e18 ${2n ** 256n} -?/> $refused
+giveth:lock 400e18 ${2n ** 256n} =?!> $refused
 giveth:lock max 1`,
       validate: (actions) => {
         expect(actions).to.have.length(2);

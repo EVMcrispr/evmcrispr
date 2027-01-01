@@ -12,14 +12,8 @@ export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "create-group",
   description:
-    "Create a Semaphore group on the canonical contract and bind the predicted group id to <variable>. Without --admin the transaction sender becomes the admin (correct through Safes and forwarders).",
-  args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the new group id to",
-    },
-  ],
+    "Create a Semaphore group on the canonical contract. Without --admin the transaction sender becomes the admin (correct through Safes and forwarders).",
+  args: [],
   opts: [
     {
       name: "admin",
@@ -28,7 +22,10 @@ export default defineCommand({
       description: "Group admin (default: the transaction sender)",
     },
   ],
-  async run(module: Semaphore, { variable }, { opts, report }) {
+  outputs: [
+    { name: "group", type: "number", description: "The id of the group" },
+  ],
+  async run(module: Semaphore, _, { opts, report, output }) {
     const adminValue = unwrap(opts.admin);
     const { address, chainId } = await requireSemaphore(module);
     const groupId = await readSemaphore(module, "groupCounter");
@@ -40,7 +37,7 @@ export default defineCommand({
       members: [],
       lastBlock: await client.getBlockNumber(),
     });
-    module.setVariable(variable, Num.fromBigInt(groupId));
+    output("group", Num.fromBigInt(groupId));
     return report
       .task(phrase("Create group $group", { group: groupId }))
       .send(

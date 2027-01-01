@@ -184,10 +184,10 @@ set $oldMinter 0x3333333333333333333333333333333333333333
 set $newMinter 0x4444444444444444444444444444444444444444
 set $governor 0x5555555555555555555555555555555555555555
 
-governor:propose $proposalId $governor "Rotate token minter" (
+governor:propose $governor "Rotate token minter" (
   acl:grant MINTER_ROLE on $token to $newMinter
   acl:revoke MINTER_ROLE on $token from $oldMinter
-)
+) => [$proposalId]
 print "Proposal id:" $proposalId
 ```
 
@@ -375,9 +375,9 @@ set $proxy 0x1111111111111111111111111111111111111111
 set $governor 0x5555555555555555555555555555555555555555
 set $implementationV2 0x6666666666666666666666666666666666666666
 
-governor:propose $proposalId $governor "Upgrade token to V2" (
+governor:propose $governor "Upgrade token to V2" (
   proxies:upgrade $proxy to $implementationV2 "initializeV2(uint256)" 42
-)
+) => [$proposalId]
 print "Proposal id:" $proposalId
 ```
 

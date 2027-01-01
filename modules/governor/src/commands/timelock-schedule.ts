@@ -16,16 +16,9 @@ export default defineCommand({
       "This command opens a separate atomic execution context; nested atomic blocks are unsupported.",
   },
   name: "timelock-schedule",
-  description:
-    "Schedule a batch of actions on a TimelockController. Optionally binds the operation id to a variable for later state checks or cancellation.",
+  description: "Schedule a batch of actions on a TimelockController.",
   createsBatchContext: true,
   args: [
-    {
-      name: "variable",
-      type: "variable",
-      optional: true,
-      description: "Variable to bind the operation id to",
-    },
     {
       name: "timelock",
       type: "address",
@@ -56,10 +49,17 @@ export default defineCommand({
       description: "Salt to disambiguate identical operations (default zero)",
     },
   ],
+  outputs: [
+    {
+      name: "operation",
+      type: "bytes32",
+      description: "The id of the operation, to read its state or cancel it",
+    },
+  ],
   async run(
     module: Governor,
-    { variable, timelock: { value: timelock }, delay, actions },
-    { opts, interpreters, report },
+    { timelock: { value: timelock }, delay, actions },
+    { opts, interpreters, report, output },
   ) {
     const { inner, targets, values, calldatas } = await collectBlockActions(
       "timelock-schedule",
@@ -80,9 +80,7 @@ export default defineCommand({
       predecessor,
       salt,
     );
-    if (variable) {
-      module.setVariable(variable, bytes(operationId));
-    }
+    output("operation", bytes(operationId));
 
     return report
       .task(

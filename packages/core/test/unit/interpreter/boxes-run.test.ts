@@ -1018,7 +1018,7 @@ describe("Interpreter - status boxes", () => {
     for (const command of ["create", "ask"]) {
       let calls = 0;
       const { done } = run(
-        `load stub\nstub:${command} -?/> $refused\n${EXEC}`,
+        `load stub\nstub:${command} =?!> $refused\n${EXEC}`,
         async () => {
           calls++;
           if (command === "ask") throw new Error("wallet rejected");

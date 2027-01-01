@@ -10,7 +10,7 @@ import { ALLOW_OPTS, HASH_OPT } from "../utils/assess";
 import { gateSignable } from "../utils/gate";
 import { walletSignSafeSignable } from "../utils/nested";
 import { stringifySafeTransaction } from "../utils/offline";
-import { bindSafeOutput, expectHash } from "../utils/signables";
+import { expectHash, safeOutput } from "../utils/signables";
 
 export default defineCommand({
   smartSupport: {
@@ -20,14 +20,9 @@ export default defineCommand({
   },
   name: "confirm-offline",
   description:
-    "Sign a Safe transaction or Safe message as an owner, or through an owner Safe, and bind the signed JSON to a variable without posting it to the Safe Transaction Service.",
+    "Sign a Safe transaction or Safe message as an owner, or through an owner Safe, without posting it to the Safe Transaction Service.",
   batchable: false,
   args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable that receives the signed JSON",
-    },
     { name: "safe", type: "address", description: "Safe address" },
     {
       name: "signable",
@@ -51,10 +46,11 @@ export default defineCommand({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
+  outputs: [{ name: "signed", type: "any", description: "The signed JSON" }],
   async run(
     module: Safe,
-    { variable, safe: { value: safe }, signable: arg },
-    { opts, interpreters, report },
+    { safe: { value: safe }, signable: arg },
+    { opts, interpreters, report, output },
   ) {
     const chainId = await module.getChainId();
     const input = classifySafeInput(arg, {
@@ -86,8 +82,8 @@ export default defineCommand({
       "safe:confirm-offline",
       { via: opts.via?.value },
     );
-    const output = stringifySafeTransaction(signed);
-    bindSafeOutput(module, variable, output, interpreters.simulation);
-    report.exact("Signed Safe transaction", output);
+    const json = stringifySafeTransaction(signed);
+    output("signed", safeOutput(json, interpreters.simulation));
+    report.exact("Signed Safe transaction", json);
   },
 });

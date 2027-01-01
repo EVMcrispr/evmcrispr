@@ -2,21 +2,20 @@
 title: "contracts:deploy"
 ---
 
-Deploy a contract from raw creation bytecode. Binds the predicted address to <variable>. Mirror an existing deployment with --mirror-chain / --mirror-address (fetches the original creation bytecode from Etherscan).
+Deploy a contract from raw creation bytecode. Mirror an existing deployment with --mirror-chain / --mirror-address (fetches the original creation bytecode from Etherscan).
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 
 ## Syntax
 
 ```evml
-contracts:deploy <variable> [bytecode]
+contracts:deploy [bytecode] [=> [$contract]]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the deployed contract address to |
 | `[bytecode]` | `bytes \| array` | Runtime in smart blocks | Creation bytecode, or the compilation @contracts:solidity returns (runtime values require --create3). Constructor args are appended automatically when --constructor is set. Omit when using --mirror-chain / --mirror-address to mirror an existing deployment. |
 
 ## Options
@@ -37,6 +36,14 @@ contracts:deploy <variable> [bytecode]
 | `--max-priority-fee-per-gas` | `number` | Build time | Max priority fee per gas (EIP-1559) |
 | `--nonce` | `number` | Build time | Transaction nonce override. For plain CREATE deployments it also pins the predicted contract address. |
 
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `contract` | `address` | The address the contract gets |
+
 <!-- HAND-WRITTEN -->
 
 ## Examples
@@ -45,28 +52,28 @@ contracts:deploy <variable> [bytecode]
 load contracts
 
 # Plain CREATE deployment from raw bytecode
-contracts:deploy $addr 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe => [$addr]
 
 # Deploy with constructor arguments
-contracts:deploy $token 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --constructor "constructor(string,string,uint8)" --constructor-args ["My Token" "MTK" 18]
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --constructor "constructor(string,string,uint8)" --constructor-args ["My Token" "MTK" 18] => [$token]
 
 # CREATE2 via the Arachnid deterministic deployer (default)
-contracts:deploy $vault 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 => [$vault]
 
 # CREATE2 via a custom factory (must accept salt || initCode calldata)
-contracts:deploy $vault2 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 --via 0x4e59b44847b379578588920ca78fbf26c0b4956c
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 --via 0x4e59b44847b379578588920ca78fbf26c0b4956c => [$vault2]
 
 # CREATE3 via the CreateX factory (default)
-contracts:deploy $proxy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create3 0x0000000000000000000000000000000000000000000000000000000000000002 --constructor "constructor(address)" --constructor-args [@me]
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create3 0x0000000000000000000000000000000000000000000000000000000000000002 --constructor "constructor(address)" --constructor-args [@me] => [$proxy]
 
 # Mirror an existing deployment from another chain — fetches the
 # original creation bytecode (with constructor args already baked in)
 # from Etherscan and replays it byte-for-byte on the current chain.
-contracts:deploy $clone --mirror-chain 1 --mirror-address 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2
+contracts:deploy --mirror-chain 1 --mirror-address 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 => [$clone]
 
 # Same flow, deterministically pinned to a CREATE2 address so the
 # clone lands at the same address on every chain that runs this script.
-contracts:deploy $clone2 --mirror-chain 1 --mirror-address 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 --create2 0x0000000000000000000000000000000000000000000000000000000000000003
+contracts:deploy --mirror-chain 1 --mirror-address 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 --create2 0x0000000000000000000000000000000000000000000000000000000000000003 => [$clone2]
 
 # Use the bound address in subsequent calls
 exec $token "transfer(address,uint256)" @me 1e18

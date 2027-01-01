@@ -29,7 +29,7 @@ export interface DeclaredErrorEntry {
 /**
  * Everything a capture clause may resolve its error name against. Each
  * timing reads exactly one of the two fields and ignores the other:
- * a refusal clause (`-/>` / `-?/>`) resolves in `declared`, a revert
+ * a refusal clause (`=!>` / `=?!>`) resolves in `declared`, a revert
  * clause (`-!>` / `-?!>`) in the Solidity builtins and `abi`.
  */
 export interface ErrorCaptureSources {

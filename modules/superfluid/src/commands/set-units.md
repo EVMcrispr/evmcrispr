@@ -28,7 +28,7 @@ superfluid:set-units <units> <to> <member> <in> <pool>
 
 ```evml
 # Give a contributor 5 units in a freshly created rewards pool
-superfluid:create-pool $rewards xDAIx
+superfluid:create-pool xDAIx => [$rewards]
 superfluid:set-units 5 to 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71 in $rewards
 ```
 

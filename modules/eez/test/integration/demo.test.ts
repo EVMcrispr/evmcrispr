@@ -33,7 +33,7 @@ template Member() {
 component main {public [commitment]} = Member();
 CIRCOM
 
-contracts:deploy $verifier @contracts:solidity(@circom:verifier($circuit ptau:dev))
+contracts:deploy @contracts:solidity(@circom:verifier($circuit ptau:dev)) => [$verifier]
 
 set $gateSrc <<<SOL
 // SPDX-License-Identifier: MIT
@@ -62,9 +62,9 @@ SOL
 
 set $secret @circom:field.rand()
 set $commitment @circom:poseidon($secret)
-contracts:deploy $gate @contracts:solidity($gateSrc contract:Gate) --constructor "constructor(address,uint256)" --constructor-args [$verifier $commitment]
+contracts:deploy @contracts:solidity($gateSrc contract:Gate) --constructor "constructor(address,uint256)" --constructor-args [$verifier $commitment] => [$gate]
 
-circom:prove $proof --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment]
+circom:prove --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment] => [$proof]
 set [$a $b $c $signals] @circom:proof($proof)
 exec $gate "admit(uint256[2],uint256[2][2],uint256[2],uint256[1])" $a $b $c $signals
 assert $gate::!{admitted(address)(bool) @me} == true "admission failed"
@@ -83,7 +83,7 @@ contract Badge {
   function setNote(string calldata n) external { note[msg.sender] = n; }
 }
 SOL
-contracts:deploy $badge @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $gate)]
+contracts:deploy @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(gnosisChiado $gate)] => [$badge]
 eez:deploy-proxy $gate
 
 switch gnosisChiado

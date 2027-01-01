@@ -84,7 +84,7 @@ export async function collectLineDeclaredErrors(
  * name declared with more than one signature in the union, or a malformed
  * inline signature. A same-name collision the captures do not use is not
  * an error. Throws the resolver's own message. Only refusal clauses
- * (`-/>`, `-?/>`) resolve in the declared union, so the caller passes
+ * (`=!>`, `=?!>`) resolve in the declared union, so the caller passes
  * that family alone with the declarations; a revert clause's bare name is
  * judged against the failing action's ABI when the transaction fails, so
  * it is passed with an empty union and only its inline signature, if any,

@@ -2,7 +2,6 @@ import {
   dataOf,
   decodeLocalCall,
   ErrorException,
-  type Module,
   rethrowUnanswered,
 } from "@evmcrispr/sdk";
 import {
@@ -159,19 +158,14 @@ export function hasSimulatedConfirmation(value: unknown) {
     simulatedConfirmations.has(value)
   );
 }
-export function bindSafeOutput(
-  module: Module,
-  name: string | undefined,
-  value: unknown,
-  simulatedConfirmation = false,
-) {
-  if (!name) return;
+/** The JSON of a Safe transaction as a value of the script. */
+export function safeOutput(value: unknown, simulatedConfirmation = false) {
   const bound = dataOf(
     typeof value === "string" ? value : stringifySafeTransaction(value),
   );
   if (simulatedConfirmation && typeof bound === "object" && bound !== null)
     simulatedConfirmations.add(bound);
-  module.setVariable(name, bound);
+  return bound;
 }
 function bytes(value: unknown): Hex {
   if (typeof value !== "string" || !/^0x(?:[a-fA-F0-9]{2})*$/.test(value))

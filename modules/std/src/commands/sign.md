@@ -9,14 +9,13 @@ Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, 
 ## Syntax
 
 ```evml
-sign <variable> [message]
+sign [message] [=> [$signature]]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable name |
 | `[message]` | `string` | Build time | Plain-text message to sign |
 
 ## Options
@@ -24,6 +23,14 @@ sign <variable> [message]
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `--typed` | `string` | Build time | EIP-712 typed data JSON string |
+
+## Outputs
+
+Name them after the line with `=> [$name]`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `signature` | `bytes` | The signature |
 
 <!-- HAND-WRITTEN -->
 
@@ -39,13 +46,13 @@ integers outside the safe range of ±9007199254740991, as in
 
 ```evml
 # Sign a plain-text message
-sign $sig "hello world"
+sign "hello world" => [$sig]
 
 # Sign typed data (EIP-712)
-sign $sig --typed '{"types":{"Mail":[{"name":"to","type":"address"}]},"primaryType":"Mail","message":{"to":"0x1234..."}}'
+sign --typed '{"types":{"Mail":[{"name":"to","type":"address"}]},"primaryType":"Mail","message":{"to":"0x1234..."}}' => [$sig]
 
 # Store and print the signature
-sign $sig "approve this action"
+sign "approve this action" => [$sig]
 print $sig
 ```
 

@@ -22,7 +22,6 @@ export default defineCommand({
   description:
     "Install a plugin into the connected DAO via the Plugin Setup Processor.",
   args: [
-    { name: "variable", type: "variable", description: "Variable name" },
     {
       name: "repo",
       type: "repo",
@@ -42,10 +41,17 @@ export default defineCommand({
       description: "Version to install as <release>.<build> (default latest)",
     },
   ],
+  outputs: [
+    {
+      name: "plugin",
+      type: "address",
+      description: "The address the plugin gets",
+    },
+  ],
   async run(
     module: AragonOSx,
-    { variable, repo: repoArg, params = [] },
-    { opts, interpreters, report },
+    { repo: repoArg, params = [] },
+    { opts, interpreters, report, output },
   ) {
     const repo = String(repoArg);
 
@@ -90,7 +96,7 @@ export default defineCommand({
       account: dao.address,
     });
 
-    module.setVariable(variable, address(pluginAddress));
+    output("plugin", address(pluginAddress));
 
     // Register the predicted plugin so later commands in the same script can
     // reference it by subdomain (and instance index).

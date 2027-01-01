@@ -42,11 +42,6 @@ export default defineCommand({
     "Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit.",
   args: [
     {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the order hash to",
-    },
-    {
       name: "amount",
       type: ["command", "number"],
       description:
@@ -122,15 +117,13 @@ export default defineCommand({
   ],
   errors: TWAP_ERRORS,
   completions: { amount: () => [fieldItem("max")] },
+  outputs: [
+    { name: "order", type: "bytes32", description: "The hash of the order" },
+  ],
   async run(
     module: Cow,
-    {
-      variable,
-      amount,
-      tokenIn: { value: given },
-      tokenOut: { value: tokenOut },
-    },
-    { opts, fail, report },
+    { amount, tokenIn: { value: given }, tokenOut: { value: tokenOut } },
+    { opts, fail, report, output },
   ) {
     // Both tokens are parsed here, so this order is refused before any
     // provider, quote or balance work a loop would otherwise pay for.
@@ -268,7 +261,7 @@ export default defineCommand({
         untilFilled: true,
       });
     rememberReference(module, ref);
-    module.setVariable(variable, bytes(hash));
+    output("order", bytes(hash));
     const actions: Action[] = [...setup.calls, provider.create(params)];
     if (native) actions.unshift(wrapAction(chainId, total));
     await reserveTwap(module, ref);
