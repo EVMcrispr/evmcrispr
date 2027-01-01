@@ -4,7 +4,7 @@ title: "@eez:on"
 
 Evaluate an expression as if the script were on another chain, and return its value: helpers, `::` calls, variables and arithmetic resolve against that chain (reads only).
 
-**On-chain (`@eez:on!`)**: Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; forks need `sim:fork --using anvil`.
+**On-chain (`@eez:on!`)**: Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; in `sim:fork`, with Revm or Anvil.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -49,7 +49,7 @@ switch gnosisChiado
 assert [@eez:on!(chiadoX @balance!(ETH @me)) >= 1e18] --because "the next calls spend 1 ETH on the rollup"
 ```
 
-- The assertion becomes a transaction, marked as crossing chains so the composer prices it like any other; inside a smart block (`batch !( … )`) the batch's transaction is marked, and is sent without the simulation it could not pass. Only a transaction reaches the composer; an `eth_call` through a proxy always fails with a registry gate error (`ExecutionNotInCurrentBlock`, or `ExecutionNotFound()`). A wallet `batch ( … )` cannot carry the settlement fee, and is refused with it; use a smart batch or a Safe's block (`safe:execute`). Inside `sim:fork --using anvil` the module composes the read itself on forks of both chains.
+- The assertion becomes a transaction, marked as crossing chains so the composer prices it like any other; inside a smart block (`batch !( … )`) the batch's transaction is marked, and is sent without the simulation it could not pass. Only a transaction reaches the composer; an `eth_call` through a proxy always fails with a registry gate error (`ExecutionNotInCurrentBlock`, or `ExecutionNotFound()`). A wallet `batch ( … )` cannot carry the settlement fee, and is refused with it; use a smart batch or a Safe's block (`safe:execute`). Inside `sim:fork`, on Revm (the default) or Anvil, the module composes the read itself on forks of both chains.
 - Two proxies of the Assertions core must exist first: the remote core's proxy on this chain (`eez:deploy-proxy 0xa55e47C835ACD377da79D57162117D9B5Ecf3496 --chain chiadoX` from L1), which the read goes out through, and this chain's core's proxy over there (the same command from L2 with `--chain gnosisChiado`), which the other side sees as the reader. A static read cannot create a proxy on the way, so a missing one gets the transaction evicted rather than reverted.
 - `@me` compiles to the literal wallet address, so `@balance!(ETH @me)` on the rollup is the wallet's balance there. Anything on the far side that looks at `msg.sender` sees the proxy of the caller instead.
 - The Assertions core is deployed on Chiado, `chiadoX` and mainnet, not yet on `rollupX`: `@eez:on!` works on ChiadoX only for now.

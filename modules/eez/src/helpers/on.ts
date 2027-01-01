@@ -32,7 +32,7 @@ export default defineHelper({
   description:
     "Evaluate an expression as if the script were on another chain, and return its value: helpers, `::` calls, variables and arithmetic resolve against that chain (reads only).",
   compileDescription:
-    "Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; forks need `sim:fork --using anvil`.",
+    "Reads the other chain through the proxy of its Assertions core, so the assertion runs as a transaction; one hop only; in `sim:fork`, with Revm or Anvil.",
   returnType: "any",
   args: [
     {

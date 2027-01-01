@@ -107,15 +107,16 @@ describe("Eez > demo: ZK gate on L1, badge on the rollup", () => {
     readTestnets();
   });
 
-  it("runs the whole showcase script end to end", async () => {
-    const logs: string[] = [];
-    // Not indented: a heredoc ends at a line of its own marker.
-    const body = DEMO.replace("load eez\n", "");
-    await runner(L1_ID, (message) => logs.push(message)).interpret(
-      `load sim\nload eez\nsim:fork --using anvil (\n  sim:set-balance @me 10e18\n${body}\n)`,
-    );
-    const log = logs.join("\n");
-    expect(log).to.match(/badges on the rollup:\s*1\b/);
-    expect(log).to.match(/note on the rollup:\s*admitted on L1/);
-  }, 600_000);
+  for (const using of ["revm", "anvil"])
+    it(`runs the whole showcase script end to end (${using})`, async () => {
+      const logs: string[] = [];
+      // Not indented: a heredoc ends at a line of its own marker.
+      const body = DEMO.replace("load eez\n", "");
+      await runner(L1_ID, (message) => logs.push(message)).interpret(
+        `load sim\nload eez\nsim:fork --using ${using} (\n  sim:set-balance @me 10e18\n${body}\n)`,
+      );
+      const log = logs.join("\n");
+      expect(log).to.match(/badges on the rollup:\s*1\b/);
+      expect(log).to.match(/note on the rollup:\s*admitted on L1/);
+    }, 600_000);
 });

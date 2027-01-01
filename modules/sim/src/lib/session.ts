@@ -60,7 +60,11 @@ import {
 import type Sim from "..";
 import type { SimMode } from "..";
 import { ARB_SYS, ARB_SYS_BYTECODE, needsArbSys } from "./arb-sys";
-import { type BalanceChange, rawTransactionAction } from "./backend";
+import {
+  type BalanceChange,
+  type IncludedTransaction,
+  rawTransactionAction,
+} from "./backend";
 import { foldBalanceChanges, tracedBalanceChanges } from "./balance-changes";
 import { ComposeUnsupported } from "./composer";
 import {
@@ -76,12 +80,7 @@ import {
   delegatecallSuggestionLog,
 } from "./delegatecall";
 import { ForkEntry } from "./fork-entry";
-import {
-  collectSwitchTargets,
-  ForkManager,
-  type SavedChain,
-  type TenderlyAuth,
-} from "./forks";
+import { collectSwitchTargets, ForkManager, type TenderlyAuth } from "./forks";
 import { checkSender, IncludedRevert } from "./history";
 import { rpcPrefix } from "./modes";
 import { nodeRevert, sendToNode } from "./node-transaction";
@@ -788,25 +787,36 @@ export async function openScope(
   // ── Fork composers ───────────────────────────────────────────────────
   // A loaded module that stands in for a cross-chain operator (EEZ's
   // composer) prepares a transaction before it is sent: see
-  // lib/composer.ts. Only anvil and hardhat keep blocks the composer can
-  // fill; elsewhere it is told so through ComposeUnsupported.
+  // lib/composer.ts. Only anvil, hardhat and revm make blocks the composer
+  // can fill; elsewhere it is told so through ComposeUnsupported.
 
   const localNode = mode === "anvil" || mode === "hardhat";
+  const canCompose = ({ backend }: typeof manager.active): boolean =>
+    backend ? !!backend.runBlock : localNode;
 
   const forkOf = (handle: typeof manager.active): ComposeFork => {
-    const rpc = (method: string, params: unknown[]) =>
-      handle.publicClient.request({
+    const { backend } = handle;
+    const rpc = async (method: string, params: unknown[]): Promise<unknown> => {
+      // An in-process fork is changed by actions: its client only reads.
+      if (backend && method.startsWith("anvil_"))
+        return backend.handleAction({ type: "rpc", method, params });
+      return handle.publicClient.request({
         method: (method.startsWith("anvil_")
           ? `${prefix}_${method.slice("anvil_".length)}`
           : method) as any,
         params: params as any,
       });
+    };
     return {
       chainId: handle.chainId,
       publicClient: handle.publicClient,
       rpc,
       async send(tx) {
-        if (!localNode || handle.backend) throw new ComposeUnsupported(mode);
+        if (!canCompose(handle)) throw new ComposeUnsupported(mode);
+        if (backend) {
+          const [{ receipt }] = await runInBackend(handle, [tx]);
+          return { status: receipt.status, hash: receipt.transactionHash };
+        }
         const gas = tx.gas ?? (await gasFor(handle, tx));
         await coverGas(rpc, tx, gas);
         try {
@@ -822,6 +832,40 @@ export async function openScope(
         }
       },
     };
+  };
+
+  /** Runs `txs` in one block of an in-process fork. There is no gas to
+   *  cover, as one that gives no fee is free: only what each of the first
+   *  `funded` sends is given to its sender. */
+  const runInBackend = async (
+    handle: typeof manager.active,
+    txs: (ComposeTx & { nonce?: number })[],
+    funded = txs.length,
+  ): Promise<IncludedTransaction[]> => {
+    const backend = handle.backend!;
+    const undo = await backend.snapshot();
+    try {
+      for (const { from, value = 0n } of txs.slice(0, funded)) {
+        if (value === 0n) continue;
+        const balance = await handle.publicClient.getBalance({ address: from });
+        if (balance < value)
+          await backend.handleAction({
+            type: "rpc",
+            method: `${prefix}_setBalance`,
+            params: [from, toHex(balance + value)],
+          });
+      }
+      return await backend.runBlock!(
+        txs.map(({ nonce, ...tx }) => ({
+          ...tx,
+          chainId: handle.chainId,
+          ...(nonce !== undefined && { nonce }),
+        })),
+      );
+    } catch (err) {
+      await undo();
+      throw err;
+    }
   };
 
   /** Send `tx` from its account, impersonated, without waiting. */
@@ -956,19 +1000,28 @@ export async function openScope(
     return { hashes, dated };
   };
 
-  /** `kept` collects, for each other chain the composer changes, its
-   *  state from before: put back if the transaction does not go through,
-   *  as nothing of a cross-chain call stays when it fails. */
-  const composeCtx = (kept: Map<number, SavedChain>): ComposeCtx => {
+  /** `kept` collects, for each other chain the composer changes, what puts
+   *  it back as it was: for when the transaction does not go through, as
+   *  nothing of a cross-chain call stays when it fails. */
+  const composeCtx = (kept: Map<number, () => unknown>): ComposeCtx => {
     const home = forkOf(manager.active);
-    const supported = localNode && !manager.active.backend;
+    const supported = canCompose(manager.active);
     return {
       ...home,
       supported,
-      traces: !manager.active.backend,
+      traces: !manager.active.backend || supported,
       async trial(before, tx) {
         if (!supported) throw new ComposeUnsupported(mode);
         const handle = manager.active;
+        if (handle.backend) {
+          const undo = await handle.backend.snapshot();
+          try {
+            const made = await runInBackend(handle, [...before, tx]);
+            return made[made.length - 1].trace;
+          } finally {
+            await undo();
+          }
+        }
         const gasLimit = await nextGasLimit(handle);
         // Each one fits its share of the block, whatever gas it came
         // with: they all land in it.
@@ -1005,10 +1058,15 @@ export async function openScope(
         if (!supported) throw new ComposeUnsupported(mode);
         const back = manager.active.chainId;
         if (chainId === back) return fn(forkOf(manager.active));
-        if (!kept.has(chainId)) kept.set(chainId, manager.saved(chainId));
+        if (!kept.has(chainId) && !manager.active.backend) {
+          const saved = manager.saved(chainId);
+          kept.set(chainId, () => manager.restore(chainId, saved));
+        }
         const handle = await manager.activate(chainId);
         try {
-          if (handle.backend) throw new ComposeUnsupported(mode);
+          if (!canCompose(handle)) throw new ComposeUnsupported(mode);
+          if (!kept.has(chainId) && handle.backend)
+            kept.set(chainId, await handle.backend.snapshot());
           return await fn(forkOf(handle));
         } finally {
           await manager.activate(back);
@@ -1037,6 +1095,16 @@ export async function openScope(
     // its own: measure it with them, then add headroom.
     const trace = await ctx.trial(before, tx);
     if (trace.error) throw new RevertError("Transaction failed.", trace.output);
+    if (handle.backend) {
+      const made = await runInBackend(handle, [...before, tx], before.length);
+      return settle(
+        before,
+        tx,
+        made.map(({ receipt }) => receipt),
+        async () => made[made.length - 1].trace,
+        { relayScan },
+      );
+    }
     // The gas it asks for, or what it used beside them, with headroom.
     const gasLimit = await nextGasLimit(handle);
     const used = BigInt((trace as { gasUsed?: Hex }).gasUsed ?? "0x0");
@@ -1077,19 +1145,39 @@ export async function openScope(
       await setBalance(now + fee - lent);
       receipt.effectiveGasPrice = 0n;
     }
+    return settle(
+      before,
+      tx,
+      receipts,
+      async () =>
+        (await ctx.rpc("debug_traceTransaction", [
+          receipt.transactionHash,
+          { tracer: "callTracer" },
+        ])) as CallFrame,
+      { relayScan },
+    );
+  };
+
+  /** Takes note of a composed block, and fails when a transaction of it
+   *  did: `traceOf` says why the last one, the script's own, failed. */
+  const settle = async <
+    R extends Parameters<typeof record>[2] & Parameters<typeof scanAndQueue>[0],
+  >(
+    before: ComposeTx[],
+    tx: ComposeTx,
+    receipts: R[],
+    traceOf: () => Promise<CallFrame>,
+    { relayScan }: { relayScan: boolean },
+  ): Promise<R> => {
+    const receipt = receipts[receipts.length - 1];
     for (const [i, mined] of receipts.entries())
       record({}, (before[i] ?? tx).from, mined);
     if (receipts.slice(0, -1).some((r) => r.status !== "success"))
       throw new ErrorException(
         "a transaction prepared for this one on the fork failed",
       );
-    if (receipt.status === "reverted") {
-      const frame = (await ctx.rpc("debug_traceTransaction", [
-        receipt.transactionHash,
-        { tracer: "callTracer" },
-      ])) as CallFrame;
-      throw new RevertError("Transaction failed.", frame.output);
-    }
+    if (receipt.status === "reverted")
+      throw new RevertError("Transaction failed.", (await traceOf()).output);
     if (relayScan && receipt.logs.length > 0) await scanAndQueue(receipt);
     return receipt;
   };
@@ -1115,7 +1203,7 @@ export async function openScope(
       maxPriorityFeePerGas: action.maxPriorityFeePerGas,
       ...(action.nonce !== undefined && { nonce: Number(action.nonce) }),
     };
-    const kept = new Map<number, SavedChain>();
+    const kept = new Map<number, () => unknown>();
     const ctx = composeCtx(kept);
     try {
       for (const composer of composers) {
@@ -1127,7 +1215,7 @@ export async function openScope(
       }
       return undefined;
     } catch (err) {
-      for (const [chainId, saved] of kept) manager.restore(chainId, saved);
+      for (const restore of kept.values()) await restore();
       throw err;
     }
   };

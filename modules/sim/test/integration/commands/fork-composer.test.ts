@@ -41,11 +41,12 @@ describe("Sim > commands > fork > composers", () => {
     await resetAnvil();
   });
 
-  it("lets a loaded module prepare a transaction in its block and on another fork", async () => {
-    await createRunner().interpret(`load sim
+  for (const using of ["anvil", "revm"])
+    it(`lets a loaded module prepare a transaction in its block and on another fork (${using})`, async () => {
+      await createRunner().interpret(`load sim
 load testbridge
 load testcomposer
-sim:fork --using anvil (
+sim:fork --using ${using} (
   sim:set-code ${BLOCK_GATED} ${BLOCK_GATED_BYTECODE}
   exec ${BLOCK_GATED} ping()
   testbridge:assert-balance ${MARKED} 0
@@ -53,7 +54,7 @@ sim:fork --using anvil (
     testbridge:assert-balance ${MARKED} ${MARK}
   )
 )`);
-  }, 240_000);
+    }, 240_000);
 
   it("stops a trial when the node cannot restore its snapshot", async () => {
     let restored = false;
@@ -133,7 +134,9 @@ sim:fork --using ethereumjs (
         () => undefined,
         (err: Error) => err,
       );
-    expect(failure?.message).to.include("use --using anvil or --using hardhat");
+    expect(failure?.message).to.include(
+      "use --using revm, --using anvil or --using hardhat",
+    );
   }, 240_000);
 
   it("sends a composed transaction with its own gas and fees", async () => {

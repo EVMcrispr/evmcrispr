@@ -326,11 +326,11 @@ export interface ComposeFork {
 }
 
 export interface ComposeCtx extends ComposeFork {
-  /** Whether this fork can compose (anvil, hardhat): when false, `trial`
+  /** Whether this fork can compose (anvil, hardhat, revm): when false, `trial`
    *  and `onFork` throw ComposeUnsupported. */
   supported: boolean;
-  /** Whether `debug_traceCall` sees this fork. An in-process one has no
-   *  node of its own: the chain's would trace the chain as it is. */
+  /** Whether `debug_traceCall` sees this fork. An in-process one that traces
+   *  nothing has no node to ask: the chain's would trace the chain as it is. */
   traces: boolean;
   /** Run `before`, then `tx`, in one block, and undo all of it. The trace
    *  of `tx`, whose `error` says whether it failed. */

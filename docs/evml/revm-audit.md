@@ -11,6 +11,16 @@ records both slot values before and after the patch. The current
 EVMcrispr wrapper does not merge forks with `CacheDB::flatten()`. This
 finding constrains how we build that feature.
 
+**Since this audit.** EEZ calls are composed on Revm, without layered forks
+or `flatten()`: a trial runs on the fork and a copy from before it is put
+back. The backend's `runBlock` runs each transaction by itself under one
+block header, so a cold read replays only the one that met it. The calls come
+from a [tracer of our own](../../modules/sim/rust/src/trace.rs) over Revm's
+inspector interface, instead of `revm-inspectors`: the composer needs one
+trace format, and it adds 44 KB to the WebAssembly file. The
+[EEZ suite](../../modules/eez/test/integration/sim.test.ts) runs each case on
+Revm and on Anvil, from the same recording.
+
 ## Scope and evidence
 
 I compared the working copy of [revm-sim](../../modules/sim/rust) on

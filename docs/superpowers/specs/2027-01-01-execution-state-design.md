@@ -271,8 +271,8 @@ in sim. There is no mandatory capability declaration on commands.
 
 The [Revm audit](../../evml/revm-audit.md) records the existing execution
 and tracing APIs, the Frames checkpoint gaps and a reproducible storage
-loss when flattening a nested cache. Check the full EEZ workflow before
-advertising block composition on Revm.
+loss when flattening a nested cache. Revm composes EEZ blocks without
+merging forks, and its tests run the same cases as Anvil's.
 
 #### Transaction context on Revm and EthereumJS
 

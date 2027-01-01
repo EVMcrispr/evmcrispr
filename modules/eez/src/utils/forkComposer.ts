@@ -81,8 +81,8 @@ interface ProxyCall {
 const isGate = (revertData: Hex | undefined): boolean =>
   CROSS_CHAIN_GATES.includes((revertData ?? "0x").slice(0, 10).toLowerCase());
 
-const NEEDS_ANVIL =
-  "this transaction goes through an EEZ proxy, which only a fork run --using anvil can compose";
+const NEEDS_BLOCKS =
+  "this transaction goes through an EEZ proxy, which only a fork run --using revm or --using anvil can compose";
 
 /** Whether `address` is a proxy the manager on `client`'s chain created,
  *  and what it stands for. */
@@ -249,7 +249,7 @@ async function farCall(
 export const eezRelay = defineRelay({
   id: "eez",
   explain: (revertData: Hex, chainId: number): string | undefined =>
-    EEZ_CHAINS[chainId] && isGate(revertData) ? NEEDS_ANVIL : undefined,
+    EEZ_CHAINS[chainId] && isGate(revertData) ? NEEDS_BLOCKS : undefined,
   async compose(
     tx: ComposeTx,
     ctx: ComposeCtx,
@@ -270,7 +270,7 @@ export const eezRelay = defineRelay({
     // be told apart beforehand; `explain` knows the others by their revert.
     if (!ctx.traces) {
       if (tx.to && (await isNearProxy(tx.to)))
-        throw new ErrorException(NEEDS_ANVIL);
+        throw new ErrorException(NEEDS_BLOCKS);
       return undefined;
     }
     // A first look, without mining anything: most transactions reach no
@@ -289,11 +289,11 @@ export const eezRelay = defineRelay({
       ])) as CallFrame;
     } catch {
       if (tx.to && (await isNearProxy(tx.to)))
-        throw new ErrorException(`${NEEDS_ANVIL} (this fork cannot trace it)`);
+        throw new ErrorException(`${NEEDS_BLOCKS} (this fork cannot trace it)`);
       return undefined;
     }
     if ((await proxyCalls(first, isNearProxy)).length === 0) return undefined;
-    if (!ctx.supported) throw new ErrorException(NEEDS_ANVIL);
+    if (!ctx.supported) throw new ErrorException(NEEDS_BLOCKS);
 
     const fromL1 = near.rollupId === 0n;
     const rollupId = fromL1 ? far.rollupId : near.rollupId;
