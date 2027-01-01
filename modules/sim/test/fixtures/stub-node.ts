@@ -19,6 +19,8 @@ export function stubNode(accounts: Record<string, StubAccount>) {
   /** Slots never answered, each with what to call when it is asked. */
   const silent = new Map<bigint, () => void>();
   const failing = new Set<bigint>();
+  /** More fields of its block's header. */
+  const head: Record<string, unknown> = {};
   /** What it answers to any other method. */
   const answers: Record<string, unknown> = {};
   const byAddress = new Map(
@@ -39,6 +41,7 @@ export function stubNode(accounts: Record<string, StubAccount>) {
         timestamp: "0x1000",
         gasLimit: "0x1c9c380",
         baseFeePerGas: "0x7",
+        ...head,
         hash: numberToHex(0x64, { size: 32 }),
       }),
       eth_getBalance: () => numberToHex(account?.balance ?? 0n),
@@ -77,6 +80,7 @@ export function stubNode(accounts: Record<string, StubAccount>) {
     silent,
     failing,
     answers,
+    head,
     stop: () => server.stop(true),
   };
 }

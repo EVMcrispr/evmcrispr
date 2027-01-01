@@ -89,6 +89,22 @@ fails, all of what it did is undone. Variables it set keep their value.
 - A bridge transfer still on its way when the block ends is said in its box.
   That is not a failure.
 
+## The chain a fork makes
+
+- Each transaction is in a block of its own, one block interval of its chain
+  after the last one (a second where that is not known). `wait` adds its time
+  and nothing more. Reading or estimating moves no clock.
+- The receipts, blocks and logs of the fork can be read by hash and number.
+  What the real chain did after the forked block is not in them.
+- A transaction needs its sender's next nonce and the value it sends. With
+  `--nonce`, the number given has to be that one: use
+  [`sim:set-nonce`](./set-nonce.md) to change it first. Nobody is funded
+  silently: use [`sim:set-balance`](./set-balance.md).
+- One that gives no fee is free. One that does pays for the gas it used, and
+  needs no more than that.
+- One that reverts is in its block: its nonce is used and its fee paid, and
+  the rest is undone.
+
 ## Notes
 
 - Supported backends: `anvil`, `hardhat`, `tenderly`, `tenderly-multichain`, `ethereumjs`, `revm` (default), `rpc`

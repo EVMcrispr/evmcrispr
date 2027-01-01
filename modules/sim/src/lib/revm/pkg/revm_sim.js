@@ -24,11 +24,29 @@ export class RevmFork {
         wasm.__wbg_revmfork_free(ptr, 0);
     }
     /**
-     * @returns {bigint}
+     * @param {string} origin
+     * @param {string | null} [to]
+     * @returns {string}
      */
-    blockNumber() {
-        const ret = wasm.revmfork_blockNumber(this.__wbg_ptr);
-        return BigInt.asUintN(64, ret);
+    beginTransaction(origin, to) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(origin, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            var ptr1 = isLikeNone(to) ? 0 : passStringToWasm0(to, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            var len1 = WASM_VECTOR_LEN;
+            wasm.revmfork_beginTransaction(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred3_0 = r0;
+            deferred3_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
     }
     /**
      * @param {string} tx_json
@@ -53,6 +71,45 @@ export class RevmFork {
         }
     }
     /**
+     * @returns {string}
+     */
+    checkpoint() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.revmfork_checkpoint(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred1_0 = r0;
+            deferred1_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * @param {boolean} commit
+     * @returns {string}
+     */
+    closeCheckpoint(commit) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.revmfork_closeCheckpoint(retptr, this.__wbg_ptr, commit);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred1_0 = r0;
+            deferred1_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * A copy of the fork as it is now. A snapshot is restored by going on
      * with the copy in the fork's place.
      * @returns {RevmFork}
@@ -60,6 +117,28 @@ export class RevmFork {
     copy() {
         const ret = wasm.revmfork_copy(this.__wbg_ptr);
         return RevmFork.__wrap(ret);
+    }
+    discardTransaction() {
+        wasm.revmfork_discardTransaction(this.__wbg_ptr);
+    }
+    /**
+     * @returns {string}
+     */
+    finishTransaction() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.revmfork_finishTransaction(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred1_0 = r0;
+            deferred1_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
+        }
     }
     /**
      * @param {string} addr
@@ -153,12 +232,6 @@ export class RevmFork {
         }
     }
     /**
-     * @param {bigint} seconds
-     */
-    increaseTime(seconds) {
-        wasm.revmfork_increaseTime(this.__wbg_ptr, seconds);
-    }
-    /**
      * @param {string} addr
      * @param {string} balance
      * @param {bigint} nonce
@@ -239,10 +312,14 @@ export class RevmFork {
         }
     }
     /**
-     * @param {bigint} blocks
+     * @param {string} addr
+     * @returns {boolean}
      */
-    mine(blocks) {
-        wasm.revmfork_mine(this.__wbg_ptr, blocks);
+    isWarm(addr) {
+        const ptr0 = passStringToWasm0(addr, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.revmfork_isWarm(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
     /**
      * @param {bigint} chain_id
@@ -280,6 +357,14 @@ export class RevmFork {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
         }
+    }
+    /**
+     * The block every run from now on is in.
+     * @param {bigint} number
+     * @param {bigint} timestamp
+     */
+    setBlock(number, timestamp) {
+        wasm.revmfork_setBlock(this.__wbg_ptr, number, timestamp);
     }
     /**
      * @param {bigint} gas_limit
@@ -332,6 +417,55 @@ export class RevmFork {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * @param {string} addr
+     * @param {bigint | null} [nonce]
+     * @param {string | null} [balance]
+     * @returns {string}
+     */
+    setInTransaction(addr, nonce, balance) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(addr, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            var ptr1 = isLikeNone(balance) ? 0 : passStringToWasm0(balance, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            var len1 = WASM_VECTOR_LEN;
+            wasm.revmfork_setInTransaction(retptr, this.__wbg_ptr, ptr0, len0, !isLikeNone(nonce), isLikeNone(nonce) ? BigInt(0) : nonce, ptr1, len1);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred3_0 = r0;
+            deferred3_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * @param {string} addr
+     * @param {bigint} nonce
+     * @returns {string}
+     */
+    setNonce(addr, nonce) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(addr, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.revmfork_setNonce(retptr, this.__wbg_ptr, ptr0, len0, nonce);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
         }
     }
     /**
@@ -407,6 +541,50 @@ export class RevmFork {
             wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
         }
     }
+    /**
+     * @param {string} call_json
+     * @returns {string}
+     */
+    transactionCall(call_json) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(call_json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.revmfork_transactionCall(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * @param {string} addr
+     * @returns {string}
+     */
+    warm(addr) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(addr, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.revmfork_warm(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+        }
+    }
 }
 if (Symbol.dispose) RevmFork.prototype[Symbol.dispose] = RevmFork.prototype.free;
 function __wbg_get_imports() {
@@ -444,6 +622,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

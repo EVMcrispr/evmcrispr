@@ -6,9 +6,17 @@ import {
   isRpcAction,
   isTransactionAction,
   RevertError,
+  type TransactionAction,
   unpaidFeeError,
 } from "@evmcrispr/sdk";
-import { custom, getAddress, keccak256, numberToHex } from "viem";
+import {
+  custom,
+  getAddress,
+  type Hex,
+  keccak256,
+  numberToHex,
+  zeroAddress,
+} from "viem";
 import {
   checkTxGas,
   createBatchFetcher,
@@ -16,7 +24,6 @@ import {
   type ForkBlock,
   type ForkCall,
   fetchForkBlock,
-  forkBlocks,
   rawTransactionAction,
   rpcFetch,
   rulesOverTime,
@@ -25,7 +32,14 @@ import {
   type SyntheticReceipt,
   snapshotStack,
   syntheticTxHash,
+  transactions,
 } from "./backend";
+import {
+  checkSender,
+  forkHistory,
+  type Header,
+  IncludedRevert,
+} from "./history";
 import { loadRevm } from "./revm/load";
 
 type Miss =
@@ -33,6 +47,15 @@ type Miss =
   | { type: "storage"; address: `0x${string}`; slot: `0x${string}` }
   | { type: "blockhash"; number: number }
   | { type: "codehash"; hash: `0x${string}` };
+
+interface Failed {
+  gasUsed?: number;
+  balanceChanges?: {
+    address: `0x${string}`;
+    before: `0x${string}`;
+    after: `0x${string}`;
+  }[];
+}
 
 type Envelope =
   | { kind: "ok" }
@@ -43,6 +66,8 @@ type Envelope =
       contractAddress?: `0x${string}` | null;
       returnData: `0x${string}`;
       gasUsed: number;
+      /** Of a call of an open transaction. */
+      gasRefund?: number;
       logs: {
         address: `0x${string}`;
         topics: `0x${string}`[];
@@ -55,8 +80,9 @@ type Envelope =
         after: `0x${string}`;
       }[];
     }
-  | { kind: "revert"; revertData: `0x${string}` }
-  | { kind: "halt"; reason: string }
+  /** With what it leaves, when it is a transaction or one of its calls. */
+  | ({ kind: "revert"; revertData: `0x${string}` } & Failed)
+  | ({ kind: "halt"; reason: string } & Failed)
   | { kind: "misses"; misses: Miss[] }
   /** A transaction that gave fees and whose sender cannot pay them for the
    *  gas it used: nothing was committed. */
@@ -92,7 +118,12 @@ export async function createRevmBackend(
   );
   const baseBlockNumber = forkBlock.number;
   const { timestamp: baseTimestamp, baseFee } = forkBlock;
-  const blocks = forkBlocks(forkBlock, upstreamRpcUrl, signal);
+  const history = forkHistory(forkBlock, {
+    url: upstreamRpcUrl,
+    chainId,
+    blockTime: opts.blockTime,
+    signal,
+  });
 
   let fork = new revm.RevmFork(
     BigInt(chainId),
@@ -121,7 +152,8 @@ export async function createRevmBackend(
   };
   setRules(forkBlock);
   const rulesAt = rulesOverTime(upstreamRpcUrl, forkBlock, signal);
-  let now = baseTimestamp;
+  const goTo = ({ number, timestamp }: Header) =>
+    fork.setBlock(number, timestamp);
   // Fork state is read at the pinned block, mirroring RPCStateManager's blockTag.
   const blockTag = numberToHex(baseBlockNumber);
   /** Accounts already seeded (or mutated in-sim) — never re-fetch upstream,
@@ -209,22 +241,21 @@ export async function createRevmBackend(
         return;
       }
       case "blockhash": {
-        // Blocks "mined" in-sim don't exist upstream; derive a stable
-        // synthetic hash for them (anvil-style determinism is not required,
-        // only self-consistency within the fork).
-        const upstream =
-          BigInt(miss.number) <= baseBlockNumber
-            ? await rpcFetch(
-                upstreamRpcUrl,
-                "eth_getBlockByNumber",
-                [numberToHex(BigInt(miss.number)), false],
-                signal,
-              )
-            : null;
+        const number = BigInt(miss.number);
         const hash =
-          upstream?.hash ??
-          keccak256(numberToHex(BigInt(miss.number), { size: 32 }));
-        assertOk(JSON.parse(fork.insertBlockHash(BigInt(miss.number), hash)));
+          history.hashOf(number) ??
+          (number <= baseBlockNumber
+            ? (
+                await rpcFetch(
+                  upstreamRpcUrl,
+                  "eth_getBlockByNumber",
+                  [numberToHex(number), false],
+                  signal,
+                )
+              )?.hash
+            : undefined) ??
+          keccak256(numberToHex(number, { size: 32 }));
+        assertOk(JSON.parse(fork.insertBlockHash(number, hash)));
         return;
       }
       case "codehash":
@@ -437,15 +468,13 @@ export async function createRevmBackend(
     params: unknown[],
   ): Promise<void> {
     if (method === "evm_increaseTime") {
-      const seconds = BigInt(params[0] as string);
-      fork.increaseTime(seconds);
-      now += seconds;
-      setRules(await rulesAt(now));
+      history.advance(BigInt(params[0] as string));
+      setRules(await rulesAt(history.now));
       return;
     }
     if (method.endsWith("_mine") || method === "evm_increaseBlocks") {
-      fork.mine(BigInt((params[0] as string | undefined) ?? "0x1"));
-      blocks.remember(fork.blockNumber(), now);
+      history.mine(BigInt((params[0] as string | undefined) ?? "0x1"));
+      goTo(history.head);
       return;
     }
     if (method.endsWith("_setBalance")) {
@@ -453,6 +482,12 @@ export async function createRevmBackend(
       await execWithReplay(() => fork.setBalance(addr, balance));
       seededAccounts.add(addr.toLowerCase());
       cheat(addr).balance = balance;
+      return;
+    }
+    if (method.endsWith("_setNonce")) {
+      const [addr, nonce] = params as [`0x${string}`, `0x${string}`];
+      await execWithReplay(() => fork.setNonce(addr, BigInt(nonce)));
+      seededAccounts.add(addr.toLowerCase());
       return;
     }
     if (method.endsWith("_setCode")) {
@@ -480,13 +515,13 @@ export async function createRevmBackend(
   let txCounter = 0;
 
   async function handleTransactionAction(
-    action: Action,
-  ): Promise<SyntheticReceipt | undefined> {
-    if (!isTransactionAction(action)) return undefined;
+    action: TransactionAction,
+    hash?: Hex,
+  ): Promise<SyntheticReceipt> {
     // Checked here, so both backends refuse it the same way.
     checkTxGas(rules, action.gas);
 
-    const from = action.from ?? `0x${"0".repeat(40)}`;
+    const from = getAddress(action.from ?? zeroAddress);
     const value =
       action.value !== undefined ? numberToHex(action.value) : undefined;
     const reads = readsOf({
@@ -495,7 +530,12 @@ export async function createRevmBackend(
       data: action.data,
       value: action.value ? value : undefined,
     });
-    await prefetchAccounts([from as `0x${string}`, action.to]);
+    await prefetchAccounts([from, action.to]);
+    const nonce = BigInt(await readValue(() => fork.getNonce(from)));
+    checkSender(chainId, from, action, {
+      nonce,
+      balance: BigInt(await readValue(() => fork.getBalance(from))),
+    });
     // Checked here, so both backends refuse a fee the same way.
     const fees = chargedFees(action, baseFee);
     const tx = JSON.stringify({
@@ -504,47 +544,71 @@ export async function createRevmBackend(
       data: action.data,
       value,
       gas: action.gas !== undefined ? numberToHex(action.gas) : undefined,
-      nonce: action.nonce !== undefined ? numberToHex(action.nonce) : undefined,
       maxFeePerGas: fees && numberToHex(fees.maxFeePerGas),
       maxPriorityFeePerGas: fees && numberToHex(fees.maxPriorityFeePerGas),
     });
 
-    const env = await execWithReplay(() => fork.transact(tx), reads);
-    if (env.kind === "revert") {
+    goTo(history.next());
+    try {
+      const env = await execWithReplay(() => fork.transact(tx), reads);
+      if (env.kind === "unpaidFee")
+        throw unpaidFeeError(
+          chainId,
+          from,
+          BigInt(env.fee),
+          BigInt(env.balance),
+        );
+      if (
+        env.kind !== "success" &&
+        env.kind !== "revert" &&
+        env.kind !== "halt"
+      )
+        throw new ErrorException(
+          `unexpected revm result: ${JSON.stringify(env)}`,
+        );
+      const done = env.kind === "success";
+      const [receipt] = history.include([
+        {
+          action,
+          from,
+          nonce,
+          gasLimit: action.gas ?? defaultGas,
+          receipt: {
+            status: done ? "success" : "reverted",
+            transactionHash:
+              hash ?? syntheticTxHash(action, chainId, txCounter++),
+            contractAddress: (done && env.contractAddress) || undefined,
+            gasUsed: BigInt(env.gasUsed ?? 0),
+            effectiveGasPrice: fees?.gasPrice ?? 0n,
+            logs: done
+              ? env.logs.map((log, logIndex) => ({ ...log, logIndex }))
+              : [],
+            balanceChanges: (env.balanceChanges ?? []).map((c) => ({
+              address: c.address,
+              before: BigInt(c.before),
+              after: BigInt(c.after),
+            })),
+          },
+        },
+      ]);
       // The decoded on-chain reason is self-descriptive; the generic prefix
       // is only a fallback for reverts that carry no data.
-      const reason = describeRevertData(env.revertData);
-      throw new RevertError(reason ?? "Transaction reverted", env.revertData);
+      if (env.kind === "revert")
+        throw new IncludedRevert(
+          describeRevertData(env.revertData) ?? "Transaction reverted",
+          env.revertData,
+          receipt,
+        );
+      if (env.kind === "halt")
+        throw new IncludedRevert(
+          `Transaction reverted: ${env.reason}`,
+          undefined,
+          receipt,
+        );
+      return receipt;
+    } finally {
+      goTo(history.head);
     }
-    if (env.kind === "halt") {
-      throw new RevertError(`Transaction reverted: ${env.reason}`);
-    }
-    if (env.kind === "unpaidFee")
-      throw unpaidFeeError(
-        chainId,
-        getAddress(from),
-        BigInt(env.fee),
-        BigInt(env.balance),
-      );
-    if (env.kind !== "success") {
-      throw new ErrorException(
-        `unexpected revm result: ${JSON.stringify(env)}`,
-      );
-    }
-
-    return {
-      status: "success",
-      blockNumber: fork.blockNumber(),
-      transactionHash: syntheticTxHash(action, chainId, txCounter++),
-      contractAddress: env.contractAddress ?? undefined,
-      gasUsed: BigInt(env.gasUsed),
-      logs: env.logs.map((log, logIndex) => ({ ...log, logIndex })),
-      balanceChanges: (env.balanceChanges ?? []).map((c) => ({
-        address: c.address,
-        before: BigInt(c.before),
-        after: BigInt(c.after),
-      })),
-    };
   }
 
   async function readCall(callObj: ForkCall, estimating = false) {
@@ -613,16 +677,13 @@ export async function createRevmBackend(
         }
         case "eth_blobBaseFee":
           return numberToHex(forkBlock.blobBaseFee);
-        case "eth_getBlockByNumber":
-          return blocks.read(p, fork.blockNumber(), now);
-        case "eth_blockNumber":
-          return numberToHex(fork.blockNumber());
         case "eth_chainId":
           return numberToHex(chainId);
         case "eth_getTransactionCount":
           return await readValue(() => fork.getNonce(p[0]));
         default:
-          return await rpcFetch(upstreamRpcUrl, method, p, signal);
+          return await (history.read(method, p) ??
+            rpcFetch(upstreamRpcUrl, method, p, signal));
       }
     },
   });
@@ -630,11 +691,12 @@ export async function createRevmBackend(
   async function handleAction(
     action: Action,
   ): Promise<SyntheticReceipt | undefined> {
+    assertNone();
     if (isRpcAction(action)) {
-      if (action.method === "eth_sendRawTransaction")
-        return handleTransactionAction(
-          await rawTransactionAction(action.params[0]),
-        );
+      if (action.method === "eth_sendRawTransaction") {
+        const signed = await rawTransactionAction(action.params[0]);
+        return handleTransactionAction(signed.action, signed.hash);
+      }
       await handleRpcAction(action.method, action.params);
       return undefined;
     }
@@ -644,8 +706,82 @@ export async function createRevmBackend(
     return undefined;
   }
 
+  // The open transaction lives in the crate (`transaction.rs`): its journal
+  // is the context its calls share, written to the fork when it ends.
+  const { assertNone, context: simContext } = transactions(
+    {
+      async begin(sender, to) {
+        await prefetchAccounts([sender, to]);
+        await execWithReplay(() => fork.beginTransaction(sender, to));
+      },
+      async checkpoint() {
+        assertOk(JSON.parse(fork.checkpoint()));
+      },
+      async close(how) {
+        assertOk(JSON.parse(fork.closeCheckpoint(how === "commit")));
+      },
+      async finish() {
+        assertOk(JSON.parse(fork.finishTransaction()));
+      },
+      async discard() {
+        fork.discardTransaction();
+      },
+      async call({ caller, to, data, value, gas, isStatic }) {
+        await prefetchAccounts([caller, to]);
+        const call = JSON.stringify({
+          from: caller,
+          to,
+          data,
+          value: numberToHex(value),
+          gas: numberToHex(gas),
+          isStatic,
+        });
+        const env = await execWithReplay(() => fork.transactionCall(call));
+        const gasUsed = BigInt(("gasUsed" in env && env.gasUsed) || 0);
+        if (env.kind === "success")
+          return {
+            success: true,
+            returnData: env.returnData,
+            gasUsed,
+            gasRefund: BigInt(env.gasRefund ?? 0),
+            logs: env.logs,
+          };
+        if (env.kind !== "revert" && env.kind !== "halt")
+          throw new ErrorException(
+            `unexpected revm result: ${JSON.stringify(env)}`,
+          );
+        const returnData = env.kind === "revert" ? env.revertData : "0x";
+        return {
+          success: false,
+          returnData,
+          gasUsed,
+          gasRefund: 0n,
+          logs: [],
+          error:
+            env.kind === "halt"
+              ? env.reason
+              : (describeRevertData(returnData) ?? "reverted"),
+        };
+      },
+      async setNonce(address, nonce) {
+        await execWithReplay(() => fork.setInTransaction(address, nonce));
+      },
+      async setBalance(address, balance) {
+        await execWithReplay(() =>
+          fork.setInTransaction(address, undefined, numberToHex(balance)),
+        );
+      },
+      isWarm: (address) => fork.isWarm(address),
+      async warm(address) {
+        await execWithReplay(() => fork.warm(address));
+      },
+    },
+    signal,
+  );
+
   const opened = snapshotStack();
   async function snapshot() {
+    assertNone();
     const saved = {
       fork: fork.copy(),
       // What the copy holds: state fetched later is not in it.
@@ -655,9 +791,8 @@ export async function createRevmBackend(
       txCounter,
       rules,
       defaultGas,
-      now,
     };
-    const restoreBlocks = blocks.snapshot();
+    const restoreHistory = history.snapshot();
     return opened(() => {
       fork.free();
       ({
@@ -668,11 +803,10 @@ export async function createRevmBackend(
         txCounter,
         rules,
         defaultGas,
-        now,
       } = saved);
-      restoreBlocks();
+      restoreHistory();
     });
   }
 
-  return { transport, handleAction, snapshot };
+  return { transport, handleAction, snapshot, simContext };
 }

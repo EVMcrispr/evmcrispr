@@ -26,6 +26,7 @@ import type Sim from "..";
 import type { SimMode } from "..";
 import { ARB_SYS, needsArbSys } from "./arb-sys";
 import type { SimBackend } from "./backend";
+import { intervalOf } from "./history";
 import { rpcPrefix } from "./modes";
 
 /** The anvil (or Hardhat node) a local fork swaps, unless the chain's own
@@ -106,6 +107,40 @@ async function answersAsAnvil(url: string): Promise<boolean> {
  *  RPC, which on a fresh node (or a loaded CI runner) outlives viem's
  *  default 10s request timeout — the node isn't dead, it's fetching. */
 const forkTransport = (url: string) => http(url, { timeout: 60_000 });
+
+/**
+ * A node asks the chain it forks for a hash it does not know, and that chain
+ * goes on after the fork was made: what it finds there is no part of the
+ * fork's. The block at that height says which it is.
+ */
+export const ownHistory =
+  (inner: Transport): Transport =>
+  (options) => {
+    const transport = inner(options);
+    const request = transport.request as (args: {
+      method: string;
+      params?: unknown;
+    }) => Promise<any>;
+    return {
+      ...transport,
+      async request(args: { method: string; params?: unknown }) {
+        const found = await request(args);
+        const [number, hash] =
+          args.method === "eth_getBlockByHash"
+            ? [found?.number, found?.hash]
+            : args.method === "eth_getTransactionByHash" ||
+                args.method === "eth_getTransactionReceipt"
+              ? [found?.blockNumber, found?.blockHash]
+              : [];
+        if (!number || !hash) return found;
+        const block = await request({
+          method: "eth_getBlockByNumber",
+          params: [number, false],
+        });
+        return block?.hash === hash ? found : null;
+      },
+    } as ReturnType<Transport>;
+  };
 
 /** How often to poll a local fork node (for a receipt, the block number).
  *  viem derives it from the chain's block time (2.5s on Gnosis), but a local
@@ -268,6 +303,10 @@ interface LocalNodeChainState {
   stateBlob?: `0x${string}`;
   /** A `wait` moved its clock. */
   warped: boolean;
+  /** Milliseconds the chain's clock is ahead of its last block. */
+  ahead: bigint;
+  /** The base fee of the forked block, which every fee is held to. */
+  baseFee: bigint;
 }
 
 /** A chain's state as `ForkManager.saved` keeps it. */
@@ -275,6 +314,7 @@ export interface SavedChain {
   stateBlob?: `0x${string}`;
   /** A `wait` moved its clock. */
   warped: boolean;
+  ahead?: bigint;
 }
 
 /**
@@ -493,6 +533,7 @@ export class ForkManager {
             stateBlob: undefined,
             replay: undefined,
             warped: false,
+            ahead: 0n,
           });
       this.#local = local;
       if (local.get(chainId)?.replay) await undo();
@@ -521,7 +562,11 @@ export class ForkManager {
     const state = this.#local.get(chainId);
     // A chain not visited yet comes back as it is upstream.
     return state
-      ? { stateBlob: state.stateBlob, warped: state.warped }
+      ? {
+          stateBlob: state.stateBlob,
+          warped: state.warped,
+          ahead: state.ahead,
+        }
       : { warped: false };
   }
 
@@ -533,14 +578,62 @@ export class ForkManager {
     if (!state) return;
     state.stateBlob = saved.stateBlob;
     state.warped = saved.warped;
+    state.ahead = saved.ahead ?? 0n;
   }
 
-  /** Note that the active fork's clock was moved, for the anvil network
-   *  swap to keep it there. */
-  noteTimeWarp(): void {
-    if (this.mode !== "anvil" && this.mode !== "hardhat") return;
-    const state = this.#local.get(this.#active.chainId);
-    if (state) state.warped = true;
+  /** The state of the local node's chain, when its blocks are made here. */
+  get #localNow(): LocalNodeChainState | undefined {
+    return this.#active.backend
+      ? undefined
+      : this.#local.get(this.#active.chainId);
+  }
+
+  /** The base fee of the block a local fork is of. */
+  get baseFee(): bigint {
+    return this.#localNow?.baseFee ?? 0n;
+  }
+
+  /** Moves the clock of the local node's chain, for the blocks after this
+   *  one. False where the clock is not kept here. */
+  advance(seconds: bigint): boolean {
+    const state = this.#localNow;
+    if (!state) return false;
+    state.ahead += seconds * 1000n;
+    state.warped = true;
+    return true;
+  }
+
+  /**
+   * Dates the local node's next block: one chain interval on for a
+   * transaction's, and the time it is for one mined to show a wait. The node
+   * would take its own clock, which runs while the script does. Returns what
+   * to call once the block is there. Nothing moves before that.
+   */
+  async dateNextBlock(transaction: boolean): Promise<() => void> {
+    const state = this.#localNow;
+    if (!state) return () => {};
+    const { chain, publicClient, walletClient } = this.#active;
+    const { timestamp } = await publicClient.getBlock();
+    let at =
+      timestamp * 1000n +
+      state.ahead +
+      (transaction ? intervalOf(chain.blockTime) : 0n);
+    const date = () =>
+      walletClient!.request({
+        method: "evm_setNextBlockTimestamp" as any,
+        params: [numberToHex(at / 1000n)] as any,
+      });
+    try {
+      await date();
+    } catch (error) {
+      // Not every node takes two blocks of the same time.
+      if (at / 1000n > timestamp) throw error;
+      at = (timestamp + 1n) * 1000n;
+      await date();
+    }
+    return () => {
+      state.ahead = at % 1000n;
+    };
   }
 
   #upstreamRpcUrl(chainId: number, chain: Chain): string | undefined {
@@ -584,6 +677,7 @@ export class ForkManager {
       upstreamRpcUrl,
       blockNumber,
       chainId,
+      blockTime: chain.blockTime,
       signal: this.#module.context.signal,
     });
     const publicClient = this.#reader({
@@ -758,7 +852,7 @@ export class ForkManager {
         chain,
         publicClient: this.#reader({
           chain,
-          transport: forkTransport(node),
+          transport: ownHistory(forkTransport(node)),
           pollingInterval: LOCAL_POLLING_MS,
         }),
         walletClient: createWalletClient({
@@ -809,6 +903,8 @@ export class ForkManager {
             ? await startedWith(handle.publicClient, chainId)
             : undefined,
         warped: false,
+        ahead: 0n,
+        baseFee: 0n,
       };
       this.#local.set(chainId, state);
     }
@@ -861,6 +957,7 @@ export class ForkManager {
     if (!state.ownFork && state.upstreamRpcUrl) this.#nodeOnOwnFork = false;
 
     if (prefix === "anvil") await followChain(handle, state.started);
+    state.baseFee = (await handle.publicClient.getBlock()).baseFeePerGas ?? 0n;
 
     // Pin the fork base on first visit so revisits re-fork the same block.
     if (state.forkBlockNumber === undefined) {

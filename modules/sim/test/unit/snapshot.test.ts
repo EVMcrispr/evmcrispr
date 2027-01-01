@@ -86,8 +86,8 @@ for (const [name, create] of [
         balance: 5n,
         nonce: 4,
         slots: [9n, 0n],
-        block: 101n,
-        time: 4106n,
+        block: 102n,
+        time: 4107n,
       });
       const restore = await backend.snapshot();
       await run(...changes);
@@ -96,8 +96,8 @@ for (const [name, create] of [
         code: "0x6001",
         nonce: 7,
         slots: [11n, 13n],
-        block: 103n,
-        time: 4206n,
+        block: 107n,
+        time: 4210n,
       });
       await restore();
       expect(await state()).toEqual(before);
@@ -112,7 +112,7 @@ for (const [name, create] of [
       const restore = await backend.snapshot();
       await run(rpc("evm_increaseTime", "0x64"), rpc("x_mine", "0x2"));
       await restore();
-      await run(rpc("evm_increaseTime", "0x1"), rpc("x_mine", "0x3"));
+      await run(rpc("evm_increaseTime", "0x1"), rpc("x_mine"));
       await expect(client.getBlock({ blockNumber: 103n })).rejects.toThrow();
       expect((await client.getBlock({ blockNumber: 101n })).timestamp).toBe(
         4096n,

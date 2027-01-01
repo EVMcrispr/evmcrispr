@@ -50,7 +50,7 @@ import {
 import type Sim from "..";
 import type { SimMode } from "..";
 import { ARB_SYS, ARB_SYS_BYTECODE, needsArbSys } from "./arb-sys";
-import type { BalanceChange } from "./backend";
+import { type BalanceChange, rawTransactionAction } from "./backend";
 import { foldBalanceChanges, tracedBalanceChanges } from "./balance-changes";
 import { ComposeUnsupported, composersOf } from "./composer";
 import {
@@ -72,7 +72,9 @@ import {
   type SavedChain,
   type TenderlyAuth,
 } from "./forks";
+import { checkSender, IncludedRevert } from "./history";
 import { rpcPrefix } from "./modes";
+import { nodeRevert, sendToNode } from "./node-transaction";
 import { matchesSourceEvent, type PendingDelivery } from "./relay";
 import { buildWaitActions } from "./wait";
 
@@ -338,7 +340,7 @@ export async function openScope(
 
   /** Keeps a transaction that is in a block, once. */
   const record = (
-    action: Pick<TransactionAction, "noGas">,
+    action: Action,
     from: Address,
     receipt: {
       status?: string;
@@ -362,7 +364,7 @@ export async function openScope(
       payer,
       blockNumber: receipt.blockNumber,
       gas: { used, paid },
-      ...(action.noGas ? { noGas: true as const } : {}),
+      ...("noGas" in action && action.noGas ? { noGas: true as const } : {}),
     });
     const share = (chain.gas.byPayer[payer] ??= { used: 0n, paid: 0n });
     for (const sum of [chain.gas, share]) {
@@ -391,6 +393,8 @@ export async function openScope(
   const prepareFork = async (forkId: number): Promise<void> => {
     if (manager.prepared.has(forkId)) return;
     manager.prepared.add(forkId);
+    const note = manager.active.backend?.note;
+    if (note) entry.say(note);
     if (needsArbSys(forkId, mode))
       await execAction(
         {
@@ -549,7 +553,7 @@ export async function openScope(
     };
   };
 
-  const withImpersonation = async <T>(
+  const _withImpersonation = async <T>(
     sender: string,
     fn: () => Promise<T>,
   ): Promise<T> => {
@@ -682,10 +686,12 @@ export async function openScope(
         const gas = tx.gas ?? (await gasFor(handle, tx));
         await coverGas(rpc, tx, gas);
         try {
+          const dated = await manager.dateNextBlock(true);
           const hash = await submit(rpc, tx, gas);
           const receipt = await handle.publicClient.waitForTransactionReceipt({
             hash,
           });
+          dated();
           return { status: receipt.status, hash };
         } finally {
           await rpc("anvil_stopImpersonatingAccount", [tx.from]);
@@ -787,7 +793,7 @@ export async function openScope(
   /** Mine `txs` in one block; their hashes, in order. A `paid` one has its
    *  gas covered first: an operator's, or any in a trial. When the node
    *  refuses one, those already sent are dropped: the next block is not
-   *  theirs. */
+   *  theirs. `dated` is to be called for a block that stays. */
   const inOneBlock = async (
     rpc: ComposeFork["rpc"],
     txs: {
@@ -795,9 +801,10 @@ export async function openScope(
       gas: bigint;
       paid?: boolean;
     }[],
-  ): Promise<Hex[]> => {
+  ): Promise<{ hashes: Hex[]; dated: () => void }> => {
     const balances = new Map<Address, Hex>();
     const hashes: Hex[] = [];
+    let dated = () => {};
     let paused = false;
     try {
       for (const { tx, gas, paid } of txs)
@@ -805,6 +812,7 @@ export async function openScope(
       await rpc("evm_setAutomine", [false]);
       paused = true;
       for (const { tx, gas } of txs) hashes.push(await submit(rpc, tx, gas));
+      dated = await manager.dateNextBlock(true);
       await rpc("evm_mine", []);
     } catch (err) {
       for (const hash of hashes)
@@ -821,7 +829,7 @@ export async function openScope(
           await rpc("anvil_stopImpersonatingAccount", [from]).catch(() => {});
       }
     }
-    return hashes;
+    return { hashes, dated };
   };
 
   /** `kept` collects, for each other chain the composer changes, its
@@ -851,7 +859,7 @@ export async function openScope(
             );
         };
         try {
-          const hashes = await inOneBlock(home.rpc, [
+          const { hashes } = await inOneBlock(home.rpc, [
             ...(await aheadOf(home.rpc, before, tx)).map((t) => ({
               tx: t,
               gas: fit(t.gas),
@@ -893,6 +901,14 @@ export async function openScope(
     { relayScan }: { relayScan: boolean },
   ): Promise<unknown> => {
     const handle = manager.active;
+    const [nonce, balance] = await Promise.all([
+      handle.publicClient.getTransactionCount({
+        address: tx.from,
+        blockTag: "latest",
+      }),
+      handle.publicClient.getBalance({ address: tx.from }),
+    ]);
+    checkSender(handle.chainId, tx.from, tx, { nonce: BigInt(nonce), balance });
     // A transaction through an operator's entries cannot be estimated on
     // its own: measure it with them, then add headroom.
     const trace = await ctx.trial(before, tx);
@@ -903,20 +919,40 @@ export async function openScope(
     const wanted = tx.gas ?? (used * 3n) / 2n + 50_000n;
     const gas = wanted > gasLimit / 2n ? gasLimit / 2n : wanted;
     const share = (gasLimit - gas) / BigInt(Math.max(before.length, 1));
-    const hashes = await inOneBlock(ctx.rpc, [
+    // One that gives no fee is free, and the node charges it: what its gas
+    // can cost is lent to it, and what is left taken back.
+    const free =
+      tx.maxFeePerGas === undefined && tx.maxPriorityFeePerGas === undefined;
+    const lent = free
+      ? gas * BigInt((await ctx.rpc("eth_gasPrice", [])) as Hex) * 4n
+      : 0n;
+    const setBalance = (value: bigint) =>
+      ctx.rpc("anvil_setBalance", [tx.from, toHex(value)]);
+    if (lent) await setBalance(balance + lent);
+    const { hashes, dated } = await inOneBlock(ctx.rpc, [
       ...(await aheadOf(ctx.rpc, before, tx)).map((t) => ({
         tx: t,
         gas: t.gas === undefined || t.gas > share ? share : t.gas,
         paid: true,
       })),
       { tx, gas },
-    ]);
+    ]).catch(async (error) => {
+      if (lent) await setBalance(balance);
+      throw error;
+    });
+    dated();
     const receipts = await Promise.all(
       hashes.map((hash) =>
         handle.publicClient.waitForTransactionReceipt({ hash }),
       ),
     );
     const receipt = receipts[receipts.length - 1];
+    if (lent) {
+      const fee = receipt.gasUsed * receipt.effectiveGasPrice;
+      const now = await handle.publicClient.getBalance({ address: tx.from });
+      await setBalance(now + fee - lent);
+      receipt.effectiveGasPrice = 0n;
+    }
     for (const [i, mined] of receipts.entries())
       record({}, (before[i] ?? tx).from, mined);
     if (receipts.slice(0, -1).some((r) => r.status !== "success"))
@@ -1132,12 +1168,6 @@ export async function openScope(
           { ...action, method: `${prefix}_setStorageAt` },
           { relayScan: false },
         );
-      if (
-        action.method === "evm_increaseTime" &&
-        (mode === "anvil" || mode === "hardhat")
-      ) {
-        manager.noteTimeWarp();
-      }
     }
 
     const composed = await compose(action, { relayScan });
@@ -1152,10 +1182,12 @@ export async function openScope(
         resolved = { ...resolved, from: await module.getConnectedAccount() };
       }
       const receipt = await backend.handleAction(resolved).catch((err) => {
+        // It is in a block all the same: what it used counts, once.
+        if (err instanceof IncludedRevert)
+          record(resolved, err.receipt.from, err.receipt);
         throw composerReason(err) ?? err;
       });
-      if (receipt && isTransactionAction(resolved))
-        record(resolved, resolved.from as Address, receipt);
+      if (receipt) record(resolved, receipt.from, receipt);
       if (relayScan && receipt?.logs?.length) {
         await scanAndQueue(receipt);
       }
@@ -1163,112 +1195,66 @@ export async function openScope(
     }
 
     if (isRpcAction(action)) {
+      if (action.method === "evm_increaseTime")
+        if (manager.advance(BigInt(action.params[0] as Hex))) return undefined;
+      if (action.method === "eth_sendRawTransaction") {
+        // A node would keep one that is not next, and mine it some day.
+        const signed = (await rawTransactionAction(action.params[0])).action;
+        const { publicClient, chainId } = manager.active;
+        const from = signed.from as Address;
+        const nonce = await publicClient.getTransactionCount({
+          address: from,
+          blockTag: "latest",
+        });
+        checkSender(chainId, from, signed, { nonce: BigInt(nonce) });
+      }
+      const dated =
+        action.method.endsWith("_mine") ||
+        action.method === "eth_sendRawTransaction"
+          ? await manager.dateNextBlock(!action.method.endsWith("_mine"))
+          : undefined;
       const result = await manager.active.walletClient!.request({
         method: action.method as any,
         params: action.params as any,
       });
       // The hash of a signed transaction, which the sender waits for.
-      if (action.method === "eth_sendRawTransaction") return result;
+      if (action.method === "eth_sendRawTransaction") {
+        const receipt =
+          await manager.active.publicClient.waitForTransactionReceipt({
+            hash: result as Hex,
+          });
+        dated?.();
+        record(action, receipt.from, receipt);
+        return result;
+      }
+      dated?.();
     } else if (isTransactionAction(action)) {
       const sender = action.from || (await module.getConnectedAccount());
 
-      return withImpersonation(sender, async () => {
-        const { publicClient, walletClient } = manager.active;
-        // The node estimates against the current timestamp, but mining
-        // advances it; time-dependent contracts (interest accrual...) can
-        // then consume more gas than estimated and die on an opaque inner
-        // out-of-gas. Estimate ourselves and add headroom.
-        let gas = action.gas;
-        if (gas === undefined) {
-          try {
-            const estimated = await publicClient.estimateGas({
-              account: sender as `0x${string}`,
-              to: action.to,
-              data: action.data,
-              value: action.value,
-            });
-            gas = (estimated * 125n) / 100n;
-          } catch (error) {
-            // Some Anvil builds dispatch ArbSys as a native precompile
-            // even after setCode. Sending then hides the estimate failure
-            // behind a misleading insufficient-funds error.
-            if (
-              mode === "anvil" &&
-              needsArbSys(manager.active.chainId, mode) &&
-              action.to?.toLowerCase() === ARB_SYS &&
-              error instanceof Error &&
-              /\bPrecompileError\b/.test(error.message)
-            )
-              throw new ErrorException(
+      const mined = await sendToNode(
+        manager,
+        action,
+        getAddress(sender),
+        (error) =>
+          // Some Anvil builds dispatch ArbSys as a native precompile
+          // even after setCode. Sending then hides the estimate failure
+          // behind a misleading insufficient-funds error.
+          mode === "anvil" &&
+          needsArbSys(manager.active.chainId, mode) &&
+          action.to?.toLowerCase() === ARB_SYS &&
+          error instanceof Error &&
+          /\bPrecompileError\b/.test(error.message)
+            ? new ErrorException(
                 "This Anvil build rejected the simulated ArbSys call. Use sim:fork --using revm or --using ethereumjs for Arbitrum withdrawals.",
-              );
-            // Let the node estimate and surface its own error instead.
-          }
-        }
-        const tx = await walletClient!.request({
-          method: "eth_sendTransaction",
-          params: [
-            {
-              to: action.to,
-              data: action.data,
-              from: sender,
-              value: toHex(action.value || 0n),
-              ...(gas !== undefined && { gas: toHex(gas) }),
-              ...(action.maxFeePerGas !== undefined && {
-                maxFeePerGas: toHex(action.maxFeePerGas),
-              }),
-              ...(action.maxPriorityFeePerGas !== undefined && {
-                maxPriorityFeePerGas: toHex(action.maxPriorityFeePerGas),
-              }),
-              ...(action.nonce !== undefined && {
-                nonce: toHex(action.nonce),
-              }),
-            },
-          ],
-        });
-        const receipt = await publicClient.waitForTransactionReceipt({
-          hash: tx,
-        });
-        record(action, sender as Address, receipt);
-        if (receipt.status === "reverted") {
-          // Replay via eth_call to extract revert data
-          let revertData: `0x${string}` | undefined;
-          try {
-            await publicClient.call({
-              to: action.to,
-              data: action.data,
-              account: sender as `0x${string}`,
-              value: action.value,
-              gas: action.gas,
-              blockNumber: receipt.blockNumber,
-            });
-          } catch (callErr: any) {
-            if (
-              callErr?.data &&
-              typeof callErr.data === "string" &&
-              callErr.data.startsWith("0x")
-            ) {
-              revertData = callErr.data as `0x${string}`;
-            } else if (callErr?.walk) {
-              callErr.walk((inner: any) => {
-                if (
-                  !revertData &&
-                  inner?.data &&
-                  typeof inner.data === "string" &&
-                  inner.data.startsWith("0x")
-                ) {
-                  revertData = inner.data as `0x${string}`;
-                }
-              });
-            }
-          }
-          throw new RevertError(`Transaction failed.`, revertData);
-        }
-        if (relayScan && receipt.logs.length > 0) {
-          await scanAndQueue(receipt);
-        }
-        return receipt;
-      });
+              )
+            : undefined,
+      );
+      const { receipt } = mined;
+      record(action, receipt.from, receipt);
+      if (receipt.status === "reverted")
+        throw nodeRevert(mined, "Transaction failed.");
+      if (relayScan && receipt.logs.length > 0) await scanAndQueue(receipt);
+      return receipt;
     }
     // Terminal actions (and rpc actions, handled above) produce no result.
     return undefined;

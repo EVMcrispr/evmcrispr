@@ -86,6 +86,8 @@ const node = Bun.serve({
         fake.partialArbSys &&
         method === "eth_call" &&
         (params?.[0] as { to?: string })?.to === ARB_SYS;
+      if (method === "eth_getBalance" || method === "eth_getTransactionCount")
+        return { jsonrpc: "2.0", id, result: "0x1" };
       if (
         rejectedProbe ||
         method === "eth_estimateGas" ||

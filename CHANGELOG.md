@@ -13,6 +13,9 @@
 - `simulate()` runs the script as it is written, instead of inside a `sim:fork` put around its text, so the lines it names are the script's. A script that uses `sim:` commands needs its own `load sim`.
 - A `sim:fork` inside a simulation starts from what was done before it, and only its own changes are undone when it ends. It inherits the backend. Another `--using` is refused once something was changed.
 - A bridge transfer that no one delivered in a fork is said to be waiting, and no longer fails its box.
+- Each simulated transaction has a block, a receipt and a time of its own, one block interval after the last. Blocks, receipts and logs of the fork can be read, and what the real chain did after the forked block cannot.
+- A simulated transaction is refused when its `--nonce` is not its sender's next one, or when the sender lacks the value it sends. Both used to be adjusted without saying so. New: `sim:set-nonce`.
+- A simulated transaction that reverts uses its nonce and pays its fee, on every engine.
 - `SimulationResult` has `chains` (transactions, gas and suggestions by chain id), `pendingTasks` and `forks` (one result for each `sim:fork`). `actions` holds those of the script itself: a fork's are in `forks`. `suggestions`, `suggestionsTruncated` and `suggestionsError` moved to `chains[id]`.
 - `@evmcrispr/sdk`: the running simulation is `module.context.simulation` (`SimulationSession`), and no longer fields of the `sim` module.
 

@@ -2,7 +2,7 @@ use revm::context::result::{EVMError, ExecutionResult};
 use revm::context::{BlockEnv, CfgEnv, TxEnv};
 use revm::database::CacheDB;
 use revm::primitives::hardfork::SpecId;
-use revm::primitives::{hex, Address, Bytes, TxKind, B256, U256};
+use revm::primitives::{hex, Address, Bytes, Log, TxKind, B256, U256};
 use revm::state::{AccountInfo, Bytecode};
 use revm::{Context, Database, DatabaseCommit, ExecuteEvm, MainBuilder, MainContext};
 use serde::Deserialize;
@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use revm::context_interface::block::BlobExcessGasAndPrice;
 use revm::context_interface::Transaction;
 use crate::db::{Miss, MissDb};
+use crate::transaction::OpenTransaction;
 
 /// The block gas limit before `set_block_header`, and a transaction's gas
 /// before `set_rules`.
@@ -28,8 +29,6 @@ struct TxJson {
     value: Option<String>,
     #[serde(default)]
     gas: Option<String>,
-    #[serde(default)]
-    nonce: Option<String>,
     /// EIP-1559 fees, both set or neither: the TS side has resolved and
     /// checked them (`chargedFees`). Without them the transaction is free.
     #[serde(default)]
@@ -44,12 +43,10 @@ struct TxJson {
 /// wasm instance on panic and lose the miss payload).
 #[derive(Clone)]
 pub struct Fork {
-    db: CacheDB<MissDb>,
+    pub(crate) db: CacheDB<MissDb>,
     chain_id: u64,
-    base_block_number: u64,
-    mined_blocks: u64,
-    base_timestamp: u64,
-    timestamp_offset: u64,
+    block_number: u64,
+    timestamp: u64,
     /// The forked block's base fee: the block's `basefee` for every run, and
     /// what a transaction that gives fees pays at least.
     base_fee: u64,
@@ -65,10 +62,12 @@ pub struct Fork {
     /// gas a transaction that gives none runs with under them.
     spec: SpecId,
     default_gas: u64,
+    /// The transaction being run call by call (`transaction.rs`).
+    pub(crate) transaction: Option<OpenTransaction>,
 }
 
 impl Fork {
-    pub fn new(chain_id: u64, block_number: u64, base_timestamp: u64, base_fee: u64) -> Self {
+    pub fn new(chain_id: u64, block_number: u64, timestamp: u64, base_fee: u64) -> Self {
         let mut db = CacheDB::new(MissDb::default());
         // The handler loads the block beneficiary on every execution. Our block
         // context is synthetic (coinbase = zero), so seed it empty
@@ -77,10 +76,8 @@ impl Fork {
         Fork {
             db,
             chain_id,
-            base_block_number: block_number,
-            mined_blocks: 0,
-            base_timestamp,
-            timestamp_offset: 0,
+            block_number,
+            timestamp,
             base_fee,
             block_gas_limit: BLOCK_GAS_LIMIT,
             prevrandao: B256::ZERO,
@@ -89,19 +86,13 @@ impl Fork {
             slot_number: 0,
             spec: SpecId::PRAGUE,
             default_gas: BLOCK_GAS_LIMIT,
+            transaction: None,
         }
     }
 
-    pub fn block_number(&self) -> u64 {
-        self.base_block_number + self.mined_blocks
-    }
-
-    pub fn mine(&mut self, blocks: u64) {
-        self.mined_blocks += blocks;
-    }
-
-    pub fn increase_time(&mut self, seconds: u64) {
-        self.timestamp_offset += seconds;
+    pub fn set_block(&mut self, number: u64, timestamp: u64) {
+        self.block_number = number;
+        self.timestamp = timestamp;
     }
 
     // ── cache seeding ──
@@ -151,6 +142,22 @@ impl Fork {
             Ok(info) => {
                 let mut info = info.unwrap_or_default();
                 info.balance = b;
+                self.db.insert_account_info(a, info);
+                ok_env()
+            }
+            Err(m) => miss_env(&m),
+        }
+    }
+
+    pub fn set_nonce(&mut self, addr: &str, nonce: u64) -> String {
+        let a = match parse_addr(addr) {
+            Ok(a) => a,
+            Err(e) => return error_env(&e),
+        };
+        match self.db.basic(a) {
+            Ok(info) => {
+                let mut info = info.unwrap_or_default();
+                info.nonce = nonce;
                 self.db.insert_account_info(a, info);
                 ok_env()
             }
@@ -251,14 +258,6 @@ impl Fork {
             Ok(t) => t,
             Err(e) => return error_env(&e),
         };
-        // An explicit nonce override (--nonce) also rewrites the cached
-        // account nonce so revm's CREATE-address derivation and the tx agree,
-        // whichever of the two it consults.
-        let previous_nonce = tx.nonce.as_ref().and_then(|_| {
-            let acc = self.db.cache.accounts.get_mut(&tx_env.caller)?;
-            Some(std::mem::replace(&mut acc.info.nonce, tx_env.nonce))
-        });
-
         // No blanket `Database for &mut T` in revm 42, so hand the CacheDB to the
         // EVM by value and take it back out of the context afterwards.
         // A transaction that gives fees is held to the base fee and pays
@@ -275,13 +274,6 @@ impl Fork {
         let res = evm.transact(tx_env.clone());
         self.db = evm.ctx.journaled_state.database;
         self.db.db.record(false);
-        // The override belongs to this attempt only. On success the
-        // journal below commits the new nonce along with the other writes.
-        if let Some(nonce) = previous_nonce {
-            if let Some(acc) = self.db.cache.accounts.get_mut(&tx_env.caller) {
-                acc.info.nonce = nonce;
-            }
-        }
 
         // A run that met cold state ran on empty answers for it: its result
         // is discarded, and what those answers put in the cache with it.
@@ -294,31 +286,31 @@ impl Fork {
         match res {
             Ok(mut out) => {
                 let mut changes = Vec::new();
+                // One that fails is in its block all the same: what is left
+                // of it is its sender's nonce and the fee.
                 if commit {
-                    if let ExecutionResult::Success { gas, .. } = &out.result {
-                        let gas_used = gas.tx_gas_used();
-                        // revm charges nothing (`disable_fee_charge`): the
-                        // fee is what the gas used costs, taken here.
-                        if tx_env.tx_type == 2 {
-                            let price = tx_env.effective_gas_price(self.base_fee as u128);
-                            let fee = U256::from(price) * U256::from(gas_used);
-                            let Some(sender) = out.state.get_mut(&tx_env.caller) else {
-                                return error_env("the sender is missing from the transaction's state");
-                            };
-                            // Nothing is committed: the TS side words it.
-                            if sender.info.balance < fee {
-                                return json!({
-                                    "kind": "unpaidFee",
-                                    "fee": u256_hex(fee),
-                                    "balance": u256_hex(sender.info.balance),
-                                })
-                                .to_string();
-                            }
-                            sender.info.balance -= fee;
+                    let gas_used = out.result.tx_gas_used();
+                    // revm charges nothing (`disable_fee_charge`): the
+                    // fee is what the gas used costs, taken here.
+                    if tx_env.tx_type == 2 {
+                        let price = tx_env.effective_gas_price(self.base_fee as u128);
+                        let fee = U256::from(price) * U256::from(gas_used);
+                        let Some(sender) = out.state.get_mut(&tx_env.caller) else {
+                            return error_env("the sender is missing from the transaction's state");
+                        };
+                        // Nothing is committed: the TS side words it.
+                        if sender.info.balance < fee {
+                            return json!({
+                                "kind": "unpaidFee",
+                                "fee": u256_hex(fee),
+                                "balance": u256_hex(sender.info.balance),
+                            })
+                            .to_string();
                         }
-                        changes = self.balance_changes(&out.state);
-                        self.db.commit(out.state);
+                        sender.info.balance -= fee;
                     }
+                    changes = self.balance_changes(&out.state);
+                    self.db.commit(out.state);
                 }
                 result_env(out.result, changes)
             }
@@ -331,7 +323,7 @@ impl Fork {
     /// an account that missed was cached as not existing, a slot as zero, a
     /// block hash as zero. None of them was cached before the run, or it
     /// would not have missed.
-    fn forget(&mut self, misses: &[Miss]) {
+    pub(crate) fn forget(&mut self, misses: &[Miss]) {
         for miss in misses {
             match miss {
                 Miss::Account(a) => {
@@ -394,22 +386,15 @@ impl Fork {
             .transpose()?
             .map(|g| g.try_into().unwrap_or(u64::MAX))
             .unwrap_or(self.default_gas);
-        // Nonce from the tx when set explicitly (--nonce), otherwise from the
-        // cached account so the journal bumps it on commit; a cold caller
-        // raises an account miss during execution anyway, and
-        // disable_nonce_check makes any residual mismatch harmless.
-        let nonce = match &tx.nonce {
-            Some(n) => parse_u256(n)?
-                .try_into()
-                .map_err(|_| format!("nonce out of range: {n}"))?,
-            None => self
-                .db
-                .cache
-                .accounts
-                .get(&caller)
-                .map(|a| a.info.nonce)
-                .unwrap_or(0),
-        };
+        // The TS side has checked the one a transaction gives. A cold caller
+        // is missed during execution, and the run made again.
+        let nonce = self
+            .db
+            .cache
+            .accounts
+            .get(&caller)
+            .map(|a| a.info.nonce)
+            .unwrap_or(0);
         let fee = |v: &Option<String>| -> Result<Option<u128>, String> {
             v.as_deref()
                 .map(|f| parse_u256(f).and_then(|n| u128::try_from(n).map_err(|_| format!("fee out of range: {f}"))))
@@ -431,7 +416,7 @@ impl Fork {
         })
     }
 
-    fn cfg_env(&self) -> CfgEnv {
+    pub(crate) fn cfg_env(&self) -> CfgEnv {
         // The spec's own gas table, and from Amsterdam its state gas
         // (EIP-8037) and transaction costs (EIP-2780): setting the field
         // alone would keep Prague's.
@@ -448,11 +433,11 @@ impl Fork {
         cfg
     }
 
-    fn block_env(&self) -> BlockEnv {
+    pub(crate) fn block_env(&self) -> BlockEnv {
         BlockEnv {
-            number: U256::from(self.block_number()),
+            number: U256::from(self.block_number),
             beneficiary: Address::ZERO,
-            timestamp: U256::from(self.base_timestamp + self.timestamp_offset),
+            timestamp: U256::from(self.timestamp),
             gas_limit: self.block_gas_limit,
             basefee: self.base_fee,
             difficulty: U256::ZERO,
@@ -518,11 +503,11 @@ impl Fork {
 
 // ── parsing helpers ──
 
-fn parse_addr(s: &str) -> Result<Address, String> {
+pub(crate) fn parse_addr(s: &str) -> Result<Address, String> {
     s.parse::<Address>().map_err(|e| format!("invalid address {s}: {e}"))
 }
 
-fn parse_u256(s: &str) -> Result<U256, String> {
+pub(crate) fn parse_u256(s: &str) -> Result<U256, String> {
     let stripped = s.strip_prefix("0x").unwrap_or(s);
     if stripped.is_empty() {
         return Ok(U256::ZERO);
@@ -534,7 +519,7 @@ fn parse_b256(s: &str) -> Result<B256, String> {
     s.parse::<B256>().map_err(|e| format!("invalid hash {s}: {e}"))
 }
 
-fn parse_bytes(s: &str) -> Result<Bytes, String> {
+pub(crate) fn parse_bytes(s: &str) -> Result<Bytes, String> {
     hex::decode(s)
         .map(Bytes::from)
         .map_err(|e| format!("invalid hex data {s}: {e}"))
@@ -559,7 +544,7 @@ fn u256_hex(v: U256) -> String {
     format!("0x{v:x}")
 }
 
-fn bytes_hex(b: &Bytes) -> String {
+pub(crate) fn bytes_hex(b: &Bytes) -> String {
     hex::encode_prefixed(b)
 }
 
@@ -567,7 +552,7 @@ fn addr_hex(a: &Address) -> String {
     format!("{a:?}")
 }
 
-fn ok_env() -> String {
+pub(crate) fn ok_env() -> String {
     json!({ "kind": "ok" }).to_string()
 }
 
@@ -575,7 +560,7 @@ fn value_env(v: &str) -> String {
     json!({ "kind": "value", "value": v }).to_string()
 }
 
-fn error_env(message: &str) -> String {
+pub(crate) fn error_env(message: &str) -> String {
     json!({ "kind": "error", "message": message }).to_string()
 }
 
@@ -591,7 +576,7 @@ fn miss_env(m: &Miss) -> String {
     misses_env(std::slice::from_ref(m))
 }
 
-fn misses_env(misses: &[Miss]) -> String {
+pub(crate) fn misses_env(misses: &[Miss]) -> String {
     let misses: Vec<Value> = misses.iter().map(miss_json).collect();
     json!({ "kind": "misses", "misses": misses }).to_string()
 }
@@ -607,34 +592,44 @@ fn miss_json(m: &Miss) -> Value {
     }
 }
 
+pub(crate) fn logs_json(logs: &[Log]) -> Vec<Value> {
+    logs.iter()
+        .map(|l| {
+            json!({
+                "address": addr_hex(&l.address),
+                "topics": l.data.topics().iter().map(|t| format!("{t:?}")).collect::<Vec<_>>(),
+                "data": bytes_hex(&l.data.data),
+            })
+        })
+        .collect()
+}
+
 fn result_env(result: ExecutionResult, balance_changes: Vec<Value>) -> String {
     match result {
         ExecutionResult::Success { gas, logs, output, .. } => {
-            let logs: Vec<Value> = logs
-                .iter()
-                .map(|l| {
-                    json!({
-                        "address": addr_hex(&l.address),
-                        "topics": l.data.topics().iter().map(|t| format!("{t:?}")).collect::<Vec<_>>(),
-                        "data": bytes_hex(&l.data.data),
-                    })
-                })
-                .collect();
             json!({
                 "kind": "success",
                 "contractAddress": output.address().map(addr_hex),
                 "returnData": bytes_hex(output.data()),
                 "gasUsed": gas.tx_gas_used(),
-                "logs": logs,
+                "logs": logs_json(&logs),
                 "balanceChanges": balance_changes,
             })
             .to_string()
         }
-        ExecutionResult::Revert { output, .. } => {
-            json!({ "kind": "revert", "revertData": bytes_hex(&output) }).to_string()
-        }
-        ExecutionResult::Halt { reason, .. } => {
-            json!({ "kind": "halt", "reason": format!("{reason:?}") }).to_string()
-        }
+        ExecutionResult::Revert { output, gas, .. } => json!({
+            "kind": "revert",
+            "revertData": bytes_hex(&output),
+            "gasUsed": gas.tx_gas_used(),
+            "balanceChanges": balance_changes,
+        })
+        .to_string(),
+        ExecutionResult::Halt { reason, gas, .. } => json!({
+            "kind": "halt",
+            "reason": format!("{reason:?}"),
+            "gasUsed": gas.tx_gas_used(),
+            "balanceChanges": balance_changes,
+        })
+        .to_string(),
     }
 }

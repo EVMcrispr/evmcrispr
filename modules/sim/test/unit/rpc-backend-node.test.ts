@@ -68,6 +68,8 @@ function node(simulate: Simulate, delayMs = 0, mixHash?: string) {
             : { result },
         );
       }
+      case "eth_getTransactionCount":
+        return reply({ result: "0x4" });
       default:
         return reply({ error: { code: -32601, message: "method not found" } });
     }
@@ -157,6 +159,9 @@ describe("Rpc engine against a node", () => {
       await rpc("evm_mine");
       await rpc("anvil_setBalance", ARB_SYS, "0x2");
       const client = createPublicClient({ transport: backend.transport });
+      await client.call({ to: VAULT });
+      expect(requests.at(-1)).toHaveLength(2);
+      await rpc("evm_mine");
       await client.call({ to: VAULT });
       expect(requests.at(-1)?.map((b) => b.blockOverrides.number)).toEqual([
         "0x65",
@@ -280,7 +285,7 @@ describe("Rpc engine against a node", () => {
           from: ALICE,
           to: VAULT,
           data: "0x22",
-          nonce: 9,
+          nonce: 5,
         }),
       ).rejects.toThrow();
       fail = false;
@@ -422,6 +427,8 @@ describe("Rpc engine against a node", () => {
       http.post(NODE, async ({ request }) => {
         const { id, method } = (await request.json()) as any;
         if (method === "eth_simulateV1") asked++;
+        if (method === "eth_getTransactionCount")
+          return HttpResponse.json({ jsonrpc: "2.0", id, result: "0x0" });
         if (method === "eth_blockNumber")
           return HttpResponse.json({ jsonrpc: "2.0", id, result: "0x64" });
         if (method === "eth_getBlockByNumber")
@@ -505,7 +512,7 @@ describe("Rpc engine against a node", () => {
     ]);
   });
 
-  it("tops a sender up from the balance it followed, without reading it", async () => {
+  it("refuses a sender short of the value from the balance it followed, without reading it", async () => {
     const requests = chain([TRACED]);
     const backend = await createRpcBackend({
       upstreamRpcUrl: NODE,
@@ -513,12 +520,13 @@ describe("Rpc engine against a node", () => {
     });
     await backend.handleAction(send(40n));
     const first = requests.length;
-    // 10 left, 25 sent: topped up to 25 by override, in the same request.
-    const receipt = await backend.handleAction(send(25n));
-    expect(requests.length - first).toBe(1);
+    // 10 left, 25 sent.
+    await expect(backend.handleAction(send(25n))).rejects.toThrow(ALICE);
+    expect(requests.length - first).toBe(0);
+    const receipt = await backend.handleAction(send(10n));
     expect(receipt!.balanceChanges).toEqual([
-      { address: ALICE, before: 25n, after: 0n },
-      { address: VAULT, before: 90n, after: 115n },
+      { address: ALICE, before: 10n, after: 0n },
+      { address: VAULT, before: 90n, after: 100n },
     ]);
   });
 
@@ -631,9 +639,8 @@ describe("Rpc engine against a node", () => {
     const client = createPublicClient({ transport: backend.transport });
     await client.getBalance({ address: ALICE });
     const read = requests.at(-1)!.at(-1);
-    // The fork's block is at 0x1000; its next block 12s later, then the warp.
-    expect(BigInt(read.blockOverrides.time)).toBeGreaterThanOrEqual(
-      0x1000n + 12n + 3600n,
-    );
+    // The fork's block is at 0x1000; its next block a second later, then the
+    // warp.
+    expect(BigInt(read.blockOverrides.time)).toBe(0x1000n + 1n + 3600n);
   });
 });

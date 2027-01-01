@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { type Suggestion, truncateAddress } from "@evmcrispr/sdk";
 import { suggestionScript, suggestionSource } from "@evmcrispr/sdk/host";
 import {
@@ -36,6 +36,14 @@ const floorOf = (suggestion: Suggestion): bigint => {
 };
 
 describe("Sim > suggested assertions", () => {
+  beforeAll(async () => {
+    // The forks are of this node: what the account sends, it has to have.
+    await getPublicClient().request({
+      method: "anvil_setBalance" as never,
+      params: [TEST_ACCOUNT_ADDRESS, "0x56bc75e2d63100000"] as never, // 100
+    });
+  });
+
   it("suggests a native floor for an executor that does not pay gas", async () => {
     const result = await tag.script(script).simulate({
       using: "ethereumjs",

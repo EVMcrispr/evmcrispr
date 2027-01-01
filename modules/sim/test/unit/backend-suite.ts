@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import type { Action } from "@evmcrispr/sdk";
+import { type Action, RevertError } from "@evmcrispr/sdk";
 import {
+  type Address,
   createPublicClient,
   encodeErrorResult,
   getAddress,
@@ -8,6 +9,7 @@ import {
   type PublicClient,
   padHex,
   parseAbi,
+  toHex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { gnosis } from "viem/chains";
@@ -27,6 +29,7 @@ import {
 const FORK_BLOCK_NUMBER = await getForkBlockNumber();
 
 const ADDR = "0x64c007ba4ab6184753dc1e8e7263e8d06831c5f6";
+const OTHER_ACCOUNT = "0x00000000000000000000000000000000000a11ce";
 const WXDAI = "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d";
 
 // Init code deploying a 10-byte runtime that returns 42.
@@ -372,7 +375,7 @@ export function describeBackendSuite(
     // handleAction: evm_increaseTime
     // -------------------------------------------------------------------------
 
-    it("evm_increaseTime does not change block number", async () => {
+    it("evm_increaseTime moves the next block, not the last one", async () => {
       const { backend, client } = await makeBackend();
       const before = await client.getBlockNumber();
       const head = await client.getBlock();
@@ -384,6 +387,12 @@ export function describeBackendSuite(
       });
       const after = await client.getBlockNumber();
       expect(after).toBe(before);
+      expect(await client.getBlock()).toEqual(head);
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_mine`,
+        params: [],
+      });
       expect((await client.getBlock()).timestamp).toBe(head.timestamp + 3600n);
     });
 
@@ -428,7 +437,7 @@ export function describeBackendSuite(
       const end = await client.getBlock();
       expect(end.number).toBe(start.number + 1n);
       expect(end.timestamp).toBe(start.timestamp + 1n);
-      expect(end.hash).toBeNull();
+      expect(end.parentHash).toBe(start.hash);
       const prior = await client.getBlock({ blockNumber: start.number });
       expect(prior.timestamp).toBe(start.timestamp);
     });
@@ -774,7 +783,7 @@ export function describeBackendSuite(
       );
     });
 
-    it("honors an explicit tx nonce for CREATE address derivation", async () => {
+    it("deploys at the nonce set for the sender", async () => {
       const { backend, client } = await makeBackend();
       const txCount = await client.getTransactionCount({
         address: ADDR,
@@ -782,6 +791,14 @@ export function describeBackendSuite(
       });
       const nonce = txCount + 7;
 
+      await expect(
+        backend.handleAction({ from: ADDR, data: INITCODE, nonce } as Action),
+      ).rejects.toThrow(`is ${txCount}, and the transaction has ${nonce}`);
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setNonce`,
+        params: [ADDR, toHex(nonce)],
+      });
       await backend.handleAction({
         from: ADDR,
         data: INITCODE,
@@ -832,29 +849,99 @@ export function describeBackendSuite(
     // handleAction: reverting transaction
     // -------------------------------------------------------------------------
 
-    it("discards the nonce override and balance top-up of a reverted transfer", async () => {
+    it("refuses value the sender lacks, and keeps the block, nonce and receipt of one that reverts", async () => {
       const { backend, client } = await makeBackend();
       const nonce = await client.getTransactionCount({ address: ADDR });
-      const balance = await client.getBalance({ address: ADDR });
       const reverter = "0x00000000000000000000000000000000000e1118";
-      await backend.handleAction({
-        type: "rpc",
-        method: `${prefix}_setCode`,
-        params: [reverter, "0x60006000fd"],
-      });
+      for (const [method, ...params] of [
+        ["setCode", reverter, "0x60006000fd"],
+        ["setBalance", ADDR, "0x64"],
+      ])
+        await backend.handleAction({
+          type: "rpc",
+          method: `${prefix}_${method}`,
+          params,
+        });
+      const start = await client.getBlock();
       await expect(
-        backend.handleAction({
-          from: ADDR,
-          to: reverter,
-          value: balance + 123n,
-          nonce: nonce + 7,
-        }),
-      ).rejects.toThrow(/revert/i);
-      expect(await client.getBalance({ address: ADDR })).toBe(balance);
+        backend.handleAction({ from: ADDR, to: reverter, value: 101n }),
+      ).rejects.toThrow(
+        `${getAddress(ADDR)} has 0.0000000000000001 XDAI on Gnosis, and the transaction sends 0.000000000000000101 XDAI`,
+      );
+      expect(await client.getBlock()).toEqual(start);
       expect(await client.getTransactionCount({ address: ADDR })).toBe(nonce);
-      await backend.handleAction({ from: ADDR, data: INITCODE });
-      const at = getContractAddress({ from: ADDR, nonce: BigInt(nonce) });
+
+      const error = await backend
+        .handleAction({ from: ADDR, to: reverter, value: 100n })
+        .then(
+          () => undefined,
+          (err) => err,
+        );
+      expect(error).toBeInstanceOf(RevertError);
+      expect(error.blockNumber).toBe(start.number + 1n);
+      const receipt = await client.getTransactionReceipt({
+        hash: error.receipt.transactionHash,
+      });
+      expect(receipt).toMatchObject({
+        status: "reverted",
+        blockNumber: start.number + 1n,
+        logs: [],
+      });
+      expect(await client.getBalance({ address: ADDR })).toBe(100n);
+      expect(await client.getTransactionCount({ address: ADDR })).toBe(
+        nonce + 1,
+      );
+      // The next deployment uses the nonce after the failed one.
+      const deployed = await backend.handleAction({
+        from: ADDR,
+        data: INITCODE,
+      });
+      const at = getContractAddress({ from: ADDR, nonce: BigInt(nonce + 1) });
+      expect(getAddress(deployed!.contractAddress!)).toBe(at);
       expect(await client.getCode({ address: at })).toBe(RUNTIME);
+    });
+
+    it("asks the sender for the fee of the gas used, whether it succeeds or not", async () => {
+      const { backend, client } = await makeBackend();
+      const reverter = "0x00000000000000000000000000000000000e1118";
+      const { baseFeePerGas } = await client.getBlock();
+      const price = baseFeePerGas! + 1n;
+      const rpc = (method: string, ...params: unknown[]) =>
+        backend.handleAction({
+          type: "rpc",
+          method: `${prefix}_${method}`,
+          params,
+        });
+      await rpc("setCode", reverter, "0x60006000fd");
+      const fees = {
+        from: ADDR as Address,
+        gas: 100_000n,
+        maxFeePerGas: price * 50n,
+        maxPriorityFeePerGas: 1n,
+      };
+      // A failing call costs its two pushes; a transfer, the 21,000 alone.
+      for (const [to, used] of [
+        [reverter, 21_006n],
+        [OTHER_ACCOUNT, 21_000n],
+      ] as const) {
+        const cost = used * price;
+        await rpc("setBalance", ADDR, toHex(cost - 1n));
+        const before = await client.getBlock();
+        await expect(backend.handleAction({ ...fees, to })).rejects.toThrow(
+          "cannot pay the fee",
+        );
+        expect(await client.getBlock()).toEqual(before);
+        expect(await client.getBalance({ address: ADDR })).toBe(cost - 1n);
+        await rpc("setBalance", ADDR, toHex(cost + 2n));
+        await backend.handleAction({ ...fees, to }).catch(() => {});
+        expect(await client.getBalance({ address: ADDR })).toBe(2n);
+        const [hash] = (await client.getBlock()).transactions;
+        expect(await client.getTransactionReceipt({ hash })).toMatchObject({
+          gasUsed: used,
+          effectiveGasPrice: price,
+          status: to === reverter ? "reverted" : "success",
+        });
+      }
     });
 
     it("throws on reverting transaction", async () => {

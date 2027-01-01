@@ -10,29 +10,40 @@
 export class RevmFork {
     free(): void;
     [Symbol.dispose](): void;
-    blockNumber(): bigint;
+    beginTransaction(origin: string, to?: string | null): string;
     call(tx_json: string): string;
+    checkpoint(): string;
+    closeCheckpoint(commit: boolean): string;
     /**
      * A copy of the fork as it is now. A snapshot is restored by going on
      * with the copy in the fork's place.
      */
     copy(): RevmFork;
+    discardTransaction(): void;
+    finishTransaction(): string;
     getBalance(addr: string): string;
     getCode(addr: string): string;
     getNonce(addr: string): string;
     getStorage(addr: string, slot: string): string;
-    increaseTime(seconds: bigint): void;
     insertAccount(addr: string, balance: string, nonce: bigint, code: string): string;
     insertBlockHash(number: bigint, hash: string): string;
     insertStorage(addr: string, slot: string, value: string): string;
-    mine(blocks: bigint): void;
+    isWarm(addr: string): boolean;
     constructor(chain_id: bigint, block_number: bigint, base_timestamp: bigint, base_fee: bigint);
     setBalance(addr: string, balance: string): string;
+    /**
+     * The block every run from now on is in.
+     */
+    setBlock(number: bigint, timestamp: bigint): void;
     setBlockHeader(gas_limit: bigint, prevrandao: string, excess_blob_gas: bigint, blob_base_fee: string, slot_number: bigint): string;
     setCode(addr: string, code: string): string;
+    setInTransaction(addr: string, nonce?: bigint | null, balance?: string | null): string;
+    setNonce(addr: string, nonce: bigint): string;
     setRules(spec: string, default_gas: bigint): string;
     setStorage(addr: string, slot: string, value: string): string;
     transact(tx_json: string): string;
+    transactionCall(call_json: string): string;
+    warm(addr: string): string;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -40,25 +51,33 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_revmfork_free: (a: number, b: number) => void;
-    readonly revmfork_blockNumber: (a: number) => bigint;
+    readonly revmfork_beginTransaction: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly revmfork_call: (a: number, b: number, c: number, d: number) => void;
+    readonly revmfork_checkpoint: (a: number, b: number) => void;
+    readonly revmfork_closeCheckpoint: (a: number, b: number, c: number) => void;
     readonly revmfork_copy: (a: number) => number;
+    readonly revmfork_discardTransaction: (a: number) => void;
+    readonly revmfork_finishTransaction: (a: number, b: number) => void;
     readonly revmfork_getBalance: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_getCode: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_getNonce: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_getStorage: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly revmfork_increaseTime: (a: number, b: bigint) => void;
     readonly revmfork_insertAccount: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: number) => void;
     readonly revmfork_insertBlockHash: (a: number, b: number, c: bigint, d: number, e: number) => void;
     readonly revmfork_insertStorage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
-    readonly revmfork_mine: (a: number, b: bigint) => void;
+    readonly revmfork_isWarm: (a: number, b: number, c: number) => number;
     readonly revmfork_new: (a: bigint, b: bigint, c: bigint, d: bigint) => number;
     readonly revmfork_setBalance: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly revmfork_setBlock: (a: number, b: bigint, c: bigint) => void;
     readonly revmfork_setBlockHeader: (a: number, b: number, c: bigint, d: number, e: number, f: bigint, g: number, h: number, i: bigint) => void;
     readonly revmfork_setCode: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly revmfork_setInTransaction: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number) => void;
+    readonly revmfork_setNonce: (a: number, b: number, c: number, d: number, e: bigint) => void;
     readonly revmfork_setRules: (a: number, b: number, c: number, d: number, e: bigint) => void;
-    readonly revmfork_transact: (a: number, b: number, c: number, d: number) => void;
     readonly revmfork_setStorage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly revmfork_transact: (a: number, b: number, c: number, d: number) => void;
+    readonly revmfork_transactionCall: (a: number, b: number, c: number, d: number) => void;
+    readonly revmfork_warm: (a: number, b: number, c: number, d: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
