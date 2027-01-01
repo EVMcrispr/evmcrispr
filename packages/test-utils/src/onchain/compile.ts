@@ -2,6 +2,7 @@ import { evml, Interpreter, parseScript } from "@evmcrispr/core";
 import {
   BindingsSpace,
   type CommandExpressionNode,
+  dataOf,
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
@@ -118,12 +119,30 @@ export function moduleBaseName(module: string | undefined): string | undefined {
   return module?.trim().split(/[\s[]/)[0] || undefined;
 }
 
-/** Evaluate an expression off-chain, the way a user would. */
+async function evaluate(expression: string, env: CompileEnv = {}) {
+  const evm = interpreterFor(env);
+  await evm.interpret(`${preambleOf(env)}\nset $res ${expression}`);
+  return evm;
+}
+
+/** Host-facing checks deliberately see native binding values. */
 export async function runExpression(
   expression: string,
   env: CompileEnv = {},
 ): Promise<unknown> {
-  const evm = interpreterFor(env);
-  await evm.interpret(`${preambleOf(env)}\nset $res ${expression}`);
-  return evm.getBinding("$res", BindingsSpace.USER);
+  return (await evaluate(expression, env)).getBinding(
+    "$res",
+    BindingsSpace.USER,
+  );
+}
+
+/** Compare before the host unwraps text and bytes to native strings. */
+export async function runTypedExpression(
+  expression: string,
+  env: CompileEnv = {},
+) {
+  const evm = await evaluate(expression, env);
+  return dataOf(
+    evm.bindingsManager.getBindingValue("$res", BindingsSpace.USER),
+  );
 }

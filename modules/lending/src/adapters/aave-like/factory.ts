@@ -124,6 +124,8 @@ export function makeAaveStyleAdapter(
           );
           approvalAmount = amount;
         } else {
+          if (isRuntimeValue(req.onBehalfOf))
+            throw new ErrorException("A live debtor requires a smart batch");
           const debt = await readVariableDebt(
             module,
             market,

@@ -1,4 +1,10 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  address,
+  defineHelper,
+  ErrorException,
+  Num,
+  validateArgType,
+} from "@evmcrispr/sdk";
 import { arrayWordsParam, lensedDataOperand } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
@@ -10,7 +16,7 @@ import { safeReadParam } from "../utils/onchain";
  *  the off-chain pagination stride and comfortably covers real Safes. */
 const DEFAULT_PAGE_SIZE = 100n;
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "modules",
   description: "Enabled module addresses of a Safe.",
   compileDescription:
@@ -35,14 +41,19 @@ export default defineHelper<Safe>({
         "Page size of the single `getModulesPaginated` page the on-chain face reads (default 100)",
     },
   ],
-  async run(module, { safe }) {
-    return getModules(await module.getClient(), await module.resolveSafe(safe));
+  async run(module: Safe, { safe: safeArg }) {
+    const safe = safeArg?.value;
+
+    return (
+      await getModules(await module.getClient(), await module.resolveSafe(safe))
+    ).map(address);
   },
   compile: async (ctx, node) => {
     let pageSize = DEFAULT_PAGE_SIZE;
     if (node.args[1]) {
       const raw = await ctx.interpreters.interpretNode(node.args[1]);
-      pageSize = raw instanceof Num ? raw.toBigInt() : BigInt(String(raw));
+      validateArgType("@modules! pageSize", raw, "number");
+      pageSize = Num(raw).toBigInt();
       if (pageSize <= 0n) {
         throw new ErrorException("@modules! pageSize must be positive");
       }

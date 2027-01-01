@@ -4,7 +4,7 @@ import { parseFieldArray } from "../utils/field";
 import { loadPoseidon2 } from "../utils/poseidon";
 import { buildTreeProofOptions, fixedProof, leanProof } from "../utils/tree";
 
-export default defineHelper<Circom>({
+export default defineHelper({
   name: "tree.proof",
   description:
     "Generate the Poseidon Merkle inclusion proof for the leaf at the given index, as a `[pathIndex siblings]` pair ready for destructuring, or `[pathIndex siblings length]` with `pad:<n>`, which zero-pads lean siblings to the fixed length circuits expect. Fixed-depth proofs always have exactly `depth` siblings; lean proofs skip levels without one and compress the path index accordingly.",
@@ -41,7 +41,7 @@ export default defineHelper<Circom>({
         "`pad:<n>` — zero-pad lean siblings to a fixed length and append the real proof length",
     },
   ],
-  async run(_, { leaves, index, lean, depth, pad: padArg }) {
+  async run(_: Circom, { leaves, index, lean, depth, pad: padArg }) {
     const { mode, pad } = buildTreeProofOptions({ lean, depth, pad: padArg });
     const elements = parseFieldArray(leaves, "leaves");
     const leafIndex = Number(Num(index).toBigInt());

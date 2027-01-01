@@ -17,7 +17,7 @@ import {
 import type Lang from "..";
 import { wordsArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "sum",
   description: "Sum the elements of an array.",
   returnType: "number",
@@ -28,7 +28,7 @@ export default defineHelper<Lang>({
       description: "Source array",
     },
   ],
-  async run(_, { arr }) {
+  async run(_: Lang, { arr }) {
     let acc = Num(0n);
     let signed = false;
     for (const item of arr) {
@@ -40,7 +40,7 @@ export default defineHelper<Lang>({
           `@sum: every element must be numeric, got ${String(item)}`,
         );
       }
-      signed ||= n.lt(Num(0n)) || isSignedInteger(n);
+      signed ||= isSignedInteger(n);
       acc = acc.add(n);
     }
     return signed ? markSignedInteger(acc) : acc;

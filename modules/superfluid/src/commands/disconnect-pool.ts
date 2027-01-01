@@ -1,9 +1,9 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "disconnect-pool",
   description:
@@ -16,7 +16,9 @@ export default defineCommand<Superfluid>({
       description: "GDA pool address",
     },
   ],
-  async run(module, { pool }, { report }) {
+  async run(module: Superfluid, { pool: poolArg }, { report }) {
+    const pool = unwrap(poolArg);
+
     await requireCore(module);
     return report
       .task(phrase("Disconnect from the pool $pool", { pool }))

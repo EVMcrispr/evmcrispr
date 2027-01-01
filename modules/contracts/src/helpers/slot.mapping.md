@@ -41,7 +41,7 @@ to 32 bytes is a number or an address, and is padded.
 load lang
 
 # Slot of data[0x1234] for a mapping(bytes => ...) at slot 7
-set $slot @hash(@lang:bytes.concat(0x1234 @bytes32(7)) bytes)
+set $slot @hash(@lang:bytes.concat(0x1234 @bytes32(7)))
 ```
 
 ## On-chain face (@contracts:slot.mapping!)

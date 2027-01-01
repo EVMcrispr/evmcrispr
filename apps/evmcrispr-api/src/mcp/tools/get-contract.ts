@@ -1,10 +1,10 @@
-import type { Address } from "@evmcrispr/sdk";
 import {
   fetchContractSource,
   readEtherscanApiKey,
   renderContractSource,
 } from "@evmcrispr/sdk/host";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { Address } from "viem";
 import { z } from "zod";
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;

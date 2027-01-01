@@ -19,7 +19,7 @@ Look up an entry by name in a record (`[a:1 b:2]` or `[name value]` pairs).
 | Name | Type | Description |
 |------|------|-------------|
 | `record` | `record` | Record (entries array) to look the name up in |
-| `name` | `string` | Entry name to look up |
+| `name` | `string \| number \| address \| bytes` | Entry key to look up by kind and value |
 
 <!-- HAND-WRITTEN -->
 

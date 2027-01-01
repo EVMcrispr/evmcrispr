@@ -1,4 +1,4 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { address, defineHelper } from "@evmcrispr/sdk";
 import { encodePick, staticCallParam } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
@@ -7,7 +7,7 @@ import { getSlotAddress, safeAbi } from "../utils";
 import { safeReadParam } from "../utils/onchain";
 import { pendingForRead } from "../utils/pending";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "fallbackHandler",
   description:
     "Fallback handler address of a Safe, which answers the calls the Safe itself does not implement (the zero address when none is set).",
@@ -21,7 +21,9 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { safe }, { interpreters }) {
+  async run(module: Safe, { safe: safeArg }, { interpreters }) {
+    const safe = safeArg?.value;
+
     const target = await module.resolveSafe(safe);
     // What the Safe commands already collected is not on the chain yet.
     const pending = await pendingForRead(
@@ -30,13 +32,13 @@ export default defineHelper<Safe>({
       "fallbackHandler",
       target,
     );
-    return (
-      pending.state?.["fallback-handler"] ??
-      getSlotAddress(
-        await module.getClient(),
-        target,
-        FALLBACK_HANDLER_STORAGE_SLOT,
-      )
+    return address(
+      await (pending.state?.["fallback-handler"] ??
+        getSlotAddress(
+          await module.getClient(),
+          target,
+          FALLBACK_HANDLER_STORAGE_SLOT,
+        )),
     );
   },
   compile: async (ctx, node) => {

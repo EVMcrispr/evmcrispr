@@ -8,6 +8,7 @@ import {
   registerRelayHandler,
   resolveChainId,
   tokenAmountFormatter,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   approvalsFor,
@@ -26,7 +27,7 @@ const balanceOfAbi = parseAbiItem(
   "function balanceOf(address owner) view returns (uint256)",
 );
 
-export default defineCommand<Bridges>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "bridge",
   primaryCall: -1,
@@ -87,10 +88,12 @@ export default defineCommand<Bridges>({
   ],
   batchable: true,
   async run(
-    module,
-    { amount, token, destChain },
+    module: Bridges,
+    { amount, token: { value: token }, destChain: destChainArg },
     { opts, interpreters, report },
   ) {
+    const destChain = String(destChainArg);
+
     const srcChainId = await module.getChainId();
     const dstChainId = resolveChainId(destChain);
     if (srcChainId === dstChainId) {
@@ -107,10 +110,10 @@ export default defineCommand<Bridges>({
     }
 
     const owner = await module.getSender();
-    const recipient = opts.receiver ?? owner;
+    const recipient = unwrap(opts.receiver) ?? owner;
 
     if (getSmartCompileContext(module)) {
-      const adapter = await resolveAdapter(module, opts.using, {
+      const adapter = await resolveAdapter(module, opts.using?.toString(), {
         srcChainId,
         dstChainId,
         token,
@@ -152,6 +155,8 @@ export default defineCommand<Bridges>({
           .send("send", plan.actions, { noun: "transfer" });
       }
     }
+    if (isRuntimeValue(recipient))
+      throw new ErrorException("runtime recipient requires a smart batch");
     if (isRuntimeValue(amountIn))
       throw new ErrorException("runtime amount requires a smart batch");
 
@@ -194,7 +199,7 @@ export default defineCommand<Bridges>({
       );
     }
 
-    const adapter = await resolveAdapter(module, opts.using, {
+    const adapter = await resolveAdapter(module, opts.using?.toString(), {
       srcChainId,
       dstChainId,
       token,

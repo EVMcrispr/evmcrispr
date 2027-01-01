@@ -5,7 +5,7 @@ import { GIVPOWER } from "../addresses";
 import { requireDistro } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -15,7 +15,7 @@ export default defineCommand<Giveth>({
   description:
     "Harvest GIV rewards: collect the accrued GIVpower staking rewards (when the chain has a staking contract) and claim the GIV the GIVstream has already released. Does nothing when there is nothing to claim.",
   args: [],
-  async run(module, _, { interpreters, report }) {
+  async run(module: Giveth, _, { interpreters, report }) {
     const distro = await requireDistro(module);
     const chainId = await module.getChainId();
     const account = await module.getSender();

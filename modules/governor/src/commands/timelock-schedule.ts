@@ -9,7 +9,7 @@ import {
 
 const ZERO_BYTES32 = `0x${"00".repeat(32)}` as const;
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -56,8 +56,8 @@ export default defineCommand<Governor>({
     },
   ],
   async run(
-    module,
-    { variable, timelock, delay, actions },
+    module: Governor,
+    { variable, timelock: { value: timelock }, delay, actions },
     { opts, interpreters, report },
   ) {
     const { inner, targets, values, calldatas } = await collectBlockActions(
@@ -69,8 +69,8 @@ export default defineCommand<Governor>({
         sender: timelock,
       },
     );
-    const predecessor = opts.predecessor ?? ZERO_BYTES32;
-    const salt = opts.salt ?? ZERO_BYTES32;
+    const predecessor = opts.predecessor?.value ?? ZERO_BYTES32;
+    const salt = opts.salt?.value ?? ZERO_BYTES32;
 
     const operationId = hashOperationBatchLocal(
       targets,

@@ -1,4 +1,9 @@
-import { chainLabel, defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  defineHelper,
+  ErrorException,
+  address as evmlAddress,
+} from "@evmcrispr/sdk";
 import { callReadOperand } from "@evmcrispr/sdk/onchain";
 import type { AbiFunction } from "viem";
 import type Eez from "..";
@@ -9,7 +14,7 @@ const authorizedProxiesFn = eezBaseAbi.find(
   (f) => f.type === "function" && f.name === "authorizedProxies",
 ) as AbiFunction;
 
-export default defineHelper<Eez>({
+export default defineHelper({
   name: "target",
   batchable: false,
   switchesChain: true,
@@ -30,7 +35,9 @@ export default defineHelper<Eez>({
       description: "Cross-chain proxy address on that chain",
     },
   ],
-  async run(module, { chain, proxy }) {
+  async run(module: Eez, { chain: chainArg, proxy: { value: proxy } }) {
+    const chain = String(chainArg);
+
     const chainId = eezChainId(chain);
     const config = await eezConfigFor(module, chainId);
     const [exists, originalAddress] = await onChain(module, chainId, async () =>
@@ -46,7 +53,7 @@ export default defineHelper<Eez>({
         `${proxy} is not a cross-chain proxy on ${chainLabel(chainId)}`,
       );
     }
-    return originalAddress;
+    return evmlAddress(originalAddress);
   },
   // `authorizedProxies(proxy)` is (exists, originalAddress, rollupId):
   // the address is word 1. An assertion runs on one chain, so only that

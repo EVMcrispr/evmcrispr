@@ -11,7 +11,7 @@ import { nameWrapperMap, requireAddress } from "../addresses";
 import { refuseV2 } from "../ethRegistry";
 import { assertSupportedChain, eth2LDLabel, getNode, isEth2LD } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -27,7 +27,7 @@ export default defineCommand<Ens>({
       description: "Wrapped ENS name (e.g. mydao.eth)",
     },
   ],
-  async run(module, { name }, { report }) {
+  async run(module: Ens, { name: { value: name } }, { report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     await refuseV2(await module.getClient(), chainId, name, "ens:unwrap");

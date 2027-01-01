@@ -1,8 +1,8 @@
 import type {
   ArrayExpressionNode,
+  Data,
   DestructurePatternNode,
   Node,
-  Param,
 } from "@evmcrispr/sdk";
 import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
 import { canonicalBytesParam, unwrapBytesParam } from "@evmcrispr/sdk/onchain";
@@ -20,7 +20,7 @@ import {
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import type Lang from "..";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "flat",
   description: "Flatten one level of nesting in an array.",
   compileDescription:
@@ -33,8 +33,8 @@ export default defineHelper<Lang>({
       description: "Source array of arrays",
     },
   ],
-  async run(_, { arr }) {
-    const result: Param[] = [];
+  async run(_: Lang, { arr }) {
+    const result: Data[] = [];
     for (const item of arr) {
       if (Array.isArray(item)) {
         result.push(...item);

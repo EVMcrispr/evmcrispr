@@ -1,6 +1,6 @@
-import type { Abi, Address } from "@evmcrispr/sdk";
+import type { Abi } from "@evmcrispr/sdk";
 import { AddressSet } from "@evmcrispr/sdk";
-import type { AbiFunction } from "viem";
+import type { AbiFunction, Address } from "viem";
 import { keccak256, toFunctionSignature, toHex } from "viem";
 import type {
   App,

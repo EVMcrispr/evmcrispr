@@ -1,7 +1,7 @@
 import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "change-threshold",
   description: "Change the signature threshold of the Safe.",
@@ -13,7 +13,7 @@ export default defineCommand<Safe>({
       description: "New signature threshold",
     },
   ],
-  async run(module, { threshold }, { report }) {
+  async run(module: Safe, { threshold }, { report }) {
     const safe = await module.resolveSafe();
 
     return report

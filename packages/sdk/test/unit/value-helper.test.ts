@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { encodeAbiParameters, type Hex, parseAbi } from "viem";
 import { ErrorException } from "../../src/errors";
 import type { Module } from "../../src/Module";
+import { defineReadHelper } from "../../src/onchain/read-helper";
 import type {
   CompileCtx,
   HelperCompile,
@@ -11,6 +12,7 @@ import {
   add,
   defineValueHelper,
   div,
+  type Expression,
   eq,
   gt,
   knownToBe,
@@ -21,10 +23,12 @@ import {
   pow,
   read,
   sub,
-  type Value,
   when,
 } from "../../src/onchain/value";
 import { type Node, type NodesInterpreters, NodeType } from "../../src/types";
+import { checkedInteger } from "../../src/utils/checkedArithmetic";
+import { categoryOf } from "../../src/utils/compare";
+import { coerceAbiValue } from "../../src/utils/encoders";
 
 const abi = parseAbi([
   "function count() view returns (uint256)",
@@ -66,9 +70,12 @@ const literal = (value: unknown): Node =>
 
 const compileOf = (made: unknown) =>
   (made as { compile: HelperCompile }).compile;
-const helper = (value: () => Value) =>
+const helper = (value: () => Expression) =>
   defineValueHelper({ name: "it", args: [], value });
-const plain = async (value: () => Value, answers: (Hex | Error)[] = []) => {
+const plain = async (
+  value: () => Expression,
+  answers: (Hex | Error)[] = [],
+) => {
   const { module, asked } = moduleOf(answers);
   const node = {
     type: NodeType.HelperFunctionExpression,
@@ -76,9 +83,9 @@ const plain = async (value: () => Value, answers: (Hex | Error)[] = []) => {
     args: [],
   };
   const got = await helper(value)(module, node as never, interpreters);
-  return { got: String(got), asked };
+  return { got: String(got), value: got, asked };
 };
-const compiled = (value: () => Value): Promise<Operand> =>
+const compiled = (value: () => Expression): Promise<Operand> =>
   compileOf(helper(value))(
     {
       module: moduleOf([]).module,
@@ -91,6 +98,30 @@ const compiled = (value: () => Value): Promise<Operand> =>
   );
 
 describe("the plain face", () => {
+  test("keeps the signed output of a single read helper", async () => {
+    const delta = defineReadHelper({
+      name: "delta",
+      args: [],
+      returnType: "number",
+      read: { abi, function: "delta", on: async () => A },
+    });
+    const { module } = moduleOf([word(1n)]);
+    const value = await delta(
+      module,
+      { name: "delta", args: [] } as never,
+      interpreters,
+    );
+    expect(checkedInteger(value).signed).toBe(true);
+  });
+
+  test("keeps positive signed reads and their sums signed", async () => {
+    const rate = read(A, abi, "delta", [], { decimals: 1 });
+    for (const expr of [rate, add(rate, 1n)]) {
+      const { value } = await plain(() => expr, [word(10n)]);
+      expect(checkedInteger(value).signed).toBe(true);
+    }
+  });
+
   test("calculates what the reads answer", async () => {
     const count = () => read(A, abi, "count");
     const delta = () => read(A, abi, "delta");
@@ -107,6 +138,14 @@ describe("the plain face", () => {
         )
       ).got,
     ).toBe("1.5");
+  });
+
+  test("a plain rate stays a decimal when passed to a whole-number ABI input", async () => {
+    const { value } = await plain(
+      () => read(A, abi, "count", [], { decimals: 2 }),
+      [word(150n)],
+    );
+    expect(coerceAbiValue({ type: "uint256" }, value)).toBe(1n);
   });
 
   test("keeps the decimals of a number", async () => {
@@ -321,4 +360,23 @@ test("the on-chain face is refused away from the chain it reads", async () => {
   await expect(
     compileOf(made)(ctx as unknown as CompileCtx, { args: [] } as never),
   ).rejects.toThrow("@it! reads Ethereum");
+});
+
+test("the read ABI determines the text kind even with no declared helper return type", async () => {
+  const name = defineReadHelper({
+    name: "name",
+    args: [],
+    read: { abi, function: "name", on: async () => A },
+  });
+  const data = encodeAbiParameters([{ type: "string" }], ["0xff"]);
+  const { module } = moduleOf([data]);
+  const result = await name(
+    module,
+    { name: "name", args: [] } as never,
+    interpreters,
+  );
+  expect(categoryOf(result)).toBe("String");
+  expect(
+    categoryOf((await plain(() => read(A, abi, "name"), [data])).value),
+  ).toBe("String");
 });

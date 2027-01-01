@@ -1,11 +1,10 @@
-import type { Address } from "@evmcrispr/sdk";
 import {
   chainLabel,
   ErrorException,
   ErrorNotFound,
   fetchGraphql,
 } from "@evmcrispr/sdk";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import type { ParsedApp } from "./types";
 import type { GraphQLBody } from "./utils";
 import { ORGANIZATION_APPS, parseApp } from "./utils";

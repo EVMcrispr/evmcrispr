@@ -1,4 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
+import type { Address } from "viem";
+
 import { arbitrum, arbitrumNova, arbitrumSepolia } from "viem/chains";
 import type { SimMode } from "..";
 

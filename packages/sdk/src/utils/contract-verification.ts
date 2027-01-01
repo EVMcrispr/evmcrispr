@@ -2,6 +2,7 @@ import { getAddress } from "viem";
 import type { Address } from "../types";
 import { fetchBlockscoutSource } from "./blockscout";
 import { fetchInTime } from "./fetchInTime";
+import { addressKey } from "./value";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -60,7 +61,7 @@ const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<VerifiedContractInfo | null>>();
 
 const makeKey = (chainId: number, address: Address): string =>
-  `${chainId}:${getAddress(address)}`;
+  `${chainId}:${addressKey(address)}`;
 
 function readCache(key: string): VerifiedContractInfo | null | undefined {
   const entry = cache.get(key);

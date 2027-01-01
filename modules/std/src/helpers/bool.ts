@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, NodeType, unwrap } from "@evmcrispr/sdk";
 import { compileExpr } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
 import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
@@ -7,7 +7,7 @@ import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
 const fromText = (value: unknown): boolean | undefined =>
   value === "true" ? true : value === "false" ? false : undefined;
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "bool",
   inTitles: true,
   description:
@@ -27,13 +27,13 @@ export default defineHelper<Std>({
       description: "Boolean expression (e.g. `$a > 0 and $b < 100`)",
     },
   ],
-  async run(_, { tokens }, { node }) {
+  async run(_: Std, { tokens }, { node }) {
     if (!tokens || tokens.length === 0) {
       throw new ErrorException("@bool requires at least one argument");
     }
     if (tokens.length === 1) {
       validateNoEmbeddedOps(tokens[0], "boolean");
-      return fromText(tokens[0]) ?? evaluateBoolExpr(tokens, node.args);
+      return fromText(unwrap(tokens[0])) ?? evaluateBoolExpr(tokens, node.args);
     }
     return evaluateBoolExpr(tokens, node.args);
   },

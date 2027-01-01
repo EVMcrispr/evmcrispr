@@ -28,7 +28,7 @@ import {
   typedValueOperand,
 } from "../utils/genericCollections";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "at",
   description: "Access an element by index in an array.",
   compileDescription:
@@ -46,7 +46,7 @@ export default defineHelper<Lang>({
       description: "Zero-based index (negative counts from the end)",
     },
   ],
-  async run(_, { value, index }) {
+  async run(_: Lang, { value, index }) {
     const i = Number(indexValue(index));
     const resolved = i < 0 ? value.length + i : i;
 

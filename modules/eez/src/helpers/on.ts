@@ -1,5 +1,6 @@
 import {
   chainLabel,
+  dataOf,
   defineHelper,
   ErrorException,
   type Node,
@@ -22,7 +23,7 @@ import {
   resolveRollup,
 } from "../utils/eez";
 
-export default defineHelper<Eez>({
+export default defineHelper({
   name: "on",
   batchable: false,
   switchesChain: true,
@@ -46,7 +47,9 @@ export default defineHelper<Eez>({
         "Expression evaluated as if the script had switched to that chain",
     },
   ],
-  async run(module, { chain, expression }, { interpreters }) {
+  async run(module: Eez, { chain: chainArg, expression }, { interpreters }) {
+    const chain = String(chainArg);
+
     const node = expression as Node | undefined;
     if (!node) {
       throw new ErrorException(
@@ -55,9 +58,12 @@ export default defineHelper<Eez>({
     }
     const target = eezChainId(chain);
     const current = await module.getChainId();
-    if (target === current) return interpreters.interpretNode(node);
+    if (target === current)
+      return dataOf(await interpreters.interpretNode(node));
 
-    return onChain(module, target, () => interpreters.interpretNode(node));
+    return dataOf(
+      await onChain(module, target, () => interpreters.interpretNode(node)),
+    );
   },
   compile: async (ctx, node) => {
     const [chainNode, exprNode] = node.args;

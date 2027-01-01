@@ -12,7 +12,7 @@ import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Swaps from "..";
 
-export default defineCommand<Swaps>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "wrap",
   description:
@@ -25,7 +25,7 @@ export default defineCommand<Swaps>({
       description: "Native amount to wrap, in base units (wei)",
     },
   ],
-  async run(module, { amount }, { report }) {
+  async run(module: Swaps, { amount }, { report }) {
     const chainId = await module.getChainId();
     const wrapped = WRAPPED_NATIVE[chainId];
     if (!wrapped) {

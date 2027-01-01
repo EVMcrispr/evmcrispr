@@ -3,17 +3,19 @@ import {
   ErrorException,
   isSignedInteger,
   Num,
+  text,
 } from "@evmcrispr/sdk";
 import {
   compileOperand,
   materializeWord,
   opReadParam,
 } from "@evmcrispr/sdk/onchain";
+import { scaleOf } from "@evmcrispr/sdk/onchain/compiler";
 import { formatUnits, toFunctionSelector } from "viem";
 import type Lang from "..";
 import { decimalPrecision } from "./_decimal";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "num.format",
   inTitles: true,
   description:
@@ -29,18 +31,18 @@ export default defineHelper<Lang>({
       description: "Decimal precision (0–77)",
     },
   ],
-  async run(_, { value, decimals }) {
+  async run(_: Lang, { value, decimals }) {
     const number = Num(value);
     if (!number.isInteger())
       throw new ErrorException("@num.format requires an integer");
     const v = number.toBigInt();
-    const signed = v < 0n || isSignedInteger(number);
+    const signed = isSignedInteger(number);
     if (
       v < -(1n << 255n) ||
       v > (signed ? (1n << 255n) - 1n : (1n << 256n) - 1n)
     )
       throw new ErrorException("@num.format input overflows its integer type");
-    return formatUnits(v, decimalPrecision(decimals));
+    return text(formatUnits(v, decimalPrecision(decimals)));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2)
@@ -49,9 +51,9 @@ export default defineHelper<Lang>({
     const precision = await compileOperand(ctx, node.args[1]);
     if (
       (value.cat !== "Int" && value.cat !== "Uint") ||
-      value.scale ||
+      scaleOf(value) ||
       precision.cat !== "Uint" ||
-      precision.scale
+      scaleOf(precision)
     )
       throw new ErrorException(
         "@num.format! requires raw integer units and unsigned precision",

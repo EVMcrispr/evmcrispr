@@ -1,4 +1,4 @@
-import type { Abi, Address, BindingsManager } from "@evmcrispr/sdk";
+import type { Abi, BindingsManager } from "@evmcrispr/sdk";
 import {
   abiBindingKey,
   BindingsSpace,
@@ -10,7 +10,7 @@ import {
   getOptValue,
   phrase,
 } from "@evmcrispr/sdk";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import { getAbiItem, hexToString, namehash } from "viem";
 import type AragonOS from "..";
 import { type DaoContext, getKernel } from "../dao";
@@ -96,7 +96,7 @@ const setApp = (
   );
 };
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -126,10 +126,12 @@ export default defineCommand<AragonOS>({
     },
   ],
   async run(
-    module,
-    { variable, identifier, params = [] },
+    module: AragonOS,
+    { variable, identifier: identifierArg, params = [] },
     { node, interpreters, report },
   ) {
+    const identifier = String(identifierArg);
+
     const { interpretNode } = interpreters;
 
     const dao = getModuleDAO(module);

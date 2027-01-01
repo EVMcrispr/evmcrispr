@@ -9,6 +9,7 @@ import type { Commands, HelperFunctions } from "../../src/types";
 import { defineErrors } from "../../src/utils/declaredErrors";
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
+import { text } from "../../src/utils/value";
 
 export const TWAP_ERRORS = defineErrors({
   SameToken: { description: "The sell and buy token are the same" },
@@ -156,7 +157,7 @@ export const plainHelper = defineHelper<Module>({
   async run(_module, _args, { fail }) {
     // @ts-expect-error nothing is declared, so no name can be raised
     if (Math.random() > 1) fail("Anything", "nope");
-    return "ok";
+    return text("ok");
   },
 });
 
@@ -168,7 +169,7 @@ export const inlineHelper = defineHelper({
     if (Math.random() > 1) fail("Nothing", "nothing to return");
     // @ts-expect-error not declared inline
     if (Math.random() > 1) fail("NoExplorer", "no explorer");
-    return "ok";
+    return text("ok");
   },
 });
 

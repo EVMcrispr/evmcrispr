@@ -1,7 +1,7 @@
 import { defineHelper, Num } from "@evmcrispr/sdk";
 import type Std from "..";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "block",
   batchable: false,
   description: "[number, timestamp] of the latest or a specific block.",
@@ -14,7 +14,7 @@ export default defineHelper<Std>({
       optional: true,
     },
   ],
-  async run(module, { blockNumber }) {
+  async run(module: Std, { blockNumber }) {
     const client = await module.getClient();
     const block = await client.getBlock(
       blockNumber !== undefined

@@ -12,7 +12,7 @@ import { walletSignSafeSignable } from "../utils/nested";
 import { stringifySafeTransaction } from "../utils/offline";
 import { bindSafeOutput, expectHash } from "../utils/signables";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -52,8 +52,8 @@ export default defineCommand<Safe>({
     ...ALLOW_OPTS,
   ],
   async run(
-    module,
-    { variable, safe, signable: arg },
+    module: Safe,
+    { variable, safe: { value: safe }, signable: arg },
     { opts, interpreters, report },
   ) {
     const chainId = await module.getChainId();
@@ -84,7 +84,7 @@ export default defineCommand<Safe>({
       report,
       signable,
       "safe:confirm-offline",
-      { via: opts.via },
+      { via: opts.via?.value },
     );
     const output = stringifySafeTransaction(signed);
     bindSafeOutput(module, variable, output);

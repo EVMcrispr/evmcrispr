@@ -4,7 +4,7 @@ import { concatHex, getContractAddress, pad } from "viem";
 import type Proxies from "..";
 import { ARACHNID_CREATE2, cloneInitCode } from "../utils";
 
-export default defineCommand<Proxies>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -49,18 +49,23 @@ export default defineCommand<Proxies>({
       deprecated: "Wrap the command in `switch --as <address> ( … )` instead.",
     },
   ],
-  async run(module, { variable, implementation }, { opts, report }) {
+  async run(
+    module: Proxies,
+    { variable, implementation: { value: implementation } },
+    { opts, report },
+  ) {
     const initCode = cloneInitCode(implementation as Address);
     const from =
-      (opts.from as Address | undefined) ??
+      (opts.from?.value as Address | undefined) ??
       (await module.getConnectedAccount());
 
     let predicted: Address;
     let action: { to?: Address; data: Hex; from: Address };
 
-    if (opts.salt !== undefined) {
-      const salt = pad(opts.salt as Hex, { size: 32 });
-      const factory = (opts.via as Address | undefined) ?? ARACHNID_CREATE2;
+    if (opts.salt?.value !== undefined) {
+      const salt = pad(opts.salt?.value as Hex, { size: 32 });
+      const factory =
+        (opts.via?.value as Address | undefined) ?? ARACHNID_CREATE2;
       predicted = getContractAddress({
         opcode: "CREATE2",
         from: factory,

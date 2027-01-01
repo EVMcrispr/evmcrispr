@@ -144,8 +144,7 @@ function run(
     done,
     sent,
     boxes: () => [...boxes.values()],
-    value: (name: string) =>
-      interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER),
+    value: (name: string) => interpreter.getBinding(name, BindingsSpace.USER),
   };
 }
 const ran = async (...args: Parameters<typeof run>) => {

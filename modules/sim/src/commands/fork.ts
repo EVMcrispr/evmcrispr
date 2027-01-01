@@ -82,7 +82,7 @@ const DEAL_MAX_SLOT = 25;
 /** Why a run gives no suggestions rather than ones it cannot vouch for. */
 class SuggestionsError extends Error {}
 
-export default defineCommand<Sim>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -134,28 +134,30 @@ export default defineCommand<Sim>({
         "Simulation backend (anvil, hardhat, tenderly, tenderly-multichain, ethereumjs, revm, rpc: the chain's own node, through eth_simulateV1)",
     },
   ],
-  async run(module, { block }, { opts, interpreters, report }) {
+  async run(module: Sim, { block }, { opts, interpreters, report }) {
     const { interpretNode } = interpreters;
     const blockExpressionNode = block as BlockExpressionNode;
 
     const blockNumber = opts["block-number"];
-    if (opts.as && opts.from) {
+    if (opts.as?.value && opts.from?.value) {
       throw new ErrorException(
         "--as and --from name the same thing: keep --as (--from is deprecated)",
       );
     }
-    const from = opts.as ?? opts.from;
+    const from = opts.as?.value ?? opts.from?.value;
     // The script's own account and chain, restored once the fork ends:
     // --as and --on only hold inside the fork.
     const previousAccount = await module
       .getConnectedAccount()
       .catch(() => undefined);
     const previousChainId = await module.getChainId();
-    const using = opts.using as SimMode | undefined;
-    const tenderlyOpt = opts["auth-token"] as string | undefined;
+    const using = opts.using?.toString() as SimMode | undefined;
+    const tenderlyOpt = opts["auth-token"]?.value as string | undefined;
 
     const chainId =
-      opts.on === undefined ? previousChainId : resolveChainId(opts.on);
+      opts.on?.toString() === undefined
+        ? previousChainId
+        : resolveChainId(opts.on?.toString());
 
     const mode: SimMode = using ?? (tenderlyOpt ? "tenderly" : "revm");
     if (!SIMULATION_MODES.includes(mode)) {

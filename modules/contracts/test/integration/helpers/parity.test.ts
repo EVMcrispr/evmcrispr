@@ -70,8 +70,8 @@ describeParity("@contracts", {
     {
       // What slot.mapping.md says to write for a mapping with bytes keys.
       name: "the slot of a bytes key, from its concatenation",
-      run: `@hash(@lang:bytes.concat(${BYTES_CALL} @bytes32(7)) bytes)`,
-      compile: `@hash!(@lang:bytes.concat!(${BYTES_CALL} @bytes32(7)) bytes)`,
+      run: `@hash(@lang:bytes.concat(${BYTES_CALL} @bytes32(7)))`,
+      compile: `@hash!(@lang:bytes.concat!(${BYTES_CALL} @bytes32(7)))`,
     },
     {
       name: "slot.mapping.string of a live key that reads as hex",

@@ -4,6 +4,7 @@ import {
   ErrorNotFound,
   resolveChainId,
   simulatedTransfer,
+  text,
 } from "@evmcrispr/sdk";
 import type Bridges from "..";
 import { ADAPTERS } from "../adapters/registry";
@@ -11,7 +12,7 @@ import type { BridgeAdapter } from "../adapters/types";
 import { detectAdapter } from "../utils/detect";
 import { assertTxHash, findSourceReceipt } from "../utils/receipts";
 
-export default defineHelper<Bridges>({
+export default defineHelper({
   name: "status",
   batchable: false,
   description:
@@ -38,10 +39,20 @@ export default defineHelper<Bridges>({
         "Source chain of the transfer (default: probed across supported chains)",
     },
   ],
-  async run(module, { transferId, adapter, fromChain }) {
+  async run(
+    module: Bridges,
+    {
+      transferId: { value: transferId },
+      adapter: adapterArg,
+      fromChain: fromChainArg,
+    },
+  ) {
+    const adapter = adapterArg?.toString();
+    const fromChain = fromChainArg?.toString();
+
     const hash = assertTxHash(String(transferId));
     const simulated = simulatedTransfer(module, hash);
-    if (simulated) return simulated.state;
+    if (simulated) return text(simulated.state);
 
     const src = await findSourceReceipt(
       module,
@@ -73,6 +84,6 @@ export default defineHelper<Bridges>({
       );
     }
 
-    return bridge.status(module, src);
+    return text(await bridge.status(module, src));
   },
 });

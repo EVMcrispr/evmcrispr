@@ -3,7 +3,7 @@ import { byteLenParamOf } from "@evmcrispr/sdk/onchain";
 import type Lang from "..";
 import { byteSource } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "bytes.len",
   description:
     "Byte length of a bytes value (a UTF-8 character may span several bytes).",
@@ -15,7 +15,7 @@ export default defineHelper<Lang>({
       description: "Source bytes or string value",
     },
   ],
-  async run(_, { value }) {
+  async run(_: Lang, { value: { value } }) {
     return Num(BigInt((String(value).length - 2) / 2));
   },
   compile: async (ctx, node) => {

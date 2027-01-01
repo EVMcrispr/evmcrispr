@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import type { Module } from "../../src/Module";
 import { type Node, type NodesInterpreters, NodeType } from "../../src/types";
 import { defineCommand } from "../../src/utils/defineCommand";
+import { text } from "../../src/utils/value";
 
 const word = (value: string) => ({ type: NodeType.Bareword, value }) as Node;
 
@@ -28,7 +29,7 @@ const run = (...args: string[]) =>
 
 it("takes a keyword written as it is, and nothing else in its place", async () => {
   await run("bread", "to", "ana");
-  expect(ran).toEqual([{ what: "bread", to: "to", whom: "ana" }]);
+  expect(ran).toEqual([{ what: text("bread"), to: "to", whom: text("ana") }]);
   await expect(run("bread", "into", "ana")).rejects.toThrow(
     'expected keyword "to", got "into"',
   );

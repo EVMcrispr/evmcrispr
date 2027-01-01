@@ -12,7 +12,7 @@ import {
 import { defaultCompileCtx } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "runtime",
     reason:
@@ -40,7 +40,11 @@ export default defineCommand<Std>({
       optional: true,
     },
   ],
-  async run(module, { condition, thenBlock, elseBlock }, { interpreters }) {
+  async run(
+    module: Std,
+    { condition, thenBlock, elseBlock },
+    { interpreters },
+  ) {
     const { interpretNode, actionCallback } = interpreters;
     const blockOpts = { actionCallback };
 

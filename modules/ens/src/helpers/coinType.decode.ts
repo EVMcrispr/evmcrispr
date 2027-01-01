@@ -2,10 +2,11 @@ import {
   chainNameForId,
   defineHelper,
   HelperFunctionError,
+  text,
 } from "@evmcrispr/sdk";
 import type Ens from "..";
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "coinType.decode",
   description:
     "Chain name of an ENSIP-11 coin type (the inverse of @ens:coinType).",
@@ -17,9 +18,9 @@ export default defineHelper<Ens>({
       description: "ENSIP-11 coin type (e.g. 60, 2147483658)",
     },
   ],
-  async run(_, { coinType }, { node }) {
+  async run(_: Ens, { coinType }, { node }) {
     const value = Number(String(coinType));
-    if (value === 60) return "mainnet";
+    if (value === 60) return text("mainnet");
     if (value < 0x80000000 || value > 0xffffffff) {
       throw new HelperFunctionError(
         node,
@@ -27,6 +28,6 @@ export default defineHelper<Ens>({
       );
     }
     const chainId = value & 0x7fffffff;
-    return chainNameForId(chainId) ?? String(chainId);
+    return text(chainNameForId(chainId) ?? String(chainId));
   },
 });

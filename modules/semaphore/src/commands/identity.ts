@@ -2,7 +2,7 @@ import { defineCommand, ErrorException, Num, phrase } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { deriveIdentity, IDENTITY_MESSAGE } from "../utils/identity";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -19,7 +19,7 @@ export default defineCommand<Semaphore>({
       description: "Variable to bind the identity commitment to",
     },
   ],
-  async run(module, { variable }, { interpreters, report }) {
+  async run(module: Semaphore, { variable }, { interpreters, report }) {
     const { actionCallback, dispatch } = interpreters;
     if (!actionCallback || !dispatch) {
       throw new ErrorException(

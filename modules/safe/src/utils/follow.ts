@@ -1,6 +1,6 @@
-import type { Address, Reading, Stage } from "@evmcrispr/sdk";
+import type { Reading, Stage } from "@evmcrispr/sdk";
 import { explorerLink, matchingLogs, phrase, webLink } from "@evmcrispr/sdk";
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import { keccak256, toHex } from "viem";
 import type Safe from "..";
 import { safeAbi } from "./reads";

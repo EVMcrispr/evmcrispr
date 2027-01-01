@@ -128,6 +128,21 @@ describe("a narrow word out of its declared range", () => {
     expect(target).toBe(CORE_ADDRESS);
   });
 
+  it("validates the live read even when the opposite sign decides the result", async () => {
+    for (const [valid, dirty, bound] of [
+      [read("valid8"), read("dirty8"), ">= -5"],
+      [read("valid8"), read("dirty8"), "> -0.5"],
+      [
+        read("validI8", "n()(int8)"),
+        read("dirtyI8", "n()(int8)"),
+        `< ${1n << 255n}`,
+      ],
+    ]) {
+      expect(await holds(`assert ${valid} ${bound}`)).toBe(true);
+      expect(await holds(`assert ${dirty} ${bound}`)).toBe(false);
+    }
+  });
+
   it("fails a signed comparison over an intN that is not sign-extended", async () => {
     const i8 = "number()(int8)";
     // 0x80 is +128 as an int256; no int8 is above 127.

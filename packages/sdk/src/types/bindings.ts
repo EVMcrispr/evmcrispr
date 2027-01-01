@@ -1,5 +1,4 @@
 import type { AstSymbol } from "jsymbol";
-
 import type { Param } from "../utils/encoders";
 import type {
   ArgDef,
@@ -8,6 +7,7 @@ import type {
   CustomArgTypes,
   OptDef,
 } from "../utils/schema";
+import type { Value } from "../utils/value";
 import type { Abi } from ".";
 import type { CommandExpressionNode, Node } from "./ast";
 import type {
@@ -98,11 +98,13 @@ export interface ModuleBinding extends IBinding<ModuleData> {
   type: BindingsSpace.MODULE;
 }
 
-export interface UserBinding extends IBinding<Param> {
+export interface UserBinding extends IBinding<Value> {
   type: BindingsSpace.USER;
+  /** Editor fallback for an expression the prewarm walk could not evaluate. */
+  syntax?: Node;
 }
 
-export interface CacheBinding extends IBinding<Param> {
+export interface CacheBinding extends IBinding<Param | Value> {
   type: BindingsSpace.CACHE;
 }
 

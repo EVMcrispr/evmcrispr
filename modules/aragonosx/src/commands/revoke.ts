@@ -1,9 +1,9 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveTarget } from "../utils/commands";
 import { permissionId } from "../utils/permissions";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "revoke",
   description:
@@ -28,7 +28,15 @@ export default defineCommand<AragonOSx>({
       description: "Address losing the permission (or ANY_ENTITY)",
     },
   ],
-  async run(module, { permission, where, who }, { report }) {
+  async run(
+    module: AragonOSx,
+    { permission: permissionArg, where: whereArg, who: whoArg },
+    { report },
+  ) {
+    const permission = String(permissionArg);
+    const where = String(whereArg);
+    const who = unwrap(whoArg);
+
     const dao = module.requireCurrentDAO("revoke");
     const target = resolveTarget(module, where, "revoke");
 

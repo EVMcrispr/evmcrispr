@@ -4,6 +4,7 @@ import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
 import { passOn } from "../../src/utils/passOn";
 import { phrase } from "../../src/utils/phrase";
+import { text } from "../../src/utils/value";
 
 export const command = defineCommand({
   name: "noisy",
@@ -36,7 +37,7 @@ export const helper = defineHelper({
     void report.task;
     // @ts-expect-error a helper has no boxes
     void report.entry;
-    return "done";
+    return text("done");
   },
 });
 const action = { to: "0x000000000000000000000000000000000000dEaD" } as const;

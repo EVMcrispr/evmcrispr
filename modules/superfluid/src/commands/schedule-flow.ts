@@ -5,6 +5,7 @@ import {
   encodeAction,
   phrase,
   tokenSymbol,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   buildApprovalActions,
@@ -27,7 +28,7 @@ import {
 } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "schedule-flow",
   primaryCall: -1,
@@ -87,7 +88,14 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic permission grant and allowance actions",
     },
   ],
-  async run(module, { rate, token, receiver }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { rate, token: tokenArg, receiver: receiverArg },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+    const receiver = unwrap(receiverArg);
+
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       FLOW_SCHEDULER,

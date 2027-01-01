@@ -18,7 +18,7 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import type MathModule from "..";
 
-export default defineHelper<MathModule>({
+export default defineHelper({
   name: "exp",
   description:
     "e raised to a wad-scaled power, in wad (1e18) fixed point. Continuous growth over a period: a rate r compounded continuously multiplies a balance by exp(r).",
@@ -32,10 +32,10 @@ export default defineHelper<MathModule>({
       description: "Wad-scaled exponent, e.g. 0.05e18",
     },
   ],
-  async run(_module, { exponent }) {
+  async run(_module: MathModule, { exponent }) {
     const integer = Num(exponent).toBigInt();
     checkedRange(integer, true);
-    return Num.fromBigInt(expWad(integer));
+    return Num.fromBigInt(expWad(integer)).withSigned(true);
   },
   compile: async (ctx, node): Promise<Operand> => {
     const o = await compileOperand(ctx, node.args[0]);
@@ -47,8 +47,7 @@ export default defineHelper<MathModule>({
       return {
         kind: "const",
         cat: "Int",
-        value: Num.fromBigInt(expWad(constBigInt(o))),
-        scale: 18,
+        value: Num.fromScaled(expWad(constBigInt(o)), 10n ** 18n, true),
       };
     }
     const param = materializeWord(ctx, o);

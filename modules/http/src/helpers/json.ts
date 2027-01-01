@@ -1,5 +1,5 @@
 import type { Param } from "@evmcrispr/sdk";
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { dataOf, defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
 import type Http from "..";
 
 const WILDCARD = Symbol("*");
@@ -94,7 +94,7 @@ export function toParam(value: unknown): Param {
   return JSON.stringify(value);
 }
 
-export default defineHelper<Http>({
+export default defineHelper({
   name: "json",
   description: "Parse a JSON string and extract a value by path.",
   returnType: "any",
@@ -106,7 +106,9 @@ export default defineHelper<Http>({
       description: "JSONPath expression (e.g. `data.items[0].name`)",
     },
   ],
-  async run(_, { data, path }) {
+  async run(_: Http, { data: { value: data }, path: pathArg }) {
+    const path = String(pathArg);
+
     let parsed: unknown;
     try {
       parsed = JSON.parse(String(data));
@@ -120,6 +122,6 @@ export default defineHelper<Http>({
       throw new ErrorException(`@json: path "${path}" resolved to undefined`);
     }
 
-    return toParam(result);
+    return dataOf(toParam(result));
   },
 });

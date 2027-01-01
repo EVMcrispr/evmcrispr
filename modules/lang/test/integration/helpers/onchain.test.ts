@@ -500,7 +500,7 @@ assert @all!(${TOKEN}::!{caps()(uint256[])} @inc!)`,
       // search for something the array never contains.
       name: "rejects a live string element in @includes!",
       script: `assert @includes!(${TOKEN}::!{holders()(address[])} ${TOKEN}::!{name()(string)})`,
-      error: "hash it first",
+      error: "cannot compare a string",
     },
     {
       // `mul 1` compiles now, so the rejection case moves to an

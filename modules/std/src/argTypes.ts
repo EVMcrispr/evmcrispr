@@ -3,6 +3,7 @@ import {
   BindingsSpace,
   chainArgType,
   ErrorException,
+  isTagged,
   readConfigValue,
   tokenSymbolCompletions,
   viemChainById,
@@ -13,7 +14,11 @@ export { resolveChainId } from "@evmcrispr/sdk";
 const { MODULE } = BindingsSpace;
 
 export const tokenSymbolArgType: CustomArgTypes[string] = {
-  validate(name, value) {
+  validate(name, input) {
+    const value =
+      isTagged(input) && (input.kind === "Text" || input.kind === "Address")
+        ? input.value
+        : input;
     if (typeof value !== "string") {
       throw new ErrorException(`${name} must be a string, got ${value}`);
     }
@@ -40,7 +45,9 @@ export const types: CustomArgTypes = {
   chain: chainArgType,
   "token-symbol": tokenSymbolArgType,
   module: {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && input.kind === "Text" ? input.value : input;
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }

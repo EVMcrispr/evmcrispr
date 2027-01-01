@@ -1,10 +1,6 @@
-import type {
-  CallExpressionNode,
-  DestructureSlot,
-  Node,
-  Param,
-} from "@evmcrispr/sdk";
+import type { CallExpressionNode, DestructureSlot, Node } from "@evmcrispr/sdk";
 import {
+  dataOf,
   defineHelper,
   ErrorException,
   errorAbiFromSignature,
@@ -174,7 +170,7 @@ function selectDecodedArg(
   return applyValueLens(decoded, clause.lens!);
 }
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "reverts",
   description:
     "Whether a live call reverts: true when the chain refuses the call, false when it resolves; `-!>` matches the reason and a lens selects an error argument.",
@@ -214,7 +210,14 @@ export default defineHelper<Std>({
         "Lens selecting one error argument as the value, e.g. `[_ $]`",
     },
   ],
-  async run(_module, { call, arrow, error, lens }, { interpreters }) {
+  async run(
+    _module: Std,
+    { call, arrow: arrowArg, error: errorArg, lens },
+    { interpreters },
+  ) {
+    const arrow = arrowArg?.value;
+    const error = errorArg?.value;
+
     const node = call as Node | undefined;
     if (!node) {
       throw new ErrorException(
@@ -262,7 +265,7 @@ export default defineHelper<Std>({
         );
       }
       const decoded = decodeErrorResult({ abi: [abi!], data: data! });
-      return selectDecodedArg(clause, abi!, decoded.args ?? []) as Param;
+      return dataOf(selectDecodedArg(clause, abi!, decoded.args ?? []));
     }
     if (!clause) return false;
     if (!clause.lens) return false;

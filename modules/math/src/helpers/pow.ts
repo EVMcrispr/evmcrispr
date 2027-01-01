@@ -1,7 +1,6 @@
 import { defineHelper, ErrorException, Num, rpow } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
-  compileOperand,
   constBigInt,
   materializeWord,
   OP_SELECTORS,
@@ -9,24 +8,13 @@ import {
   rawParam,
   toWord,
 } from "@evmcrispr/sdk/onchain";
-import { scaleOf } from "@evmcrispr/sdk/onchain/compiler";
+import { decimalScale, scaleOf } from "@evmcrispr/sdk/onchain/compiler";
 import type MathModule from "..";
+import { unsignedOperand } from "../utils";
 
 const WAD = 10n ** 18n;
 
-/** The decimal places a power-of-ten unit stands for, or undefined when
- *  the unit is not a power of ten. */
-function scaleOfBase(base: bigint): number | undefined {
-  let s = 0;
-  let v = base;
-  while (v > 1n && v % 10n === 0n) {
-    v /= 10n;
-    s += 1;
-  }
-  return v === 1n ? s : undefined;
-}
-
-export default defineHelper<MathModule>({
+export default defineHelper({
   name: "pow",
   description:
     "Raise a fixed-point value to a whole power, where one unit is `base` (1e18 by default, 1e27 for a ray). Compounding a per-period rate over N periods is pow(unit + rate, N).",
@@ -47,24 +35,31 @@ export default defineHelper<MathModule>({
       description: "One unit of the value, e.g. 1e18 or 1e27 (default: 1e18)",
     },
   ],
-  async run(_module, { value, exponent, base }) {
+  async run(_module: MathModule, { value, exponent, base }) {
     const b = base === undefined ? WAD : Num(base).toBigInt();
     return Num.fromBigInt(
       rpow(Num(value).toBigInt(), Num(exponent).toBigInt(), b),
     );
   },
   compile: async (ctx, node): Promise<Operand> => {
-    const value = await compileOperand(ctx, node.args[0]);
-    const exponent = await compileOperand(ctx, node.args[1]);
-    if (value.cat === "Int" || exponent.cat === "Int") {
-      throw new ErrorException("@pow! needs unsigned operands");
-    }
-    // The unit falls out of the value's own scale when it has one, so a
-    // ray-scaled rate does not have to restate 1e27 at the call site.
+    const value = await unsignedOperand(
+      ctx,
+      node.args[0],
+      "@pow! needs unsigned operands",
+    );
+    const exponent = await unsignedOperand(
+      ctx,
+      node.args[1],
+      "@pow! needs unsigned operands",
+    );
     const scale = scaleOf(value);
     let base: bigint;
     if (node.args[2] !== undefined) {
-      const given = await compileOperand(ctx, node.args[2]);
+      const given = await unsignedOperand(
+        ctx,
+        node.args[2],
+        "@pow! needs unsigned operands",
+      );
       if (given.kind !== "const") {
         throw new ErrorException(
           "@pow! resolves its base at composition time — pass a literal unit like 1e18 or 1e27",
@@ -73,7 +68,7 @@ export default defineHelper<MathModule>({
       base = constBigInt(given);
     } else if (scale && scale !== 18) {
       // Taking the unit from the operand's scale is convenient but silently
-      // divergent: a Num carries no scale, so the plain @pow cannot see it and
+      // divergent: the plain @pow takes a raw integer and
       // always uses a wad. Two faces of one expression would then compound at
       // different units and disagree by orders of magnitude. Refusing is the
       // only spelling that cannot quietly be wrong; a wad-scaled operand still
@@ -87,16 +82,16 @@ export default defineHelper<MathModule>({
     if (base <= 0n) {
       throw new ErrorException("@pow! needs a positive base");
     }
-    const resultScale = scaleOfBase(base);
+    const resultScale = decimalScale(base);
 
     if (value.kind === "const" && exponent.kind === "const") {
       return {
         kind: "const",
         cat: "Uint",
-        value: Num.fromBigInt(
+        value: Num.fromScaled(
           rpow(constBigInt(value), constBigInt(exponent), base),
+          resultScale ? base : 1n,
         ),
-        ...(resultScale ? { scale: resultScale } : {}),
       };
     }
     return {

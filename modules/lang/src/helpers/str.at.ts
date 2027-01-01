@@ -1,8 +1,8 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
 import type Lang from "..";
 import { byteIndex, byteRange, decodeStringSlice } from "../utils/byteIndex";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.at",
   inTitles: true,
   description:
@@ -22,7 +22,7 @@ export default defineHelper<Lang>({
       description: "Zero-based byte index (negative counts from the end)",
     },
   ],
-  async run(_, { value, index }) {
+  async run(_: Lang, { value: { value }, index }) {
     const str = new TextEncoder().encode(String(value));
     const i = byteIndex(index);
     const resolved = i < 0 ? str.length + i : i;
@@ -33,7 +33,7 @@ export default defineHelper<Lang>({
       );
     }
 
-    return decodeStringSlice(str.slice(resolved, resolved + 1));
+    return text(decodeStringSlice(str.slice(resolved, resolved + 1)));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {

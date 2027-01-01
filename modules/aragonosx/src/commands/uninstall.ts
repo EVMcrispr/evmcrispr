@@ -10,7 +10,7 @@ import {
   withRootGrant,
 } from "../utils/psp";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -33,10 +33,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, params = [] },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, params = [] },
     { interpreters, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
       throw new ErrorException(

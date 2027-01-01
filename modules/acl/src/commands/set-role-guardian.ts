@@ -1,8 +1,8 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type AccessControl from "..";
 import { smartManagerRoleId } from "../utils";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-role-guardian",
   description:
@@ -27,7 +27,13 @@ export default defineCommand<AccessControl>({
       description: "New guardian role id",
     },
   ],
-  async run(_module, { manager, roleId, guardianRoleId }, { report }) {
+  async run(
+    _module: AccessControl,
+    { manager: managerArg, roleId, guardianRoleId },
+    { report },
+  ) {
+    const manager = unwrap(managerArg);
+
     return report
       .task(
         phrase("Set the guardian of a role of $contract", {

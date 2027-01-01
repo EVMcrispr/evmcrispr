@@ -1,6 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
-
 import { ErrorException } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { concat, toHex, zeroAddress } from "viem";
 import type { Params } from "../types/permission";
 

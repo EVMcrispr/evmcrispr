@@ -54,7 +54,7 @@ function setFlowrateAction(
   ]);
 }
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -118,10 +118,12 @@ export default defineCommand<Giveth>({
   ],
   completions: { mode: () => MODES.map((m) => fieldItem(m)) },
   async run(
-    module,
-    { rate, token, mode, project },
+    module: Giveth,
+    { rate, token: { value: token }, mode, project: projectArg },
     { opts, interpreters, report },
   ) {
+    const project = String(projectArg);
+
     if (!MODES.includes(mode as Mode)) {
       throw new ErrorException(
         `expected keyword \`total\`, \`more\` or \`less\`, got "${mode}"`,

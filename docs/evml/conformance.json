@@ -474,8 +474,7 @@
       "error": "on-chain"
     },
     {
-      "source": "assert 1 == 1",
-      "error": "build-time constants"
+      "source": "assert 1 == 1"
     },
     {
       "source": "exec @me \"f(uint256)\" 2.5",
@@ -746,6 +745,220 @@
         }
       ],
       "output": ["-1"]
+    },
+    {
+      "source": "assert [1 [2 3]] == [1 [2 3]]"
+    },
+    {
+      "source": "assert [1 [2 3]] != [1 [2 3]]",
+      "error": "Assertion failed"
+    },
+    {
+      "source": "print @bool([1 [2 3]] != [1 [3 2]]) @bool([[1]] == [1])",
+      "output": [
+        "truefalse"
+      ]
+    },
+    {
+      "source": "set $five @abi.decode(\"int8\" @abi.encode(\"int8\" 5) [$])\nassert [$five [1]] == [5 [1]]\nprint @bool($five == 5)",
+      "output": [
+        "true"
+      ]
+    },
+    {
+      "source": "print @bool(-1 < 115792089237316195423570985008687907853269984665640564039457584007913129639935) @bool(-1 == 115792089237316195423570985008687907853269984665640564039457584007913129639935)",
+      "output": [
+        "truefalse"
+      ]
+    },
+    {
+      "source": "print @bool(0x05 == 5) @bool(6 > 0x05) @bool(0x01 != 0x0001)",
+      "output": [
+        "truetruetrue"
+      ]
+    },
+    {
+      "source": "set $b 0x05\nprint @bool($b == 5)",
+      "error": "cannot compare"
+    },
+    {
+      "source": "print @bool(\"0x05\" == 5)",
+      "error": "cannot compare"
+    },
+    {
+      "source": "print @bool([0x05] == [5])",
+      "error": "cannot compare"
+    },
+    {
+      "source": "assert @abi.decode(\"string\" @abi.encode(\"string\" \"0xAA\") [$]) != @abi.decode(\"string\" @abi.encode(\"string\" \"0xaa\") [$])"
+    },
+    {
+      "source": "assert 0x2222222222222222222222222222222222222222::!{row()((int8,string,uint256[]))} == [5 \"ok\" [1 2]]",
+      "liveReads": [
+        {
+          "to": "0x2222222222222222222222222222222222222222",
+          "data": "0x70904ded",
+          "result": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000005000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000000000026f6b000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+        }
+      ],
+      "actions": [
+        {
+          "type": "assert",
+          "readOnly": true
+        }
+      ]
+    },
+    {
+      "source": "assert 0x2222222222222222222222222222222222222222::!{pair()(int256,uint256)} == [-1 5]",
+      "liveReads": [
+        {
+          "to": "0x2222222222222222222222222222222222222222",
+          "data": "0xa8aa1b31",
+          "result": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000005"
+        }
+      ],
+      "actions": [
+        {
+          "type": "assert",
+          "readOnly": true
+        }
+      ]
+    },
+    {
+      "source": "print @bool((0x05) == 5)",
+      "output": [
+        "true"
+      ]
+    },
+    {
+      "source": "print @hash(@str(0x1234))\nprint @hash(0x1234)",
+      "output": [
+        "0x1ac7d1b81b7ba1025b36ccb86723da6ee5a87259f1c2fd5abe69d3200b512ec8",
+        "0x56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432"
+      ]
+    },
+    {
+      "source": "print @hash(\"abc\" sha256)\nprint @hash(0x616263 sha256)",
+      "output": [
+        "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      ]
+    },
+    {
+      "source": "set $text @abi.decode(\"string\" @abi.encode(\"string\" \"0x1234\") [$])\nprint @hash($text)",
+      "output": [
+        "0x1ac7d1b81b7ba1025b36ccb86723da6ee5a87259f1c2fd5abe69d3200b512ec8"
+      ]
+    },
+    {
+      "source": "set $payload @abi.decode(\"bytes20\" 0x1111111111111111111111111111111111111111000000000000000000000000 [$])\nprint @hash($payload sha256)",
+      "output": [
+        "0x7c854a55ff3b6a65ccb68b366a6b39756d8f2994aa41c45f94627209da86806f"
+      ]
+    },
+    {
+      "source": "set $payload @abi.decode(\"bytes20\" 0x1111111111111111111111111111111111111111000000000000000000000000 [$])\nprint @bool($payload == 0x1111111111111111111111111111111111111111)",
+      "error": "cannot compare"
+    },
+    {
+      "source": "assert @hash!(0x2222222222222222222222222222222222222222::!{b()(bytes20)} sha256) == 0x7c854a55ff3b6a65ccb68b366a6b39756d8f2994aa41c45f94627209da86806f",
+      "liveReads": [
+        {
+          "to": "0x2222222222222222222222222222222222222222",
+          "data": "0x4df7e3d0",
+          "result": "0x1111111111111111111111111111111111111111000000000000000000000000"
+        }
+      ],
+      "actions": [
+        {
+          "type": "assert",
+          "readOnly": true
+        }
+      ]
+    },
+    {
+      "source": "print @hash(\"0x1234\")",
+      "output": [
+        "0x56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432"
+      ]
+    },
+    {
+      "source": "print @hash(42)",
+      "error": "explicit"
+    },
+    {
+      "source": "print @hash(0x1234 bytes)",
+      "error": "unknown hash algorithm"
+    },
+    {
+      "source": "print @hash(0x1234 bytes-sha256)",
+      "error": "unknown hash algorithm"
+    },
+    {
+      "source": "print @hash(@str(42))",
+      "output": [
+        "0xccb1f717aa77602faf03a594761a36956b1c4cf44c6b336d1db57da799b331b8"
+      ]
+    },
+    {
+      "source": "print @hash(@str(0xefbbbf616263 utf8) sha256)\nprint @hash(@str(@str(0x616263) utf8) sha256)",
+      "output": [
+        "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      ]
+    },
+    {
+      "source": "print @hash(@str(\"0x1\" utf8))",
+      "error": "whole hex bytes"
+    },
+    {
+      "source": "print @hash(@str(\"1234\" utf8))",
+      "error": "whole hex bytes"
+    },
+    {
+      "source": "set $a 0xded166f3222bef8621b6cbce21b6ef95bed16442\nprint $a\nprint @str(0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442)\nprint 0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442\nprint 0xDED166F3222BEF8621B6CBCE21B6EF95BED16442",
+      "output": [
+        "0xded166f3222bef8621b6cbce21b6ef95bed16442",
+        "0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442",
+        "0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442",
+        "0xDED166F3222BEF8621B6CBCE21B6EF95BED16442"
+      ]
+    },
+    {
+      "source": "assert [0xded166f3222bef8621b6cbce21b6ef95bed16442 [0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442]] == [0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442 [0xDED166F3222BEF8621B6CBCE21B6EF95BED16442]]\nprint @bool(0xded166f3222bef8621b6cbce21b6ef95bed16442 == 0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442)\nprint @bool(@hash(0xded166f3222bef8621b6cbce21b6ef95bed16442) == @hash(0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442))",
+      "output": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "source": "print @abi.encode(\"address\" 0xded166f3222bef8621b6cbce21b6ef95bed16442)\nprint @abi.encode(\"address\" 0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442)\nprint @abi.decode(\"address\" 0x000000000000000000000000ded166f3222bef8621b6cbce21b6ef95bed16442 [$])",
+      "output": [
+        "0x000000000000000000000000ded166f3222bef8621b6cbce21b6ef95bed16442",
+        "0x000000000000000000000000ded166f3222bef8621b6cbce21b6ef95bed16442",
+        "0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442"
+      ]
+    },
+    {
+      "source": "print @abi.encode(\"address\" 0x52908400098527886E0F7030069857D2E4169EE7)",
+      "output": [
+        "0x00000000000000000000000052908400098527886e0f7030069857d2e4169ee7"
+      ]
+    },
+    {
+      "source": "print @abi.encode(\"address\" 0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442)",
+      "error": "address",
+      "errorRule": "V2"
+    },
+    {
+      "source": "print @abi.encode(\"address\" 0xDED166F3222BEF8621B6CBCE21B6EF95BED16442)",
+      "error": "address",
+      "errorRule": "V2"
+    },
+    {
+      "source": "exec 0xDED166F3222BEF8621B6CBCE21B6EF95BED16442 \"f()\"",
+      "error": "address",
+      "errorRule": "V2"
     }
   ]
 }

@@ -4,11 +4,12 @@ import {
   encodeAction,
   Num,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import type AccessControl from "..";
 import { resolveSmartRole } from "../utils";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "grant",
   description:
@@ -17,7 +18,7 @@ export default defineCommand<AccessControl>({
     {
       name: "role",
       runtime: true,
-      type: ["number", "string"],
+      type: ["number", "string", "bytes32"],
       description:
         "Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers",
     },
@@ -45,7 +46,14 @@ export default defineCommand<AccessControl>({
         "Execution delay for the grantee, in time units (e.g. 1d; AccessManager role ids only)",
     },
   ],
-  async run(_module, { role, target, account }, { opts, report }) {
+  async run(
+    _module: AccessControl,
+    { role, target: targetArg, account: accountArg },
+    { opts, report },
+  ) {
+    const target = unwrap(targetArg);
+    const account = unwrap(accountArg);
+
     const resolved = resolveSmartRole(role);
 
     if (resolved.system === "access-control") {

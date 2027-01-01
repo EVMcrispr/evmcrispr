@@ -3,9 +3,10 @@ import {
   ErrorException,
   HelperFunctionError,
   NodeType,
+  text,
 } from "@evmcrispr/sdk";
-import { isBangHelperNode } from "@evmcrispr/sdk/onchain";
-import { encodeFunctionData, getAddress, parseAbi } from "viem";
+import { fixedArg, isBangHelperNode } from "@evmcrispr/sdk/onchain";
+import { encodeFunctionData, parseAbi } from "viem";
 import { namehash } from "viem/ens";
 import type Ens from "..";
 import { EMPTY_DYNAMIC_RETURN, resolverGatedChain } from "../onchain";
@@ -13,7 +14,7 @@ import { ensClient } from "../utils";
 
 const nameAbi = parseAbi(["function name(bytes32 node) view returns (string)"]);
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "name",
   batchable: false,
   description: "Reverse-resolve an address to its primary ENS name.",
@@ -23,7 +24,7 @@ export default defineHelper<Ens>({
   args: [
     { name: "address", type: "address", description: "Address to resolve" },
   ],
-  async run(module, { address }, { node }) {
+  async run(module: Ens, { address: { value: address } }, { node }) {
     const client = await ensClient(module);
     const name = await client.getEnsName({ address });
     if (!name) {
@@ -32,7 +33,7 @@ export default defineHelper<Ens>({
         `no primary ENS name found for ${address}`,
       );
     }
-    return name;
+    return text(name);
   },
   // The reverse node is a namehash over the address's hex label, which
   // only exists at composition time — there is no on-chain path from a
@@ -46,9 +47,7 @@ export default defineHelper<Ens>({
         "@name! reverse-resolves a constant address — a live address has no on-chain reverse node",
       );
     }
-    const address = getAddress(
-      String(await ctx.interpreters.interpretNode(argNode)),
-    );
+    const address = await fixedArg(ctx, argNode, "@name! target", "address");
     const reverseNode = namehash(
       `${address.toLowerCase().slice(2)}.addr.reverse`,
     );

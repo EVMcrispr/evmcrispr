@@ -1,6 +1,6 @@
 import "../setup";
 import { beforeAll, describe, it } from "bun:test";
-import type { Action, Address } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
   isTransactionAction,
@@ -20,7 +20,7 @@ import {
   Interpreter,
   progressOf,
 } from "@evmcrispr/test-utils/evml";
-import type { Hex, PublicClient, WalletClient } from "viem";
+import type { Address, Hex, PublicClient, WalletClient } from "viem";
 import {
   concatHex,
   encodeFunctionData,

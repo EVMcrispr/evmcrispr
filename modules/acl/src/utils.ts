@@ -1,5 +1,5 @@
-import { ErrorException, isNum, Num } from "@evmcrispr/sdk";
-import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
+import { ErrorException, isNum, isTagged, Num, unwrap } from "@evmcrispr/sdk";
+import { isRuntimeValue, type Live } from "@evmcrispr/sdk/onchain";
 import type { Hex } from "viem";
 import { isHex, keccak256, parseAbi, toHex } from "viem";
 
@@ -38,6 +38,7 @@ export type ResolvedRole =
 
 /** AccessManager role id from a number or the ADMIN_ROLE/PUBLIC_ROLE aliases. */
 export function resolveManagerRoleId(value: unknown): bigint {
+  value = unwrap(value);
   if (value === "ADMIN_ROLE") return 0n;
   if (value === "PUBLIC_ROLE") return MAX_UINT64;
   if (isNum(value)) {
@@ -58,6 +59,11 @@ export function resolveManagerRoleId(value: unknown): bigint {
  * other name is hashed with keccak256.
  */
 export function resolveRole(value: unknown): ResolvedRole {
+  if (isTagged(value) && value.kind === "Text" && isHex(value.value))
+    throw new ErrorException(
+      `invalid role ${value} — a hex role must be bytes32`,
+    );
+  value = unwrap(value);
   if (isNum(value) || value === "ADMIN_ROLE" || value === "PUBLIC_ROLE") {
     return { system: "access-manager", roleId: resolveManagerRoleId(value) };
   }
@@ -81,7 +87,7 @@ export function resolveRole(value: unknown): ResolvedRole {
 }
 
 /** Preserve typed runtime role identifiers for the ABI encoder's range guards. */
-export function smartManagerRoleId(value: unknown): Num | RuntimeValue {
+export function smartManagerRoleId(value: unknown): Num | Live {
   if (isRuntimeValue(value)) {
     if (!/^u?int\d*$/.test(value.abiType.type))
       throw new ErrorException(
@@ -95,8 +101,8 @@ export function smartManagerRoleId(value: unknown): Num | RuntimeValue {
 export function resolveSmartRole(
   value: unknown,
 ):
-  | { system: "access-control"; role: Hex | RuntimeValue }
-  | { system: "access-manager"; roleId: bigint | RuntimeValue } {
+  | { system: "access-control"; role: Hex | Live }
+  | { system: "access-manager"; roleId: bigint | Live } {
   if (isRuntimeValue(value)) {
     if (value.abiType.type === "bytes32")
       return { system: "access-control", role: value };

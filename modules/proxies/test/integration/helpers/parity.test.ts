@@ -1,4 +1,5 @@
 import "../../setup";
+import type { Data } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import {
   describeParity,
@@ -103,9 +104,18 @@ describeParity("@proxies", {
       helper,
       diverges: {
         reason: "a contract cannot read the storage of another",
-        expect: (run: { v: unknown }, chain: { v: unknown }) => {
-          expect(String(run.v).toLowerCase()).to.equal(GNO.toLowerCase());
-          expect(String(chain.v).toLowerCase()).to.equal(
+        expect: (run: Data, chain: Data) => {
+          if (
+            typeof run !== "object" ||
+            !("kind" in run) ||
+            run.kind !== "Address" ||
+            typeof chain !== "object" ||
+            !("kind" in chain) ||
+            chain.kind !== "Address"
+          )
+            throw new Error("expected two addresses");
+          expect(run.value.toLowerCase()).to.equal(GNO.toLowerCase());
+          expect(chain.value.toLowerCase()).to.equal(
             TOKEN_DISTRO.toLowerCase(),
           );
         },

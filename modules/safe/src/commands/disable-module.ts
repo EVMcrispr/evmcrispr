@@ -2,7 +2,7 @@ import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { findListPredecessor, getModules } from "../utils";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -17,7 +17,7 @@ export default defineCommand<Safe>({
       description: "Module address to disable",
     },
   ],
-  async run(module, { module: moduleAddress }, { report }) {
+  async run(module: Safe, { module: { value: moduleAddress } }, { report }) {
     const safe = await module.resolveSafe();
 
     const modules = await getModules(await module.getClient(), safe);

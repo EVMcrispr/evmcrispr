@@ -3,7 +3,7 @@ import type Circom from "..";
 import { verifySignature } from "../utils/eddsa";
 import { parseFieldArray, parseFieldInput } from "../utils/field";
 
-export default defineHelper<Circom>({
+export default defineHelper({
   name: "eddsa.verify",
   description:
     "Verify an EdDSA (Baby Jubjub, Poseidon variant) signature: the [R8x R8y S] array from @circom:eddsa.sign against a message and an [x y] public key.",
@@ -25,7 +25,7 @@ export default defineHelper<Circom>({
       description: "Public key as [x y] (from @circom:eddsa.pub)",
     },
   ],
-  async run(_, { message, signature, pubkey }) {
+  async run(_: Circom, { message, signature, pubkey }) {
     const sig = parseFieldArray(signature, "signature");
     const pub = parseFieldArray(pubkey, "pubkey");
     if (sig.length !== 3 || pub.length !== 2) {

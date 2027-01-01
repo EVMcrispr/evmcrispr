@@ -1,5 +1,6 @@
-import type { Address, Chain, Module } from "@evmcrispr/sdk";
+import type { Chain, Module } from "@evmcrispr/sdk";
 import {
+  address,
   chainLabel,
   defineHelper,
   ErrorException,
@@ -7,6 +8,7 @@ import {
   readConfigValue,
   tokenInList,
 } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { getAddress, isAddress, zeroAddress } from "viem";
 import type Std from "..";
 
@@ -72,7 +74,7 @@ export const resolveToken = async (
   return tokenAddress;
 };
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "token",
   description:
     "Resolve a token symbol to its contract address on the current chain.",
@@ -84,7 +86,9 @@ export default defineHelper<Std>({
       description: "Token symbol (e.g. `DAI`) or address",
     },
   ],
-  async run(module, { tokenSymbolOrAddress }) {
-    return resolveToken(module, tokenSymbolOrAddress);
+  async run(module: Std, { tokenSymbolOrAddress: tokenSymbolOrAddressArg }) {
+    const tokenSymbolOrAddress = String(tokenSymbolOrAddressArg);
+
+    return address(await resolveToken(module, tokenSymbolOrAddress));
   },
 });

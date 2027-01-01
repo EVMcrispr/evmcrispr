@@ -1,5 +1,6 @@
 import { ErrorException } from "../errors";
 import { NodeType } from "../types";
+import { unwrap } from "../utils/value";
 import { modularPower } from "./modular";
 import { Num } from "./Num";
 
@@ -11,13 +12,9 @@ export interface CheckedInteger {
   value: bigint;
   signed: boolean;
 }
-const signedNumbers = new WeakSet<object>();
-export function markSignedInteger<T extends Num>(value: T): T {
-  signedNumbers.add(value);
-  return value;
-}
+export { markSignedInteger } from "./Num";
 export function isSignedInteger(value: unknown): boolean {
-  return value instanceof Num && signedNumbers.has(value);
+  return value instanceof Num && value.signed;
 }
 export function checkedRange(value: bigint, signed: boolean): bigint {
   if (
@@ -43,12 +40,14 @@ export function checkedInteger(value: unknown): CheckedInteger {
   const n = value instanceof Num ? value : Num(value);
   if (!n.isInteger())
     throw new ErrorException("Checked arithmetic rejects fractional operands");
-  const signed = n.num < 0n || isSignedInteger(n);
-  return { value: checkedRange(n.num, signed), signed };
+  return { value: checkedRange(n.num, n.signed), signed: n.signed };
 }
 export function checkedNum(integer: CheckedInteger): Num {
-  const n = Num(checkedRange(integer.value, integer.signed));
-  return integer.signed ? markSignedInteger(n) : n;
+  return Num.fromScaled(
+    checkedRange(integer.value, integer.signed),
+    1n,
+    integer.signed,
+  );
 }
 export function roundExactInteger(value: Num, mode: CheckedRounding): Num {
   const n =
@@ -244,13 +243,14 @@ export function evaluateCheckedExpression(
   nodes?: readonly { type: string }[],
 ): Num {
   const tree = parseCheckedExpression(
-    tokens.map((value, i) =>
-      typeof value === "string" &&
-      mayBeOperator(nodes, i) &&
-      (value in precedence || ["(", ")"].includes(value))
+    tokens.map((original, i) => {
+      const value = unwrap(original);
+      return typeof value === "string" &&
+        mayBeOperator(nodes, i) &&
+        (value in precedence || ["(", ")"].includes(value))
         ? { op: value }
-        : { value },
-    ),
+        : { value: original };
+    }),
   );
   const parts = roundedExpressionParts(tree, mode);
   const run = (t: ArithmeticTree<unknown>): CheckedInteger => {

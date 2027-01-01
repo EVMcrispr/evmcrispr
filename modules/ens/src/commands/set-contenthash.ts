@@ -11,7 +11,7 @@ import {
   getRegistryResolver,
 } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-contenthash",
   description: "Set the content hash of an ENS name.",
@@ -19,13 +19,15 @@ export default defineCommand<Ens>({
     { name: "name", type: "string", description: "ENS name (e.g. mydao.eth)" },
     {
       name: "hash",
-      type: "string",
+      type: ["string", "bytes"],
       runtime: true,
       description:
         'Content hash ("ipfs://Qm…", "ipns://…", "skynet://…" or encoded 0x bytes)',
     },
   ],
-  async run(module, { name, hash }, { report }) {
+  async run(module: Ens, { name: { value: name }, hash: hashArg }, { report }) {
+    const hash = isRuntimeValue(hashArg) ? hashArg : String(hashArg);
+
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();

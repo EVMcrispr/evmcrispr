@@ -9,8 +9,8 @@ import {
 import {
   ASSERT_WRAP_HINT,
   assertionAction,
-  compileAssertion,
   defaultCompileCtx,
+  prepareAssertion,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
@@ -30,18 +30,17 @@ function assertionText(
     : undefined;
 }
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "assert",
-  description:
-    "Assert that an on-chain expression satisfies a comparison, on-chain.",
+  description: "Check value equality or an on-chain condition.",
   args: [
     {
       name: "call",
       runtime: true,
       type: "expression",
       description:
-        "A `::!` read or on-chain helper, e.g. `@token(WETH)::!{balanceOf(address)(uint256) @me}` or `@calc!(@balance!(ETH @me) + 1e18)`",
+        "A value, list, `::!` read or on-chain helper, e.g. `@token(WETH)::!{balanceOf(address)(uint256) @me}` or `@calc!(@balance!(ETH @me) + 1e18)`",
     },
     {
       name: "operator",
@@ -54,14 +53,13 @@ export default defineCommand<Std>({
       runtime: true,
       type: "expression",
       optional: true,
-      description:
-        "Expected value — a constant, or another `::!` read/on-chain helper",
+      description: "A value, list, `::!` read or on-chain helper",
     },
     {
       name: "message",
       type: "string",
       optional: true,
-      description: "Revert message when the assertion fails",
+      description: "Message when the assertion fails",
     },
     {
       name: "extra",
@@ -81,24 +79,26 @@ export default defineCommand<Std>({
     },
   ],
   async run(
-    module,
-    { call, operator, expected, message, extra },
+    module: Std,
+    { call, operator: operatorArg, expected, message: messageArg, extra },
     { opts, interpreters, report },
   ) {
+    const operator = operatorArg?.value;
+    const message = messageArg?.value;
+
     if (Array.isArray(extra) && extra.length > 0) {
       throw new ErrorException(ASSERT_WRAP_HINT);
     }
-    // The compiler is the single authority on what the line means; the
-    // command only parses the surface and wraps the result as an action.
+    // The SDK decides whether this check needs an action.
     const ctx = defaultCompileCtx(module, interpreters);
-    const compiled = await compileAssertion(ctx, {
+    const compiled = await prepareAssertion(ctx, {
       call: call as Node,
       operator: operator as string | undefined,
       expected: expected as Node | undefined,
       message: message as string | undefined,
       delta: opts.delta as Node | undefined,
     });
-    const action = assertionAction(compiled);
+
     const text = assertionText(module, [
       call as Node,
       operator as string | undefined,
@@ -106,6 +106,20 @@ export default defineCommand<Std>({
       opts.delta ? "--delta" : undefined,
       opts.delta as Node | undefined,
     ]);
+    if (typeof compiled === "boolean") {
+      const label = text ?? "Assertion";
+      const check = async () => {
+        if (!compiled)
+          throw new ErrorException(
+            message ? String(message) : `Assertion failed: ${label}`,
+          );
+      };
+      if (module.context.checkAssertion)
+        await module.context.checkAssertion(label, check);
+      else await check();
+      return;
+    }
+    const action = assertionAction(compiled);
     // Checked by itself it has a line, with these words, in the entry of the
     // run's assertions; one that needs a transaction is a task like any other.
     return report

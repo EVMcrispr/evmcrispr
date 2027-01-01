@@ -253,7 +253,7 @@ async function pollVerification(
   );
 }
 
-export default defineCommand<Contracts>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -333,7 +333,11 @@ export default defineCommand<Contracts>({
       description: "Time between status polls, in time units (default 3s).",
     },
   ],
-  async run(module, { address }, { opts, interpreters, report }) {
+  async run(
+    module: Contracts,
+    { address: { value: address } },
+    { opts, interpreters, report },
+  ) {
     // Inside a sim:fork block verification becomes a local dry-run, which
     // needs no access to Etherscan. Mirror-mode *fetching* is also keyless
     // (Blockscout fallback); only the real Etherscan submission needs a key
@@ -345,10 +349,10 @@ export default defineCommand<Contracts>({
 
     const ctorSig = Object.hasOwn(opts, "constructor")
       ? // biome-ignore lint/complexity/useLiteralKeys: dot access resolves to Object.prototype.constructor (Function)
-        (opts["constructor"] as string | undefined)
+        (opts["constructor"]?.value as string | undefined)
       : undefined;
     const ctorArgs = opts["constructor-args"] as Param[] | undefined;
-    const ctorArgsHex = opts["constructor-args-hex"] as
+    const ctorArgsHex = opts["constructor-args-hex"]?.value as
       | `0x${string}`
       | undefined;
 
@@ -368,20 +372,22 @@ export default defineCommand<Contracts>({
       );
     }
 
-    const mirrorChainOptRaw = opts["mirror-chain"];
+    const mirrorChainOptRaw = opts["mirror-chain"]?.toString();
     const mirrorChainOpt =
       mirrorChainOptRaw === undefined
         ? undefined
         : resolveChainId(mirrorChainOptRaw);
-    const mirrorAddressOpt = opts["mirror-address"] as
+    const mirrorAddressOpt = opts["mirror-address"]?.value as
       | `0x${string}`
       | undefined;
     const isMirror =
       mirrorChainOpt !== undefined || mirrorAddressOpt !== undefined;
 
-    let explicitSource = opts.source as string | undefined;
-    let explicitName = opts["contract-name"] as string | undefined;
-    let explicitCompiler = opts.compiler as string | undefined;
+    let explicitSource = Array.isArray(opts.source)
+      ? undefined
+      : opts.source?.toString();
+    let explicitName = opts["contract-name"]?.value as string | undefined;
+    let explicitCompiler = opts.compiler?.value as string | undefined;
     if (Array.isArray(opts.source)) {
       if (explicitName || explicitCompiler) {
         throw new ErrorException(

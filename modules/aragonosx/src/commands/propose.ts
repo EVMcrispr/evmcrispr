@@ -14,7 +14,7 @@ import { resolveAdapter } from "../plugins/registry";
 import { VOTE_OPTIONS } from "../plugins/types";
 import { toMetadataBytes } from "../utils/metadata";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -70,10 +70,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, block },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, block },
     { opts, interpreters, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const { dao, plugin } = module.resolvePlugin(pluginIdentifier, "propose");
     const adapter = resolveAdapter(plugin);
 
@@ -86,27 +88,31 @@ export default defineCommand<AragonOSx>({
     const osxActions = asCalls(blockActions, "propose");
 
     let vote: number | undefined;
-    if (opts.vote !== undefined) {
-      vote = VOTE_OPTIONS[String(opts.vote).toLowerCase()];
+    if (opts.vote?.value !== undefined) {
+      vote = VOTE_OPTIONS[String(opts.vote?.value).toLowerCase()];
       if (vote === undefined) {
         throw new ErrorException(
-          `invalid --vote value "${opts.vote}"; expected yes, no or abstain`,
+          `invalid --vote value "${opts.vote?.value}"; expected yes, no or abstain`,
         );
       }
     }
 
     const actions = adapter.buildCreateProposal(plugin.address, osxActions, {
-      metadata: toMetadataBytes(opts.metadata),
+      metadata: toMetadataBytes(opts.metadata?.value),
       allowFailureMap: opts["allow-failure-map"]
-        ? BigInt(opts["allow-failure-map"])
+        ? BigInt(String(opts["allow-failure-map"]))
         : 0n,
-      start: opts.start ? BigInt(opts.start) : 0n,
-      end: opts.end ? BigInt(opts.end) : 0n,
+      start: opts.start ? BigInt(String(opts.start)) : 0n,
+      end: opts.end ? BigInt(String(opts.end)) : 0n,
       vote,
       approve: opts.approve,
       tryExecution: opts["try-execution"],
     });
-    const title = proposalTitle(opts.metadata, osxActions, pluginIdentifier);
+    const title = proposalTitle(
+      opts.metadata?.value,
+      osxActions,
+      pluginIdentifier,
+    );
     const task = report
       .task(phrase("$title", { title }))
       .send("propose", actions, { noun: "proposal" });

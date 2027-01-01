@@ -1,8 +1,14 @@
-import { chainLabel, defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  dataOf,
+  defineHelper,
+  ErrorException,
+  Num,
+} from "@evmcrispr/sdk";
 import type Swaps from "..";
 import { fetchUniswapRoute, UNISWAP_API_CHAINS } from "../route/uniswap-api";
 
-export default defineHelper<Swaps>({
+export default defineHelper({
   name: "uniswapRoute",
   batchable: false,
   description:
@@ -25,7 +31,15 @@ export default defineHelper<Swaps>({
         "Route an exact output (for swap-to) instead of an exact input",
     },
   ],
-  async run(module, { amount, tokenIn, tokenOut, exactOut }) {
+  async run(
+    module: Swaps,
+    {
+      amount,
+      tokenIn: { value: tokenIn },
+      tokenOut: { value: tokenOut },
+      exactOut,
+    },
+  ) {
     const value = Num(amount).toBigInt();
     if (value <= 0n)
       throw new ErrorException("<amount> must be greater than zero");
@@ -34,12 +48,14 @@ export default defineHelper<Swaps>({
       throw new ErrorException(
         `Uniswap's API does not route on ${chainLabel(chainId)}`,
       );
-    return fetchUniswapRoute(module, {
-      chainId,
-      tokenIn,
-      tokenOut,
-      amount: value,
-      kind: exactOut === true ? "exactOut" : "exactIn",
-    });
+    return (
+      await fetchUniswapRoute(module, {
+        chainId,
+        tokenIn,
+        tokenOut,
+        amount: value,
+        kind: exactOut === true ? "exactOut" : "exactIn",
+      })
+    ).map(dataOf);
   },
 });

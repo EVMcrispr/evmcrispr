@@ -1,5 +1,6 @@
 import {
   defineHelper,
+  address as evmlAddress,
   HelperFunctionError,
   rethrowUnanswered,
 } from "@evmcrispr/sdk";
@@ -23,7 +24,7 @@ import {
 
 const proxyAbi = parseAbi(["function beacon() view returns (address)"]);
 
-export default defineHelper<Proxies>({
+export default defineHelper({
   name: "implementation",
   batchable: false,
   description:
@@ -34,7 +35,7 @@ export default defineHelper<Proxies>({
     "off-chain it reads the storage of the proxy, and on-chain it asks the contracts",
   returnType: "address",
   args: [{ name: "proxy", type: "address", description: "Proxy address" }],
-  async run(module, { proxy }, { node }) {
+  async run(module: Proxies, { proxy: { value: proxy } }, { node }) {
     const client = await module.getClient();
 
     const implementation = await readSlotAddress(
@@ -42,15 +43,17 @@ export default defineHelper<Proxies>({
       proxy,
       IMPLEMENTATION_SLOT,
     );
-    if (implementation) return implementation;
+    if (implementation) return evmlAddress(implementation);
 
     const beacon = await readSlotAddress(client, proxy, BEACON_SLOT);
     if (beacon) {
-      return client.readContract({
-        address: beacon,
-        abi: beaconAbi,
-        functionName: "implementation",
-      });
+      return evmlAddress(
+        await client.readContract({
+          address: beacon,
+          abi: beaconAbi,
+          functionName: "implementation",
+        }),
+      );
     }
 
     throw new HelperFunctionError(

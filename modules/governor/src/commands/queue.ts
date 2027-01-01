@@ -8,7 +8,7 @@ import {
   resolveProposalId,
 } from "../utils";
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -32,8 +32,12 @@ export default defineCommand<Governor>({
     },
   ],
   async run(
-    module,
-    { governor, description, actions },
+    module: Governor,
+    {
+      governor: { value: governor },
+      description: { value: description },
+      actions,
+    },
     { interpreters, report },
   ) {
     const { inner, targets, values, calldatas } = await collectBlockActions(

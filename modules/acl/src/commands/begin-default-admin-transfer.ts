@@ -1,10 +1,10 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import { getSmartCompileContext } from "@evmcrispr/sdk/onchain";
 import { isAddress } from "viem";
 import type AccessControl from "..";
 import { adminTransferReader } from "../follow";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "begin-default-admin-transfer",
   description:
@@ -23,7 +23,14 @@ export default defineCommand<AccessControl>({
       description: "New default admin",
     },
   ],
-  async run(module, { contract, newAdmin }, { report }) {
+  async run(
+    module: AccessControl,
+    { contract: contractArg, newAdmin: newAdminArg },
+    { report },
+  ) {
+    const contract = unwrap(contractArg);
+    const newAdmin = unwrap(newAdminArg);
+
     const action = encodeAction(
       contract,
       "beginDefaultAdminTransfer(address)",
@@ -35,7 +42,9 @@ export default defineCommand<AccessControl>({
     // A smart batch may take them from the chain.
     if (
       getSmartCompileContext(module) ||
+      typeof contract !== "string" ||
       !isAddress(contract) ||
+      typeof newAdmin !== "string" ||
       !isAddress(newAdmin)
     )
       return task;

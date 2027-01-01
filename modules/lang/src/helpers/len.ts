@@ -18,7 +18,7 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "len",
   description:
     "Length of a value: element count for an array, byte length for a string or bytes.",
@@ -30,7 +30,7 @@ export default defineHelper<Lang>({
       description: "Source array, string or bytes value",
     },
   ],
-  async run(_, { value }) {
+  async run(_: Lang, { value }) {
     return Num(BigInt(value.length));
   },
   compile: async (ctx, node) => {

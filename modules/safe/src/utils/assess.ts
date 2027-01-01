@@ -1,6 +1,7 @@
-import type { Address, OptDef } from "@evmcrispr/sdk";
+import type { OptDef } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
 import { COMPOSABLE_EXECUTOR_ADDRESS } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
 import {
   decodeFunctionData,
   getAddress,

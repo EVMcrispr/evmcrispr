@@ -5,7 +5,7 @@ import { quoteFor } from "../utils/quote";
 
 const decimalsAbi = parseAbiItem("function decimals() view returns (uint8)");
 
-export default defineHelper<Swaps>({
+export default defineHelper({
   name: "price",
   batchable: false,
   description:
@@ -33,7 +33,10 @@ export default defineHelper<Swaps>({
         "A route to quote instead of a searched one, as swap's --via takes it",
     },
   ],
-  async run(module, { tokenA, tokenB, only, via }) {
+  async run(
+    module: Swaps,
+    { tokenA: { value: tokenA }, tokenB: { value: tokenB }, only, via },
+  ) {
     let decimals: number;
     if (tokenA === zeroAddress) {
       const chain = await module.getChain();

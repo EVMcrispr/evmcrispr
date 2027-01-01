@@ -1,4 +1,9 @@
-import { defineHelper, ErrorException, encodeCalldata } from "@evmcrispr/sdk";
+import {
+  bytes,
+  defineHelper,
+  ErrorException,
+  encodeCalldata,
+} from "@evmcrispr/sdk";
 import { concatParam } from "@evmcrispr/sdk/onchain";
 import { payloadParam } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction } from "viem";
@@ -17,7 +22,7 @@ function parseSignature(signature: string) {
   return parseAbiItem(`function ${bare}`) as AbiFunction;
 }
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "abi.encodeCall",
   description: "ABI-encode a function call from its signature and arguments.",
   compileDescription:
@@ -36,8 +41,8 @@ export default defineHelper<Std>({
       rest: true,
     },
   ],
-  async run(_, { signature, params }) {
-    return encodeCalldata(parseSignature(signature), params);
+  async run(_: Std, { signature, params }) {
+    return bytes(encodeCalldata(parseSignature(signature), params));
   },
   // Canonical argument encoding plus the constant function selector.
   compile: async (ctx, node) => {

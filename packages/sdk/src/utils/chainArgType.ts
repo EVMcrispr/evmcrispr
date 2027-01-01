@@ -5,6 +5,7 @@ import { isNum } from "./args";
 import { registeredChains } from "./chains";
 import type { CustomArgType } from "./schema";
 import { fieldItem } from "./schema";
+import { isTagged } from "./value";
 
 /**
  * Map of viem chain export name → chain id (e.g. `mainnet` → 1,
@@ -76,7 +77,11 @@ export const chainArgType: CustomArgType = {
       const n = Number(String(value));
       if (Number.isInteger(n) && n > 0) return;
     }
-    if (typeof value === "string" && chainIdForName(value) !== undefined) {
+    if (
+      isTagged(value) &&
+      value.kind === "Text" &&
+      chainIdForName(value.value) !== undefined
+    ) {
       return;
     }
     throw new ErrorException(

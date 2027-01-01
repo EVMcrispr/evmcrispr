@@ -1,14 +1,15 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { bytes, defineHelper } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
-  compileOperand,
-  materializeWord,
   OP_SELECTORS,
   opReadParam,
+  rawParam,
+  readTarget,
+  toWord,
 } from "@evmcrispr/sdk/onchain";
 import type Contracts from "..";
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "codeAt",
   batchable: false,
   description: "Deployed bytecode at an address.",
@@ -22,20 +23,22 @@ export default defineHelper<Contracts>({
       description: "Contract or account address",
     },
   ],
-  async run(module, { address }) {
+  async run(module: Contracts, { address: { value: address } }) {
     const client = await module.getClient();
     const code = await client.getCode({ address });
-    return code ?? "0x";
+    return bytes(code ?? "0x");
   },
   compile: async (ctx, node): Promise<Operand> => {
-    const address = await compileOperand(ctx, node.args[0]);
+    const address = await readTarget(ctx, "codeAt!", node.args[0]);
     // The address may itself be live — a factory's predicted address, or
     // a proxy's implementation — so it materializes as a word rather
     // than resolving here.
     return {
       kind: "call",
       param: opReadParam(ctx, OP_SELECTORS.code, [
-        materializeWord(ctx, address),
+        typeof address === "string"
+          ? rawParam(toWord(BigInt(address)))
+          : address,
       ]),
       cat: "Bytes",
     };

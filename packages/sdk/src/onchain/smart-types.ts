@@ -6,11 +6,16 @@ import type {
   DestructureSlot,
   TransactionAction,
 } from "../types";
+import type { Data } from "../utils/value";
 import type { ComposableExecution, InputParam } from "./erc8211";
 import type { CompileCtx, Operand } from "./types";
 
+declare const result: unique symbol;
+
 /** A typed value resolved by the executor, never a JavaScript preview. */
-export interface RuntimeValue {
+export interface Live<T extends Data = Data> {
+  /** Type witness only. The serialized plan still contains just the source. */
+  readonly [result]: T;
   readonly kind: "runtime-value";
   readonly operand: Operand & { kind: "call" };
   readonly abiType: AbiParameter;
@@ -19,11 +24,14 @@ export interface RuntimeValue {
   readonly output?: { step: number; word: number };
 }
 
-export function isRuntimeValue(value: unknown): value is RuntimeValue {
+export function isRuntimeValue(value: unknown): value is Live {
+  if (!value || typeof value !== "object") return false;
+  const source = value as Partial<Live>;
   return (
-    !!value &&
-    typeof value === "object" &&
-    (value as RuntimeValue).kind === "runtime-value"
+    source.kind === "runtime-value" &&
+    source.operand?.kind === "call" &&
+    typeof source.abiType?.type === "string" &&
+    typeof source.batchId === "string"
   );
 }
 
@@ -39,14 +47,14 @@ export function hasRuntimeValue(value: unknown): boolean {
 
 /** An unencoded call. Consumed during compilation; never sent to a wallet. */
 export interface PlannedCall {
-  target: Address | RuntimeValue;
+  target: Address | Live;
   /** Exact fixed calldata for a call with a dynamic target/value. */
   rawData?: Hex;
   /** Resolved argument bytes following rawData's fixed selector. */
   rawInput?: InputParam;
   abi: AbiFunction;
   args: unknown[];
-  value?: bigint | RuntimeValue;
+  value?: bigint | Live;
 }
 
 /** Serializable ABI values; numeric constants are canonical integer values. */
@@ -54,14 +62,14 @@ export type SmartBatchValue =
   | string
   | bigint
   | boolean
-  | RuntimeValue
+  | Live
   | SmartBatchValue[]
   | { [name: string]: SmartBatchValue };
 export interface SmartBatchCall {
-  target: Address | RuntimeValue;
+  target: Address | Live;
   abi: AbiFunction;
   args: SmartBatchValue[];
-  value: bigint | RuntimeValue;
+  value: bigint | Live;
   rawData?: Hex;
   rawInput?: InputParam;
 }
@@ -74,7 +82,7 @@ export type SmartBatchStep =
       call?: SmartBatchCall;
       dynamicFields?: string[];
       /** A snapshotted predicate; false skips the call and its input reads. */
-      condition?: RuntimeValue;
+      condition?: Live;
       reads?: { name: string; step: number; word: number }[];
       label: string;
       line?: number;
@@ -114,8 +122,8 @@ export interface SmartCommandPlan {
 /** One lexical loop; each flag refers to a frozen boolean in batch storage. */
 export interface SmartLoopFrame {
   parent?: SmartLoopFrame;
-  active?: RuntimeValue;
-  iteration?: RuntimeValue;
+  active?: Live;
+  iteration?: Live;
   runtimeControl?: boolean;
   /** The depth of the scope of its passes. */
   scope?: number;
@@ -150,15 +158,15 @@ export function hasSmartCondition(state: SmartBatchState): boolean {
 /** Interpretation-only state; the finished plan contains no closures or AST. */
 export interface SmartBatchState {
   plan: SmartBatchPlan;
-  condition?: RuntimeValue;
+  condition?: Live;
   /** The condition around the call of the definition being run. */
-  entry?: RuntimeValue;
+  entry?: Live;
   /** The depth of the scope that depends on `condition`. */
   branch?: number;
   /** The depth of the scope of the smart block. */
   scope?: number;
   loop?: SmartLoopFrame;
-  snapshots: WeakMap<RuntimeValue, RuntimeValue>;
+  snapshots: WeakMap<Live, Live>;
   append(
     module: Module,
     node: CommandExpressionNode,
@@ -168,9 +176,9 @@ export interface SmartBatchState {
   capture(module: Module, slots: DestructureSlot[], step: number): void;
   snapshot(
     ctx: CompileCtx,
-    value: RuntimeValue,
+    value: Live,
     options?: { control?: boolean },
-  ): Promise<RuntimeValue>;
+  ): Promise<Live>;
 }
 
 export interface SmartBatchAction {

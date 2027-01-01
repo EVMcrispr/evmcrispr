@@ -104,7 +104,7 @@ async function claimSimulated(
     : task.send("receive it", actions, { noun: "claim" });
 }
 
-export default defineCommand<Bridges>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -135,14 +135,18 @@ export default defineCommand<Bridges>({
     },
   ],
   batchable: true,
-  async run(module, { transferId }, { opts, interpreters, report }) {
+  async run(
+    module: Bridges,
+    { transferId: { value: transferId } },
+    { opts, interpreters, report },
+  ) {
     const simulated = activeSimMode(module) !== null;
     const hash = assertTxHash(String(transferId));
-    const fromChain = opts["from-chain"]
-      ? resolveChainId(opts["from-chain"])
+    const fromChain = opts["from-chain"]?.toString()
+      ? resolveChainId(opts["from-chain"]?.toString())
       : undefined;
     const dstChainId = await module.getChainId();
-    const using = opts.using as string | undefined;
+    const using = opts.using?.toString() as string | undefined;
 
     const own = simulatedTransfer(module, hash);
     if (own)

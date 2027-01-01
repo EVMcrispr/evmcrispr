@@ -24,7 +24,7 @@ const FALLBACK_HANDLER_SLOT = keccak256(
   stringToHex("fallback_manager.handler.address"),
 );
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -48,7 +48,7 @@ export default defineCommand<Safe>({
         "Keep the current fallback handler even when it is an official one",
     },
   ],
-  async run(module, _, { opts, report }) {
+  async run(module: Safe, _, { opts, report }) {
     if (!module.currentSafe)
       throw new ErrorException(
         "safe:upgrade can only be used inside a safe:propose, safe:propose-offline or safe:execute block",

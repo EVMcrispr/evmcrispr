@@ -5,6 +5,7 @@ import {
   encodeAction,
   phrase,
   tokenSymbol,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type Superfluid from "..";
@@ -12,7 +13,7 @@ import { GDA_AGREEMENT, GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
 import { resolveSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "create-pool",
   description:
@@ -52,7 +53,13 @@ export default defineCommand<Superfluid>({
         "Let anyone distribute through the pool, not just the admin (default false)",
     },
   ],
-  async run(module, { variable, token }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { variable, token: tokenArg },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+
     const chainId = await requireCore(module);
     const gdaAgreement = GDA_AGREEMENT[chainId];
     if (!gdaAgreement) {
@@ -62,7 +69,7 @@ export default defineCommand<Superfluid>({
     }
     const superToken = await resolveSuperToken(module, token);
     const account = await module.getSender();
-    const admin = opts.admin ?? account;
+    const admin = unwrap(opts.admin) ?? account;
     const transferableUnits = opts["transferable-units"] ?? false;
     const openDistribution = opts["open-distribution"] ?? false;
 

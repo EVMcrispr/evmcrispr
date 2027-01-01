@@ -17,7 +17,7 @@ import { parseAmountOrMax } from "../utils/amounts";
 import { requireGivpower, stakableBalance } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "stake",
   primaryCall: -1,
@@ -42,7 +42,7 @@ export default defineCommand<Giveth>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount }, { opts, interpreters, report }) {
+  async run(module: Giveth, { amount }, { opts, interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
     const { chainId, giv, deployment } = await requireGivpower(module);
     const owner = await module.getSender();

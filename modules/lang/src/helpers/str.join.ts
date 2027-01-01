@@ -1,5 +1,11 @@
 import type { ArrayExpressionNode, Node } from "@evmcrispr/sdk";
-import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  isString,
+  NodeType,
+  text,
+} from "@evmcrispr/sdk";
 import type { BytesPart } from "@evmcrispr/sdk/onchain";
 import { concatParam, rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import {
@@ -13,7 +19,7 @@ import { type AbiFunction, parseAbiItem, stringToHex } from "viem";
 import type Lang from "..";
 import { livePart, stringArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.join",
   inTitles: true,
   description: "Join array elements into a string with a delimiter.",
@@ -28,8 +34,8 @@ export default defineHelper<Lang>({
     },
     { name: "delim", type: "string", description: "Delimiter string" },
   ],
-  async run(_, { arr, delim }) {
-    return arr.map((el: unknown) => String(el)).join(String(delim));
+  async run(_: Lang, { arr, delim: { value: delim } }) {
+    return text(arr.map((el: unknown) => String(el)).join(String(delim)));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {
@@ -113,7 +119,7 @@ export default defineHelper<Lang>({
         continue;
       }
       const value = await ctx.interpreters.interpretNode(element);
-      if (typeof value !== "string") {
+      if (!isString(value)) {
         throw new ErrorException("@str.join! constant parts must be strings");
       }
       constRun = (constRun ?? "") + sep + value;

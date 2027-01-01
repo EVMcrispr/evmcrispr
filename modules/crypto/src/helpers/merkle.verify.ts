@@ -1,13 +1,13 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
 import {
   compileOperand,
+  fixedArg,
   materializeWord,
   OP_SELECTORS,
   toWord,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
 import {
-  constIntArg,
   FOLD_EXIT,
   foldParam,
   wordsArg,
@@ -21,7 +21,7 @@ import {
   verifyUnsorted,
 } from "../utils/merkle";
 
-export default defineHelper<Crypto>({
+export default defineHelper({
   name: "merkle.verify",
   description:
     "Verify a Merkle inclusion proof against a root: with no index the sorted-pair convention (OpenZeppelin MerkleProof), with an index the positional one for unsorted trees.",
@@ -44,7 +44,10 @@ export default defineHelper<Crypto>({
         "Zero-based leaf position for positional (unsorted) verification; omit for sorted-pair trees",
     },
   ],
-  async run(_, { root, leaf, proof, index }) {
+  async run(
+    _: Crypto,
+    { root: { value: root }, leaf: { value: leaf }, proof, index },
+  ) {
     const rootHash = parseBytes32(root, "root");
     const leafHash = parseBytes32(leaf, "leaf");
     const siblings = parseProof(proof);
@@ -71,12 +74,17 @@ export default defineHelper<Crypto>({
       );
     }
     const root = await compileOperand(ctx, node.args[0]);
-    if (root.kind === "call" && root.cat !== "Bytes32") {
+    if (
+      root.cat !== "Bytes32" &&
+      (root.kind === "call" || (root.cat !== "Uint" && root.cat !== "Int"))
+    ) {
       throw new ErrorException(
         `@merkle.verify! root must be a bytes32 value, got ${root.cat}`,
       );
     }
-    const leaf = await constIntArg(ctx, "merkle.verify!", "leaf", node.args[1]);
+    const leaf = BigInt(
+      await fixedArg(ctx, node.args[1], "@merkle.verify! leaf", "bytes32"),
+    );
     const { payload } = await wordsArg(ctx, node.args[2], "merkle.verify!");
     // hashPairSorted(<accumulator>, <sibling>) folded from the leaf over
     // the whole proof — the canonical 4/36 windows, Full exit — then the

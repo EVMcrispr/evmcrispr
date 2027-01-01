@@ -1,8 +1,8 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
 import type Lang from "..";
 import { byteIndex, byteRange, decodeStringSlice } from "../utils/byteIndex";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.slice",
   inTitles: true,
   description:
@@ -29,11 +29,11 @@ export default defineHelper<Lang>({
       optional: true,
     },
   ],
-  async run(_, { value, start, end }) {
+  async run(_: Lang, { value: { value }, start, end }) {
     const s = byteIndex(start);
     const e = end !== undefined ? byteIndex(end) : undefined;
-    return decodeStringSlice(
-      new TextEncoder().encode(String(value)).slice(s, e),
+    return text(
+      decodeStringSlice(new TextEncoder().encode(String(value)).slice(s, e)),
     );
   },
   compile: async (ctx, node) => {

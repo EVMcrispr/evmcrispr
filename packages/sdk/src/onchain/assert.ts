@@ -30,12 +30,16 @@ export function assertParamAction(
  * rational 10^21/2592000, so `>= 1000e18/mo` means `>= 385802469135803`,
  * one wei/second above the floor.
  */
-const BOUND_ROUNDING: Record<string, "floor" | "ceil"> = {
-  Ge: "ceil",
-  Gt: "floor",
-  Le: "floor",
-  Lt: "ceil",
-};
+export function boundRounding(
+  fragment: string,
+  boundOnLeft = false,
+): "ceil" | "floor" | "exact" {
+  if (fragment === "Ge" || fragment === "Lt")
+    return boundOnLeft ? "floor" : "ceil";
+  if (fragment === "Gt" || fragment === "Le")
+    return boundOnLeft ? "ceil" : "floor";
+  return "exact";
+}
 
 /**
  * The integer word a comparison bound resolves to. Whole numbers pass
@@ -51,7 +55,7 @@ export function boundWord(
   display: Num = value,
 ): bigint {
   if (value.isInteger()) return value.toBigInt();
-  const mode = BOUND_ROUNDING[fragment];
+  const mode = boundRounding(fragment);
   if (mode === "ceil") return value.ceilBigInt();
   if (mode === "floor") return value.floorBigInt();
   if (fragment === "Eq") {

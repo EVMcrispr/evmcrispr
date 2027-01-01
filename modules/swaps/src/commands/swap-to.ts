@@ -1,8 +1,8 @@
-import { defineCommand } from "@evmcrispr/sdk";
+import { defineCommand, unwrap } from "@evmcrispr/sdk";
 import type Swaps from "..";
 import { runSwap } from "../utils/swap";
 
-export default defineCommand<Swaps>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "swap-to",
   primaryCall: -1,
@@ -71,14 +71,14 @@ export default defineCommand<Swaps>({
     },
   ],
   async run(
-    module,
-    { amountOut, tokenOut, tokenIn },
+    module: Swaps,
+    { amountOut, tokenOut: { value: tokenOut }, tokenIn: { value: tokenIn } },
     { opts, interpreters, report },
   ) {
     return runSwap(
       module,
       { kind: "exactOut", amount: amountOut, tokenIn, tokenOut },
-      opts,
+      { ...opts, to: unwrap(opts.to) },
       interpreters,
       report,
     );

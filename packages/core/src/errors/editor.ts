@@ -11,6 +11,7 @@ import {
   BindingsSpace,
   errorAbiFromSignature,
   errorSelector,
+  isTagged,
   NodeType,
   parseImportList,
 } from "@evmcrispr/sdk";
@@ -284,7 +285,7 @@ export function cachedTargetAbi(
       address = arg.value as string;
     } else if (arg.type === NodeType.VariableIdentifier) {
       const bound = bindings.getBindingValue(arg.value as string, USER);
-      if (typeof bound === "string") address = bound;
+      if (isTagged(bound) && bound.kind === "Address") address = bound.value;
     }
     if (!address || !isAddress(address)) continue;
     const key = abiBindingKey(chainId, address);

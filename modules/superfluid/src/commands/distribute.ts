@@ -3,14 +3,15 @@ import {
   encodeAction,
   phrase,
   tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
-import { parseAmount } from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, parseAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
 import { resolveSmartSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "distribute",
   description:
@@ -45,12 +46,19 @@ export default defineCommand<Superfluid>({
         "Distributor account (defaults to the connected account; pools only accept third-party distributors when created with --open-distribution)",
     },
   ],
-  async run(module, { amount, token, pool }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { amount, token: tokenArg, pool: poolArg },
+    { opts, report },
+  ) {
+    const token = isRuntimeValue(tokenArg) ? tokenArg : String(tokenArg);
+    const pool = unwrap(poolArg);
+
     await requireCore(module);
     const superToken = await resolveSmartSuperToken(module, token);
     const parsed = parseAmount(amount, module);
     const account = await module.getSender();
-    const from = opts.from ?? account;
+    const from = unwrap(opts.from) ?? account;
     return report
       .task(
         phrase("Distribute $amount to the pool $pool", {

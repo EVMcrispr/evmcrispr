@@ -10,7 +10,9 @@ import {
 import type { BindingsManager } from "../BindingsManager";
 import { ErrorException } from "../errors";
 import type { EventCaptureNode, NodeInterpreter } from "../types";
+import { abiValues } from "./abiNumbers";
 import { applyDestructure } from "./destructure";
+import type { Data } from "./value";
 
 /**
  * A receipt-like object containing logs. We use a minimal type
@@ -192,9 +194,9 @@ async function bareNameReader(
 
 /** The arguments of a log read as an event, in the order the event declares
  *  them; undefined when the log is not that event. */
-function decodeArgs(event: AbiEvent, log: Log): unknown {
+function decodeArgs(event: AbiEvent, log: Log): Data[] | undefined {
   try {
-    return (
+    const args =
       decodeEventLog({
         // Without their names: viem gives named arguments as an object, with
         // the indexed ones first.
@@ -209,8 +211,19 @@ function decodeArgs(event: AbiEvent, log: Log): unknown {
           signature: `0x${string}`,
           ...args: `0x${string}`[],
         ],
-      }).args ?? []
+      }).args ?? [];
+    if (!Array.isArray(args)) return undefined;
+    // Indexed dynamic and composite values are represented by topic hashes.
+    const fields = event.inputs.map((input) =>
+      input.indexed &&
+      (input.type === "bytes" ||
+        input.type === "string" ||
+        input.type === "tuple" ||
+        input.type.endsWith("]"))
+        ? ({ type: "bytes32" } as const)
+        : input,
     );
+    return abiValues(fields, args);
   } catch {
     return undefined;
   }
@@ -267,8 +280,7 @@ export async function resolveEventCaptures(
     let fromContract = false;
     // The logs so far that may be the event, for all anyone knows.
     let unread = 0;
-    const decodedLogs: { args: unknown; native: boolean; unread: number }[] =
-      [];
+    const decodedLogs: { args: Data[]; native: boolean; unread: number }[] = [];
     for (const log of logs) {
       const isNative = isNativeLog(log);
       if (nativeTopic && !isNative && log.topics[0] === nativeTopic)

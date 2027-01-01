@@ -1,11 +1,11 @@
 import { normalizeEnsName } from "@evmcrispr/sdk";
 import {
+  type Expression,
+  type ExpressionInput,
   eq,
   ne,
   orStop,
   read,
-  type Value,
-  type ValueInput,
   when,
 } from "@evmcrispr/sdk/onchain";
 import { labelhash, parseAbi, zeroAddress } from "viem";
@@ -35,13 +35,13 @@ const id = (label: string): bigint => BigInt(labelhash(label));
 export function registered(
   name: string,
   what: "getOwner" | "getExpiry" | "getResolver",
-  v1: ValueInput,
-): ValueInput {
+  v1: ExpressionInput,
+): ExpressionInput {
   const labels = normalizeEnsName(name).split(".");
   if (labels.length < 2 || labels.pop() !== "eth") return v1;
   labels.reverse();
 
-  const isRegistered = (registry: ValueInput, label: string): Value =>
+  const isRegistered = (registry: ExpressionInput, label: string): Expression =>
     eq(
       read(registry, abi, "getStatus", [id(label)]),
       BigInt(V2_STATUS.REGISTERED),
@@ -50,8 +50,8 @@ export function registered(
     `${labels.slice(0, depth).reverse().join(".")}.eth`;
 
   const ethRegistry = requireAddress(ethRegistryMap, mainnet.id, "ETHRegistry");
-  let registry: ValueInput = ethRegistry;
-  const needed: [Value, string][] = [];
+  let registry: ExpressionInput = ethRegistry;
+  const needed: [Expression, string][] = [];
   for (let depth = 1; depth < labels.length; depth++) {
     const parent = nameOf(depth);
     registry = read(registry, abi, "getSubregistry", [labels[depth - 1]]);

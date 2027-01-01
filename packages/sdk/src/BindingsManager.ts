@@ -1,8 +1,16 @@
 import { SymbolTable } from "jsymbol";
 
 import { ErrorException } from "./errors";
-import type { Binding, BindingOrigin, RelativeBinding } from "./types";
+import type { Binding, BindingOrigin, Node, RelativeBinding } from "./types";
 import { BindingsSpace } from "./types";
+
+import type { Param } from "./utils/encoders";
+import { toValue } from "./utils/value";
+
+// Existing module writers still supply native inputs. Read paths always see Value.
+type BindingInput<B extends BindingsSpace> =
+  | RelativeBinding<B>["value"]
+  | (B extends BindingsSpace.USER ? Param : never);
 
 type AllBindingsOpts = Partial<{
   onlyLocal: boolean;
@@ -71,20 +79,28 @@ export class BindingsManager {
   assignAt<BSpace extends BindingsSpace>(
     depth: number,
     name: string,
-    value: RelativeBinding<BSpace>["value"],
+    value: BindingInput<BSpace>,
+    space: BSpace,
+  ): void {
+    this.assignManyAt(depth, [[name, value]], space);
+  }
+
+  /** Validate all slots of a destructure before publishing any of them. */
+  assignManyAt<BSpace extends BindingsSpace>(
+    depth: number,
+    assignments: readonly [string, BindingInput<BSpace>][],
     space: BSpace,
   ): void {
     const symbols = this.#outer[depth] ?? this.#bindings.symbols;
-    const known = symbols.get(name) ?? [];
-    const same = known.find((b) => b.type === space);
-    if (same) {
-      same.value = value;
-      this.#mark(same);
-    } else
-      symbols.set(name, [
-        ...known,
-        this.#mark({ identifier: name, value, type: space } as Binding),
-      ]);
+    const pending = assignments.map(([identifier, value]) =>
+      this.#mark({ identifier, value, type: space } as Binding),
+    );
+    for (const next of pending) {
+      const known = symbols.get(next.identifier) ?? [];
+      const same = known.find((b) => b.type === space);
+      if (same) this.#replace(same, next);
+      else symbols.set(next.identifier, [...known, next]);
+    }
   }
 
   /** Runs `body` with these names as the script has them, whatever the scopes
@@ -107,6 +123,15 @@ export class BindingsManager {
     } finally {
       this.exitScope();
     }
+  }
+
+  /** An editor may know the source of a variable before it knows its value. */
+  setUnresolved(name: string, syntax: Node): void {
+    this.#setBinding(
+      { type: BindingsSpace.USER, identifier: name, value: null, syntax },
+      false,
+      true,
+    );
   }
 
   getBindingValue<BSpace extends BindingsSpace>(
@@ -150,7 +175,9 @@ export class BindingsManager {
     const bindings = [...allBindingsMapping.values()].flat();
 
     if (ignoreNullValues) {
-      return bindings.filter((b) => !!b.value);
+      return bindings.filter(
+        (b) => b.value != null || (b.type === BindingsSpace.USER && b.syntax),
+      );
     }
     return bindings;
   }
@@ -172,7 +199,7 @@ export class BindingsManager {
   setBinding<BSpace extends BindingsSpace>(
     name: string,
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
-    value: RelativeBinding<BSpace>["value"],
+    value: BindingInput<BSpace>,
     memSpace: BSpace,
     isGlobal = false,
     parent?: RelativeBinding<BSpace>,
@@ -207,15 +234,27 @@ export class BindingsManager {
   trySetBindings(bindings: Binding[]): void {
     bindings.forEach((b) => {
       if (!this.hasBinding(b.identifier, b.type)) {
-        this.#bindings.add(b);
+        this.#bindings.add(this.#mark(b));
       }
     });
   }
 
   #mark(binding: Binding): Binding {
-    if (this.origin && binding.type === BindingsSpace.USER)
-      binding.origin = this.origin();
+    if (binding.type === BindingsSpace.USER) {
+      if (binding.value != null) binding.value = toValue(binding.value);
+      if (this.origin) binding.origin = this.origin();
+    }
     return binding;
+  }
+
+  #replace(previous: Binding, next: Binding): void {
+    previous.value = next.value;
+    previous.origin = next.origin;
+    if (
+      previous.type === BindingsSpace.USER &&
+      next.type === BindingsSpace.USER
+    )
+      previous.syntax = next.syntax;
   }
 
   #setBinding(binding: Binding, isGlobal: boolean, overwrite: boolean): void {
@@ -230,8 +269,7 @@ export class BindingsManager {
       if (overwrite) {
         const b = this.#bindings.lookup(binding.identifier, binding.type);
         if (b?.length) {
-          b[0]!.value = binding.value;
-          b[0]!.origin = binding.origin;
+          this.#replace(b[0], binding);
           return;
         }
       }

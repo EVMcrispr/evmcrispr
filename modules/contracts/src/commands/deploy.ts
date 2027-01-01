@@ -13,12 +13,13 @@ import {
   resolveChainId,
   transactionFeeOpts,
   transactionValue,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
   hasRuntimeValue,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   smartAbiParameters,
   smartRawAction,
   smartRead,
@@ -47,7 +48,7 @@ const CREATE3_PROXY_INITCODE =
 const CREATE3_PROXY_INITCODE_HASH = keccak256(CREATE3_PROXY_INITCODE);
 const ZERO_ADDR_BYTES20 = pad("0x", { size: 20 });
 
-export default defineCommand<Contracts>({
+export default defineCommand({
   smartSupport: {
     kind: "runtime",
     reason:
@@ -140,13 +141,13 @@ export default defineCommand<Contracts>({
         "Transaction nonce override. For plain CREATE deployments it also pins the predicted contract address.",
     },
   ],
-  async run(module, { variable, bytecode: code }, { opts, report }) {
+  async run(module: Contracts, { variable, bytecode: code }, { opts, report }) {
     const bytecode = Array.isArray(code)
       ? parseCompilation("deploy: <bytecode>", code)[0]
-      : code;
+      : unwrap(code);
     const ctorSig = Object.hasOwn(opts, "constructor")
       ? // biome-ignore lint/complexity/useLiteralKeys: dot access resolves to Object.prototype.constructor (Function)
-        (opts["constructor"] as string | undefined)
+        (opts["constructor"]?.value as string | undefined)
       : undefined;
     const ctorArgs = opts["constructor-args"] as Param[] | undefined;
 
@@ -160,21 +161,21 @@ export default defineCommand<Contracts>({
         "deploy --constructor-args requires --constructor",
       );
     }
-    if (opts.create2 && opts.create3) {
+    if (opts.create2?.value && opts.create3?.value) {
       throw new ErrorException(
         "deploy: --create2 and --create3 are mutually exclusive",
       );
     }
-    if (opts.via && !opts.create2 && !opts.create3) {
+    if (opts.via?.value && !opts.create2?.value && !opts.create3?.value) {
       throw new ErrorException("deploy: --via requires --create2 or --create3");
     }
 
-    const mirrorChainOptRaw = opts["mirror-chain"];
+    const mirrorChainOptRaw = opts["mirror-chain"]?.toString();
     const mirrorChainOpt =
       mirrorChainOptRaw === undefined
         ? undefined
         : resolveChainId(mirrorChainOptRaw);
-    const mirrorAddressOpt = opts["mirror-address"] as
+    const mirrorAddressOpt = opts["mirror-address"]?.value as
       | `0x${string}`
       | undefined;
     const isMirror =
@@ -201,11 +202,11 @@ export default defineCommand<Contracts>({
       );
     }
 
-    if (hasRuntimeValue([bytecode, ctorArgs]) && !opts.create3)
+    if (hasRuntimeValue([bytecode, ctorArgs]) && !opts.create3?.value)
       throw new ErrorException(
         "runtime initialization inputs require --create3; CREATE2 predicts its address from the init code",
       );
-    let initCode: `0x${string}` | RuntimeValue;
+    let initCode: `0x${string}` | Live;
 
     if (isMirror) {
       if (!hasEtherscanAccess()) {
@@ -238,7 +239,7 @@ export default defineCommand<Contracts>({
       }
       initCode = fetched as `0x${string}`;
     } else {
-      initCode = bytecode as `0x${string}` | RuntimeValue;
+      initCode = bytecode as `0x${string}` | Live;
       if (ctorSig) {
         if (hasRuntimeValue([initCode, ctorArgs])) {
           const constructorAbi = parseAbiItem(ctorSig);
@@ -269,17 +270,17 @@ export default defineCommand<Contracts>({
     }
 
     const from =
-      (opts.from as `0x${string}` | undefined) ??
+      (opts.from?.value as `0x${string}` | undefined) ??
       (await module.getConnectedAccount());
 
     const value = transactionValue(opts.value);
     let action: TransactionAction;
     let predicted: `0x${string}`;
 
-    if (opts.create2) {
-      const salt = pad(opts.create2 as `0x${string}`, { size: 32 });
+    if (opts.create2?.value) {
+      const salt = pad(opts.create2?.value as `0x${string}`, { size: 32 });
       const factory =
-        (opts.via as `0x${string}` | undefined) ??
+        (opts.via?.value as `0x${string}` | undefined) ??
         (ARACHNID_CREATE2 as `0x${string}`);
       predicted = getContractAddress({
         opcode: "CREATE2",
@@ -291,10 +292,11 @@ export default defineCommand<Contracts>({
       action = isRuntimeValue(value)
         ? { ...smartRawAction(factory, data, value), from }
         : { to: factory, data, from };
-    } else if (opts.create3) {
-      const salt = pad(opts.create3 as `0x${string}`, { size: 32 });
+    } else if (opts.create3?.value) {
+      const salt = pad(opts.create3?.value as `0x${string}`, { size: 32 });
       const factory =
-        (opts.via as `0x${string}` | undefined) ?? (CREATEX as `0x${string}`);
+        (opts.via?.value as `0x${string}` | undefined) ??
+        (CREATEX as `0x${string}`);
 
       // Reject CreateX-style permissioned salts so client-side prediction stays
       // deterministic. See CreateX `_guard` logic:
@@ -333,7 +335,7 @@ export default defineCommand<Contracts>({
     } else {
       predicted = await module.reserveNextAddress(
         from,
-        opts.nonce !== undefined ? { nonce: BigInt(opts.nonce) } : {},
+        opts.nonce !== undefined ? { nonce: BigInt(String(opts.nonce)) } : {},
       );
       action = { data: initCode as `0x${string}`, from };
     }

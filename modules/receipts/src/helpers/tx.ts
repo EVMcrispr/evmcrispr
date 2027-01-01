@@ -1,9 +1,9 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, text } from "@evmcrispr/sdk";
 import type Receipts from "..";
 import { renderTxSummary } from "../utils/renderTxSummary";
 import { resolveTxContext } from "../utils/txContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "tx",
   batchable: false,
   experimental: true,
@@ -19,8 +19,10 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { hash, chain }) {
+  async run(module: Receipts, { hash: { value: hash }, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     const ctx = await resolveTxContext(module, hash, chain);
-    return renderTxSummary(module, ctx);
+    return text(await renderTxSummary(module, ctx));
   },
 });

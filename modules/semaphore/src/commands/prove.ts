@@ -22,7 +22,7 @@ import {
 } from "../utils/proof";
 import { parseGroupId, readSemaphore } from "../utils/semaphore";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -63,8 +63,8 @@ export default defineCommand<Semaphore>({
         "Identity commitment to prove with (default: the only identity of this session)",
     },
   ],
-  async run(module, { variable }, { opts, report }) {
-    const missing = ["group", "message", "scope"].filter(
+  async run(module: Semaphore, { variable }, { opts, report }) {
+    const missing = (["group", "message", "scope"] as const).filter(
       (name) => opts[name] === undefined,
     );
     if (missing.length) {

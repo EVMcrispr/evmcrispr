@@ -1,3 +1,4 @@
+import type { NoDeclaredErrors } from "@evmcrispr/sdk";
 import {
   type ArithmeticTree,
   asCondition,
@@ -12,6 +13,7 @@ import {
   Num,
   parseCheckedExpression,
   roundExactInteger,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { compileCheckedExpr } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
@@ -71,8 +73,9 @@ function detectMissingSpaces(token: string, validOps: Set<string>): void {
 function toNum(v: unknown): Num {
   if (typeof v === "boolean")
     throw new ErrorException("a boolean is not a number");
-  if (v instanceof Num) return v;
-  if (typeof v === "string" && isHexString(v)) return Num(BigInt(v));
+  // @num enters exact arithmetic. Only a negative value implies signedness.
+  if (v instanceof Num) return v.withSigned(false);
+  if (isHexString(v)) return Num(BigInt(String(v)));
   if (isNum(v)) return Num(v);
   if (typeof v === "string")
     throw new ErrorException(`"${v}" is text, not a number`);
@@ -112,8 +115,15 @@ function applyArith(op: string, rawL: unknown, rawR: unknown): Num {
   }
 }
 
-function applyBool(op: string, left: unknown, right: unknown): boolean {
-  if (op !== "and" && op !== "or") return compareSymbol(op, left, right);
+function applyBool(
+  op: string,
+  left: unknown,
+  right: unknown,
+  leftNode?: Nodes[number],
+  rightNode?: Nodes[number],
+): boolean {
+  if (op !== "and" && op !== "or")
+    return compareSymbol(op, left, right, leftNode, rightNode);
   const [l, r] = [left, right].map((value) =>
     asCondition(value, `each side of '${op}'`),
   );
@@ -123,22 +133,26 @@ function applyBool(op: string, left: unknown, right: unknown): boolean {
 /** Comparisons bind tighter than `not`, then `and`, then `or`. Prefix
  * operators stack until their operand has been read. */
 function evaluateBoolean(tokens: unknown[], nodes?: Nodes): unknown {
-  const values: unknown[] = [];
+  const values: { value: unknown; node?: Nodes[number] }[] = [];
   const operators: string[] = [];
   const apply = () => {
     const op = operators.pop()!;
     if (values.length < (op === "not" ? 1 : 2))
       throw new ErrorException(`Missing operand for '${op}'`);
-    const right = values.pop();
-    values.push(
-      op === "not"
-        ? !asCondition(right, "what follows `not`")
-        : applyBool(op, values.pop(), right),
-    );
+    const right = values.pop()!;
+    if (op === "not")
+      values.push({ value: !asCondition(right.value, "what follows `not`") });
+    else {
+      const left = values.pop()!;
+      values.push({
+        value: applyBool(op, left.value, right.value, left.node, right.node),
+      });
+    }
   };
 
   let prevWasValue = false;
-  for (const [i, token] of tokens.entries()) {
+  for (const [i, original] of tokens.entries()) {
+    const token = unwrap(original);
     if (typeof token === "string" && mayBeOperator(nodes, i)) {
       if (token === "(" || (token === "not" && !prevWasValue)) {
         operators.push(token);
@@ -164,7 +178,7 @@ function evaluateBoolean(tokens: unknown[], nodes?: Nodes): unknown {
       }
     }
     if (typeof token === "string") detectMissingSpaces(token, ALL_BOOL);
-    values.push(token);
+    values.push({ value: original, node: nodes?.[i] });
     prevWasValue = true;
   }
   while (operators.length) {
@@ -173,7 +187,7 @@ function evaluateBoolean(tokens: unknown[], nodes?: Nodes): unknown {
     apply();
   }
   if (values.length !== 1) throw new ErrorException("Invalid @bool expression");
-  return values[0];
+  return values[0].value;
 }
 
 // ---------------------------------------------------------------------------
@@ -184,6 +198,7 @@ export function validateNoEmbeddedOps(
   token: unknown,
   context: "arithmetic" | "boolean",
 ): void {
+  token = unwrap(token);
   if (typeof token !== "string") return;
   const ops = context === "arithmetic" ? ALL_ARITH : ALL_BOOL;
   detectMissingSpaces(token, ops);
@@ -197,7 +212,8 @@ export function evaluateArithmeticExpr(tokens: unknown[], nodes?: Nodes): Num {
   if (tokens.length === 0)
     throw new ErrorException("@num requires at least one argument");
 
-  for (const [i, t] of tokens.entries()) {
+  for (const [i, original] of tokens.entries()) {
+    const t = unwrap(original);
     if (typeof t === "string" && ALL_BOOL.has(t) && mayBeOperator(nodes, i)) {
       throw new ErrorException(
         `Operator '${t}' is not valid in @num. Use @bool(...) for comparisons and logic.`,
@@ -208,13 +224,14 @@ export function evaluateArithmeticExpr(tokens: unknown[], nodes?: Nodes): Num {
   // Preserve the expression tree until a following % can recognize a power.
   // Evaluating ^ eagerly would build enormous integers or lose inverse intent.
   const tree = parseCheckedExpression(
-    tokens.map((value, i) => {
+    tokens.map((original, i) => {
+      const value = unwrap(original);
       if (typeof value === "string" && mayBeOperator(nodes, i)) {
         detectMissingSpaces(value, ALL_ARITH);
         if (ALL_ARITH.has(value) || value === "(" || value === ")")
           return { op: value };
       }
-      return { value };
+      return { value: original };
     }),
   );
   const run = (t: ArithmeticTree<unknown>): Num => {
@@ -238,7 +255,8 @@ export function evaluateBoolExpr(tokens: unknown[], nodes?: Nodes): boolean {
   if (tokens.length === 0)
     throw new ErrorException("@bool requires at least one argument");
 
-  for (const [i, t] of tokens.entries()) {
+  for (const [i, original] of tokens.entries()) {
+    const t = unwrap(original);
     if (typeof t === "string" && ALL_ARITH.has(t) && mayBeOperator(nodes, i)) {
       throw new ErrorException(
         `Operator '${t}' is not valid in @bool. Use @num(...) for arithmetic.`,
@@ -250,9 +268,16 @@ export function evaluateBoolExpr(tokens: unknown[], nodes?: Nodes): boolean {
   return asCondition(result, "@bool: the result");
 }
 
+type ArithmeticHelper = HelperConfig<
+  Std,
+  NoDeclaredErrors,
+  [{ name: "tokens"; type: "any"; rest: true }],
+  "number"
+>;
+
 export function roundedExact(
   mode: "floor" | "ceil",
-): NonNullable<HelperConfig<Std>["run"]> {
+): NonNullable<ArithmeticHelper["run"]> {
   return async (_, { tokens }, { node }) => {
     if (!tokens?.length)
       throw new ErrorException(`@${mode} requires at least one argument`);
@@ -267,7 +292,7 @@ export function roundedExact(
 /** Both faces must agree on how root division rounds. */
 export function checkedArithmetic(
   mode: "trunc" | "floor" | "ceil",
-): Required<Pick<HelperConfig<Std>, "run" | "compile">> {
+): Required<Pick<ArithmeticHelper, "run" | "compile">> {
   return {
     run: async (_, { tokens }, { node }) =>
       evaluateCheckedExpression(tokens, mode, node.args),

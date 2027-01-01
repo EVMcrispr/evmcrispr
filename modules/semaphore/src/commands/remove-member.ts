@@ -14,7 +14,7 @@ import type Semaphore from "..";
 import { getGroupMembers } from "../utils/members";
 import { parseGroupId, requireSemaphore } from "../utils/semaphore";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -32,7 +32,7 @@ export default defineCommand<Semaphore>({
     { name: "from", type: "keyword" },
     { name: "group", type: "number", description: "Group id" },
   ],
-  async run(module, { commitment, group }, { report }) {
+  async run(module: Semaphore, { commitment, group }, { report }) {
     const { address } = await requireSemaphore(module);
     const groupId = parseGroupId(group);
     const target = parseFieldInput(commitment, "commitment");

@@ -7,6 +7,7 @@ import {
   resolveChainId,
 } from "../../src/utils/chainArgType";
 import { registerChains } from "../../src/utils/chains";
+import { text } from "../../src/utils/value";
 
 describe("chain names", () => {
   it("knows viem's export names", () => {
@@ -25,7 +26,9 @@ describe("chain names", () => {
     expect(chainIdForName("unitL1")).toBe(7654321);
     expect(chainNameForId(7654321)).toBe("unitL1");
     expect(resolveChainId("unitL1")).toBe(7654321);
-    expect(() => chainArgType.validate?.("chain", "unitL1")).not.toThrow();
+    expect(() =>
+      chainArgType.validate?.("chain", text("unitL1")),
+    ).not.toThrow();
     // Declared keys come before every viem name (other suites in this
     // process may have declared chains too, so not necessarily first).
     const names = chainNames();

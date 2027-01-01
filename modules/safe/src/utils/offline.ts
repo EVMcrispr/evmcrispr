@@ -1,5 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
 import { ErrorException, Num } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import {
   concatHex,
   type Hex,

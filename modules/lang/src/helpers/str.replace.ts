@@ -1,9 +1,9 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
 import { replaceParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { byteSource, stringArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.replace",
   inTitles: true,
   description:
@@ -24,13 +24,20 @@ export default defineHelper<Lang>({
     },
     { name: "replacement", type: "string", description: "Replacement text" },
   ],
-  async run(_, { s, old, replacement }) {
+  async run(
+    _: Lang,
+    {
+      s: { value: s },
+      old: { value: old },
+      replacement: { value: replacement },
+    },
+  ) {
     if (String(old).length === 0) {
       throw new ErrorException(
         "@str.replace needle must be a non-empty string",
       );
     }
-    return String(s).replaceAll(String(old), () => String(replacement));
+    return text(String(s).replaceAll(String(old), () => String(replacement)));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 3) {

@@ -1,5 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
 import {
+  bytes,
   chainLabel,
   defineHelper,
   ErrorException,
@@ -7,9 +7,10 @@ import {
   hasEtherscanAccess,
   resolveChainId,
 } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import type Receipts from "..";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "txs",
   batchable: false,
   experimental: true,
@@ -31,7 +32,12 @@ export default defineHelper<Receipts>({
       description: "Maximum number of transactions (default 10, max 50)",
     },
   ],
-  async run(module, { address, chain, limit }) {
+  async run(
+    module: Receipts,
+    { address: { value: address }, chain: chainArg, limit },
+  ) {
+    const chain = chainArg?.toString();
+
     const chainId =
       chain !== undefined ? resolveChainId(chain) : await module.getChainId();
     const count = Math.min(Math.max(Number(limit ?? 10) || 10, 1), 50);
@@ -51,6 +57,6 @@ export default defineHelper<Receipts>({
           : `no explorer available for ${chainLabel(chainId)} — transaction history needs an Etherscan API key or a chain with a Blockscout instance`,
       );
     }
-    return txs.map((tx) => tx.hash);
+    return txs.map((tx) => bytes(tx.hash));
   },
 });

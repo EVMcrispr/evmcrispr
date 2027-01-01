@@ -2,7 +2,7 @@ import { asCondition, defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
 import type Lang from "..";
 import { compileFilter } from "../utils/predicates";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "count",
   description: "Count the elements of an array that satisfy the predicate.",
   returnType: "number",
@@ -18,7 +18,7 @@ export default defineHelper<Lang>({
       description: "Predicate helper returning bool",
     },
   ],
-  async run(_, { arr, fn }) {
+  async run(_: Lang, { arr, fn }) {
     let count = 0n;
     for (const item of arr) {
       const passes = asCondition(

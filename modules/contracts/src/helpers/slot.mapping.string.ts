@@ -1,10 +1,10 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { bytes, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { stringToHex } from "viem";
 import type Contracts from "..";
 import { compileMappingSlot, mappingSlot } from "../utils/mappingSlot";
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "slot.mapping.string",
   description:
     "Derive the storage slot of mapping[key] for a mapping with string keys declared at a base slot.",
@@ -23,8 +23,8 @@ export default defineHelper<Contracts>({
       description: "Mapping key, whose characters are hashed as they are",
     },
   ],
-  async run(_, { base, key }) {
-    return mappingSlot(stringToHex(String(key)), base as Hex);
+  async run(_: Contracts, { base: { value: base }, key: { value: key } }) {
+    return bytes(mappingSlot(stringToHex(String(key)), base as Hex));
   },
   compile: (ctx, node) =>
     compileMappingSlot(

@@ -1,5 +1,4 @@
-import type { Address } from "@evmcrispr/sdk";
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import type Safe from "..";
 import type { ApprovedResolver, SafeSignable } from "./signables";
 import { fetchQueuedSignable } from "./txService";

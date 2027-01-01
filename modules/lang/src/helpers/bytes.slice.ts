@@ -1,8 +1,12 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  bytes as evmlBytes,
+} from "@evmcrispr/sdk";
 import type Lang from "..";
 import { byteIndex, byteRange } from "../utils/byteIndex";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "bytes.slice",
   description: "Extract a byte range from a bytes value.",
   returnType: "bytes",
@@ -25,11 +29,11 @@ export default defineHelper<Lang>({
       optional: true,
     },
   ],
-  async run(_, { value, start, end }) {
+  async run(_: Lang, { value: { value }, start, end }) {
     const s = byteIndex(start);
     const e = end !== undefined ? byteIndex(end) : undefined;
     const bytes = String(value).slice(2).match(/.{2}/g) ?? [];
-    return `0x${bytes.slice(s, e).join("")}`;
+    return evmlBytes(`0x${bytes.slice(s, e).join("")}`);
   },
   compile: async (ctx, node) => {
     if (node.args.length < 2 || node.args.length > 3) {

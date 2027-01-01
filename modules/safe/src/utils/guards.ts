@@ -1,4 +1,4 @@
-import type { Action, Address, Param, Report } from "@evmcrispr/sdk";
+import type { Action, Param, Report } from "@evmcrispr/sdk";
 import {
   ErrorException,
   encodeAction,
@@ -6,6 +6,7 @@ import {
   rethrowUnanswered,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
 import { isAddressEqual, parseAbi, zeroAddress } from "viem";
 import type Safe from "..";
 import {

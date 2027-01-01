@@ -36,7 +36,7 @@ function checkIterations(count: number) {
     throw new ErrorException("loop: exceeded 10,000 iterations");
 }
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "runtime",
     reason:
@@ -92,7 +92,7 @@ export default defineCommand<Std>({
     connector: () => [fieldItem("of")],
   },
   async run(
-    module,
+    module: Std,
     { variable, connector, value, block },
     { interpreters, opts },
   ) {

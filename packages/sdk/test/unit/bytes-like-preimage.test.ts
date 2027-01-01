@@ -88,13 +88,13 @@ describe("wordPreimageHint", () => {
   });
 
   it("spells both examples inside the face that consumes the bytes", () => {
-    const inHash = (call: string) => `@hash!(${call} bytes)`;
+    const inHash = (call: string) => `@hash!(${call})`;
     expect(wordPreimageHint("address", inHash)).toBe(
-      'It has two byte forms, so name one: @hash!(@abi.encode!("address" …) bytes) for the 32-byte ABI word, ' +
-        'or @hash!(@abi.encodePacked!("address" …) bytes) for the packed bytes.',
+      'It has two byte forms, so name one: @hash!(@abi.encode!("address" …)) for the 32-byte ABI word, ' +
+        'or @hash!(@abi.encodePacked!("address" …)) for the packed bytes.',
     );
     expect(wordPreimageHint("uint256[]", inHash)).toBe(
-      'Its bytes are its ABI encoding: write @hash!(@abi.encode!("uint256[]" …) bytes).',
+      'Its bytes are its ABI encoding: write @hash!(@abi.encode!("uint256[]" …)).',
     );
   });
 

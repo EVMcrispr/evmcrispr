@@ -1,5 +1,5 @@
-import type { Node, Param } from "@evmcrispr/sdk";
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import type { Node } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, valueKey } from "@evmcrispr/sdk";
 import type { CompileCtx, InputParam } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
@@ -39,7 +39,7 @@ async function keyWord(
     : constBigInt(o);
 }
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "lookup",
   description:
     "Look up an entry by name in a record (`[a:1 b:2]` or `[name value]` pairs).",
@@ -56,21 +56,17 @@ export default defineHelper<Lang>({
     },
     {
       name: "name",
-      type: "string",
-      description: "Entry name to look up",
+      type: ["string", "number", "address", "bytes"],
+      description: "Entry key to look up by kind and value",
     },
   ],
-  async run(_, { record, name }) {
-    const key = String(name);
-    const entry = (record as [string, Param][]).find(
-      ([entryName]) => String(entryName) === key,
-    );
+  async run(_: Lang, { record, name }) {
+    const key = valueKey(name);
+    const entry = record.find(([entryName]) => valueKey(entryName) === key);
     if (!entry) {
-      const known = (record as [string, Param][])
-        .map(([entryName]) => String(entryName))
-        .join(", ");
+      const known = record.map(([entryName]) => String(entryName)).join(", ");
       throw new ErrorException(
-        `@lookup: no entry named "${key}"${known ? ` — record has: ${known}` : " — record is empty"}`,
+        `@lookup: no entry named "${name}"${known ? ` — record has: ${known}` : " — record is empty"}`,
       );
     }
     return entry[1];

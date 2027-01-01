@@ -5,7 +5,6 @@ import {
   resolveName,
 } from "@evmcrispr/module-aragonos/utils";
 import {
-  type Address,
   type AST,
   type BlockExpressionNode,
   type CommandExpressionNode,
@@ -18,7 +17,7 @@ import {
   itChecksNonDefinedIdentifier,
   type TestInterpreter,
 } from "@evmcrispr/test-utils/evml";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 
 export const _aragonEns = async (
   ensName: string,

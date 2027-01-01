@@ -1,8 +1,10 @@
 import {
+  bytes,
   coerceArgType,
   defineHelper,
   ErrorException,
   isHexString,
+  isString,
   Num,
 } from "@evmcrispr/sdk";
 import { wordPartParam } from "@evmcrispr/sdk/onchain";
@@ -22,20 +24,21 @@ function encodeKey(key: unknown): Hex {
   if (typeof key === "boolean") {
     return toHex(key ? 1n : 0n, { size: 32 });
   }
-  if (typeof key === "string" && isHexString(key)) {
+  if (isHexString(key)) {
     // Hex up to 32 bytes is a value-type key (address, bytes32, uintN);
     // longer hex is a bytes-type key and hashes raw. A shorter bytes key
     // cannot be told from a number, and is padded like one.
-    return key.length > 66 ? (key as Hex) : pad(key as Hex, { size: 32 });
+    const hex = String(key) as Hex;
+    return hex.length > 66 ? hex : pad(hex, { size: 32 });
   }
-  if (typeof key === "string")
+  if (isString(key))
     throw new ErrorException(
       "the key is a string: use @contracts:slot.mapping.string",
     );
   throw new ErrorException("Cannot encode mapping key");
 }
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "slot.mapping",
   description:
     "Derive the storage slot of mapping[key] for a mapping declared at a base slot: keccak256(h(key) . base).",
@@ -54,8 +57,8 @@ export default defineHelper<Contracts>({
       description: "Mapping key, of any type but string",
     },
   ],
-  async run(_, { base, key }) {
-    return mappingSlot(encodeKey(key), base as Hex);
+  async run(_: Contracts, { base: { value: base }, key }) {
+    return bytes(mappingSlot(encodeKey(key), base as Hex));
   },
   // A live word key is ABI left-padded like encodeKey pads value types
   // (two's-complement words match asUintN). A live string or bytes key is

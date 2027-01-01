@@ -1,6 +1,8 @@
-import type { Node, Param } from "@evmcrispr/sdk";
+import type { Node } from "@evmcrispr/sdk";
 import {
   asCondition,
+  type Data,
+  dataOf,
   defineHelper,
   ErrorException,
   evaluateCheckedExpression,
@@ -12,7 +14,10 @@ import {
   compileOperand,
   encodeCond,
 } from "@evmcrispr/sdk/onchain";
-import { compileCheckedExpr } from "@evmcrispr/sdk/onchain/compiler";
+import {
+  compileCheckedExpr,
+  compileTypedOperand,
+} from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 import { branchResult } from "../utils/branches";
 import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
@@ -133,7 +138,7 @@ function parseTernary(nodes: Node[]): Ternary & { kind: "ternary" } {
 const exprMode = (nodes: Node[]): "bool" | "num" =>
   nodes.some((n) => BOOL_OPS.has(bareword(n) ?? "")) ? "bool" : "num";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "ifElse",
   inTitles: true,
   description:
@@ -154,7 +159,7 @@ export default defineHelper<Std>({
         "`cond ? then : else` — a bool-expression condition, then two branches: values, expressions, or parenthesized nested ternaries",
     },
   ],
-  async run(_module, { expression }, { interpreters }) {
+  async run(_module: Std, { expression }, { interpreters }) {
     const { interpretNode, interpretNodes } = interpreters;
 
     const evalCondition = async (condition: Node[]): Promise<boolean> => {
@@ -166,10 +171,10 @@ export default defineHelper<Std>({
       return evaluateBoolExpr(await interpretNodes(condition), condition);
     };
 
-    const evalPart = async (part: Ternary): Promise<Param> => {
+    const evalPart = async (part: Ternary): Promise<Data> => {
       if (part.kind === "tokens") {
         if (part.nodes.length === 1) {
-          return (await interpretNode(part.nodes[0])) as Param;
+          return dataOf(await interpretNode(part.nodes[0]));
         }
         const values = await interpretNodes(part.nodes);
         return exprMode(part.nodes) === "bool"
@@ -190,7 +195,7 @@ export default defineHelper<Std>({
 async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
   if (part.kind === "tokens") {
     return part.nodes.length === 1
-      ? compileOperand(ctx, part.nodes[0])
+      ? compileTypedOperand(ctx, part.nodes[0])
       : exprMode(part.nodes) === "bool"
         ? compileExpr(ctx, part.nodes, "bool")
         : compileCheckedExpr(ctx, part.nodes);

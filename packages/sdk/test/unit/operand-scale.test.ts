@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { arithCombine, cmpCombine, scaleOf } from "../../src/onchain/compile";
+import {
+  arithCombine,
+  cmpCombine,
+  constBigInt,
+  scaleOf,
+} from "../../src/onchain/compile";
 import { rawParam, toWord } from "../../src/onchain/erc8211";
 import type { CompileCtx, Operand } from "../../src/onchain/types";
 import { Num } from "../../src/utils/Num";
@@ -26,11 +31,28 @@ const live = (scale?: number): Operand => ({
 const constant = (v: string, scale?: number): Operand => ({
   kind: "const",
   cat: "Uint",
-  value: Num(v),
-  ...(scale === undefined ? {} : { scale }),
+  value: Num(v).scale(10n ** BigInt(scale ?? 0)),
 });
 
 describe("operand scale", () => {
+  it("uses the same signedness for folded and live arithmetic", () => {
+    const signed: Operand = {
+      kind: "const",
+      cat: "Int",
+      value: Num(1).scale(10n),
+    };
+    for (const op of ["Add", "AbsDiff"] as const) {
+      const folded = arithCombine(ctx, op, signed, constant("2"));
+      const result = arithCombine(ctx, op, signed, live(1));
+      expect(folded.cat).toBe(result.cat);
+      expect(
+        folded.kind === "const" &&
+          folded.value instanceof Num &&
+          folded.value.signed,
+      ).toBe(op === "Add");
+    }
+  });
+
   it("treats a missing scale as a plain integer", () => {
     expect(scaleOf(live())).toBe(0);
     expect(scaleOf(live(27))).toBe(27);
@@ -46,9 +68,9 @@ describe("operand scale", () => {
 
   it("keeps a fraction exact when the scale absorbs its denominator", () => {
     // 0.05 = 1/20, and 20 divides 10^27.
-    const scaled = Num("0.05").mul(Num(10n ** 27n));
-    expect(scaled.isInteger()).toBe(true);
-    expect(scaled.toBigInt()).toBe(5n * 10n ** 25n);
+    const scaled = Num("0.05").scale(10n ** 27n);
+    expect(scaled.isInteger()).toBe(false);
+    expect(scaled.toScaledBigInt()).toBe(5n * 10n ** 25n);
   });
 
   it("adds scales when multiplying and subtracts them when dividing", () => {
@@ -79,14 +101,10 @@ describe("operand scale", () => {
 
   it("folds a scaled exponentiation of constants exactly", () => {
     // 1.5^2 = 2.25 in wad, not the integer cube of 1.5e18.
-    const out = arithCombine(
-      ctx,
-      "Exp",
-      constant(String(15n * 10n ** 17n), 18),
-      constant("2"),
-    );
+    const out = arithCombine(ctx, "Exp", constant("1.5", 18), constant("2"));
     expect(out.kind).toBe("const");
-    expect(String((out as { value: Num }).value)).toBe("2250000000000000000");
+    expect(String((out as { value: Num }).value)).toBe("2.25");
+    expect(out.kind === "const" && constBigInt(out)).toBe(2250000000000000000n);
     expect(scaleOf(out)).toBe(18);
   });
 
@@ -103,8 +121,23 @@ describe("operand scale", () => {
 
   it("leaves unscaled arithmetic alone", () => {
     const out = arithCombine(ctx, "Add", live(), live());
-    expect(out.scale).toBeUndefined();
+    expect(out).not.toHaveProperty("scale");
     expect(scaleOf(out)).toBe(0);
+  });
+
+  it("aligns known values at the larger unit and preserves the folded word", () => {
+    const out = arithCombine(
+      ctx,
+      "Add",
+      constant("0.05", 18),
+      constant("1", 27),
+    );
+    expect(out).toEqual({
+      kind: "const",
+      cat: "Uint",
+      value: Num("1.05").scale(10n ** 27n),
+    });
+    expect(out.kind === "const" && constBigInt(out)).toBe(105n * 10n ** 25n);
   });
 
   it("folds two scaled constants without losing the scale", () => {

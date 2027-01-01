@@ -1,6 +1,5 @@
 import { formatAbi } from "abitype";
 import { getAddress } from "viem";
-
 import type { Address } from "../types";
 import {
   type ContractApiSource,
@@ -9,6 +8,7 @@ import {
   fetchSourcifyContract,
   fetchVerifiedContractFull,
 } from "./contract-verification";
+import { addressKey } from "./value";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -226,8 +226,9 @@ export async function fetchContractSource(
 ): Promise<ContractSource | null> {
   // Tool inputs come from language models, which routinely mangle EIP-55
   // casing — lowercase before checksumming instead of rejecting.
-  const normalized = getAddress(address.toLowerCase() as Address);
-  const key = `${chainId}:${normalized}`;
+  const id = addressKey(address);
+  const normalized = getAddress(id);
+  const key = `${chainId}:${id}`;
 
   const hit = cache.get(key);
   if (hit) {

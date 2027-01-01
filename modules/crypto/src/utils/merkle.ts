@@ -17,7 +17,7 @@
  *
  * A single-leaf tree has root = leaf and an empty proof in both modes.
  */
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, isHexString } from "@evmcrispr/sdk";
 import { concat, type Hex, keccak256 } from "viem";
 
 export type MerkleMode = "sorted" | "unsorted";
@@ -46,12 +46,12 @@ export function parseProof(value: unknown, argName = "proof"): Hex[] {
 }
 
 export function parseBytes32(value: unknown, argName: string): Hex {
-  if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
+  if (!isHexString(value) || String(value).length !== 66) {
     throw new ErrorException(
       `<${argName}> must contain bytes32 values, got ${value}`,
     );
   }
-  return value as Hex;
+  return String(value) as Hex;
 }
 
 function hashSortedPair(a: Hex, b: Hex): Hex {

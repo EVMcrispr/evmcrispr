@@ -1,4 +1,4 @@
-import type { Param } from "@evmcrispr/sdk";
+import type { Data } from "@evmcrispr/sdk";
 import { checkedInteger, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import {
   arrayValuesParam,
@@ -16,7 +16,7 @@ import {
 } from "../utils/genericCollections";
 import { wordsArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "unzip",
   description: "Transpose an array of pairs into two separate arrays.",
   compileDescription:
@@ -31,9 +31,9 @@ export default defineHelper<Lang>({
       description: "Which lane to keep: 0 (first of each pair) or 1 (second)",
     },
   ],
-  async run(_, { pairs, lane }) {
-    const firsts: Param[] = [];
-    const seconds: Param[] = [];
+  async run(_: Lang, { pairs, lane }) {
+    const firsts: Data[] = [];
+    const seconds: Data[] = [];
     for (let i = 0; i < pairs.length; i++) {
       const pair = pairs[i];
       if (!Array.isArray(pair) || pair.length !== 2) {

@@ -50,6 +50,109 @@ async function execute(
   return decodeAbiParameters([output], data as Hex)[0];
 }
 
+test("includes compares numeric values and refuses unlike kinds", async () => {
+  const max = (1n << 256n) - 1n;
+  const includes = (array: string, needle: string) =>
+    execute(`@includes!(${array} ${needle})`, { type: "bool" });
+  const read = (type: string) => `${source}::{v()(${type})}`;
+  await installConstantMock(
+    client,
+    source,
+    encodeAbiParameters([{ type: "uint256" }], [max]),
+  );
+  expect(await includes("[-1]", String(max))).toBe(false);
+  expect(await includes(`[${max}]`, "-1")).toBe(false);
+  expect(await includes("[-1]", read("uint256"))).toBe(false);
+  expect(await includes(`[${max}]`, read("int256"))).toBe(false);
+  await installConstantMock(
+    client,
+    source,
+    encodeAbiParameters([{ type: "uint256" }], [5n]),
+  );
+  expect(await includes("[5]", read("int256"))).toBe(true);
+  expect(await includes("[-1 5]", read("uint256"))).toBe(true);
+  expect(await includes("[[1 5] []]", "[1 5]")).toBe(true);
+  expect(await includes("[[1 5] []]", "[1 -1]")).toBe(false);
+  expect(await includes("[[1 5] []]", `[1 ${read("uint256")}]`)).toBe(true);
+  for (const [arr, value] of [
+    ["[1]", "true"],
+    ["[true]", "1"],
+    ["[5]", "0x05"],
+    ["[5]", read("address")],
+    ['["5"]', "5"],
+  ]) {
+    await expect(
+      compileExpression(`@includes!(${arr} ${value})`, { module: "lang" }),
+    ).rejects.toThrow("cannot compare");
+  }
+});
+
+test("unique preserves the ABI kind of hex-looking text and exact integer values", async () => {
+  const text = (hex: string) =>
+    `@abi.decode("string" @abi.encode("string" "${hex}") [$])`;
+  const strings = `[${text("0xAA")} ${text("0xaa")} ${text("0xAA")}]`;
+  expect(await execute(`@unique!(${strings})`, { type: "string[]" })).toEqual([
+    "0xAA",
+    "0xaa",
+  ]);
+  await expect(
+    compileExpression("@unique!([1 1.5])", { module: "lang" }),
+  ).rejects.toThrow("whole");
+});
+
+test("nested membership binds live needles from the outer callback", async () => {
+  expect(
+    await execute(
+      "@map!([1 2] @isIn!)",
+      { type: "bool[]" },
+      'def @isIn! "$x!: uint256 -> bool" @includes!([-1 2] $x!)',
+    ),
+  ).toEqual([false, true]);
+  expect(
+    await execute(
+      "@filter!([[1] [2]] @isIn!)",
+      { type: "uint256[][]" },
+      'def @isIn! "$x!: uint256[] -> bool" @includes!([[2]] $x!)',
+    ),
+  ).toEqual([[2n]]);
+  expect(
+    await execute(
+      "@unique!([1 2] @same!)",
+      { type: "uint256[]" },
+      'def @same! "$x!: uint256 $y!: uint256 -> bool" @bool!(@includes!([-1 2] $x!) == @includes!([-1 2] $y!))',
+    ),
+  ).toEqual([1n, 2n]);
+});
+
+test("typed membership validates inherited literal types and preserves byte widths", async () => {
+  for (const literal of ["1.5", '"1"']) {
+    await expect(
+      compileExpression(
+        `@includes!(@concat!(${source}::{v()(uint256[])} [${literal}]) 1)`,
+        { module: "lang" },
+      ),
+    ).rejects.toThrow("whole");
+  }
+  const addr = "0xAbCdEf0000000000000000000000000000000000";
+  expect(
+    await execute(`@includes!([${addr}] ${addr.toLowerCase()})`, {
+      type: "bool",
+    }),
+  ).toBe(true);
+  await installConstantMock(
+    client,
+    source,
+    encodeAbiParameters([{ type: "bytes4[]" }], [["0x11223344"]]),
+  );
+  for (const needle of ["0x11223344", "0x1122334400"]) {
+    expect(
+      await execute(`@includes!(${source}::{v()(bytes4[])} ${needle})`, {
+        type: "bool",
+      }),
+    ).toBe(needle.length === 10);
+  }
+});
+
 test("map, filter and sort accept homogeneous literals and preserve signedness", async () => {
   expect(
     await execute(

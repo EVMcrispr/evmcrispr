@@ -1,6 +1,10 @@
 import { describe, it } from "bun:test";
 import { type Module, Num } from "@evmcrispr/sdk";
-import { defineValueHelper, read, type Value } from "@evmcrispr/sdk/onchain";
+import {
+  defineValueHelper,
+  type Expression,
+  read,
+} from "@evmcrispr/sdk/onchain";
 import { expect } from "@evmcrispr/test-utils";
 import { pad, parseAbi, toHex } from "viem";
 import { compounded, compoundedApr } from "../../src/utils/rates";
@@ -12,7 +16,7 @@ const abi = parseAbi(["function rate() view returns (uint256)"]);
 
 /** What the plain face gives for a rate the protocol answers. */
 const apy = async (
-  growth: (rate: Value) => Value,
+  growth: (rate: Expression) => Expression,
   rate: bigint,
   decimals: number,
 ): Promise<Num> => {

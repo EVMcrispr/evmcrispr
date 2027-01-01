@@ -1,3 +1,4 @@
+import { displayAddress } from "@evmcrispr/sdk/host";
 import type { ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -104,7 +105,11 @@ export function ConsoleMarkdown({
                   rel="noopener noreferrer"
                   className="text-evm-green-300 underline"
                 >
-                  {hex ? <span title={hex}>{shortenHex(hex)}</span> : children}
+                  {hex ? (
+                    <span title={displayAddress(hex)}>{shortenHex(hex)}</span>
+                  ) : (
+                    children
+                  )}
                 </a>
                 {hex && <CopyHex value={hex} />}
                 <span className="break-all text-sm opacity-70">

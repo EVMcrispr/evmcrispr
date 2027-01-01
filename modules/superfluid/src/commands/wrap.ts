@@ -18,7 +18,7 @@ import {
   toSuperTokenAmount,
 } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "wrap",
   primaryCall: -1,
@@ -46,7 +46,9 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  async run(module, { amount, token }, { opts, report }) {
+  async run(module: Superfluid, { amount, token: tokenArg }, { opts, report }) {
+    const token = String(tokenArg);
+
     const chainId = await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
     const parsed = parseAmount(amount, module);

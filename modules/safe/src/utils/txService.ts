@@ -1,5 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
 import { chainLabel, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { getAddress, isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
 import { CHAIN_SHORT_NAMES, TX_SERVICE_SLUGS } from "../addresses";

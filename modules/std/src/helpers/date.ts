@@ -6,7 +6,7 @@ const iso8601Regex =
 const offsetRegex =
   /^(?:([-+]\d+)y)?(?:([-+]\d+)mo)?(?:([-+]\d+)w)?(?:([-+]\d+)d)?(?:([-+]\d+)h)?(?:([-+]\d+)m)?(?:([-+]\d+)s?)?$/;
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "date",
   inTitles: true,
   description:
@@ -25,14 +25,16 @@ export default defineHelper<Std>({
       optional: true,
     },
   ],
-  async run(_, { date, offset }) {
+  async run(_: Std, { date: { value: date }, offset: offsetArg }) {
+    const offset = offsetArg?.value;
+
     if (date !== "now" && !iso8601Regex.test(date)) {
       throw new ErrorInvalid("Invalid date provided.");
     }
     // Negative offsets like `-1y` parse as number literals and arrive
     // already evaluated into seconds (the interpreter applies the time
     // unit); `+1d` style offsets still arrive as strings.
-    if (offset !== undefined && typeof offset !== "string") {
+    if (offset !== undefined && /^-\d+$/.test(offset)) {
       const _date = date === "now" ? Date.now() : new Date(date.toString());
       return Num(Math.floor(_date.valueOf() / 1000) + Number(offset));
     }

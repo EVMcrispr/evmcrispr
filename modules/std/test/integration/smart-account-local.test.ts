@@ -299,6 +299,41 @@ assert @balance!(ETH $who!) == 42
 assert @balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) == 42`);
       expect(receipt.status).toBe("success");
     });
+    it("compares nested lists captured in smart variables", async () => {
+      const receipt = await submit(`
+exec ${target} "setValue(uint256)" 7
+set $row [1 [${target}::!{getValue()(uint256)} 3]]
+set $expected [1 [7 3]]
+exec ${target} "setValue(uint256)" 9
+assert $row == $expected
+assert $row != [1 [${target}::!{getValue()(uint256)} 3]]`);
+      expect(receipt.status).toBe("success");
+    });
+    it("compares a captured fixed array and a dynamic view at each step", async () => {
+      const values = `${protocol}::!{values(uint256)(uint256[]) 2}`;
+      const receipt = await submit(`
+exec ${protocol} "reset()"
+set $pair ${protocol}::!{outputs()(uint256,(uint256,address),bool,bytes4,uint256[2])}[_ _ _ _ $]
+set $first ${protocol}::!{quotedBalance()(uint256)}
+assert ${protocol}::!{values(uint256)(uint256[]) 4} == [$first 8 9 10]
+assert ${values} == [7 8]
+assert ${values} == $pair
+exec ${protocol} "transfer(address,uint256)" @sender 0
+assert $pair == [7 8]
+assert @bool!($pair != ${values})
+assert @bool!([99 100] == ${values})
+exec ${protocol} "reset()"`);
+      expect(receipt.status).toBe("success");
+    });
+    it("checks a known comparison only inside the selected live branch", async () => {
+      const guarded = (n: number) => `
+exec ${target} "setValue(uint256)" 7
+if @bool!(${target}::!{getValue()(uint256)} == ${n}) (
+  assert [1 [2]] == [1 [3]]
+)`;
+      expect((await submit(guarded(0))).status).toBe("success");
+      await expect(submit(guarded(7))).rejects.toThrow();
+    });
     it("snapshots assignments and selects stable, lazy runtime branches", async () => {
       await submit(`
 exec ${target} "setValue(uint256)" 7

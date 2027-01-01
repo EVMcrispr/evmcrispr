@@ -8,11 +8,17 @@ import { getAbiItem } from "viem";
 import { ErrorException, rethrowUnanswered } from "../errors";
 import type { Module } from "../Module";
 import type { HelperFunction, Node } from "../types";
+import { abiNumber, abiValue } from "../utils/abiNumbers";
 import { defineHelper, type HelperConfigShared } from "../utils/defineHelper";
 import { encodeCalldata, type Param } from "../utils/encoders";
-import { Num } from "../utils/Num";
+import { dataOf, moduleValue } from "../utils/value";
 import { ask } from "./ask";
-import { categoryFromAbiType, compileOperand, operandNode } from "./compile";
+import {
+  categoryFromAbiType,
+  compileOperand,
+  constantValue,
+  operandNode,
+} from "./compile";
 import {
   callReadOperand,
   isLiveArg,
@@ -108,7 +114,7 @@ export function defineReadHelper<M extends Module>({
       };
     const operand = await compileOperand(ctx, node);
     return operand.kind === "const"
-      ? { value: await resolved(module, name, operand.value) }
+      ? { value: await resolved(module, name, constantValue(operand)) }
       : operandNode(operand);
   };
 
@@ -120,7 +126,7 @@ export function defineReadHelper<M extends Module>({
       const value = async (name: string): Promise<Param> =>
         given[name] === undefined
           ? defaultOf(module, name)
-          : resolved(module, name, given[name]);
+          : resolved(module, name, moduleValue(given[name]));
       const address = (
         typeof on === "string" ? await value(on) : await on(module)
       ) as Address;
@@ -139,10 +145,10 @@ export function defineReadHelper<M extends Module>({
           `${address} does not look like ${expects} (${fn.name}() reverted or returned no data)`,
         );
       }
-      if (show) return show(answer);
+      if (show) return dataOf(show(answer));
       return typeof answer === "bigint" || typeof answer === "number"
-        ? Num(BigInt(answer))
-        : answer;
+        ? abiNumber(output.type, answer)
+        : abiValue(output, answer);
     },
     async compile(ctx, node) {
       const module = ctx.module as M;

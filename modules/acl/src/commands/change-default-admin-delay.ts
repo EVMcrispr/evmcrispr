@@ -1,10 +1,16 @@
-import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  Num,
+  phrase,
+  unwrap,
+} from "@evmcrispr/sdk";
 import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { isAddress } from "viem";
 import type AccessControl from "..";
 import { delayChangeReader } from "../follow";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "change-default-admin-delay",
   description:
@@ -23,7 +29,13 @@ export default defineCommand<AccessControl>({
       description: "New delay, in time units (e.g. 5d)",
     },
   ],
-  async run(module, { contract, delay }, { report }) {
+  async run(
+    module: AccessControl,
+    { contract: contractArg, delay },
+    { report },
+  ) {
+    const contract = unwrap(contractArg);
+
     const action = encodeAction(contract, "changeDefaultAdminDelay(uint48)", [
       delay,
     ]);
@@ -35,6 +47,7 @@ export default defineCommand<AccessControl>({
     // A smart batch may take them from the chain.
     if (
       getSmartCompileContext(module) ||
+      typeof contract !== "string" ||
       !isAddress(contract) ||
       isRuntimeValue(delay)
     )

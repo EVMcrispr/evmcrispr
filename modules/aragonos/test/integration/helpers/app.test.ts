@@ -49,11 +49,10 @@ describe("AragonOS > helpers > @app(appIdentifier)", () => {
     );
     await interpreter.interpret();
 
-    const aragonos = interpreter.getModule("aragonos");
-    expect(aragonos).to.not.be.undefined;
-    expect(
-      aragonos!.bindingsManager.getBindingValue("$addr", BindingsSpace.USER),
-    ).to.equal(DAO["agent:2"]);
+    expect(interpreter.getModule("aragonos")).to.not.be.undefined;
+    expect(interpreter.getBinding("$addr", BindingsSpace.USER)).to.equal(
+      DAO["agent:2"],
+    );
   });
 
   it("should fail when the app does not exist in the DAO", async () => {

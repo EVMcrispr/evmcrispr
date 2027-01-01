@@ -7,7 +7,7 @@ import {
 } from "@evmcrispr/sdk";
 import {
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   type SmartAmount,
   smartArithmetic,
 } from "@evmcrispr/sdk/onchain";
@@ -145,8 +145,8 @@ export async function toSuperTokenAmount(
 /** Symbols resolve at build time; typed runtime addresses pass to call encoding. */
 export async function resolveSmartSuperToken(
   module: Module,
-  token: string | RuntimeValue,
-): Promise<Address | RuntimeValue> {
+  token: string | Live,
+): Promise<Address | Live> {
   if (isRuntimeValue(token)) {
     if (token.abiType.type !== "address")
       throw new ErrorException("runtime SuperTokens must be addresses");

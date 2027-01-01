@@ -1,5 +1,10 @@
 import type { CustomArgTypes } from "@evmcrispr/sdk";
-import { chainArgType, ErrorException, fieldItem } from "@evmcrispr/sdk";
+import {
+  chainArgType,
+  ErrorException,
+  fieldItem,
+  isTagged,
+} from "@evmcrispr/sdk";
 
 export const SIMULATION_MODES = [
   "anvil",
@@ -14,7 +19,9 @@ export const SIMULATION_MODES = [
 export const types: CustomArgTypes = {
   chain: chainArgType,
   "simulation-mode": {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && input.kind === "Text" ? input.value : input;
       if (
         typeof value !== "string" ||
         !SIMULATION_MODES.includes(value as any)

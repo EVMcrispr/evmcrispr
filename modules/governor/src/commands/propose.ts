@@ -15,7 +15,7 @@ import {
   resolveProposalId,
 } from "../utils";
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -45,8 +45,13 @@ export default defineCommand<Governor>({
     },
   ],
   async run(
-    module,
-    { variable, governor, description, actions },
+    module: Governor,
+    {
+      variable,
+      governor: { value: governor },
+      description: { value: description },
+      actions,
+    },
     { interpreters, report },
   ) {
     const executor = await governorExecutor(module, governor);

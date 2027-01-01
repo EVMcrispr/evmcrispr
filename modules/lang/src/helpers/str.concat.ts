@@ -1,8 +1,8 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
 import type Lang from "..";
 import { concatOperands } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.concat",
   inTitles: true,
   description: "Concatenate strings together.",
@@ -22,8 +22,8 @@ export default defineHelper<Lang>({
       rest: true,
     },
   ],
-  async run(_, { first, rest }) {
-    return [first, ...rest].join("");
+  async run(_: Lang, { first: { value: first }, rest }) {
+    return text([first, ...rest].join(""));
   },
   compile: async (ctx, node) => {
     if (node.args.length < 2) {

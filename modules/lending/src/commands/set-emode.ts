@@ -3,7 +3,7 @@ import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
 
-export default defineCommand<Lending>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-emode",
   description:
@@ -24,7 +24,7 @@ export default defineCommand<Lending>({
         "Lending protocol: AaveV3, Spark or CompoundV3 (default: the best available on the chain)",
     },
   ],
-  async run(module, { categoryId }, { opts, report }) {
+  async run(module: Lending, { categoryId }, { opts, report }) {
     const category = isRuntimeValue(categoryId)
       ? categoryId
       : Num(categoryId).toBigInt();
@@ -34,7 +34,7 @@ export default defineCommand<Lending>({
       );
     }
     const chainId = await module.getChainId();
-    const adapter = await resolveAdapter(module, opts.using);
+    const adapter = await resolveAdapter(module, opts.using?.toString());
     if (!adapter.buildSetEmode) {
       throw new ErrorException(`${adapter.name} does not support e-mode`);
     }

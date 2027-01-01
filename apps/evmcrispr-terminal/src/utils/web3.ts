@@ -1,4 +1,5 @@
-import type { Address } from "viem";
-
-export const shortenAddress = (address: Address): string =>
-  `${address.slice(0, 6)}..${address.slice(-4)}`;
+import { displayAddress } from "@evmcrispr/sdk/host";
+export function shortenAddress(value: string, separator = "…"): string {
+  const address = displayAddress(value);
+  return `${address.slice(0, 6)}${separator}${address.slice(-4)}`;
+}

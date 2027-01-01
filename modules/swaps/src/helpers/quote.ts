@@ -2,7 +2,7 @@ import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
 import type Swaps from "..";
 import { quoteFor } from "../utils/quote";
 
-export default defineHelper<Swaps>({
+export default defineHelper({
   name: "quote",
   batchable: false,
   description:
@@ -31,7 +31,16 @@ export default defineHelper<Swaps>({
         "A route to quote instead of a searched one, as swap's --via takes it",
     },
   ],
-  async run(module, { amountIn, tokenIn, tokenOut, only, via }) {
+  async run(
+    module: Swaps,
+    {
+      amountIn,
+      tokenIn: { value: tokenIn },
+      tokenOut: { value: tokenOut },
+      only,
+      via,
+    },
+  ) {
     const amount = Num(amountIn).toBigInt();
     if (amount <= 0n)
       throw new ErrorException("<amountIn> must be greater than zero");

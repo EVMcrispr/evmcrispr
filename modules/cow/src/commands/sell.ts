@@ -3,7 +3,7 @@ import { skipsApproval } from "@evmcrispr/sdk/onchain";
 import type Cow from "..";
 import { orderCommand } from "../order/command";
 
-export default defineCommand<Cow>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -62,8 +62,8 @@ export default defineCommand<Cow>({
     },
   ],
   async run(
-    module,
-    { amount, tokenIn, tokenOut },
+    module: Cow,
+    { amount, tokenIn: { value: tokenIn }, tokenOut: { value: tokenOut } },
     { opts, interpreters, report },
   ) {
     return orderCommand(module, interpreters, report, {
@@ -74,7 +74,7 @@ export default defineCommand<Cow>({
       limit: opts.min === undefined ? undefined : Num(opts.min).toBigInt(),
       slippage:
         opts.slippage === undefined ? undefined : Num(opts.slippage).toNumber(),
-      recipient: opts.to,
+      recipient: opts.to?.value,
       deadline: opts.deadline,
       skipApproval: skipsApproval(opts),
     });

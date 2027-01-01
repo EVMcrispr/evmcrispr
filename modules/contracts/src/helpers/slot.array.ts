@@ -1,5 +1,5 @@
 import {
-  coerceArgType,
+  bytes,
   defineHelper,
   ErrorException,
   NodeType,
@@ -8,13 +8,14 @@ import {
 } from "@evmcrispr/sdk";
 import {
   compileOperand,
+  fixedArg,
   isBangHelperNode,
   materializeWord,
   rawParam,
   wordOpParam,
 } from "@evmcrispr/sdk/onchain";
 import type { Hex } from "viem";
-import { keccak256, pad, toHex } from "viem";
+import { keccak256, toHex } from "viem";
 import type Contracts from "..";
 
 const elementIndex = (index: unknown): bigint => {
@@ -24,7 +25,7 @@ const elementIndex = (index: unknown): bigint => {
   return roundExactInteger(i, "trunc").num;
 };
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "slot.array",
   description:
     "Derive the storage slot of element index of a dynamic array declared at a base slot: keccak256(base) + index.",
@@ -39,10 +40,10 @@ export default defineHelper<Contracts>({
     },
     { name: "index", type: "number", description: "Element index" },
   ],
-  async run(_, { base, index }) {
+  async run(_: Contracts, { base: { value: base }, index }) {
     const i = elementIndex(index);
     const start = BigInt(keccak256(base as Hex));
-    return toHex(BigInt.asUintN(256, start + i), { size: 32 });
+    return bytes(toHex(BigInt.asUintN(256, start + i), { size: 32 }));
   },
   // keccak256(base) folds at composition (the base is constant), so a
   // live index costs exactly one add. The plain face wraps mod 2^256
@@ -58,15 +59,7 @@ export default defineHelper<Contracts>({
         "@slot.array! base slot must be a constant — it names a position in a declared storage layout",
       );
     }
-    const base = pad(
-      String(
-        coerceArgType(
-          await ctx.interpreters.interpretNode(baseNode),
-          "bytes32",
-        ),
-      ) as Hex,
-      { size: 32 },
-    );
+    const base = await fixedArg(ctx, baseNode, "base slot", "bytes32");
     const start = keccak256(base);
     if (
       !indexNode ||
@@ -88,6 +81,10 @@ export default defineHelper<Contracts>({
         "@slot.array! could not compile the index — pass it as a plain constant",
       );
     }
+    if (o.cat !== "Uint")
+      throw new ErrorException(
+        "@slot.array! index must be an unsigned integer",
+      );
     return {
       kind: "call",
       param: wordOpParam(

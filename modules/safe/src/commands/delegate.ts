@@ -1,4 +1,4 @@
-import type { Address, CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
+import type { CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
@@ -6,6 +6,7 @@ import {
   phrase,
   utcLabel,
 } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 import { isAddressEqual } from "viem";
 import type Safe from "..";
@@ -22,7 +23,7 @@ import {
   removeDelegate,
 } from "../utils/txService";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -64,13 +65,13 @@ export default defineCommand<Safe>({
     action: () => [fieldItem("add"), fieldItem("remove")],
   },
   async run(
-    module,
-    { action, safe, delegate },
+    module: Safe,
+    { action, safe: { value: safe }, delegate: { value: delegate } },
     { opts, interpreters, report },
   ) {
     const chainId = await module.getChainId();
     if (action === "remove") {
-      if (opts.label !== undefined || opts.expires !== undefined)
+      if (opts.label?.value !== undefined || opts.expires !== undefined)
         throw new ErrorException(
           "--label and --expires only apply to safe:delegate add",
         );
@@ -80,7 +81,10 @@ export default defineCommand<Safe>({
       throw new ErrorException(
         `expected the keyword add or remove, got "${action}"`,
       );
-    return add(module, interpreters, report, chainId, safe, delegate, opts);
+    return add(module, interpreters, report, chainId, safe, delegate, {
+      label: opts.label?.value,
+      expires: opts.expires,
+    });
   },
 });
 

@@ -1,3 +1,5 @@
+import { displayAddress } from "@evmcrispr/sdk/host";
+
 /** A whole address, or a whole hash, standing on its own. A hash is also
  *  written as the number it is (a Semaphore commitment): 60 digits or more
  *  are nothing anyone reads. */
@@ -7,8 +9,10 @@ const HEX =
 export const isAddressHex = (hex: string) => hex.length === 42;
 
 /** "0x59c2…7ba9", "1893…4407" */
-export const shortenHex = (hex: string) =>
-  `${hex.slice(0, hex.startsWith("0x") ? 6 : 4)}…${hex.slice(-4)}`;
+export function shortenHex(value: string) {
+  const hex = isAddressHex(value) ? displayAddress(value) : value;
+  return `${hex.slice(0, hex.startsWith("0x") ? 6 : 4)}…${hex.slice(-4)}`;
+}
 
 /** `text` in order, its addresses and hashes apart from what is around
  *  them. */

@@ -26,6 +26,13 @@ import {
   prepareCommandArity,
   unsupportedSmartBlockMessage,
 } from "./arity";
+import {
+  type Arguments,
+  argument,
+  type Options,
+  prepareFields,
+  validateFields,
+} from "./authoring";
 import { createFail, normalizeDeclaredErrors } from "./declaredErrors";
 import { evaluateAll } from "./evaluateAll";
 import {
@@ -36,7 +43,6 @@ import type { PassedOn } from "./passOn";
 import {
   type ArgDef,
   type ArgType,
-  buildRuntimeResolver,
   coerceArgType,
   type OptDef,
   validateArgType,
@@ -87,7 +93,7 @@ function extractSpecialArg(
       }
       return { ok: true, value: astNode.value };
     }
-    if (astNode?.type === NodeType.DestructurePattern) {
+    if (def.pattern && astNode?.type === NodeType.DestructurePattern) {
       return { ok: true, value: astNode.slots };
     }
   }
@@ -95,8 +101,11 @@ function extractSpecialArg(
   return { ok: false };
 }
 
-export interface CommandContext<E extends DeclaredErrors = DeclaredErrors> {
-  opts: Record<string, any>;
+export interface CommandContext<
+  E extends DeclaredErrors = DeclaredErrors,
+  O extends OptDef[] = OptDef[],
+> {
+  opts: Options<O>;
   /** Refuse to run with one of the command's declared errors, typed
    *  against their names and exact field shapes. Always throws. */
   fail: FailFn<E>;
@@ -109,14 +118,16 @@ export interface CommandContext<E extends DeclaredErrors = DeclaredErrors> {
 export interface CommandConfig<
   M extends Module,
   E extends DeclaredErrors = NoDeclaredErrors,
+  A extends ArgDef[] = ArgDef[],
+  O extends OptDef[] = OptDef[],
 > {
   smartSupport?: import("../types").ICommand["smartSupport"];
   primaryCall?: number;
   name: string;
   /** Human-readable description shown in hover tooltips. */
   description?: string;
-  args: ArgDef[];
-  opts?: OptDef[];
+  args: A;
+  opts?: O;
   /**
    * The named ways this command refuses to run, raised with `fail` and
    * captured by scripts with `-?!> Name [$field]`. Validated and deeply
@@ -130,8 +141,8 @@ export interface CommandConfig<
   errors?: E;
   run(
     module: M,
-    args: Record<string, any>,
-    context: CommandContext<E>,
+    args: Arguments<A>,
+    context: CommandContext<E, O>,
   ): Promise<Task | PassedOn | void>;
   /** Override type-driven completions for specific args or opts by name.
    *  Keys are matched against arg names first, then opt names. */
@@ -152,7 +163,9 @@ export interface CommandConfig<
 export function defineCommand<
   M extends Module,
   const E extends DeclaredErrors = NoDeclaredErrors,
->(config: CommandConfig<M, E>): ICommand<M, E> {
+  const A extends ArgDef[] = ArgDef[],
+  const O extends OptDef[] = [],
+>(config: CommandConfig<M, E, A, O>): ICommand<M, E> {
   const { opts: optDefs = [], run } = config;
   const argDefs = config.args.map((arg) =>
     arg.type === "keyword" && !arg.description
@@ -284,12 +297,20 @@ export function defineCommand<
       // special-typed defs whose node doesn't match are skipped without
       // consuming it, letting later defs shift left (e.g.
       // `loop [variable] <connector> <value> <block>`).
-      const parsedArgs: Record<string, any> = {};
+      const parsedArgs: Record<string, unknown> = {};
+      const syntax = new Set<string>();
       let blockIdx = 0;
       let cursor = 0;
       for (let i = 0; i < argDefs.length; i++) {
         const def = argDefs[i];
 
+        if (def.lazy) {
+          parsedArgs[def.name] = def.rest
+            ? astArgs.slice(cursor)
+            : astArgs[cursor];
+          cursor = def.rest ? astArgs.length : cursor + 1;
+          continue;
+        }
         if (isSpecialType(def.type)) {
           const blockForThis = typeIncludes(def.type, "block")
             ? blockNodes[blockIdx++]
@@ -300,6 +321,7 @@ export function defineCommand<
             blockForThis,
           );
           if (extracted.ok) {
+            syntax.add(def.name);
             parsedArgs[def.name] = extracted.value;
             const fromBlock =
               blockForThis !== undefined && extracted.value === blockForThis;
@@ -336,59 +358,18 @@ export function defineCommand<
 
       if (smartState) {
         for (const def of argDefs) {
-          if (
-            def.runtime &&
-            def.snapshot &&
-            smartTypes!.isRuntimeValue(parsedArgs[def.name])
-          )
+          const value = parsedArgs[def.name];
+          if (def.runtime && def.snapshot && smartTypes!.isRuntimeValue(value))
             parsedArgs[def.name] = await smartState.snapshot(
               compileCtx!,
-              parsedArgs[def.name],
+              value,
             );
         }
       }
-      // 5. Validate argument types (skip special types)
-      for (let vi = 0; vi < argDefs.length; vi++) {
-        const def = argDefs[vi];
-        if (isSpecialType(def.type)) continue;
-        const formatted = def.optional ? `[${def.name}]` : `<${def.name}>`;
-        const value = parsedArgs[def.name];
-        if (def.runtime && smartTypes?.hasRuntimeValue(value)) continue;
-        if (value !== undefined && !def.rest) {
-          parsedArgs[def.name] = wholeArg(coerceArgType(value, def.type), def);
-          validateArgType(
-            formatted,
-            parsedArgs[def.name],
-            def.type,
-            module.types,
-          );
-        }
-        if (def.rest && Array.isArray(value)) {
-          const resolver = buildRuntimeResolver(argDefs, vi);
-          if (resolver) {
-            for (let ri = 0; ri < value.length; ri++) {
-              const resolved = resolver(parsedArgs, ri);
-              if (resolved !== "any") {
-                value[ri] = coerceArgType(value[ri], resolved);
-                validateArgType(
-                  `${formatted}[${ri}]`,
-                  value[ri],
-                  resolved,
-                  module.types,
-                );
-              }
-            }
-          } else if (def.type !== "any") {
-            for (let ri = 0; ri < value.length; ri++) {
-              value[ri] = wholeArg(coerceArgType(value[ri], def.type), def);
-              validateArgType(formatted, value[ri], def.type, module.types);
-            }
-          }
-        }
-      }
+      validateFields(argDefs, parsedArgs, module.types, "command", syntax);
 
       // 7. Interpret and validate options
-      const parsedOpts: Record<string, any> = {};
+      const parsedOpts: Record<string, unknown> = {};
       for (const optDef of optDefs) {
         if (optDef.type === "expression") {
           parsedOpts[optDef.name] = c.opts.find(
@@ -451,8 +432,12 @@ export function defineCommand<
 
       // 9. Call user's run function
       const invoke = async (): Promise<Action[] | void> => {
-        const result = await run(module as M, parsedArgs, {
-          opts: parsedOpts,
+        prepareFields(argDefs, parsedArgs);
+        for (const def of optDefs)
+          if (def.name in parsedOpts)
+            parsedOpts[def.name] = argument(def, parsedOpts[def.name]);
+        const result = await run(module as M, parsedArgs as Arguments<A>, {
+          opts: parsedOpts as Options<O>,
           fail,
           node: c,
           interpreters,

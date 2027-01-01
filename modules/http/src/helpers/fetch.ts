@@ -1,9 +1,9 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text as evmlText } from "@evmcrispr/sdk";
 import type Http from "..";
 
 const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH"]);
 
-export default defineHelper<Http>({
+export default defineHelper({
   name: "fetch",
   description:
     "Fetch an HTTP(S) URL or return explicitly supplied stdin: text.",
@@ -33,7 +33,14 @@ export default defineHelper<Http>({
       optional: true,
     },
   ],
-  async run(module, { url, method, body, auth }) {
+  async run(
+    module: Http,
+    { url: { value: url }, method: methodArg, body: bodyArg, auth: authArg },
+  ) {
+    const method = methodArg?.value;
+    const body = bodyArg?.value;
+    const auth = authArg?.value;
+
     if (url === "stdin:") {
       if (method !== undefined || body !== undefined || auth !== undefined)
         throw new ErrorException(
@@ -44,7 +51,7 @@ export default defineHelper<Http>({
         throw new ErrorException(
           "No script input supplied: pipe text into evmcrispr run <script.evml>, or choose an input file in the terminal. With run -, stdin is used for the script itself.",
         );
-      return input;
+      return evmlText(input);
     }
     let parsed: URL;
     try {
@@ -87,6 +94,6 @@ export default defineHelper<Http>({
       throw new ErrorException(`@fetch: ${res.status} ${res.statusText}`);
     }
 
-    return res.text();
+    return evmlText(await res.text());
   },
 });

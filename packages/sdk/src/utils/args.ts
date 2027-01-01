@@ -2,6 +2,8 @@ import { ErrorException } from "../errors";
 import type { CommandExpressionNode, NodeInterpreter } from "../types";
 import { commaListItems } from "./formatters";
 import { Num } from "./Num";
+import { StringValue } from "./stringValue";
+import { isTagged } from "./value";
 
 export enum ComparisonType {
   Between = "Between",
@@ -94,6 +96,7 @@ export const getOptValue = (
 };
 
 export function isNum(number: unknown): boolean {
+  if (isTagged(number) && number.kind === "Text") number = number.value;
   return (
     number instanceof Num ||
     typeof number === "number" ||
@@ -103,10 +106,14 @@ export function isNum(number: unknown): boolean {
 }
 
 export function isString(value: any): boolean {
-  return typeof value === "string";
+  return (
+    typeof value === "string" || value instanceof StringValue || isTagged(value)
+  );
 }
 
 export function isHexString(value: any): boolean {
+  if (isTagged(value)) return value.kind !== "Text";
+  if (value instanceof StringValue) return value.kind === "Bytes";
   return typeof value === "string" && /^0x[0-9a-fA-F]*$/.test(value);
 }
 

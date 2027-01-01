@@ -1,5 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import type { RuntimeValue, SmartAmount } from "@evmcrispr/sdk/onchain";
+import type { Live, SmartAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 
 export interface QuoteRequest {
@@ -17,7 +17,7 @@ export interface SwapRequest extends Omit<QuoteRequest, "amount"> {
   from: Address;
   /** minOut (exactIn) / maxIn (exactOut), already slippage-adjusted. */
   limit: SmartAmount;
-  recipient: Address | RuntimeValue;
+  recipient: Address | Live;
   /** Unix timestamp. */
   deadline: SmartAmount;
   skipApproval?: boolean;

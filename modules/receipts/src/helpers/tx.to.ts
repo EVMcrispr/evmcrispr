@@ -1,9 +1,9 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { address, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import { getAddress } from "viem";
 import type Receipts from "..";
 import { resolveTxContext } from "../utils/txContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "tx.to",
   batchable: false,
   experimental: true,
@@ -19,7 +19,9 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { hash, chain }) {
+  async run(module: Receipts, { hash: { value: hash }, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     const ctx = await resolveTxContext(module, hash, chain);
     if (ctx.tx.to === null) {
       const created = ctx.receipt?.contractAddress;
@@ -27,6 +29,6 @@ export default defineHelper<Receipts>({
         `transaction ${ctx.hash} is a contract creation — there is no \`to\`; the created contract is ${created ? getAddress(created) : "unknown"}`,
       );
     }
-    return getAddress(ctx.tx.to);
+    return address(getAddress(ctx.tx.to));
   },
 });

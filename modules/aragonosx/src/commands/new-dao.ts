@@ -9,7 +9,7 @@ import { toMetadataBytes } from "../utils/metadata";
 import { resolveVersion, setupData } from "../utils/psp";
 import { resolveRepoAddress } from "../utils/repos";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -53,12 +53,22 @@ export default defineCommand<AragonOSx>({
       description: "Plugin version as <release>.<build> (default latest)",
     },
   ],
-  async run(module, { variable, plugin: repo, params = [] }, { opts, report }) {
+  async run(
+    module: AragonOSx,
+    { variable, plugin: repoArg, params = [] },
+    { opts, report },
+  ) {
+    const repo = String(repoArg);
+
     const deployment = await getDeployment(module);
     const client = await module.getClient();
 
     const repoAddress = await resolveRepoAddress(module, repo);
-    const version = await resolveVersion(module, repoAddress, opts.version);
+    const version = await resolveVersion(
+      module,
+      repoAddress,
+      opts.version?.value,
+    );
     const data = await setupData(
       module,
       version.buildMetadata,
@@ -68,9 +78,9 @@ export default defineCommand<AragonOSx>({
 
     const daoSettings = {
       trustedForwarder: zeroAddress,
-      daoURI: opts["dao-uri"] ?? "",
-      subdomain: opts.subdomain ?? "",
-      metadata: toMetadataBytes(opts.metadata),
+      daoURI: opts["dao-uri"]?.value ?? "",
+      subdomain: opts.subdomain?.value ?? "",
+      metadata: toMetadataBytes(opts.metadata?.value),
     };
     const pluginSettings = [
       {
@@ -103,7 +113,7 @@ export default defineCommand<AragonOSx>({
       : (repo as KnownRepo);
     module.setCachedDao(await module.getChainId(), daoAddress, {
       address: getAddress(daoAddress),
-      subdomain: opts.subdomain,
+      subdomain: opts.subdomain?.value,
       plugins: installedPlugins.map((installed) => ({
         address: getAddress(installed.plugin),
         repoSubdomain,

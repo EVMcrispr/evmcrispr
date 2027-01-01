@@ -1,9 +1,9 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "claim",
   description:
@@ -25,10 +25,12 @@ export default defineCommand<Superfluid>({
       description: "Member to claim for (defaults to the connected account)",
     },
   ],
-  async run(module, { pool }, { opts, report }) {
+  async run(module: Superfluid, { pool: poolArg }, { opts, report }) {
+    const pool = unwrap(poolArg);
+
     await requireCore(module);
     const account = await module.getSender();
-    const member = opts.for ?? account;
+    const member = unwrap(opts.for) ?? account;
     return report
       .task(phrase("Claim from the pool $pool", { pool }))
       .send(

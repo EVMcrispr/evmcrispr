@@ -13,13 +13,12 @@ export {
   moduleBaseName,
   readHops,
   runExpression,
+  runTypedExpression,
 } from "./compile";
 export {
   abiTypeOfCategory,
   decodeResolved,
   decodeWord,
-  type Norm,
-  normalizeRun,
   sameValue,
   show,
 } from "./decode";

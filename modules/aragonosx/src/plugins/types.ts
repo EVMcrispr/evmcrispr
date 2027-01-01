@@ -41,18 +41,18 @@ export interface GovernanceAdapter {
   immediate?: boolean;
   buildVote?(
     plugin: Address,
-    proposalId: bigint | import("@evmcrispr/sdk/onchain").RuntimeValue,
+    proposalId: bigint | import("@evmcrispr/sdk/onchain").Live,
     option: number,
-    tryEarlyExecution: boolean | import("@evmcrispr/sdk/onchain").RuntimeValue,
+    tryEarlyExecution: boolean | import("@evmcrispr/sdk/onchain").Live,
   ): Action[];
   buildApprove?(
     plugin: Address,
-    proposalId: bigint | import("@evmcrispr/sdk/onchain").RuntimeValue,
-    tryExecution: boolean | import("@evmcrispr/sdk/onchain").RuntimeValue,
+    proposalId: bigint | import("@evmcrispr/sdk/onchain").Live,
+    tryExecution: boolean | import("@evmcrispr/sdk/onchain").Live,
   ): Action[];
   buildExecute?(
     plugin: Address,
-    proposalId: bigint | import("@evmcrispr/sdk/onchain").RuntimeValue,
+    proposalId: bigint | import("@evmcrispr/sdk/onchain").Live,
   ): Action[];
 }
 

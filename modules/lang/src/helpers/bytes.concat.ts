@@ -1,8 +1,8 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { bytes, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import type Lang from "..";
 import { concatOperands } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "bytes.concat",
   description: "Concatenate bytes values together.",
   compileDescription:
@@ -21,9 +21,9 @@ export default defineHelper<Lang>({
       rest: true,
     },
   ],
-  async run(_, { first, rest }) {
-    const items: string[] = [first, ...rest];
-    return `0x${items.map((v) => v.slice(2)).join("")}`;
+  async run(_: Lang, { first: { value: first }, rest }) {
+    const items: string[] = [first, ...rest.map(String)];
+    return bytes(`0x${items.map((v) => v.slice(2)).join("")}`);
   },
   compile: async (ctx, node) => {
     if (node.args.length < 2) {

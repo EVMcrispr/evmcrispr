@@ -1,4 +1,4 @@
-import type { Action, Address } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import {
   chainLabel,
   defineCommand,
@@ -6,6 +6,7 @@ import {
   encodeAction,
   phrase,
 } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 import { encodePacked, keccak256, parseAbi } from "viem";
 import type AragonOS from "..";
@@ -32,7 +33,7 @@ const registerAragonId = async (
   );
 };
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -44,7 +45,11 @@ export default defineCommand<AragonOS>({
     { name: "variable", type: "variable", description: "Variable name" },
     { name: "daoName", type: "string", description: "ENS name for the DAO" },
   ],
-  async run(module, { variable, daoName }, { report }) {
+  async run(
+    module: AragonOS,
+    { variable, daoName: { value: daoName } },
+    { report },
+  ) {
     const provider = await module.getClient();
 
     const bareTemplateRepoAddr: Address = (await _aragonEns(

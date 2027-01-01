@@ -20,7 +20,7 @@ import type Token from "..";
 const toBaseUnits = (amount: Num, decimals: number): Num =>
   Num.fromBigInt(amount.mul(Num(10n ** BigInt(decimals))).truncBigInt());
 
-export default defineHelper<Token>({
+export default defineHelper({
   name: "amount",
   inTitles: true,
   description:
@@ -41,7 +41,12 @@ export default defineHelper<Token>({
       description: "Human-readable amount",
     },
   ],
-  async run(module, { tokenSymbolOrAddress, amount }) {
+  async run(
+    module: Token,
+    { tokenSymbolOrAddress: tokenSymbolOrAddressArg, amount },
+  ) {
+    const tokenSymbolOrAddress = String(tokenSymbolOrAddressArg);
+
     const tokenAddr = await resolveToken(module, tokenSymbolOrAddress);
 
     if (tokenAddr === zeroAddress) {

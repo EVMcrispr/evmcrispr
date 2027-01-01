@@ -1,10 +1,10 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveTarget } from "../utils/commands";
 import { permissionId } from "../utils/permissions";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "grant",
   description:
@@ -37,7 +37,16 @@ export default defineCommand<AragonOSx>({
       description: "PermissionCondition contract gating the permission",
     },
   ],
-  async run(module, { permission, where, who }, { opts, report }) {
+  async run(
+    module: AragonOSx,
+    { permission: permissionArg, where: whereArg, who: whoArg },
+    { opts, report },
+  ) {
+    const conditionValue = unwrap(opts.condition);
+    const permission = String(permissionArg);
+    const where = String(whereArg);
+    const who = unwrap(whoArg);
+
     const dao = module.requireCurrentDAO("grant");
     const target = resolveTarget(module, where, "grant");
     const id = permissionId(permission);
@@ -52,12 +61,12 @@ export default defineCommand<AragonOSx>({
         )
         .send("grant the permission", actions, { noun: "grant" });
 
-    if (opts.condition) {
+    if (conditionValue) {
       return send(
         encodeAction(
           dao.address,
           "grantWithCondition(address,address,bytes32,address)",
-          [target, who, id, opts.condition],
+          [target, who, id, conditionValue],
         ),
       );
     }

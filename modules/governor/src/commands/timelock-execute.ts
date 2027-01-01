@@ -4,7 +4,7 @@ import { callCount, collectBlockActions } from "../utils";
 
 const ZERO_BYTES32 = `0x${"00".repeat(32)}` as const;
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -38,7 +38,11 @@ export default defineCommand<Governor>({
       description: "Salt used when scheduling (default zero)",
     },
   ],
-  async run(module, { timelock, actions }, { opts, interpreters, report }) {
+  async run(
+    module: Governor,
+    { timelock: { value: timelock }, actions },
+    { opts, interpreters, report },
+  ) {
     const { targets, values, calldatas, totalValue } =
       await collectBlockActions("timelock-execute", actions, interpreters, {
         module,
@@ -52,8 +56,8 @@ export default defineCommand<Governor>({
         targets,
         values,
         calldatas,
-        opts.predecessor ?? ZERO_BYTES32,
-        opts.salt ?? ZERO_BYTES32,
+        opts.predecessor?.value ?? ZERO_BYTES32,
+        opts.salt?.value ?? ZERO_BYTES32,
       ],
       // executeBatch is payable: forward the ETH the actions spend
       totalValue > 0n ? { value: totalValue } : undefined,

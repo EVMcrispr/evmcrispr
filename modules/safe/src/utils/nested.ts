@@ -1,7 +1,7 @@
-import type { Address, CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
+import type { CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
 import { ErrorException, phrase, rethrowUnanswered } from "@evmcrispr/sdk";
-
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
 import { isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
 import { getOwners, getSafeVersion, getThreshold } from "./reads";

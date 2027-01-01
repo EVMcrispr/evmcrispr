@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { bytes, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
@@ -12,7 +12,7 @@ import {
 import type Receipts from "..";
 import { resolveBlock } from "../utils/blockContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "block.hash",
   countsOwnArgs: true,
   batchable: false,
@@ -37,14 +37,16 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { block, chain }) {
+  async run(module: Receipts, { block, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     const sealed = await resolveBlock(module, block, chain);
     if (sealed.hash === null) {
       throw new ErrorException(
         `block ${block} is still pending and has no hash yet`,
       );
     }
-    return sealed.hash;
+    return bytes(sealed.hash);
   },
   compile: async (ctx, node): Promise<Operand> => {
     if (node.args.length === 0) {

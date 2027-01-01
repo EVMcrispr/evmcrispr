@@ -30,7 +30,7 @@ import type { TwapReference, TwapSchedule } from "../twap/types";
 import { type TwapNote, watchTwap } from "../twap/watch";
 import { isNative, wrapAction, wrappedNative } from "../utils/wrap";
 
-export default defineCommand<Cow, typeof TWAP_ERRORS>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -122,8 +122,13 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
   errors: TWAP_ERRORS,
   completions: { amount: () => [fieldItem("max")] },
   async run(
-    module,
-    { variable, amount, tokenIn: given, tokenOut },
+    module: Cow,
+    {
+      variable,
+      amount,
+      tokenIn: { value: given },
+      tokenOut: { value: tokenOut },
+    },
     { opts, fail, report },
   ) {
     // Both tokens are parsed here, so this order is refused before any
@@ -141,7 +146,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
       throw new ErrorException(
         "selling the native token for its wrapped token is a wrap: use swaps:wrap",
       );
-    for (const name of ["parts", "every"]) {
+    for (const name of ["parts", "every"] as const) {
       if (opts[name] === undefined)
         throw new ErrorException(`--${name} is required for TWAP orders`);
     }
@@ -214,7 +219,7 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     const schedule: TwapSchedule = {
       sellToken: tokenIn,
       buyToken: tokenOut,
-      receiver: opts.to ?? owner,
+      receiver: opts.to?.value ?? owner,
       partSellAmount: total / parts,
       minPartLimit: min === undefined ? 1n : (min + parts - 1n) / parts,
       t0: integer(opts.start ?? "0", "--start"),
@@ -225,7 +230,8 @@ export default defineCommand<Cow, typeof TWAP_ERRORS>({
     };
     validateSchedule(schedule, block.timestamp);
     await provider.requireDeployment(module);
-    const salt = opts.salt ?? toHex(crypto.getRandomValues(new Uint8Array(32)));
+    const salt =
+      opts.salt?.value ?? toHex(crypto.getRandomValues(new Uint8Array(32)));
     const chainId = await module.getChainId();
     const preflight = offline
       ? undefined

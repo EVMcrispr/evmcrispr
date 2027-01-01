@@ -3,7 +3,7 @@ import type Contracts from "..";
 import { isKnownSet, KNOWN_SETS, type KnownSetName } from "../known";
 import { installKnownSets } from "../known/install";
 
-export default defineCommand<Contracts>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason: "Each contract is created now, by a transaction of its own.",
@@ -21,8 +21,8 @@ export default defineCommand<Contracts>({
     },
   ],
   batchable: false,
-  async run(module, { sets = [] }, { report }) {
-    const names = (sets as string[]).map((name) => {
+  async run(module: Contracts, { sets = [] }, { report }) {
+    const names = sets.map(String).map((name) => {
       if (!isKnownSet(name))
         throw new ErrorException(
           `unknown set ${name}: one of ${KNOWN_SETS.join(", ")}`,

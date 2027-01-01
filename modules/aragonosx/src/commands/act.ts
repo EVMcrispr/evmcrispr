@@ -13,7 +13,7 @@ import { abiAction } from "../utils/encode";
 
 const ZERO_CALL_ID = `0x${"0".repeat(64)}` as Hex;
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -36,7 +36,7 @@ export default defineCommand<AragonOSx>({
       description: "Bitmap of actions allowed to fail (default none)",
     },
   ],
-  async run(module, { block }, { opts, interpreters, report }) {
+  async run(module: AragonOSx, { block }, { opts, interpreters, report }) {
     const dao = module.requireCurrentDAO("act");
 
     // DAO.execute makes the calls: the DAO is `@sender` inside the block.
@@ -48,8 +48,8 @@ export default defineCommand<AragonOSx>({
     const osxActions = asCalls(blockActions, "act");
 
     let callId = ZERO_CALL_ID;
-    if (opts["call-id"]) {
-      const raw = String(opts["call-id"]);
+    if (opts["call-id"]?.value) {
+      const raw = String(opts["call-id"]?.value);
       if (isHex(raw)) {
         if (raw.length > 66) {
           throw new ErrorException(`--call-id must fit in bytes32, got ${raw}`);
@@ -72,7 +72,9 @@ export default defineCommand<AragonOSx>({
         abiAction(dao.address, DAO_ABI, "execute", [
           callId,
           osxActions,
-          opts["allow-failure-map"] ? BigInt(opts["allow-failure-map"]) : 0n,
+          opts["allow-failure-map"]
+            ? BigInt(String(opts["allow-failure-map"]))
+            : 0n,
         ]),
         { noun: "execution" },
       );

@@ -2,7 +2,7 @@
 title: "assert"
 ---
 
-Assert that an on-chain expression satisfies a comparison, on-chain.
+Check value equality or an on-chain condition.
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 
@@ -16,10 +16,10 @@ assert <call> [operator] [expected] [message] [...extra]
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `call` | `expression` | Runtime in smart blocks | A `::!` read or on-chain helper, e.g. `@token(WETH)::!{balanceOf(address)(uint256) @me}` or `@calc!(@balance!(ETH @me) + 1e18)` |
+| `call` | `expression` | Runtime in smart blocks | A value, list, `::!` read or on-chain helper, e.g. `@token(WETH)::!{balanceOf(address)(uint256) @me}` or `@calc!(@balance!(ETH @me) + 1e18)` |
 | `[operator]` | `string` | Build time | Comparison operator: ==, !=, >, <, >=, <=, ~= |
-| `[expected]` | `expression` | Runtime in smart blocks | Expected value — a constant, or another `::!` read/on-chain helper |
-| `[message]` | `string` | Build time | Revert message when the assertion fails |
+| `[expected]` | `expression` | Runtime in smart blocks | A value, list, `::!` read or on-chain helper |
+| `[message]` | `string` | Build time | Message when the assertion fails |
 | `[...extra]` | `any` | Build time | (invalid) trailing tokens — infix expressions must be wrapped in @calc!/@bool! |
 
 ## Options
@@ -32,6 +32,24 @@ assert <call> [operator] [expected] [message] [...extra]
 
 ## Examples
 
+Equality checks every level of a list. A known comparison runs immediately
+and creates no transaction. A list can include live reads. Compare a
+whole array returned by a contract with a list of the expected length.
+The list can go on either side of `==` or `!=`. For example, if
+`$pool` exposes a `values()` view, use
+`assert $pool::!{values()(uint256[])} == [3 5]`. You can also compare
+the results of two views directly, for example
+`assert $old::!{values()(int256[])} == $new::!{values()(uint256[])}`.
+Both views must return the same values in the same order.
+Fixed and dynamic lengths can differ in the declarations at any depth.
+For example, `assert $old::!{rows()(uint256[2][])} == $new::!{rows()(uint256[][])}`
+passes when both views return the same rows and each row has two elements.
+
+```evml
+assert [1 [2 3]] == [1 [2 3]]
+assert [1 [2 3]] != [1 [3 2]] "the order changed"
+```
+
 ```evml
 load lang
 load token
@@ -43,6 +61,10 @@ assert @token(WETH)::!{balanceOf(address)(uint256) @me} >= @token:amount(WETH 10
 # int256 returns compare signed
 set $oracle 0x0102030405060708090a0b0c0d0e0f1011121314
 assert $oracle::!{drift()(int256)} <= -5 "drifted"
+
+# Check a whole tuple, or several outputs in their declared order
+assert $vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]
+assert $vault::!{pair()(int256,uint256)} == [-1 5]
 
 # Select a tuple element with a destructure lens ($ marks the element)
 set $pool 0x44fA8E6f47987339850636F88629646662444217
@@ -112,8 +134,12 @@ assert $a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} == 
 - Operations map by return type: `uint`/`int` support `== != > < >= <= ~=`;
   `address`/`bool`/`bytes32`/`string`/`bytes` support `== !=`. Bool `!=`
   folds into the `EQ 0`/`EQ 1` constraint bound.
-- `~=` needs `--delta` and a constant side; for two live values use
-  `@absDiff!(a b) <= delta`.
+- Signed and unsigned integers compare by value. For example, a live
+  `uint256` always exceeds `-1`, even when its bits match the encoding
+  of signed `-1`. The assertion still checks that the read succeeds.
+- `~=` needs `--delta`. A constant center must fit the live side's range.
+  For two live numbers the assertion compares their absolute difference
+  with the tolerance.
 - `<head>::!{sig(argTypes)(returnTypes) args}` constructs a whole call at
   assertion time via the core's `read`: the head may be any expression (an
   earlier `::!` hop, an on-chain helper, a computed word — e.g.
@@ -137,8 +163,8 @@ assert $a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} == 
   computed on-chain from the earlier payloads' lengths. Four is a hard
   limit because each live value is re-resolved by every offset that
   follows it, so the cost grows with the square.
-- Inside a `batch`, a failed assertion reverts the whole transaction. Run
-  standalone, the assertion is evaluated as a read-only `eth_call`.
+- Inside a `batch`, a failed live assertion reverts the whole transaction. Run
+  standalone, a live assertion is evaluated as a read-only `eth_call`.
 - The two contracts an assertion is built against — the ERC-8211 core that
   judges and the Operations periphery that computes — sit at deterministic
   CREATE2 addresses, identical on every chain, so there is nothing to

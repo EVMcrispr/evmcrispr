@@ -30,4 +30,15 @@ Check whether an array contains an element.
 
 ## On-chain face (@includes!)
 
-Test membership of a typed array, supporting single-word and multiword elements. Generic values use equality of their canonical ABI encodings. Search stops at the first match. Use `@str.includes!` for substring membership.
+Search stops at the first match. The item can be a live value, including
+a parameter of an enclosing callback. As with `==`, signed and unsigned
+integers compare by value, and nested lists and tuples compare in order.
+An integer array requires whole numbers. Text and bytes keep their kinds.
+
+```evml
+load lang
+assert @lang:includes!([-1 5] 5)
+assert @lang:includes!([[1 2] [3 4]] [3 4])
+```
+
+Use `@str.includes!` for substring membership.

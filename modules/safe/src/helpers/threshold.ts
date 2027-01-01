@@ -6,7 +6,7 @@ import { getThreshold, safeAbi } from "../utils";
 import { safeReadParam } from "../utils/onchain";
 import { pendingForRead } from "../utils/pending";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "threshold",
   description: "Signature threshold of a Safe.",
   returnType: "number",
@@ -19,7 +19,9 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { safe }, { interpreters }) {
+  async run(module: Safe, { safe: safeArg }, { interpreters }) {
+    const safe = safeArg?.value;
+
     const target = await module.resolveSafe(safe);
     // What the Safe commands already collected is not on the chain yet.
     const pending = await pendingForRead(

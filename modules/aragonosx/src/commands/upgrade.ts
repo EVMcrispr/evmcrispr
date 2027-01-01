@@ -13,7 +13,7 @@ import {
   withRootGrant,
 } from "../utils/psp";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -43,10 +43,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, params = [] },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, params = [] },
     { opts, interpreters, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
       throw new ErrorException(
@@ -69,7 +71,7 @@ export default defineCommand<AragonOSx>({
     const newVersion = await resolveVersion(
       module,
       plugin.repoAddress,
-      opts.version,
+      opts.version?.value,
     );
 
     if (newVersion.tag.release !== plugin.versionTag.release) {

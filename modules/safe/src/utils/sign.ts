@@ -1,5 +1,4 @@
 import type {
-  Address,
   CommandReport,
   NodesInterpreters,
   Report,
@@ -7,8 +6,8 @@ import type {
   WalletAction,
 } from "@evmcrispr/sdk";
 import { chainName, ErrorException, type Phrase, phrase } from "@evmcrispr/sdk";
-
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
 import {
   type Hex,
   hashTypedData,

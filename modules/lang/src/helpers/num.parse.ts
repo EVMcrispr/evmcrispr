@@ -9,12 +9,13 @@ import {
   type ArgSpec,
   buildCall,
   opCallParam,
+  scaleOf,
 } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem, stringToHex } from "viem";
 import type Lang from "..";
 import { decimalRounding, decimalSignedness, parseDecimal } from "./_decimal";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "num.parse",
   inTitles: true,
   description:
@@ -47,7 +48,13 @@ export default defineHelper<Lang>({
       description: "signed (default) or unsigned",
     },
   ],
-  async run(_, { value, decimals, rounding, signedness }) {
+  async run(
+    _: Lang,
+    { value, decimals, rounding: roundingArg, signedness: signednessArg },
+  ) {
+    const rounding = roundingArg?.value;
+    const signedness = signednessArg?.value;
+
     const result = Num(parseDecimal(value, decimals, rounding, signedness));
     return decimalSignedness(signedness) ? markSignedInteger(result) : result;
   },
@@ -68,7 +75,7 @@ export default defineHelper<Lang>({
     );
     const value = await compileOperand(ctx, node.args[0]);
     const precision = await compileOperand(ctx, node.args[1]);
-    if (precision.cat !== "Uint" || precision.scale)
+    if (precision.cat !== "Uint" || scaleOf(precision))
       throw new ErrorException("Decimal precision must be an unsigned integer");
     const specs: ArgSpec[] = [];
     if (value.kind === "const")

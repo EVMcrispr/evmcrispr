@@ -1,6 +1,7 @@
 import type { CustomArgTypes } from "@evmcrispr/sdk";
 import {
   ErrorException,
+  isTagged,
   readConfigValue,
   tokenSymbolCompletions,
 } from "@evmcrispr/sdk";
@@ -9,7 +10,11 @@ import type { SuperTokenEntry } from "./utils/supertoken";
 
 export const types: CustomArgTypes = {
   supertoken: {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && (input.kind === "Text" || input.kind === "Address")
+          ? input.value
+          : input;
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }

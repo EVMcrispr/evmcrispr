@@ -1,5 +1,13 @@
-import type { Param } from "@evmcrispr/sdk";
-import { asNum, defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import type { Data } from "@evmcrispr/sdk";
+import {
+  asNum,
+  defineHelper,
+  ErrorException,
+  isString,
+  Num,
+  text,
+  unwrap,
+} from "@evmcrispr/sdk";
 import { formatUnits } from "viem";
 import type Http from "..";
 
@@ -82,24 +90,24 @@ function findMatchingBrace(src: string, openIdx: number): number {
 
 /** A number goes between quotes: an amount in base units does not fit the
  *  number of most JSON readers, which would round it. */
-function toJson(value: Param): string {
+function toJson(value: Data): string {
   if (value instanceof Num)
     return `"${value.isInteger() ? value.toBigInt() : value}"`;
   if (typeof value === "bigint" || typeof value === "number")
     return `"${value}"`;
   if (Array.isArray(value)) return `[${value.map(toJson).join(",")}]`;
-  return JSON.stringify(value) ?? "null";
+  return JSON.stringify(unwrap(value)) ?? "null";
 }
 
 /** The value of a `key: number`, with every digit: what reads it decides
  *  whether it can hold them. */
-function toPlainJson(key: string, value: Param): string {
+function toPlainJson(key: string, value: Data): string {
   if (Array.isArray(value))
     return `[${value.map((item) => toPlainJson(key, item)).join(",")}]`;
   const num = asNum(value);
   if (!num) {
     throw new ErrorException(
-      `@json.format: "${key}" must be a number, got ${typeof value === "string" ? `the text "${value}": convert it with \`@num(...)\`` : value}`,
+      `@json.format: "${key}" must be a number, got ${isString(value) ? `the text "${value}": convert it with \`@num(...)\`` : value}`,
     );
   }
   // A fraction ends when its denominator is made of twos and fives only, and
@@ -119,7 +127,7 @@ function toPlainJson(key: string, value: Param): string {
   return formatUnits((num.num * 10n ** BigInt(decimals)) / num.den, decimals);
 }
 
-function buildObject(entries: TemplateEntry[], values: Param[]): string {
+function buildObject(entries: TemplateEntry[], values: Data[]): string {
   if (values.length < entries.length) {
     throw new ErrorException(
       `@json.format: expected ${entries.length} values but got ${values.length}`,
@@ -148,7 +156,7 @@ function buildObject(entries: TemplateEntry[], values: Param[]): string {
   return `{${[...fields].map(([key, value]) => `${JSON.stringify(key)}:${value}`).join(",")}}`;
 }
 
-export default defineHelper<Http>({
+export default defineHelper({
   name: "json.format",
   description:
     "Construct a JSON string from a template and an array of values.",
@@ -166,8 +174,8 @@ export default defineHelper<Http>({
       description: "Values to substitute into template",
     },
   ],
-  async run(_, { template, values }) {
+  async run(_: Http, { template: { value: template }, values }) {
     const entries = parseTemplate(String(template));
-    return buildObject(entries, values);
+    return text(buildObject(entries, values));
   },
 });

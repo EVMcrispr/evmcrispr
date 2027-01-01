@@ -1,7 +1,7 @@
 import "../../setup";
 import { afterAll, beforeAll } from "bun:test";
 import { decode, getCodec } from "@ensdomains/content-hash";
-import type { Num } from "@evmcrispr/sdk";
+import { address, Num } from "@evmcrispr/sdk";
 import { expect, resetAnvil } from "@evmcrispr/test-utils";
 import {
   describeParity,
@@ -145,7 +145,7 @@ describeParity("@ens", {
       run: `@ens:${helper}(${V2_LABEL}.com)`,
       compile: `@ens:${helper}!(${V2_LABEL}.com)`,
       runThrows: runThrows as RegExp,
-      resolvesTo: helper === "expiry" ? "0" : zeroAddress,
+      resolvesTo: helper === "expiry" ? Num(0) : address(zeroAddress),
     })),
     // A record kept on a server would read as if it were not set.
     ...[
@@ -179,9 +179,14 @@ describeParity("@ens", {
       diverges: {
         reason: "raw uint32 bitmap vs decoded fuse names",
         expect: (run, chain) => {
-          const bitmap = Number((chain.v as Num).toBigInt());
-          const names = (run.v as { v: unknown }[]).map((n) => n.v);
-          expect(decodeFuses(bitmap)).to.deep.equal(names);
+          if (!(chain instanceof Num))
+            throw new Error("expected a fuse bitmap");
+          expect(run).to.deep.equal(
+            decodeFuses(Number(chain.toBigInt())).map((value) => ({
+              kind: "Text",
+              value,
+            })),
+          );
         },
       },
     },
@@ -190,7 +195,7 @@ describeParity("@ens", {
       run: `@ens:fuses.of(${NAME})`,
       compile: `@ens:fuses.of!(${NAME})`,
       runThrows: /is not wrapped/,
-      resolvesTo: "0",
+      resolvesTo: Num(0),
     },
     {
       name: "fuses.of of an ENSv2 name: neither face reads the wrapper",
@@ -206,8 +211,17 @@ describeParity("@ens", {
       diverges: {
         reason: "raw encoded content hash bytes vs decoded URI",
         expect: (run, chain) => {
-          const encoded = String(chain.v).slice(2);
-          expect(`${getCodec(encoded)}://${decode(encoded)}`).to.equal(run.v);
+          if (
+            typeof chain !== "object" ||
+            !("kind" in chain) ||
+            chain.kind !== "Bytes"
+          )
+            throw new Error("expected encoded bytes");
+          const encoded = chain.value.slice(2);
+          expect(run).to.deep.equal({
+            kind: "Text",
+            value: `${getCodec(encoded)}://${decode(encoded)}`,
+          });
         },
       },
     },
@@ -256,7 +270,7 @@ describeParity("@ens:fuses.of after a name leaves the wrapper", {
       run: `@ens:fuses.of(${WRAPPED})`,
       compile: `@ens:fuses.of!(${WRAPPED})`,
       runThrows: /is not wrapped/,
-      resolvesTo: "0",
+      resolvesTo: Num(0),
     },
   ],
 });

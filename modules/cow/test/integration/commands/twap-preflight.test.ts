@@ -166,12 +166,9 @@ describe("TWAP > creation preflight", () => {
     );
     // The field is what the script destructures, in USDC base units.
     const { interpreter } = await run(`${small} -?/> BelowMinimum [$minimum]`);
-    expect(
-      interpreter.bindingsManager.getBindingValue(
-        "$minimum",
-        BindingsSpace.USER,
-      ),
-    ).toEqual(Num.fromBigInt(1000000n));
+    expect(interpreter.getBinding("$minimum", BindingsSpace.USER)).toEqual(
+      Num.fromBigInt(1000000n),
+    );
   }, 120000);
 
   it("creates an order with parts below the minimum under --allow-small-parts, keeping the live quote", async () => {
@@ -217,12 +214,7 @@ describe("TWAP > creation preflight", () => {
       `${source("--min 1")} -?/> NoQuote $skipped`,
     );
     expect(actions).toEqual([]);
-    expect(
-      interpreter.bindingsManager.getBindingValue(
-        "$skipped",
-        BindingsSpace.USER,
-      ),
-    ).toBe(true);
+    expect(interpreter.getBinding("$skipped", BindingsSpace.USER)).toBe(true);
   }, 120000);
 
   it("lets a failing quote service through a named capture", async () => {

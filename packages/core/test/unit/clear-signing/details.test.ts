@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
 import { encodeAction } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
+import { rawParam, runtimeValue } from "@evmcrispr/sdk/onchain";
 import { parseAbi } from "viem";
 import {
   abiDetails,
@@ -17,6 +18,7 @@ import type {
 } from "../../../src/clear-signing/types";
 import { ACCOUNT, runTasks } from "../interpreter/tasks";
 
+const live = runtimeValue(rawParam("0x"), { type: "uint256" }, "0x01");
 const A = "0x2222222222222222222222222222222222222222";
 const B = "0x3333333333333333333333333333333333333333";
 const AAVE = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2";
@@ -177,9 +179,7 @@ describe("What a transaction does", () => {
       outputs: [],
       stateMutability: "nonpayable",
     } as const;
-    expect(
-      abiDetails({ to: null, abi, live: [{ kind: "runtime-value" }] }, names),
-    ).toEqual({
+    expect(abiDetails({ to: null, abi, live: [live] }, names)).toEqual({
       title: "f(uint256) on a contract known when it runs",
       fields: [["x", "a value known when it runs"]],
     });
@@ -196,13 +196,16 @@ describe("What a transaction does", () => {
         value: 0n,
       },
     });
-    const live = { kind: "runtime-value" };
     const calls = sentCalls({
       type: "smartBatch",
       plan: {
         chainId: 1,
         account: ACCOUNT,
-        steps: [step([1n]), step([live]), step([1n], live)],
+        steps: [
+          step([1n]),
+          step([live]),
+          step([1n], runtimeValue(rawParam("0x"), { type: "address" }, "0x01")),
+        ],
       },
     } as unknown as Action);
     expect(calls.map((call) => abiDetails(call, names))).toEqual([

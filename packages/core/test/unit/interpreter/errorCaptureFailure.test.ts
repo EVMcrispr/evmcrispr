@@ -34,7 +34,7 @@ describe("Interpreter - error captures on command failures", () => {
     return {
       seen,
       binding: (name: string) =>
-        interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER),
+        interpreter.getBinding(name, BindingsSpace.USER),
       exec: (script: string) =>
         interpreter.interpret(
           script,

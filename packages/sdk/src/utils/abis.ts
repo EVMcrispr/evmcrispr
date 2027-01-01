@@ -4,10 +4,11 @@ import { ErrorException } from "../errors";
 import type { Abi, Address } from "../types";
 import { fetchInTime } from "./fetchInTime";
 import { fetchImplementationAddress } from "./proxies";
+import { addressKey } from "./value";
 
 /** Build the binding key for an ABI entry: `<chainId>:<address>`. */
 export const abiBindingKey = (chainId: number, address: Address): string =>
-  `${chainId}:${getAddress(address)}`;
+  `${chainId}:${addressKey(address)}`;
 
 async function getAbiEntries(address: Address, chainId: number): Promise<Abi> {
   const res = await fetchInTime(

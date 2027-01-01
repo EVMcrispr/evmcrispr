@@ -1,5 +1,10 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  isString,
+  phrase,
+} from "@evmcrispr/sdk";
 import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { encodeFunctionData } from "viem";
@@ -13,7 +18,7 @@ import {
 import { NO_REFERRER, renewerAbi } from "../ethRegistrar";
 import { assertSupportedChain, eth2LDLabel } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -42,7 +47,7 @@ export default defineCommand<Ens>({
         "ERC-20 the renewal is paid in, from the sender: USDC (default) or DAI",
     },
   ],
-  async run(module, { domains, duration }, { opts, report }) {
+  async run(module: Ens, { domains, duration }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const renewers = [
@@ -50,10 +55,14 @@ export default defineCommand<Ens>({
       requireAddress(ethRenewerV1Map, chainId, "ETHRenewerV1"),
     ];
     const paymentToken: Address =
-      opts["payment-token"] ??
+      opts["payment-token"]?.value ??
       requireAddress(defaultPaymentTokenMap, chainId, "USDC");
     const labels = (Array.isArray(domains) ? domains : [domains]).map(
-      (name: string) => (name.includes(".") ? eth2LDLabel(name) : name),
+      (value: unknown) => {
+        if (!isString(value)) throw new ErrorException("Expected an ENS name");
+        const name = String(value);
+        return name.includes(".") ? eth2LDLabel(name) : name;
+      },
     );
     const client = await module.getClient();
 
@@ -84,7 +93,7 @@ export default defineCommand<Ens>({
           address: renewer,
           abi: renewerAbi,
           functionName: "getRenewPrice",
-          args: [label, BigInt(duration), paymentToken],
+          args: [label, BigInt(String(duration)), paymentToken],
         })
         .catch(() => {
           throw new ErrorException(
@@ -117,7 +126,7 @@ export default defineCommand<Ens>({
           args: [
             batch.map((label) => ({
               label,
-              duration: BigInt(duration),
+              duration: BigInt(String(duration)),
               referrer: NO_REFERRER,
             })),
             paymentToken,

@@ -12,6 +12,8 @@ import { abiBindingKey, fetchAbi } from "./abis";
 import { isBoolean, isHexString, isNum, isString } from "./args";
 import { checkedRange, roundExactInteger } from "./checkedArithmetic";
 import { Num } from "./Num";
+import { StringValue } from "./stringValue";
+import { type Data, dataOf, displayAddress, isTagged } from "./value";
 import {
   isFunctionSignature,
   isReadAbiSignature,
@@ -21,7 +23,7 @@ import {
 } from "./web3";
 
 export interface CustomArgType {
-  validate?(argName: string, value: any): void;
+  validate?(argName: string, value: Data): void;
   /** Default completions for arguments of this type. */
   completions?(
     ctx: CompletionContext,
@@ -103,13 +105,15 @@ export interface ArgDef {
   /** Allow a `variable`-typed arg to bind a config variable (`$mod:key`).
    *  Only `set` declares this — config vars are set-only everywhere else. */
   allowConfig?: boolean;
+  /** Accept a destructuring assignment in a variable position. */
+  pattern?: boolean;
   /**
    * Hand the `run` face the unevaluated AST node instead of its value, so
-   * the helper decides when (and whether) to interpret it. Only for helpers
-   * whose meaning IS the evaluation — `@reverts` probes whether a call reverts,
+   * the implementation decides when to interpret it. For example,
+   * `@reverts` probes whether a call reverts,
    * which it cannot observe if the framework resolves the call first and
    * throws. `type` still drives completions and the docs; the value-shape
-   * validation is skipped, since the helper receives a node.
+   * validation is skipped, since the implementation receives a node.
    */
   lazy?: boolean;
 }
@@ -278,6 +282,11 @@ export function isChainGatewayDef(def: ModuleChainDef): def is ChainGatewayDef {
  * ambiguous — passes through unchanged for `validateArgType` to judge.
  */
 export function coerceArgType(value: any, type: ArgType): any {
+  if (
+    value instanceof StringValue &&
+    (type === "string" || (type === "bytes" && value.kind === "Bytes"))
+  )
+    return value.value;
   if (type !== "bytes32") return value;
   let big: bigint;
   if (value instanceof Num) {
@@ -348,13 +357,14 @@ export function validateArgType(
   }
 
   if (!isBuiltinType(type)) {
-    customTypes?.[type]?.validate?.(name, value);
+    customTypes?.[type]?.validate?.(name, dataOf(value));
     return;
   }
 
   switch (type) {
     case "address":
-      if (!isAddress(value)) {
+      if (isTagged(value) && value.kind === "Address") value = value.value;
+      if (typeof value !== "string" || !isAddress(value)) {
         throw new ErrorException(
           `${name} must be a valid address, got ${value}`,
         );
@@ -388,7 +398,7 @@ export function validateArgType(
       }
       break;
     case "bytes32":
-      if (!isHexString(value) || value.length !== 66) {
+      if (!isHexString(value) || String(value).length !== 66) {
         throw new ErrorException(
           `${name} must be a bytes32 hex string, got ${value}`,
         );
@@ -451,26 +461,20 @@ export async function completionsForType(
     case "address":
       return ctx.bindings
         .getAllBindings({ spaceFilters: [BindingsSpace.USER] })
-        .filter(
-          (b) => typeof b.value === "string" && isAddress(b.value as string),
+        .filter((b) =>
+          isTagged(b.value)
+            ? b.value.kind === "Address" && isAddress(b.value.value)
+            : typeof b.value === "string" && isAddress(b.value),
         )
         .map((b) => variableItem(b.identifier));
     case "number":
       return ctx.bindings
         .getAllBindings({ spaceFilters: [BindingsSpace.USER] })
-        .filter((b) => {
-          const v = b.value;
-          if (
-            v instanceof Num ||
-            typeof v === "bigint" ||
-            typeof v === "string"
-          )
-            return isNum(v);
-          if (v && typeof v === "object" && "type" in v) {
-            return (v as { type: string }).type === "NumberLiteral";
-          }
-          return false;
-        })
+        .filter(
+          (b) =>
+            b.type === BindingsSpace.USER &&
+            (isNum(b.value) || b.syntax?.type === "NumberLiteral"),
+        )
         .map((b) => variableItem(b.identifier));
     case "array":
       return [];
@@ -556,8 +560,9 @@ export async function completionsForType(
 
 /** Create a field CompletionItem from a string. */
 export function fieldItem(s: string): CompletionItem {
+  const label = displayAddress(s);
   return {
-    label: isAddress(s) ? `${s.slice(0, 6)}..${s.slice(-4)}` : s,
+    label: isAddress(s) ? `${label.slice(0, 6)}..${label.slice(-4)}` : s,
     insertText: s,
     kind: "field",
     sortPriority: 1,

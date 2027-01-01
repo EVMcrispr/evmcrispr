@@ -1,5 +1,5 @@
 import {
-  coerceArgType,
+  address,
   defineHelper,
   ErrorException,
   NodeType,
@@ -7,6 +7,7 @@ import {
 import {
   compileOperand,
   concatParam,
+  fixedArg,
   hashParamOf,
   isBangHelperNode,
   materializeWord,
@@ -16,14 +17,14 @@ import {
   wordPartParam,
 } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
-import { getAddress, getContractAddress, keccak256, pad } from "viem";
+import { getContractAddress, keccak256, pad } from "viem";
 import type Proxies from "..";
 import { ARACHNID_CREATE2, cloneInitCode } from "../utils";
 
 const isLive = (n: { type: NodeType } | undefined) =>
   !!n && (n.type === NodeType.CallExpression || isBangHelperNode(n));
 
-export default defineHelper<Proxies>({
+export default defineHelper({
   name: "predictClone",
   description:
     "Predicted address of a deterministic ERC-1167 clone deployed with proxies:clone --salt. Pure computation, no chain read.",
@@ -44,13 +45,24 @@ export default defineHelper<Proxies>({
       optional: true,
     },
   ],
-  async run(_module, { implementation, salt, deployer }) {
-    return getContractAddress({
-      opcode: "CREATE2",
-      from: (deployer as Address | undefined) ?? ARACHNID_CREATE2,
-      salt: pad(salt as Hex, { size: 32 }),
-      bytecode: cloneInitCode(implementation as Address),
-    });
+  async run(
+    _module: Proxies,
+    {
+      implementation: { value: implementation },
+      salt: { value: salt },
+      deployer: deployerArg,
+    },
+  ) {
+    const deployer = deployerArg?.value;
+
+    return address(
+      await getContractAddress({
+        opcode: "CREATE2",
+        from: (deployer as Address | undefined) ?? ARACHNID_CREATE2,
+        salt: pad(salt as Hex, { size: 32 }),
+        bytecode: cloneInitCode(implementation as Address),
+      }),
+    );
   },
   // CREATE2: keccak(0xff . deployer . salt . keccak(initcode)) masked to
   // its low 160 bits. Everything but the salt folds at composition, so a
@@ -62,24 +74,27 @@ export default defineHelper<Proxies>({
         "@predictClone! implementation and deployer must be constants — they shape the creation code",
       );
     }
-    const implementation = getAddress(
-      String(await ctx.interpreters.interpretNode(implNode)),
+    const implementation = await fixedArg(
+      ctx,
+      implNode,
+      "@predictClone! implementation",
+      "address",
     );
     const deployer =
       deployerNode === undefined
         ? ARACHNID_CREATE2
-        : getAddress(
-            String(await ctx.interpreters.interpretNode(deployerNode)),
+        : await fixedArg(
+            ctx,
+            deployerNode,
+            "@predictClone! deployer",
+            "address",
           );
     if (!isLive(saltNode)) {
-      const salt = pad(
-        String(
-          coerceArgType(
-            await ctx.interpreters.interpretNode(saltNode),
-            "bytes32",
-          ),
-        ) as Hex,
-        { size: 32 },
+      const salt = await fixedArg(
+        ctx,
+        saltNode,
+        "@predictClone! salt",
+        "bytes32",
       );
       return {
         kind: "const",
@@ -98,6 +113,10 @@ export default defineHelper<Proxies>({
         "@predictClone! could not compile the salt — pass it as a plain constant",
       );
     }
+    if (!["Bytes32", "Int", "Uint"].includes(o.cat))
+      throw new ErrorException(
+        "@predictClone! salt must be a bytes32 or integer",
+      );
     const digest = hashParamOf(
       ctx,
       concatParam(ctx, [

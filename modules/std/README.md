@@ -15,7 +15,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 
 | Command | Description |
 |---------|-------------|
-| [assert](src/commands/assert.md) | Assert that an on-chain expression satisfies a comparison, on-chain. |
+| [assert](src/commands/assert.md) | Check value equality or an on-chain condition. |
 | [batch](src/commands/batch.md) | Group multiple commands into a single transaction. |
 | [def](src/commands/def.md) | Define a user command, helper, on-chain helper (`def @name!`), or module (`def module <name> ( ...defs )`), or return early from a command body (`def return`). |
 | [exec](src/commands/exec.md) | Call a contract function, encoding the arguments from its signature. |
@@ -55,7 +55,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [@gas.estimate](src/helpers/gas.estimate.md) | `number` | Estimate the gas required for a contract call. |
 | [@gas.price](src/helpers/gas.price.md) | `number` | Current gas price in wei. |
 | [@get](src/helpers/get.md) | `any` | Call a read-only contract function and return its result. |
-| [@hash](src/helpers/hash.md) | `bytes32` | Hash a string with keccak256 (default) or sha256, or a hex value as bytes with the `bytes` modes. |
+| [@hash](src/helpers/hash.md) | `bytes32` | Hash UTF-8 text or raw bytes with keccak256 (default) or sha256. An address contributes its 20 bytes. |
 | [@ifElse](src/helpers/ifElse.md) | `any` | A ternary over live reads: `cond ? then : else`, evaluating only the winning branch. Parenthesized ternaries nest as branches. |
 | [@ipfs](src/helpers/ipfs.md) | `string` | Upload text content to IPFS and return the CID. |
 | [@ipfs.get](src/helpers/ipfs.get.md) | `string` | Fetch content from IPFS, verified against its CID, and return it as text. |

@@ -117,7 +117,7 @@ function absorbingInit(
   }
 }
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "reduce",
   description: "Reduce an array to a single value by applying a helper.",
   compileDescription:
@@ -136,7 +136,7 @@ export default defineHelper<Lang>({
     },
     { name: "initial", type: "any", description: "Initial accumulator value" },
   ],
-  async run(_, { arr, fn, initial }) {
+  async run(_: Lang, { arr, fn, initial }) {
     let acc = initial;
     for (const item of arr) {
       acc = await fn(acc, item);

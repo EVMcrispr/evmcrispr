@@ -9,7 +9,7 @@ import type { Address } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
 
-export default defineHelper<Bridges>({
+export default defineHelper({
   name: "fee",
   batchable: false,
   description:
@@ -35,7 +35,19 @@ export default defineHelper<Bridges>({
         "Adapter to quote (default: the best adapter for the token and lane)",
     },
   ],
-  async run(module, { amount, token, destChain, adapter }, { report }) {
+  async run(
+    module: Bridges,
+    {
+      amount,
+      token: { value: token },
+      destChain: destChainArg,
+      adapter: adapterArg,
+    },
+    { report },
+  ) {
+    const destChain = String(destChainArg);
+    const adapter = adapterArg?.toString();
+
     const amountIn = Num(amount).toBigInt();
     if (amountIn <= 0n) {
       throw new ErrorException("<amount> must be greater than zero");

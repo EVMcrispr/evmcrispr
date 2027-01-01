@@ -3,7 +3,7 @@ import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type AragonOSx from "..";
 import { resolveAdapter } from "../plugins/registry";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "approve",
   description: "Approve a multisig proposal.",
@@ -29,10 +29,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, proposalId },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, proposalId },
     { opts, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const { plugin } = module.resolvePlugin(pluginIdentifier, "approve");
     const adapter = resolveAdapter(plugin);
 
@@ -52,7 +54,7 @@ export default defineCommand<AragonOSx>({
         "approve",
         adapter.buildApprove(
           plugin.address,
-          isRuntimeValue(proposalId) ? proposalId : BigInt(proposalId),
+          isRuntimeValue(proposalId) ? proposalId : BigInt(String(proposalId)),
           opts["try-execution"] ?? false,
         ),
         { noun: "approval" },

@@ -5,7 +5,7 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "concat",
   description: "Concatenate arrays together.",
   compileDescription:
@@ -24,7 +24,7 @@ export default defineHelper<Lang>({
       rest: true,
     },
   ],
-  async run(_, { first, rest }) {
+  async run(_: Lang, { first, rest }) {
     return [first, ...rest].flat();
   },
   compile: async (ctx, node) => {

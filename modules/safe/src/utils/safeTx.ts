@@ -1,5 +1,6 @@
-import type { Address, TransactionAction } from "@evmcrispr/sdk";
+import type { TransactionAction } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import {
   encodeFunctionData,
   hashTypedData,

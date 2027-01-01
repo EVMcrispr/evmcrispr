@@ -1,9 +1,11 @@
 import {
+  type Data,
   defineHelper,
   ErrorException,
   NodeType,
   Num,
   naturalCompare,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   OP_SELECTORS,
@@ -26,10 +28,9 @@ import type { Hex } from "viem";
 import type Lang from "..";
 import { wordsArg } from "../utils/onchain";
 
-async function asyncMergeSort(
-  arr: any[],
-  cmp: (a: any, b: any) => Promise<any>,
-): Promise<any[]> {
+type Comparator = (a: Data, b: Data) => Promise<Data | number>;
+
+async function asyncMergeSort(arr: Data[], cmp: Comparator): Promise<Data[]> {
   if (arr.length <= 1) return arr;
   const mid = Math.floor(arr.length / 2);
   // One after the other: `cmp` may be a definition, which has a scope.
@@ -39,11 +40,11 @@ async function asyncMergeSort(
 }
 
 async function asyncMerge(
-  left: any[],
-  right: any[],
-  cmp: (a: any, b: any) => Promise<any>,
-): Promise<any[]> {
-  const result: any[] = [];
+  left: Data[],
+  right: Data[],
+  cmp: Comparator,
+): Promise<Data[]> {
+  const result: Data[] = [];
   let i = 0;
   let j = 0;
   while (i < left.length && j < right.length) {
@@ -78,7 +79,7 @@ function isDirection(v: unknown): v is "asc" | "desc" {
   return v === "asc" || v === "desc";
 }
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "sort",
   description:
     "Sort an array: ascending by default, `desc` for descending, or by a comparator helper.",
@@ -95,7 +96,8 @@ export default defineHelper<Lang>({
         "`asc` (default) or `desc`, or a comparator helper returning a number",
     },
   ],
-  async run(_, { arr, order }) {
+  async run(_: Lang, { arr, order: input }) {
+    const order = unwrap(input);
     if (arr.length > 10_000) {
       throw new ErrorException("@sort: maximum array length is 10,000");
     }

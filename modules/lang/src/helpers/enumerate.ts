@@ -6,7 +6,7 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "enumerate",
   description: "Pair every element of an array with its index.",
   compileDescription:
@@ -19,8 +19,8 @@ export default defineHelper<Lang>({
       description: "Source array",
     },
   ],
-  async run(_, { arr }) {
-    return arr.map((el: unknown, i: number) => [Num(BigInt(i)), el]);
+  async run(_: Lang, { arr }) {
+    return arr.map((el, i: number) => [Num(BigInt(i)), el]);
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 1) {

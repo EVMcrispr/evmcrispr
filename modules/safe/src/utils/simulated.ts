@@ -1,5 +1,6 @@
-import type { Address, NodesInterpreters } from "@evmcrispr/sdk";
+import type { NodesInterpreters } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import {
   encodeAbiParameters,
   type Hex,

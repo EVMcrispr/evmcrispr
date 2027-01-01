@@ -1,11 +1,16 @@
 import { describe, it } from "bun:test";
+import type { Data } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import { expect } from "chai";
 import type { Address, PublicClient } from "viem";
 
 import { getPublicClient } from "../client";
-import { type CompileEnv, compileExpression, runExpression } from "./compile";
-import { type Norm, normalizeRun, sameValue, show } from "./decode";
+import {
+  type CompileEnv,
+  compileExpression,
+  runTypedExpression,
+} from "./compile";
+import { sameValue, show } from "./decode";
 import { installAssertionsCore } from "./install";
 import { resolveValue } from "./resolve";
 
@@ -23,8 +28,7 @@ export interface ParityCase {
    * where the two faces genuinely take different arguments.
    */
   compile: string;
-  /** ABI type of the resolved bytes when the category cannot say — in
-   *  practice any array, e.g. `"address[]"`. */
+  /** Fallback type for a packed result with no collection metadata. */
   decodeAs?: string;
   /** Local helper name (no module prefix, no `!`) this case is about.
    *  Required with `diverges`, which is gated on its `compileDescription`
@@ -37,10 +41,10 @@ export interface ParityCase {
   reverts?: string | RegExp;
   /** The off-chain face throws where the on-chain one succeeds. */
   runThrows?: string | RegExp;
-  /** What the on-chain face gives there, as text. */
-  resolvesTo?: string;
+  /** The typed result expected when only the on-chain face succeeds. */
+  resolvesTo?: Data;
   /** A declared, intentional difference. Fails if the faces AGREE. */
-  diverges?: { reason: string; expect?: (run: Norm, chain: Norm) => void };
+  diverges?: { reason: string; expect?: (run: Data, chain: Data) => void };
 
   timeout?: number;
 }
@@ -179,12 +183,13 @@ export function describeParity(label: string, config: ParityConfig): void {
           throw onchain.error;
         }
 
-        const offchain = await attempt(async () =>
-          normalizeRun(await runExpression(c.run, config)),
-        );
+        const offchain = await attempt(() => runTypedExpression(c.run, config));
         if (c.runThrows) {
           if (c.resolvesTo !== undefined)
-            expect(String(onchain.value?.v)).to.equal(c.resolvesTo);
+            expect(
+              sameValue(onchain.value!, c.resolvesTo),
+              `expected ${show(c.resolvesTo)}, got ${show(onchain.value!)}`,
+            ).to.be.true;
           return expectMessage(
             offchain.error,
             c.runThrows,

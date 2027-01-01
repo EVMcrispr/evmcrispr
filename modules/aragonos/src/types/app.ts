@@ -1,4 +1,5 @@
-import type { Abi, Address } from "@evmcrispr/sdk";
+import type { Abi } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import type { PermissionMap } from "./permission";
 
 /**

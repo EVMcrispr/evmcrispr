@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text, unwrap } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { assertSafeVersion } from "../utils";
 import { approvedResolver } from "../utils/approved";
@@ -54,7 +54,7 @@ const reportCall = ({
   };
 };
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "verify",
   description:
     "Verification report of a Safe transaction or Safe message as JSON: integrity-checked hashes, decoded calls, findings, owner signature checks, on-chain approvals, readiness and competing transactions, with the verdict safe:confirm and safe:execute would reach.",
@@ -89,7 +89,12 @@ export default defineHelper<Safe>({
         "`no-rpc:true` — no network access at all (JSON only); owners, approvals, threshold and nonce stay unchecked",
     },
   ],
-  async run(module, { safe, target, message, abi, "no-rpc": noRpc }) {
+  async run(
+    module: Safe,
+    { safe: { value: safe }, target, message, abi: abiArg, "no-rpc": noRpc },
+  ) {
+    const abi = abiArg?.value;
+
     let abis = {};
     if (abi !== undefined) {
       try {
@@ -100,14 +105,14 @@ export default defineHelper<Safe>({
         );
       }
     }
-    if (noRpc && (typeof target !== "string" || !target.trim().startsWith("{")))
+    if (noRpc && !String(target).trim().startsWith("{"))
       throw new ErrorException(
         "no-rpc:true needs Safe transaction or Safe message JSON; a nonce or hash is looked up on the Safe Transaction Service",
       );
     const { signable, fromService, skipped, competing } = await resolveSignable(
       module,
       safe,
-      target,
+      unwrap(target),
       { message, helperName: "@safe:verify" },
     );
     const client = noRpc ? undefined : await module.getClient();
@@ -135,23 +140,25 @@ export default defineHelper<Safe>({
     // Each fact once: the typed data is the item (and what owners sign),
     // so the item, its signing bytes and the raw calldata are not repeated.
     const { finalHash: _, ...hashes } = report.hashes;
-    return stringifySafeTransaction({
-      kind: signable.kind,
-      ...(signable.kind === "message" && signable.content !== undefined
-        ? { content: signable.content }
-        : {}),
-      typedData: report.typedData,
-      hashes,
-      decodedCalls: report.decodedCalls.map(reportCall),
-      signatures: report.signatures,
-      packedSignatures: report.packedSignatures,
-      chain: report.chain,
-      readiness: report.readiness,
-      findings,
-      verdict: blocking.length ? "blocked" : "pass",
-      requires: requiredOptions(blocking),
-      competing,
-      skippedConfirmations: skipped,
-    });
+    return text(
+      stringifySafeTransaction({
+        kind: signable.kind,
+        ...(signable.kind === "message" && signable.content !== undefined
+          ? { content: signable.content }
+          : {}),
+        typedData: report.typedData,
+        hashes,
+        decodedCalls: report.decodedCalls.map(reportCall),
+        signatures: report.signatures,
+        packedSignatures: report.packedSignatures,
+        chain: report.chain,
+        readiness: report.readiness,
+        findings,
+        verdict: blocking.length ? "blocked" : "pass",
+        requires: requiredOptions(blocking),
+        competing,
+        skippedConfirmations: skipped,
+      }),
+    );
   },
 });

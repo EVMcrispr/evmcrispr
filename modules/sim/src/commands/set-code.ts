@@ -2,7 +2,7 @@ import { defineCommand, ErrorException, passOn } from "@evmcrispr/sdk";
 import type Sim from "..";
 import { rpcPrefix } from "../lib/modes";
 
-export default defineCommand<Sim>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -19,7 +19,10 @@ export default defineCommand<Sim>({
     },
     { name: "bytecode", type: "string", description: "New bytecode to set" },
   ],
-  async run(module, { address, bytecode }) {
+  async run(
+    module: Sim,
+    { address: { value: address }, bytecode: { value: bytecode } },
+  ) {
     if (!module.mode) {
       throw new ErrorException("set-code can only be used inside a fork block");
     }

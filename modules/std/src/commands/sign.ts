@@ -13,7 +13,7 @@ import type Std from "..";
 
 const { VariableIdentifier } = NodeType;
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -38,8 +38,14 @@ export default defineCommand<Std>({
       description: "EIP-712 typed data JSON string",
     },
   ],
-  async run(module, { message }, { opts, node, interpreters, report }) {
-    const typedDataJSON = opts.typed;
+  async run(
+    module: Std,
+    { message: messageArg },
+    { opts, node, interpreters, report },
+  ) {
+    const message = messageArg?.value;
+
+    const typedDataJSON = opts.typed?.value;
     const [varNode] = node.args;
 
     if (varNode.type !== VariableIdentifier) {

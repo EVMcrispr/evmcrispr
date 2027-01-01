@@ -10,7 +10,7 @@ import {
 import {
   assertSmartComparison,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   smartArithmetic,
   smartReadLens,
   snapshotSmartAmount,
@@ -211,7 +211,7 @@ const layerzero: BridgeAdapter = {
           ...req.recipient,
           abiType: { type: "bytes32" },
           operand: { ...req.recipient.operand, cat: "Bytes32" },
-        } as RuntimeValue)
+        } as Live)
       : addressToBytes32(req.recipient);
     const sendParam = {
       dstEid: LZ_EIDS[req.dstChainId],

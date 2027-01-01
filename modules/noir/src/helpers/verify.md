@@ -19,7 +19,7 @@ Verify an UltraHonk proof off-chain against a verification key, with no deployed
 | Name | Type | Description |
 |------|------|-------------|
 | `proof` | `string` | Proof JSON string bound by noir:prove |
-| `vkey` | `string` | Verification key as 0x-hex bytes (from @noir:vkey) |
+| `vkey` | `bytes` | Verification key as 0x-hex bytes (from @noir:vkey) |
 
 <!-- HAND-WRITTEN -->
 

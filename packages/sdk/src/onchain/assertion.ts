@@ -5,18 +5,17 @@
  * calldata. One authority for what an assertion means: the categories,
  * the mirroring, the constraint mapping and the rounding all live here.
  */
-import { isHex, keccak256 } from "viem";
 import { CompileError, ErrorException, NodeError } from "../errors";
 import type { Module } from "../Module";
 import type {
   Action,
-  CallExpressionNode,
   Node,
   NodesInterpreters,
   TransactionAction,
 } from "../types";
-import { isTransactionAction, NodeType } from "../types";
+import { isTransactionAction } from "../types";
 import { checkedRange } from "../utils/checkedArithmetic";
+import { compareSymbol } from "../utils/compare";
 import { Num } from "../utils/Num";
 import { guardAbiInteger } from "./abi-guards";
 import {
@@ -34,18 +33,23 @@ import {
 import {
   arithCombine,
   cmpCombine,
-  compileOperand,
-  compileTopCall,
+  compareInputs,
+  compareOutsideRange,
+  comparisonDigests,
+  comparisonLiteral,
+  compileComparisonInput,
   constOperand,
-  hashParamOf,
+  isTuple,
+  operandNode,
+  scalar,
   scaleOf,
-  stringDigest,
-  UNSIGNED_AGAINST_NEGATIVE,
 } from "./compile";
-import { compileOnchainHelper, isBangHelperNode } from "./dispatch";
-import { constraint, type InputParam } from "./erc8211";
+import { CMP_SYMBOL } from "./composition";
+import { constraint, type InputParam, rawParam, toWord } from "./erc8211";
 import { judged, opJudge, rangedWordJudge, wordJudge } from "./judge";
 import { uncheckedWord } from "./narrow-words";
+import { isLiveArg } from "./reads";
+import { hasSmartCondition } from "./smart-types";
 import type { Category, CompileCtx, CompileHints, Operand } from "./types";
 
 /** Operators each category supports at the top level of an assertion. */
@@ -128,31 +132,23 @@ export function defaultCompileCtx(
   };
 }
 
-/**
- * Compile one side of an assertion. A `::` call is compiled as a top
- * call (so a lens may select a string/bytes value), a `!` helper through
- * the cross-module dispatch, anything else as a plain operand. A failure
- * that carries no location is rethrown as a {@link CompileError} spanning
- * this side's node, so the message points at the expression that broke.
- */
-export async function compileAssertionSide(
-  ctx: CompileCtx,
-  node: Node,
-): Promise<Operand> {
+/** Attach a location to a failure on either side of an assertion. */
+async function assertionInput(ctx: CompileCtx, node: Node) {
   try {
-    if (node.type === NodeType.CallExpression) {
-      return await compileTopCall(ctx, node as CallExpressionNode);
-    }
-    if (isBangHelperNode(node)) {
-      return await compileOnchainHelper(ctx, node);
-    }
-    return await compileOperand(ctx, node);
+    return await compileComparisonInput(ctx, node);
   } catch (err) {
     if (err instanceof NodeError) throw err;
     if (err instanceof ErrorException)
       throw new CompileError(node, err.message);
     throw err;
   }
+}
+
+export async function compileAssertionSide(
+  ctx: CompileCtx,
+  node: Node,
+): Promise<Operand> {
+  return scalar(await assertionInput(ctx, node));
 }
 
 function requireNum(o: Operand & { kind: "const" }, what: string): Num {
@@ -166,6 +162,55 @@ function requireNum(o: Operand & { kind: "const" }, what: string): Num {
  *  word out of range, so the `nav` check would buy nothing. */
 const exactRead = (param: InputParam): InputParam =>
   uncheckedWord(param)?.raw ?? param;
+
+/** Decide known equalities locally. Inside a live branch even a known
+ * failure must wait for the executor to select that branch. */
+export async function prepareAssertion(
+  ctx: CompileCtx,
+  spec: AssertionSpec,
+): Promise<AssertionCompilation | boolean> {
+  const { call, expected, operator } = spec;
+  if (!expected || (operator !== "==" && operator !== "!="))
+    return compileAssertion(ctx, spec);
+  if (spec.delta) throw new ErrorException("--delta requires the ~= operator");
+  let result: Operand;
+  if (!isLiveArg(ctx, call) && !isLiveArg(ctx, expected)) {
+    const [l, r] = await ctx.interpreters.interpretNodes([call, expected]);
+    result = constOperand(compareSymbol(operator, l, r, call, expected));
+  } else {
+    // A helper can return a list too. Decide from the compiled values
+    // and reuse both operands so neither side runs twice.
+    if (!ctx.hints) ctx = { ...ctx, hints: {} };
+    const left = await assertionInput(ctx, call);
+    const right = await assertionInput(ctx, expected);
+    if (
+      !Array.isArray(left) &&
+      !Array.isArray(right) &&
+      (left.kind === "call" || right.kind === "call") &&
+      !isTuple(left) &&
+      !isTuple(right)
+    )
+      return compileAssertion(ctx, {
+        ...spec,
+        call: operandNode(left),
+        expected: operandNode(right),
+      });
+    result = compareInputs(ctx, operator === "==" ? "Eq" : "Ne", left, right);
+  }
+  if (result.kind === "const") {
+    const state = ctx.interpreters.batchContext?.smartState;
+    if (!state || !hasSmartCondition(state)) return result.value === true;
+    result = {
+      kind: "call",
+      cat: "Bool",
+      param: rawParam(toWord(result.value === true ? 1n : 0n)),
+    };
+  }
+  return compileAssertion(ctx, {
+    call: operandNode(result),
+    message: spec.message,
+  });
+}
 
 /**
  * Compile an assertion to its judged param. The subject is always the live
@@ -240,6 +285,7 @@ export async function compileAssertion(
   }
 
   let rhs = await compileAssertionSide(ctx, spec.expected);
+  [lhs, rhs] = [comparisonLiteral(lhs, rhs), comparisonLiteral(rhs, lhs)];
   let op = spec.operator;
   const tolerance =
     spec.delta === undefined
@@ -302,7 +348,7 @@ export async function compileAssertion(
   // ---- both sides live: nested comparison judged EQ 1 ----------------
   if (lhs.kind === "call" && rhs.kind === "call") {
     const fragment = operatorFragment(op, ["Eq", "Ne", "Gt", "Lt", "Ge", "Le"]);
-    const cmp = cmpCombine(ctx, fragment as never, lhs, rhs);
+    const cmp = cmpCombine(ctx, CMP_SYMBOL[op], lhs, rhs);
     if (cmp.kind !== "call") {
       throw new ErrorException(
         "nothing to assert on-chain: the comparison folded to a constant",
@@ -332,6 +378,12 @@ export async function compileAssertion(
   const upscale = (n: Num): Num =>
     scale ? n.mul(Num(10n ** BigInt(scale))) : n;
   const asWord = (n: Num): bigint => boundWord(upscale(n), fragment, n);
+
+  if (category === "Bytes32" && cnst.cat === "Bytes") {
+    const cmp = cmpCombine(ctx, CMP_SYMBOL[op], live, cnst);
+    if (cmp.kind === "call")
+      return done(judged(cmp.param, [constraint("Eq", 1n)], ctx), sides);
+  }
 
   // Booleans fold != into EQ 0 / EQ 1 constraints.
   if (category === "Bool") {
@@ -380,27 +432,15 @@ export async function compileAssertion(
   // resolved envelope is spliced into `hash(bytes)`, whose digest covers
   // the payload itself, not the ABI envelope.
   if (category === "String" || category === "Bytes") {
-    let digest: `0x${string}`;
-    if (category === "String") {
-      if (cnst.cat !== "String") {
-        throw new ErrorException(
-          "a string return must be compared against a string",
-        );
-      }
-      digest = stringDigest(cnst.value as string);
-    } else {
-      if (
-        (cnst.cat !== "Bytes" && cnst.cat !== "Bytes32") ||
-        typeof cnst.value !== "string" ||
-        !isHex(cnst.value)
-      ) {
-        throw new ErrorException(
-          "a bytes return must be compared against a hex value",
-        );
-      }
-      digest = keccak256(cnst.value);
-    }
-    const hashed = hashParamOf(ctx, live.param);
+    if (category === "String" && cnst.cat !== "String")
+      throw new ErrorException(
+        "a string return must be compared against a string",
+      );
+    if (category === "Bytes" && cnst.cat !== "Bytes" && cnst.cat !== "Bytes32")
+      throw new ErrorException(
+        "a bytes return must be compared against a hex value",
+      );
+    const [hashed, { paramData: digest }] = comparisonDigests(ctx, live, cnst);
     if (fragment === "Eq") {
       return done(judged(hashed, [constraint("Eq", digest)], ctx), sides);
     }
@@ -410,21 +450,24 @@ export async function compileAssertion(
   // Word categories.
   let expectedWord: bigint;
   switch (category) {
-    case "Uint": {
-      // Round first: `x >= -0.5` is `x >= 0`, a perfectly good unsigned
-      // bound, while `x <= -0.5` stays negative and is rejected below.
+    case "Uint":
+    case "Int": {
+      // Check the bound after scaling and predicate-preserving rounding.
       expectedWord = asWord(requireNum(cnst, "the expected value"));
-      if (expectedWord < 0n) {
-        throw new ErrorException(UNSIGNED_AGAINST_NEGATIVE);
+      if (!isApprox) {
+        const param = compareOutsideRange(
+          ctx,
+          CMP_SYMBOL[op],
+          live,
+          cnst,
+          expectedWord,
+        );
+        if (param)
+          return done(judged(param, [constraint("Eq", 1n)], ctx), sides);
       }
+      checkedRange(expectedWord, category === "Int");
       break;
     }
-    case "Int":
-      expectedWord = checkedRange(
-        asWord(requireNum(cnst, "the expected value")),
-        true,
-      );
-      break;
     case "Address": {
       if (cnst.cat !== "Address") {
         throw new ErrorException(

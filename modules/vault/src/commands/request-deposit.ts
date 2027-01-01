@@ -4,6 +4,7 @@ import {
   LONGEST_WAIT_SECONDS,
   phrase,
   tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   approvalsFor,
@@ -17,7 +18,7 @@ import { requireAsyncDeposit } from "../erc7540";
 import { requestReader } from "../follow";
 import { rejectNative } from "../utils/amounts";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "request-deposit",
   primaryCall: -1,
@@ -53,12 +54,16 @@ export default defineCommand<Vault>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  async run(module, { assets, vault }, { opts, report }) {
+  async run(
+    module: Vault,
+    { assets, vault: { value: vault } },
+    { opts, report },
+  ) {
     rejectNative(vault);
     const amount = parseAmount(assets, module);
     await requireAsyncDeposit(module, vault);
     const owner = await module.getSender();
-    const controller = opts.controller ?? owner;
+    const controller = unwrap(opts.controller) ?? owner;
     const asset = await vaultAsset(module, vault);
     const action = encodeAction(
       vault,

@@ -5,6 +5,7 @@ import {
   encodeOrElse,
   encodePick,
   firstWordParam,
+  fixedArg,
   isLiveArg,
   rawParam,
   staticCallParam,
@@ -21,7 +22,6 @@ import {
   type Hex,
   hashMessage,
   hashTypedData,
-  isHex,
   parseAbi,
   type TypedDataDomain,
   verifyMessage,
@@ -64,7 +64,7 @@ const ERC1271_ABI = parseAbi([
 // The ERC-1271 magic value, left-aligned in the returned bytes4 word.
 const ERC1271_MAGIC = `0x1626ba7e${"00".repeat(28)}` as Hex;
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "sigValid",
   description:
     "Verify a signature against an expected signer address. Auto-detects EIP-712 typed data (JSON) vs. plain message.",
@@ -91,7 +91,14 @@ export default defineHelper<Std>({
       description: "Hex-encoded signature to verify",
     },
   ],
-  async run(_, { address, data, signature }) {
+  async run(
+    _: Std,
+    {
+      address: { value: address },
+      data: { value: data },
+      signature: { value: signature },
+    },
+  ) {
     const sig = signature as Hex;
     const addr = address as Hex;
     try {
@@ -136,8 +143,11 @@ export default defineHelper<Std>({
         "@sigValid! signer and message must be constants",
       );
     }
-    const address = getAddress(
-      String(await ctx.interpreters.interpretNode(addrNode)),
+    const address = await fixedArg(
+      ctx,
+      addrNode,
+      "@sigValid! signer",
+      "address",
     );
     const data = String(await ctx.interpreters.interpretNode(dataNode));
     const typed = tryParseTypedData(data);
@@ -154,20 +164,14 @@ export default defineHelper<Std>({
     let sigConst: Hex | null = null;
     if (isLiveArg(ctx, sigNode)) {
       const o = await compileOperand(ctx, sigNode);
-      if (o.kind !== "call" || (o.cat !== "Bytes" && o.cat !== "String")) {
+      if (o.kind !== "call" || o.cat !== "Bytes") {
         throw new ErrorException(
           "@sigValid! a live signature must resolve a bytes value",
         );
       }
       sigParam = o.param;
     } else {
-      const v = await ctx.interpreters.interpretNode(sigNode);
-      if (typeof v !== "string" || !isHex(v)) {
-        throw new ErrorException(
-          "@sigValid! signature must be a hex bytes value",
-        );
-      }
-      sigConst = v as Hex;
+      sigConst = await fixedArg(ctx, sigNode, "@sigValid! signature", "bytes");
     }
 
     const client = await ctx.module.getClient();

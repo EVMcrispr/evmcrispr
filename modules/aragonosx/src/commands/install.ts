@@ -12,7 +12,7 @@ import {
 } from "../utils/psp";
 import { resolveRepoAddress } from "../utils/repos";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -43,10 +43,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { variable, repo, params = [] },
+    module: AragonOSx,
+    { variable, repo: repoArg, params = [] },
     { opts, interpreters, report },
   ) {
+    const repo = String(repoArg);
+
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
       throw new ErrorException(
@@ -60,7 +62,11 @@ export default defineCommand<AragonOSx>({
     const client = await module.getClient();
 
     const repoAddress = await resolveRepoAddress(module, repo);
-    const version = await resolveVersion(module, repoAddress, opts.version);
+    const version = await resolveVersion(
+      module,
+      repoAddress,
+      opts.version?.value,
+    );
 
     const data = await setupData(
       module,

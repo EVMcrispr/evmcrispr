@@ -64,6 +64,22 @@ describe("arithmetic and bytes parity gaps", () => {
       }),
     ).rejects.toThrow("numeric");
   });
+  test("a packed word payload compares to its exact bytes", async () => {
+    const bytes = encodeAbiParameters(
+      [{ type: "uint256" }, { type: "uint256" }],
+      [2n, 1n],
+    );
+    for (const expression of [
+      "@reverse!([1 2])",
+      "@orElse!(@reverse!([1 2]) @reverse!([2 1]))",
+    ]) {
+      const compared = await resolve(
+        `@bool!(${expression} == ${bytes})`,
+        "bool",
+      );
+      expect(compared.value).toBe(true);
+    }
+  });
   test("nested bytes equality compares the entire payload", async () => {
     await installConstantMock(
       client,

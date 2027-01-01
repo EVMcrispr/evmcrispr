@@ -7,8 +7,10 @@
 import {
   ErrorException,
   type FetchContext,
+  isHexString,
   Num,
   fetchArtifact as sdkFetchArtifact,
+  unwrap,
 } from "@evmcrispr/sdk";
 
 export type { FetchContext };
@@ -123,6 +125,7 @@ export function fetchArtifact(
  * with snarkjs `input.json` files (pasted or fetched).
  */
 export function parseProveInputs(value: unknown): Record<string, unknown> {
+  value = unwrap(value);
   if (typeof value === "string") {
     let parsed: unknown;
     try {
@@ -155,7 +158,8 @@ export function parseProveInputs(value: unknown): Record<string, unknown> {
         `circom:prove: --inputs entries must be [name value] pairs, got ${JSON.stringify(entry)}`,
       );
     }
-    const [name, signal] = entry;
+    const [key, signal] = entry;
+    const name = unwrap(key);
     if (typeof name !== "string" || name === "") {
       throw new ErrorException(
         `circom:prove: --inputs signal names must be strings, got ${name}`,
@@ -172,6 +176,7 @@ export function parseProveInputs(value: unknown): Record<string, unknown> {
 }
 
 function toSignalValue(value: unknown, name: string): unknown {
+  value = unwrap(value);
   if (Array.isArray(value)) {
     return value.map((v) => toSignalValue(v, name));
   }
@@ -184,9 +189,10 @@ function toSignalValue(value: unknown, name: string): unknown {
     }
     return String(value);
   }
-  if (typeof value === "string") {
+  if (typeof value === "string" || isHexString(value)) {
+    const input = String(value);
     // snarkjs expects decimal; convert hex strings up front.
-    return /^0x[0-9a-fA-F]+$/.test(value) ? BigInt(value).toString() : value;
+    return /^0x[0-9a-fA-F]+$/.test(input) ? BigInt(input).toString() : input;
   }
   try {
     const num = Num(value);

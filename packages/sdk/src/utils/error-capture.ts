@@ -5,6 +5,7 @@ import type { BindingsManager } from "../BindingsManager";
 import { isChainFailure, RevertError } from "../errors";
 import type { ErrorCaptureNode } from "../types";
 import { BindingsSpace } from "../types";
+import { abiValues } from "./abiNumbers";
 import { findDeclaredError, MAX_CAUSE_DEPTH } from "./declaredErrors";
 import { applyDestructure } from "./destructure";
 import type { ErrorCaptureSources } from "./error-signatures";
@@ -14,6 +15,7 @@ import {
   STANDARD_ERROR_ABI,
   selectCaptureErrorAbis,
 } from "./error-signatures";
+import { bytes, type Data, text } from "./value";
 
 export type {
   DeclaredErrorEntry,
@@ -242,7 +244,7 @@ interface ClauseOutcome {
   readonly capture: ErrorCaptureNode;
   readonly matched: boolean;
   /** Values a matching clause destructures. */
-  readonly args: readonly unknown[];
+  readonly args: readonly Data[];
   /** Context name for destructure diagnostics. */
   readonly label: string;
 }
@@ -269,7 +271,7 @@ function noMatch(capture: ErrorCaptureNode): ClauseOutcome {
 function matchErrorAbi(
   abi: AbiError,
   revertData: `0x${string}`,
-): readonly unknown[] | undefined {
+): readonly Data[] | undefined {
   if (
     revertData.slice(0, 10).toLowerCase() !== errorSelector(abi).toLowerCase()
   )
@@ -278,7 +280,7 @@ function matchErrorAbi(
     const decoded = decodeErrorResult({ abi: [abi], data: revertData });
     // viem decodes the Solidity builtins whatever ABI it is given.
     if (decoded.errorName !== abi.name) return undefined;
-    return decoded.args ?? [];
+    return abiValues(abi.inputs, decoded.args ?? []);
   } catch {
     return undefined;
   }
@@ -298,7 +300,7 @@ function genericOutcome(
     return {
       capture,
       matched: true,
-      args: [failure.declaredMessage],
+      args: [text(failure.declaredMessage)],
       label: "error",
     };
   }
@@ -307,7 +309,14 @@ function genericOutcome(
     return {
       capture,
       matched: true,
-      args: decoded.args,
+      args:
+        decoded.errorName === "Unknown"
+          ? [bytes(failure.revertData)]
+          : abiValues(
+              (decoded.errorName === "Panic" ? PANIC_ABI : STANDARD_ERROR_ABI)
+                .inputs,
+              decoded.args,
+            ),
       label: `error ${decoded.errorName}`,
     };
   }
@@ -315,7 +324,7 @@ function genericOutcome(
     failure.error instanceof Error
       ? failure.error.message
       : "transaction reverted";
-  return { capture, matched: true, args: [reason], label: "error" };
+  return { capture, matched: true, args: [text(reason)], label: "error" };
 }
 
 /**

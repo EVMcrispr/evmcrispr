@@ -1,9 +1,11 @@
 import {
   defineHelper,
   ErrorException,
+  bytes as evmlBytes,
   fieldItem,
   isHexString,
   isNum,
+  isString,
   Num,
 } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
@@ -25,9 +27,9 @@ function toBytes(v: unknown): string {
     return toHex(v.toBigInt());
   }
   if (typeof v === "bigint") return toHex(v);
-  if (typeof v === "string") {
-    if (isHexString(v)) return v;
-    return toHex(v);
+  if (isString(v)) {
+    if (isHexString(v)) return String(v);
+    return toHex(String(v));
   }
   if (isNum(v)) return toHex(Num(v).toBigInt());
   throw new ErrorException("Cannot convert value to bytes");
@@ -89,7 +91,7 @@ function requireWord(o: Operand, helper: string): Operand {
   return o;
 }
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "bytes",
   description:
     "Convert a value to hex bytes, force UTF-8 encoding, or perform a bitwise operation.",
@@ -115,13 +117,15 @@ export default defineHelper<Std>({
   completions: {
     b: () => ["&", "|", "xor", "<<", ">>", "utf8"].map(fieldItem),
   },
-  async run(_, { a, b, c }) {
-    if (b === undefined) return toBytes(a);
-    if (b === "utf8") return toHex(String(a));
+  async run(_: Std, { a, b: bArg, c }) {
+    const b = bArg?.value;
+
+    if (b === undefined) return evmlBytes(toBytes(a));
+    if (b === "utf8") return evmlBytes(toHex(String(a)));
     if (c !== undefined) {
       const l = BigInt(toBytes(a));
       const r = BigInt(toBytes(c));
-      return toHex(bitwiseOp(l, b, r));
+      return evmlBytes(toHex(bitwiseOp(l, b, r)));
     }
     throw new ErrorException(
       "@bytes expects 1 arg (conversion), 2 with utf8, or 3 (bitwise)",

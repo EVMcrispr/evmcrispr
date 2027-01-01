@@ -2,7 +2,7 @@ import { defineHelper, Num } from "@evmcrispr/sdk";
 import type Giveth from "..";
 import { requireGivpower, stakableBalance } from "../utils/givpower";
 
-export default defineHelper<Giveth>({
+export default defineHelper({
   name: "stakable",
   batchable: false,
   description:
@@ -16,7 +16,9 @@ export default defineHelper<Giveth>({
       description: "Account to inspect (defaults to the connected account)",
     },
   ],
-  async run(module, { account }, { interpreters }) {
+  async run(module: Giveth, { account: accountArg }, { interpreters }) {
+    const account = accountArg?.value;
+
     const { chainId, giv } = await requireGivpower(module);
     const owner = account ?? (await module.getConnectedAccount(true));
     return Num.fromBigInt(

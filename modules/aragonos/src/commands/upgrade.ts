@@ -19,7 +19,7 @@ import { _aragonEns } from "../helpers/aragonEns";
 import { REPO_ABI, SEMANTIC_VERSION_REGEX } from "../utils";
 import { getModuleDAO } from "../utils/commands";
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "upgrade",
   description: "Upgrade an installed Aragon app to a new version.",
@@ -38,13 +38,18 @@ export default defineCommand<AragonOS>({
     },
   ],
   async run(
-    module,
-    { apmRepo: rawApmRepo, newAppAddress: rawNewAppAddress },
+    module: AragonOS,
+    { apmRepo: rawApmRepoArg, newAppAddress: rawNewAppAddress },
     { report },
   ) {
+    const rawApmRepo = String(rawApmRepoArg);
+
     const client = await module.getClient();
 
-    let newAppAddress = rawNewAppAddress;
+    let newAppAddress =
+      isRuntimeValue(rawNewAppAddress) || rawNewAppAddress === undefined
+        ? rawNewAppAddress
+        : String(rawNewAppAddress);
 
     const dao = getModuleDAO(module);
 
@@ -100,7 +105,9 @@ export default defineCommand<AragonOS>({
         address: repoAddr,
         abi: REPO_ABI,
         functionName: "getBySemanticVersion",
-        args: [newAppAddress.split(".").map((s: string) => parseInt(s, 10))],
+        args: [
+          newAppAddress.split(".").map(Number) as [number, number, number],
+        ],
       });
     } else if (!isRuntimeValue(newAppAddress) && !isAddress(newAppAddress)) {
       throw new ErrorException(

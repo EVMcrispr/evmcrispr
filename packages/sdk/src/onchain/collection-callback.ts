@@ -1,4 +1,4 @@
-import { type AbiParameter, encodeAbiParameters, type Hex } from "viem";
+import { type AbiParameter, encodeAbiParameters } from "viem";
 import { ErrorException } from "../errors";
 import { type HelperFunctionNode, type Node, NodeType } from "../types";
 import { encodeParams } from "../utils/encoders";
@@ -14,11 +14,7 @@ import { convertible } from "./def-types";
 import { compileDefCall, lookupOnchainDef } from "./defs";
 import { compileDirectCollectionCallback } from "./direct-callback";
 import { rawParam } from "./erc8211";
-import {
-  abiDescriptor,
-  encodeExpression,
-  expressionsAddress,
-} from "./expressions";
+import { abiDescriptor } from "./expressions";
 import { GraphBuilder } from "./graph";
 import type { CompileCtx, Operand } from "./types";
 
@@ -164,15 +160,7 @@ export async function compileCollectionCallback(
     ),
     output,
   );
-  const callback: CollectionCallback = {
-    target: expressionsAddress(ctx),
-    selector: "0x00000000",
-    arguments: `(${inputs.map(abiDescriptor).join(",")})`,
-    constants: inputs.map(() => "0x" as Hex),
-    first: 0n,
-    second: inputs.length > 1 ? 1n : 0n,
-    expression: encodeExpression(graph.build(result)),
-  };
+  const callback = graph.callback(inputs, result);
   return {
     callback,
     callbackSpec: { kind: "value", value: callback as never },
@@ -186,18 +174,8 @@ export function abiEqualityCallback(
   type: AbiParameter,
 ): ArgSpec {
   const graph = new GraphBuilder(ctx);
-  const hashes = [0, 1].map((i) =>
-    graph.operation("hash", [graph.wrap(graph.parameter(type, i))], "uint256"),
-  );
+  const hashes = [0, 1].map((i) => graph.abiHash(graph.parameter(type, i)));
   const result = graph.operation("eq", hashes, "bool");
-  const callback: CollectionCallback = {
-    target: expressionsAddress(ctx),
-    selector: "0x00000000",
-    arguments: `(${abiDescriptor(type)},${abiDescriptor(type)})`,
-    constants: ["0x", "0x"],
-    first: 0n,
-    second: 1n,
-    expression: encodeExpression(graph.build(result)),
-  };
+  const callback = graph.callback([type, type], result);
   return { kind: "value", value: callback as never };
 }

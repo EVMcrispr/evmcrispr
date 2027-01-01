@@ -4,12 +4,13 @@ import {
   fieldItem,
   functionName,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import type AragonOS from "..";
 import { getDAOAppIdentifiers } from "../utils";
 import { batchForwarderActions } from "../utils/forwarders";
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "act",
   description:
@@ -46,7 +47,13 @@ export default defineCommand<AragonOS>({
         .filter((id) => id.includes("agent"))
         .map(fieldItem),
   },
-  async run(module, { agent, target, signature, params }, { report }) {
+  async run(
+    module: AragonOS,
+    { agent: { value: agent }, target: targetArg, signature, params },
+    { report },
+  ) {
+    const target = unwrap(targetArg);
+
     const execAction = encodeAction(target, signature, params);
     return report
       .task(

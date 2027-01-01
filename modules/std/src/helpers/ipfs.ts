@@ -1,9 +1,9 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text as evmlText } from "@evmcrispr/sdk";
 import type Std from "..";
 
 const IPFS_VAR_NAME = "ipfsJwt";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "ipfs",
   description: "Upload text content to IPFS and return the CID.",
   returnType: "string",
@@ -14,7 +14,7 @@ export default defineHelper<Std>({
       description: "Content to upload",
     },
   ],
-  async run(module, { text }) {
+  async run(module: Std, { text: { value: text } }) {
     const jwt = module.getConfigBinding(IPFS_VAR_NAME);
 
     if (!jwt) {
@@ -63,6 +63,6 @@ export default defineHelper<Std>({
       );
     }
 
-    return IpfsHash;
+    return evmlText(IpfsHash);
   },
 });

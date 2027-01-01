@@ -1,7 +1,11 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  address as evmlAddress,
+} from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 
-export default defineHelper<AragonOSx>({
+export default defineHelper({
   name: "plugin",
   description:
     "Resolve a plugin repo subdomain to its address within the connected DAO.",
@@ -20,7 +24,10 @@ export default defineHelper<AragonOSx>({
         "Instance index when multiple plugins share a subdomain (0 = first)",
     },
   ],
-  async run(module, { pluginName, index: rawIndex }) {
+  async run(
+    module: AragonOSx,
+    { pluginName: { value: pluginName }, index: rawIndex },
+  ) {
     const index = rawIndex === undefined ? 0 : Number(rawIndex);
     if (!Number.isInteger(index) || index < 0) {
       throw new ErrorException(
@@ -29,6 +36,6 @@ export default defineHelper<AragonOSx>({
     }
 
     const { plugin } = module.resolvePlugin(pluginName, "@plugin()", index);
-    return plugin.address;
+    return evmlAddress(plugin.address);
   },
 });

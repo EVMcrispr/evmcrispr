@@ -1,5 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
 import { defineModule } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { commands, configs, events, helpers } from "./_generated";
 import { types } from "./argTypes";
 import type { DaoContext } from "./dao";

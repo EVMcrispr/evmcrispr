@@ -14,7 +14,7 @@ import { arrayArg, typedValueOperand } from "../utils/genericCollections";
 
 import { predicateCallback } from "../utils/predicates";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "find",
   description:
     "First element that satisfies the predicate; no match is an error.",
@@ -33,7 +33,7 @@ export default defineHelper<Lang>({
       description: "Predicate helper returning bool",
     },
   ],
-  async run(_, { arr, fn }) {
+  async run(_: Lang, { arr, fn }) {
     for (const item of arr) {
       const passes = asCondition(
         await fn(item),

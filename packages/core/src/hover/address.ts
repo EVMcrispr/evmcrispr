@@ -1,12 +1,12 @@
-import type { Address } from "@evmcrispr/sdk";
 import {
   type AddressInfo,
   classifyAddress,
+  address as evmlAddress,
   nativeAmount,
   type VerifiedContractInfo,
   viemChainById,
 } from "@evmcrispr/sdk";
-import type { Chain, PublicClient } from "viem";
+import type { Address, Chain, PublicClient } from "viem";
 import { getAddress } from "viem";
 
 import type { HoverInfo } from "./types";
@@ -22,9 +22,6 @@ const addressCache = new Map<
   { expires: number; value: HoverInfo | null }
 >();
 const addressInflight = new Map<string, Promise<HoverInfo | null>>();
-
-const addressKey = (chainId: number | undefined, address: Address) =>
-  `${chainId ?? "?"}:${getAddress(address)}`;
 
 function readAddrCache(key: string): HoverInfo | null | undefined {
   const entry = addressCache.get(key);
@@ -245,13 +242,15 @@ export async function getAddressHoverInfo(
   chainId: number | undefined,
 ): Promise<HoverInfo | null> {
   let address: Address;
+  let key: string;
   try {
-    address = getAddress(rawAddress);
+    const target = evmlAddress(rawAddress);
+    address = target.checksum;
+    key = `${chainId ?? "?"}:${target.key}`;
   } catch {
     return null;
   }
 
-  const key = addressKey(chainId, address);
   const cached = readAddrCache(key);
   if (cached !== undefined) return cached;
 

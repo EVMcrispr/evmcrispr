@@ -1,3 +1,4 @@
+import { displayAddress } from "@evmcrispr/sdk/host";
 import { CheckIcon, Square2StackIcon } from "@heroicons/react/24/outline";
 import makeBlockie from "ethereum-blockies-base64";
 import { useEffect, useState } from "react";
@@ -22,7 +23,7 @@ export function CopyHex({ value }: { value: string }) {
       title={name}
       onClick={() => {
         void navigator.clipboard
-          ?.writeText(value)
+          ?.writeText(displayAddress(value))
           .then(() => setCopied(true))
           .catch(() => {});
       }}
@@ -43,7 +44,7 @@ export function CopyHex({ value }: { value: string }) {
 export function HexChip({ value }: { value: string }) {
   return (
     <span
-      title={value}
+      title={displayAddress(value)}
       className="not-prose inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-(--radius) bg-surface-active px-1 align-top font-mono text-caption font-medium text-fg"
     >
       {isAddressHex(value) && (

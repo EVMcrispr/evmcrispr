@@ -1,5 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
 import { fetchGraphql } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { getAddress } from "viem";
 import type { RawPlugin } from "./types";
 

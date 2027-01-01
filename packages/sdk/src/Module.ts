@@ -14,12 +14,13 @@ import type {
   ModuleContext,
   ModuleData,
   NodesInterpreters,
-  UserBinding,
 } from "./types";
 import { BindingsSpace, resolveCommand, resolveHelper } from "./types";
 import { substituteConfigDefault } from "./utils/configVars";
+import type { Param } from "./utils/encoders";
 import { experimentalDisabledMessage } from "./utils/experimental";
 import type { ArgType, ConfigDef, CustomArgTypes } from "./utils/schema";
+import { moduleValue, type Value } from "./utils/value";
 
 export abstract class Module {
   readonly name: string;
@@ -168,7 +169,7 @@ export abstract class Module {
       this.buildConfigVar(name),
       BindingsSpace.USER,
     );
-    if (set !== undefined && set !== null) return set;
+    if (set !== undefined && set !== null) return moduleValue(set);
     if (def.default === undefined) return undefined;
     return substituteConfigDefault(def.default, this.name, name, vars);
   }
@@ -221,7 +222,7 @@ export abstract class Module {
 
   /** Set a variable of the script, as `set $name value` does: for a command
    *  that stores what it made in a `variable` argument. */
-  setVariable(name: string, value: NonNullable<UserBinding["value"]>): void {
+  setVariable(name: string, value: Param | Value): void {
     this.bindingsManager.setBinding(
       name,
       value,

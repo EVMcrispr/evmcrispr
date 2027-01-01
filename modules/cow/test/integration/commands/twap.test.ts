@@ -159,7 +159,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     findReference(
       client,
       100,
-      interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER),
+      interpreter.getBinding(name, BindingsSpace.USER),
     );
   const balance = (account: Address) =>
     client.readContract({
@@ -317,10 +317,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       false,
     );
     const state = JSON.parse(
-      statusInterpreter.bindingsManager.getBindingValue(
-        "$status",
-        BindingsSpace.USER,
-      ) as string,
+      statusInterpreter.getBinding("$status", BindingsSpace.USER) as string,
     );
     expect(state.schedule).toBe("expired");
     expect(state.filled).toBe("none");
@@ -511,7 +508,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     // Each clause carries its own flag, left by the last iteration: sDAI
     // sold for itself. The two tokens it could sell left no refusal at all.
     const flag = (name: string) =>
-      dry.interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER);
+      dry.interpreter.getBinding(name, BindingsSpace.USER);
     expect([flag("$same"), flag("$small"), flag("$empty")]).toEqual([
       true,
       false,
@@ -751,22 +748,16 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     );
     expect(refused.actions).toEqual([]);
     expect(
-      refused.interpreter.bindingsManager.getBindingValue(
-        "$parts",
-        BindingsSpace.USER,
-      ),
+      refused.interpreter.getBinding("$parts", BindingsSpace.USER),
     ).toEqual(Num.fromBigInt(3n));
     const flagged = await run(
       inSafe(`${tooSmall} -?/> Unfunded $skipped`),
       false,
     );
     expect(flagged.actions).toEqual([]);
-    expect(
-      flagged.interpreter.bindingsManager.getBindingValue(
-        "$skipped",
-        BindingsSpace.USER,
-      ),
-    ).toBe(true);
+    expect(flagged.interpreter.getBinding("$skipped", BindingsSpace.USER)).toBe(
+      true,
+    );
     // A valid order inside a collecting block (no send context) is handed
     // through untouched and the flag reads false.
     const prepared = await run(
@@ -775,10 +766,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     );
     expect(prepared.actions.length).toBeGreaterThan(0);
     expect(
-      prepared.interpreter.bindingsManager.getBindingValue(
-        "$skipped",
-        BindingsSpace.USER,
-      ),
+      prepared.interpreter.getBinding("$skipped", BindingsSpace.USER),
     ).toBe(false);
     expect(plannedTwap(prepared.actions).params).toBeDefined();
   });
@@ -817,10 +805,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     ].join("\n");
   const simStatus = (interpreter: Interpreter) =>
     JSON.parse(
-      interpreter.bindingsManager.getBindingValue(
-        "$simStatus",
-        BindingsSpace.USER,
-      ) as string,
+      interpreter.getBinding("$simStatus", BindingsSpace.USER) as string,
     );
 
   it("creates a TWAP inside sim:fork without wallet signing or live API submission", async () => {

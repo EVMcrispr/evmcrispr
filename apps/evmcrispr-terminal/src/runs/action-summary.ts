@@ -22,6 +22,7 @@ import {
 } from "viem";
 import * as viemChains from "viem/chains";
 import { chains as appChains } from "../config/rpc";
+import { shortenAddress } from "../utils/web3";
 
 /** The chain's definition: the app's own (module chains included), else
  *  viem's. */
@@ -38,7 +39,7 @@ function chainOf(chainId: number | undefined): Chain | undefined {
 /** An address in short. Without one there is nothing to shorten: `none`
  *  says what that means where it is shown. */
 export function shortAddress(value: string | undefined, none = "") {
-  return value ? `${value.slice(0, 6)}…${value.slice(-4)}` : none;
+  return value ? shortenAddress(value) : none;
 }
 
 export function chainLabel(chainId: number): string {

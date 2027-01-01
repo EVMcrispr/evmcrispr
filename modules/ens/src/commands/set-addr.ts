@@ -1,12 +1,12 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import { smartAddressBytes } from "@evmcrispr/sdk/onchain";
 import type Ens from "..";
 import { v2Name, v2Resolver } from "../ethRegistry";
 import { COIN_TYPE_ETH, dnsName, SET_ADDRESS } from "../permissionedResolver";
 import { assertSupportedChain, getNode, getRegistryResolver } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-addr",
   description: "Set the address record of an ENS name.",
@@ -27,7 +27,13 @@ export default defineCommand<Ens>({
         "ENSIP-9/11 coin type (defaults to 60, ETH; e.g. @coinType(optimism); only EVM-style addresses are supported)",
     },
   ],
-  async run(module, { name, address, coinType }, { report }) {
+  async run(
+    module: Ens,
+    { name: { value: name }, address: addressArg, coinType },
+    { report },
+  ) {
+    const address = unwrap(addressArg);
+
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();

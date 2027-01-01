@@ -22,6 +22,7 @@ import {
   getRecipientAddress,
   recordDonation,
 } from "../utils/graphql";
+import { projectSlugs } from "../utils/projectSlugs";
 import { saveOnGiveth } from "../utils/record";
 import { sendNow } from "../utils/tx";
 
@@ -38,7 +39,7 @@ function parseAmounts(value: unknown, count: number): bigint[] {
   return Array.from({ length: count }, () => amount);
 }
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -88,25 +89,12 @@ export default defineCommand<Giveth>({
     },
   ],
   async run(
-    module,
-    { amount, token, projects },
+    module: Giveth,
+    { amount, token: { value: token }, projects },
     { opts, interpreters, report },
   ) {
     const viaContract = Array.isArray(projects);
-    const slugs = (viaContract ? projects : [projects]) as string[];
-    if (slugs.length === 0) {
-      throw new ErrorException("<projects> must not be empty");
-    }
-    for (const slug of slugs) {
-      if (typeof slug !== "string" || !slug) {
-        throw new ErrorException(
-          `<projects> must contain project slugs, got ${slug}`,
-        );
-      }
-    }
-    if (new Set(slugs).size !== slugs.length) {
-      throw new ErrorException("<projects> contains duplicate slugs");
-    }
+    const slugs = projectSlugs(viaContract ? projects : [projects]);
     if (!viaContract && Array.isArray(amount)) {
       throw new ErrorException(
         "<amount> must be a single number when donating to a single project",

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { defineCommand, defineHelper, defineModule } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  defineHelper,
+  defineModule,
+  text,
+} from "@evmcrispr/sdk";
 import "../../setup.js";
 import { createEvml } from "../../../src/evml/tag";
 
@@ -17,7 +22,7 @@ const slow = (name: string, switchesChain = false) =>
       log.push(`${name} starts`);
       await Bun.sleep(1);
       log.push(`${name} ends`);
-      return name;
+      return text(name);
     },
   });
 

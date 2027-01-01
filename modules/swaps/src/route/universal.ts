@@ -1,7 +1,7 @@
 import { described, ErrorException, encodeAction } from "@evmcrispr/sdk";
 import {
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   smartAbiParameters,
   smartDataAction,
   smartFunctionData,
@@ -62,7 +62,7 @@ const exactOutParams = parseAbiParameters(
   `(address currencyOut, ${PATH_KEYS} path, uint128 amountOut, uint128 amountInMaximum)`,
 );
 
-type Input = Hex | RuntimeValue;
+type Input = Hex | Live;
 
 const same = (a: Address, b: Address) => a.toLowerCase() === b.toLowerCase();
 

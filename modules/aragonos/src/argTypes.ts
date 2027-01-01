@@ -1,5 +1,5 @@
 import type { CustomArgTypes } from "@evmcrispr/sdk";
-import { ErrorException, fieldItem } from "@evmcrispr/sdk";
+import { ErrorException, fieldItem, isTagged } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { isAddress } from "viem";
 import { cloneDao, loadDao } from "./dao";
@@ -17,8 +17,12 @@ import {
 
 export const types: CustomArgTypes = {
   dao: {
-    validate(name, value) {
-      if (typeof value !== "string" && !isAddress(value)) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && (input.kind === "Address" || input.kind === "Text")
+          ? input.value
+          : input;
+      if (typeof value !== "string") {
         throw new ErrorException(
           `${name} must be a string or address, got ${value}`,
         );
@@ -65,8 +69,10 @@ export const types: CustomArgTypes = {
     },
   },
   app: {
-    validate(name, value) {
-      if (!isAddress(value)) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && input.kind === "Address" ? input.value : input;
+      if (typeof value !== "string" || !isAddress(value)) {
         throw new ErrorException(
           `${name} must be a valid address, got ${value}`,
         );
@@ -77,7 +83,9 @@ export const types: CustomArgTypes = {
     },
   },
   repo: {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && input.kind === "Text" ? input.value : input;
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }
@@ -89,7 +97,11 @@ export const types: CustomArgTypes = {
     },
   },
   permission: {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && (input.kind === "Text" || input.kind === "Bytes")
+          ? input.value
+          : input;
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }

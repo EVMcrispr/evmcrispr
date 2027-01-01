@@ -4,13 +4,14 @@ import {
   encodeAction,
   Num,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, type SmartAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-units",
   description:
@@ -37,7 +38,14 @@ export default defineCommand<Superfluid>({
       description: "GDA pool address",
     },
   ],
-  async run(module, { units, member, pool }, { report }) {
+  async run(
+    module: Superfluid,
+    { units, member: memberArg, pool: poolArg },
+    { report },
+  ) {
+    const member = unwrap(memberArg);
+    const pool = unwrap(poolArg);
+
     await requireCore(module);
     let parsed: SmartAmount;
     try {

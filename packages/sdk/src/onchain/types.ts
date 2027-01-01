@@ -39,9 +39,11 @@ export type Scale = number;
 export type Operand =
   | {
       kind: "const";
+      /** A bare hex literal takes its meaning from the comparison. */
+      hexLiteral?: true;
       cat: Category;
+      /** A number holds its mathematical value and its unit together. */
       value: Num | boolean | string;
-      scale?: Scale;
     }
   | {
       kind: "call";

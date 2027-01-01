@@ -8,7 +8,6 @@ import {
   installAssertionsCore,
   installConstantMock,
   resolveValue,
-  show,
 } from "@evmcrispr/test-utils/onchain";
 import type { Address } from "viem";
 import { encodeAbiParameters, keccak256 } from "viem";
@@ -17,10 +16,6 @@ import { helpers } from "../../../src/_generated";
 /**
  * Bytes built on-chain by one face and consumed by another.
  *
- * A single word (an address, a number, a bytes32) has no byte form of its own:
- * `abi.encode` gives 32 bytes and `abi.encodePacked` gives the type's width,
- * and their digests and lengths differ. So no bytes consumer takes a word.
- * The script names the encoder, and the encoder's result feeds the consumer.
  * These cases pin that the composition runs on a real EVM and agrees with the
  * off-chain face, whose digests come from viem rather than from the contracts.
  */
@@ -112,164 +107,139 @@ describeParity("@lang preimages", {
     // ---- @hash!: the digest of an explicit preimage ------------------
     {
       name: "hash digests the ABI encoding of a live address",
-      run: `@hash(@abi.encode("address" ${OWNER}) bytes)`,
-      compile: `@hash!(@abi.encode!("address" ${OWNER}) bytes)`,
+      run: `@hash(@abi.encode("address" ${OWNER}))`,
+      compile: `@hash!(@abi.encode!("address" ${OWNER}))`,
     },
     {
       name: "hash digests the packed bytes of a live address",
-      run: `@hash(@abi.encodePacked("address" ${OWNER}) bytes)`,
-      compile: `@hash!(@abi.encodePacked!("address" ${OWNER}) bytes)`,
+      run: `@hash(@abi.encodePacked("address" ${OWNER}))`,
+      compile: `@hash!(@abi.encodePacked!("address" ${OWNER}))`,
     },
     {
       name: "hash digests several packed values",
-      run: `@hash(@abi.encodePacked("address,uint256,uint16" ${OWNER} ${SMALL} 7) bytes)`,
-      compile: `@hash!(@abi.encodePacked!("address,uint256,uint16" ${OWNER} ${SMALL} 7) bytes)`,
+      run: `@hash(@abi.encodePacked("address,uint256,uint16" ${OWNER} ${SMALL} 7))`,
+      compile: `@hash!(@abi.encodePacked!("address,uint256,uint16" ${OWNER} ${SMALL} 7))`,
     },
     {
       name: "hash digests the ABI encoding of a live array",
-      run: `@hash(@abi.encode("uint256[]" ${ARR}) bytes)`,
-      compile: `@hash!(@abi.encode!("uint256[]" ${ARR}) bytes)`,
+      run: `@hash(@abi.encode("uint256[]" ${ARR}))`,
+      compile: `@hash!(@abi.encode!("uint256[]" ${ARR}))`,
     },
     {
       name: "hash digests the ABI encoding of a live string beside a word",
-      run: `@hash(@abi.encode("string,address" ${SYMBOL} ${OWNER}) bytes)`,
-      compile: `@hash!(@abi.encode!("string,address" ${SYMBOL} ${OWNER}) bytes)`,
+      run: `@hash(@abi.encode("string,address" ${SYMBOL} ${OWNER}))`,
+      compile: `@hash!(@abi.encode!("string,address" ${SYMBOL} ${OWNER}))`,
     },
     {
       name: "hash digests the bytes a call returns",
-      run: `@hash(${BLOB} bytes)`,
-      compile: `@hash!(${BLOB} bytes)`,
+      run: `@hash(${BLOB})`,
+      compile: `@hash!(${BLOB})`,
     },
     {
       name: "hash digests a concatenation",
-      run: `@hash(@bytes.concat(${BLOB} 0x1234) bytes)`,
-      compile: `@hash!(@bytes.concat!(${BLOB} 0x1234) bytes)`,
+      run: `@hash(@bytes.concat(${BLOB} 0x1234))`,
+      compile: `@hash!(@bytes.concat!(${BLOB} 0x1234))`,
     },
     {
       name: "hash digests deployed code",
-      run: `@hash(@contracts:codeAt(${WXDAI}) bytes)`,
-      compile: `@hash!(@contracts:codeAt!(${WXDAI}) bytes)`,
+      run: `@hash(@contracts:codeAt(${WXDAI}))`,
+      compile: `@hash!(@contracts:codeAt!(${WXDAI}))`,
     },
     {
       name: "hash computes sha256 over an encoding",
-      run: `@hash(@abi.encode("address" ${OWNER}) bytes-sha256)`,
-      compile: `@hash!(@abi.encode!("address" ${OWNER}) bytes-sha256)`,
+      run: `@hash(@abi.encode("address" ${OWNER}) sha256)`,
+      compile: `@hash!(@abi.encode!("address" ${OWNER}) sha256)`,
     },
     {
       name: "hash folds a constant",
-      run: "@hash(0x1234 bytes)",
-      compile: "@hash!(0x1234 bytes)",
+      run: "@hash(0x1234)",
+      compile: "@hash!(0x1234)",
     },
     {
       name: "hash folds an encoder over constants",
-      run: `@hash(@abi.encode("address" ${HOLDER}) bytes)`,
-      compile: `@hash!(@abi.encode!("address" ${HOLDER}) bytes)`,
+      run: `@hash(@abi.encode("address" ${HOLDER}))`,
+      compile: `@hash!(@abi.encode!("address" ${HOLDER}))`,
     },
     // ---- a word with a width of its own: address and bytesN ---------------
     {
       // Off-chain an address is its 20 bytes, so on-chain the short form
       // hashes those same 20 bytes.
-      name: "hash in bytes mode digests the 20 bytes of a live address",
-      run: `@hash(${OWNER} bytes)`,
-      compile: `@hash!(${OWNER} bytes)`,
+      name: "hash digests the 20 bytes of a live address",
+      run: `@hash(${OWNER})`,
+      compile: `@hash!(${OWNER})`,
     },
     {
-      name: "hash in bytes-sha256 mode digests the 20 bytes of a live address",
-      run: `@hash(${OWNER} bytes-sha256)`,
-      compile: `@hash!(${OWNER} bytes-sha256)`,
+      name: "sha256 digests the 20 bytes of a live address",
+      run: `@hash(${OWNER} sha256)`,
+      compile: `@hash!(${OWNER} sha256)`,
     },
     {
-      name: "hash in bytes mode digests the 32 bytes of a live bytes32",
-      run: `@hash(${ID} bytes)`,
-      compile: `@hash!(${ID} bytes)`,
+      name: "hash digests the 32 bytes of a live bytes32",
+      run: `@hash(${ID})`,
+      compile: `@hash!(${ID})`,
     },
     {
-      name: "hash in bytes-sha256 mode digests the 32 bytes of a live bytes32",
-      run: `@hash(${ID} bytes-sha256)`,
-      compile: `@hash!(${ID} bytes-sha256)`,
+      name: "sha256 digests the 32 bytes of a live bytes32",
+      run: `@hash(${ID} sha256)`,
+      compile: `@hash!(${ID} sha256)`,
     },
     {
-      name: "hash in bytes mode digests the 4 bytes of a live bytes4",
-      run: `@hash(${SELECTOR} bytes)`,
-      compile: `@hash!(${SELECTOR} bytes)`,
+      name: "hash digests the 4 bytes of a live bytes4",
+      run: `@hash(${SELECTOR})`,
+      compile: `@hash!(${SELECTOR})`,
     },
     {
-      name: "hash in bytes mode digests an address selected by a lens",
-      run: `@hash(${OWNER} bytes)`,
-      compile: `@hash!(${PAIR}[_ $] bytes)`,
+      name: "hash digests an address selected by a lens",
+      run: `@hash(${OWNER})`,
+      compile: `@hash!(${PAIR}[_ $])`,
     },
     {
-      name: "hash in bytes mode digests an address element of a live array",
-      run: `@hash(@at(${ADDRS} 1) bytes)`,
-      compile: `@hash!(@at!(${ADDRS} 1) bytes)`,
+      name: "hash digests an address element of a live array",
+      run: `@hash(@at(${ADDRS} 1))`,
+      compile: `@hash!(@at!(${ADDRS} 1))`,
     },
     {
       name: "hash of a hash digests the 32 digest bytes",
-      run: `@hash(@hash(${SYMBOL}) bytes)`,
-      compile: `@hash!(@hash!(${SYMBOL}) bytes)`,
+      run: `@hash(@hash(${SYMBOL}))`,
+      compile: `@hash!(@hash!(${SYMBOL}))`,
     },
     {
       name: "the short form of an address is its packed encoding",
-      run: `@hash(${OWNER} bytes)`,
-      compile: `@hash!(@abi.encodePacked!("address" ${OWNER}) bytes)`,
-    },
-    {
-      // Read as text an address would be its hex spelling, which the chain
-      // does not have. The off-chain face does hash that spelling.
-      name: "hash refuses an address in the default text mode and names bytes",
-      helper: "hash",
       run: `@hash(${OWNER})`,
-      compile: `@hash!(${OWNER})`,
-      refuses:
-        /reads its argument as text in `keccak256` mode, and this one is an address: write @hash!\(… bytes\) to hash its 20 bytes$/,
-    },
-    {
-      name: "hash refuses a bytes32 in sha256 mode and names bytes-sha256",
-      helper: "hash",
-      run: `@hash(${ID} sha256)`,
-      compile: `@hash!(${ID} sha256)`,
-      refuses:
-        /this one is a bytes32 \(32 bytes\): write @hash!\(… bytes-sha256\) to hash its 32 bytes$/,
+      compile: `@hash!(@abi.encodePacked!("address" ${OWNER}))`,
     },
     {
       // A number has no width of its own: 0x1234 is two bytes off-chain and
       // a uint256 is 32 on-chain. The encoder stays mandatory.
-      name: "hash refuses a uint256 in bytes mode and names both preimages",
+      name: "hash refuses a uint256 and names both preimages",
       helper: "hash",
-      run: `@hash(${SMALL} bytes)`,
-      compile: `@hash!(${SMALL} bytes)`,
+      run: `@hash(${SMALL})`,
+      compile: `@hash!(${SMALL})`,
       refuses:
-        /got uint256\. It has two byte forms.*@hash!\(@abi\.encode!\("uint256" …\) bytes\).*@hash!\(@abi\.encodePacked!\("uint256" …\) bytes\)/,
+        /got uint256\. It has two byte forms.*@hash!\(@abi\.encode!\("uint256" …\)\).*@hash!\(@abi\.encodePacked!\("uint256" …\)\)/,
     },
     {
-      name: "hash refuses a bool in bytes mode and names both preimages",
+      name: "hash refuses a bool and names both preimages",
       helper: "hash",
-      run: `@hash(${FLAG} bytes)`,
-      compile: `@hash!(${FLAG} bytes)`,
+      run: `@hash(${FLAG})`,
+      compile: `@hash!(${FLAG})`,
       refuses:
-        /got bool\. It has two byte forms.*@hash!\(@abi\.encode!\("bool" …\) bytes\)/,
+        /got bool\. It has two byte forms.*@hash!\(@abi\.encode!\("bool" …\)\)/,
     },
     {
-      name: "hash refuses a number produced by a nested helper in bytes mode",
+      name: "hash refuses a number produced by a nested helper",
       helper: "hash",
-      run: `@hash(@at(${ARR} 0) bytes)`,
-      compile: `@hash!(@at!(${ARR} 0) bytes)`,
-      refuses: "its nested helper resolves a single word",
+      run: `@hash(@at(${ARR} 0))`,
+      compile: `@hash!(@at!(${ARR} 0))`,
+      refuses: "got uint256",
     },
     {
       name: "hash refuses an array and names its encoding",
       helper: "hash",
-      run: `@hash(${ARR} bytes)`,
-      compile: `@hash!(${ARR} bytes)`,
+      run: `@hash(${ARR})`,
+      compile: `@hash!(${ARR})`,
       refuses:
-        /got uint256\[\]\. Its bytes are its ABI encoding: write @hash!\(@abi\.encode!\("uint256\[\]" …\) bytes\)\.$/,
-    },
-    {
-      name: "hash refuses a string in bytes mode",
-      helper: "hash",
-      run: `@hash(${SYMBOL} bytes)`,
-      compile: `@hash!(${SYMBOL} bytes)`,
-      refuses: "this one is a string: write @hash!(… keccak256)",
+        /got uint256\[\]\. Its bytes are its ABI encoding: write @hash!\(@abi\.encode!\("uint256\[\]" …\)\)\.$/,
     },
     {
       name: "hash refuses an unknown algorithm",
@@ -324,7 +294,7 @@ describeParity("@lang preimages", {
 });
 
 /**
- * One address, two preimages. In bytes mode the address itself is its 20
+ * One address, two preimages. The address itself is its 20
  * bytes, the same as its packed encoding; the 32-byte ABI word is a different
  * digest and has to be asked for. Each is checked against viem's own keccak
  * over bytes built here, not against the other face.
@@ -341,20 +311,23 @@ describe("@lang preimages > one word, two digests", () => {
     const env = { module: "lang", core, operators };
     const digestOf = async (expression: string) => {
       const { operand } = await compileExpression(expression, env);
-      return show(
-        await resolveValue(client, operand as Operand, {
-          core: core as Address,
-        }),
-      );
+      const value = await resolveValue(client, operand as Operand, {
+        core: core as Address,
+      });
+      if (
+        typeof value !== "object" ||
+        !("kind" in value) ||
+        value.kind !== "Bytes"
+      )
+        throw new Error("expected a digest");
+      return value.value;
     };
 
-    const short = await digestOf(`@hash!(${OWNER} bytes)`);
+    const short = await digestOf(`@hash!(${OWNER})`);
     const packed = await digestOf(
-      `@hash!(@abi.encodePacked!("address" ${OWNER}) bytes)`,
+      `@hash!(@abi.encodePacked!("address" ${OWNER}))`,
     );
-    const encoded = await digestOf(
-      `@hash!(@abi.encode!("address" ${OWNER}) bytes)`,
-    );
+    const encoded = await digestOf(`@hash!(@abi.encode!("address" ${OWNER}))`);
 
     // The short form is the address's own 20 bytes: viem's keccak over them,
     // and the same digest the packed encoder gives.

@@ -1,6 +1,6 @@
 import { type Address, isAddress } from "viem";
 import type { Module } from "../Module";
-import { isRuntimeValue, type RuntimeValue } from "../onchain/smart-types";
+import { isRuntimeValue, type Live } from "../onchain/smart-types";
 import {
   chainLabel,
   outsideText,
@@ -81,7 +81,16 @@ export type Said<T extends string> = [NamesIn<T>] extends [never]
 
 /** What may be put in a text. `undefined` leaves nothing, for a part that may
  *  be missing. */
+import {
+  type Bytes,
+  isTagged,
+  type Text,
+  type Address as TypedAddress,
+} from "./value";
 export type Given =
+  | Text
+  | TypedAddress
+  | Bytes
   | string
   | bigint
   | number
@@ -89,7 +98,7 @@ export type Given =
   | undefined
   | Num
   | Phrase
-  | RuntimeValue
+  | Live
   | readonly Given[];
 
 type Values<T extends string> = [NamesIn<T>] extends [never]
@@ -175,7 +184,8 @@ const LONGEST_HEX = 66;
 
 /** The text of a value in a text, cleaned. This is the one place where a value
  *  that somebody else may have written becomes part of a box. */
-export function shown(value: unknown, name: string): Phrase {
+export function shown(raw: unknown, name: string): Phrase {
+  const value = isTagged(raw) ? raw.value : raw;
   return new Phrase((module) => {
     if (value instanceof Phrase) return Phrase.read(value, module);
     if (value === undefined || value === "") return "";
@@ -189,6 +199,7 @@ export function shown(value: unknown, name: string): Phrase {
         ]),
         module,
       );
+
     if (typeof value === "string") {
       if (value.length > LONGEST_HEX && /^0x[0-9a-f]*$/i.test(value))
         return `${value.slice(0, LONGEST_HEX)}…`;

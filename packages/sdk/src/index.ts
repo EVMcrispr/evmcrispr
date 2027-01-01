@@ -5,7 +5,7 @@
  * that run scripts use is in `@evmcrispr/sdk/host`, and what only the SDK's
  * own code uses is not exported.
  */
-export type { Abi, Address, Chain } from "viem";
+export type { Abi, Chain } from "viem";
 export { BindingsManager } from "./BindingsManager";
 export { EvmlModule } from "./EvmlModule";
 export {
@@ -89,7 +89,10 @@ export type {
 export type { ActionOutcome, WatchContext } from "./types/outcomes";
 export type { CommandReport, Report } from "./types/report";
 export type { Reading, Stage, Task } from "./types/task";
-export { preserveAbiReturnNumbers } from "./utils/abiNumbers";
+export {
+  abiResult,
+  abiValues,
+} from "./utils/abiNumbers";
 export { abiBindingKey, fetchAbi } from "./utils/abis";
 export {
   type AddressInfo,
@@ -184,6 +187,7 @@ export { defineModule, type ModuleDefinition } from "./utils/defineModule";
 export { encodeBatchExecute } from "./utils/delegated-batch";
 export { described, descriptionOf } from "./utils/described";
 export {
+  coerceAbiArgs,
   coerceAbiValue,
   encodeAction,
   encodeCalldata,
@@ -306,6 +310,7 @@ export {
   utcLabel,
   wallTime,
 } from "./utils/stages";
+export { stringValue } from "./utils/stringValue";
 export {
   type AddressRef,
   type AmountRef,
@@ -364,6 +369,21 @@ export {
   transactionFeeOpts,
   transactionValue,
 } from "./utils/transaction-options";
+export {
+  type Address,
+  address,
+  type Bool,
+  type Bytes,
+  bytes,
+  type Data,
+  dataOf,
+  isTagged,
+  type Text,
+  text,
+  tupleNames,
+  unwrap,
+  type Value,
+} from "./utils/value";
 export { splitReadAbiSignature } from "./utils/web3";
 export {
   fetchGraphql,

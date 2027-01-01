@@ -1,5 +1,6 @@
-import type { Address, ModuleContext } from "@evmcrispr/sdk";
+import type { ModuleContext } from "@evmcrispr/sdk";
 import { defineModule, ErrorException } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { commands, configs, events, helpers } from "./_generated";
 import { types } from "./argTypes";
 import { countPlugins, resolvePluginInfo } from "./dao";

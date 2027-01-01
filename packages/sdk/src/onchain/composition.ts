@@ -184,6 +184,8 @@ export function checkCmp(op: CmpOpName, l: Category, r: Category): Check {
   ) {
     return no("cannot compare an address with a number");
   }
+  if (l !== r && (l === "Bytes32" || r === "Bytes32"))
+    return no("cannot compare bytes32 with a non-bytes value");
   if (
     (l === "Address" ||
       l === "Bytes32" ||

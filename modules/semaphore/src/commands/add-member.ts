@@ -4,7 +4,7 @@ import { isRuntimeValue, smartValueElement } from "@evmcrispr/sdk/onchain";
 import type Semaphore from "..";
 import { parseGroupId, requireSemaphore } from "../utils/semaphore";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "add-member",
   description:
@@ -19,7 +19,7 @@ export default defineCommand<Semaphore>({
     { name: "to", type: "keyword" },
     { name: "group", type: "number", runtime: true, description: "Group id" },
   ],
-  async run(module, { commitment, group }, { report }) {
+  async run(module: Semaphore, { commitment, group }, { report }) {
     const { address } = await requireSemaphore(module);
     const groupId = isRuntimeValue(group) ? group : parseGroupId(group);
     if (isRuntimeValue(commitment) && /\[\]$/.test(commitment.abiType.type)) {

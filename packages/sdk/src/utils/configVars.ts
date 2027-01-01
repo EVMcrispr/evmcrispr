@@ -4,6 +4,7 @@ import type { ExecutionOrigin, ModuleData } from "../types";
 import { BindingsSpace } from "../types";
 import type { Param } from "./encoders";
 import type { ConfigDef } from "./schema";
+import { moduleValue } from "./value";
 
 // ---------------------------------------------------------------------------
 // Central resolution + access control for module config variables
@@ -112,7 +113,7 @@ export function readConfigValue(
   vars?: Record<string, string | number>,
 ): Param | undefined {
   const set = bindings.getBindingValue(`$${module}:${key}`, BindingsSpace.USER);
-  if (set !== undefined && set !== null) return set;
+  if (set !== undefined && set !== null) return moduleValue(set);
   const def = getConfigDef(bindings, module, key);
   if (def?.default === undefined) return undefined;
   return substituteConfigDefault(def.default, module, key, vars);

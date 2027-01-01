@@ -4,13 +4,14 @@ import {
   ErrorException,
   encodeAction,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { smartFunctionData } from "@evmcrispr/sdk/onchain";
 import { type AbiFunction, parseAbiItem } from "viem";
 import type Proxies from "..";
 import { ADMIN_SLOT, IMPLEMENTATION_SLOT, readSlotAddress } from "../utils";
 
-export default defineCommand<Proxies>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "upgrade",
   description:
@@ -39,7 +40,18 @@ export default defineCommand<Proxies>({
       rest: true,
     },
   ],
-  async run(module, { proxy, implementation, signature, params }, { report }) {
+  async run(
+    module: Proxies,
+    {
+      proxy: { value: proxy },
+      implementation: implementationArg,
+      signature,
+      params,
+    },
+    { report },
+  ) {
+    const implementation = unwrap(implementationArg);
+
     const data = signature
       ? smartFunctionData(module, {
           abi: [

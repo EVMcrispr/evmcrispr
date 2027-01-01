@@ -22,7 +22,7 @@ import {
 } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "lock",
   description:
@@ -45,7 +45,7 @@ export default defineCommand<Giveth>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount, rounds }, { interpreters, report }) {
+  async run(module: Giveth, { amount, rounds }, { interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
     if (parsed === "max" && getSmartCompileContext(module))
       throw new ErrorException(

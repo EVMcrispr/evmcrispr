@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
 import { rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import {
   buildCall,
@@ -10,7 +10,7 @@ import type Lang from "..";
 import { indexedNav, indexParam } from "../utils/genericCollections";
 import { byteSource, stringArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.split",
   inTitles: true,
   description:
@@ -37,11 +37,11 @@ export default defineHelper<Lang>({
         "Segment to select instead of the whole array: zero-based from the start, or negative from the end (-1 = last, -2 = second-last, and so on)",
     },
   ],
-  async run(_, { s, delim, index }) {
+  async run(_: Lang, { s: { value: s }, delim: { value: delim }, index }) {
     if (String(delim).length === 0)
       throw new ErrorException("@str.split delimiter must be non-empty");
     const parts = String(s).split(String(delim));
-    if (index === undefined) return parts;
+    if (index === undefined) return parts.map(text);
     const i = Number(index);
     const at = i < 0 ? parts.length + i : i;
     if (!Number.isInteger(i) || at < 0 || at >= parts.length) {
@@ -49,7 +49,7 @@ export default defineHelper<Lang>({
         `@str.split index ${index} is out of range for ${parts.length} segments`,
       );
     }
-    return parts[at];
+    return text(parts[at]);
   },
   compile: async (ctx, node) => {
     if (node.args.length < 2 || node.args.length > 3) {

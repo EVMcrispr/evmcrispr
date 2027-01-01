@@ -6,9 +6,9 @@ import {
   encodeAction,
   fieldItem,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
-import type { Address } from "viem";
 import { isAddress } from "viem";
 import type AragonOS from "..";
 import {
@@ -50,7 +50,7 @@ const _revoke = (dao: DaoContext, resolvedArgs: any[]): Action[] => {
 
   if (
     !isRuntimeValue(granteeAddress) &&
-    !appPermission.grantees.has(granteeAddress.toLowerCase() as Address)
+    !appPermission.grantees.has(granteeAddress)
   ) {
     throw new ErrorException(
       `grantee ${granteeAddress} doesn't have the given permission`,
@@ -83,7 +83,7 @@ const _revoke = (dao: DaoContext, resolvedArgs: any[]): Action[] => {
   return actions;
 };
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "revoke",
   description:
@@ -185,7 +185,15 @@ export default defineCommand<AragonOS>({
       return hasManager ? [fieldItem("true")] : [];
     },
   },
-  async run(module, { role, app, grantee, removeManager }, { report }) {
+  async run(
+    module: AragonOS,
+    { role: roleArg, app: appArg, grantee: granteeArg, removeManager },
+    { report },
+  ) {
+    const role = String(roleArg);
+    const app = String(appArg);
+    const grantee = unwrap(granteeArg);
+
     const args = [grantee, app, role, removeManager];
     const dao = getModuleDAO(module);
 

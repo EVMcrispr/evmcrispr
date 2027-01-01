@@ -1,7 +1,6 @@
 import { defineCommand, ExitSignal } from "@evmcrispr/sdk";
-import type Std from "..";
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:

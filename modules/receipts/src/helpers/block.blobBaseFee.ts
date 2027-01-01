@@ -31,7 +31,7 @@ function fakeExponential(
   return output / denominator;
 }
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "block.blobBaseFee",
   batchable: false,
   description:
@@ -54,7 +54,9 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { block, chain }) {
+  async run(module: Receipts, { block, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     // No block address: the node's own view (the eth_blobBaseFee RPC).
     if (block === undefined) {
       const { client } = await blockClientFor(module, chain);

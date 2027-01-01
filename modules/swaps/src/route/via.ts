@@ -1,6 +1,8 @@
 import {
   chainLabel,
   ErrorException,
+  isString,
+  isTagged,
   Num,
   WRAPPED_NATIVE,
 } from "@evmcrispr/sdk";
@@ -57,12 +59,10 @@ type Entries = [string, unknown][];
 const isEntries = (v: unknown): v is Entries =>
   Array.isArray(v) &&
   v.length > 0 &&
-  v.every(
-    (e) => Array.isArray(e) && e.length === 2 && typeof e[0] === "string",
-  );
+  v.every((e) => Array.isArray(e) && e.length === 2 && isString(e[0]));
 
 function record(v: unknown, what: string): Record<string, unknown> {
-  if (typeof v === "string") return { pool: v };
+  if (isString(v)) return { pool: v };
   if (!isEntries(v))
     throw new ErrorException(
       `--via takes pools as records ([pool:<address>] or [out:<token> fee:<n> tickSpacing:<n>]); got ${what}`,
@@ -79,6 +79,7 @@ const number = (v: unknown, name: string): bigint => {
 };
 
 const address = (v: unknown, name: string): Address => {
+  if (isTagged(v) && v.kind === "Address") v = v.value;
   if (typeof v !== "string" || !isAddress(v, { strict: false }))
     throw new ErrorException(`--via: ${name} must be an address`);
   return v as Address;
@@ -90,7 +91,7 @@ export function viaPaths(
 ): { share?: bigint; pools: Record<string, unknown>[] }[] {
   if (!Array.isArray(via) || via.length === 0)
     throw new ErrorException("--via takes an array of pools, or of paths");
-  const first = typeof via[0] === "string" ? undefined : record(via[0], "it");
+  const first = isString(via[0]) ? undefined : record(via[0], "it");
   if (first && "hops" in first)
     return via.map((p, i) => {
       const split = record(p, `path ${i + 1}`);

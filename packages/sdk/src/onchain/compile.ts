@@ -1,12 +1,14 @@
 import type { AbiFunction, AbiParameter, Hex } from "viem";
 import {
   decodeAbiParameters,
+  encodeAbiParameters,
   getAbiItem,
   getAddress,
   isAddress,
   isHex,
   keccak256,
   parseAbiItem,
+  parseAbiParameters,
   stringToHex,
   toFunctionSelector,
 } from "viem";
@@ -15,9 +17,11 @@ import type { Module } from "../Module";
 import type {
   Abi,
   Address,
+  ArrayExpressionNode,
   CallExpressionNode,
   DestructureSlot,
   HelperFunctionNode,
+  NamedArgNode,
   Node,
 } from "../types";
 import { BindingsSpace, NodeType } from "../types";
@@ -34,20 +38,40 @@ import {
   checkedNum,
   checkedRange,
   INT256_MAX,
-  isSignedInteger,
   parseCheckedExpression,
   roundedExpressionParts,
 } from "../utils/checkedArithmetic";
-import { asNum } from "../utils/compare";
+import {
+  asNum,
+  categoryOf,
+  compareValues,
+  everyListPair,
+} from "../utils/compare";
 import { encodeCalldata } from "../utils/encoders";
 import { evaluateAll } from "../utils/evaluateAll";
 import { rpow } from "../utils/fixed";
 import { Num } from "../utils/Num";
+import { stringValue } from "../utils/stringValue";
+import { isTagged } from "../utils/value";
 import { guardAbiInteger } from "./abi-guards";
 import { COLLECTIONS_ADDRESS } from "./addresses";
-import { typedArrayArg } from "./arrays";
+import {
+  arrayDimension,
+  arrayEqualityParam,
+  checkedArray,
+  liveWordListEqualityParam,
+  type TypedArrayArg,
+  typedArrayArg,
+  typedArrayFromOperand,
+  typedArrayFromValue,
+} from "./arrays";
+import { boundRounding } from "./assert";
 import { COLLECTION_SELECTORS } from "./collection-abi";
-import { canonicalArgSpec } from "./collections";
+import {
+  canonicalArgSpec,
+  canonicalBytesParam,
+  concatenateResolved,
+} from "./collections";
 import type { ArithOpName, CmpOpName, LogicOpName } from "./composition";
 import {
   ARITH_FN,
@@ -85,7 +109,7 @@ import {
   setOperandCompiler,
 } from "./dispatch";
 import type { Constraint, InputParam } from "./erc8211";
-import { rawParam, staticCallParam, toWord } from "./erc8211";
+import { constraint, rawParam, staticCallParam, toWord } from "./erc8211";
 import { bytesPayloadParam, envelopeLenParam } from "./layout";
 import {
   checkedWordParam,
@@ -97,9 +121,11 @@ import {
 import { operandNode, PRECOMPILED_OPERAND } from "./nodes";
 import { OP_SELECTORS, opSelector } from "./operators";
 import { isLiveArg } from "./reads";
+import { sliceParam } from "./recipes";
 import { interpretSmartValue, runtimeBinding, smartValueParam } from "./smart";
-import { hasRuntimeValue } from "./smart-types";
+import { hasRuntimeValue, isRuntimeValue } from "./smart-types";
 import type { Category, CompileCtx, Operand } from "./types";
+import { constrainWord } from "./word-constraints";
 
 // ---------------------------------------------------------------------------
 //  Types
@@ -154,6 +180,19 @@ export function chainParam(ctx: CompileCtx, chain: Chain): InputParam {
     return staticCallParam(chain.startAddress, chain.calls[0]);
   }
   return staticCallParam(ctx.core, encodeChain(chain.start, chain.calls));
+}
+
+/** A lone dynamic output starts after its one-word head. Check the
+ * original answer before a lens can replace that head with a new one.
+ * Multiple outputs have their own layout, and extra returndata is fine. */
+export function checkReturnOffset(
+  ctx: CompileCtx,
+  param: InputParam,
+  outputs: readonly AbiParameter[],
+): InputParam {
+  return outputs.length === 1 && isDynamicParam(outputs[0])
+    ? constrainWord(ctx, param, constraint("Eq", 32n))
+    : param;
 }
 
 // ---------------------------------------------------------------------------
@@ -242,28 +281,40 @@ export function byteLenParamOf(ctx: CompileCtx, value: InputParam): InputParam {
 //  Const operands
 // ---------------------------------------------------------------------------
 
+/** Return a folded operand to the interpreter without guessing its type from
+ * its spelling or sign. The ABI encoder still sees the declared kind. */
+export function constantValue({
+  cat,
+  value,
+}: Extract<Operand, { kind: "const" }>) {
+  if (typeof value === "string") return stringValue(cat, value);
+  return value instanceof Num ? value.withSigned(cat === "Int") : value;
+}
+
 export function constOperand(value: unknown): Operand {
-  if (typeof value === "boolean") return { kind: "const", cat: "Bool", value };
-  // Text that reads as a number or a boolean ("1.5", "true") is text.
-  const num = asNum(value);
-  if (num) {
-    const cat: Category =
-      num.lt(Num(0n)) || isSignedInteger(num) ? "Int" : "Uint";
-    return { kind: "const", cat, value: num };
-  }
-  if (typeof value === "string") {
-    if (isAddress(value))
-      return { kind: "const", cat: "Address", value: getAddress(value) };
-    if (isHex(value)) {
-      return value.length === 66
-        ? { kind: "const", cat: "Bytes32", value }
-        : { kind: "const", cat: "Bytes", value };
-    }
-    return { kind: "const", cat: "String", value };
-  }
-  throw new ErrorException(
-    `cannot use a value of type ${typeof value} in an assertion expression`,
-  );
+  return knownOperand(value, true);
+}
+
+function knownOperand(
+  value: unknown,
+  strictAddress = false,
+): Extract<Operand, { kind: "const" }> {
+  // Read targets and call arguments retain checksum validation. Comparisons
+  // accept any case, just as categoryOf does for the interpreter.
+  const cat = categoryOf(value);
+  if (strictAddress && cat === "Address" && !isAddress(String(value)))
+    return { kind: "const", cat: "Bytes", value: String(value) };
+  if (!cat)
+    throw new ErrorException(
+      `cannot use a value of type ${typeof value} in an assertion expression`,
+    );
+  if (cat === "Bool") return { kind: "const", cat, value: value === true };
+  if (isNumericCat(cat)) return { kind: "const", cat, value: asNum(value)! };
+  return {
+    kind: "const",
+    cat,
+    value: cat === "Address" ? getAddress(String(value)) : String(value),
+  };
 }
 
 /**
@@ -285,14 +336,16 @@ export function constBigInt(
   if (typeof v === "boolean") return v ? 1n : 0n;
   if (v instanceof Num || isNum(v)) {
     const num = v instanceof Num ? v : Num(v as any);
-    if (!num.isInteger()) {
-      if (rounding === "floor") return num.floorBigInt();
-      if (rounding === "ceil") return num.ceilBigInt();
+    if (num.unit % num.den !== 0n) {
+      if (rounding !== "exact") {
+        const word = num.mul(Num(num.unit));
+        return rounding === "floor" ? word.floorBigInt() : word.ceilBigInt();
+      }
       throw new ErrorException(
         "on-chain values are integers — scale fractional amounts to base units (e.g. wei) first",
       );
     }
-    return num.toBigInt();
+    return num.toScaledBigInt();
   }
   if (typeof v === "string" && isHex(v)) return BigInt(v);
   if (typeof v === "string" && isAddress(v)) return BigInt(getAddress(v));
@@ -341,7 +394,7 @@ export function signedAlike(a: Operand, b: Operand): [Operand, Operand] {
     one.kind === "const" &&
     one.cat === "Uint" &&
     other.cat === "Int" &&
-    Num(one.value as Num).lt(Num(2n ** 255n))
+    constBigInt(one) <= INT256_MAX
       ? { ...one, cat: "Int" }
       : one;
   return [beside(a, b), beside(b, a)];
@@ -678,6 +731,7 @@ export async function compileChain(
           lastAbi: fnAbi,
         });
       }
+      prefix = checkReturnOffset(ctx, prefix, fnAbi.outputs);
       const data = pickableIndex(fnAbi.outputs, resolved)
         ? encodePick(prefix, BigInt(resolved[0]))
         : encodeNav(
@@ -822,8 +876,8 @@ export function lensSlots(value: unknown, context: string): DestructureSlot[] {
       return lensSlots(el, context);
     }
     const word =
-      typeof el === "string"
-        ? el
+      typeof el === "string" || (isTagged(el) && el.kind === "Text")
+        ? String(el)
         : (el as Node)?.type === NodeType.Bareword
           ? String((el as any).value)
           : undefined;
@@ -1029,13 +1083,23 @@ export function lensSelectData(
 export async function compileCallValue(
   ctx: CompileCtx,
   node: CallExpressionNode,
+  groupOutputs = false,
 ): Promise<{ param: InputParam; terminal: AbiParameter }> {
   const chain = await compileChain(ctx, node);
   const outputs = chain.lastAbi.outputs!;
-  const base = chainParam(ctx, chain);
+  const base = checkReturnOffset(ctx, chainParam(ctx, chain), outputs);
 
   if (!node.returnDestructure) {
     if (outputs.length > 1) {
+      if (groupOutputs) {
+        // A return tuple is already its ABI body. Only a dynamic tuple
+        // needs a new outer offset when carried as a single value.
+        const terminal = { type: "tuple", components: outputs } as const;
+        const param = isDynamicParam(terminal)
+          ? concatenateResolved(ctx, [rawParam(toWord(32n)), base])
+          : base;
+        return { param, terminal };
+      }
       throw new ErrorException(
         `${node.method} returns multiple values; use a destructure lens to select one, e.g. \`${node.method}(...)[_ $ _]\``,
       );
@@ -1167,7 +1231,7 @@ async function compileLiveHelperArg(
 ): Promise<ArgSpec> {
   const o = await compileOnchainHelper(ctx, node);
   if (o.kind === "const") {
-    return { kind: "value", value: o.value as never };
+    return { kind: "value", value: constantValue(o) };
   }
   if (o.collection) {
     const array = await typedArrayArg(ctx, node, node.name);
@@ -1220,6 +1284,18 @@ async function compileLiveHelperArg(
 //  Operand compilation (dispatch)
 // ---------------------------------------------------------------------------
 
+/** A selected scalar travels as an ABI word or a dynamic payload. Fixed
+ * bytes share a word category but consumers still need their exact width. */
+export function scalarRead(
+  param: InputParam,
+  type: AbiParameter,
+): Extract<Operand, { kind: "call" }> {
+  const cat = /^bytes\d+$/.test(type.type)
+    ? "Bytes32"
+    : categoryFromAbiType(type.type);
+  return { kind: "call", param, cat, abiType: type };
+}
+
 /** Compile a call expression used as a *nested* operand (inside an
  *  expression): the selection must land on a single word. */
 async function compileCallOperand(
@@ -1239,14 +1315,14 @@ async function compileCallOperand(
   return { kind: "call", param, cat };
 }
 
-/** Compile a call expression used as a *top-level* assertion side. The
- *  lens (if any) is already folded into the param via pick/nav. */
+/** Compile a scalar assertion side. Its lens is already folded into
+ * the param. A list comparison keeps the ABI shape in comparisonRead. */
 export async function compileTopCall(
   ctx: CompileCtx,
   node: CallExpressionNode,
 ): Promise<Operand> {
   const { param, terminal } = await compileCallValue(ctx, node);
-  return { kind: "call", param, cat: categoryFromAbiType(terminal.type) };
+  return scalarRead(param, terminal);
 }
 
 /** Compile any node into a nested-expression operand. */
@@ -1281,12 +1357,9 @@ export async function compileTypedOperand(
     ctx,
     node as CallExpressionNode,
   );
-  const cat = /^tuple|\[/.test(terminal.type)
-    ? "Bytes"
-    : /^bytes\d+$/.test(terminal.type)
-      ? "Bytes32"
-      : categoryFromAbiType(terminal.type);
-  return { kind: "call", param, abiType: terminal, cat };
+  if (/^tuple|\[/.test(terminal.type))
+    return { kind: "call", param, abiType: terminal, cat: "Bytes" };
+  return scalarRead(param, terminal);
 }
 
 /** Compile the argument of a chain-call slot (@balance!, @codeHash!, …) — must
@@ -1348,7 +1421,7 @@ export async function chainArgWithLens(
   const call = node as CallExpressionNode;
   const chain = await compileChain(ctx, call);
   const outputs = chain.lastAbi.outputs!;
-  const param = chainParam(ctx, chain);
+  const param = checkReturnOffset(ctx, chainParam(ctx, chain), outputs);
   if (!call.returnDestructure) return { param, outputs };
 
   const path = lensPath(call.returnDestructure);
@@ -1387,7 +1460,7 @@ export function requireBytesLike(
  *  ABI-encoded and 20 packed), and choosing one silently would compute a
  *  digest or a length the author did not ask for, so the script names the
  *  encoder. `wrap` spells the examples inside the face that takes the bytes
- *  (`@hash!(… bytes)`). Packed encoding is offered for single-word types
+ *  (`@hash!(…)`). Packed encoding is offered for single-word types
  *  only: a live array or tuple has no packed face. */
 export function wordPreimageHint(
   type?: string,
@@ -1429,8 +1502,10 @@ export async function constIntArg(
 ): Promise<bigint> {
   if (!node)
     throw new ErrorException(`@${helper} is missing its ${what} argument`);
-  const o = constOperand(await ctx.interpreters.interpretNode(node));
-  return constBigInt(o as Operand & { kind: "const" });
+  const value = await ctx.interpreters.interpretNode(node);
+  if (!isNum(value))
+    throw new ErrorException(`@${helper} ${what} must be an integer`);
+  return constBigInt(knownOperand(Num(value)));
 }
 
 // ---------------------------------------------------------------------------
@@ -1518,8 +1593,10 @@ export function arithCombine(
         return {
           kind: "const",
           cat: "Uint",
-          value: Num.fromBigInt(rpow(constBigInt(l), constBigInt(r), unit)),
-          scale,
+          value: Num.fromScaled(
+            rpow(constBigInt(l), constBigInt(r), unit),
+            unit,
+          ),
         };
       }
       if (l.cat === "Int" || r.cat === "Int") {
@@ -1545,17 +1622,17 @@ export function arithCombine(
       `dividing a value with ${scaleOf(l)} decimal places by one with ${scaleOf(r)} leaves a fraction — scale the numerator up first`,
     );
   }
-  if (l.kind === "const" && r.kind === "const") {
-    const value = foldArith(op, constBigInt(l), constBigInt(r));
-    return {
-      kind: "const",
-      cat: value < 0n ? "Int" : "Uint",
-      value: Num.fromBigInt(value),
-      ...(scale ? { scale } : {}),
-    };
-  }
   const check = checkArith(op, constLenientCat(l), constLenientCat(r));
   if (!check.ok) throw new ErrorException(check.reason);
+  if (l.kind === "const" && r.kind === "const") {
+    const word = foldArith(op, constBigInt(l), constBigInt(r));
+    const value = Num.fromScaled(
+      word,
+      10n ** BigInt(scale),
+      check.result === "Int",
+    );
+    return constOperand(value);
+  }
   const signed = l.cat === "Int" || r.cat === "Int";
   const scaled = <T extends Operand>(o: T): T =>
     scale ? ({ ...o, scale } as T) : o;
@@ -1589,26 +1666,47 @@ export function arithCombine(
   });
 }
 
+/** The decimal places a power-of-ten unit stands for, or undefined when
+ *  the unit is not a power of ten. */
+export function decimalScale(base: bigint): number | undefined {
+  let s = 0;
+  let v = base;
+  while (v > 1n && v % 10n === 0n) {
+    v /= 10n;
+    s += 1;
+  }
+  return v === 1n ? s : undefined;
+}
+
 /** Decimal places the operand's word carries; absent means a plain
  *  integer. */
 export function scaleOf(o: Operand): number {
-  return o.scale ?? 0;
+  if (o.kind === "call") return o.scale ?? 0;
+  if (!(o.value instanceof Num) || o.value.unit === 1n) return 0;
+  const scale = decimalScale(o.value.unit);
+  if (scale === undefined)
+    throw new ErrorException(
+      "On-chain decimal arithmetic needs a power-of-ten unit",
+    );
+  return scale;
 }
 
-/**
- * Restate an operand at a higher scale. A constant absorbs the factor into
- * its own exact rational — which is the whole point, since `0.05` at scale
- * 27 becomes the integer 5e25 and needs no rounding — while a live value
- * has to multiply on-chain.
- */
+/** Changing the unit keeps a known value exact until it becomes a word. */
+function rescaleConstant(
+  o: Extract<Operand, { kind: "const" }>,
+  target: number,
+) {
+  return o.value instanceof Num
+    ? { ...o, value: o.value.scale(10n ** BigInt(target)) }
+    : o;
+}
+
+/** A live word has to multiply on-chain to reach the new scale. */
 function rescaleTo(ctx: CompileCtx, o: Operand, target: number): Operand {
   const delta = target - scaleOf(o);
   if (delta === 0) return o;
+  if (o.kind === "const") return rescaleConstant(o, target);
   const factor = 10n ** BigInt(delta);
-  if (o.kind === "const") {
-    if (!(o.value instanceof Num)) return { ...o, scale: target };
-    return { ...o, value: o.value.mul(Num(factor)), scale: target };
-  }
   return {
     kind: "call",
     param: wordOpParam(
@@ -1655,7 +1753,7 @@ function positiveFraction(
 ): { num: bigint; den: bigint } | undefined {
   if (o.kind !== "const" || !(o.value instanceof Num)) return undefined;
   const v = o.value;
-  if (v.isInteger() || v.num <= 0n) return undefined;
+  if (v.unit !== 1n || v.isInteger() || v.num <= 0n) return undefined;
   return { num: v.num, den: v.den };
 }
 
@@ -1695,23 +1793,6 @@ function fuseRationalFactor(
   };
 }
 
-function foldCmp(op: CmpOpName, l: bigint, r: bigint): boolean {
-  switch (op) {
-    case "Eq":
-      return l === r;
-    case "Ne":
-      return l !== r;
-    case "Gt":
-      return l > r;
-    case "Lt":
-      return l < r;
-    case "Ge":
-      return l >= r;
-    case "Le":
-      return l <= r;
-  }
-}
-
 /** keccak256 of a string value's raw UTF-8 payload bytes — what `hash`
  *  computes over a spliced live string return (the digest covers the
  *  decoded payload, not the ABI envelope). */
@@ -1719,134 +1800,189 @@ export function stringDigest(value: string): Hex {
   return keccak256(stringToHex(value));
 }
 
-export const UNSIGNED_AGAINST_NEGATIVE =
-  "cannot compare an unsigned return against a negative value: cast the return as int256 with an inline ABI, e.g. ::!{method()(int256)}";
+/** When the unsigned value exceeds int256.max or the signed one is
+ * negative, the unsigned side is strictly greater for every operator. */
+function unsignedWins(op: CmpOpName, unsignedLeft: boolean): boolean {
+  return (
+    op === "Ne" ||
+    (unsignedLeft ? op === "Gt" || op === "Ge" : op === "Lt" || op === "Le")
+  );
+}
 
-/** Combine two operands with an Operations comparison (nested use).
- *  Acceptance comes from the composition table; a `Bytes`-categorized
- *  constant (a short hex literal) keeps its historical numeric coercion. */
+/** A bound outside the other sign's range decides the comparison.
+ * Still resolve and validate the live word once: unsigned x >= 0 always
+ * succeeds, and x < 0 always fails. Neither masks a failed read. */
+export function compareOutsideRange(
+  ctx: CompileCtx,
+  op: CmpOpName,
+  live: Extract<Operand, { kind: "call" }>,
+  fixed: Extract<Operand, { kind: "const" }>,
+  bound: bigint,
+  liveLeft = true,
+): InputParam | undefined {
+  if (live.cat === fixed.cat) return;
+  checkedRange(bound, fixed.cat === "Int");
+  // A negative fraction is still below every uint even if rounding
+  // turned the comparison into x < 0 or x >= 0.
+  const negative = fixed.value instanceof Num && fixed.value.num < 0n;
+  if (!negative && bound <= INT256_MAX) return;
+  const unsignedLeft = live.cat === "Uint" ? liveLeft : !liveLeft;
+  const holds = unsignedWins(op, unsignedLeft);
+  return wordOpParam(
+    ctx,
+    holds ? "ge" : "lt",
+    false,
+    live.param,
+    rawParam(toWord(0n)),
+  );
+}
+
+export function comparisonLiteral(o: Operand, other: Operand): Operand {
+  return o.kind === "const" && o.hexLiteral && isNumericCat(other.cat)
+    ? constOperand(BigInt(String(o.value)))
+    : o;
+}
+
+function isArrayOperand(o: Operand, other: Operand) {
+  if (o.kind !== "call") return false;
+  if (
+    o.collection?.transport === "words" &&
+    other.kind === "const" &&
+    (other.cat === "Bytes" || other.cat === "Bytes32")
+  )
+    return false;
+  return !!o.collection || ARRAY_SUFFIX.test(o.abiType?.type ?? "");
+}
+
+function comparisonArray(
+  ctx: CompileCtx,
+  o: Operand,
+): TypedArrayArg | undefined {
+  if (o.kind !== "call") return;
+  if (o.collection) return typedArrayFromOperand(ctx, o, "bool!");
+  if (o.abiType && ARRAY_SUFFIX.test(o.abiType.type))
+    return typedArrayFromValue(ctx, o.param, o.abiType, "bool!");
+}
+
+/** Hash the decoded payloads. A packed word sequence can be checked
+ * against literal bytes. An ABI array has a different envelope, and two
+ * live collections need element types to compare them. */
+export function comparisonDigests(
+  ctx: CompileCtx,
+  left: Operand,
+  right: Operand,
+): [InputParam, InputParam] {
+  const digest = (o: Operand, other: Operand): InputParam => {
+    if (o.kind === "const")
+      return rawParam(
+        o.cat === "String"
+          ? stringDigest(String(o.value))
+          : keccak256(o.value as Hex),
+      );
+    if (
+      isArrayOperand(o, other) ||
+      (o.abiType && !["string", "bytes", "bytes32"].includes(o.abiType.type))
+    )
+      throw new ErrorException(
+        "dynamic bytes equality requires bytes operands",
+      );
+    return hashParamOf(
+      ctx,
+      o.cat === "Bytes32" ? canonicalBytesParam(ctx, o.param) : o.param,
+    );
+  };
+  return [digest(left, right), digest(right, left)];
+}
+
+/** Combine two operands with a typed comparison. */
 export function cmpCombine(
   ctx: CompileCtx,
   op: CmpOpName,
   l: Operand,
   r: Operand,
 ): Operand {
-  const liveBytes = [l, r].some((o) => o.kind === "call" && o.cat === "Bytes");
-  if (liveBytes) {
-    if (op !== "Eq" && op !== "Ne")
-      throw new ErrorException(
-        "dynamic bytes only support == and != comparisons",
-      );
-    for (const o of [l, r]) {
-      if (
-        o.kind === "call"
-          ? o.cat !== "Bytes" ||
-            !!o.collection ||
-            (o.abiType !== undefined && o.abiType.type !== "bytes")
-          : o.cat !== "Bytes" && o.cat !== "Bytes32"
-      )
-        throw new ErrorException(
-          "dynamic bytes equality requires bytes operands",
-        );
-    }
-    const digest = (o: Operand): InputParam =>
-      o.kind === "call"
-        ? hashParamOf(ctx, o.param)
-        : rawParam(keccak256(o.value as Hex));
-    return {
-      kind: "call",
-      cat: "Bool",
-      param: wordOpParam(ctx, CMP_FN[op], false, digest(l), digest(r)),
-    };
-  }
-  const bothBytes = l.cat === "Bytes" && r.cat === "Bytes";
-  const cmpCat = (o: Operand): Category =>
-    o.cat === "Bytes" && !bothBytes ? "Uint" : o.cat;
-  const check = checkCmp(op, cmpCat(l), cmpCat(r));
+  [l, r] = [comparisonLiteral(l, r), comparisonLiteral(r, l)];
+  if (l.kind === "const" && r.kind === "const")
+    return constOperand(compareValues(op, constantValue(l), constantValue(r)));
+  const check = checkCmp(op, l.cat, r.cat);
   if (!check.ok) throw new ErrorException(check.reason);
 
-  if (bothBytes && l.kind === "const" && r.kind === "const") {
-    const same =
-      String(l.value).toLowerCase() === String(r.value).toLowerCase();
-    return { kind: "const", cat: "Bool", value: same === (op === "Eq") };
+  if (
+    l.cat === "Bytes" &&
+    r.cat === "Bytes" &&
+    l.kind === "call" &&
+    r.kind === "call"
+  ) {
+    const a = comparisonArray(ctx, l);
+    const b = comparisonArray(ctx, r);
+    if (a && b) {
+      const same: Operand = {
+        kind: "call",
+        cat: "Bool",
+        param: arrayEqualityParam(ctx, a, b),
+      };
+      return op === "Eq" ? same : notCombine(ctx, same);
+    }
   }
+
+  const compare = (a: InputParam, b: InputParam, signed = false): Operand => ({
+    kind: "call",
+    cat: "Bool",
+    param: wordOpParam(ctx, CMP_FN[op], signed, a, b),
+  });
+  if (l.cat === "String" || l.cat === "Bytes" || r.cat === "Bytes")
+    return compare(...comparisonDigests(ctx, l, r));
 
   // Bool vs const bool: fold into the operand itself or its negation.
-  if (l.cat === "Bool" || r.cat === "Bool") {
-    if (l.kind === "const" && r.kind === "const") {
-      return {
-        kind: "const",
-        cat: "Bool",
-        value: ((l.value === true) === (r.value === true)) === (op === "Eq"),
-      };
-    }
-    if (l.kind === "const" || r.kind === "const") {
-      const call = (l.kind === "call" ? l : r) as Operand & { kind: "call" };
-      const cnst = (l.kind === "const" ? l : r) as Operand & { kind: "const" };
-      const keep = (cnst.value === true) === (op === "Eq");
-      return keep ? call : notCombine(ctx, call);
-    }
-    // Both live bools: raw 0/1 words compare exactly.
-    const lp = materializeBool(ctx, l);
-    const rp = materializeBool(ctx, r);
-    return {
-      kind: "call",
-      param: wordOpParam(ctx, CMP_FN[op], false, lp, rp),
-      cat: "Bool",
-    };
+  if (l.cat === "Bool") {
+    if (l.kind === "const")
+      return l.value === (op === "Eq") ? r : notCombine(ctx, r);
+    if (r.kind === "const")
+      return r.value === (op === "Eq") ? l : notCombine(ctx, l);
+    return compare(materializeBool(ctx, l), materializeBool(ctx, r));
+  }
+  // Encode a constant in the live word's units, as a direct assertion
+  // does. The direction of rounding reverses with the operand order.
+  const fixed = l.kind === "const" ? l : r;
+  const live = l.kind === "call" ? l : r;
+  if (
+    fixed.kind === "const" &&
+    live.kind === "call" &&
+    isNumericCat(live.cat)
+  ) {
+    const liveLeft = l.kind === "call";
+    const scaled = rescaleConstant(fixed, scaleOf(live));
+    const bound = constBigInt(scaled, boundRounding(op, !liveLeft));
+    const param = compareOutsideRange(ctx, op, live, fixed, bound, liveLeft);
+    if (param) return { kind: "call", cat: "Bool", param };
+    const signed = live.cat === "Int";
+    const word = rawParam(toWord(checkedRange(bound, signed)));
+    return liveLeft
+      ? compare(live.param, word, signed)
+      : compare(word, live.param, signed);
   }
 
-  // Strings inside an expression: the word machine can't carry dynamic
-  // values, so == / != compile to a keccak comparison — each live side is
-  // spliced into `hash` (keccak of the decoded string payload) and
-  // constants fold to the digest of their own UTF-8 bytes at build time.
-  // Ordering comparisons stay invalid.
-  if (l.cat === "String" || r.cat === "String") {
-    if (l.kind === "const" && r.kind === "const") {
-      return {
-        kind: "const",
-        cat: "Bool",
-        value: (l.value === r.value) === (op === "Eq"),
-      };
-    }
-    const hashParam = (o: Operand): InputParam =>
-      o.kind === "call"
-        ? hashParamOf(ctx, o.param)
-        : rawParam(stringDigest(o.value as string));
-    const lp = hashParam(l);
-    const rp = hashParam(r);
-    return {
-      kind: "call",
-      param: wordOpParam(ctx, CMP_FN[op], false, lp, rp),
-      cat: "Bool",
-    };
-  }
-  // Two words only mean the same thing at the same scale: comparing a ray
-  // rate against the literal 0.05 works because aligning turns the literal
-  // into 5e25, not because the words happen to line up.
   ({ l, r } = alignScales(ctx, l, r));
-  if (l.kind === "const" && r.kind === "const") {
-    return {
-      kind: "const",
-      cat: "Bool",
-      value: foldCmp(op, constBigInt(l), constBigInt(r)),
-    };
-  }
-  // A constant takes the sign of the live side it is compared with.
-  const live = l.kind === "call" ? l : r;
-  const fixed = l.kind === "const" ? l : r.kind === "const" ? r : undefined;
-  if (live.cat === "Uint" && fixed?.cat === "Int" && constBigInt(fixed) < 0n)
-    throw new ErrorException(UNSIGNED_AGAINST_NEGATIVE);
-  const signed = fixed
-    ? live.cat === "Int"
-    : l.cat === "Int" || r.cat === "Int";
-  const lp = operandWord(ctx, l, signed);
-  const rp = operandWord(ctx, r, signed);
-  return {
+  const left = materializeWord(ctx, l);
+  const right = materializeWord(ctx, r);
+  if (l.cat === r.cat) return compare(left, right, l.cat === "Int");
+
+  // With the high bit clear, signed comparison is exact. Otherwise the
+  // unsigned value wins, even when both words have identical bits.
+  const unsignedLeft = l.cat === "Uint";
+  const wins = unsignedWins(op, unsignedLeft);
+  const high = wordOpParam(
+    ctx,
+    wins ? "gt" : "le",
+    false,
+    unsignedLeft ? left : right,
+    rawParam(toWord(INT256_MAX)),
+  );
+  return logicCombine(ctx, wins ? "or" : "and", compare(left, right, true), {
     kind: "call",
-    param: wordOpParam(ctx, CMP_FN[op], signed, lp, rp),
     cat: "Bool",
-  };
+    param: high,
+  });
 }
 
 /** Boolean negation: fold consts, wrap calls in `eq(inner, 0)`. */
@@ -1989,7 +2125,364 @@ function detectMissingSpaces(token: string, validOps: Set<string>): void {
 const UNARY_MINUS = "unary-";
 const PREFIX_PREC: Record<string, number> = { [UNARY_MINUS]: 10, not: 4 };
 
-type ExprToken = { op: string } | { operand: Operand };
+// Lists are expression inputs only. They never masquerade as an EVM word
+// or a dynamic bytes payload.
+export type ComparisonInput = Operand | ComparisonInput[];
+
+function comparisonInput(value: unknown, live = false): ComparisonInput {
+  if (Array.isArray(value))
+    return value.map((item) => comparisonInput(item, live));
+  if (live && isRuntimeValue(value)) return value.operand;
+  return knownOperand(value);
+}
+
+export async function compileComparisonInput(
+  ctx: CompileCtx,
+  node: Node,
+  nested = false,
+): Promise<ComparisonInput> {
+  if (!isLiveArg(ctx, node)) {
+    const value = await ctx.interpreters.interpretNode(node);
+    if (!nested && node.type === NodeType.BytesLiteral)
+      return { ...knownOperand(value), hexLiteral: true };
+    return comparisonInput(value);
+  }
+  if (node.type === NodeType.ArrayExpression) {
+    const { elements } = node as ArrayExpressionNode;
+    const named = elements.some((el) => el.type === NodeType.NamedArg);
+    return evaluateAll(ctx.interpreters, elements, async (el) => {
+      if (!named) return compileComparisonInput(ctx, el, true);
+      if (el.type !== NodeType.NamedArg)
+        throw new ErrorException(
+          "arrays cannot mix record entries (name:value) with positional elements",
+        );
+      const entry = el as NamedArgNode;
+      return [
+        constOperand(entry.name),
+        await compileComparisonInput(ctx, entry.value, true),
+      ];
+    });
+  }
+  if (
+    node.type === NodeType.VariableIdentifier ||
+    node.type === NodeType.DestructurePattern
+  )
+    return comparisonInput(await interpretSmartValue(ctx, node), true);
+  if (node.type === NodeType.CallExpression) {
+    const { param, terminal } = await compileCallValue(
+      ctx,
+      node as CallExpressionNode,
+      true,
+    );
+    return comparisonRead(ctx, param, terminal);
+  }
+  return compileOperand(ctx, node);
+}
+
+export function comparisonRead(
+  ctx: CompileCtx,
+  param: InputParam,
+  type: AbiParameter,
+): Operand {
+  const fixed = /^bytes(\d+)$/.exec(type.type);
+  if (fixed && type.type !== "bytes32")
+    return {
+      kind: "call",
+      cat: "Bytes",
+      param: sliceParam(
+        ctx,
+        canonicalBytesParam(ctx, param),
+        0n,
+        BigInt(fixed[1]),
+      ),
+    };
+  return type.type === "tuple" || ARRAY_SUFFIX.test(type.type)
+    ? { kind: "call", param, cat: "Bytes", abiType: type }
+    : { kind: "call", param, cat: categoryFromAbiType(type.type) };
+}
+
+export function scalar(value: ComparisonInput): Operand {
+  if (Array.isArray(value))
+    throw new ErrorException(
+      "lists only support == and != against other lists",
+    );
+  if (isTuple(value))
+    throw new ErrorException(
+      'unsupported return type "tuple" for a scalar operation, use a destructure lens to select one field',
+    );
+  return value;
+}
+
+/** A constant can share a word with the array element only in the
+ * overlap of their ranges. In particular -1 and uint256.max differ. */
+export function comparisonWord(
+  cat: Category,
+  item: Extract<Operand, { kind: "const" }>,
+) {
+  if (item.value instanceof Num && isNumericCat(cat)) {
+    if (!item.value.isInteger()) return;
+    const n = checkedRange(item.value.toBigInt(), item.cat === "Int");
+    if (cat !== item.cat && (n < 0n || n > INT256_MAX)) return;
+    return n;
+  }
+  if (cat === item.cat) return constBigInt(item);
+}
+
+/** Encode a known list with the live array's dimensions, including every
+ * length and offset. Live elements and incompatible shapes are handled
+ * by the caller. */
+function knownListDigest(type: AbiParameter, list: ComparisonInput[]) {
+  function encode(item: ComparisonInput, abi: AbiParameter): unknown {
+    if (Array.isArray(item)) {
+      const row = arrayDimension(abi);
+      const fields =
+        abi.type === "tuple" && "components" in abi
+          ? abi.components
+          : undefined;
+      if (
+        fields
+          ? fields.length !== item.length
+          : !row || (row.length && item.length !== Number(row.length))
+      )
+        return;
+      const values = [];
+      for (const [i, child] of item.entries()) {
+        const value = encode(child, fields ? fields[i] : row!.element);
+        if (value === undefined) return;
+        values.push(value);
+      }
+      return values;
+    }
+    if (item.kind !== "const") return;
+    const word = SINGLE_WORD_ABI.test(abi.type);
+    if (!word && abi.type !== "bytes" && abi.type !== "string") return;
+    const cat = categoryFromAbiType(abi.type);
+    if (word) {
+      const value = comparisonWord(cat, item);
+      return value === undefined ? undefined : toWord(value);
+    }
+    if (cat === "Bytes" && (item.cat === "Bytes" || item.cat === "Bytes32"))
+      return String(item.value).length % 2 ? undefined : item.value;
+    if (cat === item.cat) return item.value;
+  }
+  const values = encode(list, type);
+  if (values === undefined) return;
+  // Keep the full word even when a constant exceeds a narrow integer's
+  // range. It compares unequal without truncation or an encoding error.
+  const layout = formatParamType(type).replace(
+    /\b(?:u?int\d*|address|bool)\b/g,
+    "bytes32",
+  );
+  return keccak256(encodeAbiParameters(parseAbiParameters(layout), [values]));
+}
+
+type TupleRead = Extract<Operand, { kind: "call" }> & {
+  abiType: { type: "tuple"; components: readonly AbiParameter[] };
+};
+
+export function isTuple(input: ComparisonInput): input is TupleRead {
+  return (
+    !Array.isArray(input) &&
+    input.kind === "call" &&
+    input.abiType?.type === "tuple"
+  );
+}
+
+function tupleEquality(
+  ctx: CompileCtx,
+  tuple: TupleRead,
+  other: ComparisonInput,
+  nested: boolean,
+): Operand {
+  // Validate the entire tuple before selecting a field. Even a mismatched
+  // arity must not turn a malformed return into a successful inequality.
+  const checked = (o: TupleRead) =>
+    staticCallParam(
+      ctx.core,
+      encodeNav(o.param, formatReturnTuple([o.abiType]), [0n]),
+    );
+  const hash = (o: TupleRead) =>
+    hashParamOf(ctx, canonicalBytesParam(ctx, checked(o)));
+  const fields = (o: TupleRead) => {
+    const param = checked(o);
+    const descriptor = formatReturnTuple([o.abiType]);
+    return o.abiType.components.map((field, i) =>
+      comparisonRead(
+        ctx,
+        staticCallParam(
+          ctx.core,
+          encodeNav(param, descriptor, [0n, BigInt(i)]),
+        ),
+        field,
+      ),
+    );
+  };
+  const bool = (param: InputParam): Operand => ({
+    kind: "call",
+    cat: "Bool",
+    param,
+  });
+  if (
+    isTuple(other) &&
+    formatParamType(tuple.abiType) === formatParamType(other.abiType)
+  )
+    return bool(wordOpParam(ctx, "eq", false, hash(tuple), hash(other)));
+  if (Array.isArray(other)) {
+    const digest = knownListDigest(tuple.abiType, other);
+    if (digest)
+      return bool(wordOpParam(ctx, "eq", false, hash(tuple), rawParam(digest)));
+  }
+  const mismatch = (o: TupleRead) =>
+    wordOpParam(ctx, "lt", false, hash(o), rawParam(toWord(0n)));
+  if (!Array.isArray(other) && !isTuple(other)) {
+    const array = comparisonArray(ctx, other);
+    if (array) return arrayEquality(ctx, array, fields(tuple), mismatch(tuple));
+    if (!nested)
+      throw new ErrorException(
+        'unsupported return type "tuple" for a scalar comparison, compare with a list',
+      );
+    return bool(mismatch(tuple));
+  }
+  const same = listEquality(
+    ctx,
+    fields(tuple),
+    isTuple(other) ? fields(other) : other,
+    nested,
+  );
+  if (same.kind === "call") return same;
+  return isTuple(other)
+    ? logicCombine(ctx, "or", bool(mismatch(tuple)), bool(mismatch(other)))
+    : bool(mismatch(tuple));
+}
+
+/** Below four words the cost of the graph can exceed the repeated reads.
+ * Scaled or differently signed live values need scalar comparisons. */
+function liveListWords(element: AbiParameter, list: ComparisonInput[]) {
+  if (list.length < 4 || !SINGLE_WORD_ABI.test(element.type)) return;
+  const cat = categoryFromAbiType(element.type);
+  const words: (bigint | InputParam)[] = [];
+  for (const item of list) {
+    if (Array.isArray(item)) return;
+    if (item.kind === "call") {
+      if (item.cat !== cat || item.scale) return;
+      words.push(item.param);
+    } else {
+      const word = comparisonWord(cat, item);
+      if (word === undefined) return;
+      words.push(word);
+    }
+  }
+  return words;
+}
+
+/** Check the whole return before its length, so even a length mismatch
+ * cannot hide a malformed element. Only index when the lengths agree. */
+function arrayEquality(
+  ctx: CompileCtx,
+  array: TypedArrayArg,
+  list: ComparisonInput[],
+  onMismatch?: InputParam,
+): Operand {
+  const { param, element } = array;
+  const type = { ...element, type: `${element.type}[]` } as AbiParameter;
+  const descriptor = formatReturnTuple([type]);
+  const checked = checkedArray(ctx, array);
+  const digest = knownListDigest(type, list);
+  if (digest) {
+    const hash = hashParamOf(ctx, canonicalBytesParam(ctx, checked));
+    return {
+      kind: "call",
+      cat: "Bool",
+      param: wordOpParam(ctx, "eq", false, hash, rawParam(digest)),
+    };
+  }
+  const words = !onMismatch && liveListWords(element, list);
+  if (words)
+    return {
+      kind: "call",
+      cat: "Bool",
+      param: liveWordListEqualityParam(ctx, checked, type, words),
+    };
+  const length = lenParam(ctx, checked, [type], [0]);
+  const fits = wordOpParam(
+    ctx,
+    "eq",
+    false,
+    length,
+    rawParam(toWord(BigInt(list.length))),
+  );
+  if (!list.length) return { kind: "call", cat: "Bool", param: fits };
+  const items = list.map((_, i) =>
+    comparisonRead(
+      ctx,
+      staticCallParam(ctx.core, encodeNav(param, descriptor, [0n, BigInt(i)])),
+      element,
+    ),
+  );
+  const same = compareInputs(ctx, "Eq", items, list);
+  return {
+    kind: "call",
+    cat: "Bool",
+    param: staticCallParam(
+      ctx.core,
+      encodeCond(
+        fits,
+        materializeBool(ctx, same),
+        onMismatch ?? rawParam(toWord(0n)),
+      ),
+    ),
+  };
+}
+
+function listEquality(
+  ctx: CompileCtx,
+  list: ComparisonInput[],
+  other: ComparisonInput,
+  nested: boolean,
+): Operand {
+  if (!Array.isArray(other)) {
+    const array = comparisonArray(ctx, other);
+    if (array) return arrayEquality(ctx, array, list);
+    if (nested) return constOperand(false);
+    throw new ErrorException(
+      "lists only support == and != against other lists",
+    );
+  }
+  let same = constOperand(true);
+  const matches = everyListPair(list, other, (a, b) => {
+    const test = compareInputs(ctx, "Eq", a, b, true);
+    if (test.kind === "const") return test.value === true;
+    same = logicCombine(ctx, "and", same, test);
+    return true;
+  });
+  return matches ? same : constOperand(false);
+}
+
+export function compareInputs(
+  ctx: CompileCtx,
+  op: CmpOpName,
+  l: ComparisonInput,
+  r: ComparisonInput,
+  nested = false,
+): Operand {
+  let same: Operand;
+  if (Array.isArray(l) || Array.isArray(r) || isTuple(l) || isTuple(r)) {
+    if (op !== "Eq" && op !== "Ne")
+      throw new ErrorException("lists only support == and !=");
+  }
+  if (isTuple(l)) same = tupleEquality(ctx, l, r, nested);
+  else if (isTuple(r)) same = tupleEquality(ctx, r, l, nested);
+  else if (Array.isArray(l)) same = listEquality(ctx, l, r, nested);
+  else if (Array.isArray(r)) same = listEquality(ctx, r, l, nested);
+  else {
+    if (nested && isArrayOperand(l, r) !== isArrayOperand(r, l))
+      return constOperand(false);
+    return cmpCombine(ctx, op, l, r);
+  }
+  return op === "Eq" ? same : notCombine(ctx, same);
+}
+
+type ExprToken = { op: string } | { operand: ComparisonInput };
 
 async function tokenize(
   ctx: CompileCtx,
@@ -2014,7 +2507,12 @@ async function tokenize(
       }
       detectMissingSpaces(value, ops);
     }
-    tokens.push({ operand: await compileOperand(ctx, node) });
+    tokens.push({
+      operand:
+        ops === BOOL_OP_SET
+          ? await compileComparisonInput(ctx, node)
+          : await compileOperand(ctx, node),
+    });
   }
   return tokens;
 }
@@ -2022,13 +2520,13 @@ async function tokenize(
 function applyOp(
   ctx: CompileCtx,
   op: string,
-  output: Operand[],
+  output: ComparisonInput[],
   mode: "num" | "bool",
 ): void {
   if (op === UNARY_MINUS || op === "not") {
     if (output.length < 1)
       throw new ErrorException(`Missing operand for '${op}'`);
-    const operand = output.pop()!;
+    const operand = scalar(output.pop()!);
     if (op === "not") {
       output.push(notCombine(ctx, operand));
     } else {
@@ -2048,11 +2546,11 @@ function applyOp(
   const r = output.pop()!;
   const l = output.pop()!;
   if (op in ARITH_SYMBOL && mode === "num") {
-    output.push(arithCombine(ctx, ARITH_SYMBOL[op], l, r));
+    output.push(arithCombine(ctx, ARITH_SYMBOL[op], scalar(l), scalar(r)));
   } else if (op in CMP_SYMBOL) {
-    output.push(cmpCombine(ctx, CMP_SYMBOL[op], l, r));
+    output.push(compareInputs(ctx, CMP_SYMBOL[op], l, r));
   } else if (op === "and" || op === "or" || op === "xor") {
-    output.push(logicCombine(ctx, op, l, r));
+    output.push(logicCombine(ctx, op, scalar(l), scalar(r)));
   } else {
     throw new ErrorException(`Unknown operator '${op}'`);
   }
@@ -2082,7 +2580,7 @@ function evaluateTokens(
   mode: "num" | "bool",
   label: string,
 ): Operand {
-  const output: Operand[] = [];
+  const output: ComparisonInput[] = [];
   const opStack: string[] = [];
   let prevWasValue = false;
 
@@ -2140,7 +2638,7 @@ function evaluateTokens(
   if (output.length !== 1) {
     throw new ErrorException(`Invalid ${label} expression`);
   }
-  return output[0];
+  return scalar(output[0]);
 }
 
 /** Compile internal scale-aware recipes or boolean expressions. Public calc uses compileCheckedExpr. */
@@ -2186,7 +2684,11 @@ export async function compileExpr(
 
 /** Wrap core-primitive calldata (read/pick/nav/chain) as a call operand on
  *  the core contract. */
-export function coreCall(ctx: CompileCtx, data: Hex, cat: Category): Operand {
+export function coreCall(
+  ctx: CompileCtx,
+  data: Hex,
+  cat: Category,
+): Extract<Operand, { kind: "call" }> {
   const param = staticCallParam(ctx.core, data);
   const cut =
     cat !== "String" &&
@@ -2265,7 +2767,18 @@ export async function variadicOperands(
   if (argNodes.length < 2) {
     throw new ErrorException(`@${helper} needs at least two operands`);
   }
-  return evaluateAll(ctx.interpreters, argNodes, (n) => compileOperand(ctx, n));
+  return evaluateAll(ctx.interpreters, argNodes, async (n) => {
+    const operand = await compileOperand(ctx, n);
+    if (isNumericCat(operand.cat)) return operand;
+    if (
+      helper === "absDiff!" &&
+      operand.kind === "const" &&
+      operand.cat === "String" &&
+      isNum(operand.value)
+    )
+      return constOperand(Num(operand.value));
+    throw new ErrorException(`@${helper} operands must be numeric`);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -2332,27 +2845,17 @@ export async function compileCheckedExpr(
     ) {
       tokens.push({ op: String((node as any).value) });
     } else {
-      const precompiled = (node as unknown as Record<string, unknown>)[
-        PRECOMPILED_OPERAND
-      ];
-      const operand =
-        precompiled ||
-        runtimeBinding(ctx, node) ||
-        node.type === NodeType.CallExpression ||
-        isBangHelperNode(node)
-          ? await compileOperand(ctx, node)
-          : constOperand(
-              checkedNum(
-                checkedInteger(await ctx.interpreters.interpretNode(node)),
-              ),
-            );
+      const operand = await compileOperand(ctx, node);
       if (!isNumericCat(operand.cat) || scaleOf(operand)) {
         throw new ErrorException(
           "Checked arithmetic requires unscaled integer operands; convert explicitly to raw integer units",
         );
       }
       if (operand.kind === "const")
-        checkedRange(constBigInt(operand), operand.cat === "Int");
+        checkedRange(
+          checkedInteger(operand.value).value,
+          operand.cat === "Int",
+        );
       tokens.push({ value: operand });
     }
   }

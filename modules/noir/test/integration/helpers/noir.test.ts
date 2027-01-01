@@ -1,7 +1,9 @@
 import "../../setup";
-import { beforeAll } from "bun:test";
+import { beforeAll, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
+import { runExpression } from "@evmcrispr/test-utils/onchain";
+import { isHex, keccak256, toHex } from "viem";
 import { helpers } from "../../../src/_generated";
 import { compileNoirCached } from "../../../src/utils/noir";
 import { ASSERT_SOURCE, SOURCE_URL } from "../../fixtures";
@@ -155,7 +157,7 @@ describeHelper(
       {
         name: "should fail on a malformed vkey",
         input: '@noir:verify($proof "nope")',
-        error: "must be the 0x-hex verification key",
+        error: "must be a hex string",
       },
     ],
     sampleArgs: [`'${CANNED_PROOF_JSON}'`, '"0x1234"'],
@@ -199,3 +201,16 @@ describeHelper(
   },
   helpers.proof.argDefs,
 );
+
+it("hashes the binary verification key, including after assignment", async () => {
+  const env = {
+    module: "noir",
+    preamble: `${ASSERT_HEREDOC}\nset $key @noir:vkey($src)`,
+  };
+  const key = await runExpression("$key", env);
+  if (!isHex(key)) throw new Error("expected a verification key");
+  expect(await runExpression("@hash($key)", env)).to.equal(keccak256(key));
+  expect(await runExpression("@hash(@str($key))", env)).to.equal(
+    keccak256(toHex(key)),
+  );
+});

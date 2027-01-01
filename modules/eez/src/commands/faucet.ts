@@ -15,7 +15,7 @@ import { EEZ_CHAINS } from "../constants";
 
 const DEFAULT_AMOUNT = parseEther("0.1");
 
-export default defineCommand<Eez>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -41,7 +41,9 @@ export default defineCommand<Eez>({
         "Amount to send in wei (default 0.1 ETH, enough for many transactions)",
     },
   ],
-  async run(module, { recipient }, { opts, report }) {
+  async run(module: Eez, { recipient: recipientArg }, { opts, report }) {
+    const recipient = recipientArg?.value;
+
     const chainId = await module.getChainId();
     const custom = module.getConfigBinding("faucetKey");
     const key = (custom ? String(custom) : EEZ_CHAINS[chainId]?.faucetKey) as
@@ -54,7 +56,7 @@ export default defineCommand<Eez>({
     }
     const to = recipient ?? (await module.getConnectedAccount());
     const amount =
-      opts.amount !== undefined ? BigInt(opts.amount) : DEFAULT_AMOUNT;
+      opts.amount !== undefined ? BigInt(String(opts.amount)) : DEFAULT_AMOUNT;
 
     const task = report.task(
       phrase("Faucet $amount ETH to $account", {

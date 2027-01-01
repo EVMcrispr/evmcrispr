@@ -1,9 +1,6 @@
-import type {
-  Address,
-  BlockExpressionNode,
-  TransactionAction,
-} from "@evmcrispr/sdk";
+import type { BlockExpressionNode, TransactionAction } from "@evmcrispr/sdk";
 import { defineCommand, phrase } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 import type Eez from "..";
 import {
@@ -20,7 +17,7 @@ import {
   splitFarProxyCreations,
 } from "../utils/eez";
 
-export default defineCommand<Eez>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -42,7 +39,9 @@ export default defineCommand<Eez>({
         "Commands whose calls execute on that chain (`exec`, `if`, `loop`, other modules' commands)",
     },
   ],
-  async run(module, { chain, block }, { interpreters, report }) {
+  async run(module: Eez, { chain: chainArg, block }, { interpreters, report }) {
+    const chain = String(chainArg);
+
     const {
       config,
       remote,

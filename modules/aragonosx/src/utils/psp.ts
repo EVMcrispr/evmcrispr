@@ -1,6 +1,6 @@
-import type { Action, Address } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import { ErrorException, encodeCalldata } from "@evmcrispr/sdk";
-import type { AbiFunction, AbiParameter, Hex } from "viem";
+import type { AbiFunction, AbiParameter, Address, Hex } from "viem";
 import { encodeAbiParameters, hexToString, keccak256 } from "viem";
 import type AragonOSx from "..";
 import { DAO_ABI, PLUGIN_REPO_ABI, PSP_ABI } from "../abis";

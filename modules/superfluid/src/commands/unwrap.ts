@@ -25,7 +25,7 @@ import {
   resolveSuperToken,
 } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "unwrap",
   description:
@@ -46,7 +46,9 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { amount: () => [fieldItem("max")] },
-  async run(module, { amount, token }, { report }) {
+  async run(module: Superfluid, { amount, token: tokenArg }, { report }) {
+    const token = String(tokenArg);
+
     await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
 

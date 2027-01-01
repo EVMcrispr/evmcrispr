@@ -1,9 +1,9 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
 import { OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
 import type Lang from "..";
 import { byteSource } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.upper",
   inTitles: true,
   description:
@@ -18,8 +18,8 @@ export default defineHelper<Lang>({
       description: "Source string",
     },
   ],
-  async run(_, { s }) {
-    return String(s).replace(/[a-z]/g, (letter) => letter.toUpperCase());
+  async run(_: Lang, { s: { value: s } }) {
+    return text(String(s).replace(/[a-z]/g, (letter) => letter.toUpperCase()));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 1) {

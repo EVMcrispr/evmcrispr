@@ -3,7 +3,7 @@ import { byteLenParamOf } from "@evmcrispr/sdk/onchain";
 import type Lang from "..";
 import { byteSource } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.len",
   inTitles: true,
   description: "Length of a string in UTF-8 bytes.",
@@ -17,7 +17,7 @@ export default defineHelper<Lang>({
       description: "Source string",
     },
   ],
-  async run(_, { value }) {
+  async run(_: Lang, { value: { value } }) {
     return Num(BigInt(new TextEncoder().encode(String(value)).length));
   },
   // Same splice as @bytes.len!: the measured quantity on-chain is the

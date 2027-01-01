@@ -28,75 +28,63 @@ describeHelper(
         expected: sha256(toHex("an example test")),
       },
       {
-        // Text mode hashes the characters of a hex value, as it always has.
-        name: "hash a hex value as text by default",
-        input: "@hash(0x1234)",
+        name: "hash the explicit text spelling of hex",
+        input: "@hash(@str(0x1234))",
         expected: keccak256(toHex("0x1234")),
       },
       {
-        name: "hash a hex value as its bytes in bytes mode",
-        input: "@hash(0x1234 bytes)",
+        name: "hash a hex value as its bytes",
+        input: "@hash(0x1234)",
         expected: keccak256("0x1234"),
       },
       {
-        name: "hash a hex value as its bytes with sha256 in bytes-sha256 mode",
-        input: "@hash(0x1234 bytes-sha256)",
+        name: "hash a hex value as its bytes with sha256",
+        input: "@hash(0x1234 sha256)",
         expected: sha256("0x1234"),
       },
       {
-        name: "hash the ABI encoding of an address in bytes mode",
-        input: `@hash(@abi.encode("address" ${HOLDER}) bytes)`,
+        name: "hash the ABI encoding of an address",
+        input: `@hash(@abi.encode("address" ${HOLDER}))`,
         expected: keccak256(
           encodeAbiParameters([{ type: "address" }], [HOLDER]),
         ),
       },
       {
-        name: "hash the packed bytes of an address in bytes mode",
-        input: `@hash(@abi.encodePacked("address" ${HOLDER}) bytes)`,
+        name: "hash the packed bytes of an address",
+        input: `@hash(@abi.encodePacked("address" ${HOLDER}))`,
         expected: keccak256(HOLDER),
       },
       {
         // An address is its 20 bytes, whatever the casing of its hex.
-        name: "hash an address as its 20 bytes in bytes mode",
-        input: `@hash(${HOLDER} bytes)`,
+        name: "hash an address as its 20 bytes",
+        input: `@hash(${HOLDER})`,
         expected: keccak256(HOLDER),
       },
       {
-        name: "hash a 32-byte value as its 32 bytes in bytes mode",
-        input: `@hash(${WORD} bytes)`,
+        name: "hash a 32-byte value as its 32 bytes",
+        input: `@hash(${WORD})`,
         expected: keccak256(WORD),
       },
       {
-        name: "hash a 32-byte value with sha256 in bytes-sha256 mode",
-        input: `@hash(${WORD} bytes-sha256)`,
+        name: "hash a 32-byte value with sha256",
+        input: `@hash(${WORD} sha256)`,
         expected: sha256(WORD),
       },
     ],
     errorCases: [
       {
-        name: "refuse a number in bytes mode",
-        input: "@hash(255 bytes)",
-        error: "hashes a hex bytes value, got 255",
+        name: "require an explicit encoding for a number",
+        input: "@hash(255)",
+        error: "explicit",
       },
+      ...["md5", "bytes", "bytes-sha256"].map((algorithm) => ({
+        name: `refuse ${algorithm}`,
+        input: `@hash(0x1234 ${algorithm})`,
+        error: `unknown hash algorithm "${algorithm}"; expected keccak256 or sha256`,
+      })),
       {
-        input: "@hash('an example test' md5)",
-        error:
-          'unknown hash algorithm "md5"; expected one of: keccak256, bytes, sha256, bytes-sha256',
-      },
-      {
-        name: "refuse text in bytes mode",
-        input: "@hash('an example test' bytes)",
-        error:
-          "@hash in `bytes` mode hashes a hex bytes value, got an example test; use `keccak256` to hash it as text",
-      },
-      {
-        name: "refuse text in bytes-sha256 mode",
-        input: "@hash('an example test' bytes-sha256)",
-        error: "use `sha256` to hash it as text",
-      },
-      {
-        name: "refuse an odd-length hex value in bytes mode",
-        input: "@hash(0x123 bytes)",
+        name: "refuse a half byte",
+        input: "@hash(0x123)",
         error: "0x123 has an odd number of digits",
       },
     ],
@@ -107,7 +95,7 @@ describeHelper(
       },
       {
         description: "Hash the ABI encoding of an address as bytes",
-        code: 'set $leaf @hash(@abi.encode("address" 0xd0Dd6cEF72143E22cCED4867eb0d5F2328715533) bytes)',
+        code: 'set $leaf @hash(@abi.encode("address" 0xd0Dd6cEF72143E22cCED4867eb0d5F2328715533))',
       },
       {
         description: "Hash with sha256 instead of keccak256",

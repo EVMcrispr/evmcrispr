@@ -5,6 +5,7 @@ import {
   fieldItem,
   phrase,
   tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -13,7 +14,7 @@ import { isAsyncRedeemVault } from "../erc7540";
 import { rejectNative } from "../utils/amounts";
 import { readVaultUint } from "../utils/smart";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "withdraw",
   description:
@@ -44,7 +45,11 @@ export default defineCommand<Vault>({
     },
   ],
   completions: { assets: () => [fieldItem("max")] },
-  async run(module, { assets, vault }, { opts, report }) {
+  async run(
+    module: Vault,
+    { assets, vault: { value: vault } },
+    { opts, report },
+  ) {
     rejectNative(vault);
     if (await isAsyncRedeemVault(module, vault)) {
       throw new ErrorException(
@@ -53,7 +58,7 @@ export default defineCommand<Vault>({
     }
     const parsed = parseAmountOrMax(assets, module);
     const owner = await module.getSender();
-    const receiver = opts.to ?? owner;
+    const receiver = unwrap(opts.to) ?? owner;
     const amount =
       parsed === "max"
         ? await readVaultUint(module, vault, "maxWithdraw", [owner])

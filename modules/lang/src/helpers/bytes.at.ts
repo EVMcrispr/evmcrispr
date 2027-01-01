@@ -1,8 +1,12 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  bytes as evmlBytes,
+} from "@evmcrispr/sdk";
 import type Lang from "..";
 import { byteIndex, byteRange } from "../utils/byteIndex";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "bytes.at",
   description: "Access a single byte by index in a bytes value.",
   returnType: "bytes",
@@ -18,7 +22,7 @@ export default defineHelper<Lang>({
       description: "Zero-based byte index (negative counts from the end)",
     },
   ],
-  async run(_, { value, index }) {
+  async run(_: Lang, { value: { value }, index }) {
     const hex = String(value);
     const byteLen = (hex.length - 2) / 2;
     const i = byteIndex(index);
@@ -30,7 +34,7 @@ export default defineHelper<Lang>({
       );
     }
 
-    return `0x${hex.slice(2 + resolved * 2, 2 + resolved * 2 + 2)}`;
+    return evmlBytes(`0x${hex.slice(2 + resolved * 2, 2 + resolved * 2 + 2)}`);
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {

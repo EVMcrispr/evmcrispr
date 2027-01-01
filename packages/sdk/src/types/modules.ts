@@ -114,6 +114,8 @@ export interface ModuleContext {
   /** The text a node was written as, in the script or in a module file it
    *  loads; undefined for a node nobody wrote, and where nothing runs. */
   textOf?(node: Node): string | undefined;
+  /** Show a local check beside the assertions evaluated by the chain. */
+  checkAssertion?(label: string, check: () => Promise<void>): Promise<void>;
   /** The comment above `node`: what describes a definition. */
   commentAbove?(node: Node): string | undefined;
 
@@ -286,7 +288,7 @@ export type HelperFunction<
     module: T,
     h: HelperFunctionNode,
     interpreters: NodesInterpreters,
-  ): Promise<Param>;
+  ): Promise<Param | undefined>;
   /** The helper's declared errors, normalized and deeply frozen (an empty
    *  block when it declares none). Absent only on helpers built by hand
    *  rather than by `defineHelper` (EVML-defined modules). */

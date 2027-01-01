@@ -13,6 +13,7 @@ import {
   BindingsSpace,
   chainIdForName,
   isNum,
+  isTagged,
   NodeType,
   parseImportList,
   registeredChain,
@@ -151,7 +152,9 @@ function resolveChainNode(
       (key.startsWith("$")
         ? undefined
         : bindings.getBindingValue(`$${key}`, USER));
-    return chainIdFromStaticValue(bound);
+    return chainIdFromStaticValue(
+      isTagged(bound) && bound.kind === "Text" ? bound.value : bound,
+    );
   }
 
   const raw = argNode.value;
@@ -648,7 +651,12 @@ function seedDestructureSlots(
 
 /** A recorded bindings mutation, replayable via `bindings[method](...args)`. */
 export interface WalkDelta {
-  method: "setBinding" | "setBindings" | "trySetBindings" | "enterScope";
+  method:
+    | "setUnresolved"
+    | "setBinding"
+    | "setBindings"
+    | "trySetBindings"
+    | "enterScope";
   args: unknown[];
 }
 
@@ -677,6 +685,7 @@ export interface PrewarmSnapshot {
 }
 
 const RECORDED_METHODS = new Set<WalkDelta["method"]>([
+  "setUnresolved",
   "setBinding",
   "setBindings",
   "trySetBindings",
@@ -857,14 +866,17 @@ export async function walkCommandsForBindings(
           // Mirror `set`'s runtime semantics (overwrite=true) so the
           // walker correctly reflects redefinitions like `set $x 1`
           // followed by `set $x 2`.
-          bindings.setBinding(
-            argNode.value,
-            bindingValue,
-            USER,
-            false,
-            undefined,
-            true,
-          );
+          if (bindingValue === c.args[i + 1])
+            bindings.setUnresolved(argNode.value, bindingValue);
+          else
+            bindings.setBinding(
+              argNode.value,
+              bindingValue,
+              USER,
+              false,
+              undefined,
+              true,
+            );
           if (c.name === "set") {
             recordHistory(history, argNode.value, bindingValue, cmdLine);
           }

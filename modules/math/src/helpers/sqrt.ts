@@ -21,7 +21,7 @@ function isqrt(v: bigint): bigint {
   return x0;
 }
 
-export default defineHelper<MathModule>({
+export default defineHelper({
   name: "sqrt",
   description: "Integer square root (floor).",
   returnType: "number",
@@ -33,7 +33,7 @@ export default defineHelper<MathModule>({
       description: "Unsigned numeric expression to take the square root of",
     },
   ],
-  async run(_module, { expression }) {
+  async run(_module: MathModule, { expression }) {
     const values = Array.isArray(expression) ? expression : [];
     if (values.length !== 1) {
       throw new ErrorException("@sqrt expects a single numeric value");

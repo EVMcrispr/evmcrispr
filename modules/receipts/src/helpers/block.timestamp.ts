@@ -3,7 +3,7 @@ import { encodeOperator, opsCall } from "@evmcrispr/sdk/onchain";
 import type Receipts from "..";
 import { resolveBlock } from "../utils/blockContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "block.timestamp",
   batchable: false,
   description:
@@ -26,7 +26,9 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { block, chain }) {
+  async run(module: Receipts, { block, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     const sealed = await resolveBlock(module, block, chain);
     return Num(sealed.timestamp);
   },

@@ -7,6 +7,7 @@ import type {
   EntryHandle,
   Module,
   ModuleContext,
+  Param,
   Report,
   Suggestion,
   TransactionAction,
@@ -40,6 +41,7 @@ import {
   createOffchainOverlay,
   defaultTransport,
   experimentalDisabledMessage,
+  hostValue,
   IPFSResolver,
   isExperimentalEnabled,
   plannedActions,
@@ -279,6 +281,7 @@ export class Interpreter {
       },
     };
     const interpreters = createInterpreter(ctx);
+    this.interpretValue = interpreters.interpretValue;
     this.interpretNode = interpreters.interpretNode;
     this.interpretNodes = interpreters.interpretNodes;
 
@@ -370,11 +373,20 @@ export class Interpreter {
     const does = this.#names.stepOf(action)?.does;
     const unnamed = `A check on ${action.to}`;
     const label = does ? await readAction(does, unnamed) : unnamed;
+    return this.#checkAssertion(label, send, action);
+  }
+
+  async #checkAssertion<T>(
+    label: string,
+    check: () => Promise<T>,
+    action?: TransactionAction,
+  ): Promise<T> {
     try {
       const result = await this.#assertions.check(label, () =>
-        this.#untilCancelled(send()),
+        this.#untilCancelled(check()),
       );
-      this.#outcomes.settle(action, { kind: "confirmed", receipt: result });
+      if (action)
+        this.#outcomes.settle(action, { kind: "confirmed", receipt: result });
       return result;
     } catch (err) {
       if (this.#signal?.aborted) {
@@ -386,7 +398,7 @@ export class Interpreter {
       // It may be the text of a contract the assertion reads.
       const why = outsideText(reason.replace(/^Assertion failed: /, ""));
       this.#assertions.failed(why.charAt(0).toUpperCase() + why.slice(1));
-      this.#outcomes.settle(action, outcome);
+      if (action) this.#outcomes.settle(action, outcome);
       throw err;
     }
   }
@@ -776,6 +788,7 @@ export class Interpreter {
       checkRules: (body) => this.#checkRules(body as CommandExpressionNode[]),
       getSource: () => this.#source,
       textOf: (node) => this.#sources.textOf(node),
+      checkAssertion: (label, check) => this.#checkAssertion(label, check),
       commentAbove: (node) => this.#sources.commentAbove(node),
       endSimulatedBoxes: (detail) => this.#entries.endSimulated(detail),
       get suggest() {
@@ -1037,11 +1050,19 @@ export class Interpreter {
   // Bindings / modules
   // ---------------------------------------------------------------------------
 
+  getBinding(
+    name: string,
+    memSpace: BindingsSpace.USER,
+  ): Param | null | undefined;
   getBinding<BSpace extends BindingsSpace>(
     name: string,
     memSpace: BSpace,
-  ): RelativeBinding<BSpace>["value"] | undefined {
-    return this.bindingsManager.getBindingValue(name, memSpace);
+  ): RelativeBinding<BSpace>["value"] | undefined;
+  getBinding<BSpace extends BindingsSpace>(name: string, memSpace: BSpace) {
+    const binding = this.bindingsManager.getBinding(name, memSpace);
+    return binding?.type === BindingsSpace.USER && binding.value != null
+      ? hostValue(binding.value)
+      : binding?.value;
   }
 
   getModule(name: string): Module | undefined {
@@ -1123,6 +1144,7 @@ export class Interpreter {
   // assigned in the constructor — declare them here so the rest of the
   // class can reference them.
 
+  interpretValue!: ReturnType<typeof createInterpreter>["interpretValue"];
   interpretNode!: NodeInterpreter;
   interpretNodes!: NodesInterpreter;
 

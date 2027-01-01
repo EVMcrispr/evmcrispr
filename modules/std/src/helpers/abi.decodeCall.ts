@@ -1,5 +1,7 @@
 import type { Node } from "@evmcrispr/sdk";
 import {
+  address,
+  dataOf,
   decodeLocalCall,
   defineHelper,
   ErrorException,
@@ -10,6 +12,7 @@ import {
   makeEnsResolver,
   NodeType,
   renderAbiValue,
+  text,
 } from "@evmcrispr/sdk";
 import type { InputParam } from "@evmcrispr/sdk/onchain";
 import {
@@ -24,12 +27,12 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import {
   calldataArgsParam,
-  categoryFromAbiType,
   chainArgWithLens,
   lensSelectData,
   lensSlots,
   payloadParam,
   requireBytesLike,
+  scalarRead,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction, AbiParameter } from "viem";
 import {
@@ -45,7 +48,7 @@ import { checkAbiData } from "../utils/abiData";
 const BANG_HINT =
   "e.g. @abi.decodeCall!($queue::!{txData()(bytes)} transfer(address,uint256) [_ $])";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "abi.decodeCall",
   description:
     "Decode calldata into `[contract signature [args]]` with human-readable EVML values.",
@@ -76,7 +79,17 @@ export default defineHelper<Std>({
         "Explicit ABI JSON; disables all network discovery and ENS lookups",
     },
   ],
-  async run(module, { contract, calldata, abi }, { node }) {
+  async run(
+    module: Std,
+    {
+      contract: { value: contract },
+      calldata: { value: calldata },
+      abi: abiArg,
+    },
+    { node },
+  ) {
+    const abi = abiArg?.value;
+
     /** The arguments, after the 4 bytes of the selector. */
     const checkArgs = (inputs: readonly AbiParameter[]) =>
       checkAbiData(inputs, `0x${calldata.slice(10)}`);
@@ -96,7 +109,7 @@ export default defineHelper<Std>({
           renderAbiValue(param, decoded.args[i], async (address) => address),
         ),
       );
-      return [getAddress(contract), decoded.signature, args];
+      return [address(contract), text(decoded.signature), args.map(dataOf)];
     }
     const target = getAddress(contract);
     if (calldata.length < 10) {
@@ -153,7 +166,11 @@ export default defineHelper<Std>({
       ),
     );
 
-    return [target, toFunctionSignature(fnAbi), rendered];
+    return [
+      address(target),
+      text(toFunctionSignature(fnAbi)),
+      rendered.map(dataOf),
+    ];
   },
   compile: async (ctx, node) => {
     const [dataNode, sigNode, lensNode] = node.args;
@@ -235,10 +252,9 @@ export default defineHelper<Std>({
       );
     }
     const selection = staticCallParam(ctx.core, navData);
-    return {
-      kind: "call",
-      param: staticCallParam(ctx.core, encodeCond(guard, selection, selection)),
-      cat: categoryFromAbiType(terminal.type),
-    };
+    return scalarRead(
+      staticCallParam(ctx.core, encodeCond(guard, selection, selection)),
+      terminal,
+    );
   },
 });

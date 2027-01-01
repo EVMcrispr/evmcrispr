@@ -4,7 +4,7 @@ import type AragonOSx from "..";
 import { resolveAdapter } from "../plugins/registry";
 import { VOTE_OPTIONS } from "../plugins/types";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "vote",
   description: "Vote on a token-voting proposal.",
@@ -35,10 +35,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, proposalId, option },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, proposalId, option: { value: option } },
     { opts, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const { plugin } = module.resolvePlugin(pluginIdentifier, "vote");
     const adapter = resolveAdapter(plugin);
 
@@ -66,7 +68,7 @@ export default defineCommand<AragonOSx>({
         "vote",
         adapter.buildVote(
           plugin.address,
-          isRuntimeValue(proposalId) ? proposalId : BigInt(proposalId),
+          isRuntimeValue(proposalId) ? proposalId : BigInt(String(proposalId)),
           voteOption,
           opts["try-early-execution"] ?? false,
         ),

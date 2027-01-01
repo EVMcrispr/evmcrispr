@@ -2,11 +2,8 @@ import {
   type CallScriptAction,
   encodeCallScript,
 } from "@evmcrispr/module-aragonos/utils";
-import {
-  type Address,
-  encodeAction,
-  type TransactionAction,
-} from "@evmcrispr/sdk";
+import { encodeAction, type TransactionAction } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { isAddress, parseAbi, toHex } from "viem";
 import {
   CONTEXT_FORWARDER_TYPE,

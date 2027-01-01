@@ -1,5 +1,4 @@
 import type {
-  Address,
   BarewordNode,
   CommandReport,
   Node,
@@ -14,8 +13,8 @@ import {
   type Phrase,
   phrase,
 } from "@evmcrispr/sdk";
-
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
 import { type Hex, isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
 import { safeDeployment } from "../addresses";

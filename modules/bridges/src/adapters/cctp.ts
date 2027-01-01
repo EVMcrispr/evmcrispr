@@ -7,7 +7,7 @@ import {
   encodeAction,
   phrase,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, type Live } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
   concatHex,
@@ -220,7 +220,7 @@ const cctp: BridgeAdapter = {
                   ...req.recipient,
                   abiType: { type: "bytes32" },
                   operand: { ...req.recipient.operand, cat: "Bytes32" },
-                } as RuntimeValue)
+                } as Live)
               : addressToBytes32(req.recipient),
             req.token,
             addressToBytes32(

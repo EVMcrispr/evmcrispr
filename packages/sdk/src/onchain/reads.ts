@@ -13,8 +13,13 @@ import { ErrorException } from "../errors";
 import type { DestructurePatternNode, DestructureSlot, Node } from "../types";
 import { BindingsSpace, NodeType } from "../types";
 import { encodeCalldata } from "../utils/encoders";
+import { coerceArgType, validateArgType } from "../utils/schema";
+import { StringValue } from "../utils/stringValue";
+import { isAddressValue } from "../utils/value";
 import {
+  checkReturnOffset,
   compileOperand,
+  constantValue,
   materializeWord,
   PRECOMPILED_OPERAND,
   returnWordParam,
@@ -27,6 +32,21 @@ import type { InputParam } from "./erc8211";
 import { rawParam, staticCallParam, toWord } from "./erc8211";
 import { hasRuntimeValue } from "./smart-types";
 import type { Category, CompileCtx, Operand } from "./types";
+
+/** Validate fixed arguments before a primitive conversion can erase their kind. */
+export async function fixedArg(
+  ctx: CompileCtx,
+  node: Node,
+  name: string,
+  type: "address" | "bytes32" | "bytes",
+): Promise<Hex> {
+  const input = await ctx.interpreters.interpretNode(node);
+  const value = coerceArgType(input, type);
+  validateArgType(name, value, type);
+  return type === "address"
+    ? getAddress(String(value))
+    : (String(value) as Hex);
+}
 
 /** The contract a read face reads: an address fixed at composition time,
  *  or a parameter resolving to one when the assertion runs. */
@@ -79,6 +99,7 @@ export async function readTarget(
   node: Node,
   resolve?: (value: unknown) => Address | Promise<Address>,
 ): Promise<ReadTarget> {
+  let value: unknown;
   if (isLiveNode(ctx, node)) {
     const o = await compileOperand(ctx, node);
     if (o.kind !== "const") {
@@ -89,10 +110,21 @@ export async function readTarget(
       }
       return materializeWord(ctx, o);
     }
-    return resolve ? resolve(o.value) : getAddress(String(o.value));
+    value = constantValue(o);
+  } else value = await ctx.interpreters.interpretNode(node);
+  if (value instanceof StringValue)
+    throw new ErrorException(
+      `@${helper} reads a contract: expected an address, got ${value.kind}`,
+    );
+  const name = `@${helper} target`;
+  if (resolve) {
+    // A symbol can be resolved freely. Check literal casing before a lookup
+    // can replace it with a checksummed address.
+    if (isAddressValue(value)) validateArgType(name, value, "address");
+    value = await resolve(value);
   }
-  const value = await ctx.interpreters.interpretNode(node);
-  return resolve ? resolve(value) : getAddress(String(value));
+  validateArgType(name, value, "address");
+  return getAddress(String(value));
 }
 
 /** Whether a read-face argument is resolved when the assertion runs (a
@@ -144,7 +176,7 @@ async function argSpec(
   if (isLiveNode(ctx, node)) {
     const o = await compileOperand(ctx, node);
     if (o.kind === "const") {
-      return { kind: "value", value: o.value as never };
+      return { kind: "value", value: constantValue(o) };
     }
     if (o.cat === "String" || o.cat === "Bytes") {
       throw new ErrorException(
@@ -202,6 +234,8 @@ export async function callReadOperand(
     param = returnWordParam(ctx, param, fnAbi.outputs, pickWord);
   } else if (pickWord !== undefined) {
     param = staticCallParam(ctx.core, encodePick(param, pickWord));
+  } else {
+    param = checkReturnOffset(ctx, param, fnAbi.outputs);
   }
   return { kind: "call", param, cat };
 }

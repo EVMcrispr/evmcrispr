@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Abi } from "viem";
 import { encodeErrorResult, parseAbi } from "viem";
-
 import { BindingsManager } from "../../src/BindingsManager";
 import { ErrorException, RevertError } from "../../src/errors";
 import { type ErrorCaptureNode, NodeType } from "../../src/types/ast";
@@ -18,6 +17,7 @@ import {
   resolveErrorCaptures,
 } from "../../src/utils/error-capture";
 import { selectCaptureErrorAbis } from "../../src/utils/error-signatures";
+import { address, hostValue } from "../../src/utils/value";
 
 const { USER } = BindingsSpace;
 
@@ -103,7 +103,10 @@ function run(
   const result = resolveErrorCaptures(error, sources, captures, bindings);
   return {
     result,
-    value: (name: string) => bindings.getBindingValue(name, USER),
+    value: (name: string) => {
+      const value = bindings.getBindingValue(name, USER);
+      return value == null ? value : hostValue(value);
+    },
     bindings,
   };
 }
@@ -918,4 +921,49 @@ describe("resolveErrorCaptures — timing", () => {
     const { result } = run(err, [capture({ boolVar: "failed" })]);
     expect(await caught(result)).toBe(err);
   });
+});
+
+it("retains ABI kinds and positive signed integers in error captures", async () => {
+  const abi = parseAbi([
+    "error Oops(string spelling,bytes20 id,address who,int8 amount)",
+  ]);
+  const hex = "0x1212121212121212121212121212121212121212";
+  const data = encodeErrorResult({
+    abi,
+    errorName: "Oops",
+    args: [hex, hex, hex, 5],
+  });
+  const { result, bindings } = run(
+    new RevertError("Transaction reverted", data),
+    [capture({ errorName: "Oops", captures: ["s", "id", "who", "n"] })],
+    { abi },
+  );
+  await result;
+  const get = (name: string) => bindings.getBindingValue(name, USER);
+  expect([get("$s"), get("$id"), get("$who")]).toEqual([
+    { kind: "Text", value: hex },
+    { kind: "Bytes", value: hex },
+    address(hex),
+  ]);
+  expect(get("$n")).toMatchObject({ signed: true });
+});
+
+it("projects nested captured integers as bigints while retaining signedness", async () => {
+  const abi = parseAbi(["error Amounts(int8[] changes)"]);
+  const data = encodeErrorResult({
+    abi,
+    errorName: "Amounts",
+    args: [[5, -1]],
+  });
+  const { result, bindings, value } = run(
+    new RevertError("Transaction reverted", data),
+    [capture({ errorName: "Amounts", captures: ["xs"] })],
+    { abi },
+  );
+  await result;
+  expect(value("$xs")).toEqual([5n, -1n]);
+  expect(bindings.getBindingValue("$xs", USER)).toMatchObject([
+    { signed: true },
+    { signed: true },
+  ]);
 });

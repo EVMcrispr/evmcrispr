@@ -1,11 +1,13 @@
 import {
+  dataOf,
   defineHelper,
   ErrorException,
   isChainFailure,
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
-import { compileOperand, encodeOrElse } from "@evmcrispr/sdk/onchain";
+import { encodeOrElse } from "@evmcrispr/sdk/onchain";
+import { compileTypedOperand } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 import { branchResult } from "../utils/branches";
 
@@ -16,7 +18,7 @@ const PROBEABLE = new Set<string>([
   NodeType.HelperFunctionExpression,
 ]);
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "orElse",
   inTitles: true,
   description:
@@ -41,7 +43,7 @@ export default defineHelper<Std>({
       description: "The value to use when the first read reverts",
     },
   ],
-  async run(_module, { primary, fallback }, { interpreters }) {
+  async run(_module: Std, { primary, fallback }, { interpreters }) {
     const first = primary as Node | undefined;
     const second = fallback as Node | undefined;
     if (!first || !second) {
@@ -55,13 +57,13 @@ export default defineHelper<Std>({
       );
     }
     try {
-      return await interpreters.interpretNode(first);
+      return dataOf(await interpreters.interpretNode(first));
     } catch (err) {
       // A revert is the case this helper exists for. Anything else (no ABI,
       // unknown variable, unreachable node) is the script or the setup being
       // wrong, and silently taking the fallback would bury it.
       if (!isChainFailure(err)) throw err;
-      return await interpreters.interpretNode(second);
+      return dataOf(await interpreters.interpretNode(second));
     }
   },
   compile: async (ctx, node) => {
@@ -70,13 +72,13 @@ export default defineHelper<Std>({
         "@orElse! expects two branches, e.g. @orElse!($vault::!{previewRedeem(uint256)(uint256) 1e18} $vault::!{convertToAssets(uint256)(uint256) 1e18})",
       );
     }
-    const read = await compileOperand(ctx, node.args[0]);
+    const read = await compileTypedOperand(ctx, node.args[0]);
     if (read.kind !== "call") {
       throw new ErrorException(
         "@orElse! needs a live read as its first branch, got a build-time constant — a constant cannot revert, so the fallback would be unreachable",
       );
     }
-    const second = await compileOperand(ctx, node.args[1]);
+    const second = await compileTypedOperand(ctx, node.args[1]);
     if (
       second.kind === "const" &&
       (second.cat === "String" || second.cat === "Bytes")

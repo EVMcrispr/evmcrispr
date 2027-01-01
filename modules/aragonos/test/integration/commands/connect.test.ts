@@ -1,5 +1,4 @@
 import { it } from "bun:test";
-import type AragonOS from "@evmcrispr/module-aragonos";
 import { MINIME_TOKEN_FACTORIES } from "@evmcrispr/module-aragonos/utils";
 import { buildNonceForAddress } from "@evmcrispr/module-aragonos/utils/nonces";
 import {
@@ -197,13 +196,9 @@ describeCommand("connect", {
         })
         .join("\n")}\n)`,
       validate: async (_actions, interpreter) => {
-        const aragonos = interpreter.getModule("aragonos") as AragonOS;
         Object.entries(DAO).forEach(([appIdentifier, appAddress], i) => {
           expect(
-            aragonos.bindingsManager.getBindingValue(
-              `$app${i}`,
-              BindingsSpace.USER,
-            ),
+            interpreter.getBinding(`$app${i}`, BindingsSpace.USER),
             `${appIdentifier} binding mismatch`,
           ).to.equal(appAddress);
         });
@@ -246,10 +241,9 @@ it("connect should keep apps connected when an implementation ABI is missing", a
     );
     await interpreter.interpret();
 
-    const aragonos = interpreter.getModule("aragonos") as AragonOS;
-    expect(
-      aragonos.bindingsManager.getBindingValue("$addr", BindingsSpace.USER),
-    ).to.equal(DAO3[APP.appIdentifier]);
+    expect(interpreter.getBinding("$addr", BindingsSpace.USER)).to.equal(
+      DAO3[APP.appIdentifier],
+    );
   } finally {
     server.resetHandlers();
   }

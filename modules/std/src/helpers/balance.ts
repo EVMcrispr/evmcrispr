@@ -18,7 +18,7 @@ const BALANCE_OF_ABI = parseAbiItem(
   "function balanceOf(address) view returns (uint256)",
 ) as AbiFunction;
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "balance",
   inTitles: true,
   batchable: false,
@@ -40,7 +40,9 @@ export default defineHelper<Std>({
       description: "Account address",
     },
   ],
-  async run(module, { token, holder }) {
+  async run(module: Std, { token: tokenArg, holder: { value: holder } }) {
+    const token = String(tokenArg);
+
     const tokenAddr = await resolveToken(module, token);
     const client = await module.getClient();
 

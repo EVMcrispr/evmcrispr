@@ -1,5 +1,5 @@
 import type { AbiFunction, AbiParameter, Hex } from "viem";
-import { getAddress, parseAbiItem, toFunctionSelector } from "viem";
+import { parseAbiItem, toFunctionSelector } from "viem";
 import { ErrorException } from "../errors";
 import type { CallExpressionNode, HelperFunctionNode, Node } from "../types";
 import { NodeType } from "../types";
@@ -21,6 +21,7 @@ import {
 import { type ArgSpec, wholeArguments } from "./construct";
 import { lookupOnchainDef, requireLiveParameters } from "./defs";
 import { rawParam, toWord } from "./erc8211";
+import { fixedArg } from "./reads";
 import type { BytesPart } from "./recipes";
 import type { CompileCtx } from "./types";
 
@@ -53,9 +54,7 @@ export async function compileDirectCollectionCallback(
     throw new ErrorException(
       "Generic collection callback requires a direct inline ABI call without a lens",
     );
-  const target = getAddress(
-    String(await ctx.interpreters.interpretNode(body.target)),
-  );
+  const target = await fixedArg(ctx, body.target, "callback target", "address");
   const fn =
     body.inputTypes && body.outputTypes
       ? (parseAbiItem(

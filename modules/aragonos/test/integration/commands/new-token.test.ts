@@ -14,14 +14,8 @@ describeCommand("new-token", {
   ],
 });
 
-import type AragonOS from "@evmcrispr/module-aragonos";
 import { buildNonceForAddress } from "@evmcrispr/module-aragonos/utils/nonces";
-
-import {
-  type Address,
-  BindingsSpace,
-  type TransactionAction,
-} from "@evmcrispr/sdk";
+import { BindingsSpace, type TransactionAction } from "@evmcrispr/sdk";
 import { CommandError } from "@evmcrispr/sdk/host";
 import {
   expect,
@@ -32,7 +26,7 @@ import {
   createInterpreter,
   expectThrowAsync,
 } from "@evmcrispr/test-utils/evml";
-import type { PublicClient, WalletClient } from "viem";
+import type { Address, PublicClient, WalletClient } from "viem";
 import {
   getContract,
   getContractAddress,
@@ -70,8 +64,6 @@ describe("AragonOS > commands > new-token <$var> <name> <symbol> <controller> [d
 
     const actions = await interpreter.interpret();
 
-    const aragonos = interpreter.getModule("aragonos") as AragonOS;
-
     const tx1 = await walletClient.sendTransaction({
       ...(actions[0] as TransactionAction),
       chain: undefined,
@@ -86,7 +78,7 @@ describe("AragonOS > commands > new-token <$var> <name> <symbol> <controller> [d
     });
     await client.waitForTransactionReceipt({ hash: tx2 });
 
-    const tokenAddr = aragonos.bindingsManager.getBindingValue(
+    const tokenAddr = interpreter.getBinding(
       `$token`,
       BindingsSpace.USER,
     )! as Address;
@@ -121,8 +113,6 @@ describe("AragonOS > commands > new-token <$var> <name> <symbol> <controller> [d
 
     const actions = await interpreter.interpret();
 
-    const aragonos = interpreter.getModule("aragonos") as AragonOS;
-
     const tx1 = await walletClient.sendTransaction({
       ...(actions[0] as TransactionAction),
       chain: undefined,
@@ -137,7 +127,7 @@ describe("AragonOS > commands > new-token <$var> <name> <symbol> <controller> [d
     });
     await client.waitForTransactionReceipt({ hash: tx2 });
 
-    const tokenAddr = aragonos.bindingsManager.getBindingValue(
+    const tokenAddr = interpreter.getBinding(
       `$token`,
       BindingsSpace.USER,
     )! as Address;
@@ -171,7 +161,6 @@ describe("AragonOS > commands > new-token <$var> <name> <symbol> <controller> [d
 
     const newTokenActions = await interpreter.interpret();
 
-    const aragonos = interpreter.getModule("aragonos") as AragonOS;
     const tx1 = await walletClient.sendTransaction({
       ...(newTokenActions[0] as TransactionAction),
       chain: undefined,
@@ -188,7 +177,7 @@ describe("AragonOS > commands > new-token <$var> <name> <symbol> <controller> [d
 
     await client.waitForTransactionReceipt({ hash: tx2 });
 
-    const tokenAddr = aragonos.bindingsManager.getBindingValue(
+    const tokenAddr = interpreter.getBinding(
       `$token`,
       BindingsSpace.USER,
     )! as Address;

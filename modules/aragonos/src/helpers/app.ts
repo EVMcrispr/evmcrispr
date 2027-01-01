@@ -1,8 +1,12 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  address as evmlAddress,
+} from "@evmcrispr/sdk";
 import type AragonOS from "..";
 import { countApps, getKernel, resolveApp } from "../dao";
 
-export default defineHelper<AragonOS>({
+export default defineHelper({
   name: "app",
   description:
     "Resolve an app name to its proxy address within the connected DAO.",
@@ -20,7 +24,10 @@ export default defineHelper<AragonOS>({
       description: "Instance index when multiple apps share a name (0 = first)",
     },
   ],
-  async run(module, { appName, index: rawIndex }) {
+  async run(
+    module: AragonOS,
+    { appName: { value: appName }, index: rawIndex },
+  ) {
     const dao = module.currentDAO;
 
     if (!dao) {
@@ -52,6 +59,6 @@ export default defineHelper<AragonOS>({
       );
     }
 
-    return app.address;
+    return evmlAddress(app.address);
   },
 });

@@ -5,7 +5,7 @@ import type {
   Report,
   Stage,
 } from "@evmcrispr/sdk";
-import type { RuntimeValue, SmartAmount } from "@evmcrispr/sdk/onchain";
+import type { Live, SmartAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Bridges from "..";
 import type { SourceTx } from "../utils/receipts";
@@ -32,7 +32,7 @@ export interface BridgeRequest {
 export interface SmartBridgeRequest
   extends Omit<BridgeRequest, "amount" | "recipient"> {
   amount: SmartAmount;
-  recipient: Address | RuntimeValue;
+  recipient: Address | Live;
 }
 
 export interface BridgeFeeQuote {

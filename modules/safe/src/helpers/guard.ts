@@ -1,4 +1,4 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { address, defineHelper } from "@evmcrispr/sdk";
 import { encodePick, staticCallParam } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
@@ -7,7 +7,7 @@ import { getGuard, safeAbi } from "../utils";
 import { safeReadParam } from "../utils/onchain";
 import { pendingForRead } from "../utils/pending";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "guard",
   description:
     "Transaction guard address of a Safe, or with module:true its module guard (the zero address when none is set; module guards need Safe v1.5.0 or later, so it is always zero on older Safes).",
@@ -27,17 +27,23 @@ export default defineHelper<Safe>({
       description: "`module:true` — read the module guard instead",
     },
   ],
-  async run(module, { safe, module: moduleGuard }, { interpreters }) {
+  async run(
+    module: Safe,
+    { safe: safeArg, module: moduleGuard },
+    { interpreters },
+  ) {
+    const safe = safeArg?.value;
+
     const target = await module.resolveSafe(safe);
     // What the Safe commands already collected is not on the chain yet.
     const pending = await pendingForRead(module, interpreters, "guard", target);
-    return (
-      pending.state?.[moduleGuard ? "module-guard" : "guard"] ??
-      getGuard(
-        await module.getClient(),
-        target,
-        moduleGuard ? MODULE_GUARD_STORAGE_SLOT : GUARD_STORAGE_SLOT,
-      )
+    return address(
+      await (pending.state?.[moduleGuard ? "module-guard" : "guard"] ??
+        getGuard(
+          await module.getClient(),
+          target,
+          moduleGuard ? MODULE_GUARD_STORAGE_SLOT : GUARD_STORAGE_SLOT,
+        )),
     );
   },
   compile: async (ctx, node) => {

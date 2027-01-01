@@ -3,7 +3,7 @@ import { includesParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { byteSource, stringArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.includes",
   inTitles: true,
   description:
@@ -23,7 +23,7 @@ export default defineHelper<Lang>({
       description: "Substring to search for",
     },
   ],
-  async run(_, { value, item }) {
+  async run(_: Lang, { value: { value }, item: { value: item } }) {
     return String(value).includes(String(item));
   },
   compile: async (ctx, node) => {

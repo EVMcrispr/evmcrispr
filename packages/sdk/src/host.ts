@@ -246,6 +246,7 @@ export {
   readStages,
   stageEnd,
 } from "./utils/stages";
+export { quotedValue } from "./utils/stringValue";
 export {
   BASE_UNITS_COMMENT,
   describeSentence,
@@ -254,6 +255,7 @@ export {
   suggestionSource,
 } from "./utils/suggestions";
 export { PLAIN_WORD } from "./utils/tokenlist";
+export { displayAddress, hostValue, moduleValue, toValue } from "./utils/value";
 export {
   type IpfsEntity,
   isCid,

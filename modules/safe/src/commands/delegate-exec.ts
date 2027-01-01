@@ -7,7 +7,7 @@ import {
 } from "@evmcrispr/sdk";
 import type Safe from "..";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -35,8 +35,8 @@ export default defineCommand<Safe>({
     },
   ],
   async run(
-    module,
-    { contractAddress, signature, params },
+    module: Safe,
+    { contractAddress: { value: contractAddress }, signature, params },
     { interpreters, report },
   ) {
     // Outside a Safe block only a simulation can make the delegatecall: it

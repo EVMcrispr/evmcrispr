@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { text } from "@evmcrispr/sdk";
 import "../../setup.js";
 
 import {
@@ -34,7 +35,7 @@ const noteHelper = defineHelper({
     slowly(module);
     report.note(phrase("Read $token", { token: tokenSymbol(TOKEN) }));
     report.busy("Compiling");
-    return "done";
+    return text("done");
   },
 });
 

@@ -3,7 +3,7 @@ import { encodeOperator, opsCall } from "@evmcrispr/sdk/onchain";
 import type Receipts from "..";
 import { resolveBlock } from "../utils/blockContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "block.prevrandao",
   batchable: false,
   description:
@@ -26,7 +26,9 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { block, chain }) {
+  async run(module: Receipts, { block, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     // Post-merge headers seal the previous RANDAO mix in the mixHash
     // field (EIP-4399) — the exact value PREVRANDAO exposes on-chain.
     // Pre-merge blocks carry the proof-of-work mix digest there instead,

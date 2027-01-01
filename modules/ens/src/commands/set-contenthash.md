@@ -17,7 +17,7 @@ ens:set-contenthash <name> <hash>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `name` | `string` | Build time | ENS name (e.g. mydao.eth) |
-| `hash` | `string` | Runtime in smart blocks | Content hash ("ipfs://Qm…", "ipns://…", "skynet://…" or encoded 0x bytes) |
+| `hash` | `string \| bytes` | Runtime in smart blocks | Content hash ("ipfs://Qm…", "ipns://…", "skynet://…" or encoded 0x bytes) |
 
 <!-- HAND-WRITTEN -->
 

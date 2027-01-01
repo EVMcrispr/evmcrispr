@@ -14,7 +14,7 @@ import {
   resolveSuperToken,
 } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -30,7 +30,9 @@ export default defineCommand<Superfluid>({
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
   ],
-  async run(module, { token }, { report }) {
+  async run(module: Superfluid, { token: tokenArg }, { report }) {
+    const token = String(tokenArg);
+
     const chainId = await requireCore(module);
     const manager = requirePeripheral(AUTOWRAP_MANAGER, chainId, "Auto-Wrap");
     const superToken = await resolveSuperToken(module, token);

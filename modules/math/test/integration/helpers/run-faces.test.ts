@@ -1,4 +1,5 @@
 import "../../setup";
+import { isSignedInteger } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
 import { helpers } from "../../../src/_generated";
@@ -9,6 +10,13 @@ import { helpers } from "../../../src/_generated";
 describeHelper("@math:min", {
   module: "math",
   cases: [
+    {
+      name: "keeps a signed comparison signed when the unsigned operand wins",
+      input: "@math:min(1 @calc(-1 + 3))",
+      validate: (result) => {
+        expect(isSignedInteger(result)).to.equal(true);
+      },
+    },
     {
       name: "should pick the smallest of many operands",
       input: "@math:min(3 1 2)",
@@ -43,6 +51,13 @@ describeHelper("@math:min", {
 describeHelper("@math:max", {
   module: "math",
   cases: [
+    {
+      name: "keeps a signed comparison signed when the unsigned operand wins",
+      input: "@math:max(-1 1)",
+      validate: (result) => {
+        expect(isSignedInteger(result)).to.equal(true);
+      },
+    },
     {
       name: "should pick the largest of many operands",
       input: "@math:max(3 1 2)",
@@ -182,6 +197,7 @@ describeHelper("@math:exp", {
       name: "should agree with the on-chain wad exponential",
       input: "@math:exp(1e18)",
       validate: (result) => {
+        expect(isSignedInteger(result)).to.equal(true);
         expect(String(result)).to.equal("2718281828459045235");
       },
     },
@@ -209,6 +225,7 @@ describeHelper("@math:ln", {
       name: "should be zero at one",
       input: "@math:ln(1e18)",
       validate: (result) => {
+        expect(isSignedInteger(result)).to.equal(true);
         expect(String(result)).to.equal("0");
       },
     },

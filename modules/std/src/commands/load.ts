@@ -23,7 +23,7 @@ function resolveImportKind(
   return undefined;
 }
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -58,10 +58,12 @@ export default defineCommand<Std>({
     },
   ],
   async run(
-    module,
-    { moduleName: rawName, imports },
+    module: Std,
+    { moduleName: rawNameArg, imports },
     { opts, interpreters, node },
   ) {
+    const rawName = String(rawNameArg);
+
     // A module is part of the script: which one is read with the text, never
     // computed while it runs.
     const from = node.opts.find((opt) => opt.name === "from")?.value;
@@ -82,7 +84,7 @@ export default defineCommand<Std>({
       );
     }
     const [canonical, rename] = parts;
-    if (rename !== undefined && opts.from === undefined) {
+    if (rename !== undefined && opts.from?.value === undefined) {
       throw new ErrorException(
         `module renames (name>alias) are only supported with --from`,
       );
@@ -94,12 +96,12 @@ export default defineCommand<Std>({
     }
 
     let instance: Module;
-    if (opts.from !== undefined) {
+    if (opts.from?.value !== undefined) {
       instance = await loadExternalEvmlModule(
         module,
         canonical,
         moduleName,
-        String(opts.from),
+        String(opts.from?.value),
         interpreters,
       );
     } else {

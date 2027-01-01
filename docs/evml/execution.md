@@ -100,6 +100,10 @@ transaction has only data.
   provenance recursively through tuples and arrays. Apply a lens before
   using a result as the next target. An ordinary evaluator rejects a chain
   containing any live hop.
+- For a live `::!` call with one dynamic output, require the first word
+  to be `0x20` before applying any lens, including one that selects the
+  next call's target. Allow trailing data. With multiple outputs, the
+  offset depends on the layout of the whole return tuple.
 - A return lens selects exactly one `$` across all nesting levels. `_`
   skips one position. At most one `...` per level anchors subsequent
   positions at the end. For slot `i` after the marker in a list of `n`
@@ -109,6 +113,19 @@ transaction has only data.
   on a non-array descent or out-of-range selection. For a live lens,
   navigate ABI output fields and their nested components, using runtime
   lengths for dynamic arrays.
+
+### Hash inputs
+
+`@hash(value [algorithm])` and `@hash!` take the same input bytes.
+Use Keccak-256 by default. Accept only `keccak256` or `sha256` as a
+constant algorithm. Hash UTF-8 for text, the payload for bytes, exactly
+N bytes for `bytesN` and 20 bytes for addresses. Exclude ABI padding and
+lengths unless an explicit encoder supplied them. Reject other kinds,
+including integers, until the script converts them.
+
+A whole-byte hex literal, even when quoted, denotes bytes or an address.
+`@str(0x1234)` explicitly selects the spelling as text. An ABI string
+retains its text kind even if it looks like hex. Hash both as UTF-8.
 
 ### Writes and host commands
 
@@ -247,11 +264,55 @@ from 1 through 256. Exceeding it reverts the plan.
 ## 5. Assertions
 
 `assert predicate` requires a live boolean. The comparison form is
-`assert left op right [message] [--delta tolerance]`. Compile each side
-as one operand. Wrap additional infix operations in `@calc!` or `@bool!`.
+`assert left op right [message] [--delta tolerance]`. Wrap additional
+infix operations in `@calc!` or `@bool!`.
 Reject a plain `::` read in the compiled expression. To freeze an earlier
-read, use an ordinary `set` first. Reject an entirely constant check.
+read, use an ordinary `set` first.
 
+- For `==` and `!=`, apply [value equality](README.md#comparisons-and-branching)
+  recursively. Check known values immediately without producing an action.
+  Inside a live branch, enforce the check only if that branch runs. Lists
+  can contain live scalar reads. Compare corresponding elements and require
+  all to match, negating the combined result for `!=`. Other operators
+  require a live operand.
+- A fixed or dynamic ABI array can be compared with a list whose length
+  is known when the script is built. The list can contain live values.
+  Validate the array and compare lengths before indexing. A missing
+  element makes the lists unequal. A malformed return fails the read,
+  even for `!=`. Apply the same rules to nested arrays.
+- Compare a tuple or multiple return values as a list in ABI order.
+  For example, `assert $vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]`
+  checks all three fields, including the nested array. A different field
+  count makes the lists unequal. Validate the entire return even when
+  the lengths differ. Use a lens to compare just one field.
+- Two live arrays support `==` and `!=`. Compare lengths, order and
+  values at every depth. For example, `uint256[2][]` can equal
+  `uint256[][]` if each corresponding row contains the same two values.
+  An array and a scalar at the same position differ. Element types
+  after removing all array dimensions must match, except that integers
+  can differ in width and signedness. Reject incompatible types before
+  execution, even if the two arrays might both be empty.
+- Normalize fixed and dynamic arrays to a common encoding. Matching
+  inner layouts need no conversion. Rebuilding rows where the layouts
+  differ costs additional gas.
+- Compare the validated encodings of two live arrays by digest. When
+  comparing signed integers with `uint256`, matching digests also
+  require every unsigned element to fit in `int256`. Otherwise a
+  negative integer could match an unsigned integer with the same bits.
+- When a known list fits the array layout, encode it at build time and
+  compare its digest with the validated array in one read. This covers
+  nested lists, strings and bytes.
+- For lists of four or more single-word values with compatible encodings,
+  read the array once even when some list elements are live. Check the
+  length before resolving those elements and comparing the digests.
+  Shorter live lists, scaled reads and mixed signed and unsigned reads
+  can require a separate array read per element.
+  Smart batches can capture a static array in a variable. Compare a
+  dynamic array at the step where its value matters.
+- A helper that returns packed words can compare its payload with constant
+  bytes. This compares the exact byte sequence. A live ABI array cannot
+  be compared as bytes. When `@ifElse!` or `@orElse!` chooses a collection
+  at runtime, both branches must agree on element types and encoding.
 - Mirror a comparison with a constant on the left so the live operand is
   the subject. Reverse ordering operators when swapping. Numbers support
   `== != > >= < <= ~=`. Booleans, addresses, bytes32, strings and dynamic
@@ -261,8 +322,12 @@ read, use an ordinary `set` first. Reject an entirely constant check.
 - For a scaled numeric subject multiply a constant bound by `10^scale`.
   Round fractional bounds for `>=` and `<` up, for `>` and `<=` down.
   Reject a fractional equality, inequality or approximate center after
-  scaling. Check the range after rounding. Reject negative bounds for
-  unsigned values. Preserve signed ordering for signed reads.
+  scaling. Check the range after rounding. Apply the same rules inside
+  `@bool!`, reversing the comparison when the bound is on the left.
+- Compare signed and unsigned integers by value for `== != < <= > >=`.
+  A negative signed value is below every unsigned value. An unsigned
+  value above `int256.max` exceeds every signed value. Even when a bound
+  determines the result, resolve and validate the live operand.
 - `~=` means inclusive absolute difference at most `--delta`. Require a
   nonnegative whole tolerance in base units after scaling. The compiler
   also accepts two live numeric sides or a live tolerance, compiling an

@@ -1,9 +1,9 @@
 import { getChainNativeCurrency, resolveToken } from "@evmcrispr/module-std";
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
 import { formatUnits, parseAbiItem, zeroAddress } from "viem";
 import type Token from "..";
 
-export default defineHelper<Token>({
+export default defineHelper({
   name: "format",
   inTitles: true,
   description:
@@ -17,7 +17,12 @@ export default defineHelper<Token>({
     },
     { name: "amount", type: "number", description: "Amount in base units" },
   ],
-  async run(module, { tokenSymbolOrAddress, amount }) {
+  async run(
+    module: Token,
+    { tokenSymbolOrAddress: tokenSymbolOrAddressArg, amount },
+  ) {
+    const tokenSymbolOrAddress = String(tokenSymbolOrAddressArg);
+
     let value: bigint;
     try {
       value = BigInt(String(amount));
@@ -32,7 +37,7 @@ export default defineHelper<Token>({
     if (tokenAddr === zeroAddress) {
       const chain = await module.getChain();
       const { symbol, decimals } = getChainNativeCurrency(chain);
-      return `${formatUnits(value, decimals)} ${symbol}`;
+      return text(`${formatUnits(value, decimals)} ${symbol}`);
     }
 
     const client = await module.getClient();
@@ -48,6 +53,6 @@ export default defineHelper<Token>({
         functionName: "symbol",
       }),
     ]);
-    return `${formatUnits(value, decimals)} ${symbol}`;
+    return text(`${formatUnits(value, decimals)} ${symbol}`);
   },
 });

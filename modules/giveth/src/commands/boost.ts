@@ -1,5 +1,4 @@
 import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
-
 import type Giveth from "..";
 import { givethLogin } from "../utils/auth";
 import {
@@ -11,32 +10,10 @@ import {
   setPowerBoostings,
   userOverlayKey,
 } from "../utils/graphql";
+import { projectSlugs } from "../utils/projectSlugs";
 
 /** impact-graph's MAX_PROJECT_BOOST_LIMIT. */
 const MAX_BOOSTED_PROJECTS = 20;
-
-function parseSlugs(value: unknown): string[] {
-  const slugs = value as unknown[];
-  if (!Array.isArray(slugs) || slugs.length === 0) {
-    throw new ErrorException("<projects> must not be empty");
-  }
-  if (slugs.length > MAX_BOOSTED_PROJECTS) {
-    throw new ErrorException(
-      `Giveth allows boosting at most ${MAX_BOOSTED_PROJECTS} projects, got ${slugs.length}`,
-    );
-  }
-  for (const slug of slugs) {
-    if (typeof slug !== "string" || !slug) {
-      throw new ErrorException(
-        `<projects> must contain project slugs, got ${slug}`,
-      );
-    }
-  }
-  if (new Set(slugs).size !== slugs.length) {
-    throw new ErrorException("<projects> contains duplicate slugs");
-  }
-  return slugs as string[];
-}
 
 function parsePercentages(value: unknown, count: number): number[] {
   if (!Array.isArray(value)) {
@@ -93,7 +70,7 @@ function equalSplit(count: number): number[] {
   return [first, ...Array.from({ length: count - 1 }, () => each)];
 }
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -124,8 +101,14 @@ export default defineCommand<Giveth>({
         "Percentage-point change per project (e.g. [20 -20]), matching <projects>; the net change is absorbed proportionally by your other boosted projects",
     },
   ],
-  async run(module, { projects }, { opts, interpreters, report }) {
-    const slugs = parseSlugs(projects);
+  async run(module: Giveth, { projects }, { opts, interpreters, report }) {
+    const slugs = projectSlugs(Array.isArray(projects) ? projects : [projects]);
+    if (slugs.length > MAX_BOOSTED_PROJECTS) {
+      throw new ErrorException(
+        `Giveth allows boosting at most ${MAX_BOOSTED_PROJECTS} projects, got ${slugs.length}`,
+      );
+    }
+
     if (opts.with !== undefined && opts.by !== undefined) {
       throw new ErrorException("--with and --by cannot be combined");
     }

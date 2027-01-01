@@ -1,8 +1,8 @@
-import { getAddress } from "viem";
 import type { Address } from "../types";
 import { blockscoutApiUrl } from "./blockscout";
 import { etherscanUrl } from "./contract-verification";
 import { fetchInTime } from "./fetchInTime";
+import { address as evmlAddress } from "./value";
 
 /**
  * One entry of an address's transaction history, as reported by the
@@ -114,8 +114,9 @@ export async function fetchAddressTransactions(
   address: Address,
   limit = 10,
 ): Promise<AddressTxSummary[] | null> {
-  const normalized = getAddress(address.toLowerCase() as Address);
-  const key = `${chainId}:${normalized}:${limit}`;
+  const target = evmlAddress(address.replace(/^0X/, "0x"));
+  const normalized = target.checksum;
+  const key = `${chainId}:${target.key}:${limit}`;
 
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;

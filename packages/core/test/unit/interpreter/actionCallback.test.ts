@@ -97,7 +97,7 @@ describe("Interpreter - tx captures", () => {
       return { transactionHash: HASH(sent), logs: [] };
     });
     const value = (name: string) =>
-      interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER);
+      interpreter.getBinding(name, BindingsSpace.USER);
     return { sent, value };
   };
 

@@ -4,7 +4,7 @@ import type Cow from "..";
 import { resolveReference } from "../twap/reference";
 import { resolveTwap } from "../twap/registry";
 
-export default defineCommand<Cow>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason: "The concrete order identifies its hash and settlement contract.",
@@ -19,7 +19,7 @@ export default defineCommand<Cow>({
       description: "Order hash bound by cow:twap",
     },
   ],
-  async run(module, { order }, { report }) {
+  async run(module: Cow, { order: { value: order } }, { report }) {
     const ref = await resolveReference(module, order);
     const provider = await resolveTwap(module, ref.provider);
     if ((await module.getChainId()) !== ref.chainId)

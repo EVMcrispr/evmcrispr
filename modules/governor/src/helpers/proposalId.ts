@@ -1,4 +1,4 @@
-import { ErrorException, Num } from "@evmcrispr/sdk";
+import { ErrorException, isHexString, Num } from "@evmcrispr/sdk";
 import {
   defineValueHelper,
   orElse,
@@ -42,11 +42,11 @@ export default defineValueHelper<Governor>({
         (v instanceof Num ? v : Num(String(v))).toBigInt(),
       ),
       (calldatas as unknown[]).map((c) => {
-        if (typeof c !== "string" || !isHex(c))
+        if (!isHexString(c) || !isHex(String(c)) || String(c).length % 2)
           throw new ErrorException(
             `<calldatas> must contain hex bytes, got ${c}`,
           );
-        return c;
+        return String(c) as `0x${string}`;
       }),
       hashDescription(description),
     ] as const;

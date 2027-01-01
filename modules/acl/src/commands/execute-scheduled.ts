@@ -3,11 +3,12 @@ import {
   encodeAction,
   nativeValue,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, smartSignatureCall } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "execute-scheduled",
   description:
@@ -46,7 +47,14 @@ export default defineCommand<AccessControl>({
       description: "ETH to send with the call (in wei)",
     },
   ],
-  async run(module, { manager, target, signature, params }, { opts, report }) {
+  async run(
+    module: AccessControl,
+    { manager: managerArg, target: targetArg, signature, params },
+    { opts, report },
+  ) {
+    const manager = unwrap(managerArg);
+    const target = unwrap(targetArg);
+
     const action = encodeAction(
       manager,
       "execute(address,bytes)",

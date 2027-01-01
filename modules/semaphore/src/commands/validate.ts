@@ -4,7 +4,7 @@ import type Semaphore from "..";
 import { parseProofJson } from "../utils/proof";
 import { parseGroupId, requireSemaphore } from "../utils/semaphore";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "validate",
   description:
@@ -18,7 +18,7 @@ export default defineCommand<Semaphore>({
     { name: "for", type: "keyword" },
     { name: "group", type: "number", runtime: true, description: "Group id" },
   ],
-  async run(module, { proof, group }, { report }) {
+  async run(module: Semaphore, { proof: { value: proof }, group }, { report }) {
     const { address } = await requireSemaphore(module);
     const parsed = parseProofJson(proof);
     return report

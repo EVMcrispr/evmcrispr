@@ -44,10 +44,10 @@ export default class MyModule extends defineModule({
 A command returns a task: what it does, and the transactions it sends. Create `src/commands/my-command.ts`:
 
 ```typescript
-import { defineCommand, encodeAction, phrase, tokenAmount } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, Num, phrase, tokenAmount } from "@evmcrispr/sdk";
 import type MyModule from "..";
 
-export default defineCommand<MyModule>({
+export default defineCommand({
   name: "my-command",
   description: "Do something on-chain.",
   args: [
@@ -55,17 +55,17 @@ export default defineCommand<MyModule>({
     { name: "token", type: "address" },
     { name: "recipient", type: "address" },
   ],
-  async run(module, { amount, token, recipient }, { report }) {
+  async run(module: MyModule, { amount, token, recipient }, { report }) {
     return report
       .task(
         phrase("Send $amount to $recipient", {
-          amount: tokenAmount(token, amount),
+          amount: tokenAmount(token.value, Num(amount)),
           recipient,
         }),
       )
       .send(
         "transfer",
-        encodeAction(token, "transfer(address,uint256)", [recipient, amount]),
+        encodeAction(token.value, "transfer(address,uint256)", [recipient, amount]),
         { noun: "transfer" },
       );
   },
@@ -77,10 +77,10 @@ export default defineCommand<MyModule>({
 Helpers produce values. Create `src/helpers/my-helper.ts`:
 
 ```typescript
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, Num } from "@evmcrispr/sdk";
 import type MyModule from "..";
 
-export default defineHelper<MyModule>({
+export default defineHelper({
   name: "my-helper",
   description: "Compute something.",
   returnType: "number",
@@ -88,11 +88,33 @@ export default defineHelper<MyModule>({
     { name: "value", type: "number" },
     { name: "multiplier", type: "number", optional: true },
   ],
-  async run(module, { value, multiplier = 2 }) {
-    return String(BigInt(value) * BigInt(multiplier));
+  async run(module: MyModule, { value, multiplier = Num(2) }) {
+    return Num(value).mul(Num(multiplier));
   },
 });
 ```
+
+### Values in TypeScript
+
+Annotate the module parameter on `run` and let the SDK infer the argument
+names, option names and helper result from the declaration. An optional
+argument or option can be `undefined`. A rest argument is an array.
+
+- A `number` input can be a `Num` or validated decimal `Text`. Use `Num(value)`
+  for arithmetic. Return a `Num` from a numeric helper.
+- Return `text("0x01")` for literal text and `bytes("0x01")` for one byte. A
+  union such as `["string", "bytes"]` preserves the input kind.
+- A fixed address is an SDK `Address`. Construct one with `address(input)`
+  from a 20-byte hex string. Its `.value` preserves the original spelling
+  for viem and printing. Use `.equals(other)` for address identity and
+  `.key` for a lowercase map key. Both ignore case. An incorrect mixed-case
+  checksum fails when you read `.checksum` for display or use the address
+  in a call. Pass the original input to `address()` so it can check the case.
+  For an address declared with `runtime: true`, use `unwrap(target)` to
+  pass a known address or a live reference to `encodeAction`.
+- An `any` input is `Data`, which includes nested arrays. When the input
+  permits live values, it is `Value`. Use `isTagged` to narrow a scalar
+  before reading its `kind` or `value`.
 
 ## Writing One in EVML
 
@@ -192,6 +214,45 @@ such as `"18"` or `"true"` is refused, because `@calc` takes no text.
 A helper that calls a predicate reads its answer with `asCondition`, and one
 that compares two values uses `valueEq`: both refuse what the language
 refuses.
+
+For a known fixed-point value, attach the encoding to the `Num` itself.
+Use `Num.fromScaled` when you already have the contract’s integer word.
+
+```typescript
+const wad = 10n ** 18n
+const x = Num(4).scale(wad)
+x.toBigInt()                    // 4n
+x.toScaledBigInt()              // 4000000000000000000n
+Num.fromScaled(4n * wad, wad).eq(x) // true
+```
+
+An integer ABI argument uses the attached unit. Encoding fails if the value
+cannot be represented exactly in that unit. Ordinary `Num` arithmetic returns
+an exact fraction with no attached scale. Call `.scale(unit)` on its result
+when you know the target encoding. In a compiled operand, only a live read
+needs a separate `scale` field, measured in decimal places (`18` for a wad).
+
+A positive `int256` and a `uint256` can have the same value but behave
+differently in `@calc`. For example, subtracting 2 from a signed 1 gives
+−1, while the unsigned subtraction overflows. ABI reads and `@abi.decode`
+preserve that distinction, including inside arrays and tuples. Use
+`n.signed` to inspect it and `n.withSigned(true)` to return a signed value.
+Changing the scale preserves signedness. Explicit `@num` conversion starts
+exact arithmetic, so only a negative result implies signedness.
+
+### Text, bytes and addresses
+
+A contract can return the same characters as text, bytes or an address.
+For example, the ABI string `"0x01"` contains four UTF-8 bytes, while the
+literal `0x01` contains one byte. A `bytes20` result keeps its bytes kind
+even when it looks like an address. Passing it to an address slot fails.
+ABI byte inputs require two hex digits per byte.
+
+Declare `string`, `bytes` or `address` for a parameter that expects that
+kind. A helper that selects an `any` value from a list should return the
+item itself so the next helper can still check its kind. Use `String(item)`
+for display. The public `Interpreter.getBinding()` returns these values
+as ordinary strings.
 
 ## Accessing Module State
 

@@ -1,6 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
 import { fetchEventLogs } from "@evmcrispr/sdk";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import { getAddress, parseAbiItem } from "viem";
 import type { OsxDeployment } from "./addresses";
 import type { RawPlugin } from "./types";

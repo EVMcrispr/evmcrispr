@@ -6,10 +6,10 @@ export const fromOpt = {
   description:
     "Deprecated: run the command inside `switch --as <address> ( … )`. Sender address (requires simulation or connected wallet)",
   deprecated: "Wrap the command in `switch --as <address> ( … )` instead.",
-} satisfies OptDef;
+} as const satisfies OptDef;
 
 export const nonceOpt = {
   name: "nonce",
   type: "number",
   description: "Transaction nonce override",
-} satisfies OptDef;
+} as const satisfies OptDef;

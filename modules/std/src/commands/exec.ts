@@ -7,12 +7,13 @@ import {
   tokenAmount,
   transactionFeeOpts,
   transactionValue,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type Std from "..";
 import { fromOpt, nonceOpt } from "../utils/transaction-options";
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "exec",
   description:
@@ -48,7 +49,13 @@ export default defineCommand<Std>({
     ...transactionFeeOpts,
     nonceOpt,
   ],
-  async run(_module, { contractAddress, signature, params }, { opts, report }) {
+  async run(
+    _module: Std,
+    { contractAddress: contractAddressArg, signature, params },
+    { opts, report },
+  ) {
+    const contractAddress = unwrap(contractAddressArg);
+
     const value = transactionValue(opts.value);
     const execAction = encodeAction(contractAddress, signature, params, {
       value,

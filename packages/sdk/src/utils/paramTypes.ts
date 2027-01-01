@@ -1,17 +1,18 @@
 import type { AbiParameter } from "viem";
 import { encodeAbiParameters } from "viem";
 import { ErrorException } from "../errors";
-import { isRuntimeValue, type RuntimeValue } from "../onchain/smart-types";
+import { isRuntimeValue, type Live } from "../onchain/smart-types";
 import { coerceAbiValue, tupleValues } from "./encoders";
 import { Num } from "./Num";
 import { coerceArgType } from "./schema";
+import { isPositionalArray, named, tupleNames } from "./value";
 
 const typeName = (type: AbiParameter): string =>
   type.type.startsWith("tuple")
     ? `(${(type as { components: readonly AbiParameter[] }).components.map(typeName).join(",")})${type.type.slice(5)}`
     : type.type;
 
-type Live = (type: AbiParameter, value: RuntimeValue) => unknown;
+type ResolveLive = (type: AbiParameter, value: Live) => unknown;
 
 /**
  * `value` as a parameter or a result of the EVM type `type`: what a call to a
@@ -22,7 +23,7 @@ export function conformToAbi(
   name: string,
   type: AbiParameter,
   value: unknown,
-  live: Live = (_, v) => v,
+  live: ResolveLive = (_, v) => v,
 ): unknown {
   try {
     return conform(type, value, live);
@@ -34,11 +35,15 @@ export function conformToAbi(
   }
 }
 
-function conform(type: AbiParameter, value: unknown, live: Live): unknown {
+function conform(
+  type: AbiParameter,
+  value: unknown,
+  live: ResolveLive,
+): unknown {
   if (isRuntimeValue(value)) return live(type, value);
   const array = type.type.match(/\[(\d*)\]$/);
   if (array) {
-    if (!Array.isArray(value)) throw new ErrorException("expected a list");
+    if (!isPositionalArray(value)) throw new ErrorException("expected a list");
     if (array[1] && value.length !== Number(array[1]))
       throw new ErrorException(
         `expected ${array[1]} values, got ${value.length}`,
@@ -51,27 +56,20 @@ function conform(type: AbiParameter, value: unknown, live: Live): unknown {
   }
   if (type.type === "tuple") {
     const fields = (type as { components: readonly AbiParameter[] }).components;
-    if (Array.isArray(value) || typeof value !== "object" || !value)
-      return tupleValues(fields, value).map((one, i) =>
-        conform(fields[i], one, live),
-      );
-    // The fields of a struct that was read, under the names its ABI has. The
-    // declared type may not name them, and then they go in order.
-    const read = value as Record<string, unknown>;
-    const keys = Object.keys(read);
-    if (keys.length !== fields.length) tupleValues(fields, keys);
-    return Object.fromEntries(
-      keys.map((key, i) => {
-        const field = fields.find((f) => f.name === key) ?? fields[i];
-        return [key, conform(field, read[key], live)];
-      }),
-    );
+    const ordered = tupleValues(fields, value);
+    const items = ordered.map((one, i) => conform(fields[i], one, live));
+    const names = tupleNames(ordered);
+    if (!names) return items;
+    return Array.isArray(value)
+      ? named(items, names)
+      : Object.fromEntries(names.map((name, i) => [name, items[i]]));
   }
   const coerced = coerceAbiValue(type, value);
   encodeAbiParameters([type], [coerced]);
-  if (typeof coerced !== "bigint") return coerceArgType(value, type.type);
+  if (typeof coerced !== "bigint")
+    return type.type === "bytes32" ? coerceArgType(value, type.type) : value;
   return typeof value === "bigint" ||
-    (value instanceof Num && value.isInteger())
+    (value instanceof Num && value.unit === 1n && value.isInteger())
     ? value
-    : Num(coerced);
+    : Num(coerced).withSigned(value instanceof Num && value.signed);
 }

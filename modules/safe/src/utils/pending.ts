@@ -1,5 +1,6 @@
-import type { Address, BatchContext, NodesInterpreters } from "@evmcrispr/sdk";
+import type { BatchContext, NodesInterpreters } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import type { SafeState } from "./assess";

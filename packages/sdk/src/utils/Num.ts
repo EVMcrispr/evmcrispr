@@ -1,4 +1,5 @@
 import { formatUnits } from "viem";
+import { isTagged } from "./value";
 
 function gcd(a: bigint, b: bigint): bigint {
   a = a < 0n ? -a : a;
@@ -13,7 +14,20 @@ class _Num {
   readonly num: bigint;
   readonly den: bigint;
 
-  constructor(num: bigint, den: bigint = 1n) {
+  /** Integer units per one, independent of the reduced fraction. */
+  readonly unit: bigint;
+
+  // Checked arithmetic distinguishes a positive int from a uint. This
+  // belongs to the encoding, independent of equality and the fraction.
+  #signed: boolean;
+  get signed(): boolean {
+    return this.#signed;
+  }
+
+  constructor(num: bigint, den: bigint = 1n, unit = 1n, signed = false) {
+    if (typeof unit !== "bigint" || unit <= 0n)
+      throw new Error("A scale must be a positive bigint");
+    this.unit = unit;
     if (den === 0n) {
       throw new Error("Division by zero");
     }
@@ -24,6 +38,34 @@ class _Num {
     const g = gcd(num < 0n ? -num : num, den);
     this.num = num / g;
     this.den = den / g;
+    this.#signed = signed || this.num < 0n;
+  }
+
+  /** Keep the SDK's in-place marker for callers that already hold the number. */
+  static markSignedInteger<T extends Num>(value: T): T {
+    value.#signed = true;
+    return value;
+  }
+
+  withSigned(signed: boolean): Num {
+    return this.signed === signed || this.num < 0n
+      ? this
+      : new _Num(this.num, this.den, this.unit, signed);
+  }
+
+  /** Set the encoding of this value. Ordinary arithmetic uses the exact
+   * fraction and leaves the choice of result unit to the caller. */
+  scale(unit: bigint): Num {
+    return unit === this.unit
+      ? this
+      : new _Num(this.num, this.den, unit, this.signed);
+  }
+
+  /** Encode exactly. A caller that wants rounding must choose it explicitly. */
+  toScaledBigInt(): bigint {
+    if (this.unit % this.den !== 0n)
+      throw new Error("Value cannot be represented exactly at this scale");
+    return this.num * (this.unit / this.den);
   }
 
   add(other: Num): Num {
@@ -143,6 +185,8 @@ interface NumFactory {
   (v: Num | bigint | string): Num;
   (v: unknown): Num;
   fromBigInt(n: bigint): Num;
+  /** Decode an integer word and retain its unit for re-encoding. */
+  fromScaled(word: bigint, unit: bigint, signed?: boolean): Num;
   fromDecimalString(s: string): Num;
   prototype: _Num;
 }
@@ -178,6 +222,7 @@ function _plainDecimal(v: number): string {
 }
 
 function _Num_factory(v: unknown, den?: bigint): Num {
+  if (isTagged(v) && v.kind === "Text") v = v.value;
   if (v instanceof _Num && den === undefined) return v;
   if (typeof v === "bigint") return new _Num(v, den);
   if (typeof v === "string") return _parseDecimalString(v);
@@ -205,6 +250,8 @@ function _Num_factory(v: unknown, den?: bigint): Num {
 }
 
 _Num_factory.fromBigInt = (n: bigint): Num => new _Num(n, 1n);
+_Num_factory.fromScaled = (word: bigint, unit: bigint, signed = false): Num =>
+  new _Num(word, unit, unit, signed);
 _Num_factory.fromDecimalString = _parseDecimalString;
 _Num_factory.prototype = _Num.prototype;
 
@@ -214,4 +261,5 @@ Object.defineProperty(_Num_factory, Symbol.hasInstance, {
 
 const Num: NumFactory = _Num_factory as NumFactory;
 
+export const markSignedInteger = _Num.markSignedInteger;
 export { Num };

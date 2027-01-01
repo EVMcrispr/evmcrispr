@@ -1,4 +1,4 @@
-import { defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
+import { bytes, defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
 import { concatParam } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
 import {
@@ -12,7 +12,7 @@ function packedTypes(types: string) {
   return types.split(",").map((type) => type.trim());
 }
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "abi.encodePacked",
   description:
     "ABI non-standard packed encoding, matching Solidity's abi.encodePacked.",
@@ -32,7 +32,7 @@ export default defineHelper<Std>({
       rest: true,
     },
   ],
-  async run(_, { types, values }, { node }) {
+  async run(_: Std, { types: { value: types }, values }, { node }) {
     const typeList = packedTypes(types);
 
     if (typeList.length !== values.length) {
@@ -43,7 +43,7 @@ export default defineHelper<Std>({
     }
 
     try {
-      return packedEncoding(typeList, values);
+      return bytes(packedEncoding(typeList, values));
     } catch (err) {
       throw new HelperFunctionError(
         node,

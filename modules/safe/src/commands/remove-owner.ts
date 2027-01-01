@@ -10,7 +10,7 @@ import type Safe from "..";
 import { findListPredecessor, toBigInt } from "../utils";
 import { ownersAfterPending, thresholdAfterPending } from "../utils/pending";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "remove-owner",
   description:
@@ -27,7 +27,11 @@ export default defineCommand<Safe>({
         "New signature threshold (defaults to the current one, capped at the remaining owner count)",
     },
   ],
-  async run(module, { owner }, { opts, interpreters, report }) {
+  async run(
+    module: Safe,
+    { owner: { value: owner } },
+    { opts, interpreters, report },
+  ) {
     const safe = await module.resolveSafe();
 
     const owners = await ownersAfterPending(module, interpreters, safe);

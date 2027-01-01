@@ -5,6 +5,7 @@ import { EntryCard } from "../../src/console/EntryCard";
 import { shortenHexes, splitHex } from "../../src/ui/hex";
 
 const ADDRESS = "0x59c2b4f0a6d1e83c7f95a0b2d4e6f8091a2b7ba9";
+const CHECKSUM = "0x59c2b4F0A6D1e83C7F95a0b2D4E6f8091a2B7BA9";
 const HASH = `0x7c1e${"0".repeat(56)}09ab`;
 
 describe("addresses and hashes in text", () => {
@@ -34,7 +35,7 @@ describe("addresses and hashes in text", () => {
 
   it("shortens them in a summary", () => {
     expect(shortenHexes(`Deploy Safe ${ADDRESS}: sent`)).toBe(
-      "Deploy Safe 0x59c2…7ba9: sent",
+      "Deploy Safe 0x59c2…7BA9: sent",
     );
   });
 });
@@ -61,11 +62,15 @@ describe("a box's addresses and hashes", () => {
       title: `Deploy Safe ${ADDRESS}`,
       detail: `at ${ADDRESS} in \`${HASH}\``,
     });
-    expect(out.match(/Copy address 0x59c2…7ba9" title/g)).toHaveLength(2);
+    expect(out.match(/Copy address 0x59c2…7BA9" title/g)).toHaveLength(2);
     expect(out).toContain('aria-label="Copy hash 0x7c1e…09ab"');
-    expect(out).toContain(`title="${ADDRESS}"`);
+    expect(out).toContain(`title="${CHECKSUM}"`);
   });
 
+  it("leaves an invalid checksum visible instead of correcting it", () => {
+    const wrong = CHECKSUM.replace("F0", "f0");
+    expect(html({ title: wrong })).toContain(`title="${wrong}"`);
+  });
   it("can be copied beside a link to them", () => {
     const out = html({ detail: `Sent [${HASH}](https://scan.io/tx/${HASH})` });
     expect(out).toContain(">0x7c1e…09ab</span></a>");

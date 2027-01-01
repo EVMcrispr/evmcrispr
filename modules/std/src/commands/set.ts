@@ -2,6 +2,8 @@ import type {
   DestructurePatternNode,
   DestructureSlot,
   Node,
+  Param,
+  Value,
 } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
@@ -67,7 +69,7 @@ function applyDestructure(
   }
 }
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "runtime",
     reason:
@@ -81,6 +83,7 @@ export default defineCommand<Std>({
       type: "variable",
       description: "Variable name",
       allowConfig: true,
+      pattern: true,
     },
     {
       name: "value",
@@ -89,7 +92,7 @@ export default defineCommand<Std>({
       description: "Value to assign",
     },
   ],
-  async run(module, { variable, value }, { interpreters, node }) {
+  async run(module: Std, { variable, value }, { interpreters, node }) {
     const smartState = interpreters.batchContext?.smartState;
     const conditional = smartState && hasSmartCondition(smartState);
     // Config variables (`$mod:key`): declared-key + write-access checks and
@@ -101,7 +104,7 @@ export default defineCommand<Std>({
         `${variable} is not a valid config variable name — expected $<module>:<key> with a letters-and-digits key`,
       );
     }
-    if (cfg) {
+    if (cfg && typeof variable === "string") {
       if (conditional)
         throw new ErrorException(
           "config assignments cannot depend on a runtime condition",
@@ -146,18 +149,15 @@ export default defineCommand<Std>({
       live ? (smartState?.scope ?? bindings.depth) : 0,
       branch ?? 0,
     );
+    const pending: [string, Param | Value][] = [];
     applyDestructure(module, [variable], [value], (name, item) => {
       const held = bindings.depthOf(name, USER);
       if (branch !== undefined && held !== undefined && held < branch)
         throw new ErrorException(
           `${name} is assigned outside this block, which may not run: that is decided on-chain. Use another name, or choose the value with @ifElse!`,
         );
-      bindings.assignAt(
-        Math.min(scope, bindings.depth),
-        name,
-        item as any,
-        USER,
-      );
+      pending.push([name, item as Param | Value]);
     });
+    bindings.assignManyAt(Math.min(scope, bindings.depth), pending, USER);
   },
 });

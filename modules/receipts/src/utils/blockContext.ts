@@ -34,7 +34,7 @@ export async function blockClientFor(
 /** Translate a block argument (number, tag or nothing) into a viem
  *  `getBlock` request. Defaults to the latest block. */
 function blockQuery(
-  blockArg?: Param,
+  blockArg?: unknown,
 ): { blockNumber: bigint } | { blockTag: BlockTag } {
   if (blockArg === undefined) return { blockTag: "latest" };
   const raw = String(blockArg);
@@ -59,7 +59,7 @@ function blockQuery(
  */
 export async function resolveBlock(
   module: Module,
-  blockArg?: Param,
+  blockArg?: unknown,
   chainArg?: Param,
 ): Promise<Block> {
   const query = blockQuery(blockArg);

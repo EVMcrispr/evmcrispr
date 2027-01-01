@@ -3,11 +3,12 @@ import type { Abi, Address, Log } from "viem";
 import {
   encodeAbiParameters,
   encodeEventTopics,
+  keccak256,
   pad,
   parseAbi,
+  toHex,
   zeroAddress,
 } from "viem";
-
 import { BindingsManager } from "../../src/BindingsManager";
 import {
   type EventCaptureNode,
@@ -19,6 +20,7 @@ import {
   NATIVE_LOG_ADDRESS,
   resolveEventCaptures,
 } from "../../src/utils/events";
+import { address } from "../../src/utils/value";
 
 const { USER } = BindingsSpace;
 
@@ -334,4 +336,38 @@ it("binds an event's arguments in the order it declares them", async () => {
   expect(String(get("user")).toLowerCase()).toBe(ALICE);
   expect(String(get("behalf")).toLowerCase()).toBe(BOB);
   expect(String(get("amount"))).toBe("3");
+});
+
+it("captures event fields by ABI kind and indexed dynamic topics as bytes", async () => {
+  const abi = parseAbi([
+    "event Seen(string spelling,string indexed tag,bytes20 id,address who,int8 amount)",
+  ]);
+  const hex = "0x1212121212121212121212121212121212121212";
+  const topics = encodeEventTopics({
+    abi,
+    eventName: "Seen",
+    args: { tag: "hello" },
+  });
+  const data = encodeAbiParameters(
+    [
+      { type: "string" },
+      { type: "bytes20" },
+      { type: "address" },
+      { type: "int8" },
+    ],
+    [hex, hex, hex, 5],
+  );
+  const log = { address: TOKEN, topics, data } as unknown as Log;
+  const get = await resolveWith(
+    [log],
+    capture(undefined, "Seen", ["s", "tag", "id", "who", "n"]),
+    abi,
+  );
+  expect([get("s"), get("tag"), get("id"), get("who")]).toEqual([
+    { kind: "Text", value: hex },
+    { kind: "Bytes", value: keccak256(toHex("hello")) },
+    { kind: "Bytes", value: hex },
+    address(hex),
+  ]);
+  expect(get("n")).toMatchObject({ signed: true });
 });

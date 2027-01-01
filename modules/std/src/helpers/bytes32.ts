@@ -1,9 +1,11 @@
 import {
   defineHelper,
   ErrorException,
+  bytes as evmlBytes,
   isHexString,
   Num,
   roundExactInteger,
+  unwrap,
 } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { pad, toHex } from "viem";
@@ -18,7 +20,7 @@ function fromInteger(value: Num | bigint): string {
   return toHex(BigInt.asUintN(256, big), { size: 32 });
 }
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "bytes32",
   inTitles: true,
   description:
@@ -33,12 +35,13 @@ export default defineHelper<Std>({
         "Value or arithmetic expression, optionally followed by a `left`/`right` padding direction (hex strings only)",
     },
   ],
-  async run(_, { tokens }, { node }) {
-    const parts: unknown[] = [...(tokens ?? [])];
+  async run(_: Std, { tokens }, { node }) {
+    const parts = [...tokens];
     let direction: "left" | "right" | undefined;
-    const last = parts[parts.length - 1];
+    const last = unwrap(parts.at(-1));
     if (last === "left" || last === "right") {
-      direction = parts.pop() as "left" | "right";
+      direction = last;
+      parts.pop();
     }
     if (parts.length === 0) {
       throw new ErrorException("@bytes32 requires a value");
@@ -51,7 +54,7 @@ export default defineHelper<Std>({
           "integers are always left-padded; right-padding only applies to hex strings",
         );
       }
-      return fromInteger(num);
+      return evmlBytes(fromInteger(num));
     }
 
     const value = parts[0];
@@ -62,15 +65,16 @@ export default defineHelper<Std>({
           "integers are always left-padded; right-padding only applies to hex strings",
         );
       }
-      return fromInteger(value);
+      return evmlBytes(fromInteger(value));
     }
-    if (typeof value === "string" && isHexString(value)) {
-      if (value.length > 66) {
+    if (isHexString(value)) {
+      const hex = String(value);
+      if (hex.length > 66) {
         throw new ErrorException(
-          `value is ${(value.length - 2) / 2} bytes, exceeds 32`,
+          `value is ${(hex.length - 2) / 2} bytes, exceeds 32`,
         );
       }
-      return pad(value as Hex, { size: 32, dir: direction ?? "left" });
+      return evmlBytes(pad(hex as Hex, { size: 32, dir: direction ?? "left" }));
     }
     throw new ErrorException(
       "value must be an integer or a hex string; encode text first with @bytes(value utf8)",

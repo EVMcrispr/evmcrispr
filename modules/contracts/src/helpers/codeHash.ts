@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
+import { bytes, defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
 import type { Operand } from "@evmcrispr/sdk/onchain";
 import {
   chainParam,
@@ -12,7 +12,7 @@ import {
 import { getAddress, isAddress, keccak256 } from "viem";
 import type Contracts from "..";
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "codeHash",
   batchable: false,
   description:
@@ -27,10 +27,10 @@ export default defineHelper<Contracts>({
       description: "Address to read",
     },
   ],
-  async run(module, { address }) {
+  async run(module: Contracts, { address: { value: address } }) {
     const client = await module.getClient();
     const code = await client.getCode({ address });
-    if (code && code !== "0x") return keccak256(code);
+    if (code && code !== "0x") return bytes(keccak256(code));
     // EXTCODEHASH distinguishes an existing code-less account (keccak256(""))
     // from a nonexistent one per EIP-161 (bytes32(0)).
     const [nonce, balance] = await Promise.all([
@@ -38,8 +38,10 @@ export default defineHelper<Contracts>({
       client.getBalance({ address }),
     ]);
     if (nonce === 0 && balance === 0n)
-      return "0x0000000000000000000000000000000000000000000000000000000000000000";
-    return keccak256("0x");
+      return bytes(
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      );
+    return bytes(keccak256("0x"));
   },
   compile: async (ctx, node): Promise<Operand> => {
     if (node.args.length !== 1) {

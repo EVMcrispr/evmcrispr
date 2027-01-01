@@ -9,9 +9,8 @@ import {
   compileExpression,
   describeParity,
   installAssertionsCore,
-  normalizeRun,
   resolveValue,
-  runExpression,
+  runTypedExpression,
   sameValue,
   show,
 } from "@evmcrispr/test-utils/onchain";
@@ -134,9 +133,7 @@ it("@block.hash of the previous block agrees on both faces", async () => {
 
   const { operand } = await compileExpression(`@block.hash!(${target})`, env);
   const onchain = await resolveValue(pub, operand, { core });
-  const offchain = normalizeRun(
-    await runExpression(`@block.hash(${target})`, env),
-  );
+  const offchain = await runTypedExpression(`@block.hash(${target})`, env);
 
   expect(
     sameValue(offchain, onchain),
@@ -144,7 +141,10 @@ it("@block.hash of the previous block agrees on both faces", async () => {
   ).to.be.true;
   // Guard against both faces agreeing on nothing.
   expect(
-    onchain.t === "hex" && /[1-9a-f]/.test(onchain.v),
+    typeof onchain === "object" &&
+      "kind" in onchain &&
+      onchain.kind === "Bytes" &&
+      /[1-9a-f]/.test(onchain.value),
     `block hash came back empty (${show(onchain)})`,
   ).to.be.true;
 }, 30_000);
@@ -179,7 +179,7 @@ it("@tx.from agrees with the origin of the transaction it is asked about", async
   const env = { module: "receipts [@tx.from]", core, operators };
   const { operand } = await compileExpression("@tx.from!()", env);
   const onchain = await resolveValue(pub, operand, { core, from: sender });
-  const offchain = normalizeRun(await runExpression(`@tx.from(${hash})`, env));
+  const offchain = await runTypedExpression(`@tx.from(${hash})`, env);
 
   expect(
     sameValue(offchain, onchain),
@@ -187,7 +187,10 @@ it("@tx.from agrees with the origin of the transaction it is asked about", async
   ).to.be.true;
   // Both faces reading zero would agree while proving nothing.
   expect(
-    onchain.t === "addr" && onchain.v.toLowerCase() === sender.toLowerCase(),
+    typeof onchain === "object" &&
+      "kind" in onchain &&
+      onchain.kind === "Address" &&
+      onchain.value.toLowerCase() === sender.toLowerCase(),
     `expected the sender ${sender}, got ${show(onchain)}`,
   ).to.be.true;
 }, 60_000);

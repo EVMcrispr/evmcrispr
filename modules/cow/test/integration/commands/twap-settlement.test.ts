@@ -238,7 +238,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     ref = await findReference(
       client,
       100,
-      interpreter.bindingsManager.getBindingValue("$order", BindingsSpace.USER),
+      interpreter.getBinding("$order", BindingsSpace.USER),
     );
     expect(ref.owner).toBe(safe);
     const state = await cowTwap.status(client, ref);
@@ -403,10 +403,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     );
     const interpreter = await run(`set $page @cow:twapParts(${refArg()} 1 1)`);
     const page = JSON.parse(
-      interpreter.bindingsManager.getBindingValue(
-        "$page",
-        BindingsSpace.USER,
-      ) as string,
+      interpreter.getBinding("$page", BindingsSpace.USER) as string,
     );
     expect(page.items[0].index).toBe(1);
     expect(page.nextOffset).toBe(2);
@@ -497,7 +494,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     ref = await findReference(
       client,
       100,
-      interpreter.bindingsManager.getBindingValue("$order", BindingsSpace.USER),
+      interpreter.getBinding("$order", BindingsSpace.USER),
     );
     expect(ref.owner).toBe(previous.owner);
     const pending = await trade();
@@ -580,10 +577,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
       const order = await findReference(
         client,
         100,
-        interpreter.bindingsManager.getBindingValue(
-          "$order",
-          BindingsSpace.USER,
-        ),
+        interpreter.getBinding("$order", BindingsSpace.USER),
       );
       const began = BigInt(
         (await cowTwap.status(client, order)).start as string,

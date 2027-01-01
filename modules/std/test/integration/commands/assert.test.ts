@@ -1717,9 +1717,9 @@ describeCommand("assert", {
       error: "not supported",
     },
     {
-      name: "rejects comparing an unsigned return against a negative value",
-      script: `assert ${TOKEN}::!{supply()(uint256)} >= -5`,
-      error: "negative value",
+      name: "keeps a negative approximate center outside the unsigned range",
+      script: `assert ${TOKEN}::!{supply()(uint256)} ~= -5 --delta 1`,
+      error: "uint256",
     },
     {
       name: "detects missing spaces around operators",

@@ -3,7 +3,7 @@ import type Circom from "..";
 import { parseFieldInput } from "../utils/field";
 import { loadPoseidon, MAX_POSEIDON_ARITY } from "../utils/poseidon";
 
-export default defineHelper<Circom>({
+export default defineHelper({
   name: "poseidon",
   description:
     "Hash 1-16 field elements with the circomlib Poseidon permutation over the BN254 scalar field (the hash used by Semaphore, Tornado and most circom circuits).",
@@ -17,7 +17,7 @@ export default defineHelper<Circom>({
         "1-16 field elements to hash (numbers, decimal strings or hex values)",
     },
   ],
-  async run(_, { inputs }) {
+  async run(_: Circom, { inputs }) {
     const values = (inputs as unknown[]).map((v, i) =>
       parseFieldInput(v, `inputs[${i}]`),
     );

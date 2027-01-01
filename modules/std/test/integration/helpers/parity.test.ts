@@ -58,6 +58,11 @@ const NOTE_RETURN = encodeAbiParameters(parseAbiParameters("bytes"), [
 const REPORT_CALL = `${REPORT_MOCK}::{lastReport()(uint256,bytes)}`;
 const BLOB_CALL = `${BLOB_MOCK}::{note()(bytes)}`;
 
+const FIXED_MOCK = "0x00000000000000000000000000000000000dec10";
+const FIXED_CALL = `${FIXED_MOCK}::{encoded()(bytes)}`;
+const FIXED_DATA = "0x00000000000000000000000000000000000dec11";
+const FIXED_WORD = "0x00000000000000000000000000000000000dec12";
+const FIXED_READ = `${FIXED_WORD}::{payload()(bytes20)}`;
 /** A constant mock returning a bytes value holding full transfer calldata,
  *  for @abi.decodeCall!. The run spellings decode the args hex directly. */
 const QUEUE_MOCK = "0x00000000000000000000000000000000000dec0f";
@@ -100,6 +105,24 @@ describeParity("@std", {
     await installConstantMock(client, REPORT_MOCK, REPORT_RETURN);
     await installConstantMock(client, BLOB_MOCK, NOTE_RETURN);
     await installConstantMock(client, QUEUE_MOCK, QUEUE_RETURN);
+    const word = encodeAbiParameters([{ type: "bytes20" }], [HOLDER]);
+    const call = encodeFunctionData({
+      abi: parseAbi(["function f(bytes20 x)"]),
+      functionName: "f",
+      args: [HOLDER],
+    });
+    await installConstantMock(client, FIXED_WORD, word);
+    await installConstantMock(
+      client,
+      FIXED_MOCK,
+      encodeAbiParameters([{ type: "bytes" }], [word]),
+    );
+    await installConstantMock(
+      client,
+      FIXED_DATA,
+      encodeAbiParameters([{ type: "bytes" }], [call]),
+    );
+
     await installConstantMock(
       client,
       MAGIC_MOCK,
@@ -217,36 +240,55 @@ describeParity("@std", {
       compile: `@hash!(${WXDAI}::{symbol()(string)} sha256)`,
     },
     {
-      // In a bytes mode a hex value is hashed as the bytes it spells, which
-      // is what the chain hashes too.
-      name: "hash in bytes mode digests the bytes a call returns",
-      run: `@hash(${BLOB_CALL} bytes)`,
-      compile: `@hash!(${BLOB_CALL} bytes)`,
+      name: "hash digests the bytes a call returns",
+      run: `@hash(${BLOB_CALL})`,
+      compile: `@hash!(${BLOB_CALL})`,
     },
     {
-      name: "hash in bytes-sha256 mode digests the bytes a call returns",
-      run: `@hash(${BLOB_CALL} bytes-sha256)`,
-      compile: `@hash!(${BLOB_CALL} bytes-sha256)`,
+      name: "sha256 digests the bytes a call returns",
+      run: `@hash(${BLOB_CALL} sha256)`,
+      compile: `@hash!(${BLOB_CALL} sha256)`,
     },
     {
-      name: "hash in bytes mode digests an ABI encoding",
-      run: `@hash(@abi.encode("uint256,address" ${MOCK_VALUE} ${HOLDER}) bytes)`,
-      compile: `@hash!(@abi.encode!("uint256,address" ${MOCK_VALUE} ${HOLDER}) bytes)`,
+      name: "hash digests an ABI encoding",
+      run: `@hash(@abi.encode("uint256,address" ${MOCK_VALUE} ${HOLDER}))`,
+      compile: `@hash!(@abi.encode!("uint256,address" ${MOCK_VALUE} ${HOLDER}))`,
     },
     {
-      name: "hash in bytes mode digests a packed encoding",
-      run: `@hash(@abi.encodePacked("uint64,address" ${MOCK_VALUE} ${HOLDER}) bytes)`,
-      compile: `@hash!(@abi.encodePacked!("uint64,address" ${MOCK_VALUE} ${HOLDER}) bytes)`,
+      name: "hash digests a packed encoding",
+      run: `@hash(@abi.encodePacked("uint64,address" ${MOCK_VALUE} ${HOLDER}))`,
+      compile: `@hash!(@abi.encodePacked!("uint64,address" ${MOCK_VALUE} ${HOLDER}))`,
     },
     {
-      name: "hash in bytes-sha256 mode digests an ABI encoding",
-      run: `@hash(@abi.encode("uint256" ${MOCK_VALUE}) bytes-sha256)`,
-      compile: `@hash!(@abi.encode!("uint256" ${MOCK_VALUE}) bytes-sha256)`,
+      name: "sha256 digests an ABI encoding",
+      run: `@hash(@abi.encode("uint256" ${MOCK_VALUE}) sha256)`,
+      compile: `@hash!(@abi.encode!("uint256" ${MOCK_VALUE}) sha256)`,
     },
     {
-      name: "hash folds a constant in each reading",
-      run: `@hash(0x1234 bytes)`,
-      compile: `@hash!(0x1234 bytes)`,
+      name: "hash uses only the 20 bytes selected by a live ABI decoder",
+      run: `@hash(@abi.decode("bytes20" ${FIXED_CALL} [$]))`,
+      compile: `@hash!(@abi.decode!("bytes20" ${FIXED_CALL} [$]))`,
+    },
+    {
+      name: "hash uses the width of a decoded calldata argument",
+      run: `@hash(${HOLDER})`,
+      compile: `@hash!(@abi.decodeCall!(${FIXED_DATA}::{data()(bytes)} f(bytes20) [$]))`,
+    },
+    {
+      name: "hash keeps bytes20 through conditional and fallback branches",
+      run: `@hash(${HOLDER})`,
+      compile: `@hash!(@ifElse!(${MOCK_VALUE} > 41 ? @orElse!(${FIXED_READ} ${FIXED_READ}) : ${FIXED_READ}))`,
+    },
+    {
+      name: "refuses branches with different fixed byte widths",
+      run: `@hash(${HOLDER})`,
+      compile: `@hash!(@orElse!(${FIXED_READ} ${FIXED_WORD}::{payload()(bytes32)}))`,
+      refuses: /same byte width/,
+    },
+    {
+      name: "hash folds a constant as bytes",
+      run: `@hash(0x1234)`,
+      compile: `@hash!(0x1234)`,
     },
     {
       name: "hash folds a constant text",
@@ -255,41 +297,8 @@ describeParity("@std", {
     },
     {
       name: "hash folds an encoder over constants",
-      run: `@hash(@abi.encode("address" ${HOLDER}) bytes)`,
-      compile: `@hash!(@abi.encode!("address" ${HOLDER}) bytes)`,
-    },
-    {
-      // Off-chain a bytes value read as text is its hex spelling; on-chain
-      // it has no spelling. Accepting this would make the faces disagree.
-      name: "hash refuses a bytes return in the default text mode",
-      helper: "hash",
-      run: `@hash(${BLOB_CALL})`,
-      compile: `@hash!(${BLOB_CALL})`,
-      refuses:
-        /reads its argument as text in `keccak256` mode, and this one is bytes: write @hash!\(… bytes\)$/,
-    },
-    {
-      name: "hash refuses helper-built bytes in sha256 mode and names bytes-sha256",
-      helper: "hash",
-      run: `@hash(@abi.encode("uint256" ${MOCK_VALUE}) sha256)`,
-      compile: `@hash!(@abi.encode!("uint256" ${MOCK_VALUE}) sha256)`,
-      refuses:
-        /reads its argument as text in `sha256` mode, and this one is bytes: write @hash!\(… bytes-sha256\)$/,
-    },
-    {
-      name: "hash refuses a string return in bytes mode",
-      helper: "hash",
-      run: `@hash(${WXDAI}::{symbol()(string)} bytes)`,
-      compile: `@hash!(${WXDAI}::{symbol()(string)} bytes)`,
-      refuses:
-        /reads its argument as bytes in `bytes` mode, and this one is a string: write @hash!\(… keccak256\)$/,
-    },
-    {
-      name: "hash refuses a string return in bytes-sha256 mode",
-      helper: "hash",
-      run: `@hash(${WXDAI}::{symbol()(string)} bytes-sha256)`,
-      compile: `@hash!(${WXDAI}::{symbol()(string)} bytes-sha256)`,
-      refuses: /this one is a string: write @hash!\(… sha256\)$/,
+      run: `@hash(@abi.encode("address" ${HOLDER}))`,
+      compile: `@hash!(@abi.encode!("address" ${HOLDER}))`,
     },
     {
       // A word has two byte forms with different digests, so the face asks
@@ -299,14 +308,14 @@ describeParity("@std", {
       run: `@hash(${MOCK_VALUE})`,
       compile: `@hash!(${MOCK_VALUE})`,
       refuses:
-        /@hash! needs a string or bytes value, got uint256\. It has two byte forms, so name one: @hash!\(@abi\.encode!\("uint256" …\) bytes\) for the 32-byte ABI word, or @hash!\(@abi\.encodePacked!\("uint256" …\) bytes\) for the packed bytes\.$/,
+        /@hash! needs a string or bytes value, got uint256\. It has two byte forms, so name one: @hash!\(@abi\.encode!\("uint256" …\)\) for the 32-byte ABI word, or @hash!\(@abi\.encodePacked!\("uint256" …\)\) for the packed bytes\.$/,
     },
     {
-      name: "hash refuses a word in a sha256 mode and keeps the function",
+      name: "hash refuses a word with sha256 and keeps the function",
       helper: "hash",
       run: `@hash(${MOCK_VALUE} sha256)`,
       compile: `@hash!(${MOCK_VALUE} sha256)`,
-      refuses: /@hash!\(@abi\.encode!\("uint256" …\) bytes-sha256\)/,
+      refuses: /@hash!\(@abi\.encode!\("uint256" …\) sha256\)/,
     },
     {
       name: "hash refuses a word produced by a nested helper",
@@ -314,7 +323,7 @@ describeParity("@std", {
       run: `@hash(@calc(${MOCK_VALUE} + 1))`,
       compile: `@hash!(@calc!(${MOCK_VALUE} + 1))`,
       refuses:
-        /its nested helper resolves a single word\. It has two byte forms, so name one: @hash!\(@abi\.encode!\("<type>" …\) bytes\)/,
+        /got uint256\. It has two byte forms, so name one: @hash!\(@abi\.encode!\("uint256" …\)\)/,
     },
 
     // ---- @balance! ----------------------------------------------------------
@@ -715,8 +724,8 @@ describeParity("@std", {
       diverges: {
         reason: "ERC-1271 verification has no off-chain counterpart",
         expect: (run, chain) => {
-          expect(run.v).to.equal(false);
-          expect(chain.v).to.equal(true);
+          expect(run).to.equal(false);
+          expect(chain).to.equal(true);
         },
       },
     },
@@ -735,8 +744,8 @@ describeParity("@std", {
       diverges: {
         reason: "ERC-1271 verification has no off-chain counterpart",
         expect: (run, chain) => {
-          expect(run.v).to.equal(false);
-          expect(chain.v).to.equal(true);
+          expect(run).to.equal(false);
+          expect(chain).to.equal(true);
         },
       },
     },

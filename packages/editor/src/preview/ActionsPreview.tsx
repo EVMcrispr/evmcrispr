@@ -1,12 +1,10 @@
 import type { Action, BatchedAction, TransactionAction } from "@evmcrispr/core";
 import { isBatchedAction, isTransactionAction } from "@evmcrispr/core";
+import { displayAddress } from "@evmcrispr/sdk/host";
 import { useEffect, useState } from "react";
 import { formatEther } from "viem";
+import { shortenHex } from "../ui/hex";
 import { type DecodedAction, decodeAction } from "./decodeAction";
-
-function shortAddress(addr: string): string {
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-}
 
 function DecodedTransaction({ decoded }: { decoded: DecodedAction }) {
   return (
@@ -27,8 +25,11 @@ function DecodedTransaction({ decoded }: { decoded: DecodedAction }) {
       {decoded.to && (
         <div className="mt-1 text-foreground/70 text-xs">
           to{" "}
-          <span className="text-foreground font-mono" title={decoded.to}>
-            {shortAddress(decoded.to)}
+          <span
+            className="text-foreground font-mono"
+            title={displayAddress(decoded.to)}
+          >
+            {shortenHex(decoded.to)}
           </span>
         </div>
       )}

@@ -1,4 +1,5 @@
 import {
+  bytes,
   defineHelper,
   ErrorException,
   encodeParams,
@@ -13,7 +14,7 @@ import {
   encodingDescriptor,
 } from "../utils/abiParts";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "abi.encode",
   description:
     "ABI-encode values given a comma-separated type list, like Solidity abi.encode.",
@@ -33,7 +34,7 @@ export default defineHelper<Std>({
       rest: true,
     },
   ],
-  async run(_, { types, values }, { node }) {
+  async run(_: Std, { types: { value: types }, values }, { node }) {
     let params: readonly AbiParameter[];
     try {
       params = parseAbiParameters(types) as readonly AbiParameter[];
@@ -42,7 +43,7 @@ export default defineHelper<Std>({
     }
 
     try {
-      return encodeParams(params, values, "abi.encode values");
+      return bytes(encodeParams(params, values, "abi.encode values"));
     } catch (err) {
       throw new HelperFunctionError(node, (err as Error).message);
     }

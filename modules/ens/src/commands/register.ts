@@ -30,7 +30,7 @@ type Step = (typeof STEPS)[number];
 // safely past the minimum age even with slow block inclusion.
 const WAIT_MARGIN_SECONDS = 12;
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -95,8 +95,12 @@ export default defineCommand<Ens>({
         "Which part of the flow to run: commit-wait-reveal (default), only-commit, only-reveal, only-commit-and-wait, only-wait-and-reveal",
     },
   ],
-  async run(module, { name, owner, duration }, { opts, report }) {
-    const step = (opts.step ?? "commit-wait-reveal") as Step;
+  async run(
+    module: Ens,
+    { name: { value: name }, owner: { value: owner }, duration },
+    { opts, report },
+  ) {
+    const step = (opts.step?.value ?? "commit-wait-reveal") as Step;
     if (!STEPS.includes(step)) {
       throw new ErrorException(
         `invalid --step "${step}"; valid steps: ${STEPS.join(", ")}`,
@@ -107,7 +111,17 @@ export default defineCommand<Ens>({
     assertSupportedChain(chainId);
     const registrar = requireAddress(ethRegistrarMap, chainId, "ETHRegistrar");
     const label = name.includes(".") ? eth2LDLabel(name) : name;
-    const registration = buildRegistration(label, owner, duration, opts);
+    const registration = buildRegistration(
+      label,
+      owner,
+      BigInt(String(duration)),
+      {
+        ...opts,
+        secret: opts.secret?.value,
+        resolver: opts.resolver?.value,
+        subregistry: opts.subregistry?.value,
+      },
+    );
     const client = await module.getClient();
 
     const doCommit = step !== "only-reveal" && step !== "only-wait-and-reveal";
@@ -160,7 +174,7 @@ export default defineCommand<Ens>({
 
     if (doReveal) {
       const paymentToken: Address =
-        opts["payment-token"] ??
+        opts["payment-token"]?.value ??
         requireAddress(defaultPaymentTokenMap, chainId, "USDC");
       // Quoted when the script is built. The base is fixed in the token's
       // units and a premium only decays, so the reveal never costs more.

@@ -1,4 +1,10 @@
-import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  Num,
+  phrase,
+  unwrap,
+} from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
   smartSignatureCall,
@@ -7,7 +13,7 @@ import { isAddress, isHex } from "viem";
 import type AccessControl from "..";
 import { hashOperationLocal, scheduleReader } from "../follow";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "schedule",
   description:
@@ -47,7 +53,14 @@ export default defineCommand<AccessControl>({
         "Unix timestamp at which the operation becomes executable (default 0 = as soon as the delay allows)",
     },
   ],
-  async run(module, { manager, target, signature, params }, { opts, report }) {
+  async run(
+    module: AccessControl,
+    { manager: managerArg, target: targetArg, signature, params },
+    { opts, report },
+  ) {
+    const manager = unwrap(managerArg);
+    const target = unwrap(targetArg);
+
     const data = smartSignatureCall(module, signature, params ?? []);
     const action = encodeAction(manager, "schedule(address,bytes,uint48)", [
       target,
@@ -61,7 +74,9 @@ export default defineCommand<AccessControl>({
     // A smart batch may take any of these from the chain.
     if (
       getSmartCompileContext(module) ||
+      typeof manager !== "string" ||
       !isAddress(manager) ||
+      typeof target !== "string" ||
       !isAddress(target) ||
       !isHex(data)
     )

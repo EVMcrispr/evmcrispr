@@ -1,5 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
 import { chainLabel, ErrorException } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 export { normalizeEnsName, resolveName } from "@evmcrispr/sdk";
 

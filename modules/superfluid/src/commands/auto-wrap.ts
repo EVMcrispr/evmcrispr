@@ -27,7 +27,7 @@ import {
 /** Far-future default expiry (year ~3000), matching Superfluid's own UI. */
 const DEFAULT_EXPIRY = 32503680000n;
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "auto-wrap",
   description:
@@ -73,7 +73,9 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic allowance action",
     },
   ],
-  async run(module, { token }, { opts, report }) {
+  async run(module: Superfluid, { token: tokenArg }, { opts, report }) {
+    const token = String(tokenArg);
+
     const chainId = await requireCore(module);
     const manager = requirePeripheral(AUTOWRAP_MANAGER, chainId, "Auto-Wrap");
     const strategy = requirePeripheral(

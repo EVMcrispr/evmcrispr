@@ -35,6 +35,10 @@ print $s
 
 <!-- HAND-WRITTEN -->
 
+Plain `@str(0x616263)` preserves the characters `0x616263` as text.
+`@str(0x616263 utf8)` decodes the bytes to `abc`. The decoder requires a
+`0x` prefix and two hex digits per byte, even when the input is quoted.
+
 ## See Also
 
 - [@num](num.md) — convert to number

@@ -95,7 +95,7 @@ async function resolveDomain(
   return { name, version, chainId, verifyingContract: token };
 }
 
-export default defineCommand<Token>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -122,8 +122,8 @@ export default defineCommand<Token>({
     },
   ],
   async run(
-    module,
-    { amount, token, spender },
+    module: Token,
+    { amount, token: { value: token }, spender: { value: spender } },
     { opts, interpreters, report },
   ) {
     const { actionCallback, dispatch } = interpreters;

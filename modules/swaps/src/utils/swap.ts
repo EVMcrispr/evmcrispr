@@ -10,14 +10,15 @@ import {
   phrase,
   sameAddress,
   tokenAmount,
+  unwrap,
   WRAPPED_NATIVE,
 } from "@evmcrispr/sdk";
 import {
   approvalsFor,
   getSmartCompileContext,
   isRuntimeValue,
+  type Live,
   positiveRuntimeAmount,
-  type RuntimeValue,
   type SmartAmount,
   skipsApproval,
 } from "@evmcrispr/sdk/onchain";
@@ -37,7 +38,7 @@ export interface SwapOpts {
   slippage?: unknown;
   only?: unknown;
   via?: unknown;
-  to?: Address | RuntimeValue;
+  to?: Address | Live;
   deadline?: unknown;
   "no-approve"?: unknown;
 }
@@ -45,7 +46,7 @@ export interface SwapOpts {
 /** `--only` as source names. */
 export function onlyNames(only: unknown): string[] | undefined {
   if (only === undefined) return undefined;
-  const names = Array.isArray(only) ? only : [only];
+  const names = (Array.isArray(only) ? only : [only]).map(unwrap);
   if (!names.length || names.some((n) => typeof n !== "string"))
     throw new ErrorException(
       "--only takes an array of source names, like [uniswap sushiswap]",

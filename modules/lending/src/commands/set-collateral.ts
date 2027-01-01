@@ -4,12 +4,13 @@ import {
   fieldItem,
   phrase,
   tokenSymbol,
+  unwrap,
 } from "@evmcrispr/sdk";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
 import { rejectNative } from "../utils/amounts";
 
-export default defineCommand<Lending>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-collateral",
   description:
@@ -38,13 +39,15 @@ export default defineCommand<Lending>({
   completions: {
     mode: () => [fieldItem("on"), fieldItem("off")],
   },
-  async run(module, { token, mode }, { opts, report }) {
+  async run(module: Lending, { token: tokenArg, mode }, { opts, report }) {
+    const token = unwrap(tokenArg);
+
     if (mode !== "on" && mode !== "off") {
       throw new ErrorException(`<mode> must be \`on\` or \`off\`, got ${mode}`);
     }
-    rejectNative(token);
+    if (typeof token === "string") rejectNative(token);
     const chainId = await module.getChainId();
-    const adapter = await resolveAdapter(module, opts.using);
+    const adapter = await resolveAdapter(module, opts.using?.toString());
     if (!adapter.buildSetCollateral) {
       throw new ErrorException(
         `${adapter.name} manages collateral automatically and does not support set-collateral`,

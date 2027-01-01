@@ -1,5 +1,5 @@
 import type { Action } from "@evmcrispr/sdk";
-import type { Value, ValueInput } from "@evmcrispr/sdk/onchain";
+import type { Expression, ExpressionInput, Live } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Lending from "..";
 
@@ -24,9 +24,9 @@ export interface LendingActionRequest {
   /** Connected account (msg.sender). */
   from: Address;
   /** Position owner; equals `from` unless --on-behalf-of. */
-  onBehalfOf: Address;
+  onBehalfOf: Address | Live;
   /** Withdraw recipient; equals `from` unless --to. */
-  to: Address;
+  to: Address | Live;
 }
 
 export interface LendingPlan {
@@ -56,14 +56,14 @@ export interface LendingAdapter {
   /** Optional: Compound v3 manages collateral automatically. */
   buildSetCollateral?(
     module: Lending,
-    req: { chainId: number; token: Address; enabled: boolean },
+    req: { chainId: number; token: Address | Live; enabled: boolean },
   ): Promise<LendingPlan>;
   /** Optional: not every protocol has e-mode (Compound v3 doesn't). */
   buildSetEmode?(
     module: Lending,
     req: {
       chainId: number;
-      categoryId: number | import("@evmcrispr/sdk/onchain").RuntimeValue;
+      categoryId: number | import("@evmcrispr/sdk/onchain").Live;
     },
   ): Promise<LendingPlan>;
 
@@ -72,8 +72,8 @@ export interface LendingAdapter {
   healthFactor?(
     module: Lending,
     chainId: number,
-    account: ValueInput,
-  ): Promise<Value>;
+    account: ExpressionInput,
+  ): Promise<Expression>;
   /** APY as a fraction (2.04% is 0.0204), with the decimals the protocol
    *  keeps its rates in. */
   apy?(
@@ -81,15 +81,15 @@ export interface LendingAdapter {
     chainId: number,
     token: Address,
     side: RateSide,
-  ): Promise<Value>;
+  ): Promise<Expression>;
   /** How much of a token can still be borrowed, in its base units, for both
    *  faces. */
   maxBorrowValue?(
     module: Lending,
     chainId: number,
-    account: ValueInput,
+    account: ExpressionInput,
     token: Address,
-  ): Promise<Value>;
+  ): Promise<Expression>;
   /** The same for a protocol that has it only off-chain. Comet prices
    *  collateral by walking every listed asset, and a loop has no composition
    *  at any node count. */
@@ -103,7 +103,7 @@ export interface LendingAdapter {
   debt?(
     module: Lending,
     chainId: number,
-    account: ValueInput,
+    account: ExpressionInput,
     token: Address,
-  ): Promise<Value>;
+  ): Promise<Expression>;
 }

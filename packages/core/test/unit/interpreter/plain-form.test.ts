@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { defineHelper, Module, type ModuleContext } from "@evmcrispr/sdk";
+import { defineHelper, Module, type ModuleContext, text } from "@evmcrispr/sdk";
 import { createEvml, Interpreter } from "../../../src";
 
 /** Rule S31: `@x` from `def @x!`. */
@@ -18,12 +18,12 @@ class Stub extends Module {
             name: "state",
             facesDiffer: "off-chain it is a name, and on-chain a number",
             args: [],
-            run: async () => "Active",
+            run: async () => text("Active"),
           }),
           "state!": defineHelper({
             name: "state",
             args: [],
-            run: async () => "Active",
+            run: async () => text("Active"),
           }),
         },
       },

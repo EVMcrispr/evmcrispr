@@ -6,9 +6,10 @@ import {
   encodeAction,
   fieldItem,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
-import { isAddress, zeroAddress } from "viem";
+import { getAddress, isAddress, zeroAddress } from "viem";
 import type AragonOS from "..";
 import type { DaoContext } from "../dao";
 import type { CompletePermission, Params } from "../types";
@@ -99,7 +100,7 @@ const _grant = (dao: DaoContext, permission: CompletePermission): Action[] => {
   return actions;
 };
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "grant",
   description:
@@ -147,11 +148,24 @@ export default defineCommand<AragonOS>({
     },
   },
   async run(
-    module,
-    { role, app, grantee, permissionManager },
+    module: AragonOS,
+    {
+      role: roleArg,
+      app: appArg,
+      grantee: granteeArg,
+      permissionManager: permissionManagerArg,
+    },
     { opts, report },
   ) {
-    const oracleOpt = opts.oracle;
+    const role = String(roleArg);
+    const app = getAddress(String(appArg));
+    const grantee = unwrap(granteeArg);
+    const permissionManager =
+      permissionManagerArg === undefined
+        ? undefined
+        : getAddress(String(permissionManagerArg));
+
+    const oracleOpt = opts.oracle?.value;
 
     let params: ReturnType<Params> = [];
 

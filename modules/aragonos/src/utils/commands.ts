@@ -1,5 +1,6 @@
-import type { Address, BindingsManager } from "@evmcrispr/sdk";
+import type { BindingsManager } from "@evmcrispr/sdk";
 import { ErrorException, listItems } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { isAddress } from "viem";
 import type AragonOS from "..";
 import { type DaoContext, resolveApp } from "../dao";

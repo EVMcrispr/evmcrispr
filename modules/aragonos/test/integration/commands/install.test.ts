@@ -1,6 +1,5 @@
 import "../../setup";
 
-import type AragonOS from "@evmcrispr/module-aragonos";
 import { type Action, BindingsSpace } from "@evmcrispr/sdk";
 import { CommandError } from "@evmcrispr/sdk/host";
 import { encodeFunctionData, isAddress, parseAbiItem } from "viem";
@@ -52,8 +51,7 @@ describeCommand("install", {
             false,
           ]),
         ];
-        const aragonos = interpreter.getModule("aragonos") as AragonOS;
-        const installedAddress = aragonos.bindingsManager.getBindingValue(
+        const installedAddress = interpreter.getBinding(
           "$app",
           BindingsSpace.USER,
         );
@@ -91,9 +89,8 @@ describeCommand("install", {
       name: "should install a second instance of an already installed app",
       script: `install $app1 ${appIdentifier} ${initializeUnresolvedParams.join(" ")}\ninstall $app2 ${appIdentifier} ${initializeUnresolvedParams.join(" ")}\nset $resolved1 @app(${appIdentifier})\nset $resolved2 @app(${appIdentifier} 1)\n)`,
       validate: async (installationActions, interpreter) => {
-        const aragonos = interpreter.getModule("aragonos") as AragonOS;
         const binding = (name: string) =>
-          aragonos.bindingsManager.getBindingValue(name, BindingsSpace.USER);
+          interpreter.getBinding(name, BindingsSpace.USER);
 
         expect(installationActions).to.have.lengthOf(2);
         expect(binding("$app1"), "first install variable mismatch").to.equal(
@@ -146,7 +143,7 @@ describeCommand("install", {
       script: `install $app ${appIdentifier} 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a 1e18 false\n)`,
       error: (interpreter) => {
         const paramsErrors = [
-          '-param _token of type address: Address "0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a" is invalid.\n\n- Address must be a hex value of 20 bytes. Got 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a',
+          "-param _token of type address: must be an address, got 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a. Got 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a",
           '-param _transferable of type bool: Invalid boolean value: "1000000000000000000". Got 1000000000000000000',
           "-param _maxAccountTokens of type uint256: Invalid integer value. Got false",
         ];

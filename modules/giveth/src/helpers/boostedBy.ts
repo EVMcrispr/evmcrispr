@@ -1,8 +1,8 @@
-import { defineHelper, Num } from "@evmcrispr/sdk";
+import { defineHelper, Num, text } from "@evmcrispr/sdk";
 import type Giveth from "..";
 import { fetchPowerBoostings, fetchUserId } from "../utils/graphql";
 
-export default defineHelper<Giveth>({
+export default defineHelper({
   name: "boostedBy",
   batchable: false,
   description:
@@ -16,7 +16,9 @@ export default defineHelper<Giveth>({
       description: "Account to inspect (defaults to the connected account)",
     },
   ],
-  async run(module, { account }) {
+  async run(module: Giveth, { account: accountArg }) {
+    const account = accountArg?.value;
+
     const owner = account ?? (await module.getConnectedAccount(true));
     const userId = await fetchUserId(module, owner);
     if (userId === undefined) return [[], []];
@@ -24,7 +26,7 @@ export default defineHelper<Giveth>({
       .filter((b) => b.percentage > 0)
       .sort((a, b) => b.percentage - a.percentage);
     return [
-      boostings.map((b) => b.project.slug),
+      boostings.map((b) => text(b.project.slug)),
       boostings.map((b) => Num.fromDecimalString(String(b.percentage))),
     ];
   },

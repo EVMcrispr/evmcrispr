@@ -6,7 +6,7 @@ import {
 } from "@evmcrispr/sdk";
 import type Std from "..";
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -24,7 +24,7 @@ export default defineCommand<Std>({
       description: "Time to wait, in time units (e.g. 30s, 1d)",
     },
   ],
-  async run(_module, { duration }, { report }) {
+  async run(_module: Std, { duration }, { report }) {
     const seconds = Number(duration);
     const wait: TerminalAction = {
       type: "terminal",

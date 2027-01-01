@@ -1,8 +1,8 @@
-import { defineHelper, Num } from "@evmcrispr/sdk";
+import { bytes, defineHelper, Num } from "@evmcrispr/sdk";
 import type Crypto from "..";
 import { merkleProof, parseLeaves, parseMode } from "../utils/merkle";
 
-export default defineHelper<Crypto>({
+export default defineHelper({
   name: "merkle.proof",
   description:
     "Generate the Merkle inclusion proof (array of sibling hashes) for the leaf at the given index. A single-leaf tree has an empty proof.",
@@ -26,11 +26,13 @@ export default defineHelper<Crypto>({
         "Pair hashing mode: sorted (default, OpenZeppelin MerkleProof convention) or unsorted (positional, e.g. Hop transfer roots)",
     },
   ],
-  async run(_, { leaves, index, mode }) {
+  async run(_: Crypto, { leaves, index, mode: modeArg }) {
+    const mode = modeArg?.value;
+
     return merkleProof(
       parseLeaves(leaves),
       Number(Num(index).toBigInt()),
       parseMode(mode),
-    );
+    ).map(bytes);
   },
 });

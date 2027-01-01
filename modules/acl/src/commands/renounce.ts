@@ -1,8 +1,8 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type AccessControl from "..";
 import { resolveSmartRole } from "../utils";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "renounce",
   description:
@@ -11,7 +11,7 @@ export default defineCommand<AccessControl>({
     {
       name: "role",
       runtime: true,
-      type: ["number", "string"],
+      type: ["number", "string", "bytes32"],
       description:
         "Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers",
     },
@@ -23,7 +23,9 @@ export default defineCommand<AccessControl>({
       description: "AccessControl contract or AccessManager address",
     },
   ],
-  async run(module, { role, target }, { report }) {
+  async run(module: AccessControl, { role, target: targetArg }, { report }) {
+    const target = unwrap(targetArg);
+
     const resolved = resolveSmartRole(role);
     // v5 renounceRole takes the caller's own address as confirmation
     const account = await module.getSender();

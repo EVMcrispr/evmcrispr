@@ -2,7 +2,7 @@ import { asCondition, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import type Lang from "..";
 import { compileFilter } from "../utils/predicates";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "filter",
   description: "Keep elements of an array for which a helper returns true.",
   compileDescription:
@@ -20,7 +20,7 @@ export default defineHelper<Lang>({
       description: "Predicate helper returning bool",
     },
   ],
-  async run(_, { arr, fn }) {
+  async run(_: Lang, { arr, fn }) {
     const results = [];
     for (const item of arr) {
       const passes = asCondition(

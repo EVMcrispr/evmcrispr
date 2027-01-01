@@ -18,25 +18,29 @@ import type {
   Node,
   NodesInterpreters,
   Param,
+  Value,
 } from "@evmcrispr/sdk";
 import {
   abiBindingKey,
+  abiResult,
   type BindingsManager,
   BindingsSpace,
   ControlFlowSignal,
   checkConfigAccess,
+  coerceAbiArgs,
   ErrorException,
   EvmlModule,
   ExitSignal,
   fetchAbi,
   HelperFunctionError,
   isBatchedAction,
+  isTagged,
   isTransactionAction,
   NodeType,
   Num,
   parseConfigVarName,
-  preserveAbiReturnNumbers,
   readConfigValue,
+  tupleNames,
 } from "@evmcrispr/sdk";
 import type {
   ActionReport,
@@ -59,22 +63,29 @@ import {
   CommandError,
   captureListRequiresFailure,
   ExpressionError,
+  moduleValue,
   NodeError,
   noPlainFormMessage,
+  quotedValue,
   resolveCommand,
   resolveErrorCaptures,
   resolveEventCaptures,
   resolveHelper as resolveHelperFn,
   setBoolVarsFalse,
   silentReport,
+  toValue,
 } from "@evmcrispr/sdk/host";
-import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
+import {
+  hasRuntimeValue,
+  isRuntimeValue,
+  type Live,
+} from "@evmcrispr/sdk/onchain";
 import {
   applyValueLens,
   type SmartLoopFrame,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { Abi, AbiFunction, Address, PublicClient } from "viem";
-import { getAbiItem, isAddress, parseAbiItem } from "viem";
+import { isAddress, parseAbiItem } from "viem";
 import {
   captureStructureIssues,
   runsBlockInline,
@@ -157,9 +168,9 @@ export interface InterpretCtx {
   /** Resolve an inline contract `CallExpression`. Required for execution. */
   resolveCallExpression?: (
     n: CallExpressionNode,
-    interpreters: NodesInterpreters,
-    options?: any,
-  ) => Promise<any>;
+    evaluate: (nodes: Node[]) => Promise<Value[]>,
+    options?: Partial<InterpretOptions>,
+  ) => Promise<Value | undefined>;
 
   /** Resolve a `BlockExpression`. Required when block bodies need to be
    *  interpreted (execution and DEF-style commands). */
@@ -177,56 +188,41 @@ export interface InterpretCtx {
 // Cache key
 // ---------------------------------------------------------------------------
 
-/** Stable string form of a value usable in a cache key. Mirrors what
- *  `String(...)` produced for the previous prewarm cache key, so values
- *  whose `toString()` is meaningful (e.g. `Num`) round-trip correctly. */
-function stableStringify(v: unknown): string {
-  if (v == null) return String(v);
-  if (typeof v === "string") return v;
-  if (
-    typeof v === "number" ||
-    typeof v === "boolean" ||
-    typeof v === "bigint"
-  ) {
-    return String(v);
-  }
-  if (Array.isArray(v)) {
-    return `[${v.map(stableStringify).join(",")}]`;
-  }
-  if (typeof v === "object") {
-    if (typeof (v as { toString?: () => string }).toString === "function") {
-      const s = (v as { toString: () => string }).toString();
-      if (s !== "[object Object]") return s;
-    }
-    try {
-      return JSON.stringify(v);
-    } catch {
-      return String(v);
-    }
-  }
-  return String(v);
+/** A helper can observe a number's checked type, unit and exact fraction,
+ *  even when all three give the same displayed text. */
+function cacheIdentity(v: Value): unknown {
+  if (v instanceof Num)
+    return [
+      "Num",
+      typeof moduleValue(v),
+      v.signed,
+      String(v.unit),
+      v.toFractionString(),
+    ];
+  if (typeof v === "boolean") return v;
+  if (Array.isArray(v)) return ["Array", tupleNames(v), v.map(cacheIdentity)];
+  if (isRuntimeValue(v))
+    throw new ErrorException("Live values cannot be cached at build time");
+  return [v.kind, v.value];
 }
 
-/** Build the cache key used by both the writer (`interpret` on a
- *  `HelperFunctionExpression`) and any reader (e.g. hover). Centralising
- *  this prevents writer/reader drift. Named args are prefixed with
- *  `\0name:` — the NUL byte cannot occur in source text, so `@h(1 opt:2)`,
- *  `@h(1 2)` and `@h(1 "opt:2")` all key differently. */
+/** Structural encoding keeps argument names and nested list boundaries
+ * independent of punctuation that may appear inside a string. */
 export function helperCacheKey(
   name: string,
   resolvedArgs: unknown[],
   chainId: number,
   module?: string,
   argNames?: (string | undefined)[],
+  words?: boolean[],
 ): string {
   const qualified = module ? `${module}:${name}` : name;
-  const parts = resolvedArgs.map((v, i) => {
-    const argName = argNames?.[i];
-    return argName
-      ? `\u0000${argName}:${stableStringify(v)}`
-      : stableStringify(v);
-  });
-  return `helper:${chainId}:${qualified}:${parts.join(":")}`;
+  const parts = resolvedArgs.map((value, i) => [
+    argNames?.[i],
+    words?.[i] ?? false,
+    cacheIdentity(toValue(value)),
+  ]);
+  return `helper:${chainId}:${qualified}:${JSON.stringify(parts)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -296,9 +292,24 @@ const {
   Signature,
 } = NodeType;
 
-/** Build a `{ interpretNode, interpretNodes }` pair closed over `ctx`. */
-export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
-  const interpretNode: NodeInterpreter = async (n, options) => {
+/** Expressions stay typed until a module asks for its current argument format.
+ * Commands, blocks and signatures never become EVML values. */
+export function createInterpreter(ctx: InterpretCtx) {
+  async function interpretValues(
+    nodes: Node[],
+    options?: Partial<InterpretOptions>,
+  ): Promise<Value[]> {
+    return evaluateAll(nodes, async (node) => {
+      const item = await interpretValue(node, options);
+      if (item === undefined) panic(node, "expected a value");
+      return item;
+    });
+  }
+
+  async function interpretValue(
+    n: Node,
+    options?: Partial<InterpretOptions>,
+  ): Promise<Value | undefined> {
     try {
       switch (n.type) {
         case AddressLiteral:
@@ -306,67 +317,79 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
         case BytesLiteral:
         case StringLiteral:
         case NumberLiteral:
-          return interpretLiteral(n as LiteralExpressionNode);
-
-        // NOTE: every async branch below uses `return await ...` so that
-        // rejections from the awaited promise propagate to the outer
-        // try/catch (a bare `return promise` would skip it).
-
+          return toValue(interpretLiteral(n as LiteralExpressionNode));
         case ArrayExpression: {
           const elements = (n as ArrayExpressionNode).elements;
-          // Record literal: `[a:1 b:2]` desugars to the entries array
-          // `[["a", 1], ["b", 2]]`. All-or-nothing — a record with loose
-          // positional elements is ambiguous.
-          if (elements.some((el) => el.type === NamedArg)) {
-            if (!elements.every((el) => el.type === NamedArg)) {
-              throw new ErrorException(
-                "arrays cannot mix record entries (name:value) with positional elements",
-              );
-            }
-            return await evaluateAll(elements, async (el) => {
-              const entry = el as NamedArgNode;
-              return [entry.name, await interpretNode(entry.value, options)];
-            });
-          }
-          return await interpretNodes(elements);
+          if (!elements.some((el) => el.type === NamedArg))
+            return await interpretValues(elements, options);
+          if (!elements.every((el) => el.type === NamedArg))
+            throw new ErrorException(
+              "arrays cannot mix record entries (name:value) with positional elements",
+            );
+          const entries = elements as NamedArgNode[];
+          const items = await interpretValues(
+            entries.map((entry) => entry.value),
+            options,
+          );
+          return entries.map((entry, i) => [toValue(entry.name), items[i]]);
         }
-
-        // `def` reads the list from the node.
-        case Signature:
-          return n.value;
-
         case DestructurePattern:
           return await interpretDestructurePattern(
             n as DestructurePatternNode,
             ctx,
           );
+        case CallExpression:
+          if (!ctx.resolveCallExpression)
+            return onUnsupported(n, ctx, "CallExpression");
+          return await ctx.resolveCallExpression(
+            n as CallExpressionNode,
+            (nodes) => interpretValues(nodes, options),
+            options,
+          );
+        case HelperFunctionExpression: {
+          const value = await interpretHelperFunction(
+            n as HelperFunctionNode,
+            ctx,
+            interpreters,
+            options,
+          );
+          return value === undefined ? undefined : toValue(value);
+        }
+        case Bareword:
+          return toValue((n as BarewordNode).value);
+        case VariableIdentifier:
+          return interpretVariableIdentifier(
+            n as VariableIdentifierNode,
+            ctx,
+            options,
+          );
+        case NamedArg:
+          return await interpretValue((n as NamedArgNode).value, options);
+        default:
+          return onUnsupported(n, ctx, n.type);
+      }
+    } catch (err) {
+      if (ctx.onError === "throw") throw err;
+      return undefined;
+    }
+  }
 
-        case BlockExpression: {
-          if (!ctx.resolveBlockExpression) {
+  const interpretNode: NodeInterpreter = async (n, options) => {
+    try {
+      switch (n.type) {
+        case Signature:
+          return n.value;
+        case BlockExpression:
+          if (!ctx.resolveBlockExpression)
             return onUnsupported(n, ctx, "BlockExpression");
-          }
           return await ctx.resolveBlockExpression(
             n as BlockExpressionNode,
             interpreters,
             options,
           );
-        }
-
-        case CallExpression: {
-          if (!ctx.resolveCallExpression) {
-            return onUnsupported(n, ctx, "CallExpression");
-          }
-          return await ctx.resolveCallExpression(
-            n as CallExpressionNode,
-            interpreters,
-            options,
-          );
-        }
-
-        case CommandExpression: {
-          if (!ctx.resolveCommand) {
+        case CommandExpression:
+          if (!ctx.resolveCommand)
             return onUnsupported(n, ctx, "CommandExpression");
-          }
           ctx.notifyLine?.(
             n.loc?.start.line ?? null,
             (n as CommandExpressionNode).name,
@@ -376,34 +399,10 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
             interpreters,
             options,
           );
+        default: {
+          const value = await interpretValue(n, options);
+          return value === undefined ? undefined : moduleValue(value);
         }
-
-        case HelperFunctionExpression:
-          return await interpretHelperFunction(
-            n as HelperFunctionNode,
-            ctx,
-            interpreters,
-            options,
-          );
-
-        case Bareword:
-          return (n as BarewordNode).value;
-
-        case VariableIdentifier:
-          return interpretVariableIdentifier(
-            n as VariableIdentifierNode,
-            ctx,
-            options,
-          );
-
-        // The name is a structural binder consumed by its context (helper
-        // arg binding / record desugaring); a stray NamedArg evaluates to
-        // its value.
-        case NamedArg:
-          return await interpretNode((n as NamedArgNode).value, options);
-
-        default:
-          return onUnsupported(n, ctx, n.type);
       }
     } catch (err) {
       if (ctx.onError === "throw") throw err;
@@ -461,7 +460,7 @@ export function createInterpreter(ctx: InterpretCtx): NodesInterpreters {
     interpretNodes,
     evaluateAll,
   };
-  return interpreters;
+  return { ...interpreters, interpretValue };
 }
 
 function onUnsupported(n: Node, ctx: InterpretCtx, label: string): undefined {
@@ -480,8 +479,9 @@ function interpretLiteral(n: LiteralExpressionNode): unknown {
     case NodeType.AddressLiteral:
     case NodeType.BoolLiteral:
     case NodeType.BytesLiteral:
-    case NodeType.StringLiteral:
       return n.value;
+    case NodeType.StringLiteral:
+      return quotedValue(n.value);
     case NodeType.NumberLiteral:
       return literalNumber(n as NumericLiteralNode);
     default:
@@ -492,13 +492,13 @@ function interpretLiteral(n: LiteralExpressionNode): unknown {
 async function interpretDestructurePattern(
   n: DestructurePatternNode,
   ctx: InterpretCtx,
-): Promise<unknown[]> {
-  const resolveSlot = async (slot: DestructureSlot): Promise<unknown> => {
+): Promise<Value[]> {
+  const resolveSlot = async (slot: DestructureSlot): Promise<Value> => {
     if (slot === null)
       panic(n, '"_" skips a value that is assigned, and this list is a value');
     if (Array.isArray(slot)) return Promise.all(slot.map(resolveSlot));
     const binding = readVariable(slot, ctx);
-    if (isRuntimeValue(binding))
+    if (hasRuntimeValue(binding))
       panic(
         n,
         "runtime return values require a supported smart-command argument or an on-chain helper (!)",
@@ -509,7 +509,7 @@ async function interpretDestructurePattern(
   return Promise.all(n.slots.map(resolveSlot));
 }
 
-function readVariable(name: string, ctx: InterpretCtx): unknown {
+function readVariable(name: string, ctx: InterpretCtx): Value | undefined {
   const binding = ctx.bindings.getBinding(name, USER);
   ctx.onVariable?.(binding?.origin);
   return binding?.value ?? undefined;
@@ -519,7 +519,7 @@ function interpretVariableIdentifier(
   n: VariableIdentifierNode,
   ctx: InterpretCtx,
   options?: InterpretOptions,
-): unknown {
+): Value {
   // Config variables (`$mod:key`): declared-key + access checks, then the
   // set value or the declared default.
   const cfg = parseConfigVarName(n.value);
@@ -535,7 +535,7 @@ function interpretVariableIdentifier(
       const value = readConfigValue(ctx.bindings, cfg.module, cfg.key, {
         chainId: ctx.chainId,
       });
-      if (value !== undefined) return value;
+      if (value !== undefined) return toValue(value);
     } catch (err) {
       panic(n, (err as Error).message, err);
     }
@@ -543,7 +543,7 @@ function interpretVariableIdentifier(
   }
 
   const binding = readVariable(n.value, ctx);
-  if (isRuntimeValue(binding))
+  if (hasRuntimeValue(binding))
     panic(
       n,
       "runtime return values require a supported smart-command argument or an on-chain helper (!)",
@@ -581,12 +581,14 @@ async function interpretHelperFunction(
     return await ctx.resolveHelper(h, interpreters);
   }
 
+  const words = h.args.map((a) => a.type === NodeType.Bareword);
   const key = helperCacheKey(
     h.name,
     resolvedArgs,
     ctx.chainId,
     h.module,
     argNames,
+    words,
   );
   const cached = ctx.helperCache.getBindingValue(key, CACHE);
   if (cached !== undefined) return cached;
@@ -599,11 +601,18 @@ async function interpretHelperFunction(
     resolvedArgs,
     h.module,
     argNames,
-    h.args.map((a) => a.type === NodeType.Bareword),
+    words,
   );
   const result = await ctx.resolveHelper(synthetic, passthroughInterpreters);
   if (result !== undefined) {
-    ctx.helperCache.setBinding(key, result, CACHE, false, undefined, true);
+    ctx.helperCache.setBinding(
+      key,
+      toValue(result),
+      CACHE,
+      false,
+      undefined,
+      true,
+    );
   }
   return result;
 }
@@ -786,8 +795,8 @@ export function makeExecutionResolveCommand(
     const smart = batchContext?.smartState;
     const loopCheckpoint: {
       frame: SmartLoopFrame;
-      active: RuntimeValue | undefined;
-      iteration: RuntimeValue | undefined;
+      active: Live | undefined;
+      iteration: Live | undefined;
       runtimeControl: boolean | undefined;
     }[] = [];
     for (let frame = smart?.loop; frame; frame = frame.parent)
@@ -1097,12 +1106,14 @@ function failedSend(from: unknown): FailedSend | undefined {
 }
 
 function applyReturnLens(
-  value: unknown,
+  value: Value,
   slots: DestructureSlot[],
   n: CallExpressionNode,
-): unknown {
+): Value {
   try {
-    return applyValueLens(value, slots);
+    // A named struct used to be a single object in viem's return slot.
+    const outputs = Array.isArray(value) && tupleNames(value) ? [value] : value;
+    return applyValueLens(outputs, slots) as Value;
   } catch (err) {
     panic(n, (err as Error).message, err);
   }
@@ -1122,7 +1133,7 @@ function chainHasBangHop(n: CallExpressionNode): boolean {
 export function makeExecutionResolveCallExpression(
   input: Pick<ExecutionResolversInput, "bindings" | "getClient">,
 ): InterpretCtx["resolveCallExpression"] {
-  return async (n, interpreters, options) => {
+  return async (n, evaluate, options) => {
     // `::!` hops construct their call on-chain at assertion time — there
     // is nothing to eth_call at composition time.
     if (chainHasBangHop(n)) {
@@ -1147,14 +1158,14 @@ export function makeExecutionResolveCallExpression(
       );
     }
 
-    const [targetAddress, ...args] = await interpreters.interpretNodes([
-      n.target,
-      ...n.args,
-    ]);
-
-    if (!isAddress(targetAddress)) {
-      panic(n, `invalid target. Expected an address, but got ${targetAddress}`);
-    }
+    const [target, ...args] = await evaluate([n.target, ...n.args]);
+    if (
+      !isTagged(target) ||
+      target.kind !== "Address" ||
+      !isAddress(target.value)
+    )
+      panic(n, `invalid target. Expected an address, but got ${target}`);
+    const targetAddress = target.value;
 
     let abi: Abi;
     if (n.inputTypes && n.outputTypes) {
@@ -1187,24 +1198,25 @@ export function makeExecutionResolveCallExpression(
 
     try {
       const client = await input.getClient();
+      const fn = abi[0] as AbiFunction;
       const res = await client.readContract({
         abi,
         functionName: n.method,
-        args,
+        args: coerceAbiArgs(fn.inputs, args, `${fn.name} call`),
         address: targetAddress,
       });
 
-      const fn = getAbiItem({ abi, name: n.method, args }) as AbiFunction;
-      const typed = preserveAbiReturnNumbers(fn.outputs, res);
+      const typed = abiResult(fn.outputs, res);
+      if (typed === undefined) return;
       const result = n.returnDestructure
         ? applyReturnLens(typed, n.returnDestructure, n)
         : typed;
 
-      // Only a TOP-LEVEL bigint becomes a Num, so a uint256[] return stays
-      // bigint[] and a tuple keeps its raw viem members. Helpers that compare
-      // values must therefore not test `instanceof Num` — they go through
-      // sdk/utils/compare.ts, which treats every numeric shape alike.
-      return typeof result === "bigint" ? Num.fromBigInt(result) : result;
+      // Direct reads have always exposed a selected top-level bigint
+      // as Num. Nested unsigned integers retain viem's host representation.
+      if (result instanceof Num && typeof moduleValue(result) === "bigint")
+        return Num.fromBigInt(result.toBigInt());
+      return result;
     } catch (err) {
       const err_ = err as Error;
       panic(

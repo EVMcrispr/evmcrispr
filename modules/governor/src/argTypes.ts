@@ -1,5 +1,5 @@
 import type { CustomArgTypes } from "@evmcrispr/sdk";
-import { ErrorException, fieldItem, isNum, Num } from "@evmcrispr/sdk";
+import { ErrorException, fieldItem, isNum, Num, unwrap } from "@evmcrispr/sdk";
 
 const VOTE_SUPPORT: Record<string, number> = {
   against: 0,
@@ -12,6 +12,7 @@ const VOTE_SUPPORT: Record<string, number> = {
  * (0 = Against, 1 = For, 2 = Abstain). Accepts the names or the raw number.
  */
 export function resolveVoteSupport(value: unknown): number {
+  value = unwrap(value);
   if (
     typeof value === "string" &&
     VOTE_SUPPORT[value.toLowerCase()] !== undefined

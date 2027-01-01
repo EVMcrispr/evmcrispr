@@ -1,10 +1,9 @@
-import type { Address } from "@evmcrispr/sdk";
 import {
   ErrorException,
   ErrorNotFound,
   rethrowUnanswered,
 } from "@evmcrispr/sdk";
-import type { Hex, PublicClient } from "viem";
+import type { Address, Hex, PublicClient } from "viem";
 import { getAddress, isAddressEqual, parseAbi, sliceHex } from "viem";
 import { GUARD_STORAGE_SLOT, SENTINEL } from "../addresses";
 

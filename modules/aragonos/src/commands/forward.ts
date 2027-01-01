@@ -1,19 +1,17 @@
 import type { ActionOutcome } from "@evmcrispr/sdk";
 import {
   collectBlock,
-  commaListItems,
   defineCommand,
   ErrorException,
+  isTagged,
   outsideText,
   phrase,
 } from "@evmcrispr/sdk";
-
-import { isAddress } from "viem";
 import type AragonOS from "..";
 import { batchForwarderActions } from "../utils/forwarders";
 import { startedVote, voteReader } from "../utils/votes";
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -45,26 +43,15 @@ export default defineCommand<AragonOS>({
     },
   ],
   async run(
-    module,
+    module: AragonOS,
     { forwarders = [], block },
     { opts, interpreters, report },
   ) {
-    const forwarderAppAddresses = forwarders as any[];
-
-    const invalidForwarderApps: any[] = [];
-
-    forwarderAppAddresses.forEach((a) =>
-      !isAddress(a) ? invalidForwarderApps.push(a) : undefined,
-    );
-
-    if (invalidForwarderApps.length) {
-      throw new ErrorException(
-        `${commaListItems(
-          invalidForwarderApps,
-        )} are not valid forwarder address`,
-      );
-    }
-
+    const forwarderAppAddresses = forwarders.map((app) => {
+      if (!isTagged(app) || app.kind !== "Address")
+        throw new ErrorException("Expected a forwarder address");
+      return app.value;
+    });
     // The last forwarder in the chain is what the targets see as
     // msg.sender: `@sender` inside the block.
     const blockActions = await collectBlock(module, block, interpreters, {
@@ -76,7 +63,7 @@ export default defineCommand<AragonOS>({
       module,
       blockActions,
       forwarderAppAddresses.reverse(),
-      opts.context,
+      opts.context?.value,
       opts["check-forwarder"],
     );
 
@@ -86,9 +73,9 @@ export default defineCommand<AragonOS>({
         : `${blockActions.length} actions`;
     return report
       .task(
-        opts.context
+        opts.context?.value
           ? phrase("Forward: $context", {
-              context: outsideText(String(opts.context), 80),
+              context: outsideText(String(opts.context?.value), 80),
             })
           : phrase("Forward $count through $forwarder", {
               count,

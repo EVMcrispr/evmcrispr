@@ -256,6 +256,15 @@ have textual behavior off-chain. Quoting them does not prevent classification
 by content. Keep ABI type information where needed, especially for signed
 integers and runtime values.
 
+### Addresses
+
+An address is 20 bytes. A literal keeps its spelling for printing and
+`@str`. Equality and hashing use the bytes, regardless of case. When an
+address is required as a target or ABI argument, accept lowercase hex
+or the exact EIP-55 checksum. This also applies to all-uppercase digits.
+Validate the original spelling before normalizing it. An address decoded
+from ABI bytes has no source spelling and prints with its EIP-55 checksum.
+
 ### Numbers
 
 Parse the decimal by removing the point and dividing the signed integer by
@@ -339,21 +348,28 @@ operators are evaluated and must be booleans. A sole text argument
 truthiness conversion. `@bool!` additionally accepts `xor` between `or` and
 `and` in precedence.
 
-Classify numbers by value, then textual values as a 20-byte address,
-32-byte hex word, other `0x` hex string or ordinary text, in that order.
-Compare ordinary values as follows.
+Use the same value equality for `==`, `!=`, assertions and membership.
+Inequality negates the entire equality test.
 
-- Numbers compare exactly by cross multiplication. Booleans and ordinary
-  text each support only equality and inequality with their own kind.
-  Compare text literally. Arrays and records cannot be compared directly.
-- Two other hex strings compare for equality or inequality by digits,
-  ignoring case and retaining leading zeros. Beside a different category,
-  treat this hex category as an unsigned number. Empty bytes cannot be
-  converted to a word.
-- Addresses and 32-byte words support equality and inequality only. Reject
-  address versus number. Compare compatible words by integer value.
-  See the [category table](../../packages/sdk/src/onchain/composition.ts)
-  for live operands, where dynamic bytes retain their ABI category.
+- Compare numbers by their exact mathematical value. Signed and unsigned
+  five are equal. Signed negative one is less than the largest unsigned
+  integer even though both encode as 256 one bits. Only numbers support
+  ordering.
+- Compare lists by length, position and value at every depth.
+  `[1 [2 3]] == [1 [2 3]]` is true. Nesting and order matter. EVML
+  record literals are lists of key-value pairs. Named ABI objects compare
+  by field name and value regardless of field order.
+- Compare booleans, text, addresses and bytes only within their own
+  kinds. Text is case-sensitive. Hexadecimal digits ignore case and every
+  byte counts, including leading zeros. Preserve the declared ABI kind
+  even when a string or byte sequence looks like an address.
+- A bare hex literal beside a number can denote an integer, as in
+  `0x01 == 1`. Stored bytes, quoted hex and hex inside a list keep their
+  byte type. Use `@num($bytes)` to compare them with numbers. For example,
+  `[@num(0x01)] == [1]` is true and `[0x01] == [1]` is a type error.
+
+See the [category table](../../packages/sdk/src/onchain/composition.ts)
+for scalar operands.
 
 `@ifElse(condition ? yes : no)` takes raw nodes. Require one top-level
 `?` and `:` pair per ternary and parenthesize nested ternaries. Evaluate
@@ -430,7 +446,7 @@ only booleans, `array` sequences, `record` a sequence of two-element pairs
 with text or numeric keys. `number` also accepts plain decimal text
 matching `-?[0-9]+(\.[0-9]+)?`. `string` accepts text or numeric values.
 These schema predicates do not change the comparison rules. `address`
-checks the address including mixed-case checksum. `bytes` accepts `0x`
+checks the spelling described in [Addresses](#addresses). `bytes` accepts `0x`
 followed by zero or more hex digits. `bytes32` requires 64 digits after
 the prefix and also converts in-range integers to 32 bytes, using two's
 complement for negatives. `read-abi` and `write-abi` check signatures.
@@ -587,6 +603,9 @@ file and follow these rules.
   `latest` and return the supplied ABI bytes in `result`. Reject unexpected
   reads. The signed pair example selects a positive `int256` and subtracts
   a larger number to distinguish signed decoding from unsigned underflow.
+- `liveReads` supplies the ABI replies when a planned assertion runs.
+  Install the replies by contract and selector and execute the assertion
+  on a local EVM. The reference checks the same replies in its resolver.
 - Without `receipts` compare returned actions. With `receipts` record each
   dispatched action and return the next synthetic receipt to the evaluator.
   An entry containing `revertData` raises a chain revert with those bytes.
@@ -604,4 +623,3 @@ services explicitly. Give each action a stable identity independent of its
 calldata. Before enabling live execution, separately compare compiler
 output with fixed salts, then execute both plans on identical forks and
 compare observations, reverts, emitted logs and state changes.
-

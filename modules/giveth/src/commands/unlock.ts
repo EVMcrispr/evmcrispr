@@ -1,11 +1,16 @@
-import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  Num,
+  phrase,
+  unwrap,
+} from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
-import type { Address } from "viem";
 import type Giveth from "..";
 import { requireGivpower, roundLockedAmount } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "unlock",
   description:
@@ -26,18 +31,21 @@ export default defineCommand<Giveth>({
       description: "Accounts to unlock (defaults to the connected account)",
     },
   ],
-  async run(module, { round, account }, { interpreters, report }) {
+  async run(module: Giveth, { round, account }, { interpreters, report }) {
     const { chainId, deployment } = await requireGivpower(module);
     const connected = await module.getSender();
-    const accounts: Address[] =
-      account && account.length > 0 ? account : [connected];
+    const accounts =
+      account && account.length > 0 ? account.map(unwrap) : [connected];
 
     // Virtual accounting only tracks the connected account (the one whose
     // balances gate later max amounts in the same script).
     if (
       !interpreters.batchContext?.smartState &&
       !interpreters.actionCallback &&
-      accounts.some((a) => a.toLowerCase() === connected.toLowerCase())
+      accounts.some(
+        (a) =>
+          typeof a === "string" && a.toLowerCase() === connected.toLowerCase(),
+      )
     ) {
       const freed = await roundLockedAmount(
         module,

@@ -5,6 +5,7 @@ import {
   chainNames,
   ErrorException,
   fieldItem,
+  isTagged,
 } from "@evmcrispr/sdk";
 import { ADAPTERS } from "./adapters/registry";
 import { SUPPORTED_CHAINS } from "./addresses";
@@ -22,7 +23,9 @@ export const types: CustomArgTypes = {
   },
 
   "bridge-adapter": {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && input.kind === "Text" ? input.value : input;
       if (typeof value !== "string" || !ADAPTERS[value.toLowerCase()]) {
         const known = Object.values(ADAPTERS)
           .map((a) => a.name)

@@ -1,13 +1,16 @@
-import { isAddress } from "viem";
 import { ErrorException } from "../errors";
 import {
   type Category,
   CMP_SYMBOL,
   type CmpOpName,
   checkCmp,
+  isNumericCat,
 } from "../onchain/composition";
+import { NodeType } from "../types/ast";
 import { isHexString } from "./args";
 import { Num } from "./Num";
+import { StringValue } from "./stringValue";
+import { isTagged, stringKind, tupleNames } from "./value";
 
 /**
  * Value comparison, with the types of the on-chain expressions: the two sides
@@ -15,10 +18,8 @@ import { Num } from "./Num";
  * `!`. The kinds and what compares with what are those of the composition
  * table.
  *
- * A number arrives in two shapes. A `::` call's return is normalized to `Num`
- * only when it is a TOP-LEVEL scalar, so a `uint256[]` is `bigint[]` while a
- * literal or an arithmetic result is a `Num`: compare through here instead of
- * on `instanceof Num`.
+ * ABI decoding preserves signedness in Num. Modules and hosts can also
+ * supply plain numbers and bigints, including inside composite values.
  */
 
 /** A number as a `Num`, or null when it is not one. Text is not a number,
@@ -43,11 +44,14 @@ export function asNum(value: unknown): Num | null {
 export function categoryOf(value: unknown): Category | null {
   if (typeof value === "boolean") return "Bool";
   const num = asNum(value);
-  if (num) return num.lt(Num(0n)) ? "Int" : "Uint";
-  if (typeof value !== "string") return null;
-  if (isAddress(value, { strict: false })) return "Address";
-  if (isHexString(value)) return value.length === 66 ? "Bytes32" : "Bytes";
-  return "String";
+  if (num) return num.signed ? "Int" : "Uint";
+  if (isTagged(value)) {
+    if (value.kind === "Text") return "String";
+    if (value.kind === "Bytes" && value.value.length === 66) return "Bytes32";
+    return value.kind;
+  }
+  if (value instanceof StringValue) return value.kind;
+  return typeof value === "string" ? stringKind(value) : null;
 }
 
 const refuse = (why: string): never => {
@@ -63,12 +67,12 @@ function hint(l: Category, r: Category): string {
   return "";
 }
 
-// A short hex literal is a number beside a word, as in Solidity.
-const asWord = (l: Category, r: Category): [Category, Category] => {
-  if (l === "Bytes" && r === "Bytes") return [l, r];
-  const word = (cat: Category) => (cat === "Bytes" ? "Uint" : cat);
-  return [word(l), word(r)];
-};
+/** Only a literal directly beside a number can stand for an integer. */
+const numericHex = (
+  node: { type: string } | undefined,
+  other: Category | null,
+) =>
+  node?.type === NodeType.BytesLiteral && other !== null && isNumericCat(other);
 
 /** Why two kinds cannot be compared with an operator as a script writes it,
  *  or undefined when they can. */
@@ -76,8 +80,12 @@ export function comparisonIssue(
   symbol: string,
   l: Category,
   r: Category,
+  leftNode?: { type: string },
+  rightNode?: { type: string },
 ): string | undefined {
-  const check = checkCmp(CMP_SYMBOL[symbol], ...asWord(l, r));
+  if (numericHex(leftNode, r)) l = "Uint";
+  else if (numericHex(rightNode, l)) r = "Uint";
+  const check = checkCmp(CMP_SYMBOL[symbol], l, r);
   return check.ok ? undefined : check.reason + hint(l, r);
 }
 
@@ -87,30 +95,16 @@ export function compareValues(
   left: unknown,
   right: unknown,
 ): boolean {
+  if (op === "Eq" || op === "Ne") return valueEq(left, right) === (op === "Eq");
   const l = categoryOf(left);
   const r = categoryOf(right);
   if (!l || !r)
-    return refuse("an array has no comparison: compare its elements");
-  const both = l === "Bytes" && r === "Bytes";
-  const check = checkCmp(op, ...asWord(l, r));
+    return refuse("lists and records have no ordering: compare their elements");
+  const check = checkCmp(op, l, r);
   if (!check.ok) return refuse(check.reason + hint(l, r));
-  if (l === "Bool" || l === "String") return (left === right) === (op === "Eq");
-  if (both)
-    return (
-      (String(left).toLowerCase() === String(right).toLowerCase()) ===
-      (op === "Eq")
-    );
-  const number = (value: unknown): Num => {
-    if (value === "0x") return refuse("cannot compare empty bytes with a word");
-    return asNum(value) ?? Num.fromBigInt(BigInt(value as string));
-  };
-  const a = number(left);
-  const b = number(right);
+  const a = asNum(left)!;
+  const b = asNum(right)!;
   switch (op) {
-    case "Eq":
-      return a.eq(b);
-    case "Ne":
-      return !a.eq(b);
     case "Gt":
       return a.gt(b);
     case "Ge":
@@ -122,18 +116,81 @@ export function compareValues(
   }
 }
 
-/** `left <symbol> right`, for an operator as a script writes it. */
-export const compareSymbol = (
+/** A bare hex literal can take its numeric meaning from the opposite
+ * operand. Once stored or returned from a call, bytes stay bytes. */
+export function compareSymbol(
   symbol: string,
   left: unknown,
   right: unknown,
-): boolean => compareValues(CMP_SYMBOL[symbol], left, right);
+  leftNode?: { type: string },
+  rightNode?: { type: string },
+): boolean {
+  if (numericHex(leftNode, categoryOf(right))) left = BigInt(String(left));
+  else if (numericHex(rightNode, categoryOf(left)))
+    right = BigInt(String(right));
+  return compareValues(CMP_SYMBOL[symbol], left, right);
+}
 
-/** `==`, and for arrays `==` of every element. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+/** Walk one level in order. The caller handles nested lists, which may
+ * themselves be live ABI reads. A known mismatch ends the walk. */
+export function everyListPair<T>(
+  left: T[],
+  right: T[],
+  equal: (a: T, b: T) => boolean,
+): boolean {
+  return (
+    left.length === right.length && left.every((a, i) => equal(a, right[i]))
+  );
+}
+
+/** Structural equality uses the same scalar rules at every depth. */
 export function valueEq(a: unknown, b: unknown): boolean {
+  return equal(a, b, false);
+}
+
+function byName(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  const keys = tupleNames(value);
+  return keys ? Object.fromEntries(keys.map((k, i) => [k, value[i]])) : value;
+}
+
+function equal(a: unknown, b: unknown, nested: boolean): boolean {
+  a = byName(a);
+  b = byName(b);
   if (Array.isArray(a) && Array.isArray(b))
-    return a.length === b.length && a.every((v, i) => valueEq(v, b[i]));
-  return compareValues("Eq", a, b);
+    return everyListPair(a, b, (x, y) => equal(x, y, true));
+  if (isRecord(a) && isRecord(b)) {
+    const keys = Object.keys(a);
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((k) => Object.hasOwn(b, k) && equal(a[k], b[k], true))
+    );
+  }
+  const l = categoryOf(a);
+  const r = categoryOf(b);
+  if (!l || !r) {
+    if (
+      nested &&
+      (Array.isArray(a) || Array.isArray(b) || isRecord(a) || isRecord(b))
+    )
+      return false;
+    return refuse(
+      "cannot compare a list or record with a scalar: compare its elements",
+    );
+  }
+  const check = checkCmp("Eq", l, r);
+  if (!check.ok) return refuse(check.reason + hint(l, r));
+  if (l === "Int" || l === "Uint") return asNum(a)!.eq(asNum(b)!);
+  if (l === "Bool") return a === b;
+  return textOf(a) === textOf(b);
 }
 
 /** The value of a condition. Only a boolean is one: `what` says whose. */
@@ -151,14 +208,18 @@ export function asCondition(value: unknown, what: string): boolean {
  */
 export function naturalCompare(a: unknown, b: unknown): number {
   const [x, y] = [asNum(a), asNum(b)];
-  if (x && y) return x.eq(y) ? 0 : x.lt(y) ? -1 : 1;
+  if (x && y) return x.compare(y);
   const [s, t] = [textOf(a), textOf(b)];
   return s === t ? 0 : s < t ? -1 : 1;
 }
 
 /** Hex is one value however its letters are written. */
 const textOf = (value: unknown): string =>
-  isHexString(value) ? String(value).toLowerCase() : String(value);
+  isTagged(value) && value.kind === "Address"
+    ? value.key
+    : isHexString(value)
+      ? String(value).toLowerCase()
+      : String(value);
 
 /**
  * A stable identity key for set membership: the same for two values of one
@@ -170,7 +231,21 @@ const textOf = (value: unknown): string =>
  * would otherwise get two different keys.
  */
 export function valueKey(value: unknown): string {
+  return JSON.stringify(identity(value));
+}
+
+function identity(value: unknown): unknown {
+  value = byName(value);
+  if (Array.isArray(value)) return ["list", value.map(identity)];
+  if (isRecord(value))
+    return [
+      "record",
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, identity(value[k])]),
+    ];
   const n = asNum(value);
-  if (n) return `n:${n.toFractionString()}`;
-  return `${typeof value === "boolean" ? "b" : "s"}:${textOf(value)}`;
+  if (n) return ["number", n.toFractionString()];
+  const kind = categoryOf(value);
+  return [kind === "Bytes32" ? "Bytes" : kind, textOf(value)];
 }

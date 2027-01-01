@@ -31,7 +31,7 @@ import {
   transactionSignable,
 } from "../utils/signables";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -79,21 +79,25 @@ export default defineCommand<Safe>({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, proposal }, { opts, interpreters, node, report }) {
+  async run(
+    module: Safe,
+    { safe: { value: safe }, proposal },
+    { opts, interpreters, node, report },
+  ) {
     const chainId = await module.getChainId();
     // The wallet's signature proposes it: an owner's is its confirmation,
     // a delegate's vouches for it in the Safe web app. Both are reviewed.
     if (isCancelKeyword(node.args[1])) {
       const rejection = await rejectionSignable(module, safe, opts.nonce);
       expectHash(rejection, opts.hash);
-      const proposedBy = await resolveProposer(module, safe, opts.via);
+      const proposedBy = await resolveProposer(module, safe, opts.via?.value);
       await gateSignable(module, rejection, opts, "safe:propose", {
         report,
         competing: true,
       });
       return post(module, { interpreters, report }, rejection, {
-        origin: opts.origin ?? "evmcrispr",
-        via: opts.via,
+        origin: opts.origin?.value ?? "evmcrispr",
+        via: opts.via?.value,
         proposedBy,
       });
     }
@@ -104,7 +108,7 @@ export default defineCommand<Safe>({
       );
     acceptSafeInput(input, ["block", "signable", "content"], "safe:propose");
     if (
-      opts.salt !== undefined &&
+      opts.salt?.value !== undefined &&
       !(input.kind === "block" && input.block.smart)
     )
       throw new ErrorException("--salt requires a smart block (!(...))");
@@ -120,7 +124,7 @@ export default defineCommand<Safe>({
             input.block,
             "safe:propose",
             interpreters,
-            { salt: opts.salt },
+            { salt: opts.salt?.value },
           )
         : undefined;
     if (actions?.length === 0) return;
@@ -160,16 +164,16 @@ export default defineCommand<Safe>({
     // wallet signs, as an owner or a delegate, and is reviewed.
     const proposedBy = signable.signatures.length
       ? undefined
-      : await resolveProposer(module, safe, opts.via);
+      : await resolveProposer(module, safe, opts.via?.value);
     await gateSignable(module, signable, opts, "safe:propose", {
       report,
       competing: signable.kind === "transaction",
       enforce: proposedBy !== undefined,
     });
     const task = await post(module, { interpreters, report }, signable, {
-      origin: opts.origin ?? "evmcrispr",
+      origin: opts.origin?.value ?? "evmcrispr",
       executionPlan: smartPlanFor(actions),
-      via: opts.via,
+      via: opts.via?.value,
       proposedBy,
     });
     // The block's actions are sent when the Safe executes the proposal:

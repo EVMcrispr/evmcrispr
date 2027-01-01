@@ -8,7 +8,7 @@ import {
   guardAbiInteger,
   type InputParam,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   rawParam,
   runtimeValue,
   smartFunctionData,
@@ -135,7 +135,7 @@ export function encodeCallScript(actions: CallScriptAction[]): string {
 export function encodeSmartCallScript(
   module: Module,
   actions: TransactionAction[],
-): string | RuntimeValue {
+): string | Live {
   for (const { operation, value } of actions)
     if (operation === 1 || value)
       throw new ErrorException(

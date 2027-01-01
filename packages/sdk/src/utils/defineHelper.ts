@@ -16,21 +16,22 @@ import type {
 import { BindingsSpace, NodeType } from "../types";
 import { buildArgsLengthErrorMsg } from "./args";
 import { computeCommandArity } from "./arity";
+import {
+  type Arguments,
+  checkResult,
+  prepareFields,
+  type Result,
+  validateFields,
+} from "./authoring";
 import { createFail, normalizeDeclaredErrors } from "./declaredErrors";
-import type { Param } from "./encoders";
 import {
   experimentalDisabledMessage,
   isExperimentalEnabled,
 } from "./experimental";
 import { partitionHelperArgs } from "./namedArgs";
-import {
-  type ArgDef,
-  type ArgType,
-  buildRuntimeResolver,
-  coerceArgType,
-  validateArgType,
-} from "./schema";
+import type { ArgDef, ArgType } from "./schema";
 import { silentReport } from "./silentReport";
+import { type Data, dataOf, moduleValue } from "./value";
 
 export interface HelperContext<E extends DeclaredErrors = DeclaredErrors> {
   node: HelperFunctionNode;
@@ -45,12 +46,14 @@ export interface HelperContext<E extends DeclaredErrors = DeclaredErrors> {
 /** A helper's run signature — the off-chain (composition-time) face. */
 export type HelperRun<
   M extends Module,
-  E extends DeclaredErrors = DeclaredErrors,
+  E extends DeclaredErrors,
+  A extends ArgDef[],
+  R extends ArgType,
 > = (
   module: M,
-  args: Record<string, any>,
+  args: Arguments<A, true>,
   context: HelperContext<E>,
-) => Promise<Param>;
+) => Promise<Result<R>>;
 
 /**
  * Shared helper-config fields (everything but the `run`/`compile` faces).
@@ -64,6 +67,8 @@ export type HelperRun<
 export interface HelperConfigShared<
   M extends Module,
   E extends DeclaredErrors = NoDeclaredErrors,
+  A extends ArgDef[] = ArgDef[],
+  R extends ArgType = ArgType,
 > {
   /** Registration name. NEVER includes a trailing `!` (codegen enforces
    *  this) — the on-chain face of a helper is addressed as `@name!` and
@@ -88,8 +93,8 @@ export interface HelperConfigShared<
    * compilation strategy, and never an Operations function name.
    */
   compileDescription?: string;
-  returnType?: ArgType;
-  args: ArgDef[];
+  returnType?: R;
+  args: A;
   /**
    * The named ways this helper refuses to return a value, raised with
    * `fail` in the `run` face and captured by scripts on the containing
@@ -131,7 +136,7 @@ export interface HelperConfigShared<
   experimental?: boolean;
   /** Off-chain face: interpret the helper at composition time. Optional
    *  when `compile` is present (an on-chain-only helper). */
-  run?: HelperRun<M, E>;
+  run?: HelperRun<M, E, A, R>;
   /** On-chain face: compile the helper's raw AST node into an on-chain
    *  expression operand (`@name!` inside assert expressions and smart
    *  batches). Optional when `run` is present. Receives the raw node —
@@ -158,14 +163,18 @@ export const facesDifferMessage = (
 export type HelperConfig<
   M extends Module,
   E extends DeclaredErrors = NoDeclaredErrors,
+  A extends ArgDef[] = ArgDef[],
+  R extends ArgType = ArgType,
 > =
-  | (HelperConfigShared<M, E> & { run: HelperRun<M, E> })
-  | (HelperConfigShared<M, E> & { compile: HelperCompile });
+  | (HelperConfigShared<M, E, A, R> & { run: HelperRun<M, E, A, R> })
+  | (HelperConfigShared<M, E, A, R> & { compile: HelperCompile });
 
 export function defineHelper<
   M extends Module,
   const E extends DeclaredErrors = NoDeclaredErrors,
->(config: HelperConfig<M, E>): HelperFunction<M, E> {
+  const A extends ArgDef[] = ArgDef[],
+  const R extends ArgType = ArgType,
+>(config: HelperConfig<M, E, A, R>): HelperFunction<M, E> {
   const { args: argDefs, run, compile } = config;
 
   if (!run && !compile) {
@@ -249,91 +258,66 @@ export function defineHelper<
       return positional[cursor++];
     };
 
-    const parsedArgs: Record<string, any> = {};
-    for (let i = 0; i < argDefs.length; i++) {
-      const def = argDefs[i];
-
-      if (def.type === "variable") {
-        const node = nodeFor(def);
-        if (!node || node.type !== NodeType.VariableIdentifier) {
-          throw new ErrorException(`<${def.name}> must be a $variable`);
+    const parsedArgs: Record<string, unknown> = {};
+    const callback =
+      (helperNode: HelperFunctionNode) =>
+      async (...callArgs: Data[]) => {
+        module.bindingsManager.enterScope();
+        try {
+          const argNodes = callArgs.map((arg, idx) => {
+            const tmpVar = `__cb_${idx}__`;
+            module.bindingsManager.setBinding(
+              tmpVar,
+              arg,
+              BindingsSpace.USER,
+              false,
+              undefined,
+              true,
+            );
+            return { type: NodeType.VariableIdentifier, value: tmpVar };
+          });
+          const call = {
+            ...helperNode,
+            args: [...argNodes, ...helperNode.args],
+          };
+          return dataOf(await interpretNode(call));
+        } finally {
+          module.bindingsManager.exitScope();
         }
-        parsedArgs[def.name] = (node as any).value;
-        continue;
-      }
-
-      // A lazy arg reaches `run` unevaluated: the helper interprets it
-      // itself, which is the only way to observe the evaluation failing
-      // (see ArgDef.lazy). Type validation below is skipped for the same
-      // reason — the value it would check does not exist yet. A lazy REST
-      // arg takes every remaining node raw: helpers that interpret a token
-      // stream themselves (@ifElse's ternary) get the whole tail.
-      if (def.lazy) {
-        if (def.rest) {
-          parsedArgs[def.name] = positional.slice(cursor);
-          cursor = positional.length;
-        } else {
-          parsedArgs[def.name] = nodeFor(def);
-        }
-        continue;
-      }
-
-      // A union including "helper" accepts EITHER a helper reference or an
-      // ordinary value: the reference becomes a callable below, anything
-      // else falls through to the normal coercion. `@sort` uses it to take
-      // a comparator or a plain direction in the same slot.
-      const acceptsHelper = Array.isArray(def.type)
-        ? def.type.includes("helper")
-        : def.type === "helper";
-      const helperOptional = acceptsHelper && Array.isArray(def.type);
-
-      if (acceptsHelper) {
-        const cbNode = nodeFor(def);
-        if (!cbNode && def.optional) {
-          parsedArgs[def.name] = undefined;
-          continue;
-        }
-        if (
-          helperOptional &&
-          (!cbNode || cbNode.type !== NodeType.HelperFunctionExpression)
-        ) {
-          // Not a reference. `nodeFor` already consumed it, so interpret it
-          // as an ordinary value and move on.
-          parsedArgs[def.name] = cbNode
-            ? await interpretNode(cbNode)
-            : undefined;
-          continue;
-        }
-        if (!cbNode || cbNode.type !== NodeType.HelperFunctionExpression) {
-          throw new ErrorException(
-            `<${def.name}> must be a helper reference like @helperName`,
-          );
-        }
-        const helperNode = cbNode as unknown as HelperFunctionNode;
-        parsedArgs[def.name] = async (...callArgs: Param[]) => {
-          module.bindingsManager.enterScope();
-          try {
-            const argNodes = callArgs.map((arg, idx) => {
-              const tmpVar = `__cb_${idx}__`;
-              module.bindingsManager.setBinding(
-                tmpVar,
-                arg,
-                BindingsSpace.USER,
-                false,
-                undefined,
-                true,
-              );
-              return { type: NodeType.VariableIdentifier, value: tmpVar };
-            });
-            const call = {
-              ...helperNode,
-              args: [...argNodes, ...helperNode.args],
-            };
-            return await interpretNode(call);
-          } finally {
-            module.bindingsManager.exitScope();
+      };
+    for (const def of argDefs) {
+      // Lazy syntax and callback references are never evaluated as data.
+      const acceptsHelper =
+        def.type === "helper" ||
+        (Array.isArray(def.type) && def.type.includes("helper"));
+      if (
+        def.lazy ||
+        def.type === "expression" ||
+        def.type === "variable" ||
+        acceptsHelper
+      ) {
+        const read = async (node: Node | undefined) => {
+          if (!node || def.lazy || def.type === "expression") return node;
+          if (def.type === "variable") {
+            if (node.type !== NodeType.VariableIdentifier)
+              throw new ErrorException(`<${def.name}> must be a $variable`);
+            return node.value;
           }
+          if (node.type === NodeType.HelperFunctionExpression)
+            return callback(node as HelperFunctionNode);
+          if (def.type === "helper")
+            throw new ErrorException(
+              `<${def.name}> must be a helper reference like @helperName`,
+            );
+          return interpretNode(node);
         };
+        if (def.rest) {
+          const tail = [];
+          for (const node of positional.slice(cursor))
+            tail.push(await read(node));
+          cursor = positional.length;
+          parsedArgs[def.name] = tail;
+        } else parsedArgs[def.name] = await read(nodeFor(def));
         continue;
       }
 
@@ -350,79 +334,17 @@ export function defineHelper<
       }
     }
 
-    // 4. Validate argument types
-    for (let vi = 0; vi < argDefs.length; vi++) {
-      const def = argDefs[vi];
-      if (
-        def.lazy ||
-        def.type === "helper" ||
-        (Array.isArray(def.type) && def.type.includes("helper"))
-      )
-        continue;
-      const formatted = def.optional ? `[${def.name}]` : `<${def.name}>`;
-      const value = parsedArgs[def.name];
-      if (value !== undefined && !def.rest) {
-        parsedArgs[def.name] = coerceArgType(value, def.type);
-        validateArgType(
-          formatted,
-          parsedArgs[def.name],
-          def.type,
-          module.types,
-        );
-      }
-      if (def.rest && Array.isArray(value)) {
-        const resolver = buildRuntimeResolver(argDefs, vi);
-        if (resolver) {
-          for (let ri = 0; ri < value.length; ri++) {
-            const resolved = resolver(parsedArgs, ri);
-            if (resolved !== "any") {
-              value[ri] = coerceArgType(value[ri], resolved);
-              validateArgType(
-                `${formatted}[${ri}]`,
-                value[ri],
-                resolved,
-                module.types,
-              );
-            }
-          }
-        } else if (def.type !== "any") {
-          for (let ri = 0; ri < value.length; ri++) {
-            value[ri] = coerceArgType(value[ri], def.type);
-            validateArgType(formatted, value[ri], def.type, module.types);
-          }
-        }
-      }
-    }
-
-    // 5. Call the run face and validate return type
-    const result = await run(module as M, parsedArgs, {
+    validateFields(argDefs, parsedArgs, module.types, "helper");
+    prepareFields(argDefs, parsedArgs);
+    const result = await run(module as M, parsedArgs as Arguments<A, true>, {
       node: h,
       interpreters,
       report: interpreters.report ?? silentReport,
       fail,
     });
 
-    // Text that reads as a number is refused by `@calc`, and text that reads
-    // as a boolean equals no boolean: a helper returns the value itself.
-    if (
-      typeof result === "string" &&
-      (config.returnType === "number" || config.returnType === "bool")
-    ) {
-      throw new ErrorException(
-        `@${config.name} must return a ${config.returnType}, not its text "${result}"`,
-      );
-    }
-
-    if (config.returnType && config.returnType !== "any") {
-      validateArgType(
-        `@${config.name} return value`,
-        result,
-        config.returnType,
-        module.types,
-      );
-    }
-
-    return result;
+    checkResult(config.name, config.returnType, result, module.types);
+    return result === undefined ? undefined : moduleValue(result);
   };
 
   fn.errors = errors;

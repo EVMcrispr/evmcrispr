@@ -1,6 +1,6 @@
-import type { Address, TransactionAction } from "@evmcrispr/sdk";
+import type { TransactionAction } from "@evmcrispr/sdk";
 import { ErrorNotFound } from "@evmcrispr/sdk";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import {
   concatHex,
   encodeAbiParameters,

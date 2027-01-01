@@ -143,13 +143,9 @@ describe("Token > @token:holdings > NoExplorer captures", () => {
     const seen: Action[] = [];
     return {
       seen,
-      value: (name: string) =>
-        interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER),
+      value: (name: string) => interpreter.getBinding(name, BindingsSpace.USER),
       text: (name: string) => {
-        const value = interpreter.bindingsManager.getBindingValue(
-          name,
-          BindingsSpace.USER,
-        );
+        const value = interpreter.getBinding(name, BindingsSpace.USER);
         return value === undefined ? undefined : String(value);
       },
       exec: (script: string) =>

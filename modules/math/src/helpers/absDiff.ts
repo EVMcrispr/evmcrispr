@@ -3,7 +3,7 @@ import { arithCombine } from "@evmcrispr/sdk/onchain";
 import { variadicOperands } from "@evmcrispr/sdk/onchain/compiler";
 import type MathModule from "..";
 
-export default defineHelper<MathModule>({
+export default defineHelper({
   name: "absDiff",
   description: "Absolute difference |a - b|.",
   compileDescription:
@@ -23,7 +23,7 @@ export default defineHelper<MathModule>({
       description: "Second numeric operand",
     },
   ],
-  async run(_module, args) {
+  async run(_module: MathModule, args) {
     const a = Num(args.a);
     const b = Num(args.b);
     return a.gte(b) ? a.sub(b) : b.sub(a);

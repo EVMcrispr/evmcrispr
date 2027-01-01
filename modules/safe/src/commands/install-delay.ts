@@ -9,7 +9,7 @@ import {
   toBigInt,
 } from "../utils";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -40,7 +40,7 @@ export default defineCommand<Safe>({
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, { cooldown, expiration }, { opts, report }) {
+  async run(module: Safe, { cooldown, expiration }, { opts, report }) {
     const safe = await module.resolveSafe();
     const salt = opts.salt !== undefined ? toBigInt(opts.salt) : 0n;
     const mastercopy = await pickDeployedMastercopy(

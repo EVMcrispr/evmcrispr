@@ -8,6 +8,7 @@ import { encodeCond } from "./core";
 import { constraint, rawParam, staticCallParam, toWord } from "./erc8211";
 import {
   getSmartCompileContext,
+  liveFromOperand,
   runtimeValue,
   smartCondition,
   smartValueParam,
@@ -22,7 +23,7 @@ import {
 } from "./smart-amounts";
 import {
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   type SmartLoopFrame,
   smartBranchScope,
 } from "./smart-types";
@@ -35,7 +36,7 @@ function context(module: Module) {
   return ctx;
 }
 
-export function smartNot(module: Module, value: RuntimeValue): RuntimeValue {
+export function smartNot(module: Module, value: Live): Live {
   const ctx = context(module);
   return runtimeValue(
     staticCallParam(
@@ -55,7 +56,7 @@ export function smartLessThan(
   module: Module,
   left: SmartAmount,
   right: SmartAmount,
-): boolean | RuntimeValue {
+): boolean | Live {
   if (!isRuntimeValue(left) && !isRuntimeValue(right)) return left < right;
   const ctx = context(module);
   const result = cmpCombine(
@@ -65,18 +66,16 @@ export function smartLessThan(
     isRuntimeValue(right) ? right.operand : constOperand(Num.fromBigInt(right)),
   );
   if (result.kind === "const") return result.value === true;
-  return runtimeValue(
-    result.param,
-    { type: "bool" },
-    ctx.interpreters.batchContext!.smartState!.plan.salt,
+  return liveFromOperand(
     result,
+    ctx.interpreters.batchContext!.smartState!.plan.salt,
   );
 }
 
 /** Freeze a predicate before its body can change the state it reads. */
 export async function withSmartCondition<T>(
   module: Module,
-  condition: boolean | RuntimeValue,
+  condition: boolean | Live,
   run: () => Promise<T>,
 ): Promise<T | undefined> {
   if (condition === false) return;
@@ -210,10 +209,10 @@ export function smartIterationLimit(value: unknown = 32): number {
 /** Snapshot every selected element before running any iteration's writes. */
 export async function forEachSmartArray(
   module: Module,
-  array: RuntimeValue,
+  array: Live,
   limit: number,
   run: (item: any, index: number) => Promise<boolean | void>,
-  prepare?: (item: RuntimeValue, index: number) => Promise<unknown>,
+  prepare?: (item: Live, index: number) => Promise<unknown>,
   beforeIteration?: () => void,
 ): Promise<void> {
   const length = await snapshotSmartAmount(
@@ -228,7 +227,7 @@ export async function forEachSmartArray(
     "runtime array exceeds the iteration limit",
   );
   const items: {
-    selected: boolean | RuntimeValue;
+    selected: boolean | Live;
     value: unknown;
     index: number;
   }[] = [];
@@ -258,7 +257,7 @@ export async function forEachSmartArray(
 
 export async function assertSmartBoolean(
   module: Module,
-  value: boolean | RuntimeValue,
+  value: boolean | Live,
   message: string,
 ): Promise<void> {
   const ctx = context(module);
@@ -286,12 +285,12 @@ export async function assertSmartBoolean(
 
 export async function runSmartUntil(
   module: Module,
-  read: () => Promise<boolean | RuntimeValue>,
+  read: () => Promise<boolean | Live>,
   run: () => Promise<boolean>,
   limit: number,
 ): Promise<void> {
   const state = context(module).interpreters.batchContext!.smartState!;
-  let active: boolean | RuntimeValue = true;
+  let active: boolean | Live = true;
   for (let i = 0; i <= limit; i++) {
     if (state.loop) state.loop.iteration = undefined;
     let stop = false;
@@ -317,6 +316,6 @@ export async function runSmartUntil(
         stop = !(await run());
       });
     });
-    if (stop || (active as boolean | RuntimeValue) === false) break;
+    if (stop || (active as boolean | Live) === false) break;
   }
 }

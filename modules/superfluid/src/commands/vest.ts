@@ -5,6 +5,7 @@ import {
   encodeAction,
   phrase,
   tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -25,7 +26,7 @@ import { requireCore, requirePeripheral } from "../utils/protocol";
 import { parseDuration } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "vest",
   primaryCall: -1,
@@ -86,7 +87,14 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic permission grant and allowance actions",
     },
   ],
-  async run(module, { amount, token, receiver, duration }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { amount, token: tokenArg, receiver: receiverArg, duration },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+    const receiver = unwrap(receiverArg);
+
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       VESTING_SCHEDULER_V3,

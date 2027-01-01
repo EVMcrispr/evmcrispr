@@ -1,14 +1,15 @@
-import { coerceArgType, ErrorException, NodeType } from "@evmcrispr/sdk";
+import { ErrorException, NodeType } from "@evmcrispr/sdk";
 import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
 import {
   type BytesPart,
   compileOperand,
   concatParam,
+  fixedArg,
   hashParamOf,
   isBangHelperNode,
 } from "@evmcrispr/sdk/onchain";
 import type { Hex } from "viem";
-import { concat, keccak256, pad } from "viem";
+import { concat, keccak256 } from "viem";
 
 type Nodes = Parameters<typeof compileOperand>[1];
 type LiveKey = Extract<Operand, { kind: "call" }>;
@@ -34,12 +35,7 @@ export async function compileMappingSlot(
       `@${helper}! base slot must be a constant — it names a position in a declared storage layout`,
     );
   if (!keyNode) throw new ErrorException(`@${helper}! expects a key`);
-  const base = pad(
-    String(
-      coerceArgType(await ctx.interpreters.interpretNode(baseNode), "bytes32"),
-    ) as Hex,
-    { size: 32 },
-  );
+  const base = await fixedArg(ctx, baseNode, "base slot", "bytes32");
   if (!isLive(keyNode))
     return {
       kind: "const",

@@ -12,7 +12,7 @@ import {
 import type Lang from "..";
 import { wordCallbackTemplate } from "../utils/wordCallback";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "map",
   description: "Transform each element of an array by applying a helper.",
   compileDescription:
@@ -30,7 +30,7 @@ export default defineHelper<Lang>({
       description: "Transform helper applied to each element",
     },
   ],
-  async run(_, { arr, fn }) {
+  async run(_: Lang, { arr, fn }) {
     const results = [];
     for (const item of arr) {
       results.push(await fn(item));

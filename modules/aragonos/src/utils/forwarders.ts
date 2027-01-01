@@ -1,9 +1,4 @@
-import type {
-  Action,
-  Address,
-  Module,
-  TransactionAction,
-} from "@evmcrispr/sdk";
+import type { Action, Module, TransactionAction } from "@evmcrispr/sdk";
 import {
   ErrorInvalid,
   encodeAction,
@@ -16,12 +11,12 @@ import {
   constrainWord,
   encodeAssertParam,
   getSmartCompileContext,
-  type RuntimeValue,
+  type Live,
   type SmartAmount,
   smartReadOutput,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import { parseAbi, toHex, zeroAddress } from "viem";
 import { encodeSmartCallScript } from "./evmscripts";
 
@@ -96,7 +91,7 @@ export const batchForwarderActions = async (
   context?: string,
   checkForwarder = true,
 ): Promise<Action[]> => {
-  let script: string | RuntimeValue;
+  let script: string | Live;
   let value: SmartAmount = 0n;
   const actions: Action[] = [];
 

@@ -1,5 +1,11 @@
 import type { Action, Given, Phrase } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, Num, phrase } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  Num,
+  phrase,
+  unwrap,
+} from "@evmcrispr/sdk";
 import { boundedRuntimeAmount, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Governor from "..";
 import { resolveVoteSupport } from "../argTypes";
@@ -15,7 +21,7 @@ function voteTitle(support: unknown, proposal: Given): Phrase {
   ][resolveVoteSupport(support)];
 }
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "vote",
   description: "Cast a vote on an active Governor proposal.",
@@ -48,7 +54,14 @@ export default defineCommand<Governor>({
       description: "Reason for the vote, stored on-chain",
     },
   ],
-  async run(module, { governor, proposalId, support }, { opts, report }) {
+  async run(
+    module: Governor,
+    { governor: governorArg, proposalId, support },
+    { opts, report },
+  ) {
+    const reasonValue = unwrap(opts.reason);
+    const governor = unwrap(governorArg);
+
     const supportValue = isRuntimeValue(support)
       ? boundedRuntimeAmount(module, support, 0n, 2n, "uint8")
       : Num.fromBigInt(BigInt(resolveVoteSupport(support)));
@@ -58,12 +71,12 @@ export default defineCommand<Governor>({
         .task(voteTitle(support, proposalId))
         .send("vote", action, { noun: "vote" });
 
-    if (opts.reason !== undefined) {
+    if (reasonValue !== undefined) {
       return send(
         encodeAction(governor, "castVoteWithReason(uint256,uint8,string)", [
           proposalId,
           supportValue,
-          opts.reason,
+          reasonValue,
         ]),
       );
     }

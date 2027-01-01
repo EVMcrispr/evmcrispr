@@ -11,7 +11,7 @@ import { parseZkeyProtocol } from "../utils/proof";
 import { parsePtauValue, parseSystemValue, setupCached } from "../utils/setup";
 import { fetchArtifact, fullProve, parseProveInputs } from "../utils/snarkjs";
 
-export default defineCommand<Circom>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -64,23 +64,23 @@ export default defineCommand<Circom>({
         "Circuit input signals: a record like [a:3 b:11] (equivalently [[a 3] [b 11]]; nest values for array signals), or a JSON object string",
     },
   ],
-  async run(module, { variable }, { opts, report }) {
-    if (opts.circom !== undefined) {
-      if (opts.wasm !== undefined || opts.zkey !== undefined) {
+  async run(module: Circom, { variable }, { opts, report }) {
+    if (opts.circom?.value !== undefined) {
+      if (opts.wasm?.value !== undefined || opts.zkey?.value !== undefined) {
         throw new ErrorException(
           "circom:prove: --circom is mutually exclusive with --wasm/--zkey — it compiles and sets up the circuit in-place",
         );
       }
     } else {
-      if (opts.ptau !== undefined) {
+      if (opts.ptau?.value !== undefined) {
         throw new ErrorException("circom:prove: --ptau requires --circom");
       }
-      if (opts.system !== undefined) {
+      if (opts.system?.value !== undefined) {
         throw new ErrorException(
           "circom:prove: --system requires --circom — pre-built zkeys carry their proof system",
         );
       }
-      const missing = ["wasm", "zkey"].filter(
+      const missing = (["wasm", "zkey"] as const).filter(
         (name) => opts[name] === undefined,
       );
       if (missing.length) {
@@ -97,21 +97,21 @@ export default defineCommand<Circom>({
     const base = {
       fetchIpfs: (cidPath: string) => module.ipfsResolver.bytes(cidPath),
     };
-    const ptau = parsePtauValue(opts.ptau) ?? { kind: "auto" as const };
-    if (opts.ptau !== undefined && ptau.kind === "auto") {
+    const ptau = parsePtauValue(opts.ptau?.value) ?? { kind: "auto" as const };
+    if (opts.ptau?.value !== undefined && ptau.kind === "auto") {
       throw new ErrorException(
-        `circom:prove: --ptau must be "dev" or a http(s)/ipfs URL, got ${opts.ptau}`,
+        `circom:prove: --ptau must be "dev" or a http(s)/ipfs URL, got ${opts.ptau?.value}`,
       );
     }
     const inPlaceSystem =
-      opts.system !== undefined
-        ? parseSystemValue(String(opts.system))
+      opts.system?.value !== undefined
+        ? parseSystemValue(String(opts.system?.value))
         : "groth16";
 
     const name =
-      opts.circom !== undefined
-        ? circuitName(String(opts.circom))
-        : artifactName(String(opts.wasm));
+      opts.circom?.value !== undefined
+        ? circuitName(String(opts.circom?.value))
+        : artifactName(String(opts.wasm?.value));
     const task = report
       .task(
         phrase("Prove $circuit with Circom", { circuit: name ?? "a circuit" }),
@@ -121,9 +121,9 @@ export default defineCommand<Circom>({
       "prepare the circuit",
       async (busy) => {
         const ctx = { ...base, report: { ...report, busy } };
-        if (opts.circom !== undefined) {
+        if (opts.circom?.value !== undefined) {
           busy("Preparing the circuit");
-          const source = String(opts.circom);
+          const source = String(opts.circom?.value);
           const [compiled, setup] = await Promise.all([
             compileCircomCached(source, ctx),
             setupCached(source, { ptau, system: inPlaceSystem }, ctx),
@@ -141,8 +141,14 @@ export default defineCommand<Circom>({
           "Fetching the circuit artifacts",
         );
         const [wasm, zkey] = await Promise.all([
-          fetchArtifact(opts.wasm, "wasm", { ...ctx, onBytes: download() }),
-          fetchArtifact(opts.zkey, "zkey", { ...ctx, onBytes: download() }),
+          fetchArtifact(opts.wasm!.value, "wasm", {
+            ...ctx,
+            onBytes: download(),
+          }),
+          fetchArtifact(opts.zkey!.value, "zkey", {
+            ...ctx,
+            onBytes: download(),
+          }),
         ]);
         return { wasm, zkey, system: parseZkeyProtocol(zkey) };
       },

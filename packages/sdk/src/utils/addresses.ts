@@ -1,37 +1,51 @@
-import type { Address } from "../types";
+import type { Address as ViemAddress } from "viem";
+import { type Address, addressKey, isAddressValue } from "./value";
 
-export class AddressSet extends Set<Address> {
-  constructor(iterable?: Iterable<Address> | null | undefined) {
-    super([...(iterable ?? [])].map((v) => v.toLowerCase() as Address));
+type Key = Address | ViemAddress;
+
+/** Keep keys primitive so iteration works with existing viem consumers. */
+export class AddressSet extends Set<ViemAddress> {
+  constructor(values?: Iterable<Key> | null) {
+    super();
+    if (values) for (const value of values) this.add(value);
   }
 
-  has(value: Address): boolean {
-    return super.has(value.toLowerCase() as Address);
+  has(value: Address | string): boolean {
+    return super.has(addressKey(value));
   }
 
-  add(value: Address): this {
-    return super.add(value.toLowerCase() as Address);
+  add(value: Key): this {
+    return super.add(addressKey(value));
   }
 
-  delete(value: string): boolean {
-    return super.delete(value.toLowerCase() as Address);
+  delete(value: Address | string): boolean {
+    return super.delete(addressKey(value));
   }
 }
 
-export class AddressMap<T> extends Map<Address, T> {
-  get(key: string): T | undefined {
-    return super.get(key.toLowerCase() as Address);
+export class AddressMap<T> extends Map<ViemAddress, T> {
+  constructor(entries?: Iterable<readonly [Key, T]> | null) {
+    super();
+    if (entries) for (const [key, value] of entries) this.set(key, value);
   }
-  has(key: string): boolean {
-    return super.has(key.toLowerCase() as Address);
+
+  get(key: Address | string): T | undefined {
+    return super.get(addressKey(key));
   }
-  set(key: string, value: T): this {
-    return super.set(key.toLowerCase() as Address, value);
+  has(key: Address | string): boolean {
+    return super.has(addressKey(key));
+  }
+  set(key: Key, value: T): this {
+    return super.set(addressKey(key), value);
+  }
+  delete(key: Address | string): boolean {
+    return super.delete(addressKey(key));
   }
 }
 
-/** Whether both are the same address, however each is written. */
-export const sameAddress = (a?: unknown, b?: unknown): boolean =>
-  typeof a === "string" &&
-  typeof b === "string" &&
-  a.toLowerCase() === b.toLowerCase();
+/** Whether two native or typed addresses have the same 20 bytes. */
+export function sameAddress(a?: unknown, b?: unknown): boolean {
+  return (
+    isAddressValue(a) && isAddressValue(b) && addressKey(a) === addressKey(b)
+  );
+}

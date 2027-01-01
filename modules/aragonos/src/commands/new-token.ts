@@ -4,12 +4,13 @@ import {
   ErrorException,
   encodeAction,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type AragonOS from "..";
 import { MINIME_TOKEN_FACTORIES } from "../utils";
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "new-token",
   primaryCall: 0,
@@ -46,10 +47,21 @@ export default defineCommand<AragonOS>({
     },
   ],
   async run(
-    module,
-    { variable, name, symbol, controller, decimals = 18, transferable = true },
+    module: AragonOS,
+    {
+      variable,
+      name: nameArg,
+      symbol: symbolArg,
+      controller: controllerArg,
+      decimals = 18,
+      transferable = true,
+    },
     { report },
   ) {
+    const name = unwrap(nameArg);
+    const symbol = unwrap(symbolArg);
+    const controller = unwrap(controllerArg);
+
     const chainId = await module.getChainId();
 
     if (!MINIME_TOKEN_FACTORIES.has(chainId)) {

@@ -5,13 +5,15 @@ import {
   Num,
   phrase,
   tokenSymbol,
+  unwrap,
 } from "@evmcrispr/sdk";
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { requireCore } from "../utils/protocol";
 import { resolveSmartSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "stop-stream",
   description:
@@ -40,7 +42,15 @@ export default defineCommand<Superfluid>({
         "Stream sender when stopping a stream you don't send (as receiver or flow operator)",
     },
   ],
-  async run(module, { token, receiver }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { token: tokenArg, receiver: receiverArg },
+    { opts, report },
+  ) {
+    const fromValue = unwrap(opts.from);
+    const token = isRuntimeValue(tokenArg) ? tokenArg : String(tokenArg);
+    const receiver = unwrap(receiverArg);
+
     const chainId = await requireCore(module);
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSmartSuperToken(module, token);
@@ -54,7 +64,7 @@ export default defineCommand<Superfluid>({
         )
         .send("stop the stream", actions, { noun: "change" });
 
-    if (opts.from === undefined) {
+    if (fromValue === undefined) {
       return send(
         encodeAction(forwarder, "setFlowrate(address,address,int96)", [
           superToken,
@@ -67,7 +77,7 @@ export default defineCommand<Superfluid>({
     return send(
       encodeAction(forwarder, "deleteFlow(address,address,address,bytes)", [
         superToken,
-        opts.from,
+        fromValue,
         receiver,
         "0x",
       ]),

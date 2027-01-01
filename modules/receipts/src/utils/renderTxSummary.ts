@@ -1,4 +1,4 @@
-import type { Address, EnsResolver, Module } from "@evmcrispr/sdk";
+import type { EnsResolver, Module } from "@evmcrispr/sdk";
 import {
   chainLabel,
   decodeNativeLog,
@@ -10,7 +10,7 @@ import {
   renderAbiValue,
   viemChainById,
 } from "@evmcrispr/sdk";
-import type { Abi, AbiEvent, AbiFunction, Log } from "viem";
+import type { Abi, AbiEvent, AbiFunction, Address, Log } from "viem";
 import {
   decodeEventLog,
   decodeFunctionData,

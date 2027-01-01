@@ -7,7 +7,7 @@ import { permissionedResolverAbi } from "../permissionedResolver";
 import { assertSupportedChain } from "../utils";
 import { ALL_ROLES, factoryDeployment } from "../verifiableFactory";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -37,11 +37,11 @@ export default defineCommand<Ens>({
         "Salt of the resolver's address, with the sender (default: random)",
     },
   ],
-  async run(module, { variable }, { opts, report }) {
+  async run(module: Ens, { variable }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const sender = (await module.getSender()) as Address;
-    const admin: Address = opts.admin ?? sender;
+    const admin: Address = opts.admin?.value ?? sender;
     const { address, action } = await factoryDeployment(
       module,
       chainId,
@@ -56,7 +56,7 @@ export default defineCommand<Ens>({
         args: [[{ account: admin, roleBitmap: ALL_ROLES }], []],
       }),
       sender,
-      opts.salt as Hex | undefined,
+      opts.salt?.value as Hex | undefined,
     );
     module.setVariable(variable, address);
     return report

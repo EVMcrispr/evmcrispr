@@ -1,4 +1,3 @@
-import type { Address } from "@evmcrispr/sdk";
 import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { safeDeployment } from "../addresses";
@@ -11,7 +10,7 @@ import {
 } from "../utils/deployment";
 import { safeUint } from "../utils/offline";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason: "Owners, threshold and salt determine the predicted Safe address.",
@@ -39,7 +38,7 @@ export default defineCommand<Safe>({
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, { owners }, { opts, report }) {
+  async run(module: Safe, { owners }, { opts, report }) {
     if (!owners?.length) {
       throw new ErrorException("at least one owner is required");
     }
@@ -55,7 +54,7 @@ export default defineCommand<Safe>({
     const deployment = await safeDeployment(await module.getClient());
     const { singleton, initializer } = multichainSafe(
       deployment,
-      owners as Address[],
+      owners.map((owner) => owner.value),
       threshold,
     );
     const predicted = predictSafeAddress(

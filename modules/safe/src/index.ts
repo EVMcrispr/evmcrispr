@@ -1,6 +1,6 @@
-import type { Address, ModuleContext } from "@evmcrispr/sdk";
+import type { ModuleContext } from "@evmcrispr/sdk";
 import { defineModule } from "@evmcrispr/sdk";
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import { isAddressEqual } from "viem";
 import { commands, configs, events, helpers } from "./_generated";
 import type { SafeSignable } from "./utils/signables";

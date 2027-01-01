@@ -1,5 +1,4 @@
 import type {
-  Address,
   ArgDef,
   CommandExpressionNode,
   HelperArgDefEntry,
@@ -9,12 +8,13 @@ import type {
 import {
   BindingsManager,
   BindingsSpace,
+  isTagged,
   NodeType,
   parseConfigVarName,
 } from "@evmcrispr/sdk";
 import type { Position } from "@evmcrispr/sdk/host";
 import { resolveArgDefIndex } from "@evmcrispr/sdk/host";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import { isAddress } from "viem";
 import { type FoundCommand, lookupAt } from "../definitions";
 import type { EvmlAST } from "../EvmlAST";
@@ -95,14 +95,17 @@ function bindingsAsOf(
       else break;
     }
     if (chosen !== undefined) {
-      snapshot.setBinding(
-        name,
-        chosen.value as any,
-        USER,
-        false,
-        undefined,
-        true,
-      );
+      if (isAstNode(chosen.value))
+        snapshot.setUnresolved(name, chosen.value as Node);
+      else
+        snapshot.setBinding(
+          name,
+          chosen.value as any,
+          USER,
+          false,
+          undefined,
+          true,
+        );
     }
   }
   return snapshot;
@@ -514,10 +517,11 @@ export async function getHoverInfo(
     // (matches what `set` writes and what the unified interpreter reads).
     // Use the position-aware snapshot when available so a redefinition like
     // `set $x 1; set $x 2` shows `1` on line 1 and `2` on line 2.
-    const value = (positionBindings ?? ctx.scriptBindings)?.getBindingValue(
+    const binding = (positionBindings ?? ctx.scriptBindings)?.getBinding(
       token.value,
       USER,
     );
+    const value = binding?.value ?? binding?.syntax;
     const formatted = formatVariableValue(value, scriptLines);
 
     // Commands like `contracts:deploy`, `new-dao`, `new-token`, `install`, `sign`
@@ -556,8 +560,13 @@ export async function getHoverInfo(
       );
     }
 
-    if (typeof value === "string" && isAddress(value) && ctx.chainId != null) {
-      const info = await addressCard(value as Address, ctx);
+    if (
+      isTagged(value) &&
+      value.kind === "Address" &&
+      isAddress(value.value) &&
+      ctx.chainId != null
+    ) {
+      const info = await addressCard(value.value, ctx);
       if (info && info.contents.length > 0) {
         sections.push(...info.contents);
       }

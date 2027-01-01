@@ -10,7 +10,7 @@ import {
 import type Lang from "..";
 import { arrayArg, indexParam, indexValue } from "../utils/genericCollections";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "slice",
   description: "Extract a section of an array.",
   compileDescription:
@@ -35,7 +35,7 @@ export default defineHelper<Lang>({
       optional: true,
     },
   ],
-  async run(_, { value, start, end }) {
+  async run(_: Lang, { value, start, end }) {
     const s = Number(indexValue(start));
     const e = end !== undefined ? Number(indexValue(end)) : undefined;
     return value.slice(s, e);

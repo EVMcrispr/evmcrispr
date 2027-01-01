@@ -1,9 +1,9 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { findListPredecessor } from "../utils";
 import { ownersAfterPending } from "../utils/pending";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "swap-owner",
   description: "Replace an owner of the Safe with a new address.",
@@ -17,7 +17,13 @@ export default defineCommand<Safe>({
       description: "New owner address",
     },
   ],
-  async run(module, { oldOwner, newOwner }, { interpreters, report }) {
+  async run(
+    module: Safe,
+    { oldOwner: { value: oldOwner }, newOwner: newOwnerArg },
+    { interpreters, report },
+  ) {
+    const newOwner = unwrap(newOwnerArg);
+
     const safe = await module.resolveSafe();
 
     const owners = await ownersAfterPending(module, interpreters, safe);

@@ -5,6 +5,7 @@ import { NodeType } from "../../src/types/ast";
 import type { NodesInterpreters } from "../../src/types/modules";
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
+import { address, bytes, text } from "../../src/utils/value";
 
 const VALID_ADDRESS = "0x0000000000000000000000000000000000000001";
 const VALID_BYTES32 =
@@ -42,7 +43,7 @@ describe("defineHelper return type validation", () => {
       returnType: "address",
       args: [],
       async run() {
-        return VALID_ADDRESS;
+        return address(VALID_ADDRESS);
       },
     });
 
@@ -60,7 +61,7 @@ describe("defineHelper return type validation", () => {
       returnType: "address",
       args: [],
       async run() {
-        return "not-an-address";
+        return text("not-an-address");
       },
     });
 
@@ -75,7 +76,7 @@ describe("defineHelper return type validation", () => {
       returnType: "bytes32",
       args: [],
       async run() {
-        return "0xdeadbeef";
+        return bytes("0xdeadbeef");
       },
     });
 
@@ -84,13 +85,13 @@ describe("defineHelper return type validation", () => {
     ).rejects.toThrow(/return value must be a bytes32/);
   });
 
-  it("should skip validation when returnType is 'any'", async () => {
+  it("allows any EVML result when returnType is 'any'", async () => {
     const helper = defineHelper<Module>({
       name: "any-ret",
       returnType: "any",
       args: [],
       async run() {
-        return 42 as any;
+        return text("42");
       },
     });
 
@@ -99,7 +100,7 @@ describe("defineHelper return type validation", () => {
       stubHelperNode(),
       identityInterpreters,
     );
-    expect(result).toBe(42 as any);
+    expect(result).toBe("42");
   });
 
   it("should skip validation when returnType is omitted", async () => {
@@ -107,7 +108,7 @@ describe("defineHelper return type validation", () => {
       name: "no-ret",
       args: [],
       async run() {
-        return "anything";
+        return text("anything");
       },
     });
 

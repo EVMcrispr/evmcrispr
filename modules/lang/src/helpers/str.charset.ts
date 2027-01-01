@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { defineHelper, ErrorException, isString } from "@evmcrispr/sdk";
 import { charsetParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import { byteSource } from "../utils/onchain";
@@ -32,15 +32,15 @@ export function charsetMask(spec: string): bigint {
 }
 
 function requireSpec(spec: unknown): string {
-  if (typeof spec !== "string" || spec.length === 0) {
+  if (!isString(spec) || String(spec).length === 0) {
     throw new ErrorException(
       '@str.charset class must be a non-empty string of allowed characters and ranges, e.g. "a-z0-9-"',
     );
   }
-  return spec;
+  return String(spec);
 }
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.charset",
   inTitles: true,
   description:
@@ -59,7 +59,7 @@ export default defineHelper<Lang>({
         "Allowed characters and ranges, e.g. `a-z0-9-` (a leading or trailing dash is the literal `-`)",
     },
   ],
-  async run(_, args) {
+  async run(_: Lang, args) {
     const mask = charsetMask(requireSpec(String(args.class)));
     // The same byte-class check the Operations contract folds over: every
     // UTF-8 byte of the value must have its bit set in the mask.

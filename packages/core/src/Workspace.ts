@@ -575,7 +575,10 @@ export class EvmlWorkspace {
       };
 
       const helperFn = await resolveHelperFn(instance.helpers[localName]);
-      return helperFn(instance, syntheticNode, interpreters);
+      const result = await helperFn(instance, syntheticNode, interpreters);
+      if (result === undefined)
+        throw new ErrorException("Helper returned no value");
+      return result;
     };
   }
 

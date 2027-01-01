@@ -1,13 +1,17 @@
 import type { CustomArgTypes } from "@evmcrispr/sdk";
-import { ErrorException, fieldItem } from "@evmcrispr/sdk";
+import { ErrorException, fieldItem, isTagged } from "@evmcrispr/sdk";
 import { isAddress } from "viem";
 import { isPluginSubdomain } from "./dao";
 import { DAO_PERMISSIONS } from "./utils/permissions";
 
 export const types: CustomArgTypes = {
   dao: {
-    validate(name, value) {
-      if (typeof value !== "string" && !isAddress(value)) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && (input.kind === "Text" || input.kind === "Address")
+          ? input.value
+          : input;
+      if (typeof value !== "string") {
         throw new ErrorException(
           `${name} must be a string or address, got ${value}`,
         );
@@ -15,7 +19,11 @@ export const types: CustomArgTypes = {
     },
   },
   plugin: {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && (input.kind === "Text" || input.kind === "Address")
+          ? input.value
+          : input;
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }
@@ -35,7 +43,9 @@ export const types: CustomArgTypes = {
     },
   },
   repo: {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && input.kind === "Text" ? input.value : input;
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }
@@ -50,7 +60,11 @@ export const types: CustomArgTypes = {
     },
   },
   permission: {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && (input.kind === "Text" || input.kind === "Bytes")
+          ? input.value
+          : input;
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }

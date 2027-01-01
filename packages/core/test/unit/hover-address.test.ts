@@ -12,6 +12,7 @@ import {
   clearAddressHoverCache,
   getAddressHoverInfo,
 } from "../../src/hover/address";
+import { helperCacheKey } from "../../src/interpreter";
 
 const EOA: Address = "0x000000000000000000000000000000000000aaaa";
 const VERIFIED_CONTRACT: Address = "0x0000000000000000000000000000000000001234";
@@ -247,7 +248,9 @@ describe("Core > hover > getAddressHoverInfo", () => {
       const resolved: Address = "0x000000000000000000000000000000000000aaaa";
       const chainId = viemChains.mainnet.id;
       cache.setBinding(
-        `helper:${chainId}:ens:vitalik.eth`,
+        helperCacheKey("ens", ["vitalik.eth"], chainId, undefined, undefined, [
+          true,
+        ]),
         resolved,
         BindingsSpace.CACHE,
       );
@@ -399,4 +402,13 @@ describe("Core > hover > getAddressHoverInfo", () => {
       expect(codeCalls).to.equal(1);
     });
   });
+});
+
+it("does not reuse a checksummed hover for an invalid mixed-case literal", async () => {
+  const valid = "0xded166f3222bef8621b6cbce21b6ef95bed16442";
+  const typo = "0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442";
+  expect(await getAddressHoverInfo(valid, undefined, undefined)).not.to.equal(
+    null,
+  );
+  expect(await getAddressHoverInfo(typo, undefined, undefined)).to.equal(null);
 });

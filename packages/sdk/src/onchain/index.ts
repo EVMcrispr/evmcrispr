@@ -71,6 +71,7 @@ export {
 } from "./read-helper";
 export {
   callReadOperand,
+  fixedArg,
   isLiveArg,
   type ReadArg,
   type ReadTarget,
@@ -128,7 +129,7 @@ export {
 export {
   hasRuntimeValue,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   type SmartBatchPlan,
 } from "./smart-types";
 export type { Category, CompileCtx, HelperCompile, Operand } from "./types";
@@ -137,6 +138,8 @@ export {
   compileValue,
   defineValueHelper,
   div,
+  type Expression,
+  type ExpressionInput,
   eq,
   gt,
   knownToBe,
@@ -149,9 +152,7 @@ export {
   read,
   sub,
   targetValue,
-  type Value,
   type ValueHelperConfig,
-  type ValueInput,
   when,
 } from "./value";
 export { constrainWord } from "./word-constraints";

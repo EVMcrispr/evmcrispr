@@ -1,8 +1,7 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import type Lang from "..";
 import { compileQuantifier, quantify } from "../utils/predicates";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "all",
   description: "Whether every element satisfies the predicate.",
   compileDescription:

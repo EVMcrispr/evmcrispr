@@ -1,3 +1,4 @@
+import { displayAddress } from "@evmcrispr/sdk/host";
 import { Button, Notice } from "@repo/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import {
@@ -77,7 +78,7 @@ function Call({
     <div className="flex flex-col gap-0.5">
       <Row name={call.delegatecall ? "delegatecall to" : "to"}>
         {call.to ? (
-          <Copyable value={call.to} />
+          <Copyable value={displayAddress(call.to)} />
         ) : (
           <span className={mono}>contract deployment</span>
         )}
@@ -169,12 +170,16 @@ export function ActionDetails({
           </Row>
           {signing.domain.map(([name, type, value]) => (
             <Row key={`domain.${name}`} name={`domain ${name} (${type})`}>
-              <span className={mono}>{value}</span>
+              <span className={mono}>
+                {type === "address" ? displayAddress(value) : value}
+              </span>
             </Row>
           ))}
           {signing.message.map(([name, type, value]) => (
             <Row key={name} name={`${name} (${type})`}>
-              <span className={mono}>{value}</span>
+              <span className={mono}>
+                {type === "address" ? displayAddress(value) : value}
+              </span>
             </Row>
           ))}
           <Row name="hash signed">

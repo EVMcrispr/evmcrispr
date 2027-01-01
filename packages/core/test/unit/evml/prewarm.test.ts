@@ -72,14 +72,23 @@ describe("evml > incremental prewarm", () => {
     const { resolveHelper } = makeSpy();
     const scriptV1 = "set $a @spy(one)";
     const first = await walk(scriptV1, resolveHelper);
-    expect(first.bindings.getBindingValue("$a", USER)).to.equal("1");
+    expect(first.bindings.getBindingValue("$a", USER)).to.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
     expect(first.snapshot.checkpoints).to.have.lengthOf(1);
 
     const scriptV2 = "set $a @spy(one)\nset $b @spy(two)";
     const second = await walk(scriptV2, resolveHelper, first.snapshot);
     // $a replayed from the checkpoint (still "1"); only $b resolved anew.
-    expect(second.bindings.getBindingValue("$a", USER)).to.equal("1");
-    expect(second.bindings.getBindingValue("$b", USER)).to.not.equal("1");
+    expect(second.bindings.getBindingValue("$a", USER)).to.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
+    expect(second.bindings.getBindingValue("$b", USER)).to.not.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
     expect(second.snapshot.checkpoints).to.have.lengthOf(2);
   });
 
@@ -87,19 +96,31 @@ describe("evml > incremental prewarm", () => {
     const { resolveHelper } = makeSpy();
     const v1 = "set $a @spy(one)\nset $b @spy(two)\nset $c @spy(three)";
     const first = await walk(v1, resolveHelper);
-    expect(first.bindings.getBindingValue("$b", USER)).to.equal("2");
+    expect(first.bindings.getBindingValue("$b", USER)).to.deep.equal({
+      kind: "Text",
+      value: "2",
+    });
 
     const v2 = "set $a @spy(one)\nset $b @spy(changed)\nset $c @spy(three)";
     const second = await walk(v2, resolveHelper, first.snapshot);
     // $a replayed; $b and $c re-resolved (bindings flow forward).
-    expect(second.bindings.getBindingValue("$a", USER)).to.equal("1");
-    expect(second.bindings.getBindingValue("$b", USER)).to.not.equal("2");
+    expect(second.bindings.getBindingValue("$a", USER)).to.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
+    expect(second.bindings.getBindingValue("$b", USER)).to.not.deep.equal({
+      kind: "Text",
+      value: "2",
+    });
   });
 
   it("does not match on a character prefix when the last token grew", async () => {
     const { resolveHelper } = makeSpy();
     const first = await walk("set $hello @spy(x)", resolveHelper);
-    expect(first.bindings.getBindingValue("$hello", USER)).to.equal("1");
+    expect(first.bindings.getBindingValue("$hello", USER)).to.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
 
     // `set $hello …` is a character prefix of `set $hellow …` but the
     // token changed — the checkpoint must not be reused.
@@ -109,7 +130,10 @@ describe("evml > incremental prewarm", () => {
       first.snapshot,
     );
     expect(second.bindings.getBindingValue("$hello", USER)).to.be.undefined;
-    expect(second.bindings.getBindingValue("$hellow", USER)).to.equal("2");
+    expect(second.bindings.getBindingValue("$hellow", USER)).to.deep.equal({
+      kind: "Text",
+      value: "2",
+    });
   });
 
   it("reuses checkpoints across line shifts and remaps history lines", async () => {
@@ -124,7 +148,10 @@ describe("evml > incremental prewarm", () => {
       first.snapshot,
     );
     // Replayed (value survives with a fresh helper cache) and remapped.
-    expect(second.bindings.getBindingValue("$a", USER)).to.equal("1");
+    expect(second.bindings.getBindingValue("$a", USER)).to.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
     expect(second.variableHistory.get("$a")?.[0].line).to.equal(3);
   });
 
@@ -136,7 +163,10 @@ describe("evml > incremental prewarm", () => {
 
     const v2 = "switch gnosis\nset $a @spy(one)\nset $b @spy(two)";
     const second = await walk(v2, resolveHelper, first.snapshot);
-    expect(second.bindings.getBindingValue("$a", USER)).to.equal("1");
+    expect(second.bindings.getBindingValue("$a", USER)).to.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
     // The new command resolved on the switched-to chain restored from
     // the last reused checkpoint.
     const newCall = calls.find((c) => c.args.includes("two"));
@@ -153,7 +183,10 @@ describe("evml > incremental prewarm", () => {
       gnosis.id,
     );
     // Prefix not reused: the helper ran again.
-    expect(second.bindings.getBindingValue("$a", USER)).to.not.equal("1");
+    expect(second.bindings.getBindingValue("$a", USER)).to.not.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
   });
 
   it("reuses nothing when the previous snapshot is empty", async () => {
@@ -162,6 +195,26 @@ describe("evml > incremental prewarm", () => {
       initialChainId: mainnet.id,
       checkpoints: [],
     });
-    expect(result.bindings.getBindingValue("$a", USER)).to.equal("1");
+    expect(result.bindings.getBindingValue("$a", USER)).to.deep.equal({
+      kind: "Text",
+      value: "1",
+    });
   });
+});
+
+it("replays unresolved reassignments instead of reviving an earlier value", async () => {
+  const resolve: HelperResolver = async () => undefined;
+  const prefix = "set $a x\nset $a @spy(one)";
+  const first = await walk(prefix, resolve);
+  expect(first.bindings.getBinding("$a", USER)?.syntax, "initial").to.exist;
+  const second = await walk(`${prefix}\nset $b $a`, resolve, first.snapshot);
+  expect(second.bindings.getBinding("$a", USER)?.syntax, "replay").to.exist;
+  expect(second.bindings.getBindingValue("$a", USER)).to.be.null;
+  expect(second.bindings.getBindingValue("$b", USER)).to.be.null;
+});
+
+it("keeps a bare operator distinct from quoted text in the helper cache", async () => {
+  const { calls, resolveHelper } = makeSpy();
+  await walk('set $a @spy(1 + 2)\nset $b @spy(1 "+" 2)', resolveHelper);
+  expect(calls).to.have.lengthOf(2);
 });

@@ -1,14 +1,15 @@
-import type { Address } from "@evmcrispr/sdk";
 import {
   chainLabel,
   defineHelper,
+  address as evmlAddress,
   fetchTokenHoldings,
   resolveChainId,
 } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import type Token from "..";
 import { HOLDINGS_ERRORS } from "../holdings/errors";
 
-export default defineHelper<Token, typeof HOLDINGS_ERRORS>({
+export default defineHelper({
   name: "holdings",
   batchable: false,
   experimental: true,
@@ -25,7 +26,13 @@ export default defineHelper<Token, typeof HOLDINGS_ERRORS>({
     },
   ],
   errors: HOLDINGS_ERRORS,
-  async run(module, { address, chain }, { fail }) {
+  async run(
+    module: Token,
+    { address: { value: address }, chain: chainArg },
+    { fail },
+  ) {
+    const chain = chainArg?.toString();
+
     const chainId =
       chain !== undefined ? resolveChainId(chain) : await module.getChainId();
     // `null` is the only "this chain has no explorer" answer: a failing
@@ -38,6 +45,6 @@ export default defineHelper<Token, typeof HOLDINGS_ERRORS>({
         { chainId },
         `could not list the tokens of ${address} on ${chainLabel(chainId)} — token holdings need a chain with a Blockscout instance`,
       );
-    return holdings.map((holding) => holding.token);
+    return holdings.map((holding) => evmlAddress(holding.token));
   },
 });

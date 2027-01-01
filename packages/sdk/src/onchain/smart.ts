@@ -20,10 +20,24 @@ import type {
   TransactionAction,
 } from "../types";
 import { BindingsSpace, isTransactionAction, NodeType } from "../types";
-import { coerceAbiValue, getEncodedCall, tupleValues } from "../utils/encoders";
+import {
+  abiInteger,
+  coerceAbiValue,
+  getEncodedCall,
+  tupleValues,
+} from "../utils/encoders";
 import { evaluateAll } from "../utils/evaluateAll";
 import { Num } from "../utils/Num";
 import { withSender } from "../utils/sender";
+import { StringValue } from "../utils/stringValue";
+import type {
+  Bool,
+  Bytes,
+  Data,
+  Address as DataAddress,
+  Text,
+} from "../utils/value";
+import { isPositionalArray } from "../utils/value";
 import { guardAbiInteger } from "./abi-guards";
 import {
   COLLECTIONS_ADDRESS,
@@ -38,10 +52,12 @@ import {
   categoryFromAbiType,
   compileCallValue,
   compileOperand,
+  constantValue,
   formatParamType,
 } from "./compile";
 import { headWords, isDynamicParam } from "./construct";
 import { encodeCond, encodeResolve } from "./core";
+import { abiTypeOfCategory } from "./decode";
 import { isBangHelperNode } from "./dispatch";
 import {
   type ComposableExecution,
@@ -57,7 +73,7 @@ import {
 import {
   hasRuntimeValue,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   type SmartBatchPlan,
   type SmartBatchState,
   type SmartBatchStep,
@@ -81,24 +97,52 @@ function category(type: AbiParameter): Operand["cat"] {
   return categoryFromAbiType(type.type);
 }
 
+// Literal declarations narrow the result. A dynamic ABI stays heterogeneous.
+type AbiData<T extends string> =
+  T extends `${infer Item}[${string}]${infer Tail}`
+    ? AbiData<`${Item}${Tail}`>[]
+    : T extends "tuple"
+      ? Data[]
+      : T extends "bool"
+        ? Bool
+        : T extends "address"
+          ? DataAddress
+          : T extends "string"
+            ? Text
+            : T extends `bytes${string}`
+              ? Bytes
+              : T extends `int${string}` | `uint${string}`
+                ? Num
+                : Data;
+
+export function runtimeValue<const A extends AbiParameter>(
+  param: InputParam,
+  abiType: A,
+  batchId: Hex,
+): Live<AbiData<A["type"]>>;
 export function runtimeValue(
   param: InputParam,
   abiType: AbiParameter,
   batchId: Hex,
-  operand?: Operand & { kind: "call" },
-): RuntimeValue {
+): Live {
+  return liveFromOperand(
+    { kind: "call", param, cat: category(abiType), abiType },
+    batchId,
+  );
+}
+
+/** Compiled expressions already carry their type, scale and constraints. */
+export function liveFromOperand(
+  operand: Operand & { kind: "call" },
+  batchId: Hex,
+): Live {
   return Object.defineProperty(
     {
       kind: "runtime-value",
-      operand: operand ?? {
-        kind: "call",
-        param,
-        cat: category(abiType),
-        abiType,
-      },
-      abiType,
+      operand,
+      abiType: operand.abiType ?? { type: abiTypeOfCategory(operand.cat) },
       batchId,
-    } as RuntimeValue,
+    } as Live,
     Symbol.toPrimitive,
     {
       value() {
@@ -110,10 +154,7 @@ export function runtimeValue(
   );
 }
 
-export function runtimeBinding(
-  ctx: CompileCtx,
-  node: Node,
-): RuntimeValue | undefined {
+export function runtimeBinding(ctx: CompileCtx, node: Node): Live | undefined {
   if (node.type !== NodeType.VariableIdentifier) return;
   const value = ctx.module.bindingsManager.getBindingValue(
     String(node.value),
@@ -188,7 +229,7 @@ export async function interpretSmartValue(
   }
   if (isBangHelperNode(node)) {
     const operand = await compileOperand(ctx, node);
-    if (operand.kind === "const") return operand.value;
+    if (operand.kind === "const") return constantValue(operand);
     const salt = ctx.interpreters.batchContext?.smartState?.plan.salt;
     if (!salt) throw new ErrorException("runtime values require a smart batch");
     if (operand.collection) {
@@ -199,20 +240,7 @@ export async function interpretSmartValue(
         salt,
       );
     }
-    const abiType = operand.abiType ?? {
-      type: (
-        {
-          Uint: "uint256",
-          Int: "int256",
-          Address: "address",
-          Bool: "bool",
-          Bytes32: "bytes32",
-          String: "string",
-          Bytes: "bytes",
-        } as const
-      )[operand.cat],
-    };
-    return runtimeValue(operand.param, abiType, salt, operand);
+    return liveFromOperand(operand, salt);
   }
   // ::! is explicit. Plain :: retains its normal build-time read gate.
   if (node.type === NodeType.CallExpression && (node as any).bang) {
@@ -279,7 +307,7 @@ export function smartValueParam(
     return rawParam(encodeAbiParameters([type], [coerceAbiValue(type, value)]));
   const array = type.type.match(/\[(\d*)\]$/);
   if (array) {
-    if (!Array.isArray(value))
+    if (!isPositionalArray(value))
       throw new ErrorException(`expected ${type.type}`);
     if (array[1] && value.length !== Number(array[1]))
       throw new ErrorException(`expected ${array[1]} array elements`);
@@ -347,7 +375,7 @@ function capturedValue(
   type: AbiParameter,
   offset: number,
   producer: number,
-): RuntimeValue {
+): Live {
   const words = Array.from({ length: headWords(type) }, (_, i) =>
     staticCallParam(
       plan.storage,
@@ -394,7 +422,7 @@ function rejectEnvelope(action: TransactionAction, plan: SmartBatchPlan): void {
 }
 
 /** Combine lexical branches with all enclosing loop continuation flags. */
-export function smartCondition(ctx: CompileCtx): RuntimeValue | undefined {
+export function smartCondition(ctx: CompileCtx): Live | undefined {
   const state = ctx.interpreters.batchContext?.smartState;
   if (!state) return;
   let condition = state.condition;
@@ -716,7 +744,8 @@ export function createSmartBatchState(
             // A prior approval snapshot is the value the call actually consumes.
             return structuredClone(state.snapshots.get(value) ?? value);
           }
-          if (value instanceof Num) return value.toBigInt();
+          if (value instanceof Num) return abiInteger(value);
+          if (value instanceof StringValue) return value.value;
           if (typeof value === "number") return BigInt(value);
           if (Array.isArray(value))
             return value.map((v, n) => serializableValue(v, `${field}[${n}]`));
@@ -734,7 +763,7 @@ export function createSmartBatchState(
           ? {
               target: serializableValue(call.target, "target") as
                 | Address
-                | RuntimeValue,
+                | Live,
               abi: call.abi,
               args: call.args.map((value, n) =>
                 serializableValue(
@@ -745,7 +774,7 @@ export function createSmartBatchState(
               value: serializableValue(
                 call.value ?? action.value ?? 0n,
                 "value",
-              ) as bigint | RuntimeValue,
+              ) as bigint | Live,
               ...(call.rawData ? { rawData: call.rawData } : {}),
               ...(call.rawInput ? { rawInput: call.rawInput } : {}),
             }

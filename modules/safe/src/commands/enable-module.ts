@@ -1,7 +1,7 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type Safe from "..";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "enable-module",
   description:
@@ -14,7 +14,9 @@ export default defineCommand<Safe>({
       description: "Module address to enable",
     },
   ],
-  async run(module, { module: moduleAddress }, { report }) {
+  async run(module: Safe, { module: moduleAddressArg }, { report }) {
+    const moduleAddress = unwrap(moduleAddressArg);
+
     const safe = await module.resolveSafe();
 
     return report

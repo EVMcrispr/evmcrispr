@@ -43,7 +43,7 @@ import {
   transactionSignable,
 } from "../utils/signables";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -83,7 +83,11 @@ export default defineCommand<Safe>({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, target }, { opts, interpreters, report }) {
+  async run(
+    module: Safe,
+    { safe: { value: safe }, target },
+    { opts, interpreters, report },
+  ) {
     const chainId = await module.getChainId();
     const input = classifySafeInput(target, {
       chainId,
@@ -150,7 +154,7 @@ export default defineCommand<Safe>({
     // approveHash counts for whoever sends it: the connected account, or an
     // enclosing Safe's block — directly or through an owner Safe.
     const account = await module.getSender();
-    const path = await resolveOwnerPath(module, safe, account, opts.via);
+    const path = await resolveOwnerPath(module, safe, account, opts.via?.value);
     const approver = path[1] ?? account;
     const approved = isApproved(pending, approver, hash)
       ? 1n

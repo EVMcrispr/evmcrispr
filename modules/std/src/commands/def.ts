@@ -241,7 +241,7 @@ export function definitionFrom(
   return { bindKey: isHelper ? `@${name}` : name, defValue };
 }
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -260,7 +260,13 @@ export default defineCommand<Std>({
     },
     { name: "body", type: ["expression", "block"], optional: true },
   ],
-  async run(module, { name, params, body }, { node, interpreters }) {
+  async run(
+    module: Std,
+    { name, params: paramsArg, body },
+    { node, interpreters },
+  ) {
+    const params = paramsArg?.value;
+
     // `def return` — exit the enclosing def command body early. The signal
     // is caught by the command-body runner in `buildDef`.
     if (name === "return" && node.args[0].type === NodeType.Bareword) {
@@ -280,6 +286,7 @@ export default defineCommand<Std>({
     // module was loaded.
     if (name === "module") {
       if (
+        !params ||
         node.args[1]?.type !== NodeType.Bareword ||
         body?.type !== NodeType.BlockExpression
       ) {

@@ -10,6 +10,7 @@ import type {
 import { defineErrors } from "../../src/utils/declaredErrors";
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
+import { text } from "../../src/utils/value";
 
 const interpreters: NodesInterpreters = {
   interpretNode: async (n: any) => n?.value,
@@ -180,7 +181,7 @@ describe("defineHelper declared errors", () => {
         name: "holdings",
         args: [],
         errors: { Error: { description: "reserved" } },
-        run: async () => "ok",
+        run: async () => text("ok"),
       }),
     ).toThrow(/helper "@holdings".*Error/s);
   });
@@ -190,7 +191,7 @@ describe("defineHelper declared errors", () => {
       name: "holdings",
       args: [],
       errors: { ...ERRORS },
-      run: async () => "ok",
+      run: async () => text("ok"),
     });
 
     expect(fn.errors).toEqual({
@@ -217,7 +218,11 @@ describe("defineHelper declared errors", () => {
   });
 
   it("exposes an empty frozen block when nothing is declared", () => {
-    const fn = defineHelper({ name: "plain", args: [], run: async () => "ok" });
+    const fn = defineHelper({
+      name: "plain",
+      args: [],
+      run: async () => text("ok"),
+    });
     expect(fn.errors).toEqual({});
     expect(Object.isFrozen(fn.errors)).toBe(true);
   });
@@ -253,7 +258,7 @@ describe("defineHelper declared errors", () => {
           interpreters: context.interpreters,
           fail: typeof context.fail,
         });
-        return "ok";
+        return text("ok");
       },
     });
 

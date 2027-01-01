@@ -16,7 +16,7 @@ const switchTo = (chainId: number): WalletAction => ({
   params: [{ chainId: `0x${chainId.toString(16)}` }],
 });
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -50,8 +50,14 @@ export default defineCommand<Std>({
         "Account the steps are run by: what `@me` resolves to. A simulation impersonates it; a real run only accepts the connected account.",
     },
   ],
-  async run(module, { networkNameOrId, block }, { opts, interpreters }) {
-    const as = opts.as as Address | undefined;
+  async run(
+    module: Std,
+    { networkNameOrId: networkNameOrIdArg, block },
+    { opts, interpreters },
+  ) {
+    const networkNameOrId = networkNameOrIdArg?.toString();
+
+    const as = opts.as?.value as Address | undefined;
     const hasChain = networkNameOrId !== undefined;
 
     if (!hasChain && as === undefined) {

@@ -13,7 +13,7 @@ import {
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import type { TransactionAction } from "../types";
-import { normalizeSignature } from "../utils/encoders";
+import { coerceAbiArgs, normalizeSignature } from "../utils/encoders";
 import {
   canonicalBytesParam,
   concatenateResolved,
@@ -26,11 +26,11 @@ import { getSmartCompileContext, runtimeValue, smartValueParam } from "./smart";
 import {
   hasRuntimeValue,
   isRuntimeValue,
+  type Live,
   type PlannedCall,
-  type RuntimeValue,
 } from "./smart-types";
 
-const calls = new WeakMap<RuntimeValue, PlannedCall>();
+const calls = new WeakMap<Live, PlannedCall>();
 function context(module: Module | undefined) {
   const ctx = module && getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime encoding requires a smart batch");
@@ -40,7 +40,7 @@ function context(module: Module | undefined) {
 export function smartFunctionData(
   module: Module | undefined,
   request: { abi: Abi; functionName: string; args?: readonly unknown[] },
-): Hex | RuntimeValue {
+): Hex | Live {
   if (
     !hasRuntimeValue(request.args) &&
     (!module || !getSmartCompileContext(module))
@@ -81,8 +81,12 @@ export function smartAbiParameters(
   module: Module | undefined,
   types: readonly AbiParameter[],
   values: readonly unknown[],
-): Hex | RuntimeValue {
-  if (!hasRuntimeValue(values)) return encodeAbiParameters(types, values);
+): Hex | Live {
+  if (!hasRuntimeValue(values))
+    return encodeAbiParameters(
+      types,
+      coerceAbiArgs(types, values, "ABI parameters"),
+    );
   const ctx = context(module);
   const params = types.map((type, i) => smartValueParam(ctx, type, values[i]));
   const body = encodeArgumentsParam(
@@ -99,8 +103,8 @@ export function smartAbiParameters(
 /** Preserve the typed primary call when a protocol builder constructs calldata first. */
 export function smartDataAction(
   target: Address,
-  data: Hex | RuntimeValue,
-  value?: bigint | RuntimeValue,
+  data: Hex | Live,
+  value?: bigint | Live,
 ): TransactionAction {
   if (isRuntimeValue(data)) {
     const call = calls.get(data);
@@ -119,9 +123,9 @@ export function smartDataAction(
 
 /** Raw calldata keeps its selector fixed; ERC-8211 cannot send dynamic short data. */
 export function smartRawAction(
-  target: Address | RuntimeValue,
-  data: Hex | RuntimeValue,
-  value: bigint | RuntimeValue = 0n,
+  target: Address | Live,
+  data: Hex | Live,
+  value: bigint | Live = 0n,
 ): TransactionAction {
   if (isRuntimeValue(data)) {
     const known = calls.get(data);
@@ -174,8 +178,8 @@ export function smartRawAction(
 /** ENS multicoin and packed protocol fields use the 20-byte address payload. */
 export function smartAddressBytes(
   module: Module,
-  value: Address | RuntimeValue,
-): Hex | RuntimeValue {
+  value: Address | Live,
+): Hex | Live {
   if (!isRuntimeValue(value)) return value;
   const ctx = context(module);
   return runtimeValue(
@@ -195,11 +199,13 @@ export function smartSignatureCall(
   module: Module,
   signature: string,
   values: unknown[],
-): Hex | RuntimeValue {
+): Hex | Live {
   const fn = parseAbiItem(normalizeSignature(signature)) as AbiFunction;
   return smartFunctionData(module, {
     abi: [fn],
     functionName: fn.name,
-    args: values,
+    args: hasRuntimeValue(values)
+      ? values
+      : coerceAbiArgs(fn.inputs, values, signature),
   });
 }

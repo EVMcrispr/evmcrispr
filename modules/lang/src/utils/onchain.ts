@@ -11,7 +11,13 @@ export {
   wordsPayload,
 } from "@evmcrispr/sdk/onchain/compiler";
 
-import { ErrorException, type Node, NodeType } from "@evmcrispr/sdk";
+import {
+  ErrorException,
+  isHexString,
+  isString,
+  type Node,
+  NodeType,
+} from "@evmcrispr/sdk";
 import type { BytesPart, CompileCtx } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
@@ -26,7 +32,7 @@ import {
   compileOnchainHelper,
   requireBytesLike,
 } from "@evmcrispr/sdk/onchain/compiler";
-import { isHex, stringToHex } from "viem";
+import { type Hex, stringToHex } from "viem";
 
 /**
  * A string ARGUMENT of one of the string faces — the needle, the
@@ -107,15 +113,15 @@ export async function concatOperands(
     }
     const value = await ctx.interpreters.interpretNode(node);
     if (helper === "bytes.concat!") {
-      if (typeof value !== "string" || !isHex(value))
+      if (!isHexString(value))
         throw new ErrorException(
           "@bytes.concat! constant parts must be hex bytes values",
         );
-      parts.push(value);
+      parts.push(String(value) as Hex);
     } else {
-      if (typeof value !== "string")
+      if (!isString(value))
         throw new ErrorException("@str.concat! constant parts must be strings");
-      parts.push(stringToHex(value));
+      parts.push(stringToHex(String(value)));
     }
   }
   return {

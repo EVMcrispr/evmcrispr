@@ -23,7 +23,7 @@ import {
   withApproved,
 } from "../utils/signables";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -64,8 +64,8 @@ export default defineCommand<Safe>({
     HASH_OPT,
   ],
   async run(
-    module,
-    { variable, safe, proposal },
+    module: Safe,
+    { variable, safe: { value: safe }, proposal },
     { opts, interpreters, node, report },
   ) {
     const chainId = await module.getChainId();
@@ -85,7 +85,7 @@ export default defineCommand<Safe>({
       );
     acceptSafeInput(input, ["block", "content"], "safe:propose-offline");
     if (
-      opts.salt !== undefined &&
+      opts.salt?.value !== undefined &&
       !(input.kind === "block" && input.block.smart)
     )
       throw new ErrorException("--salt requires a smart block (!(...))");
@@ -106,7 +106,7 @@ export default defineCommand<Safe>({
         input.block,
         "safe:propose-offline",
         interpreters,
-        { salt: opts.salt },
+        { salt: opts.salt?.value },
       );
       if (actions.length === 0) return;
       const client = await module.getClient();

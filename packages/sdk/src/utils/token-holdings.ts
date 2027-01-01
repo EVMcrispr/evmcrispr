@@ -1,9 +1,8 @@
 import { getAddress, isAddress } from "viem";
-
 import { ErrorException } from "../errors";
-
 import type { Address } from "../types";
 import { BLOCKSCOUT_HOSTS } from "./blockscout";
+import { address as evmlAddress } from "./value";
 
 /**
  * One ERC-20 an address holds, as reported by the explorer. The balance
@@ -126,8 +125,9 @@ export async function fetchTokenHoldings(
   chainId: number,
   address: Address,
 ): Promise<TokenHolding[] | null> {
-  const normalized = getAddress(address.toLowerCase() as Address);
-  const key = `${chainId}:${normalized}`;
+  const target = evmlAddress(address.replace(/^0X/, "0x"));
+  const normalized = target.checksum;
+  const key = `${chainId}:${target.key}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
 

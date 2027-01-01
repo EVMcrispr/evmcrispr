@@ -1,6 +1,7 @@
 import {
   defineHelper,
   ErrorException,
+  address as evmlAddress,
   HelperFunctionError,
 } from "@evmcrispr/sdk";
 import { toWord } from "@evmcrispr/sdk/onchain";
@@ -15,7 +16,7 @@ import type Ens from "..";
 import { universalResolverRead } from "../onchain";
 import { ensClient, getNode } from "../utils";
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "addr",
   batchable: false,
   description: "Resolve an ENS name to an address, optionally per coin type.",
@@ -35,7 +36,7 @@ export default defineHelper<Ens>({
       description: "ENSIP-9/11 coin type (defaults to 60, ETH)",
     },
   ],
-  async run(module, { name, coinType }, { node }) {
+  async run(module: Ens, { name: { value: name }, coinType }, { node }) {
     const client = await ensClient(module);
     const address = await client.getEnsAddress({
       name: normalize(name),
@@ -44,7 +45,7 @@ export default defineHelper<Ens>({
     if (!address) {
       throw new HelperFunctionError(node, `no address found for ${name}`);
     }
-    return address;
+    return evmlAddress(address);
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 1) {

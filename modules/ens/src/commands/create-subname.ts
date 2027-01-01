@@ -5,6 +5,7 @@ import {
   encodeAction,
   normalizeEnsName,
   phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { encodeFunctionData, labelhash, zeroAddress } from "viem";
@@ -34,7 +35,7 @@ import { ALL_ROLES, factoryDeployment } from "../verifiableFactory";
 
 const YEAR = 365n * 24n * 60n * 60n;
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "create-subname",
   experimental: true,
@@ -79,7 +80,13 @@ export default defineCommand<Ens>({
         "Subname expiry timestamp (wrapped and ENSv2 parents; ENSv2 default: a year from now)",
     },
   ],
-  async run(module, { parent, label, owner }, { opts, report }) {
+  async run(
+    module: Ens,
+    { parent: { value: parent }, label: { value: label }, owner: ownerArg },
+    { opts, report },
+  ) {
+    const owner = unwrap(ownerArg);
+
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
@@ -142,7 +149,7 @@ export default defineCommand<Ens>({
             normalizedLabel,
             owner,
             zeroAddress,
-            opts.resolver ?? v2.resolver,
+            unwrap(opts.resolver) ?? v2.resolver,
             OWNER_ROLES,
             expiry,
           ],
@@ -151,7 +158,7 @@ export default defineCommand<Ens>({
     }
 
     const resolver =
-      opts.resolver ??
+      unwrap(opts.resolver) ??
       (await client.readContract({
         address: requireAddress(registryMap, chainId, "registry"),
         abi: registryAbi,

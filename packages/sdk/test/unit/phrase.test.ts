@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { type Address, maxUint256, zeroAddress } from "viem";
+import { rawParam } from "../../src/onchain/erc8211";
+import { runtimeValue } from "../../src/onchain/smart";
 import { outsideText } from "../../src/utils/format";
 import { Num } from "../../src/utils/Num";
 import {
@@ -39,7 +41,7 @@ const chain = (
 const read = (text: Phrase | string, module = chain()) =>
   readPhrase(text, module);
 
-const live = { kind: "runtime-value" } as any;
+const live = runtimeValue(rawParam("0x"), { type: "address" }, "0x01");
 
 describe("phrase", () => {
   it("puts its values where they are named", () => {

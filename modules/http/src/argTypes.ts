@@ -1,11 +1,11 @@
 import type { CustomArgTypes } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, isTagged } from "@evmcrispr/sdk";
 import { jsonPathCompletions } from "./utils";
 
 export const types: CustomArgTypes = {
   "json-path": {
     validate(name, value) {
-      if (typeof value !== "string") {
+      if (!isTagged(value) || value.kind !== "Text") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }
     },

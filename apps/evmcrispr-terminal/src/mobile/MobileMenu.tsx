@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useEnsName } from "wagmi";
 import NewScriptButton from "../components/scripts/NewScriptButton";
 import { ReferenceTab } from "../panel/reference/ReferenceTab";
+import { shortenAddress } from "../utils/web3";
 import { useWallet } from "../wallet/WalletContext";
 
 type MenuPage = "menu" | "reference";
@@ -113,7 +114,7 @@ export function MobileMenu({
                     className="size-6"
                   />
                   <span className="truncate font-mono text-fg-muted">
-                    {ensName ?? `${address.slice(0, 6)}…${address.slice(-4)}`}
+                    {ensName ?? shortenAddress(address)}
                   </span>
                 </>
               ) : (

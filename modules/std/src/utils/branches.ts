@@ -9,10 +9,22 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import {
   branchCompatible,
+  formatParamType,
   scaleOf,
   signedAlike,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { Hex } from "viem";
+
+// A helper describes a collection by its elements and transport. A captured
+// array or tuple instead carries the full ABI type. Both use the Bytes category.
+function payloadType({
+  collection,
+  abiType,
+}: Extract<Operand, { kind: "call" }>): string {
+  if (!collection) return abiType ? formatParamType(abiType) : "bytes";
+  const { transport, element, lanes } = collection;
+  return `${transport}(${(lanes ?? [element]).map(formatParamType).join(",")})`;
+}
 
 /** The core passes through whichever branch wins. The surrounding expression
  * must be able to interpret the result without knowing which one it was. */
@@ -41,8 +53,30 @@ export function branchResult(
       `${helper} branches carry different scales — align them (e.g. read both at the same precision) before branching`,
     );
 
-  // The outcome is cut to one word, so its branches need not be.
+  // The outcome is cut to one word for scalar branches.
   const word = (operand: Operand) => firstWordOf(materializeWord(ctx, operand));
   const result = coreCall(ctx, encode(word(first), word(second)), first.cat);
-  return scale ? { ...result, scale } : result;
+  if (
+    first.cat === "Bytes" &&
+    first.kind === "call" &&
+    second.kind === "call"
+  ) {
+    if (payloadType(first) !== payloadType(second))
+      throw new ErrorException(
+        `${helper} branches must have the same collection type`,
+      );
+    if (first.collection) result.collection = first.collection;
+    if (first.abiType) result.abiType = first.abiType;
+  }
+  if (first.cat === "Bytes32") {
+    const width = (o: Operand) =>
+      (o.kind === "call" && o.abiType?.type) || "bytes32";
+    if (width(first) !== width(second))
+      throw new ErrorException(
+        `${helper} branches must have the same byte width`,
+      );
+    result.abiType = { type: width(first) };
+  }
+  if (scale) result.scale = scale;
+  return result;
 }

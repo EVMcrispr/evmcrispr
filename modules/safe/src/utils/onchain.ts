@@ -1,11 +1,11 @@
-import type { Address, Node } from "@evmcrispr/sdk";
+import type { Node } from "@evmcrispr/sdk";
 import type {
   CompileCtx,
   InputParam,
   ReadTarget,
 } from "@evmcrispr/sdk/onchain";
 import { readTarget, targetCallParam } from "@evmcrispr/sdk/onchain";
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import type Safe from "..";
 
 /**

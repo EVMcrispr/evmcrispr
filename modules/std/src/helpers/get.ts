@@ -1,13 +1,14 @@
 import {
+  abiResult,
+  coerceAbiArgs,
   defineHelper,
   ErrorException,
-  preserveAbiReturnNumbers,
   splitReadAbiSignature,
 } from "@evmcrispr/sdk";
 import { type AbiFunction, parseAbiItem } from "viem";
 import type Std from "..";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "get",
   batchable: false,
   description: "Call a read-only contract function and return its result.",
@@ -31,7 +32,7 @@ export default defineHelper<Std>({
       rest: true,
     },
   ],
-  async run(module, { address, abi, params }) {
+  async run(module: Std, { address: { value: address }, abi, params }) {
     const parts = splitReadAbiSignature(abi);
     if (!parts) {
       throw new ErrorException(
@@ -47,10 +48,10 @@ export default defineHelper<Std>({
     const result = await client.readContract({
       address,
       abi: [fn],
-      functionName: body.split("(")[0],
-      args: params,
+      functionName: fn.name,
+      args: coerceAbiArgs(fn.inputs, params, `${fn.name} call`),
     });
 
-    return preserveAbiReturnNumbers(fn.outputs, result) as never;
+    return abiResult(fn.outputs, result);
   },
 });
