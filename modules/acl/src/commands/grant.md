@@ -32,6 +32,8 @@ acl:grant <role> <on> <target> <to> <account>
 
 <!-- HAND-WRITTEN -->
 
+Omit `--delay` or use `--delay 0` for immediate execution. A nonzero delay that would round to zero seconds is rejected.
+
 ## Examples
 
 ```evml

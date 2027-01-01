@@ -192,6 +192,75 @@ describe("AragonOS > commands > new-token <$var> <name> <symbol> <controller> [d
       .true;
   });
 
+  for (const [label, command] of [
+    ["creation", 'aragonos:new-token $bad "invalid" BAD @me 256'],
+    [
+      "batch",
+      `batch (
+      aragonos:new-token $bad "valid" BAD @me
+      send @me --value 1 --nonce 0
+    )`,
+    ],
+  ])
+    it(`a refused ${label} neither binds a token nor consumes the factory nonce`, async () => {
+      const interpreter = createInterpreter(
+        `load aragonos
+${command} -?/> $refused
+aragonos:new-token $good "valid" GOOD @me 18`,
+        client,
+      );
+      const actions = await interpreter.interpret();
+      expect(actions).to.have.length(2);
+      expect(interpreter.getBinding("$refused", BindingsSpace.USER)).to.equal(
+        true,
+      );
+      const factory = (actions[0] as TransactionAction).to!;
+      const nonce = await client.getTransactionCount({ address: factory });
+      const predicted = getContractAddress({
+        from: factory,
+        nonce: BigInt(nonce),
+      });
+      expect((actions[1] as TransactionAction).to).to.equal(predicted);
+      expect(interpreter.getBinding("$good", BindingsSpace.USER)).to.equal(
+        predicted,
+      );
+      expect(interpreter.getBinding("$bad", BindingsSpace.USER)).to.equal(
+        undefined,
+      );
+    });
+
+  for (const failedStep of [0, 1]) {
+    it(`reserves only created tokens after a captured revert of step ${failedStep + 1}`, async () => {
+      const interpreter = createInterpreter(
+        `load aragonos
+aragonos:new-token $first "first" FIRST @me -?!> $failed
+aragonos:new-token $second "second" SECOND @me`,
+        client,
+      );
+      const sent: TransactionAction[] = [];
+      await interpreter.evm.interpret(interpreter.script, async (action) => {
+        sent.push(action as TransactionAction);
+        return {
+          status: sent.length === failedStep + 1 ? "reverted" : "success",
+        };
+      });
+      expect(interpreter.getBinding("$failed", BindingsSpace.USER)).to.equal(
+        true,
+      );
+      const factory = sent[0].to!;
+      const nonce = await client.getTransactionCount({ address: factory });
+      // Only a revert of the first call undoes the factory's CREATE.
+      const expected = getContractAddress({
+        from: factory,
+        nonce: BigInt(nonce + failedStep),
+      });
+      expect(sent.at(-1)?.to).to.equal(expected);
+      expect(interpreter.getBinding("$second", BindingsSpace.USER)).to.equal(
+        expected,
+      );
+    });
+  }
+
   it("should fail when passing an invalid token decimals value", async () => {
     const invalidDecimals = "invalidDecimals";
     const interpreter = createAragonScriptInterpreter([

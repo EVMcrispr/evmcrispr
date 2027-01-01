@@ -1,8 +1,8 @@
 import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type AragonOSx from "..";
 import { resolveAdapter } from "../plugins/registry";
 import { VOTE_OPTIONS } from "../plugins/types";
+import { proposalNumber } from "../utils/encode";
 
 export default defineCommand({
   smartSupport: { kind: "runtime" },
@@ -16,6 +16,7 @@ export default defineCommand({
     },
     {
       name: "proposalId",
+      exactInteger: true,
       type: "number",
       runtime: true,
       description: "Proposal id",
@@ -68,7 +69,7 @@ export default defineCommand({
         "vote",
         adapter.buildVote(
           plugin.address,
-          isRuntimeValue(proposalId) ? proposalId : BigInt(String(proposalId)),
+          proposalNumber(proposalId),
           voteOption,
           opts["try-early-execution"] ?? false,
         ),

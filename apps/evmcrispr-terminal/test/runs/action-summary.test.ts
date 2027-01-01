@@ -13,6 +13,22 @@ const UNLIMITED = `0x095ea7b3${"0".repeat(24)}${spender.slice(2)}${"f".repeat(64
 const transfer = `0xa9059cbb${"0".repeat(24)}${spender.slice(2)}${"0".repeat(63)}1`;
 
 describe("a transaction", () => {
+  test("includes explicit nonce, gas limit and fee caps, including zero", () => {
+    const d = actionSummary({
+      to,
+      nonce: 0,
+      gas: 100000n,
+      maxFeePerGas: 200000000000n,
+      maxPriorityFeePerGas: 5000000000n,
+    });
+    expect(d.calls?.[0].overrides).toEqual([
+      ["nonce", "0"],
+      ["gas limit", "100000"],
+      ["max fee per gas", "200000000000 wei"],
+      ["max priority fee per gas", "5000000000 wei"],
+    ]);
+  });
+
   test("shows the function and the value, both, with the whole target and calldata", () => {
     const d = actionSummary({
       to,
@@ -83,6 +99,20 @@ describe("a transaction", () => {
     expect(warnings(all)[0]).toContain("every token");
     expect(warnings(none)).toEqual([]);
     expect(warnings(more)[0]).toContain("allowance");
+  });
+
+  test("approval warnings inspect the allowance word and accept upper-case calldata", () => {
+    const upper = `0x${UNLIMITED.slice(2).toUpperCase()}` as const;
+    expect(actionSummary({ to, data: upper }).warning).toContain("unlimited");
+    const revoke =
+      `0x095ea7b3${"0".repeat(24)}${"f".repeat(40)}${"0".repeat(64)}` as const;
+    expect(actionSummary({ to, data: revoke }).warning).toBeUndefined();
+  });
+
+  test("the permit call warns on a maximum allowance too", () => {
+    const data =
+      `0xd505accf${"0".repeat(128)}${"f".repeat(64)}${"0".repeat(256)}` as const;
+    expect(actionSummary({ to, data }).warning).toContain("unlimited");
   });
 
   test("a transfer, a deployment and a delegatecall say what they are", () => {
@@ -232,6 +262,55 @@ describe("a wallet request", () => {
     expect(d.warning).toContain("do not show");
   });
 
+  test("keeps a leading byte order mark visible in signed messages", () => {
+    const hex = stringToHex("\uFEFFpay");
+    const d = actionSummary(sign("personal_sign", [hex, to]));
+    expect(d.signing).toEqual({ kind: "message", text: "\\u{FEFF}pay", hex });
+    expect(d.warning).toContain("do not show");
+  });
+
+  test("never pads incomplete message bytes into different text", () => {
+    raw(actionSummary(sign("personal_sign", ["0xa41", to])));
+  });
+
+  test("warns before signing an unlimited permit, including an exact bigint from a handler", () => {
+    const value = BigInt(permit.message.value);
+    const d = typed({ ...permit, message: { ...permit.message, value } });
+    expect(d.warning).toContain("unlimited");
+    if (d.signing?.kind !== "typed") throw new Error("expected typed data");
+    expect(JSON.parse(d.signing.raw).message.value).toBe(permit.message.value);
+    expect(d.signing.hash).toBe(hashTypedData(permit as never));
+    expect(
+      typed({ ...permit, message: { ...permit.message, value: "0" } }).warning,
+    ).toBeUndefined();
+  });
+
+  test("shows invisible characters in the fields of a typed message without changing its hash", () => {
+    const payload = {
+      ...permit,
+      domain: { ...permit.domain, name: "USD\u202ECoin" },
+    };
+    const d = typed(payload);
+    if (d.signing?.kind !== "typed") throw new Error("expected typed data");
+    expect(d.warning).toContain("do not show");
+    expect(d.signing.domain).toContainEqual([
+      "name",
+      "string",
+      "USD\\u{202E}Coin",
+    ]);
+    expect(d.signing.hash).toBe(hashTypedData(payload as never));
+    expect(d.signing.raw).not.toContain("\u202E");
+    expect(JSON.parse(d.signing.raw)).toEqual(payload);
+  });
+
+  test("the raw JSON escapes invisible code points without changing them", () => {
+    const payload = { name: "a\u{E0001}b" };
+    const d = typed(payload);
+    if (d.signing?.kind !== "raw") throw new Error("expected raw data");
+    expect(d.signing.raw).not.toContain("\u{E0001}");
+    expect(JSON.parse(d.signing.raw)).toEqual([to, payload]);
+  });
+
   test("a typed-data permit shows who may spend and how much, as its type declares", () => {
     for (const payload of [JSON.stringify(permit), permit]) {
       const d = typed(payload);
@@ -266,6 +345,16 @@ describe("a wallet request", () => {
     expect(d.signing.raw).toBe(
       JSON.stringify(JSON.parse(sent.params[1]), null, 2),
     );
+  });
+
+  test("never rewrites an unquoted amount to a rounded integer", () => {
+    const text = JSON.stringify(permit).replace(
+      JSON.stringify(permit.message.value),
+      "9007199254740993",
+    );
+    const request = sign("eth_signTypedData_v4", [to, text]);
+    expect(normaliseAction(request)).toEqual(request);
+    raw(typed(text));
   });
 
   test("a JSON string with a duplicate key is sent as this page read it", () => {
@@ -369,6 +458,85 @@ describe("a wallet request", () => {
 });
 
 describe("a smart batch", () => {
+  test("recovers conditional approvals from the wire even without a typed call", async () => {
+    const interpreter = new Interpreter(createEvml().registry, {
+      account: to,
+      chainId: 1,
+    });
+    const [batch] = await interpreter.interpret(`batch !(
+      if @bool!(@me::!{f()(uint256)} > 0) (
+        exec @me "approve(address,uint256)" ${spender} ${(1n << 256n) - 1n} --value 12
+      )
+    )`);
+    const copy = structuredClone(batch) as SmartBatchAction;
+    for (const step of copy.plan.steps)
+      if (step.kind === "composable") delete step.call;
+    const review = actionSummary(copy);
+    expect(review.warning).toContain("unlimited token spending");
+    const conditional = review.steps?.find((step) =>
+      step.label.includes("conditional exec"),
+    );
+    expect(conditional?.note).toContain(UNLIMITED);
+    expect(conditional?.note).toContain("0.000000000000000012 ETH");
+    expect(conditional?.note).toContain("condition");
+  });
+
+  test("a live spender cannot hide a fixed allowance or a fixed transfer recipient", async () => {
+    const interpreter = new Interpreter(createEvml().registry, {
+      account: to,
+      chainId: 1,
+    });
+    const review = async (amount: bigint) => {
+      const [batch] = await interpreter.interpret(`batch !(
+        exec @me "approve(address,uint256)" @me::!{owner()(address)} ${amount}
+        exec @me "transfer(address,uint256)" ${spender} @me::!{totalSupply()(uint256)}
+      )`);
+      return actionSummary(structuredClone(batch));
+    };
+    const zero = await review(0n);
+    const unlimited = await review((1n << 256n) - 1n);
+    expect(zero.warning).toBeUndefined();
+    expect(unlimited.warning).toContain("unlimited token spending");
+    expect(zero.steps?.[0].note).toContain(`0x${"0".repeat(64)}`);
+    expect(unlimited.steps?.[0].note).toContain(`0x${"f".repeat(64)}`);
+    expect(unlimited.steps?.[1].note).toContain(spender.slice(2));
+  });
+
+  test("reviews fixed composable approvals and raw sends in full", async () => {
+    const interpreter = new Interpreter(createEvml().registry, {
+      account: to,
+      chainId: 1,
+    });
+    const [batch] = await interpreter.interpret(`batch !(
+      exec @me "approve(address,uint256)" ${spender} ${(1n << 256n) - 1n}
+      send ${spender} --value 99 --data 0x1234567888
+    )`);
+    const d = actionSummary(structuredClone(batch));
+    expect(d.steps?.[0].call).toMatchObject({ to, data: UNLIMITED });
+    expect(d.warning).toContain("unlimited token spending");
+    expect(d.steps?.[1].call).toMatchObject({
+      to: spender,
+      wei: "99",
+      data: "0x1234567888",
+    });
+    expect(d.notes).toEqual([]);
+  });
+
+  test("keeps the fixed value and the approval warning for partially live calls", async () => {
+    const interpreter = new Interpreter(createEvml().registry, {
+      account: to,
+      chainId: 1,
+    });
+    const [batch] = await interpreter.interpret(`batch !(
+      send @me --value 1e18 --data @abi.encodeCall!("transfer(address,uint256)" @me @me::!{totalSupply()(uint256)})
+      exec @me::!{owner()(address)} "approve(address,uint256)" ${spender} ${(1n << 256n) - 1n}
+    )`);
+    const d = actionSummary(structuredClone(batch));
+    expect(d.steps?.[0].note).toContain("1 ETH");
+    expect(d.steps?.[1].note).toContain(UNLIMITED);
+    expect(d.warning).toContain("unlimited token spending");
+  });
+
   test("names raw calldata by selector and a typed call by signature", async () => {
     const interpreter = new Interpreter(createEvml().registry, {
       account: to,
@@ -432,5 +600,54 @@ describe("a smart batch", () => {
     expect(d.steps?.[1].note).toContain("amount");
     expect(d.warning).toContain("unlimited token spending");
     expect(d.notes.join(" ")).toContain("resolved during execution");
+  });
+
+  const plan = smart.plan;
+
+  test("keeps the submitted target, data, chain and native value alongside the planned calls", () => {
+    const d = actionSummary({
+      to,
+      from: spender,
+      data: "0x6a7612021234",
+      value: 9n,
+      chainId: 1,
+      executionPlan: plan,
+    });
+    expect(d.calls).toMatchObject([
+      { to, chainId: 1, data: "0x6a7612021234", wei: "9" },
+    ]);
+    expect(d.chainId).toBe(1);
+    expect(d.steps?.[0].call?.data).toBe(UNLIMITED);
+    expect(d.warning).toContain("unlimited");
+  });
+
+  test("retains the owner's typed request and exact nonce alongside the plan", () => {
+    const typed = {
+      domain: { chainId: 100, verifyingContract: to },
+      types: {
+        SafeTx: [
+          { name: "nonce", type: "uint256" },
+          { name: "data", type: "bytes" },
+        ],
+      },
+      primaryType: "SafeTx",
+      message: { nonce: "9007199254740993", data: "0x1234" },
+    } as const;
+    const request = normaliseAction({
+      type: "wallet",
+      method: "eth_signTypedData_v4",
+      params: [spender, JSON.stringify(typed)],
+      executionPlan: plan,
+    });
+    const d = actionSummary(request);
+    expect(d.signing).toMatchObject({
+      kind: "typed",
+      hash: hashTypedData(typed as never),
+      message: [
+        ["nonce", "uint256", "9007199254740993"],
+        ["data", "bytes", "0x1234"],
+      ],
+    });
+    expect(d.steps?.[0].call?.data).toBe(UNLIMITED);
   });
 });

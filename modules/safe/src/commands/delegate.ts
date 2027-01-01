@@ -11,7 +11,7 @@ import type { Address } from "viem";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import { getOwners } from "../utils";
-import { requestTypedDataSignature } from "../utils/sign";
+import { requestTypedDataSignature, typedRequest } from "../utils/sign";
 import {
   addSimulatedDelegate,
   removeSimulatedDelegate,
@@ -125,9 +125,12 @@ async function add(
   const task = report.task(
     phrase("Add $delegate as a delegate of Safe $safe", { delegate, safe }),
   );
-  if (interpreters.simulation)
+  if (interpreters.simulation) {
+    interpreters.previewWallet?.(
+      typedRequest(owner, JSON.stringify(delegateTypedData(chainId, delegate))),
+    );
     addSimulatedDelegate(module, chainId, delegation);
-  else {
+  } else {
     const { signature } = await requestTypedDataSignature(
       module,
       interpreters,
@@ -176,9 +179,15 @@ async function remove(
   const task = report.task(
     phrase("Remove $delegate as a delegate of Safe $safe", { delegate, safe }),
   );
-  if (interpreters.simulation)
+  if (interpreters.simulation) {
+    interpreters.previewWallet?.(
+      typedRequest(
+        account,
+        JSON.stringify(delegateTypedData(chainId, delegate)),
+      ),
+    );
     for (const d of delegations) removeSimulatedDelegate(module, chainId, d);
-  else {
+  } else {
     const { signature } = await requestTypedDataSignature(
       module,
       interpreters,

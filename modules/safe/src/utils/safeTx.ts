@@ -1,9 +1,11 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
-import type { Address } from "viem";
+import type { Address, Hex } from "viem";
 import {
   encodeFunctionData,
   hashTypedData,
+  isHash,
+  isHex,
   keccak256,
   parseAbi,
   toHex,
@@ -128,6 +130,36 @@ export const hashSafeTx = (
 export const preValidatedSignature = (owner: Address): `0x${string}` =>
   `0x000000000000000000000000${owner.slice(2)}${"0".repeat(64)}01` as `0x${string}`;
 
+export const EXECUTION_SUCCESS = keccak256(
+  toHex("ExecutionSuccess(bytes32,uint256)"),
+);
+export const EXECUTION_FAILURE = keccak256(
+  toHex("ExecutionFailure(bytes32,uint256)"),
+);
+
+/** L2 Safes and 1.4.1+ index the hash. Both forms carry a payment word. */
+export function executionEvent(log: {
+  removed?: boolean;
+  topics: readonly (Hex | null)[];
+  data: Hex;
+  transactionHash?: Hex | null;
+}) {
+  const topic = log.topics[0]?.toLowerCase();
+  if (topic !== EXECUTION_SUCCESS && topic !== EXECUTION_FAILURE) return;
+  const indexed = log.topics.length === 2;
+  if (
+    log.removed ||
+    (!indexed && log.topics.length !== 1) ||
+    !isHex(log.data) ||
+    log.data.length !== (indexed ? 66 : 130) ||
+    (log.transactionHash != null && !isHash(log.transactionHash))
+  )
+    return;
+  const hash = indexed ? log.topics[1] : log.data.slice(0, 66);
+  if (!hash || !isHash(hash)) return;
+  return { hash: hash.toLowerCase(), success: topic === EXECUTION_SUCCESS };
+}
+
 const execTransactionAbi = parseAbi([
   "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) payable returns (bool)",
 ]);
@@ -142,8 +174,8 @@ export const encodeExecTransaction = (
   receiptCheck: {
     address: safe,
     eventIdentifier: expectedHash,
-    successTopic: keccak256(toHex("ExecutionSuccess(bytes32,uint256)")),
-    failureTopic: keccak256(toHex("ExecutionFailure(bytes32,uint256)")),
+    successTopic: EXECUTION_SUCCESS,
+    failureTopic: EXECUTION_FAILURE,
   },
   data: encodeFunctionData({
     abi: execTransactionAbi,

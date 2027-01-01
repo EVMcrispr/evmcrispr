@@ -47,6 +47,7 @@ export default defineCommand({
   opts: [
     {
       name: "when",
+      explicitZero: true,
       type: "number",
       runtime: true,
       description:

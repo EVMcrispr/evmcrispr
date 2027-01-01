@@ -46,6 +46,13 @@ safe:propose <safe> <proposal>
 
 <!-- HAND-WRITTEN -->
 
+A dry run with `interpret()` refuses to write to the Safe Transaction
+Service, including when you supply JSON with every required signature.
+
+In typed data and Safe JSON, use whole JSON numbers up to
+`9007199254740991`. Quote larger integers as decimal strings.
+Fractional numbers and exponent notation are rejected.
+
 Queues a new Safe transaction or Safe message on the Safe Transaction Service
 so the other owners can confirm it, here with [safe:confirm](confirm.md) or
 in the Safe web app. The service needs a signature, so the connected wallet
@@ -76,6 +83,9 @@ wallet signs. The proposal is queued on a Safe Transaction Service the
 simulation keeps for itself, where [safe:confirm](confirm.md),
 [safe:execute](execute.md) and [@safe:queue](../helpers/queue.md) find it
 next to what the real service lists, and it is gone when the fork ends.
+Proposing an execution through another Safe leaves the inner transaction
+queued until the fork observes that Safe's execution event or its nonce
+is consumed.
 
 A confirmation cannot be a signature there, since the fork impersonates
 accounts and holds no keys. It is written into the Safe's storage on the

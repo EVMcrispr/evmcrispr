@@ -78,15 +78,19 @@ const REFUSED = {
 /** Asks for a real run of the space on screen, with its stdin. Given the
  *  text a surface has on display, the run is of that text or none. An
  *  unreviewed script is refused where runs start; this opens its review. */
-export function useExecute(): (shown?: string) => Promise<void> {
+export function useExecute(): (
+  shown?: string,
+  reviewedAccount?: string,
+) => Promise<void> {
   const { runs } = useApp();
   const space = useSpace();
   const { input } = useScriptInput(space.id);
-  return async (shown) => {
+  return async (shown, reviewedAccount) => {
     // What runs is the script, not a revision being looked at.
     setUi({ previewRevisionId: null });
     const started = await runs.start(space.id, {
       mode: "real",
+      reviewedAccount,
       stdin: input?.text,
       ...(shown !== undefined ? { text: shown } : {}),
     });

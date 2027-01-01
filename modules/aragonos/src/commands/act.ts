@@ -1,13 +1,12 @@
 import {
   defineCommand,
   encodeAction,
-  fieldItem,
   functionName,
   phrase,
   unwrap,
 } from "@evmcrispr/sdk";
 import type AragonOS from "..";
-import { getDAOAppIdentifiers } from "../utils";
+import { appItems } from "../utils";
 import { batchForwarderActions } from "../utils/forwarders";
 
 export default defineCommand({
@@ -43,9 +42,7 @@ export default defineCommand({
   ],
   completions: {
     agent: (ctx) =>
-      getDAOAppIdentifiers(ctx.bindings)
-        .filter((id) => id.includes("agent"))
-        .map(fieldItem),
+      appItems(ctx.bindings).filter((item) => item.label.includes("agent")),
   },
   async run(
     module: AragonOS,

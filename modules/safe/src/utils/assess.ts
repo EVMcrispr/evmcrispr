@@ -70,6 +70,7 @@ export const ALLOW_OPTS = [
   },
   {
     name: "allow-change-threshold-to",
+    exactInteger: true,
     type: "number",
     description: "Threshold the transaction may leave the Safe with",
   },
@@ -201,7 +202,10 @@ const APPROVE_HASH_SELECTOR = toFunctionSelector(APPROVE_HASH_ABI[0]);
 export function approvedHashOf(data: Hex): Hex | undefined {
   if (data.slice(0, 10).toLowerCase() !== APPROVE_HASH_SELECTOR) return;
   try {
-    return decodeFunctionData({ abi: APPROVE_HASH_ABI, data }).args[0];
+    return decodeFunctionData({
+      abi: APPROVE_HASH_ABI,
+      data: data.toLowerCase() as Hex,
+    }).args[0];
   } catch {
     return;
   }
@@ -302,7 +306,10 @@ export const liftedFinding = (
 const selfCall = (data: Hex) => {
   if (!SELF_SELECTORS.has(data.slice(0, 10).toLowerCase() as Hex)) return;
   try {
-    return decodeFunctionData({ abi: SAFE_SELF_ABI, data });
+    return decodeFunctionData({
+      abi: SAFE_SELF_ABI,
+      data: data.toLowerCase() as Hex,
+    });
   } catch {
     return;
   }
@@ -458,7 +465,7 @@ export function assessSafeTxEffects(
       // the tracked state (SignMessageLib). The ERC-8211 executor resolves
       // its calls on-chain, and a migration replaces the Safe's code.
       const migration = deploymentWith("migration", call.to);
-      if (migration) unknown ??= "upgrades the Safe";
+      if (migration) unknown ??= "calls the Safe migration contract";
       else if (isAddressEqual(call.to, COMPOSABLE_EXECUTOR_ADDRESS))
         unknown ??= "runs a smart batch, whose calls are resolved on-chain";
       else if (
@@ -468,7 +475,7 @@ export function assessSafeTxEffects(
           : !isDeployment("signMessageLib", call.to)
       )
         unknown ??= `delegatecalls ${call.to}, which cannot be followed`;
-      if (migration) {
+      if (migration && call.decoded.source === "safe-migration") {
         // SafeMigration's targets are immutables of its own deployment.
         const deployment = migration;
         const l2 = call.decoded.signature?.startsWith("migrateL2");

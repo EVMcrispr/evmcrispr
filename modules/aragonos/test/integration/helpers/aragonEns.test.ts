@@ -15,6 +15,11 @@ describeHelper(
     ],
     cases: [
       {
+        name: "resolves the optional ENS suffix as part of the name",
+        input: "@aragonos:aragonEns(test aragonid.eth)",
+        expected: "0x380498cF5C188BAD479EFbc0Ea1eC40d49D5C58d",
+      },
+      {
         name: "should resolve a repo ENS name to an address",
         input:
           "@aragonos:aragonEns(hooked-token-manager-no-controller.open.aragonpm.eth)",

@@ -58,6 +58,13 @@ describeCommand("change-default-admin-delay", {
     "AccessControl > commands > change-default-admin-delay <contract> <delay>",
   module: "acl",
   preamble: "load acl",
+  errorCases: [
+    {
+      name: "does not disable the admin delay by rounding",
+      script: `acl:change-default-admin-delay ${TOKEN_DISTRO} @num(1 / 2)`,
+      error: "<delay> must not round to zero",
+    },
+  ],
   cases: [
     {
       name: "should encode a changeDefaultAdminDelay action",

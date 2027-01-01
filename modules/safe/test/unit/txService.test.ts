@@ -37,5 +37,18 @@ describe("Safe > utils > serviceTxToSafeTx", () => {
       refundReceiver: ZERO,
       nonce: 42n,
     });
+    for (const change of [
+      { operation: "1" },
+      { operation: 2 },
+      { operation: false },
+      { data: "0xabc" },
+      { data: undefined },
+      { to: "0x1" },
+      { gasToken: null },
+    ]) {
+      expect(() =>
+        serviceTxToSafeTx({ ...serviceTx, ...change } as ServiceTransaction),
+      ).to.throw();
+    }
   });
 });

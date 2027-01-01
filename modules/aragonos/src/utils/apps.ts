@@ -23,7 +23,7 @@ export const buildAppPermissions = (
   currentPermissions: ParsedApp["roles"],
 ): PermissionMap => {
   const appPermissions = appRoles.reduce((roleMap: PermissionMap, role) => {
-    roleMap.set(role.bytes, {
+    roleMap.set(role.bytes.toLowerCase(), {
       manager: undefined,
       grantees: new AddressSet(),
     });
@@ -31,8 +31,7 @@ export const buildAppPermissions = (
   }, new Map());
 
   currentPermissions.forEach((role) => {
-    appPermissions.set(role.roleHash, {
-      ...appPermissions.get(role.roleHash),
+    appPermissions.set(role.roleHash.toLowerCase(), {
       manager: role.manager,
       grantees: new AddressSet(
         role.grantees.map(

@@ -1,13 +1,14 @@
 import type { CustomArgTypes } from "@evmcrispr/sdk";
-import { ErrorException, fieldItem, isTagged } from "@evmcrispr/sdk";
+import { ErrorException, isTagged, readConfigValue } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { isAddress } from "viem";
 import { cloneDao, loadDao } from "./dao";
 import { _aragonEns } from "./helpers/aragonEns";
 import {
+  appItems,
   buildAbiBindings,
-  getDAOAppIdentifiers,
   isRepoIdentifier,
+  isRoleHash,
 } from "./utils";
 import {
   getCachedDAO,
@@ -30,8 +31,12 @@ export const types: CustomArgTypes = {
     },
     async resolve(rawValue, ctx) {
       const chainId = ctx.chainId;
-      // Check cache first
-      const cached = getCachedDAO(ctx.cache, rawValue);
+      const config = readConfigValue(ctx.bindings, "aragonos", "ensResolver");
+      const resolver =
+        isTagged(config) && config.kind === "Address"
+          ? config.value
+          : undefined;
+      const cached = getCachedDAO(ctx.cache, rawValue, chainId, resolver);
       if (cached) {
         const clonedDAO = cloneDao(cached);
         setCompletionDAO(ctx.bindings, clonedDAO);
@@ -45,7 +50,7 @@ export const types: CustomArgTypes = {
           daoAddress = rawValue;
         } else {
           const daoENSName = `${rawValue}.aragonid.eth`;
-          const res = await _aragonEns(daoENSName, ctx.client);
+          const res = await _aragonEns(daoENSName, ctx.client, resolver);
           if (!res) return [];
           daoAddress = res;
         }
@@ -57,7 +62,7 @@ export const types: CustomArgTypes = {
         );
 
         // Cache the DAO
-        setCachedDAO(ctx.cache, rawValue, cloneDao(dao));
+        setCachedDAO(ctx.cache, rawValue, cloneDao(dao), chainId, resolver);
 
         // Track DAO for completions
         setCompletionDAO(ctx.bindings, dao);
@@ -79,7 +84,7 @@ export const types: CustomArgTypes = {
       }
     },
     completions(ctx) {
-      return getDAOAppIdentifiers(ctx.bindings).map(fieldItem);
+      return appItems(ctx.bindings);
     },
   },
   repo: {
@@ -105,7 +110,7 @@ export const types: CustomArgTypes = {
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }
-      if (value.startsWith("0x") && value.length !== 66) {
+      if (value.startsWith("0x") && !isRoleHash(value)) {
         throw new ErrorException(
           `${name} must be a valid role hash (bytes32), got ${value}`,
         );

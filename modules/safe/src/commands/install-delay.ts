@@ -21,12 +21,14 @@ export default defineCommand({
   args: [
     {
       name: "cooldown",
+      explicitZero: true,
       type: "number",
       description:
         "Time a queued transaction must wait before execution, in time units (e.g. 1d)",
     },
     {
       name: "expiration",
+      explicitZero: true,
       type: "number",
       optional: true,
       description:
@@ -36,6 +38,7 @@ export default defineCommand({
   opts: [
     {
       name: "salt",
+      exactInteger: true,
       type: "number",
       description: "Deployment salt nonce (defaults to 0)",
     },

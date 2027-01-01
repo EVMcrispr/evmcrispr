@@ -60,6 +60,15 @@ describeCommand("act", {
     },
   ],
   errorCases: [
+    ...["2", "@num(1 + 1 / 1e20)"].map((mask) => ({
+      name: `rejects an invalid failure map of ${mask} for one call`,
+      script: `aragonosx:connect ${DAO_ADDRESS} (
+  aragonosx:act --allow-failure-map ${mask} (
+    aragonosx:grant EXECUTE on dao to ${TEST_ACCOUNT_ADDRESS}
+  )
+)`,
+      error: "--allow-failure-map",
+    })),
     {
       name: "fails outside a connect block",
       script: `aragonosx:act (

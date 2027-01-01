@@ -34,6 +34,7 @@ export default defineCommand({
     },
     {
       name: "proposalId",
+      exactInteger: true,
       type: "number",
       runtime: true,
       description: "Proposal id",

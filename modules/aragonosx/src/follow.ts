@@ -8,7 +8,7 @@ import {
   wallTime,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
-import { parseAbi, toEventSelector } from "viem";
+import { isHash, parseAbi, toEventSelector } from "viem";
 import type { GovernanceAdapter, ProposalReader } from "./plugins/types";
 
 const PROPOSAL_CREATED = toEventSelector(
@@ -25,17 +25,26 @@ export function createdProposal(
     address: plugin,
     topics: [PROPOSAL_CREATED],
   });
-  return created.length === 1 ? BigInt(created[0].topics[1]) : undefined;
+  const id = created.length === 1 ? created[0].topics[1] : undefined;
+  return id && isHash(id) ? BigInt(id) : undefined;
 }
 
 const PROPOSAL_EXECUTED = toEventSelector("ProposalExecuted(uint256)");
 
-/** Whether a proposal passed and executed in the transaction itself. */
-export const executedAtOnce = (receipt: unknown, plugin: Address): boolean =>
-  matchingLogs(receiptLogs(receipt), {
+/** A batch can execute an older proposal on the very same plugin. */
+export function executedAtOnce(receipt: unknown, plugin: Address): boolean {
+  const id = createdProposal(receipt, plugin);
+  if (id === undefined) return false;
+  return matchingLogs(receiptLogs(receipt), {
     address: plugin,
     topics: [PROPOSAL_EXECUTED],
-  }).length > 0;
+  }).some((log) => {
+    const executed = log.topics[1] ?? log.data;
+    return (
+      executed !== undefined && isHash(executed) && BigInt(executed) === id
+    );
+  });
+}
 
 /** "Proposal: raise the grants budget" when the metadata is words, and what
  *  it holds when it is an address of them (an IPFS URI). */

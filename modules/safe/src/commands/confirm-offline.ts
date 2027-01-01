@@ -87,7 +87,7 @@ export default defineCommand({
       { via: opts.via?.value },
     );
     const output = stringifySafeTransaction(signed);
-    bindSafeOutput(module, variable, output);
+    bindSafeOutput(module, variable, output, interpreters.simulation);
     report.exact("Signed Safe transaction", output);
   },
 });

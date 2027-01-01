@@ -27,6 +27,7 @@ import { signableTitle } from "../utils/sign";
 import {
   contentMessageSignable,
   expectHash,
+  hasSimulatedConfirmation,
   type SafeSignable,
   transactionSignable,
 } from "../utils/signables";
@@ -61,6 +62,7 @@ export default defineCommand({
     },
     {
       name: "nonce",
+      exactInteger: true,
       type: "number",
       description:
         "Safe nonce for a command block (defaults to the next free service nonce), or of the pending transaction to cancel",
@@ -159,20 +161,29 @@ export default defineCommand({
           `Safe nonce ${signable.tx.nonce} is already consumed (current on-chain nonce ${chainNonce})`,
         );
     }
-    // JSON that already carries signatures is posted as it is: posting adds
-    // none, and its signers were reviewed when they signed. Otherwise the
-    // wallet signs, as an owner or a delegate, and is reviewed.
-    const proposedBy = signable.signatures.length
-      ? undefined
-      : await resolveProposer(module, safe, opts.via?.value);
-    await gateSignable(module, signable, opts, "safe:propose", {
+    // Only postable signatures avoid a new wallet request. An incomplete
+    // owner Safe signature still requires review before signing.
+    const simulatedConfirmation =
+      interpreters.simulation && hasSimulatedConfirmation(proposal);
+    const proposedBy =
+      signable.signatures.length || simulatedConfirmation
+        ? undefined
+        : await resolveProposer(module, safe, opts.via?.value);
+    const review = await gateSignable(module, signable, opts, "safe:propose", {
       report,
       competing: signable.kind === "transaction",
-      enforce: proposedBy !== undefined,
+      enforce: (review) =>
+        !simulatedConfirmation &&
+        !signable.signatures.some((s) => typeof s === "string") &&
+        !review.signatures.some(
+          (s) => s.type === "contract" && s.status === "valid",
+        ),
     });
     const task = await post(module, { interpreters, report }, signable, {
       origin: opts.origin?.value ?? "evmcrispr",
       executionPlan: smartPlanFor(actions),
+      reviewedSignatures: review.signatures,
+      simulatedConfirmation,
       via: opts.via?.value,
       proposedBy,
     });

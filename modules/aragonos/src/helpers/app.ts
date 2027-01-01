@@ -2,7 +2,9 @@ import {
   defineHelper,
   ErrorException,
   address as evmlAddress,
+  Num,
 } from "@evmcrispr/sdk";
+import { isAddress } from "viem";
 import type AragonOS from "..";
 import { countApps, getKernel, resolveApp } from "../dao";
 
@@ -36,12 +38,17 @@ export default defineHelper({
       );
     }
 
-    const index = rawIndex === undefined ? 0 : Number(rawIndex);
-    if (!Number.isInteger(index) || index < 0) {
+    const exact = Num(rawIndex ?? 0);
+    const index = exact.toNumber();
+    if (!exact.isInteger() || !Number.isSafeInteger(index) || index < 0) {
       throw new ErrorException(
-        `@app() index must be a non-negative integer, got ${rawIndex}`,
+        `@app() index must be a non-negative safe integer, got ${exact.isInteger() ? exact.toBigInt() : exact.toFractionString()}`,
       );
     }
+    if (index !== 0 && isAddress(appName))
+      throw new ErrorException(
+        "@app() cannot select another index by address. Specify an app name",
+      );
 
     const app = resolveApp(dao, appName, index);
     if (!app) {

@@ -22,6 +22,7 @@ export default defineCommand({
   opts: [
     {
       name: "salt",
+      exactInteger: true,
       type: "number",
       description: "Deployment salt nonce (defaults to 0)",
     },

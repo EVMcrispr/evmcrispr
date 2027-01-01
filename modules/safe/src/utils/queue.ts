@@ -18,7 +18,13 @@ import type { Address } from "viem";
 import { type Hex, isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
 import { safeDeployment } from "../addresses";
-import { resolveOwnerPath, signsAlone, signThrough } from "./nested";
+import {
+  NotOwner,
+  previewThrough,
+  resolveOwnerPath,
+  signsAlone,
+  signThrough,
+} from "./nested";
 import { safeUint } from "./offline";
 import type { PendingSafe } from "./pending";
 import {
@@ -111,7 +117,7 @@ export async function resolveProposer(
       path: await resolveOwnerPath(module, safe, account, via),
     };
   } catch (e) {
-    if (via) throw e;
+    if (via || !(e instanceof NotOwner)) throw e;
   }
   const [delegation] = await activeDelegations(
     module,
@@ -142,6 +148,8 @@ export async function postToService(
     commandName,
     origin,
     executionPlan,
+    simulatedConfirmation,
+    reviewedSignatures,
     via,
     proposedBy,
     task,
@@ -149,6 +157,10 @@ export async function postToService(
     commandName: string;
     origin: string;
     executionPlan?: SmartBatchPlan;
+    simulatedConfirmation?: boolean;
+    reviewedSignatures?: Awaited<
+      ReturnType<typeof reviewSafeSignable>
+    >["signatures"];
     via?: Address;
     proposedBy?: Proposer;
     task: Task;
@@ -156,22 +168,18 @@ export async function postToService(
 ): Promise<Phrase> {
   const { chainId, safe } = signable;
   const client = await module.getClient();
-  if (interpreters.simulation)
-    return proposeInSimulation(module, interpreters, signable, {
-      commandName,
-      via,
-      proposedBy,
-    });
   const postable: { owner: Address; signature: Hex }[] = [];
   let pending = 0;
   if (signable.signatures.length) {
-    const report = await reviewSafeSignable(signable, client);
+    const checks =
+      reviewedSignatures ??
+      (await reviewSafeSignable(signable, client)).signatures;
     for (const s of await signableSigners(signable)) {
       if (typeof s.signature === "string") {
         postable.push({ owner: s.owner, signature: s.signature });
         continue;
       }
-      const check = report.signatures.find(
+      const check = checks.find(
         (c) => c.type === "contract" && isAddressEqual(c.owner, s.owner),
       );
       if (check?.status === "valid")
@@ -181,6 +189,20 @@ export async function postToService(
         });
       else pending++;
     }
+  }
+  if (interpreters.simulation) {
+    if (postable.length || simulatedConfirmation) {
+      recordSimulated(module, signable);
+      return phrase("Proposed with the signatures it carries. $next", {
+        next: NOTHING_POSTED,
+      });
+    }
+    return proposeInSimulation(module, interpreters, signable, {
+      commandName,
+      executionPlan,
+      via,
+      proposedBy,
+    });
   }
   if (postable.length === 0 && proposedBy?.kind === "delegate") {
     if (signable.kind !== "transaction")
@@ -294,22 +316,23 @@ async function proposeInSimulation(
   signable: SafeSignable,
   {
     commandName,
+    executionPlan,
     via,
     proposedBy,
-  }: { commandName: string; via?: Address; proposedBy?: Proposer },
+  }: {
+    commandName: string;
+    executionPlan?: SmartBatchPlan;
+    via?: Address;
+    proposedBy?: Proposer;
+  },
 ): Promise<Phrase> {
   const { safe } = signable;
-  if (signable.signatures.length) {
-    recordSimulated(module, signable);
-    return phrase("Proposed with the signatures it carries. $next", {
-      next: NOTHING_POSTED,
-    });
-  }
   if (proposedBy?.kind === "delegate") {
     if (signable.kind !== "transaction")
       throw new ErrorException(
         "a delegate cannot propose a Safe message: the service takes messages signed by an owner only",
       );
+    await previewThrough(module, interpreters, signable, [safe], executionPlan);
     recordSimulated(module, signable);
     return phrase(
       "Proposed as a delegate of $delegator, with no confirmation. $next",
@@ -325,6 +348,7 @@ async function proposeInSimulation(
     throw new ErrorException(
       `owner Safe ${path[1]} needs more signatures than yours, so it cannot propose alone: prepare the item with safe:propose-offline, collect the signatures with safe:confirm-offline, then post it with safe:propose`,
     );
+  await previewThrough(module, interpreters, signable, path, executionPlan);
   recordSimulated(module, signable);
   const owner = path[1] ?? account;
   await confirmInSimulation(module, interpreters, signable, owner, commandName);
@@ -380,6 +404,7 @@ export async function confirmThroughPath(
   // wallet's signature would fill is confirmed on the fork.
   if (interpreters.simulation && proposal) recordSimulated(module, signable);
   if (interpreters.simulation && (await signsAlone(client, path))) {
+    await previewThrough(module, interpreters, signable, path);
     const owner = path[1] ?? (await module.getConnectedAccount(true));
     await confirmInSimulation(
       module,

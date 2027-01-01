@@ -36,6 +36,23 @@ describeCommand("propose", {
   preamble: `${PREAMBLE}\naragonosx:connect ${DAO_ADDRESS} (`,
   cases: [
     {
+      name: "cuts a calculated remainder from a nonzero timestamp",
+      script: `aragonosx:propose token-voting --start @num(1893456000 + 1 / 1e20) (
+  ${INNER_SCRIPT}
+)
+)`,
+      expectedActions: [
+        {
+          to: TOKEN_VOTING_PLUGIN,
+          data: encodeFunctionData({
+            abi: TOKEN_VOTING_ABI,
+            functionName: "createProposal",
+            args: ["0x", INNER_ACTIONS, 0n, 1893456000n, 0n, 0, false],
+          }),
+        },
+      ],
+    },
+    {
       name: "creates an immediate proposal on the admin plugin",
       script: `aragonosx:propose admin --metadata "ipfs://QmTest" (
   ${INNER_SCRIPT}
@@ -122,6 +139,29 @@ describeCommand("propose", {
     },
   ],
   errorCases: [
+    ...[
+      ["admin --try-execution false", "immediately"],
+      ["token-voting --start 1893456000 --end 1893456000", "--end"],
+      ["multisig --start 1893456000 --end 1893455999", "--end"],
+      ["admin --allow-failure-map @num(1 + 1 / 1e20)", "--allow-failure-map"],
+      ["admin --allow-failure-map 2", "--allow-failure-map"],
+      ['admin --metadata "0xabc"', "whole bytes"],
+    ].map(([options, error]) => ({
+      name: `rejects ${options} before proposing`,
+      script: `aragonosx:propose ${options} (
+  ${INNER_SCRIPT}
+)
+)`,
+      error,
+    })),
+    ...["start", "end"].map((date) => ({
+      name: `does not round a fractional --${date} to the plugin default`,
+      script: `aragonosx:propose token-voting --${date} @num(1 / 2) (
+  ${INNER_SCRIPT}
+)
+)`,
+      error: `--${date} must not round to zero`,
+    })),
     {
       name: "rejects --vote on a multisig plugin",
       script: `aragonosx:propose multisig --vote yes (

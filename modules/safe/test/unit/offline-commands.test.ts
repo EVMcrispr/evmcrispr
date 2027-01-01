@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   type Action,
   BindingsSpace,
+  type BlockExpressionNode,
   isTransactionAction,
   isWalletAction,
+  type NodesInterpreters,
 } from "@evmcrispr/sdk";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import SafeProxy from "@safe-global/safe-smart-account/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json";
@@ -16,13 +18,24 @@ import {
   toHex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { isMultiSend, SAFE_SINGLETON } from "../../src/addresses";
+import type Safe from "../../src";
+import {
+  COMPATIBILITY_FALLBACK_HANDLER,
+  FALLBACK_HANDLER_STORAGE_SLOT,
+  isMultiSend,
+  SAFE_SINGLETON,
+} from "../../src/addresses";
+import { interpretSafeBlock } from "../../src/utils";
 import {
   exportSafeTransaction,
   importSafeTransaction,
 } from "../../src/utils/offline";
 import { safeAbi } from "../../src/utils/reads";
-import { getSafeTxTypedData, hashSafeTx } from "../../src/utils/safeTx";
+import {
+  buildSafeTx,
+  getSafeTxTypedData,
+  hashSafeTx,
+} from "../../src/utils/safeTx";
 import { parseSafeSignable, signingBytes } from "../../src/utils/signables";
 
 evml.use({ name: "safe", load: () => import("../../src/index") });
@@ -40,7 +53,12 @@ let parentOwners: `0x${string}`[] | undefined;
 /** Safes other than `safe`, by lowercase address: owner Safes of it. */
 let ownerSafes: Map<
   string,
-  { owners: `0x${string}`[]; threshold: bigint; nonce?: bigint }
+  {
+    owners: `0x${string}`[];
+    threshold: bigint;
+    nonce?: bigint;
+    version?: string;
+  }
 >;
 /** Contracts with code that are not Safes, by lowercase address. */
 let notSafes: Set<string>;
@@ -48,6 +66,7 @@ let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 const transport = custom({
   async request({ method, params }) {
     if (method === "eth_chainId") return toHex(chainId);
+    if (method === "eth_blockNumber") return "0x12";
     if (method === "eth_getBlockByNumber")
       return {
         number: "0x10",
@@ -60,6 +79,22 @@ const transport = custom({
     const isSafe =
       typeof address === "string" &&
       (ownerSafes.has(address.toLowerCase()) || address.toLowerCase() === safe);
+    if (
+      method === "eth_getStorageAt" &&
+      isSafe &&
+      slot === FALLBACK_HANDLER_STORAGE_SLOT
+    ) {
+      const ownerVersion =
+        ownerSafes.get(address.toLowerCase())?.version ?? version;
+      return toHex(
+        BigInt(
+          ownerVersion === "1.5.0"
+            ? COMPATIBILITY_FALLBACK_HANDLER
+            : "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99",
+        ),
+        { size: 32 },
+      );
+    }
     if (method === "eth_getStorageAt")
       return isSafe && BigInt(slot ?? 1) === 0n
         ? toHex(BigInt(SAFE_SINGLETON), { size: 32 })
@@ -78,7 +113,7 @@ const transport = custom({
     if (method !== "eth_call") throw new Error(`Unexpected RPC ${method}`);
     const { functionName, args } = decodeFunctionData({ abi: safeAbi, data });
     const result = {
-      VERSION: version,
+      VERSION: other?.version ?? version,
       approvedHashes: approvals.has(String(args?.[0]).toLowerCase()) ? 1n : 0n,
       nonce: other ? (other.nonce ?? 0n) : nonce,
       getThreshold: other ? other.threshold : threshold,
@@ -156,6 +191,181 @@ describe("Safe > flows without the Safe Transaction Service", () => {
     const calls = fetchSpy.mock.calls.length;
     fetchSpy.mockRestore();
     expect(calls).toBe(0);
+  });
+
+  it("previews the same Safe proposal the wallet would sign without requesting a signature", async () => {
+    const sender = accounts[0].address;
+    const script = `load safe
+safe:propose ${safe} (
+  send ${target} --value 12
+) --nonce 7`;
+    const preview: Action[] = [];
+    const interpreter = new Interpreter(evml.registry, {
+      account: sender,
+      chainId,
+      transports: { [chainId]: transport },
+    });
+    interpreter.registerActionObserver((action) => preview.push(action));
+    await interpreter.interpret(
+      script,
+      async (action) => {
+        if (!("method" in action) || action.method !== "sim_setStorageAt")
+          throw new Error("Unexpected request during simulation");
+        approvals.add(sender.toLowerCase());
+      },
+      { simulation: true },
+    );
+    expect(preview).toHaveLength(1);
+    const [request] = preview;
+    if (!isWalletAction(request)) throw new Error("Expected a signing request");
+    expect(request.method).toBe("eth_signTypedData_v4");
+    expect(request.params[0]).toBe(sender);
+    const typed = JSON.parse(String(request.params[1]));
+    expect(typed.domain.verifyingContract).toBe(safe);
+    expect(Number(typed.domain.chainId)).toBe(chainId);
+    expect(typed.message.to).toBe(target);
+    expect(BigInt(typed.message.value)).toBe(12n);
+    expect(BigInt(typed.message.nonce)).toBe(7n);
+    approvals.clear();
+    const sent: Action[] = [];
+    await expect(
+      interpreter.interpret(script, async (action) => {
+        sent.push(action);
+        throw new Error("Stop before signing");
+      }),
+    ).rejects.toThrow();
+    expect(sent).toEqual([request]);
+  });
+
+  it("reuses only the simulated confirmation bound to the signed variable", async () => {
+    const sender = accounts[0].address;
+    const interpreter = new Interpreter(evml.registry, {
+      account: sender,
+      chainId,
+      transports: { [chainId]: transport },
+    });
+    const preview: Action[] = [];
+    interpreter.registerActionObserver((action) => preview.push(action));
+    let writes = 0;
+    await interpreter.interpret(
+      `load safe
+safe:propose-offline $tx ${safe} (
+  send ${target} --value 12
+) --nonce 7
+safe:confirm-offline $signed ${safe} $tx
+safe:propose ${safe} $signed
+safe:propose ${safe} $tx`,
+      async (action) => {
+        if (!("method" in action) || action.method !== "sim_setStorageAt")
+          throw new Error("Unexpected request during simulation");
+        writes++;
+        approvals.add(sender.toLowerCase());
+      },
+      { simulation: true },
+    );
+    expect(preview).toHaveLength(2);
+    expect(writes).toBe(2);
+  });
+
+  it("preserves the outer Safe when a smart block fails before entering", async () => {
+    const interpreter = new Interpreter(evml.registry, {
+      account: accounts[0].address,
+      transports: { [chainId]: transport },
+    });
+    interpreter.switchChainId(chainId);
+    await interpreter.interpret("load safe");
+    const module = interpreter.getModule("safe") as Safe;
+    module.pushSafe(safe);
+    await expect(
+      interpretSafeBlock(
+        module,
+        target,
+        { smart: true } as BlockExpressionNode,
+        "safe:propose-offline",
+        {} as NodesInterpreters,
+        { salt: "0x12" },
+      ),
+    ).rejects.toThrow("--salt must be bytes32");
+    expect(module.currentSafe).toBe(safe);
+  });
+
+  it("takes the new Safe owner from an earlier smart call", async () => {
+    const { actions } = await run(`batch !(
+  exec ${target} "read() returns (address)" -> [$owner]
+  safe:add-owner $owner --threshold 1
+)`);
+    expect(actions).toMatchObject([
+      {
+        type: "smartBatch",
+        plan: {
+          steps: [
+            { kind: "composable" },
+            {
+              kind: "composable",
+              reads: [{ name: "owner", step: 0, word: 0 }],
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("reads the connected Safe's owners when the argument is omitted", async () => {
+    ownerSafes.set(accounts[0].address.toLowerCase(), {
+      owners: [accounts[2].address],
+      threshold: 1n,
+    });
+    const { binding } = await run("set [$owner] @safe:owners()", 0, false);
+    expect(binding("$owner")).toBe(accounts[2].address);
+  });
+
+  it("reads the explicitly named Safe instead of the connected account", async () => {
+    ownerSafes.set(accounts[0].address.toLowerCase(), {
+      owners: [accounts[2].address],
+      threshold: 1n,
+      nonce: 23n,
+    });
+    const { binding } = await run(
+      `set [$owner] @safe:owners(${safe})`,
+      0,
+      false,
+    );
+    expect(binding("$owner")).toBe(accounts[0].address);
+  });
+
+  it("explains why a non-owner cannot complete a transaction by sending it", async () => {
+    threshold = 1n;
+    await expect(run(`safe:execute ${safe} ${block}`, 2)).rejects.toThrow(
+      "is not an owner of this Safe",
+    );
+  });
+
+  it("will not prepare a proposal after an untracked change to the Safe", async () => {
+    threshold = 1n;
+    const tx = buildSafeTx(
+      [{ to: target, operation: 1, data: "0x12345678" }],
+      nonce,
+    );
+    const json = exportSafeTransaction(chainId, safe, tx, []);
+    await expect(
+      run(
+        `safe:execute ${safe} ${JSON.stringify(json)} --allow-delegate-call-to ${target}
+safe:propose-offline $next ${safe} ${block}`,
+        0,
+        false,
+      ),
+    ).rejects.toThrow("cannot be told before it runs");
+  });
+
+  it("does not use a configured Safe service key while editing", async () => {
+    const workspace = evml
+      .with({ transports: { [chainId]: transport }, chainId })
+      .workspace();
+    await workspace.prewarm(`load safe
+set $safe:serviceUrl "https://service.test"
+set $safe:apiKey "preview-test"
+set $delegates @safe:delegates(${safe})`);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("flow 1: executes a threshold-one block directly", async () => {
@@ -636,6 +846,52 @@ safe:propose-offline $approval ${ownerSafe} (
     );
   });
 
+  it("does not mistake an ambiguous proposal for a delegate proposal", async () => {
+    const b = "0x4444444444444444444444444444444444444444";
+    const c = "0x5555555555555555555555555555555555555555";
+    parentOwners = [b, c];
+    for (const owner of parentOwners)
+      ownerSafes.set(owner, { owners: [accounts[2].address], threshold: 1n });
+    await expect(run(`safe:propose ${safe} "Hello"`, 2)).rejects.toThrow(
+      "several owner Safes",
+    );
+  });
+
+  it("keeps both routes when two owners share a nested owner Safe", async () => {
+    const b = "0x4444444444444444444444444444444444444444";
+    const c = "0x5555555555555555555555555555555555555555";
+    const common = "0x6666666666666666666666666666666666666666";
+    parentOwners = [b, c];
+    for (const owner of parentOwners)
+      ownerSafes.set(owner, { owners: [common], threshold: 1n });
+    ownerSafes.set(common, { owners: [accounts[2].address], threshold: 1n });
+    const prepared = await prepare();
+    await expect(confirmOffline(prepared, 2)).rejects.toThrow(
+      "several owner Safes",
+    );
+    const via = await run(
+      `safe:confirm-offline $out ${safe} ${JSON.stringify(prepared)} --via ${c}`,
+      2,
+    );
+    expect(JSON.parse(via.binding("$out")).signatures[0]).toMatchObject({
+      owner: c,
+      signatures: [{ owner: common }],
+    });
+  });
+
+  it("refuses an incompatible owner Safe before asking it for a signature", async () => {
+    const b = "0x4444444444444444444444444444444444444444";
+    parentOwners = [b, accounts[1].address];
+    ownerSafes.set(b, {
+      owners: [accounts[2].address],
+      threshold: 1n,
+      version: "1.5.0",
+    });
+    await expect(confirmOffline(await prepare(), 2)).rejects.toThrow(
+      "lacks the legacy EIP-1271 check",
+    );
+  });
+
   it("flow 7: owners sign a text message and read the dapp signature", async () => {
     const { binding } = await run(
       `safe:propose-offline $msg ${safe} "I agree to the terms"`,
@@ -654,6 +910,16 @@ safe:propose-offline $approval ${ownerSafe} (
     ).binding("$sig");
     expect(signature).toHaveLength(2 + 130 * 2);
     await expect(
+      run(
+        `safe:propose-offline $p ${safe} (
+  exec ${target} ping()
+  set $sig @safe:signature(${safe} ${JSON.stringify(signed)})
+)`,
+        0,
+        false,
+      ),
+    ).rejects.toThrow("batch");
+    await expect(
       run(`set $sig @safe:signature(${safe} ${JSON.stringify(unsigned)})`),
     ).rejects.toThrow("not ready");
     await expect(
@@ -670,6 +936,21 @@ safe:propose-offline $approval ${ownerSafe} (
         data: approve.data!,
       }).args[0],
     ).toBe(JSON.parse(signed).safeMessageHash);
+  });
+
+  it("does not round a fractional rejection nonce or threshold approval", async () => {
+    await expect(
+      run(
+        `safe:propose-offline $r ${safe} cancel --nonce @num(15 / 2)`,
+        0,
+        false,
+      ),
+    ).rejects.toThrow("--nonce");
+    await expect(
+      run(
+        `safe:confirm-onchain ${safe} (\n  safe:change-threshold 1\n) --allow-change-threshold-to @num(3 / 2)`,
+      ),
+    ).rejects.toThrow("--allow-change-threshold-to");
   });
 
   it("flow 9: prepares a rejection at a pending nonce", async () => {

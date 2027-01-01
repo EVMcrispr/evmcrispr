@@ -1,7 +1,11 @@
-import type { Action, TransactionAction } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import { Button, Overlay } from "@repo/ui";
 import { useEffect } from "react";
-import { chainLabel, shortAddress } from "../runs/action-summary";
+import {
+  chainLabel,
+  requestedSigner,
+  shortAddress,
+} from "../runs/action-summary";
 import { useActiveRun, useExecute } from "../runs/useRun";
 import { useWallet } from "../wallet/WalletContext";
 import { countActions } from "./ActionList";
@@ -10,35 +14,34 @@ import { closeReview } from "./surface";
 import type { Approval, Review as ReviewState } from "./useReview";
 import { WhatChanged } from "./WhatChanged";
 
-function flattenActions(actions: Action[]): Action[] {
-  return actions.flatMap((action) =>
-    "type" in action && action.type === "batched" ? action.actions : [action],
-  );
-}
-
-function actionChainId(action: Action): number | undefined {
-  if (!("type" in action)) return (action as TransactionAction).chainId;
-  if (action.type === "batched" || action.type === "smartBatch")
-    return action.chainId;
-  return undefined;
-}
-
-/** Distinct chains the script's actions target, in execution order.
- *  Scripts can `switch` chains mid-run, so this is derived from the
- *  resolved actions rather than the wallet's current network. */
-function targetChainIds(actions: Action[]): number[] {
-  const ids: number[] = [];
+/** A batch's sender and chain are on the batch itself. Inner calls can
+ * omit both. A switch of chain or account can change either mid-script. */
+function targets(actions: Action[], wallet?: string) {
+  const chains = new Set<number>();
+  const senders = new Set<string>();
   for (const action of actions) {
-    const chainId = actionChainId(action);
-    if (chainId !== undefined && !ids.includes(chainId)) ids.push(chainId);
+    if (
+      "type" in action &&
+      (action.type === "rpc" || action.type === "terminal")
+    )
+      continue;
+    const plan = "executionPlan" in action ? action.executionPlan : undefined;
+    const chain =
+      ("chainId" in action ? action.chainId : undefined) ?? plan?.chainId;
+    const sender =
+      ("from" in action ? action.from : undefined) ??
+      requestedSigner(action) ??
+      wallet;
+    if (chain !== undefined) chains.add(chain);
+    if (sender) senders.add(sender.toLowerCase());
   }
-  return ids;
+  return { chainIds: [...chains], senders: [...senders] };
 }
 
 /** Where the simulated actions go, who sends them, and how many. */
 function Summary({ actions }: { actions: Action[] }) {
   const { address, chainName } = useWallet();
-  const chainIds = targetChainIds(flattenActions(actions));
+  const { chainIds, senders } = targets(actions, address);
   const count = countActions(actions);
   const facts = [
     {
@@ -50,7 +53,13 @@ function Summary({ actions }: { actions: Action[] }) {
             ? `${chainIds.length} networks`
             : chainLabel(chainIds[0]),
     },
-    { term: "From", value: shortAddress(address, "No wallet connected") },
+    {
+      term: "From",
+      value:
+        senders.length > 1
+          ? `${senders.length} accounts`
+          : shortAddress(senders[0] ?? address, "No wallet connected"),
+    },
     { term: "Total", value: `${count} action${count === 1 ? "" : "s"}` },
   ];
   return (
@@ -136,7 +145,7 @@ export function Review({
     (simulation.status === "idle" || simulation.status === "valid");
   const count = ready ? countActions(simulation.actions) : 0;
   const start = () => {
-    void execute(review.text);
+    void execute(review.text, ready ? wallet.address : undefined);
     closeReview();
     onRun();
   };

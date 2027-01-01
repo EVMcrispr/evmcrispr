@@ -2,7 +2,13 @@ import "../setup";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { stageTiming } from "@evmcrispr/sdk";
 import { TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
-import { progressOf, runBoxes } from "@evmcrispr/test-utils/evml";
+import {
+  evml,
+  pairLogs,
+  progressOf,
+  receiptFixture,
+  runBoxes,
+} from "@evmcrispr/test-utils/evml";
 import { type Address, type Hex, toEventSelector, toHex } from "viem";
 import {
   DAO_ADDRESS,
@@ -63,11 +69,37 @@ const multisig = (approvals: number) => [
 describe("Aragonosx > boxes", () => {
   const timing = { ...stageTiming };
   beforeAll(() => {
+    evml.use(receiptFixture);
     stageTiming.every = 5;
   });
   afterAll(() => {
     Object.assign(stageTiming, timing);
   });
+
+  for (const command of ["act", "propose admin"]) {
+    it(`keeps both inner receipt checks in ${command}`, async () => {
+      const script = `${PREAMBLE}
+load checked
+aragonosx:connect ${DAO_ADDRESS} (
+  aragonosx:${command} (
+    checked:pair
+  )
+)`;
+      const run = (failed?: bigint) =>
+        runBoxes(script, { logs: pairLogs(failed) });
+      await run();
+      await expect(run(1n)).rejects.toThrow("ExecutionFailure");
+      await expect(run(2n)).rejects.toThrow("ExecutionFailure");
+      const optional = script.replace(
+        `${command} (`,
+        `${command} --allow-failure-map 1 (`,
+      );
+      await runBoxes(optional, { logs: pairLogs(1n) });
+      await expect(runBoxes(optional, { logs: pairLogs(2n) })).rejects.toThrow(
+        "ExecutionFailure",
+      );
+    });
+  }
 
   it("fills a bar with the support of a token vote until it passes", async () => {
     let reads = 0;

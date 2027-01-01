@@ -72,6 +72,13 @@ export default defineCommand({
     }
 
     const factoryAddr = MINIME_TOKEN_FACTORIES.get(chainId)!;
+    // Validate the creation arguments before publishing an address or
+    // consuming a nonce. A refusal capture can continue with another token.
+    const create = encodeAction(
+      factoryAddr,
+      "createCloneToken(address,uint,string,uint8,string,bool) returns (address)",
+      [zeroAddress, 0, name, decimals, symbol, transferable],
+    );
     const newTokenAddress = await module.reserveNextAddress(factoryAddr);
 
     module.setVariable(variable, address(newTokenAddress));
@@ -83,15 +90,7 @@ export default defineCommand({
           address: newTokenAddress,
         }),
       )
-      .send(
-        "create the token",
-        encodeAction(
-          factoryAddr,
-          "createCloneToken(address,uint,string,uint8,string,bool) returns (address)",
-          [zeroAddress, 0, name, decimals, symbol, transferable],
-        ),
-        { noun: "creation" },
-      )
+      .send("create the token", create, { noun: "creation" })
       .send(
         "set its controller",
         encodeAction(newTokenAddress, "changeController(address)", [

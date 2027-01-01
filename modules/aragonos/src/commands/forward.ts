@@ -47,6 +47,8 @@ export default defineCommand({
     { forwarders = [], block },
     { opts, interpreters, report },
   ) {
+    if (!forwarders.length)
+      throw new ErrorException("forward requires at least one forwarder");
     const forwarderAppAddresses = forwarders.map((app) => {
       if (!isTagged(app) || app.kind !== "Address")
         throw new ErrorException("Expected a forwarder address");
@@ -62,7 +64,7 @@ export default defineCommand({
     const actions = await batchForwarderActions(
       module,
       blockActions,
-      forwarderAppAddresses.reverse(),
+      forwarderAppAddresses.toReversed(),
       opts.context?.value,
       opts["check-forwarder"],
     );

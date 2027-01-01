@@ -376,6 +376,12 @@ test("read_space never hands over a share's link or key", async () => {
 test("the host keeps an explanation to one plain line whatever it is handed, and refuses none or too much", async () => {
   const id = await make("x");
   host.beginTurn({ id: "t1", chatId: "c1", scope: id });
+  for (const explanation of [undefined, 1, ["changed"], {}])
+    expect(
+      await host.tools.applyWrite("y", { explanation } as never),
+    ).toMatchObject({
+      ok: false,
+    });
   for (const explanation of ["", " \n\u200b", "x".repeat(201)])
     expect(await host.tools.applyWrite("y", { explanation })).toMatchObject({
       ok: false,

@@ -175,6 +175,9 @@ describe("Completions – aragonos commands", () => {
       expect(fieldItems.length).to.be.greaterThan(0);
       expect(hasLabel(fieldItems, "kernel")).to.be.true;
       expect(hasLabel(fieldItems, "acl")).to.be.true;
+      expect(
+        fieldItems.find((item) => item.label === "acl")?.insertText,
+      ).to.equal("@aragonos:app(acl)");
     });
 
     it("grant ROLE on @app(acl) to <cursor> should show address-compatible items for grantee", async () => {

@@ -1,4 +1,9 @@
-import type { Action, PlainCall, Stage } from "@evmcrispr/sdk";
+import type {
+  Action,
+  PlainCall,
+  Stage,
+  TransactionAction,
+} from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 
 /** Options collected by `propose` and handed to the adapter. */
@@ -34,7 +39,7 @@ export interface GovernanceAdapter {
     plugin: Address,
     actions: PlainCall[],
     opts: ProposeOpts,
-  ): Action[];
+  ): TransactionAction[];
   /** Absent for a plugin whose proposals are not followed. */
   readProposal?: ProposalReader;
   /** Its proposals execute in the call that creates them. */
@@ -56,9 +61,12 @@ export interface GovernanceAdapter {
   ): Action[];
 }
 
-export const VOTE_OPTIONS: Record<string, number> = {
-  none: 0,
-  abstain: 1,
-  yes: 2,
-  no: 3,
-};
+export const VOTE_OPTIONS: Record<string, number> = Object.assign(
+  Object.create(null),
+  {
+    none: 0,
+    abstain: 1,
+    yes: 2,
+    no: 3,
+  },
+);

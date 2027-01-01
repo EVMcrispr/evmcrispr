@@ -1,4 +1,9 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  phrase,
+  withReceiptChecks,
+} from "@evmcrispr/sdk";
 import type Governor from "..";
 import { proposalName } from "../follow";
 import {
@@ -39,7 +44,7 @@ export default defineCommand({
     },
     { interpreters, report },
   ) {
-    const { targets, values, calldatas, totalValue } =
+    const { inner, targets, values, calldatas, totalValue } =
       await collectBlockActions("execute", actions, interpreters, {
         module,
         sender: await governorExecutor(module, governor),
@@ -59,6 +64,6 @@ export default defineCommand({
           proposal: proposalName(description),
         }),
       )
-      .send("execute", action, { noun: "execution" });
+      .send("execute", withReceiptChecks(action, inner), { noun: "execution" });
   },
 });

@@ -74,6 +74,14 @@ describeCommand("forward", {
   ],
   errorCases: [
     {
+      name: "requires a forwarder before collecting calls",
+      script: `forward (
+ exec ${DAO.acl} "foo()"
+)
+)`,
+      error: "at least one forwarder",
+    },
+    {
       name: "should fail when forwarding actions through invalid forwarder addresses",
       script: `forward false 0xab123cd1231255ab45323de234223422a12312321abaceff (
       grant CREATE_PAYMENTS_ROLE on @app(finance) to @app(tollgate.open)

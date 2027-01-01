@@ -31,6 +31,8 @@ acl:schedule <manager> <target> <signature> [...params]
 
 <!-- HAND-WRITTEN -->
 
+Omit `--when` or use `--when 0` for the earliest allowed time. A nonzero calculation that would round to zero is rejected.
+
 ## Examples
 
 ```evml

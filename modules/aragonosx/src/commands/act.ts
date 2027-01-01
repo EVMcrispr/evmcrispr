@@ -4,12 +4,13 @@ import {
   defineCommand,
   ErrorException,
   phrase,
+  withReceiptChecks,
 } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { isHex, stringToHex } from "viem";
 import type AragonOSx from "..";
 import { DAO_ABI } from "../abis";
-import { abiAction } from "../utils/encode";
+import { abiAction, failureMap, requiredCalls } from "../utils/encode";
 
 const ZERO_CALL_ID = `0x${"0".repeat(64)}` as Hex;
 
@@ -32,6 +33,7 @@ export default defineCommand({
     },
     {
       name: "allow-failure-map",
+      exactInteger: true,
       type: "number",
       description: "Bitmap of actions allowed to fail (default none)",
     },
@@ -46,6 +48,14 @@ export default defineCommand({
     });
 
     const osxActions = asCalls(blockActions, "act");
+    const allowFailureMap = failureMap(
+      opts["allow-failure-map"],
+      osxActions.length,
+    );
+    if (allowFailureMap)
+      report.warn(
+        "Some calls may fail. Check the DAO execution receipt before relying on their results.",
+      );
 
     let callId = ZERO_CALL_ID;
     if (opts["call-id"]?.value) {
@@ -69,13 +79,14 @@ export default defineCommand({
       .task(phrase("Act as the DAO $address", { address: dao.address }))
       .send(
         "make the calls",
-        abiAction(dao.address, DAO_ABI, "execute", [
-          callId,
-          osxActions,
-          opts["allow-failure-map"]
-            ? BigInt(String(opts["allow-failure-map"]))
-            : 0n,
-        ]),
+        withReceiptChecks(
+          abiAction(dao.address, DAO_ABI, "execute", [
+            callId,
+            osxActions,
+            allowFailureMap,
+          ]),
+          requiredCalls(blockActions, allowFailureMap),
+        ),
         { noun: "execution" },
       );
   },

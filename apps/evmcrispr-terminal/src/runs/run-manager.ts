@@ -88,6 +88,8 @@ type Refusal =
 
 export interface StartOptions {
   mode: "real" | "simulated";
+  /** The wallet on the review screen. Null means disconnected. */
+  reviewedAccount?: string | null;
   stdin?: string;
   /** The text the caller has on display. The run is refused ("changed")
    *  unless that is the script, so what was shown is what runs. */
@@ -602,6 +604,14 @@ export function createRunManager(deps: RunDeps): RunManager {
     const ended = (async (): Promise<RunStatus> => {
       try {
         const wallet = await deps.wallet();
+        if (
+          options.reviewedAccount !== undefined &&
+          (wallet.address?.toLowerCase() ?? null) !==
+            (options.reviewedAccount?.toLowerCase() ?? null)
+        )
+          throw new Error(
+            "The wallet account changed. Review the script again.",
+          );
         if (!real) {
           const result = await Promise.race([
             evml

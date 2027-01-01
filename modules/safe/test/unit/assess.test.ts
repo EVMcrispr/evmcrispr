@@ -145,6 +145,30 @@ describe("Safe > utils > assess", () => {
     expect(blocked({ ...tx, data: "0xdeadbeef" })).to.eql(["delegatecall"]);
   });
 
+  it("recognizes upper-case Safe management and batch selectors", () => {
+    const upper = (tx: SafeTx): SafeTx => ({
+      ...tx,
+      data: `0x${tx.data.slice(2).toUpperCase()}`,
+    });
+    const add = self("addOwnerWithThreshold", [C, 2n]);
+    for (const tx of [txOf([add]), txOf([transfer, add])]) {
+      expect(blocked(upper(tx))).to.eql(["new-owners"]);
+    }
+    const migration = txOf([
+      {
+        to: D.migration,
+        operation: 1,
+        data: toFunctionSelector("migrateL2WithFallbackHandler()"),
+      },
+    ]);
+    expect(assess(upper(migration))).to.eql(assess(migration));
+  });
+
+  it("does not announce an upgrade from unrecognized migration calldata", () => {
+    const tx = txOf([{ to: D.migration, operation: 1, data: "0xdeadbeef" }]);
+    expect(checks(tx)).to.eql(["unverified-call"]);
+  });
+
   it("judges owner changes by their net effect on the current owners", () => {
     // Adding C at the current threshold only needs C.
     const add = txOf([self("addOwnerWithThreshold", [C, 2n])]);
@@ -303,6 +327,35 @@ describe("Safe > utils > assess", () => {
     expect(assessCompeting(SAFE, tx, undefined)[0].severity).to.equal("notice");
   });
 
+  it("flags only the signatures that cannot count", () => {
+    const findings = assessReviewState({
+      readiness: "ready",
+      chain: { nonce: "3" },
+      signatures: [
+        { owner: A, status: "valid" },
+        { owner: B, status: "invalid" },
+        { owner: C, status: "not-owner" },
+      ],
+    });
+    expect(findings.map((f) => f.message)).to.eql([
+      `the signature of ${B} is invalid; it is not counted`,
+      `the signature of ${C} is not-owner; it is not counted`,
+    ]);
+  });
+
+  it("warns about a future nonce only when earlier transactions are pending", () => {
+    const report = { chain: { nonce: "3" }, signatures: [] };
+    expect(assessReviewState({ ...report, readiness: "ready" })).to.eql([]);
+    expect(assessReviewState({ ...report, readiness: "future-nonce" })).to.eql([
+      {
+        check: "future-nonce",
+        severity: "notice",
+        message:
+          "its nonce is ahead of the on-chain nonce 3: earlier transactions must execute first",
+      },
+    ]);
+  });
+
   it("refuses a consumed nonce with no way around it", () => {
     const [finding] = assessReviewState({
       readiness: "nonce-consumed",
@@ -396,6 +449,13 @@ describe("Safe > utils > assess", () => {
       expect(executor.decoded.calls![1].decoded.signature).to.equal(
         "addOwnerWithThreshold(address,uint256)",
       );
+    });
+
+    it("keeps the same owner check with uppercase executor calldata", () => {
+      const tx = smart([call(targetParam(SAFE), addOwner)]);
+      expect(
+        blocked({ ...tx, data: `0x${tx.data.slice(2).toUpperCase()}` }),
+      ).to.eql(["new-owners"]);
     });
 
     it("sees through runtime conditions with an empty fallback", () => {

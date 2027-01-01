@@ -34,7 +34,8 @@ export default defineHelper({
       optional: true,
     },
   ],
-  async run(module: AragonOS, { ensName: { value: ensName } }) {
+  async run(module: AragonOS, { ensName: { value }, extra }) {
+    const ensName = extra === undefined ? value : `${value}.${extra.value}`;
     const customENSResolver = module.getConfigBinding("ensResolver");
     const name = await _aragonEns(
       ensName,

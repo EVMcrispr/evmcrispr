@@ -1,5 +1,10 @@
 import type { Abi } from "@evmcrispr/sdk";
-import { AddressMap, fetchAbi, rethrowUnanswered } from "@evmcrispr/sdk";
+import {
+  AddressMap,
+  AddressSet,
+  fetchAbi,
+  rethrowUnanswered,
+} from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   getContractAddress,
@@ -218,13 +223,7 @@ export function hasPermissionManager(
   entity: Entity,
   roleNameOrHash: string,
 ): boolean {
-  const role = getPermission(dao, entity, roleNameOrHash);
-
-  if (!role) {
-    return false;
-  }
-
-  return !!role.manager;
+  return getPermissionManager(dao, entity, roleNameOrHash) !== undefined;
 }
 
 export function getPermissionManager(
@@ -232,18 +231,15 @@ export function getPermissionManager(
   entity: Entity,
   roleNameOrHash: string,
 ): Address | undefined {
-  const role = getPermission(dao, entity, roleNameOrHash);
-
-  if (!role) {
-    return;
-  }
-
-  return role.manager;
+  const manager = getPermission(dao, entity, roleNameOrHash)?.manager;
+  return manager && manager !== zeroAddress ? manager : undefined;
 }
 
 export function cloneDao(dao: DaoContext): DaoContext {
-  return {
-    apps: structuredClone(dao.apps),
-    name: dao.name,
-  };
+  const apps = structuredClone(dao.apps);
+  // A structured clone turns an AddressSet into a plain, case-sensitive Set.
+  for (const app of apps)
+    for (const role of app.permissions.values())
+      role.grantees = new AddressSet(role.grantees);
+  return { apps, name: dao.name };
 }

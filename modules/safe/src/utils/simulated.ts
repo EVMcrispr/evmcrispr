@@ -1,5 +1,5 @@
 import type { NodesInterpreters } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, registerRelayHandler } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import {
   encodeAbiParameters,
@@ -10,6 +10,7 @@ import {
 } from "viem";
 import type Safe from "..";
 import { safeAbi } from "./reads";
+import { EXECUTION_FAILURE, EXECUTION_SUCCESS, executionEvent } from "./safeTx";
 import { type SafeSignable, signableHashes } from "./signables";
 import type { ServiceDelegate } from "./txService";
 
@@ -46,6 +47,31 @@ export function recordSimulated(module: Safe, signable: SafeSignable): void {
   );
   const hash = itemHash(signable);
   if (!queue.has(hash)) queue.set(hash, { signable, executed: false });
+  if (signable.kind !== "transaction") return;
+  // Building an execution can itself be part of a proposal. Only the
+  // emitting Safe's event consumes the queued item, even inside a batch.
+  registerRelayHandler(module, {
+    id: "safe:service",
+    sourceEvents: () => [
+      { topic: EXECUTION_SUCCESS },
+      { topic: EXECUTION_FAILURE },
+    ],
+    async parse(log, { srcChainId }) {
+      const event = executionEvent(log);
+      const item = event && queue.get(event.hash);
+      if (
+        item?.signable.kind === "transaction" &&
+        item.signable.chainId === srcChainId &&
+        isAddressEqual(item.signable.safe, log.address)
+      )
+        item.executed = true;
+      // The service only observes the execution. No delivery is needed.
+      return null;
+    },
+    async buildDelivery() {
+      return [];
+    },
+  });
 }
 
 /** The item with `hash` queued on the simulated service, if any. */
@@ -76,15 +102,6 @@ export const simulatedTransactions = (
       (!safe || isAddressEqual(item.signable.safe, safe)),
   );
 
-/** The simulated service saw `signable` executed. */
-export function markSimulatedExecuted(
-  module: Safe,
-  signable: SafeSignable,
-): void {
-  const item = queueOf(module)?.get(itemHash(signable));
-  if (item) item.executed = true;
-}
-
 const DELEGATES_KEY = "safe:service:delegates";
 
 /** What the simulation did to the service's delegates of one chain:
@@ -95,7 +112,7 @@ interface SimulatedDelegates {
   removed: Set<string>;
 }
 
-const delegationKey = (
+export const delegationKey = (
   d: Pick<ServiceDelegate, "safe" | "delegate" | "delegator">,
 ) => `${d.safe ?? ""}:${d.delegate}:${d.delegator}`.toLowerCase();
 
@@ -154,23 +171,19 @@ export function removeSimulatedDelegate(
 export async function withSimulatedDelegates(
   module: Safe,
   chainId: number,
-  query: { safe?: Address; delegate?: Address; delegator?: Address },
   real: () => Promise<ServiceDelegate[]>,
 ): Promise<ServiceDelegate[]> {
   const state = delegatesOf(module, chainId);
   if (!state) return real();
   const listed = await real().catch(() => []);
-  const matches = (d: ServiceDelegate) =>
-    (!query.safe || (d.safe !== null && isAddressEqual(d.safe, query.safe))) &&
-    (!query.delegate || isAddressEqual(d.delegate, query.delegate)) &&
-    (!query.delegator || isAddressEqual(d.delegator, query.delegator));
+  module.context?.signal?.throwIfAborted();
   const added = new Set(state.added.map(delegationKey));
   return [
     ...listed.filter((d) => {
       const key = delegationKey(d);
       return !state.removed.has(key) && !added.has(key);
     }),
-    ...state.added.filter(matches),
+    ...state.added,
   ];
 }
 

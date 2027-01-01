@@ -39,6 +39,16 @@ describeCommand("vote", {
   ],
   errorCases: [
     {
+      name: "never selects a proposal by rounding a fractional id",
+      script: `aragonosx:vote token-voting @num(3 + 1 / 1e20) yes\n)`,
+      error: "proposalId",
+    },
+    {
+      name: "checks inherited names as invalid options before encoding",
+      script: `aragonosx:vote token-voting 3 constructor\n)`,
+      error: "invalid vote option",
+    },
+    {
       name: "rejects voting on a multisig plugin",
       script: `aragonosx:vote multisig 3 yes\n)`,
       error: "doesn't support voting",

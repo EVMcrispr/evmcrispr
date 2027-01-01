@@ -11,13 +11,13 @@ import {
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { isAddress } from "viem";
 import type AragonOS from "..";
+import { type DaoContext, hasPermissionManager, resolveApp } from "../dao";
 import {
-  type DaoContext,
-  getPermissions,
-  hasPermissionManager,
-  resolveApp,
-} from "../dao";
-import { getAppRoles, getCompletionDAO, normalizeRole } from "../utils";
+  appItems,
+  getAppRoles,
+  getCompletionDAO,
+  normalizeRole,
+} from "../utils";
 import {
   getModuleDAO,
   isPermission,
@@ -133,11 +133,10 @@ export default defineCommand({
       if (!dao || !role) return [];
 
       const roleHash = normalizeRole(role);
-      return getPermissions(dao)
-        .filter(
-          ([, appPermissions]) => appPermissions.get(roleHash)?.grantees.size,
-        )
-        .map(([appIdentifier]) => fieldItem(appIdentifier));
+      return appItems(
+        ctx.bindings,
+        (permissions) => !!permissions.get(roleHash)?.grantees.size,
+      );
     },
     grantee: async (ctx) => {
       if (!ctx.resolveNode) return [];

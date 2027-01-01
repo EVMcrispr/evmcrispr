@@ -4,25 +4,22 @@ import {
   encodeAction,
   phrase,
 } from "@evmcrispr/sdk";
-import {
-  getAddress,
-  isAddressEqual,
-  keccak256,
-  sliceHex,
-  stringToHex,
-  zeroAddress,
-} from "viem";
+import { type Address, isAddressEqual, parseAbi, zeroAddress } from "viem";
 import type Safe from "..";
 import {
+  FALLBACK_HANDLER_STORAGE_SLOT,
   KNOWN_FALLBACK_HANDLERS,
   KNOWN_L2_SINGLETONS,
   safeDeployment,
 } from "../addresses";
-import { assertSafeVersion } from "../utils";
+import { assertSafeVersion, getSlotAddress } from "../utils";
+import { requireSafeCode } from "../utils/deployment";
 
-const FALLBACK_HANDLER_SLOT = keccak256(
-  stringToHex("fallback_manager.handler.address"),
-);
+const migrationAbi = parseAbi([
+  "function SAFE_SINGLETON() view returns (address)",
+  "function SAFE_L2_SINGLETON() view returns (address)",
+  "function SAFE_FALLBACK_HANDLER() view returns (address)",
+]);
 
 export default defineCommand({
   smartSupport: {
@@ -63,18 +60,9 @@ export default defineCommand({
       return;
     }
     const deployment = await safeDeployment(client);
-    const read = async (slot: `0x${string}`) =>
-      getAddress(
-        sliceHex(
-          (await client.getStorageAt({ address: safe, slot })) ??
-            `0x${"0".repeat(64)}`,
-          12,
-          32,
-        ),
-      );
     const [singleton, handler] = await Promise.all([
-      read(`0x${"0".repeat(64)}`),
-      read(FALLBACK_HANDLER_SLOT),
+      getSlotAddress(client, safe, "0x0"),
+      getSlotAddress(client, safe, FALLBACK_HANDLER_STORAGE_SLOT),
     ]);
     const l2 =
       opts.l2 ?? KNOWN_L2_SINGLETONS.some((a) => isAddressEqual(a, singleton));
@@ -84,6 +72,33 @@ export default defineCommand({
       !opts["keep-fallback-handler"] &&
       (isAddressEqual(handler, zeroAddress) ||
         KNOWN_FALLBACK_HANDLERS.some((a) => isAddressEqual(a, handler)));
+    const newSingleton = l2 ? deployment.l2Singleton : deployment.singleton;
+    await requireSafeCode(client, {
+      SafeMigration: deployment.migration,
+      [l2 ? "L2 singleton" : "singleton"]: newSingleton,
+      ...(resetHandler && { "fallback handler": deployment.fallbackHandler }),
+    });
+    // SafeMigration takes no arguments. Its constructor fixed the targets
+    // that the selected method will write to this Safe.
+    const checkTarget = async (
+      functionName: (typeof migrationAbi)[number]["name"],
+      expected: Address,
+    ) => {
+      const actual = await client.readContract({
+        address: deployment.migration,
+        abi: migrationAbi,
+        functionName,
+      });
+      if (!isAddressEqual(actual, expected))
+        throw new ErrorException(
+          `SafeMigration ${deployment.migration} sets ${functionName} to ${actual}, expected ${expected}.`,
+        );
+    };
+    await Promise.all([
+      checkTarget(l2 ? "SAFE_L2_SINGLETON" : "SAFE_SINGLETON", newSingleton),
+      resetHandler &&
+        checkTarget("SAFE_FALLBACK_HANDLER", deployment.fallbackHandler),
+    ]);
     const method = `${l2 ? "migrateL2" : "migrate"}${resetHandler ? "WithFallbackHandler" : "Singleton"}`;
     const keptHandler = phrase("$handler (kept)", { handler });
     const newHandler = phrase(
@@ -99,7 +114,7 @@ export default defineCommand({
           migration: deployment.migration,
           method,
           singleton,
-          newSingleton: l2 ? deployment.l2Singleton : deployment.singleton,
+          newSingleton,
           newHandler: resetHandler ? newHandler : keptHandler,
         },
       ),

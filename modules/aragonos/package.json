@@ -23,23 +23,23 @@
     },
     "./utils": {
       "bun": "./src/utils/index.ts",
-      "types": "./src/utils/index.ts",
-      "import": "./src/utils/index.ts"
+      "types": "./dist/utils/index.d.ts",
+      "import": "./dist/utils/index.js"
     },
     "./utils/*": {
       "bun": "./src/utils/*.ts",
-      "types": "./src/utils/*.ts",
-      "import": "./src/utils/*.ts"
+      "types": "./dist/utils/*.d.ts",
+      "import": "./dist/utils/*.js"
     },
     "./types": {
       "bun": "./src/types/index.ts",
-      "types": "./src/types/index.ts",
-      "import": "./src/types/index.ts"
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/types/index.js"
     },
     "./subgraph": {
       "bun": "./src/subgraph.ts",
-      "types": "./src/subgraph.ts",
-      "import": "./src/subgraph.ts"
+      "types": "./dist/subgraph.d.ts",
+      "import": "./dist/subgraph.js"
     }
   },
   "dependencies": {
@@ -59,7 +59,7 @@
   "scripts": {
     "lint": "biome check src",
     "type-check": "tsc -p tsconfig.json",
-    "build": "evmcrispr-build --bundle",
+    "build": "evmcrispr-build --bundle --splitting src/index.ts src/utils/*.ts src/types/index.ts src/subgraph.ts",
     "test:unit": "bun test --timeout 30000 ./test/unit",
     "test:integration": "bun test --timeout 30000 ./test/integration",
     "test:coverage": "bun test --timeout 30000 --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-skip-test-files ./test",

@@ -29,6 +29,8 @@ safe:install-delay <cooldown> [expiration]
 
 <!-- HAND-WRITTEN -->
 
+Use an explicit `0` for no cooldown or no expiration. A nonzero duration that would round to zero seconds is rejected.
+
 ## Examples
 
 Install a 24-hour timelock in front of the Safe:

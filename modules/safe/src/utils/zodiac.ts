@@ -12,6 +12,7 @@ import {
   toHex,
 } from "viem";
 import { MODULE_PROXY_FACTORY } from "../addresses";
+import { requireSafeCode } from "./deployment";
 
 /** First mastercopy candidate deployed on the current chain (candidates
  *  are ordered newest non-faulty version first). */
@@ -22,7 +23,12 @@ export const pickDeployedMastercopy = async (
 ): Promise<Address> => {
   for (const candidate of candidates) {
     const code = await client.getCode({ address: candidate });
-    if (code && code !== "0x") return candidate;
+    if (code && code !== "0x") {
+      await requireSafeCode(client, {
+        ModuleProxyFactory: MODULE_PROXY_FACTORY,
+      });
+      return candidate;
+    }
   }
   throw new ErrorNotFound(
     `no ${label} mastercopy is deployed on this chain (tried ${candidates.join(", ")})`,

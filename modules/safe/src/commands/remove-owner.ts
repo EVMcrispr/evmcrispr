@@ -21,6 +21,7 @@ export default defineCommand({
   opts: [
     {
       name: "threshold",
+      exactInteger: true,
       runtime: true,
       type: "number",
       description:

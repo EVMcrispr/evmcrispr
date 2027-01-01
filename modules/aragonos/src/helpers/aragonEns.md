@@ -29,6 +29,9 @@ print $addr
 
 <!-- HAND-WRITTEN -->
 
+The optional second argument is a suffix. `@aragonos:aragonEns(test aragonid.eth)`
+resolves the same name as `@aragonos:aragonEns(test.aragonid.eth)`.
+
 ## See Also
 
 - [@app](app.md) — resolve app addresses within a DAO

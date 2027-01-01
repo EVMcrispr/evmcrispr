@@ -97,7 +97,8 @@ export const batchForwarderActions = async (
 
   const client = await module.getClient();
 
-  for (const forwarderAddress of forwarders) {
+  const smart = getSmartCompileContext(module);
+  for (const [index, forwarderAddress] of forwarders.entries()) {
     script = encodeSmartCallScript(module, forwarderActions);
 
     if (checkForwarder && !(await isForwarder(forwarderAddress, client))) {
@@ -106,9 +107,14 @@ export const batchForwarderActions = async (
 
     const fee = await getForwarderFee(forwarderAddress, client);
 
-    if (fee) {
+    if (fee && (smart || fee[1] !== 0n)) {
       const [feeTokenAddress, quotedFee] = fee;
-      const smart = getSmartCompileContext(module);
+      // We wrap from the inside out. Only the last call is made by the
+      // sender. CallsScript cannot pass ETH or spend the sender's allowance.
+      if (index !== forwarders.length - 1)
+        throw new ErrorInvalid(
+          `cannot pay a fee to inner forwarder ${forwarderAddress}`,
+        );
       if (smart) {
         const token = smartReadOutput(
           module,
@@ -142,7 +148,7 @@ export const batchForwarderActions = async (
           },
         );
       }
-      const feeAmount = getSmartCompileContext(module)
+      const feeAmount = smart
         ? await snapshotSmartAmount(
             module,
             smartReadOutput(

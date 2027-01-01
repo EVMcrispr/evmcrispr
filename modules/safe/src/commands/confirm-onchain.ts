@@ -76,6 +76,7 @@ export default defineCommand({
     },
     {
       name: "nonce",
+      exactInteger: true,
       type: "number",
       description:
         "Safe nonce of the transaction a command block composes (defaults to the on-chain nonce, after the executions the script already collected)",

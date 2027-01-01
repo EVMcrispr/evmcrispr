@@ -173,6 +173,12 @@ test("Remove asks first, names the entry, and takes only it", async () => {
   await click(screen.getByText("Pasted a secret."));
   await more("Remove…");
   expect(revisions(space.timeline.getState())).toHaveLength(before);
+  await click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(revisions(space.timeline.getState())).toHaveLength(before);
+  await more("Remove…");
   const question = screen.getByRole("dialog");
   expect(question.textContent).toContain("Pasted a secret.");
   // What it does not reach is said, with what can be counted.

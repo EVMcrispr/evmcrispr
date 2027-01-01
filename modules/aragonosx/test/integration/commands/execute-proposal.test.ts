@@ -25,6 +25,11 @@ describeCommand("execute-proposal", {
   ],
   errorCases: [
     {
+      name: "never selects a proposal by rounding a fractional id",
+      script: `aragonosx:execute-proposal token-voting @num(3 + 1 / 1e20)\n)`,
+      error: "proposalId",
+    },
+    {
       name: "rejects executing on the admin plugin",
       script: `aragonosx:execute-proposal admin 3\n)`,
       error: "doesn't support explicit execution",

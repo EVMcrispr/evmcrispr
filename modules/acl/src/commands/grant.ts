@@ -40,6 +40,7 @@ export default defineCommand({
   opts: [
     {
       name: "delay",
+      explicitZero: true,
       runtime: true,
       type: "number",
       description:

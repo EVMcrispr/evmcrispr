@@ -15,7 +15,7 @@ export function resolveVoteSupport(value: unknown): number {
   value = unwrap(value);
   if (
     typeof value === "string" &&
-    VOTE_SUPPORT[value.toLowerCase()] !== undefined
+    Object.hasOwn(VOTE_SUPPORT, value.toLowerCase())
   ) {
     return VOTE_SUPPORT[value.toLowerCase()];
   }

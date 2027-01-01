@@ -1,6 +1,7 @@
 import type { Abi, BindingsManager } from "@evmcrispr/sdk";
 import {
   abiBindingKey,
+  actionFunction,
   address,
   BindingsSpace,
   defineCommand,
@@ -11,7 +12,7 @@ import {
   phrase,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
-import { getAbiItem, hexToString, namehash } from "viem";
+import { hexToString, namehash } from "viem";
 import type AragonOS from "..";
 import { type DaoContext, getKernel } from "../dao";
 import { _aragonEns } from "../helpers/aragonEns";
@@ -161,20 +162,8 @@ export default defineCommand({
 
     const { roles } = buildAppResource(appName, registry, abi);
     const kernel = getKernel(dao);
-    const initParams = params as any[];
-
-    const fnFragment = getAbiItem({
-      name: "initialize",
-      abi,
-    });
-
-    if (fnFragment?.type !== "function") {
-      throw new ErrorException(
-        `initialize function not found in ${identifier}`,
-      );
-    }
-
-    const encodedInitializeFunction = encodeCalldata(fnFragment, initParams);
+    const initializer = actionFunction(abi, "initialize", params.length);
+    const encodedInitializeFunction = encodeCalldata(initializer, params);
 
     const appId = namehash(`${appName}.${registry}`);
     const proxyContractAddress = await module.registerNextProxyAddress(

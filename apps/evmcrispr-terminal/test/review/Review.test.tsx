@@ -73,7 +73,8 @@ async function open(
   const app = testBrowser().tab();
   const id = await app.spaces.create({ text: "print 1", source: "user" });
   const space = (await app.spaces.acquire(id))!;
-  const started: { mode: string; text?: string }[] = [];
+  const started: { mode: string; text?: string; reviewedAccount?: string }[] =
+    [];
   // Whether a run may start is the run manager's; here only what is
   // asked of it is looked at.
   app.runs.start = (async (_space: string, options: (typeof started)[0]) => {
@@ -105,7 +106,9 @@ for (const sheet of [false, true]) {
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm 1 action in wallet" }),
     );
-    expect(started).toEqual([{ mode: "real", text: "print 2" }]);
+    expect(started).toEqual([
+      { mode: "real", text: "print 2", reviewedAccount: address },
+    ]);
     expect(onRun).toHaveBeenCalledTimes(1);
     expect(surfaceNow().open).toBe(false);
   });
@@ -199,6 +202,25 @@ test("without a wallet it offers to connect one, and confirms nothing", async ()
   expect(surfaceNow().open).toBe(false);
 });
 
+test("the summary counts the senders and networks of batches even when calls omit them", async () => {
+  const { review } = reviewOf({
+    ...ready,
+    actions: [
+      {
+        type: "batched",
+        chainId: 100,
+        from: "0x0000000000000000000000000000000000000002",
+        actions: [{ to: address }],
+      },
+      { to: address, chainId: 1 },
+    ],
+  });
+  await open(review);
+  expect(screen.getByText("2 networks")).toBeTruthy();
+  expect(screen.getByText("2 accounts")).toBeTruthy();
+  expect(screen.getByText("2 actions")).toBeTruthy();
+});
+
 test("without a wallet the summary says so, and names no address", async () => {
   const { review } = reviewOf(ready);
   await open(review, {
@@ -211,3 +233,45 @@ test("without a wallet the summary says so, and names no address", async () => {
   expect(text).toContain("No wallet connected");
   expect(text).not.toContain("Created contract");
 });
+
+test("the review distinguishes the requested signers even when the connected wallet is the same", async () => {
+  const other = "0x2222222222222222222222222222222222222222";
+  const { review } = reviewOf({
+    ...ready,
+    actions: [
+      { type: "wallet", method: "personal_sign", params: ["0x4142", address] },
+      {
+        type: "wallet",
+        method: "eth_signTypedData_v4",
+        params: [
+          other,
+          {
+            domain: { chainId: 1 },
+            types: { Vote: [{ name: "choice", type: "uint256" }] },
+            primaryType: "Vote",
+            message: { choice: 1 },
+          },
+        ],
+      },
+    ],
+  });
+  await open(review);
+  const dialog = screen.getByRole("dialog").textContent;
+  expect(dialog).toContain("2 accounts");
+  expect(dialog).toContain(other);
+  expect(dialog).toContain(address);
+});
+
+for (const status of ["validating", "simulating"] as const) {
+  test(`cannot skip a simulation while ${status}, and closing never starts the script`, async () => {
+    const { review } = reviewOf({ status, diagnostics: [] });
+    const { started } = await open(review);
+    expect(
+      screen.queryByRole("button", { name: "Run script without simulation" }),
+    ).toBeNull();
+    expect(surfaceNow().open).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close review" }));
+    expect(surfaceNow().open).toBe(false);
+    expect(started).toHaveLength(0);
+  });
+}

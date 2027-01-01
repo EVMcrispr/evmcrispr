@@ -22,6 +22,7 @@ import type { Address } from "viem";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import { looksLikeTypedData } from "./hashes";
+import { parseSafeJson, safeUint } from "./offline";
 import { joinBatch } from "./pending";
 import {
   parseSafeSignable,
@@ -90,7 +91,7 @@ export const classifySafeInput = (
   ) {
     if (message)
       throw new ErrorException("--message only applies to a 32-byte hash");
-    return { kind: "nonce", nonce: toBigInt(value) };
+    return { kind: "nonce", nonce: safeUint(value, "nonce") };
   }
   if (!isString(value))
     throw new ErrorException("Expected a Safe message, hash, nonce or block");
@@ -105,8 +106,9 @@ export const classifySafeInput = (
   let parsed: unknown;
   if (content.trim().startsWith("{")) {
     try {
-      parsed = JSON.parse(content);
+      parsed = parseSafeJson(content);
     } catch (e) {
+      if (e instanceof ErrorException) throw e;
       throw new ErrorException(
         `argument looks like JSON but could not be parsed: ${(e as Error).message}`,
       );

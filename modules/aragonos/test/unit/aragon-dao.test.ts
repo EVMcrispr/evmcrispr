@@ -1,8 +1,14 @@
 import { describe, it } from "bun:test";
-import { AddressSet } from "@evmcrispr/sdk";
+import {
+  AddressSet,
+  address,
+  BindingsManager,
+  BindingsSpace,
+} from "@evmcrispr/sdk";
+import type { CompletionContext } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
-import { keccak256, toHex } from "viem";
-
+import { getAddress, keccak256, toHex, zeroAddress } from "viem";
+import { types } from "../../src/argTypes";
 import {
   cloneDao,
   countApps,
@@ -16,6 +22,12 @@ import {
   resolveApp,
 } from "../../src/dao";
 import type { App, PermissionMap, Role } from "../../src/types";
+import { buildAppPermissions } from "../../src/utils/apps";
+import {
+  getCachedDAO,
+  setCachedDAO,
+  setCompletionDAO,
+} from "../../src/utils/completion";
 
 function createMockApp(
   name: string,
@@ -231,5 +243,89 @@ describe("AragonOS > DAO helpers", () => {
       expect(cloned.apps).to.not.equal(dao.apps);
       expect(cloned.apps).to.have.lengthOf(dao.apps.length);
     });
+  });
+});
+
+describe("Aragon permissions and completion state", () => {
+  it("keeps case-insensitive grantee membership through a cache copy", () => {
+    const { dao } = createMockDAO();
+    const account = getAddress("0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef");
+    const role = getPermission(dao, "agent", "TRANSFER_ROLE")!;
+    role.grantees.add(account);
+    const copy = cloneDao(dao);
+    expect(hasPermission(copy, account, "agent", "TRANSFER_ROLE")).to.equal(
+      true,
+    );
+    getPermission(copy, "agent", "TRANSFER_ROLE")!.grantees.delete(account);
+    expect(hasPermission(dao, account, "agent", "TRANSFER_ROLE")).to.equal(
+      true,
+    );
+  });
+
+  it("matches an explicit role hash regardless of case, including on imported roles", () => {
+    const { dao, roleHash, manager } = createMockDAO();
+    const upper = `0x${roleHash.slice(2).toUpperCase()}`;
+    expect(getPermission(dao, "agent", upper)).to.equal(
+      getPermission(dao, "agent", roleHash),
+    );
+    const permissions = buildAppPermissions(
+      [],
+      [{ roleHash: upper, manager, grantees: [] }],
+    );
+    expect(permissions.get(roleHash)?.manager).to.equal(manager);
+  });
+
+  it("a zero manager is not a permission manager", () => {
+    const { dao, roleHash } = createMockDAO();
+    getPermission(dao, "agent", roleHash)!.manager = zeroAddress;
+    expect(hasPermissionManager(dao, "agent", roleHash)).to.equal(false);
+    expect(getPermissionManager(dao, "agent", roleHash)).to.equal(undefined);
+  });
+
+  it("keeps each chain's DAO separate for the same name", () => {
+    const cache = new BindingsManager();
+    const { dao } = createMockDAO();
+    setCachedDAO(cache, "example", dao, 1);
+    expect(getCachedDAO(cache, "example", 1)).to.equal(dao);
+    expect(getCachedDAO(cache, "example", 100)).to.equal(undefined);
+  });
+
+  it("uses the configured Aragon resolver during completion", async () => {
+    const bindings = new BindingsManager();
+    const custom = "0x1234567890123456789012345678901234567890";
+    bindings.setBinding(
+      "$aragonos:ensResolver",
+      address(custom),
+      BindingsSpace.USER,
+    );
+    const calls: string[] = [];
+    const ctx = {
+      chainId: 1,
+      bindings,
+      cache: new BindingsManager(),
+      client: {
+        getChainId: async () => 1,
+        readContract: async (request: { address: string }) => {
+          calls.push(request.address);
+          return zeroAddress;
+        },
+      },
+    } as unknown as CompletionContext;
+    await types.dao.resolve!("example", ctx);
+    expect(calls).to.deep.equal([custom]);
+  });
+
+  it("offers a usable address expression for each installed instance", async () => {
+    const bindings = new BindingsManager();
+    const { dao } = createMockDAO();
+    setCompletionDAO(bindings, dao);
+    const items = await types.app.completions!({
+      bindings,
+    } as CompletionContext);
+    expect(
+      items
+        ?.filter((item) => item.label.startsWith("agent"))
+        .map((item) => item.insertText),
+    ).to.deep.equal(["@aragonos:app(agent)", "@aragonos:app(agent 1)"]);
   });
 });

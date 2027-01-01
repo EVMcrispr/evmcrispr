@@ -8,6 +8,7 @@ import {
   hashTypedData,
   keccak256,
 } from "viem";
+import { parseSafeJson } from "./offline";
 import type { SafeTx } from "./safeTx";
 import { getSafeDomain, SAFE_DOMAIN_TYPE, SAFE_TX_TYPE } from "./safeTx";
 
@@ -85,8 +86,9 @@ export const getSafeMessageHashes = (
   if (trimmed.startsWith("{")) {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(trimmed);
+      parsed = parseSafeJson(trimmed);
     } catch (e) {
+      if (e instanceof ErrorException) throw e;
       throw new ErrorException(
         `message looks like JSON but could not be parsed: ${(e as Error).message}`,
       );

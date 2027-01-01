@@ -107,7 +107,7 @@ export function decodeComposableCalls(
 ): ComposableCall[] {
   const { functionName, args } = decodeFunctionData({
     abi: COMPOSABLE_EXECUTOR_ABI,
-    data,
+    data: data.toLowerCase() as Hex,
   });
   if (functionName !== "executeComposableDelegateCall")
     throw new Error(`${functionName} is not the delegatecall route`);

@@ -1,4 +1,9 @@
-import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  phrase,
+  withReceiptChecks,
+} from "@evmcrispr/sdk";
 import type Governor from "..";
 import { callCount, collectBlockActions } from "../utils";
 
@@ -43,7 +48,7 @@ export default defineCommand({
     { timelock: { value: timelock }, actions },
     { opts, interpreters, report },
   ) {
-    const { targets, values, calldatas, totalValue } =
+    const { inner, targets, values, calldatas, totalValue } =
       await collectBlockActions("timelock-execute", actions, interpreters, {
         module,
         sender: timelock,
@@ -69,6 +74,6 @@ export default defineCommand({
           timelock,
         }),
       )
-      .send("execute", action, { noun: "execution" });
+      .send("execute", withReceiptChecks(action, inner), { noun: "execution" });
   },
 });

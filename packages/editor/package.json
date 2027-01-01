@@ -33,10 +33,18 @@
     "./styles/theme.css": "./src/styles/theme.css",
     "./styles/tokens.css": "./src/styles/tokens.css",
     "./grammars/circom": "./src/grammars/circom.tmLanguage.json",
-    "./heredoc": "./src/heredocRanges.ts",
+    "./heredoc": {
+      "bun": "./src/heredocRanges.ts",
+      "types": "./dist/heredocRanges.d.ts",
+      "import": "./dist/heredocRanges.js"
+    },
     "./grammars/evml": "./src/grammars/evml.tmLanguage.json",
     "./grammars/noir": "./src/grammars/noir.tmLanguage.json",
-    "./grammars/solidity": "./src/grammars/solidity.ts",
+    "./grammars/solidity": {
+      "bun": "./src/grammars/solidity.ts",
+      "types": "./dist/grammars/solidity.d.ts",
+      "import": "./dist/grammars/solidity.js"
+    },
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -74,7 +82,7 @@
   "scripts": {
     "lint": "biome check src",
     "type-check": "tsc --noEmit",
-    "build": "evmcrispr-build --bundle ./src/index.ts ./src/editor/MonacoEditor.tsx --splitting --production && bun scripts/build-css.ts",
+    "build": "evmcrispr-build --bundle src/index.ts src/editor/MonacoEditor.tsx src/heredocRanges.ts src/grammars/solidity.ts --splitting --production && bun scripts/build-css.ts",
     "codegen": "evmcrispr-build --codegen && bun scripts/codegen-grammar.ts",
     "test:unit": "bun test --timeout 30000 ./test/unit",
     "types": "evmcrispr-build --types"

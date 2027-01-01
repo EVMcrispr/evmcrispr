@@ -95,6 +95,11 @@ function Call({
           </span>
         </Row>
       )}
+      {call.overrides?.map(([name, value]) => (
+        <Row key={name} name={name}>
+          <span className={mono}>{value}</span>
+        </Row>
+      ))}
       {call.selector && (
         <Row name="function">
           <span className={mono}>{call.selector}</span>
@@ -155,6 +160,11 @@ export function ActionDetails({
         </div>
       ))}
 
+      {description.signer && (
+        <Row name="signer">
+          <Copyable value={displayAddress(description.signer)} />
+        </Row>
+      )}
       {signing?.kind === "message" && (
         <>
           {signing.text !== undefined && (
@@ -199,20 +209,29 @@ export function ActionDetails({
 
       {steps && (
         <ol className="m-0 flex list-none flex-col gap-1 p-0">
-          <li className={mono}>{description.detail}</li>
+          <li className={mono}>
+            {description.planAccount
+              ? `Account ${description.planAccount}`
+              : description.detail}
+          </li>
           {steps.map((step, index) => (
             <li key={index} className="border-l-2 border-line pl-2">
               <p className={said}>
                 {index + 1}. {step.label}
               </p>
-              {step.call && <Call call={step.call} showChain={false} />}
+              {step.call && (
+                <Call
+                  call={step.call}
+                  showChain={step.call.chainId !== chainId}
+                />
+              )}
               {step.note && <p className={`m-0 ${mono}`}>{step.note}</p>}
             </li>
           ))}
         </ol>
       )}
 
-      {description.warning && calls.length === 0 && !steps && (
+      {description.warning && calls.length === 0 && (!steps || signing) && (
         <Warnings warnings={[description.warning]} />
       )}
       {(calls.length > 0 || steps) && (

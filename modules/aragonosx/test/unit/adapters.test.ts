@@ -1,7 +1,8 @@
 import { describe, it } from "bun:test";
 import type { TransactionAction } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
-import { decodeFunctionData } from "viem";
+import { decodeFunctionData, toEventSelector, toHex } from "viem";
+import { createdProposal, executedAtOnce } from "../../src/follow";
 import admin, { ADMIN_ABI } from "../../src/plugins/admin";
 import multisig, { MULTISIG_ABI } from "../../src/plugins/multisig";
 import { resolveAdapter } from "../../src/plugins/registry";
@@ -18,6 +19,57 @@ const baseOpts: ProposeOpts = {
   start: 0n,
   end: 0n,
 };
+
+describe("AragonOSx > proposal receipts", () => {
+  const created = toEventSelector(
+    "ProposalCreated(uint256,address,uint64,uint64,bytes,(address,uint256,bytes)[],uint256)",
+  );
+  const executed = toEventSelector("ProposalExecuted(uint256)");
+  const word = (n: bigint) => toHex(n, { size: 32 });
+  const creation = {
+    address: ADMIN_PLUGIN,
+    topics: [created, word(0n), word(1n)],
+  };
+  const execution = { address: ADMIN_PLUGIN, topics: [executed, word(0n)] };
+
+  it("uses the execution of the newly created proposal, including id zero", () => {
+    const receipt = { logs: [creation, execution] };
+    expect(createdProposal(receipt, ADMIN_PLUGIN)).to.equal(0n);
+    expect(executedAtOnce(receipt, ADMIN_PLUGIN)).to.equal(true);
+    expect(
+      executedAtOnce(
+        {
+          logs: [
+            creation,
+            { address: ADMIN_PLUGIN, topics: [executed], data: word(0n) },
+          ],
+        },
+        ADMIN_PLUGIN,
+      ),
+    ).to.equal(true);
+  });
+
+  it("never confirms an inner call from another proposal in the same batch", () => {
+    for (const logs of [
+      [creation, { ...execution, topics: [executed, word(1n)] }],
+      [creation, { ...execution, address: DAO_ADDRESS }],
+      [execution],
+      [
+        creation,
+        { ...creation, topics: [created, word(1n), word(1n)] },
+        execution,
+      ],
+    ])
+      expect(executedAtOnce({ logs }, ADMIN_PLUGIN)).to.equal(false);
+  });
+
+  it("does not follow a proposal from an incomplete creation event", () => {
+    for (const topics of [[created], [created, "0x0"]])
+      expect(
+        createdProposal({ logs: [{ ...creation, topics }] }, ADMIN_PLUGIN),
+      ).to.equal(undefined);
+  });
+});
 
 describe("AragonOSx > plugins > adapters", () => {
   it("admin encodes an immediate executeProposal", () => {

@@ -43,6 +43,11 @@ describe("a box of labelled steps", () => {
     expect(mark(html("done", at("pending")))).toContain("Not started");
   });
 
+  it("does not claim earlier steps when the entire list fits", () => {
+    expect(html("done", passed(8))).not.toContain("earlier");
+    expect(html("done", passed(9))).toContain("1 earlier");
+  });
+
   it("folds the earliest that went well, never one that did not", () => {
     const out = html("failed", [
       { state: "failed", title: "the failed one" },

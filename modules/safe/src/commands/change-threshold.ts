@@ -8,6 +8,7 @@ export default defineCommand({
   args: [
     {
       name: "threshold",
+      exactInteger: true,
       type: "number",
       runtime: true,
       description: "New signature threshold",

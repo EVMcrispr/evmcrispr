@@ -34,7 +34,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [safe:install-delay](src/commands/install-delay.md) | Deploy a Zodiac Delay modifier (timelock) owned by the Safe and enable it as a module. |
 | [safe:install-roles](src/commands/install-roles.md) | Deploy a Zodiac Roles modifier (fine-grained permissions) owned by the Safe and enable it as a module. |
 | [safe:install-scope-guard](src/commands/install-scope-guard.md) | Deploy a Zodiac ScopeGuard owned by the Safe and set it as the transaction guard of the Safe, limiting which targets and functions owners can call. |
-| [safe:new](src/commands/new.md) | Deploy a new Safe v1.5.0 with the given owners, at a deterministic address that is the same on every chain for the same owners, threshold and salt (created like Safe{Wallet} creates Safes: switched to the L2 singleton on every chain but Ethereum mainnet). |
+| [safe:new](src/commands/new.md) | Deploy a Safe v1.5.0 at an address determined by the deployment contracts, owners, threshold and salt. |
 | [safe:propose](src/commands/propose.md) | Queue a Safe transaction, rejection or Safe message on the Safe Transaction Service: a command block, cancel or a message, signed by the wallet as an owner (its confirmation) or a delegate, or signed JSON. |
 | [safe:propose-offline](src/commands/propose-offline.md) | Create an unsigned Safe transaction, rejection or Safe message without the Safe Transaction Service and bind its JSON to a variable, for owners to sign with safe:confirm-offline. |
 | [safe:remove-guard](src/commands/remove-guard.md) | Remove the transaction guard of the Safe, or with --module its module guard (Safe v1.5.0 or later). |
@@ -48,7 +48,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 
 | Helper | Returns | Description |
 |--------|---------|-------------|
-| [@safe:address](src/helpers/address.md) | `address` | Predict the single-owner Safe address for safe:new with a deployment salt nonce, without RPC access. The address is the same on every chain. |
+| [@safe:address](src/helpers/address.md) | `address` | Predict the single-owner Safe address for safe:new using the deployment contracts on the selected chain. |
 | [@safe:delegates](src/helpers/delegates.md) | `array` | Accounts the Safe Transaction Service lets propose transactions of a Safe on behalf of its owners, without confirming them. |
 | [@safe:fallbackHandler](src/helpers/fallbackHandler.md) | `address` | Fallback handler address of a Safe, which answers the calls the Safe itself does not implement (the zero address when none is set). |
 | [@safe:guard](src/helpers/guard.md) | `address` | Transaction guard address of a Safe, or with module:true its module guard (the zero address when none is set; module guards need Safe v1.5.0 or later, so it is always zero on older Safes). |

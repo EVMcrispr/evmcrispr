@@ -86,6 +86,31 @@ export interface SignatureRequest {
   through?: Address;
 }
 
+export function typedRequest(
+  sender: Address,
+  payload: string,
+  executionPlan?: SmartBatchPlan,
+): WalletAction {
+  return {
+    type: "wallet",
+    method: "eth_signTypedData_v4",
+    params: [sender, payload],
+    ...(executionPlan ? { executionPlan } : {}),
+  };
+}
+
+export function safeRequest(
+  sender: Address,
+  signable: SafeSignable,
+  executionPlan?: SmartBatchPlan,
+) {
+  return typedRequest(
+    sender,
+    stringifySafeTransaction(signableTypedData(signable)),
+    executionPlan,
+  );
+}
+
 /** Ask the connected wallet for its EIP-712 signature over a Safe transaction
  *  or Safe message. Its task shows the hashes a hardware wallet shows. */
 export async function requestSafeSignature(
@@ -111,12 +136,7 @@ export async function requestSafeSignature(
   const signature = normalizeSafeSignature(
     await ask(
       interpreters,
-      {
-        type: "wallet",
-        executionPlan,
-        method: "eth_signTypedData_v4",
-        params: [sender, stringifySafeTransaction(signableTypedData(signable))],
-      },
+      safeRequest(sender, signable, executionPlan),
       { commandName, task },
       say,
     ),
@@ -149,11 +169,7 @@ export async function requestTypedDataSignature(
   const signature = normalizeSafeSignature(
     await ask(
       interpreters,
-      {
-        type: "wallet",
-        method: "eth_signTypedData_v4",
-        params: [signer, JSON.stringify(typedData)],
-      },
+      typedRequest(signer, JSON.stringify(typedData)),
       request,
     ),
   );

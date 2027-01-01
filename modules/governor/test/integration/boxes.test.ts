@@ -1,7 +1,14 @@
 import "../setup";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { stageTiming } from "@evmcrispr/sdk";
-import { progressOf, type Reads, runBoxes } from "@evmcrispr/test-utils/evml";
+import {
+  evml,
+  pairLogs,
+  progressOf,
+  type Reads,
+  receiptFixture,
+  runBoxes,
+} from "@evmcrispr/test-utils/evml";
 import { GNO, SOME_ADDRESS } from "../fixtures";
 
 const GOVERNOR = "0x2222222222222222222222222222222222222222";
@@ -43,11 +50,30 @@ const governor = (reads: Reads): Reads => ({
 describe("Governor > boxes", () => {
   const timing = { ...stageTiming };
   beforeAll(() => {
+    evml.use(receiptFixture);
     stageTiming.every = 5;
   });
   afterAll(() => {
     Object.assign(stageTiming, timing);
   });
+
+  for (const command of [
+    `execute ${GOVERNOR} "Test"`,
+    `timelock-execute ${TIMELOCK}`,
+  ]) {
+    it(`keeps both inner receipt checks in ${command}`, async () => {
+      const script = `load governor
+load checked
+governor:${command} (
+  checked:pair
+)`;
+      const run = (failed?: bigint) =>
+        runBoxes(script, { logs: pairLogs(failed), reads: governor({}) });
+      await run();
+      await expect(run(1n)).rejects.toThrow("ExecutionFailure");
+      await expect(run(2n)).rejects.toThrow("ExecutionFailure");
+    });
+  }
 
   it("follows a proposal from its creation until it can be queued", async () => {
     const { last, details, entries } = await runBoxes(PROPOSE, {

@@ -38,10 +38,74 @@ const batch: BatchedAction = {
 const ctx = {} as ActionHandlerCtx;
 
 describe("makeSafeBatchedHandler", () => {
-  test("submits Safe batches using the outer batch chain", async () => {
+  test("stops if the run ends while checking the connected Safe", async () => {
     const send = mock(async () => undefined);
+    const controller = new AbortController();
+    const connector = {
+      getChainId: async () => batch.chainId,
+      getAccounts: async () => {
+        controller.abort();
+        return [batch.from];
+      },
+      getProvider: async () => ({ sdk: { txs: { send } } }),
+    };
+    await expect(
+      makeSafeBatchedHandler(connector)(batch, {
+        ...ctx,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("cancelled");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  for (const [extra, reason, message] of [
+    [
+      { operation: 1 },
+      "delegatecall",
+      "Safe Apps SDK cannot submit smart delegatecalls",
+    ],
+    [{ nonce: 0 }, "nonce"],
+    [{ gas: 50000n }, "gas"],
+    [{ maxPriorityFeePerGas: 0n }, "maxPriorityFeePerGas"],
+    [{ rpcUrl: "https://example.org" }, "rpcUrl"],
+    [{ from: to }, "sender"],
+    [{ chainId: 1 }, "chain"],
+  ] as const) {
+    test(`rejects a per-call ${reason} that would be lost`, async () => {
+      const send = mock(async () => undefined);
+      const connector = {
+        getChainId: async () => batch.chainId,
+        getAccounts: async () => [batch.from],
+        getProvider: async () => ({ sdk: { txs: { send } } }),
+      };
+      await expect(
+        makeSafeBatchedHandler(connector)(
+          { ...batch, actions: [{ ...batch.actions[0], ...extra }] },
+          ctx,
+        ),
+      ).rejects.toThrow(message ?? reason);
+      expect(send).not.toHaveBeenCalled();
+    });
+  }
+
+  test("does not submit a batch reviewed for a different Safe", async () => {
+    const send = mock(async () => undefined);
+    const connector = {
+      getChainId: async () => batch.chainId,
+      getAccounts: async () => [to],
+      getProvider: async () => ({ sdk: { txs: { send } } }),
+    };
+    await expect(makeSafeBatchedHandler(connector)(batch, ctx)).rejects.toThrow(
+      "sender",
+    );
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  test("submits Safe batches using the outer batch chain", async () => {
+    const send = mock(async () => ({ safeTxHash: `0x${"11".repeat(32)}` }));
     const safeConnector = {
       getChainId: mock(async () => 100),
+      getAccounts: async () => [batch.from],
       getProvider: mock(async () => ({
         sdk: { txs: { send } },
       })),
@@ -73,6 +137,27 @@ describe("makeSafeBatchedHandler", () => {
     ).rejects.toThrow("Safe does not support switching chains");
   });
 
+  for (const [label, response] of [
+    ["empty response", undefined],
+    ["missing hash", {}],
+    ["short hash", { safeTxHash: "0x12" }],
+    ["non-hex hash", { safeTxHash: `0x${"zz".repeat(32)}` }],
+    ["non-string hash", { safeTxHash: [`0x${"11".repeat(32)}`] }],
+  ] as const) {
+    test(`stops without retrying the Safe request on invalid reply (${label})`, async () => {
+      const send = mock(async () => response);
+      const connector = {
+        getChainId: async () => batch.chainId,
+        getAccounts: async () => [batch.from],
+        getProvider: async () => ({ sdk: { txs: { send } } }),
+      };
+      await expect(
+        makeSafeBatchedHandler(connector)(batch, ctx),
+      ).rejects.toThrow("Check the Safe queue");
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+  }
+
   test("reports the batch as queued in the Safe, not confirmed", async () => {
     const safeTxHash = `0x${"5a".repeat(32)}`;
     const connector = {
@@ -80,6 +165,7 @@ describe("makeSafeBatchedHandler", () => {
         sdk: { txs: { send: async () => ({ safeTxHash }) } },
       }),
       getChainId: async () => 100,
+      getAccounts: async () => [to.toLowerCase()],
     };
     const result = await makeSafeBatchedHandler(connector)(
       {

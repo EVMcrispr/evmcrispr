@@ -1,8 +1,9 @@
 import "../../setup";
 
-import { type Action, BindingsSpace } from "@evmcrispr/sdk";
+import { it } from "bun:test";
+import { type Action, abiBindingKey, BindingsSpace } from "@evmcrispr/sdk";
 import { CommandError } from "@evmcrispr/sdk/host";
-import { encodeFunctionData, isAddress, parseAbiItem } from "viem";
+import { encodeFunctionData, isAddress, parseAbi, parseAbiItem } from "viem";
 
 const encodeActCall = (signature: string, params: any[] = []): string =>
   encodeFunctionData({
@@ -11,8 +12,8 @@ const encodeActCall = (signature: string, params: any[] = []): string =>
     args: params,
   });
 
-import { expect } from "@evmcrispr/test-utils";
-import { describeCommand } from "@evmcrispr/test-utils/evml";
+import { expect, getPublicClient } from "@evmcrispr/test-utils";
+import { createInterpreter, describeCommand } from "@evmcrispr/test-utils/evml";
 import { DAO } from "../../fixtures";
 import { APP } from "../../fixtures/mock-app";
 import { createTestAction } from "../../test-helpers/actions";
@@ -170,4 +171,50 @@ describeCommand("install", {
       },
     },
   ],
+});
+
+function withInitializers(signatures: string[]) {
+  const interpreter = createInterpreter(
+    `${preamble}
+      install $app ${appIdentifier} 42
+    )`,
+    getPublicClient(),
+  );
+  interpreter.bindingsManager.setBinding(
+    abiBindingKey(100, codeAddress),
+    parseAbi(signatures),
+    BindingsSpace.ABI,
+  );
+  return interpreter;
+}
+
+it("selects the only initializer with the supplied argument count", async () => {
+  const script = withInitializers([
+    "function initialize()",
+    "function initialize(uint256)",
+  ]);
+  expect(await script.interpret()).to.eql([
+    createTestAction("newAppInstance", DAO.kernel, [
+      appId,
+      codeAddress,
+      encodeActCall("initialize(uint256)", [42n]),
+      false,
+    ]),
+  ]);
+});
+
+it("refuses ambiguous initializers even when the first can encode the arguments", async () => {
+  const script = withInitializers([
+    "function initialize(uint8)",
+    "function initialize(uint256)",
+  ]);
+  let reason: unknown;
+  try {
+    await script.interpret();
+  } catch (error) {
+    reason = error;
+  }
+  expect(reason).to.be.instanceOf(CommandError);
+  expect((reason as Error).message).to.include("overloaded");
+  expect(script.getBinding("$app", BindingsSpace.USER)).to.equal(undefined);
 });

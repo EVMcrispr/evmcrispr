@@ -2,6 +2,7 @@ import {
   defineHelper,
   ErrorException,
   address as evmlAddress,
+  Num,
 } from "@evmcrispr/sdk";
 import type AragonOS from "..";
 import { getKernel } from "../dao";
@@ -30,7 +31,7 @@ export default defineHelper({
     const kernel = getKernel(dao);
 
     return evmlAddress(
-      await module.predictNextAddress(kernel.address, Number(offset ?? 0)),
+      await module.predictNextAddress(kernel.address, Num(offset)),
     );
   },
 });

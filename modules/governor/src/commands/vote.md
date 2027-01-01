@@ -45,6 +45,7 @@ governor:vote $governor $proposalId abstain
 
 ## Notes
 
+- Proposal IDs must be integers, including when calculated.
 - Support values follow the Governor convention: 0 = against, 1 = for,
   2 = abstain; the raw numbers are accepted too.
 - With `--reason` the vote is cast via

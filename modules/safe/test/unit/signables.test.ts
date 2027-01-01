@@ -1,5 +1,7 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { Num } from "@evmcrispr/sdk";
 import {
+  concatHex,
   encodeFunctionData,
   hashTypedData,
   keccak256,
@@ -9,7 +11,12 @@ import {
   toHex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { stringifySafeTransaction } from "../../src/utils/offline";
+import { classifySafeInput, getSafeMessageHashes } from "../../src/utils";
+import { callsCrossChainProxy } from "../../src/utils/crossChain";
+import {
+  importSafeTransaction,
+  stringifySafeTransaction,
+} from "../../src/utils/offline";
 import { buildSafeTx } from "../../src/utils/safeTx";
 import {
   collectingSignable,
@@ -44,6 +51,50 @@ const base = () =>
 const sign = (signable: ReturnType<typeof base>, signer = a) =>
   signer.signTypedData(signableTypedData(signable));
 describe("Safe signables", () => {
+  it("only looks up an exact unsigned nonce", () => {
+    for (const value of [Num("3.9"), -1n, 2 ** 53])
+      expect(() => classifySafeInput(value, { chainId: 1, safe })).toThrow(
+        "unsigned integer",
+      );
+    expect(classifySafeInput(Num("3"), { chainId: 1, safe })).toEqual({
+      kind: "nonce",
+      nonce: 3n,
+    });
+  });
+
+  it("rejects a rounded nonce even if it would match the exported hash", async () => {
+    const json = stringifySafeTransaction(base()).replace(
+      '"nonce":"3"',
+      '"nonce":3.00000000000000001',
+    );
+    expect(() => importSafeTransaction(json, 1, safe)).toThrow(
+      "safe JSON integers",
+    );
+    expect(() => parseSafeSignable(json)).toThrow("safe JSON integers");
+    expect(() => classifySafeInput(json, { chainId: 1, safe })).toThrow(
+      "safe JSON integers",
+    );
+    await expect(mergeSafeSignables(base(), [json])).rejects.toThrow(
+      "safe JSON integers",
+    );
+  });
+
+  it("applies the same numeric rules to typed messages and their hashes", () => {
+    const message = (amount: string) =>
+      `{"domain":{"chainId":1},"types":{"Payment":[{"name":"amount","type":"uint256"}]},"primaryType":"Payment","message":{"amount":${amount}}}`;
+    for (const token of ["9007199254740993", "42.00000000000000001"]) {
+      expect(() =>
+        classifySafeInput(message(token), { chainId: 1, safe }),
+      ).toThrow("safe JSON integers");
+      expect(() => getSafeMessageHashes(1, safe, message(token))).toThrow(
+        "safe JSON integers",
+      );
+    }
+    const exact = message('"9007199254740993"');
+    expect(classifySafeInput(exact, { chainId: 1, safe }).kind).toBe("content");
+    expect(getSafeMessageHashes(1, safe, exact).kind).toBe("eip712");
+  });
+
   it("round trips versioned and legacy Safe transactions without losing integer precision", () => {
     const json = JSON.parse(stringifySafeTransaction(base()));
     expect(json.tx.value).toBe("1000000000000000000000000000000");
@@ -75,6 +126,27 @@ describe("Safe signables", () => {
     const signable = JSON.parse(stringifySafeTransaction(base()));
     signable.tx.value = "1";
     await expect(reviewSafeSignable(signable)).rejects.toThrow("mismatch");
+  });
+  it("does not treat a Safe message as a cross-chain transaction", async () => {
+    const message = messageSignable(1, safe, toHex(9n, { size: 32 }));
+    const client = {
+      readContract: async () => {
+        throw new Error("unexpected lookup");
+      },
+    };
+    expect(await callsCrossChainProxy(1, message, client)).toBe(false);
+  });
+  it("checks a message's exported hash and signature list before review", () => {
+    const message = messageSignable(1, safe, toHex(9n, { size: 32 }));
+    expect(() =>
+      parseSafeSignable({
+        ...message,
+        safeMessageHash: signableHashes(base()).finalHash,
+      }),
+    ).toThrow("safeMessageHash mismatch");
+    expect(() => parseSafeSignable({ ...message, signatures: null })).toThrow(
+      "signatures must be an array",
+    );
   });
   it("merges independent EOA signatures deterministically and deduplicates exact copies", async () => {
     const signable = base(),
@@ -262,6 +334,56 @@ describe("Safe signables", () => {
       "invalid-signatures",
     );
   });
+  it("counts an owner once and reports only executor approval used to meet the threshold", async () => {
+    const tx = base();
+    const signed = await mergeSafeSignables(tx, [await sign(tx)]);
+    let threshold = 2n;
+    const client = {
+      getStorageAt: async () => toHex(0n, { size: 32 }),
+      readContract: async ({
+        functionName,
+        args,
+      }: {
+        functionName: string;
+        args: string[];
+      }) => {
+        if (functionName === "approvedHashes")
+          return args[0].toLowerCase() === a.address.toLowerCase() ? 1n : 0n;
+        return new Map<string, unknown>([
+          ["VERSION", "1.4.1"],
+          ["getOwners", [a.address, b.address]],
+          ["getThreshold", threshold],
+          ["nonce", 3n],
+        ]).get(functionName);
+      },
+    } as unknown as PublicClient;
+    expect((await reviewSafeSignable(signed)).executorSigned).toBe(false);
+    expect((await reviewSafeSignable(signed, client)).readiness).toBe(
+      "insufficient-signatures",
+    );
+    const review = () => reviewSafeSignable(signed, client, {}, b.address);
+    expect(await review()).toMatchObject({ ready: true, executorSigned: true });
+    threshold = 1n;
+    expect(await review()).toMatchObject({
+      ready: true,
+      executorSigned: false,
+    });
+  });
+  it("checks the declared length against the bytes remaining in a later MultiSend entry", async () => {
+    const tx = buildSafeTx([{ to: child }, { to: child }], 3n);
+    // The second 85-byte header claims two bytes of calldata but has one.
+    tx.data = encodeFunctionData({
+      abi: parseAbi(["function multiSend(bytes transactions)"]),
+      args: [
+        concatHex([toHex(0n, { size: 85 }), toHex(2n, { size: 85 }), "0xaa"]),
+      ],
+    });
+    const report = await reviewSafeSignable(transactionSignable(1, safe, tx));
+    expect(report.decodedCalls[0].decoded).toMatchObject({
+      status: "unverified",
+      reason: "invalid MultiSend entry",
+    });
+  });
   it("expands known MultiSend calls while retaining unverified inner calldata", async () => {
     const signable = transactionSignable(
       1,
@@ -300,5 +422,17 @@ describe("Safe signables", () => {
       "transfer(address,uint256)",
     );
     expect((report.decodedCalls[0] as any).data).toBe(data);
+    const more = `${data}deadbeef` as const;
+    const extra = await reviewSafeSignable(
+      transactionSignable(
+        1,
+        safe,
+        buildSafeTx([{ to: child, data: more }], 3n),
+      ),
+      undefined,
+      { [child]: abi },
+    );
+    expect(extra.decodedCalls[0].decoded.status).toBe("unverified");
+    expect(extra.decodedCalls[0].data).toBe(more);
   });
 });

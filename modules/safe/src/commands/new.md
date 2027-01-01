@@ -2,7 +2,7 @@
 title: "safe:new"
 ---
 
-Deploy a new Safe v1.5.0 with the given owners, at a deterministic address that is the same on every chain for the same owners, threshold and salt (created like Safe{Wallet} creates Safes: switched to the L2 singleton on every chain but Ethereum mainnet).
+Deploy a Safe v1.5.0 at an address determined by the deployment contracts, owners, threshold and salt.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -28,6 +28,12 @@ safe:new [...owners]
 | `--salt` | `number` | Build time | Deployment salt nonce (defaults to 0) |
 
 <!-- HAND-WRITTEN -->
+
+Owners must be distinct. The zero address and Safe's sentinel address
+(`0x0000000000000000000000000000000000000001`) are invalid owners.
+Thresholds and deployment salts must be whole numbers even when calculated.
+Before execution or simulation the command checks that the factory, both
+singletons and SafeToL2Setup have code. It does not verify their bytecode.
 
 ## Examples
 

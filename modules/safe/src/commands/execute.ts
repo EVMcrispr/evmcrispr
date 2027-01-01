@@ -4,6 +4,7 @@ import {
   isTransactionAction,
   phrase,
   truncateAddress,
+  withReceiptChecks,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { batchDeployment } from "../addresses";
@@ -30,7 +31,6 @@ import {
   type SafeSignable,
   transactionSignable,
 } from "../utils/signables";
-import { markSimulatedExecuted } from "../utils/simulated";
 
 export default defineCommand({
   smartSupport: {
@@ -61,6 +61,7 @@ export default defineCommand({
     },
     {
       name: "nonce",
+      exactInteger: true,
       type: "number",
       description:
         "Nonce of the pending transaction to cancel (defaults to the on-chain nonce, the only one that can execute)",
@@ -199,8 +200,6 @@ export default defineCommand({
       );
     }
     recordExecution(module, interpreters, chainId, safe, review.after);
-    // The simulated service sees the execution, as the real one would.
-    if (interpreters.simulation) markSimulatedExecuted(module, signable);
     return report
       .task(
         imported || cancel
@@ -210,11 +209,14 @@ export default defineCommand({
       .send(
         "execute it",
         {
-          ...encodeExecTransaction(
-            safe,
-            signable.tx,
-            review.packedSignatures,
-            signable.safeTxHash,
+          ...withReceiptChecks(
+            encodeExecTransaction(
+              safe,
+              signable.tx,
+              review.packedSignatures,
+              signable.safeTxHash,
+            ),
+            actions ?? [],
           ),
           ...(review.executorSigned ? { from: executor } : {}),
           ...(opts.gas !== undefined ? { gas: BigInt(String(opts.gas)) } : {}),

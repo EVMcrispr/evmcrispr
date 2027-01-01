@@ -2,12 +2,23 @@ import type { CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
 import { ErrorException, phrase, rethrowUnanswered } from "@evmcrispr/sdk";
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
-import { isAddressEqual, type PublicClient } from "viem";
+import { isAddressEqual, type PublicClient, zeroAddress } from "viem";
 import type Safe from "..";
-import { getOwners, getSafeVersion, getThreshold } from "./reads";
+import {
+  FALLBACK_HANDLER_STORAGE_SLOT,
+  isDeployment,
+  KNOWN_FALLBACK_HANDLERS,
+} from "../addresses";
+import {
+  getOwners,
+  getSafeVersion,
+  getSlotAddress,
+  getThreshold,
+} from "./reads";
 import {
   requestSafeSignature,
   type SignatureRequest,
+  safeRequest,
   signatureTask,
 } from "./sign";
 import {
@@ -22,6 +33,9 @@ import { confirmInSimulation } from "./simulated";
 
 /** Owner Safes are followed this many levels deep. */
 export const MAX_OWNER_SAFE_DEPTH = 3;
+
+/** Only this outcome allows a proposer to try the delegate route. */
+export class NotOwner extends ErrorException {}
 
 const safeVersionOf = async (
   client: PublicClient,
@@ -50,23 +64,34 @@ export async function resolveOwnerPath(
   const owners = await getOwners(client, safe);
   if (!via && owners.some((o) => isAddressEqual(o, account))) return [safe];
   let frontier: Address[][] = [[safe]];
-  const visited = new Set([safe.toLowerCase()]);
+  // Two first owners can share a nested Safe. They are distinct signature
+  // slots even when the rest of the route is identical. Cache reads per
+  // Safe, but track visits separately for each first owner.
+  const children = new Map<string, Address[]>([[safe.toLowerCase(), owners]]);
+  const visited = new Set<string>();
   for (let depth = 1; depth <= MAX_OWNER_SAFE_DEPTH; depth++) {
     const next: Address[][] = [];
     const found: Address[][] = [];
     for (const path of frontier) {
-      const parentOwners = await getOwners(client, path.at(-1)!);
+      const parentOwners = children.get(path.at(-1)!.toLowerCase())!;
       for (const owner of parentOwners) {
-        if (visited.has(owner.toLowerCase())) continue;
+        if (isAddressEqual(owner, safe)) continue;
         if (depth === 1 && via && !isAddressEqual(owner, via)) continue;
-        if (!(await safeVersionOf(client, owner))) continue;
-        visited.add(owner.toLowerCase());
+        const address = owner.toLowerCase();
+        const visit = `${(path[1] ?? owner).toLowerCase()}:${address}`;
+        if (visited.has(visit)) continue;
+        visited.add(visit);
+        if (!children.has(address))
+          children.set(
+            address,
+            (await safeVersionOf(client, owner))
+              ? await getOwners(client, owner)
+              : [],
+          );
+        const nested = children.get(address)!;
+        if (!nested.length) continue;
         const candidate = [...path, owner];
-        if (
-          (await getOwners(client, owner)).some((o) =>
-            isAddressEqual(o, account),
-          )
-        )
+        if (nested.some((o) => isAddressEqual(o, account)))
           found.push(candidate);
         else next.push(candidate);
       }
@@ -78,7 +103,7 @@ export async function resolveOwnerPath(
       );
     frontier = next;
   }
-  throw new ErrorException(
+  throw new NotOwner(
     via
       ? `${account} does not own Safe ${safe} through owner Safe ${via}`
       : `${account} is not an owner of Safe ${safe}, directly or through owner Safes (up to ${MAX_OWNER_SAFE_DEPTH} levels)`,
@@ -116,20 +141,11 @@ export async function signThrough(
     );
     return { owner, signature };
   }
-  const client = await module.getClient();
-  const [safe, ownerSafe] = path;
-  const [version, ownerVersion] = await Promise.all([
-    getSafeVersion(client, safe),
-    getSafeVersion(client, ownerSafe),
-  ]);
-  // A Safe below 1.5.0 asks its owner Safes through the legacy
-  // isValidSignature(bytes,bytes), which 1.5.0 fallback handlers dropped.
-  if (!usesHashEip1271(version) && usesHashEip1271(ownerVersion))
-    throw new ErrorException(
-      `owner Safe ${ownerSafe} (Safe ${ownerVersion}) cannot sign for Safe ${safe} (Safe ${version}) off-chain: its fallback handler lacks the legacy EIP-1271 check; confirm on-chain with safe:confirm-onchain instead`,
-    );
-  const message = nestedPayload(signable, version);
-  const inner = messageSignable(signable.chainId, ownerSafe, message);
+  const { ownerSafe, message, inner } = await ownerMessage(
+    module,
+    signable,
+    path,
+  );
   const { signature } = await signThrough(
     module,
     interpreters,
@@ -146,6 +162,65 @@ export async function signThrough(
       signatures: [signature],
     },
   };
+}
+
+async function ownerMessage(
+  module: Safe,
+  signable: SafeSignable,
+  path: Address[],
+) {
+  const client = await module.getClient();
+  const [safe, ownerSafe] = path;
+  const [version, ownerVersion] = await Promise.all([
+    getSafeVersion(client, safe),
+    getSafeVersion(client, ownerSafe),
+  ]);
+  // The legacy check belongs to the owner Safe's fallback handler. Its
+  // owners can upgrade that handler independently, or keep it on upgrade.
+  if (!usesHashEip1271(version)) {
+    const handler = await getSlotAddress(
+      client,
+      ownerSafe,
+      FALLBACK_HANDLER_STORAGE_SLOT,
+    );
+    const known = KNOWN_FALLBACK_HANDLERS.some((a) =>
+      isAddressEqual(a, handler),
+    );
+    // For custom handlers retain the version-based compatibility check.
+    if (
+      isAddressEqual(handler, zeroAddress) ||
+      (known
+        ? isDeployment("fallbackHandler", handler)
+        : usesHashEip1271(ownerVersion))
+    )
+      throw new ErrorException(
+        `owner Safe ${ownerSafe} (Safe ${ownerVersion}) cannot sign for Safe ${safe} (Safe ${version}) off-chain: its fallback handler lacks the legacy EIP-1271 check; confirm on-chain with safe:confirm-onchain instead`,
+      );
+  }
+  const message = nestedPayload(signable, version);
+  const inner = messageSignable(signable.chainId, ownerSafe, message);
+  return { ownerSafe, message, inner };
+}
+
+/** The wallet signs the innermost owner's message, even when the fork
+ *  records only the outer owner's approval. */
+export async function previewThrough(
+  module: Safe,
+  interpreters: NodesInterpreters,
+  signable: SafeSignable,
+  path: Address[],
+  executionPlan?: SmartBatchPlan,
+) {
+  if (!interpreters.previewWallet) return;
+  for (let i = 0; i + 1 < path.length; i++)
+    signable = (await ownerMessage(module, signable, path.slice(i))).inner;
+  interpreters.previewWallet(
+    safeRequest(
+      await module.getConnectedAccount(true),
+      signable,
+      executionPlan,
+    ),
+  );
 }
 
 /** Sign as an owner of the Safe — directly or through owner Safes — and
@@ -172,6 +247,7 @@ export async function walletSignSafeSignable(
       );
 
     const owner = path[1] ?? account;
+    await previewThrough(module, interpreters, signable, path, executionPlan);
     await confirmInSimulation(
       module,
       interpreters,

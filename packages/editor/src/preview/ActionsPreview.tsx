@@ -2,7 +2,6 @@ import type { Action, BatchedAction, TransactionAction } from "@evmcrispr/core";
 import { isBatchedAction, isTransactionAction } from "@evmcrispr/core";
 import { displayAddress } from "@evmcrispr/sdk/host";
 import { useEffect, useState } from "react";
-import { formatEther } from "viem";
 import { shortenHex } from "../ui/hex";
 import { type DecodedAction, decodeAction } from "./decodeAction";
 
@@ -34,12 +33,10 @@ function DecodedTransaction({ decoded }: { decoded: DecodedAction }) {
         </div>
       )}
 
-      {decoded.value > 0n && (
+      {decoded.nativeValue && (
         <div className="text-foreground/70 text-xs">
           value{" "}
-          <span className="text-evm-yellow-300">
-            {formatEther(decoded.value)} ETH
-          </span>
+          <span className="text-evm-yellow-300">{decoded.nativeValue}</span>
         </div>
       )}
 
@@ -63,27 +60,37 @@ function DecodedTransaction({ decoded }: { decoded: DecodedAction }) {
   );
 }
 
-function TransactionItem({ action }: { action: TransactionAction }) {
-  const [decoded, setDecoded] = useState<DecodedAction | null>(null);
+function TransactionItem({
+  action,
+  chainId,
+}: {
+  action: TransactionAction;
+  chainId?: number;
+}) {
+  const [result, setResult] = useState<{
+    action: TransactionAction;
+    decoded: DecodedAction;
+    chainId?: number;
+  }>();
 
   useEffect(() => {
     let cancelled = false;
-    decodeAction(action).then((d) => {
-      if (!cancelled) setDecoded(d);
+    decodeAction(action, chainId).then((decoded) => {
+      if (!cancelled) setResult({ action, decoded, chainId });
     });
     return () => {
       cancelled = true;
     };
-  }, [action]);
+  }, [action, chainId]);
 
-  if (!decoded) {
+  if (result?.action !== action || result.chainId !== chainId) {
     return (
       <div className="border border-foreground/10 p-3 text-xs text-foreground/40">
         Decoding…
       </div>
     );
   }
-  return <DecodedTransaction decoded={decoded} />;
+  return <DecodedTransaction decoded={result.decoded} />;
 }
 
 function BatchItem({ action }: { action: BatchedAction }) {
@@ -95,7 +102,7 @@ function BatchItem({ action }: { action: BatchedAction }) {
         {action.chainId}
       </div>
       {action.actions.map((tx, i) => (
-        <TransactionItem key={i} action={tx} />
+        <TransactionItem key={i} action={tx} chainId={action.chainId} />
       ))}
     </div>
   );
@@ -117,7 +124,7 @@ export function ActionsPreview({
   title = "Transactions this script would send",
 }: ActionsPreviewProps) {
   const visible = actions.filter(
-    (a) => isTransactionAction(a) || isBatchedAction(a),
+    (a) => (isTransactionAction(a) && !a.readOnly) || isBatchedAction(a),
   );
   if (visible.length === 0) return null;
 

@@ -24,6 +24,7 @@ export default defineCommand({
   opts: [
     {
       name: "threshold",
+      exactInteger: true,
       runtime: true,
       type: "number",
       description: "New signature threshold (defaults to the current one)",

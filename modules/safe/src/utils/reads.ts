@@ -87,6 +87,7 @@ export const getModules = async (
   safe: Address,
 ): Promise<Address[]> => {
   const modules: Address[] = [];
+  const seen = new Set<string>();
   let start: Address = SENTINEL;
   for (;;) {
     const [page, next] = await client.readContract({
@@ -95,9 +96,21 @@ export const getModules = async (
       functionName: "getModulesPaginated",
       args: [start, 100n],
     });
-    modules.push(...page);
-    if (next === SENTINEL || page.length === 0) break;
-    start = next;
+    for (const address of page) {
+      const key = address.toLowerCase();
+      if (seen.has(key))
+        throw new ErrorException(`Safe ${safe} repeated module ${address}`);
+      seen.add(key);
+      modules.push(address);
+    }
+    if (next === SENTINEL) break;
+    if (!page.length)
+      throw new ErrorException(
+        `Safe ${safe} returned an empty intermediate module page`,
+      );
+    // Both versions start *after* the supplied module. In 1.3 next is
+    // the first unseen module, in 1.4+ it is the last one on this page.
+    start = page[page.length - 1];
   }
   return modules;
 };

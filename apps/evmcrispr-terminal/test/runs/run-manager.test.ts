@@ -55,6 +55,23 @@ async function setup(
 }
 
 describe("run manager", () => {
+  test("an account switch after review stops before any wallet request", async () => {
+    let sent = false;
+    const t = await setup([{ action: tx(1) }], async () => {
+      sent = true;
+      return receipt;
+    });
+    const started = await t.app.runs.start(t.id, {
+      mode: "real",
+      text: "print 1",
+      reviewedAccount: "0x1111111111111111111111111111111111111111",
+    });
+    if (!started.ok) throw new Error(started.reason);
+    expect(await started.ended).toBe("error");
+    expect(sent).toBe(false);
+    expect(t.stored(started.runId).errors[0]).toContain("Review");
+  });
+
   test("a run records a revision, a run entry and a record, and ends as success", async () => {
     const t = await setup(
       [{ line: 1, log: "one" }, { action: tx(1) }],

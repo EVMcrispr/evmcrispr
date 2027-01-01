@@ -52,6 +52,12 @@ a blocking finding refuses it until the matching `--allow-*` option names what
 you reviewed. A transaction that is already fully signed is not reviewed
 again; its signers were.
 
+When a block contains another `safe:execute`, the receipt must confirm
+both executions. A Safe can report a failed call while consuming its nonce.
+Check the receipt and both nonces before retrying. This check covers calls
+built from the script. Imported transaction JSON carries only its own
+execution check.
+
 ## Examples
 
 Execute a block directly. The connected owner's own approval counts, since the

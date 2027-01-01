@@ -34,6 +34,7 @@ export default defineCommand({
     {
       name: "delay",
       type: "number",
+      explicitZero: true,
       description:
         "Delay, in time units (e.g. 2d; at least the timelock minimum delay)",
     },

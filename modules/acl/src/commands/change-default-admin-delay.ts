@@ -25,6 +25,7 @@ export default defineCommand({
     {
       name: "delay",
       type: "number",
+      explicitZero: true,
       runtime: true,
       description: "New delay, in time units (e.g. 5d)",
     },

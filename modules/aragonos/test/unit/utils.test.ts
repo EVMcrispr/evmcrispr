@@ -1,7 +1,8 @@
-import { describe, it } from "bun:test";
+import { expect as check, describe, it } from "bun:test";
 import { subgraphUrlFromChainId } from "@evmcrispr/module-aragonos/subgraph";
 import {
   appDisplayName,
+  batchForwarderActions,
   decodeCallScript,
   encodeCallScript,
   encodeSmartCallScript,
@@ -10,8 +11,59 @@ import {
   normalizeRole,
   parseRepoIdentifier,
 } from "@evmcrispr/module-aragonos/utils";
+import type { Module } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
-import { keccak256, toHex } from "viem";
+import {
+  type Address,
+  keccak256,
+  parseAbiItem,
+  toHex,
+  zeroAddress,
+} from "viem";
+
+describe("AragonOS > forwarding fees", () => {
+  const outer = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const inner = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const token = "0xcccccccccccccccccccccccccccccccccccccccc";
+  const calls = [{ to: token, data: "0x" }] as const;
+  function route(paid: Address, currency: Address, amount = 5n) {
+    const module = {
+      getSender: async () => zeroAddress,
+      getClient: async () => ({
+        readContract: async ({
+          address,
+          functionName,
+        }: {
+          address: Address;
+          functionName: string;
+        }) => {
+          if (functionName === "isForwarder") return true;
+          if (functionName === "forwarderType") return 1;
+          if (functionName === "allowance") return 0n;
+          if (functionName === "forwardFee" && address === paid)
+            return [currency, amount];
+        },
+      }),
+    } as unknown as Module;
+    return batchForwarderActions(module, [...calls], [inner, outer]);
+  }
+
+  it("does not send an inner fee to the outer contract or approve it from the wallet", async () => {
+    for (const currency of [zeroAddress, token] as const)
+      await check(route(inner, currency)).rejects.toThrow("inner forwarder");
+  });
+
+  it("pays only the outer forwarder and accepts zero inner fees", async () => {
+    check(await route(outer, zeroAddress)).toMatchObject([
+      { to: outer, value: 5n },
+    ]);
+    check(await route(outer, token)).toMatchObject([
+      { to: token },
+      { to: outer },
+    ]);
+    check(await route(inner, token, 0n)).toMatchObject([{ to: outer }]);
+  });
+});
 
 describe("AragonOS > utils > evmscripts", () => {
   const addr1 = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -19,8 +71,19 @@ describe("AragonOS > utils > evmscripts", () => {
 
   describe("encodeCallScript / decodeCallScript", () => {
     it("refuses what a script would silently drop", () => {
-      const to = "0x1111111111111111111111111111111111111111";
-      for (const lost of [{ value: 1n }, { operation: 1 as const }])
+      const to = "0x1111111111111111111111111111111111111111" as const;
+      for (const lost of [
+        { value: 1n },
+        { operation: 1 as const },
+        {
+          plannedCall: {
+            target: to,
+            abi: parseAbiItem("function foo()"),
+            args: [],
+            value: 1n,
+          },
+        },
+      ])
         expect(() =>
           encodeSmartCallScript({} as never, [{ to, data: "0x", ...lost }]),
         ).to.throw("a forwarder's script cannot hold");
@@ -71,6 +134,34 @@ describe("AragonOS > utils > evmscripts", () => {
   });
 
   describe("decodeCallScript()", () => {
+    it("rejects a partial header, invalid hex, or data cut short even after a complete call", () => {
+      const prefix = encodeCallScript([{ to: addr1, data: "0x" }]);
+      const target = addr2.slice(2);
+      for (const suffix of [
+        "00",
+        target,
+        `${target}000000`,
+        `${target}00000002ff`,
+        `${target}000000010`,
+        `${target}00000001xx`,
+        `${target}0000000g`,
+        `${"z".repeat(40)}00000000`,
+      ]) {
+        expect(() => decodeCallScript(prefix + suffix), suffix).to.throw();
+      }
+      expect(decodeCallScript(prefix)).to.deep.equal([
+        { to: addr1, data: "0x" },
+      ]);
+    });
+
+    it("refuses malformed bytes at encoding time", () => {
+      for (const data of ["0xzz", "0x1", "0111"] as const) {
+        expect(() =>
+          encodeCallScript([{ to: addr1, data: data as `0x${string}` }]),
+        ).to.throw("whole bytes");
+      }
+    });
+
     it("should throw for non-callscript input", () => {
       expect(() => decodeCallScript("0x00000002")).to.throw(
         "Not a call script",
@@ -138,6 +229,10 @@ describe("AragonOS > utils > normalizeRole", () => {
   it("should pass through a valid bytes32 hash", () => {
     const hash = keccak256(toHex("TEST_ROLE"));
     expect(normalizeRole(hash)).to.equal(hash);
+  });
+
+  it("rejects non-hex characters in a full-length role hash", () => {
+    expect(() => normalizeRole(`0x${"z".repeat(64)}`)).to.throw();
   });
 
   it("should throw for an invalid hex hash (wrong length)", () => {

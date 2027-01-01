@@ -6,12 +6,14 @@ import {
   ErrorException,
   LONGEST_WAIT_SECONDS,
   phrase,
+  withReceiptChecks,
 } from "@evmcrispr/sdk";
 
 import type AragonOSx from "..";
 import { executedAtOnce, proposalTitle, stageOf } from "../follow";
 import { resolveAdapter } from "../plugins/registry";
 import { VOTE_OPTIONS } from "../plugins/types";
+import { failureMap, requiredCalls, unsigned } from "../utils/encode";
 import { toMetadataBytes } from "../utils/metadata";
 
 export default defineCommand({
@@ -41,11 +43,13 @@ export default defineCommand({
     {
       name: "start",
       type: "number",
+      explicitZero: true,
       description: "Start date (unix seconds); defaults to now",
     },
     {
       name: "end",
       type: "number",
+      explicitZero: true,
       description: "End date (unix seconds); defaults to the minimum duration",
     },
     {
@@ -65,6 +69,7 @@ export default defineCommand({
     },
     {
       name: "allow-failure-map",
+      exactInteger: true,
       type: "number",
       description: "Bitmap of actions allowed to fail (default none)",
     },
@@ -79,13 +84,14 @@ export default defineCommand({
     const { dao, plugin } = module.resolvePlugin(pluginIdentifier, "propose");
     const adapter = resolveAdapter(plugin);
 
-    // A passed proposal executes from the DAO: `@sender` inside the block.
-    const blockActions = await collectBlock(module, block, interpreters, {
-      name: "propose",
-      sender: dao.address,
-    });
-
-    const osxActions = asCalls(blockActions, "propose");
+    if (adapter.immediate && opts["try-execution"] === false)
+      throw new ErrorException(
+        `the ${adapter.id} plugin executes proposals immediately and cannot honor --try-execution false`,
+      );
+    const start = unsigned(opts.start ?? 0n, "--start", 64);
+    const end = unsigned(opts.end ?? 0n, "--end", 64);
+    if (end !== 0n && end <= start)
+      throw new ErrorException("--end must be later than --start");
 
     let vote: number | undefined;
     if (opts.vote?.value !== undefined) {
@@ -97,17 +103,49 @@ export default defineCommand({
       }
     }
 
+    // A passed proposal executes from the DAO: `@sender` inside the block.
+    const blockActions = await collectBlock(module, block, interpreters, {
+      name: "propose",
+      sender: dao.address,
+    });
+
+    const osxActions = asCalls(blockActions, "propose");
+    const allowFailureMap = failureMap(
+      opts["allow-failure-map"],
+      osxActions.length,
+    );
+    if (allowFailureMap)
+      report.warn(
+        "Some calls may fail. Check the DAO execution receipt before relying on their results.",
+      );
+
     const actions = adapter.buildCreateProposal(plugin.address, osxActions, {
       metadata: toMetadataBytes(opts.metadata?.value),
-      allowFailureMap: opts["allow-failure-map"]
-        ? BigInt(String(opts["allow-failure-map"]))
-        : 0n,
-      start: opts.start ? BigInt(String(opts.start)) : 0n,
-      end: opts.end ? BigInt(String(opts.end)) : 0n,
+      allowFailureMap,
+      start,
+      end,
       vote,
       approve: opts.approve,
       tryExecution: opts["try-execution"],
     });
+    if (adapter.immediate)
+      return report
+        .task(
+          phrase("Execute the proposal immediately on $plugin", {
+            plugin: pluginIdentifier,
+          }),
+        )
+        .send(
+          "execute",
+          actions.map((action) =>
+            withReceiptChecks(
+              action,
+              requiredCalls(blockActions, allowFailureMap),
+            ),
+          ),
+          { noun: "execution" },
+        );
+
     const title = proposalTitle(
       opts.metadata?.value,
       osxActions,
@@ -116,7 +154,6 @@ export default defineCommand({
     const task = report
       .task(phrase("$title", { title }))
       .send("propose", actions, { noun: "proposal" });
-    if (adapter.immediate) return task;
 
     // What is proposed is not made yet, unless it passes in the same call,
     // which the receipt says.
