@@ -28,7 +28,7 @@ export default defineEvent({
             args: [tokenId],
             expect: owner.address,
           },
-          line`assert ${collection}::!{ownerOf(uint256)(address) ${tokenId}} == ${owner}`,
+          line`assert [${collection}::!{ownerOf(uint256)(address) ${tokenId}} == ${owner}]`,
           say`Token #${tokenId} in ${collection} is owned by ${owner}`,
         )),
       );

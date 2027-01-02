@@ -160,7 +160,7 @@ describeHelper(
     preamble: [
       "load lang",
       MULTIPLIER_HEREDOC,
-      "circom:prove $proof --circom $src --ptau dev --inputs [[a 3] [b 11]]",
+      "circom:prove --circom $src --ptau dev --inputs [[a 3] [b 11]] > $proof",
       "set $vkey @circom:vkey($src ptau:dev)",
       "set $tampered @lang:str.replace($proof '\"33\"' '\"34\"')",
     ].join("\n"),

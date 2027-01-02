@@ -19,6 +19,7 @@ import { sortModuleNames } from "../packages/modules/src/order";
  */
 import { namesIn, readEvmlFile } from "../packages/sdk/scripts/evml-files";
 import type { NormalizedDeclaredErrors } from "../packages/sdk/src/types/declaredErrors";
+import type { OutputDef } from "../packages/sdk/src/types/outputs";
 import {
   loadDeclaredErrors,
   renderDeclaredErrorsSection,
@@ -112,6 +113,8 @@ interface CommandMeta {
   experimental: boolean;
   /** Declared errors, read from the imported definition (spreads included). */
   errors: NormalizedDeclaredErrors | undefined;
+  /** What `> ...` names, read from the definition too. */
+  outputs?: OutputDef[];
 }
 
 interface HelperMeta {
@@ -216,6 +219,7 @@ async function extractCommandMeta(
     optDefs: extractOpts(content, modDir, filePath),
     experimental: hasTopLevelExperimental(content),
     errors: await loadDeclaredErrors(filePath),
+    outputs: (await import(filePath)).default.outputs,
   };
 }
 
@@ -603,6 +607,25 @@ function extractDocCases(
   return [];
 }
 
+/** The examples, one after another. One that loads again a module that the
+ *  block has loaded is a script of its own, so it starts another block. */
+function exampleBlocks(docCases: DocCase[]): string[] {
+  const lines: string[] = [];
+  let loaded = new Set<string>();
+  for (const { description, code } of docCases) {
+    const loads = [...code.matchAll(/^load\s+([\w-]+)/gm)].map((m) => m[1]);
+    const again = loads.some((name) => loaded.has(name));
+    if (again) {
+      lines.push("```", "");
+      loaded = new Set();
+    }
+    lines.push(!lines.length || again ? "```evml" : "");
+    lines.push(`# ${description}`, code);
+    for (const name of loads) loaded.add(name);
+  }
+  return [...lines, "```"];
+}
+
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -807,6 +830,10 @@ function generateCommandDoc(mod: ModuleInfo, cmd: CommandMeta): string {
     else if (arg.optional) syntaxParts.push(`[${arg.name}]`);
     else syntaxParts.push(`<${arg.name}>`);
   }
+  if (cmd.outputs)
+    syntaxParts.push(
+      `[> ${cmd.outputs.map((o) => (o.rest ? `...${o.name}` : `$${o.name}`)).join(" ")}]`,
+    );
   lines.push(syntaxParts.join(" "));
   lines.push("```");
   lines.push("");
@@ -849,6 +876,21 @@ function generateCommandDoc(mod: ModuleInfo, cmd: CommandMeta): string {
     lines.push("");
   }
 
+  // Outputs
+  if (cmd.outputs) {
+    lines.push("## Outputs");
+    lines.push("");
+    lines.push("Name them after the line with `> $name`.");
+    lines.push("");
+    lines.push("| Name | Type | Description |");
+    lines.push("|------|------|-------------|");
+    for (const { name, type = "any", rest, waited, description } of cmd.outputs)
+      lines.push(
+        `| \`${rest ? "..." : ""}${name}\` | \`${Array.isArray(type) ? type.join(" \\| ") : type}\` | ${description ?? ""}${waited ? ". Not with `--async true`" : ""} |`,
+      );
+    lines.push("");
+  }
+
   // Errors (declared refusals, read from the definition itself)
   lines.push(...renderDeclaredErrorsSection(cmd.errors, "command"));
 
@@ -856,13 +898,7 @@ function generateCommandDoc(mod: ModuleInfo, cmd: CommandMeta): string {
   if (docCases.length > 0) {
     lines.push("## Examples");
     lines.push("");
-    lines.push("```evml");
-    for (let i = 0; i < docCases.length; i++) {
-      if (i > 0) lines.push("");
-      lines.push(`# ${docCases[i].description}`);
-      lines.push(docCases[i].code);
-    }
-    lines.push("```");
+    lines.push(...exampleBlocks(docCases));
     lines.push("");
   }
 
@@ -984,13 +1020,7 @@ function generateHelperDoc(mod: ModuleInfo, helper: HelperMeta): string {
   if (docCases.length > 0) {
     lines.push("## Examples");
     lines.push("");
-    lines.push("```evml");
-    for (let i = 0; i < docCases.length; i++) {
-      if (i > 0) lines.push("");
-      lines.push(`# ${docCases[i].description}`);
-      lines.push(docCases[i].code);
-    }
-    lines.push("```");
+    lines.push(...exampleBlocks(docCases));
     lines.push("");
   }
 

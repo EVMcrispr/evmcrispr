@@ -46,7 +46,7 @@ The plain `@ens:contenthash` encoder produces
 the same raw bytes from a URI, so pinning a site's content is:
 
 ```evml novalidate
-assert @ens:contenthash.of!(mysite.eth) == @ens:contenthash("ipfs://Qm...")
+assert [@ens:contenthash.of!(mysite.eth) == @ens:contenthash("ipfs://Qm...")]
 ```
 
 ## See Also

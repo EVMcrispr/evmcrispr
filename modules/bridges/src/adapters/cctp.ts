@@ -1,15 +1,17 @@
-import type { Action } from "@evmcrispr/sdk";
+import type { Action, Num } from "@evmcrispr/sdk";
 import {
   activeSimMode,
+  addNative,
   chainLabel,
   compactAmount,
+  defineRelay,
   ErrorException,
   encodeAction,
   phrase,
   requireLive,
   wholeBytes,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue, type Live } from "@evmcrispr/sdk/onchain";
+import { eq, isRuntimeValue, type Live, read } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
 import {
   concatHex,
@@ -21,7 +23,6 @@ import {
   toHex,
   zeroHash,
 } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 import {
   CCTP_DOMAIN_TO_CHAIN,
   CCTP_DOMAINS,
@@ -32,6 +33,12 @@ import {
 } from "../addresses";
 import { received } from "../utils/phrases";
 import type { SourceTx } from "../utils/receipts";
+import {
+  MAX_ATTESTERS,
+  type MockAttester,
+  mockAttesters,
+  signMessage,
+} from "./lib/cctpAttesters";
 import {
   addressToBytes32,
   bytes32ToAddress,
@@ -63,7 +70,7 @@ const transmitterAbi = parseAbi([
   "function usedNonces(bytes32 nonce) view returns (uint256)",
 ]);
 
-const GAS_STIPEND = toHex(10n ** 18n);
+const GAS_STIPEND = 10n ** 18n;
 
 const MESSAGE_RECEIVED_TOPIC = toEventSelector(
   "MessageReceived(address,uint32,bytes32,bytes32,uint32,bytes)",
@@ -302,6 +309,7 @@ const cctp: BridgeAdapter = {
       return {
         over: 1,
         end: "done",
+        next: "yours",
         detail: phrase(
           "Attested. Run `bridges:claim` on $chain to receive it",
           { chain: chainLabel(transfer.dstChainId) },
@@ -371,19 +379,19 @@ const cctp: BridgeAdapter = {
     };
   },
 
-  relayHandler: {
+  relay: defineRelay({
     id: "cctp-v2",
     name: "CCTP",
-    sourceEvents() {
+    events() {
       return [
         { topic: MESSAGE_SENT_TOPIC, address: CCTP_MESSAGE_TRANSMITTER_V2 },
       ];
     },
 
-    async parse(log) {
+    async recognize(_module, log) {
       const decoded = decodeCctpMessage(decodeMessageSentLog(log.data));
       const dstChainId = CCTP_DOMAIN_TO_CHAIN[decoded.destinationDomain];
-      if (dstChainId === undefined) return null;
+      if (dstChainId === undefined) return undefined;
       const burn = decodeCctpBurnBody(decoded.messageBody);
       return {
         dstChainId,
@@ -398,7 +406,7 @@ const cctp: BridgeAdapter = {
      * off-chain attester would (nonce, executed finality), sign the message
      * locally, and drive the REAL receiveMessage verify → mint path.
      */
-    async buildDelivery(module, log, { claim }): Promise<Action[]> {
+    async deliver(_module, log, { claim }): Promise<Action[]> {
       const sourceMessage = decodeMessageSentLog(log.data);
       const source = decodeCctpMessage(sourceMessage);
       if (!claim) throw new ErrorException("CCTP delivery requires a claim");
@@ -421,67 +429,68 @@ const cctp: BridgeAdapter = {
           CCTP_FINALITY_FINALIZED,
         ),
       });
-      const client = await module.getClient();
-
-      const attesterManager = (await client.readContract({
-        address: CCTP_MESSAGE_TRANSMITTER_V2,
-        abi: transmitterAbi,
-        functionName: "attesterManager",
-      })) as Address;
-      const threshold = (await client.readContract({
-        address: CCTP_MESSAGE_TRANSMITTER_V2,
-        abi: transmitterAbi,
-        functionName: "signatureThreshold",
-      })) as bigint;
-
-      // As many as the transmitter asks for, in the order it wants them:
-      // its threshold stays, so a real attestation still works on the fork.
-      const attesters = Array.from({ length: Number(threshold) }, (_, i) =>
-        privateKeyToAccount(keccak256(toHex(`mock attester ${i}`))),
-      ).sort((a, b) => (BigInt(a.address) < BigInt(b.address) ? -1 : 1));
-      const hash = keccak256(message);
-      const attestation = concatHex(
-        await Promise.all(attesters.map((a) => a.sign({ hash }))),
-      );
-
-      const actions: Action[] = [
+      const transmitter = CCTP_MESSAGE_TRANSMITTER_V2;
+      const { task } = claim;
+      const attestation = await task.prepare("prepare the attestation", () => {
+        const manager = task.capture(
+          read(transmitter, transmitterAbi, "attesterManager"),
+        );
+        // The same list signs and is enabled: both are kept before the first
+        // write.
+        const attesters = task.capture<MockAttester[]>(
+          task.compute(
+            [read(transmitter, transmitterAbi, "signatureThreshold")],
+            (threshold: Num) => mockAttesters(threshold.toBigInt()),
+          ),
+        );
+        const signed = task.capture<Hex>(
+          task.compute([attesters], (all: MockAttester[]) =>
+            signMessage(all, message),
+          ),
+        );
         // Gas for the impersonated sender.
+        task.onFork([manager], (who: Address) => addNative(who, GAS_STIPEND));
+        task.forEach(
+          attesters,
+          ({ address }) => {
+            const enabled = read(
+              transmitter,
+              transmitterAbi,
+              "isEnabledAttester",
+              [address],
+            );
+            task.when(eq(enabled, false), () =>
+              task.onFork([manager], (from: Address) => ({
+                to: transmitter,
+                from,
+                data: encodeFunctionData({
+                  abi: transmitterAbi,
+                  functionName: "enableAttester",
+                  args: [address],
+                }),
+              })),
+            );
+          },
+          {
+            max: MAX_ATTESTERS,
+            name: ({ address }) => `enable the attester ${address}`,
+          },
+        );
+        return signed;
+      });
+      // The claim itself, which the script sends.
+      return [
         {
-          type: "rpc",
-          method: "sim_addNativeBalance",
-          params: [attesterManager, GAS_STIPEND],
-        },
-      ];
-      for (const { address } of attesters) {
-        const enabled = await client.readContract({
-          address: CCTP_MESSAGE_TRANSMITTER_V2,
-          abi: transmitterAbi,
-          functionName: "isEnabledAttester",
-          args: [address],
-        });
-        if (enabled) continue;
-        actions.push({
-          to: CCTP_MESSAGE_TRANSMITTER_V2,
-          from: attesterManager,
+          to: transmitter,
           data: encodeFunctionData({
             abi: transmitterAbi,
-            functionName: "enableAttester",
-            args: [address],
+            functionName: "receiveMessage",
+            args: [message, attestation],
           }),
-        });
-      }
-      // The claim itself, which the script sends.
-      actions.push({
-        to: CCTP_MESSAGE_TRANSMITTER_V2,
-        data: encodeFunctionData({
-          abi: transmitterAbi,
-          functionName: "receiveMessage",
-          args: [message, attestation],
-        }),
-      });
-      return actions;
+        },
+      ];
     },
-  },
+  }),
 };
 
 export default cctp;

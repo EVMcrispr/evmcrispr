@@ -19,7 +19,7 @@ export default defineEvent({
         signature: "function paused() view returns (bool)",
         expect: false,
       },
-      line`assert ${target}::!{paused()(bool)} == false`,
+      line`assert [${target}::!{paused()(bool)} == false]`,
       say`${target} is not paused`,
     );
   },

@@ -31,7 +31,7 @@ export default defineEvent({
             args: [target.address, holder.address, permissionId, "0x"],
             expect: false,
           },
-          line`assert ${manager}::!{isGranted(address,address,bytes32,bytes)(bool) ${target} ${holder} ${permissionId} 0x} == false`,
+          line`assert [${manager}::!{isGranted(address,address,bytes32,bytes)(bool) ${target} ${holder} ${permissionId} 0x} == false]`,
           say`${holder} no longer has the permission on ${target}`,
         )),
       );

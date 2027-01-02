@@ -196,7 +196,6 @@ export default defineCommand({
       );
     }
 
-    await checkDeadline(await module.getLiveClient());
     const permit = {
       types: { EIP712Domain: DOMAIN_TYPE, Permit: PERMIT_TYPE },
       primaryType: "Permit",
@@ -225,6 +224,14 @@ export default defineCommand({
       {
         say: (status) =>
           phrase("Signature: $status\n\nToken `$token`", { status, token }),
+        // The prompt can outlive the deadline or overlap another permit.
+        async still(live, answered) {
+          await checkDeadline(live);
+          if (answered && (await readNonce(live)) !== nonce)
+            throw new ErrorException(
+              "The permit nonce changed while signing. Check the current allowance before retrying.",
+            );
+        },
       },
     );
     if (
@@ -240,14 +247,6 @@ export default defineCommand({
       throw new ErrorException(`Invalid permit signature for ${owner}`);
     task.note("Signed");
     const { r, s, v, yParity } = parseSignature(answer);
-
-    // The wallet prompt can outlive the deadline or overlap another permit.
-    const live = await module.getLiveClient();
-    await checkDeadline(live);
-    if ((await readNonce(live)) !== nonce)
-      throw new ErrorException(
-        "The permit nonce changed while signing. Check the current allowance before retrying.",
-      );
 
     const action = encodeAction(
       token,

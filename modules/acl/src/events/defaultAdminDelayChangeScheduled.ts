@@ -18,7 +18,7 @@ export default defineEvent({
           "function pendingDefaultAdminDelay() view returns (uint48, uint48)",
         expect: delay,
       },
-      line`assert ${target}::!{pendingDefaultAdminDelay()(uint48,uint48)}[$ _] == ${delay}`,
+      line`assert [${target}::!{pendingDefaultAdminDelay()(uint48,uint48)}[$ _] == ${delay}]`,
       say`The pending default admin delay of ${target} is ${delay} seconds`,
     );
   },

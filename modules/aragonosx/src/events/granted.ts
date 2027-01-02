@@ -31,7 +31,7 @@ export default defineEvent({
             args: [target.address, holder.address, permissionId, "0x"],
             expect: true,
           },
-          line`assert ${manager}::!{isGranted(address,address,bytes32,bytes)(bool) ${target} ${holder} ${permissionId} 0x} == true`,
+          line`assert [${manager}::!{isGranted(address,address,bytes32,bytes)(bool) ${target} ${holder} ${permissionId} 0x} == true]`,
           say`${holder} has the permission on ${target}`,
         )),
       );

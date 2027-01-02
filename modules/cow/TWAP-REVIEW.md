@@ -15,8 +15,8 @@ safety. Upstream contract audits do not cover this integration.
   arithmetic. Quotes are observations, not liquidity reservations.
 - `twap/safe.ts` configures the Safe: CoW's ExtensibleFallbackHandler with
   ComposableCoW as the verifier of CoW's domain (a different verifier is
-  refused, never replaced), and an exact relayer allowance for what the run's
-  orders of the Safe sell. Replacing the fallback handler goes through the Safe
+  refused, never replaced), and a relayer allowance increased by what the order
+  sells (`--allowance` changes that). Replacing the fallback handler goes through the Safe
   module's review gate. Nothing is deployed and no tokens move.
 - Portable references are untrusted: `twap/reference.ts` resolves an order hash
   only to a registration verified on-chain (receipt, event, hash), with the

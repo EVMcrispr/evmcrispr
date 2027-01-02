@@ -26,7 +26,7 @@ export default defineEvent({
             args: [node],
             expect: owner.address,
           },
-          line`assert ${registry}::!{owner(bytes32)(address) ${node}} == ${owner}`,
+          line`assert [${registry}::!{owner(bytes32)(address) ${node}} == ${owner}]`,
           say`The node transferred on ${registry} is owned by ${owner}`,
         )),
       );

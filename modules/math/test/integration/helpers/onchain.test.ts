@@ -28,7 +28,7 @@ describeCommand("assert (math fixed-point faces)", {
   cases: [
     {
       name: "compiles @pow! to an rpow read with a wad unit by default",
-      script: `assert @math:pow!(${RATE} 3) > 1e18`,
+      script: `assert [@math:pow!(${RATE} 3) > 1e18]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "rpow(uint256,uint256,uint256)");
@@ -41,7 +41,7 @@ describeCommand("assert (math fixed-point faces)", {
     },
     {
       name: "takes an explicit ray unit",
-      script: `assert @math:pow!(${RATE} 31536000 1e27) > 1e27`,
+      script: `assert [@math:pow!(${RATE} 31536000 1e27) > 1e27]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "rpow(uint256,uint256,uint256)");
@@ -51,7 +51,7 @@ describeCommand("assert (math fixed-point faces)", {
     },
     {
       name: "compiles @log2! to the bit-scan read",
-      script: `assert @math:log2!(${RATE}) >= 8`,
+      script: `assert [@math:log2!(${RATE}) >= 8]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "log2(uint256)");
@@ -66,17 +66,17 @@ describeCommand("assert (math fixed-point faces)", {
   errorCases: [
     {
       name: "requires raw integer units before using a scaled pow result in calc",
-      script: `assert @calc!(@math:pow!(15e17 2) + ${RATE}) > 0`,
+      script: `assert [@calc!(@math:pow!(15e17 2) + ${RATE}) > 0]`,
       error: "requires unscaled integer operands",
     },
     {
       name: "rejects a live @pow! base",
-      script: `assert @math:pow!(${RATE} 2 ${RATE}) > 0`,
+      script: `assert [@math:pow!(${RATE} 2 ${RATE}) > 0]`,
       error: "resolves its base at composition time",
     },
     {
       name: "rejects a signed @pow! operand",
-      script: `assert @math:pow!(${TOKEN}::!{drift()(int256)} 2) > 0`,
+      script: `assert [@math:pow!(${TOKEN}::!{drift()(int256)} 2) > 0]`,
       error: "unsigned operands",
     },
   ],

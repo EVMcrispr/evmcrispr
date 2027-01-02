@@ -27,7 +27,7 @@ vault:deposit <assets> <into> <vault>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `--to` | `address` | Runtime in smart blocks | Receiver of the minted shares (defaults to the connected account) |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 
 ## Examples
 
@@ -40,7 +40,9 @@ load vault
 
 switch mainnet
 vault:deposit 1000e6 into 0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB
+```
 
+```evml
 # Import the command to drop the vault: prefix
 load vault [deposit]
 

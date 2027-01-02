@@ -24,6 +24,7 @@ import {
   validateArgType,
   wholeArg,
 } from "./schema";
+import { type TaskReference, taskOf } from "./taskReference";
 import {
   type Address,
   type Bytes,
@@ -63,6 +64,7 @@ type Syntax<H extends boolean> = {
   keyword: string;
   "write-abi": string;
   "read-abi": string;
+  task: TaskReference;
 };
 
 // A single string field asks for the spelling. A union keeps whichever
@@ -227,6 +229,7 @@ export function argument(def: ArgDef, raw: unknown): unknown {
     }
     return toValue(raw);
   }
+  if (type === "task") return taskOf(raw);
   if (type === "string") return text(String(raw));
   if (type === "bytes" || type === "bytes32") return bytes(String(raw));
   return dataOf(raw);

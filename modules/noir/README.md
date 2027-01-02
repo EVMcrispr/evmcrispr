@@ -12,7 +12,7 @@ load noir
 
 | Command | Description |
 |---------|-------------|
-| [noir:prove](src/commands/prove.md) | Generate an UltraHonk proof with Barretenberg and bind the result (proof + public inputs, as JSON) to <variable>. Compile Noir source in-place (--noir) or prove from a pre-built compiled-program artifact (--artifact). Defaults to the keccak transcript so proofs verify on-chain against the @noir:verifier contract; read the verifier-call arguments back with @noir:proof. |
+| [noir:prove](src/commands/prove.md) | Generate an UltraHonk proof with Barretenberg. Compile Noir source in-place (--noir) or prove from a pre-built compiled-program artifact (--artifact). Defaults to the keccak transcript so proofs verify on-chain against the @noir:verifier contract; read the verifier-call arguments back with @noir:proof. |
 
 ## Helpers
 

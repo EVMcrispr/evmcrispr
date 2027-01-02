@@ -248,11 +248,11 @@ own:setting`;
 
   it("does not take a revert for a refusal", async () => {
     await expect(
-      run(`own:give ${A} -?/> $refused`, async () => {
+      run(`own:give ${A} ?!> $refused`, async () => {
         throw new RevertError("execution reverted");
       }).done,
     ).rejects.toThrow("execution reverted");
-    expect((await ran(`own:broken ${A} -?/> $refused`)).value("$refused")).toBe(
+    expect((await ran(`own:broken ${A} ?!> $refused`)).value("$refused")).toBe(
       true,
     );
   });
@@ -278,8 +278,8 @@ describe("What a command written in EVML returns", () => {
     ran(`batch !(\n  ${line}\n  exec ${B} "use(bool)" ${name}\n)`);
 
   it("is captured for the rest of a smart block, as with any command", async () => {
-    const { sent } = await captured(`own:ask ${A} -> [$ok]`);
-    const direct = await captured(`exec ${A} "ask() returns (bool)" -> [$ok]`);
+    const { sent } = await captured(`own:ask ${A} > $ok`);
+    const direct = await captured(`exec ${A} "ask() returns (bool)" > $ok`);
     const [plan, wanted] = [sent[0].plan, direct.sent[0].plan];
     expect(plan.captures).toEqual(wanted.captures);
     expect(plan.steps[1].reads).toEqual([{ name: "ok", step: 0, word: 0 }]);
@@ -287,24 +287,24 @@ describe("What a command written in EVML returns", () => {
   });
 
   it("is captured under a name that its body uses too", async () => {
-    const { sent } = await captured(`own:ask ${A} -> [$target]`, "$target");
+    const { sent } = await captured(`own:ask ${A} > $target`, "$target");
     expect(sent[0].plan.captures).toMatchObject([{ name: "target", step: 0 }]);
   });
 
   it("is refused where there is not one, or no place to keep it", async () => {
-    await expect(captured(`own:give ${A} -> [$ok]`)).rejects.toThrow(
+    await expect(captured(`own:give ${A} > $ok`)).rejects.toThrow(
       "return capture requires ABI outputs",
     );
-    await expect(captured(`own:twice ${A} -> [$ok]`)).rejects.toThrow(
+    await expect(captured(`own:twice ${A} > $ok`)).rejects.toThrow(
       "return capture takes the result of one call, and own:twice makes 2",
     );
     await expect(
       ran(
-        `batch !(\n  if ${A}::!{open()(bool)} (\n    own:ask ${A} -> [$ok]\n  )\n)`,
+        `batch !(\n  if ${A}::!{open()(bool)} (\n    own:ask ${A} > $ok\n  )\n)`,
       ),
     ).rejects.toThrow("return capture inside a runtime conditional");
-    await expect(ran(`own:ask ${A} -> [$ok]`)).rejects.toThrow(
-      "only valid inside a smart batch",
+    await expect(ran(`own:ask ${A} > $ok`)).rejects.toThrow(
+      "only inside a smart block",
     );
   });
 });
@@ -321,7 +321,7 @@ describe("A helper that a module has written in EVML", () => {
 
   it("is checked by an assertion with `!`", async () => {
     const { sent } = await ran(
-      `batch !(\n  own:give ${A}\n  assert @own:ownerOfOwner!(${A}) == ${A}\n)`,
+      `batch !(\n  own:give ${A}\n  assert [@own:ownerOfOwner!(${A}) == ${A}]\n)`,
     );
     const [, check] = sent[0].plan.steps;
     // Both reads are in the assertion.

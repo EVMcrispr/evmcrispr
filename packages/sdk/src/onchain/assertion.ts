@@ -38,6 +38,7 @@ import {
   comparisonDigests,
   comparisonLiteral,
   compileComparisonInput,
+  compileExpr,
   constOperand,
   isTuple,
   scalar,
@@ -82,7 +83,7 @@ const MIRRORED: Record<string, string> = {
 
 /** The hint every malformed `assert` line ends with. */
 export const ASSERT_WRAP_HINT =
-  'assert takes `<value> <op> <value> ["message"]`: wrap arithmetic in @calc!(…) and boolean logic in @bool!(…)';
+  'assert takes `[<value> <op> <value>] [--because "<why it must hold>"]`: wrap arithmetic in @calc!(…)';
 
 /** What an `assert` line says, as parsed nodes: the interpreter has
  *  already split the arguments and the `--delta` option. */
@@ -94,11 +95,16 @@ export interface AssertionSpec {
    *  boolean assertion. */
   operator?: string;
   expected?: Node;
-  /** Revert message when the assertion fails. */
+  /** Why it must hold: what the call reverts with. */
   message?: string;
   /** Allowed delta for `~=`, in the subject's own units. */
   delta?: Num | Node;
 }
+
+/** What `assert` checks: a comparison, or a boolean expression. */
+export type AssertionCheck =
+  | AssertionSpec
+  | (Pick<AssertionSpec, "message" | "delta"> & { tokens: Node[] });
 
 /** Everything a compiled assertion knows, beside the calldata. */
 export interface AssertionCompilation {
@@ -171,24 +177,116 @@ function requireNum(o: Fixed, what: string): Num {
 const exactRead = (param: InputParam): InputParam =>
   uncheckedWord(param)?.raw ?? param;
 
-/** Decide known equalities locally. Inside a live branch even a known
+/** Whether two known numbers differ by at most `delta`. */
+export function withinDelta(a: unknown, b: unknown, delta: unknown): boolean {
+  const [l, r, most] = [a, b, delta].map((value, i) =>
+    requireNum(
+      constOperand(value),
+      i < 2 ? "each of the two values" : "the delta",
+    ),
+  );
+  if (most.lt(Num(0n))) throw new ErrorException(NEGATIVE_DELTA);
+  return (l.gt(r) ? l.sub(r) : r.sub(l)).lte(most);
+}
+
+const NEGATIVE_DELTA = "the delta must be nonnegative";
+
+/** `|lhs - rhs| <= tolerance`, where at least one of them is read on-chain. */
+function nearScalar(
+  ctx: CompileCtx,
+  lhs: Scalar,
+  rhs: Scalar,
+  tolerance: Scalar,
+): Scalar {
+  if (
+    ![lhs, rhs, tolerance].every(
+      (value) => kindOf(value) === "Uint" || kindOf(value) === "Int",
+    )
+  )
+    throw new ErrorException("@near takes two numbers and a numeric delta");
+  // A runtime tolerance changes how we measure the distance, never
+  // which centres are representable in the subject's units and range.
+  if (isRuntimeValue(lhs) && !isRuntimeValue(rhs)) {
+    const centre = requireNum(rhs, "the expected value");
+    const scaled = centre.mul(Num(10n ** BigInt(scaleOf(lhs))));
+    checkedRange(boundWord(scaled, "ApproxEq", centre), kindOf(lhs) === "Int");
+  }
+  const distance = arithCombine(ctx, "AbsDiff", lhs, rhs);
+  let bound = tolerance;
+  if (!isRuntimeValue(bound)) {
+    const value = requireNum(bound, "the delta");
+    const scaled = value.mul(Num(10n ** BigInt(scaleOf(distance))));
+    if (wholeDelta(scaled, value) < 0n)
+      throw new ErrorException(NEGATIVE_DELTA);
+  } else {
+    bound = {
+      ...bound,
+      abiType: { type: "uint256" },
+      param: guardAbiInteger(ctx, bound.param, kindOf(bound), "uint256"),
+    };
+  }
+  return cmpCombine(ctx, "Le", distance, bound);
+}
+
+/** `@near!(a b delta)`. It keeps its three values, so that an assertion of it
+ *  by itself is judged as a range instead of a comparison. */
+export async function compileNear(
+  ctx: CompileCtx,
+  nodes: readonly Node[],
+): Promise<Scalar> {
+  const values: Scalar[] = [];
+  for (const node of nodes) values.push(await compileAssertionSide(ctx, node));
+  const [a, b, delta] = values;
+  if (![a, b, delta].some((value) => isRuntimeValue(value)))
+    return constOperand(withinDelta(a, b, delta));
+  let [l, r] = [comparisonLiteral(a, b), comparisonLiteral(b, a)];
+  if (!isRuntimeValue(l) && isRuntimeValue(r)) [l, r] = [r, l];
+  const near = nearScalar(ctx, l, r, delta);
+  return isRuntimeValue(near)
+    ? { ...near, nearOf: { left: l, right: r, delta } }
+    : near;
+}
+
+/** Decide what is known locally. Inside a live branch even a known
  * failure must wait for the executor to select that branch. */
 export async function prepareAssertion(
   ctx: CompileCtx,
-  spec: AssertionSpec,
+  spec: AssertionCheck,
 ): Promise<AssertionCompilation | boolean> {
+  if (spec.delta && !("operator" in spec && spec.operator === "~="))
+    throw new ErrorException("--delta requires the ~= operator");
+  if (!ctx.hints) ctx = { ...ctx, hints: {} };
+  if ("tokens" in spec) {
+    const live = spec.tokens.some((node) => isLiveArg(ctx, node));
+    const result = await compileExpr(ctx, spec.tokens, "bool");
+    return live
+      ? emitAssertion(
+          ctx,
+          { call: spec.tokens[0], message: spec.message },
+          result,
+        )
+      : decided(ctx, spec.tokens[0], spec.message, result);
+  }
   const { call, expected, operator } = spec;
-  if (!expected || (operator !== "==" && operator !== "!="))
+  if (!operator && !isLiveArg(ctx, call)) {
+    const value = await ctx.interpreters.interpretNode(call);
+    if (typeof value === "boolean")
+      return decided(ctx, call, spec.message, value);
+  }
+  if (!expected || !operator || !(operator in MIRRORED))
     return compileAssertion(ctx, spec);
-  if (spec.delta) throw new ErrorException("--delta requires the ~= operator");
+  const known = !isLiveArg(ctx, call) && !isLiveArg(ctx, expected);
   let result: Scalar;
-  if (!isLiveArg(ctx, call) && !isLiveArg(ctx, expected)) {
+  if (operator === "~=") {
+    return compileAssertion(ctx, spec);
+  } else if (known) {
     const [l, r] = await ctx.interpreters.interpretNodes([call, expected]);
     result = constOperand(compareSymbol(operator, l, r, call, expected));
+  } else if (operator !== "==" && operator !== "!=") {
+    return compileAssertion(ctx, spec);
   } else {
     // A helper can return a list too. Decide from the compiled values
     // and reuse both operands so neither side runs twice.
-    if (!ctx.hints) ctx = { ...ctx, hints: {} };
     const left = await assertionInput(ctx, call);
     const right = await assertionInput(ctx, expected);
     if (
@@ -201,12 +299,22 @@ export async function prepareAssertion(
       return emitAssertion(ctx, spec, scalar(ctx, left), scalar(ctx, right));
     result = compareInputs(ctx, operator === "==" ? "Eq" : "Ne", left, right);
   }
+  return decided(ctx, call, spec.message, result);
+}
+
+/** The assertion of a boolean: its answer when it is known. */
+async function decided(
+  ctx: CompileCtx,
+  call: Node,
+  message: string | undefined,
+  result: Scalar,
+): Promise<AssertionCompilation | boolean> {
   if (!isRuntimeValue(result)) {
     const state = ctx.interpreters.batchContext?.smartState;
     if (!state || !hasSmartCondition(state)) return result === true;
     result = liveRead(rawParam(toWord(result === true ? 1n : 0n)), "bool");
   }
-  return emitAssertion(ctx, { call, message: spec.message }, result);
+  return emitAssertion(ctx, { call, message }, result);
 }
 
 /**
@@ -233,6 +341,7 @@ async function emitAssertion(
   spec: AssertionSpec,
   lhs: Scalar,
   preparedRight?: Scalar,
+  preparedDelta?: Scalar,
 ): Promise<AssertionCompilation> {
   const hints: CompileHints = ctx.hints ?? {};
   const message = spec.message ?? "";
@@ -256,7 +365,17 @@ async function emitAssertion(
       throw new ErrorException(
         !isRuntimeValue(lhs) && typeof lhs === "boolean"
           ? `this is ${lhs} whatever the chain says, so the assertion would check nothing`
-          : "assert requires an operator and expected value, e.g. `assert <call> >= <value>` (a bare assert needs a boolean call)",
+          : "assert requires a condition, e.g. `assert [<call> >= <value>]` (a bare assert needs a boolean call)",
+      );
+    }
+    if (lhs.nearOf) {
+      const { left, right, delta } = lhs.nearOf;
+      return emitAssertion(
+        ctx,
+        { ...spec, operator: "~=", expected: spec.call },
+        left,
+        right,
+        delta,
       );
     }
     const bare = { subject: lhs };
@@ -301,7 +420,7 @@ async function emitAssertion(
 
   const tolerance =
     spec.delta === undefined
-      ? undefined
+      ? preparedDelta
       : spec.delta instanceof Num
         ? constOperand(spec.delta)
         : await compileAssertionSide(ctx, spec.delta);
@@ -312,37 +431,7 @@ async function emitAssertion(
   ) {
     if (!tolerance)
       throw new ErrorException("the ~= operator requires a --delta value");
-    if (
-      ![lhs, rhs, tolerance].every(
-        (value) => kindOf(value) === "Uint" || kindOf(value) === "Int",
-      )
-    )
-      throw new ErrorException("~= requires numeric operands and tolerance");
-    // A runtime tolerance changes how we measure the distance, never
-    // which centres are representable in the subject's units and range.
-    if (isRuntimeValue(lhs) && !isRuntimeValue(rhs)) {
-      const centre = requireNum(rhs, "the expected value");
-      const scaled = centre.mul(Num(10n ** BigInt(scaleOf(lhs))));
-      checkedRange(
-        boundWord(scaled, "ApproxEq", centre),
-        kindOf(lhs) === "Int",
-      );
-    }
-    const distance = arithCombine(ctx, "AbsDiff", lhs, rhs);
-    let bound = tolerance;
-    if (!isRuntimeValue(bound)) {
-      const value = requireNum(bound, "--delta");
-      const scaled = value.mul(Num(10n ** BigInt(scaleOf(distance))));
-      if (wholeDelta(scaled, value) < 0n)
-        throw new ErrorException("--delta must be nonnegative");
-    } else {
-      bound = {
-        ...bound,
-        abiType: { type: "uint256" },
-        param: guardAbiInteger(ctx, bound.param, kindOf(bound), "uint256"),
-      };
-    }
-    const comparison = cmpCombine(ctx, "Le", distance, bound);
+    const comparison = nearScalar(ctx, lhs, rhs, tolerance);
     if (!isRuntimeValue(comparison))
       throw new ErrorException(
         "nothing to assert on-chain: the comparison folded to a constant",
@@ -435,9 +524,9 @@ async function emitAssertion(
     if (tolerance === undefined) {
       throw new ErrorException("the ~= operator requires a --delta value");
     }
-    const value = requireNum(tolerance as Fixed, "--delta");
+    const value = requireNum(tolerance as Fixed, "the delta");
     delta = wholeDelta(upscale(value), value);
-    if (delta < 0n) throw new ErrorException("--delta must be nonnegative");
+    if (delta < 0n) throw new ErrorException(NEGATIVE_DELTA);
   }
 
   // Dynamic values (string/bytes envelopes) judge via keccak of their
@@ -534,11 +623,15 @@ export interface AssertionAction extends TransactionAction {
 }
 
 /** Wrap a compilation as the action `assert` returns. */
-export function assertionAction(c: AssertionCompilation): AssertionAction {
+export function assertionAction(
+  c: AssertionCompilation,
+  failure?: string,
+): AssertionAction {
   return {
     ...assertParamAction(c.param, c.message),
     readOnly: c.readOnly,
     ...(c.hints.crossChain ? { crossChain: true } : {}),
+    ...(failure ? { failure } : {}),
     compiled: c,
   };
 }

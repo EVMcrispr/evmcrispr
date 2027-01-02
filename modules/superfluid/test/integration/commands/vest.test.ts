@@ -39,7 +39,7 @@ describeCommand("vest", {
     },
     {
       name: "lets the receiver claim for as long as --claimable-for says",
-      script: `superfluid:vest 12000e18 ${XDAIX} to ${RECEIVER} over 1y --claimable-for 30d --no-approve true`,
+      script: `superfluid:vest 12000e18 ${XDAIX} to ${RECEIVER} over 1y --claimable-for 30d --allowance keep`,
       validate: (actions) => {
         const { args } = decodeFunctionData({
           abi: schedulerAbi,
@@ -49,8 +49,8 @@ describeCommand("vest", {
       },
     },
     {
-      name: "skips the grant and approval with --no-approve true",
-      script: `superfluid:vest 12000e18 ${XDAIX} to ${RECEIVER} over 1y --no-approve true`,
+      name: "skips the grant and approval with --allowance keep",
+      script: `superfluid:vest 12000e18 ${XDAIX} to ${RECEIVER} over 1y --allowance keep`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
       },
@@ -76,7 +76,7 @@ sim:fork --using anvil (
   errorCases: [
     {
       name: "checks the derived flow rate even without an automatic grant",
-      script: `superfluid:vest ${(1n << 95n) * 31536000n} ${XDAIX} to ${RECEIVER} over 1y --no-approve true`,
+      script: `superfluid:vest ${(1n << 95n) * 31536000n} ${XDAIX} to ${RECEIVER} over 1y --allowance keep`,
       error: "maximum flow rate",
     },
     {

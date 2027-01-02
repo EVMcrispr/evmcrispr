@@ -30,7 +30,7 @@ export default defineEvent({
             args: [role, who.address],
             expect: true,
           },
-          line`assert @acl:hasRole!(${target} ${role} ${who}) == true`,
+          line`assert [@acl:hasRole!(${target} ${role} ${who}) == true]`,
           say`${who} holds the role it was granted on ${target}`,
         )),
       );

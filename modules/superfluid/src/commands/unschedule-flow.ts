@@ -5,7 +5,7 @@ import {
   tokenSymbol,
   unwrap,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue, releaseAllowance } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { FLOW_SCHEDULER } from "../addresses";
 import { requireCore, requirePeripheral } from "../utils/protocol";
@@ -46,6 +46,16 @@ export default defineCommand({
       "FlowScheduler",
     );
     const superToken = await resolveSmartSuperToken(module, token);
+    if (!isRuntimeValue(superToken) && !isRuntimeValue(receiver))
+      await releaseAllowance(
+        module,
+        {
+          token: superToken,
+          owner: await module.getSender(),
+          spender: scheduler,
+        },
+        receiver,
+      );
     return report
       .task(
         phrase("Delete the scheduled stream of $superToken to $account", {

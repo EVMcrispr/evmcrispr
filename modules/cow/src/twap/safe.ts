@@ -1,18 +1,17 @@
-import type { TransactionAction } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
+import { ErrorException, rethrowUnanswered } from "@evmcrispr/sdk";
 import {
-  ErrorException,
-  type Phrase,
-  phrase,
-  rethrowUnanswered,
-  tokenAmountFormatter,
-  tokenLabel,
-} from "@evmcrispr/sdk";
-import { approvalNeedsReset } from "@evmcrispr/sdk/onchain";
+  type Allowance,
+  type AllowanceChoice,
+  buildApprovalActions,
+  releaseAllowance,
+  reserveAllowance,
+  type SmartAmount,
+} from "@evmcrispr/sdk/onchain";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   ContractFunctionExecutionError,
   encodeFunctionData,
-  erc20Abi,
   getAddress,
   isAddressEqual,
   keccak256,
@@ -24,7 +23,8 @@ import {
 } from "viem";
 import type Cow from "..";
 import { COW_VAULT_RELAYER } from "../order/api";
-import { COMPOSABLE_COW, COW_FALLBACK, cowAbi } from "./cow";
+import { COMPOSABLE_COW, COW_FALLBACK, cowAbi, decodeSchedule } from "./cow";
+import type { TwapReference } from "./types";
 
 const FALLBACK_SLOT = keccak256(
   stringToHex("fallback_manager.handler.address"),
@@ -74,30 +74,19 @@ export async function isSafeAccount(
  * What a Safe needs before it can own a TWAP itself: CoW's
  * ExtensibleFallbackHandler, which answers the order signatures, with
  * ComposableCoW as the verifier of CoW's domain; then, unless the vault
- * relayer's allowance already covers it, an approve of exactly what this
- * run's orders of the Safe sell. Calls already planned in this run are not
- * repeated; `commit` records these once the order's actions are final.
+ * relayer's allowance as `--allowance` says.
  */
 export async function prepareOwnSafe(
   module: Cow,
   safe: Address,
   token: Address,
-  total: bigint,
-): Promise<{
-  calls: TransactionAction[];
-  commit: () => void;
-  /** What another order of the Safe loses with these calls. */
-  replaced?: Phrase;
-}> {
+  total: SmartAmount,
+  allowance: AllowanceChoice,
+): Promise<Action[]> {
   const client = await module.getClient();
-  let reserved = module.twapReservations.get(client);
-  if (!reserved) {
-    reserved = new Set();
-    module.twapReservations.set(client, reserved);
-  }
   const block = await client.getBlock();
   const blockNumber = block.number;
-  const [fallback, domain, allowance] = await Promise.all([
+  const [fallback, domain] = await Promise.all([
     client.getStorageAt({ address: safe, slot: FALLBACK_SLOT, blockNumber }),
     client.readContract({
       address: COMPOSABLE_COW,
@@ -105,107 +94,87 @@ export async function prepareOwnSafe(
       functionName: "domainSeparator",
       blockNumber,
     }),
-    client.readContract({
-      address: token,
-      abi: erc20Abi,
-      functionName: "allowance",
-      args: [safe, COW_VAULT_RELAYER],
-      blockNumber,
-    }),
   ]);
-  const calls: TransactionAction[] = [];
-  const configured = `${safe.toLowerCase()}:configured`;
-  if (!reserved.has(configured)) {
-    const handler = storageAddress(fallback);
-    const extensible = isAddressEqual(handler, COW_FALLBACK);
-    const verifier = extensible
-      ? await client.readContract({
-          address: COW_FALLBACK,
-          abi: safeAbi,
-          functionName: "domainVerifiers",
-          args: [safe, domain],
-          blockNumber,
-        })
-      : zeroAddress;
-    if (
-      !isAddressEqual(verifier, zeroAddress) &&
-      !isAddressEqual(verifier, COMPOSABLE_COW)
-    )
-      throw new ErrorException(
-        `Safe ${safe} verifies CoW signatures with ${verifier}, not ComposableCoW; a TWAP would replace it`,
-      );
-    if (!extensible) {
-      calls.push({
-        to: safe,
-        data: encodeFunctionData({
-          abi: safeAbi,
-          functionName: "setFallbackHandler",
-          args: [COW_FALLBACK],
-        }),
-      });
-    }
-    if (isAddressEqual(verifier, zeroAddress))
-      calls.push({
-        to: safe,
-        data: encodeFunctionData({
-          abi: safeAbi,
-          functionName: "setDomainVerifier",
-          args: [domain, COMPOSABLE_COW],
-        }),
-      });
-    reserved.add(configured);
-  }
-  // The relayer's allowance is shared by every CoW order of the Safe. As
-  // CoW Swap does, one that covers what this run's orders sell is left
-  // alone, and a short one is set to exactly that, not raised on top of
-  // what was there: a leftover allowance is not kept alive by every order.
-  const key = `${safe.toLowerCase()}:allowance:${token.toLowerCase()}`;
-  const planned = module.twapAllowances.get(client)?.get(key) ?? {
-    allowance,
-    needed: 0n,
-  };
-  const needed = planned.needed + total;
-  const covered = planned.allowance >= needed;
-  let replaced: Phrase | undefined;
-  if (!covered) {
-    // USDT-style tokens refuse to change one nonzero allowance to another.
-    if (
-      planned.allowance > 0n &&
-      (await approvalNeedsReset(client, token, COW_VAULT_RELAYER))
-    )
-      calls.push(approveCall(token, 0n));
-    calls.push(approveCall(token, needed));
-    // What the chain allowed beyond this run's orders, which may belong to
-    // an order of the Safe this script does not know.
-    const leftover = planned.allowance - planned.needed;
-    if (leftover > 0n) {
-      const fmt = await tokenAmountFormatter(module, token);
-      const symbol = await tokenLabel(module, token);
-      replaced = phrase(
-        "$safe allowed CoW's vault relayer $allowed; this TWAP sets that allowance to $needed, so another CoW order of the Safe selling $symbol may no longer fill.",
-        { safe, allowed: fmt(allowance), needed: fmt(needed), symbol },
-      );
-    }
-  }
-  // Recorded only once the order's actions are returned: an order refused
-  // after this (and skipped by a capture) leaves the next one its setup.
-  const commit = () => {
-    reserved.add(configured);
-    const allowances = module.twapAllowances.get(client) ?? new Map();
-    module.twapAllowances.set(client, allowances);
-    allowances.set(key, {
-      allowance: covered ? planned.allowance : needed,
-      needed,
+  const calls: Action[] = [];
+  const handler = storageAddress(fallback);
+  const extensible = isAddressEqual(handler, COW_FALLBACK);
+  const verifier = extensible
+    ? await client.readContract({
+        address: COW_FALLBACK,
+        abi: safeAbi,
+        functionName: "domainVerifiers",
+        args: [safe, domain],
+        blockNumber,
+      })
+    : zeroAddress;
+  if (
+    !isAddressEqual(verifier, zeroAddress) &&
+    !isAddressEqual(verifier, COMPOSABLE_COW)
+  )
+    throw new ErrorException(
+      `Safe ${safe} verifies CoW signatures with ${verifier}, not ComposableCoW; a TWAP would replace it`,
+    );
+  if (!extensible) {
+    calls.push({
+      to: safe,
+      data: encodeFunctionData({
+        abi: safeAbi,
+        functionName: "setFallbackHandler",
+        args: [COW_FALLBACK],
+      }),
     });
-  };
-  return { calls, commit, replaced };
+  }
+  if (isAddressEqual(verifier, zeroAddress))
+    calls.push({
+      to: safe,
+      data: encodeFunctionData({
+        abi: safeAbi,
+        functionName: "setDomainVerifier",
+        args: [domain, COMPOSABLE_COW],
+      }),
+    });
+  if (allowance !== "keep")
+    calls.push(
+      ...(await buildApprovalActions(
+        module,
+        token,
+        safe,
+        COW_VAULT_RELAYER,
+        total,
+        allowance,
+      )),
+    );
+  return calls;
 }
 
-const approveCall = (token: Address, amount: bigint): TransactionAction => ({
-  to: token,
-  data: encodeFunctionData({
-    abi: erc20Abi,
-    functionName: "approve",
-    args: [COW_VAULT_RELAYER, amount],
-  }),
-});
+/** What `order` may spend, by the allowance it takes it from. */
+const spending = ({ owner, params }: TwapReference) => {
+  const { sellToken, partSellAmount, n, t0, t } = decodeSchedule(params);
+  return {
+    // Without a start of its own it starts when it is registered.
+    until: t0 ? t0 + n * t : undefined,
+    allowance: { token: sellToken, owner, spender: COW_VAULT_RELAYER },
+    total: partSellAmount * n,
+  };
+};
+
+/** A registered order leaves the allowance untouched until it sells. */
+export async function reserveTwap(module: Cow, order: TwapReference) {
+  const { allowance, total, until } = spending(order);
+  await reserveAllowance(module, allowance, order.orderHash, total, until);
+}
+
+/** Until its receipt, what an order sells is not known: nothing else may be
+ *  sold of its token. Gives what ends that. */
+export async function reserveUnknown(
+  module: Cow,
+  allowance: Allowance,
+  salt: Hex,
+): Promise<() => Promise<void>> {
+  const id = `live:${salt}`;
+  await reserveAllowance(module, allowance, id);
+  return () => releaseAllowance(module, allowance, id);
+}
+
+export const releaseTwap = (module: Cow, order: TwapReference) =>
+  releaseAllowance(module, spending(order).allowance, order.orderHash);

@@ -1,5 +1,5 @@
 import { defineCommand, phrase, tokenAmount, unwrap } from "@evmcrispr/sdk";
-import { parseAmount } from "@evmcrispr/sdk/onchain";
+import { allowanceCompletions, parseAmount } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
 import { explicitAmount, rejectNative } from "../utils/amounts";
@@ -42,11 +42,14 @@ export default defineCommand({
         "Account credited with the supplied position (defaults to the connected account)",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic allowance check and approve action",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
   ],
+  completions: allowanceCompletions(),
   async run(
     module: Lending,
     { amount, token: { value: token } },

@@ -2,7 +2,7 @@
 title: "bridges:bridge"
 ---
 
-Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet.
+Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet. Goes on once the transfer arrives or can be claimed, or at once with --async true.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,7 +11,7 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-bridges:bridge <amount> <token> <to> <destChain>
+bridges:bridge <amount> <token> <to> <destChain> [> $transfer]
 ```
 
 ## Arguments
@@ -31,7 +31,16 @@ bridges:bridge <amount> <token> <to> <destChain>
 | `--using` | `bridge-adapter` | Build time | Adapter: CCTPv2, Across, NativeBridge, LayerZero or CCIP (default: the best adapter for the token and lane) |
 | `--max-fee` | `number` | Build time | Abort when the bridge fee, in base units of <token>, exceeds this bound |
 | `--remote-token` | `address` | Build time | Destination-chain address of <token> (NativeBridge ERC-20 transfers only) |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
+| `--async` | `bool` | Build time | Go on once it is sent, and not when it arrives or can be claimed. An atomic block and a withdrawal that takes days need it |
+
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `transfer` | `task` | The transfer, or its transaction hash where a text is asked for. With --async true, `wait for` waits until it arrives or can be claimed, and in a simulation it can `deliver`, or be `ready` when it has to be claimed |
 
 ## Examples
 
@@ -41,13 +50,17 @@ load bridges
 
 switch mainnet
 bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2
+```
 
+```evml
 # Bridge 1000 DAI to Optimism, paying out to someone else
 load bridges
 
 switch mainnet
 bridges:bridge 1000e18 0x6B175474E89094C44Da98b954EedeAC495271d0F to optimism --receiver 0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9
+```
 
+```evml
 # Move 1 ETH to Optimism through the canonical bridge
 load bridges
 
@@ -73,13 +86,28 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
 
 ## Tracking a transfer
 
-Once the transaction is mined, the command's status box follows the transfer until it arrives, until it needs a `bridges:claim`, or until the only thing left is a wait of more than an hour, which it gives the date of. The rest of the script does not wait for it, but the run stays open while it follows: stop it whenever you like, the transfer goes on.
+The next line of the script runs once the transfer arrived, or once it can be claimed with `bridges:claim`. The command's status box says where it stands meanwhile. Cancelling the run stops the script, and the transfer goes on. If the transfer fails, the script stops there.
 
-To act on a transfer from a script, or to look at it later, the transfer id is the **source-chain transaction hash**: poll it and finalize two-step bridges on the destination chain:
+`--async true` goes on once the transfer is sent, while the box still follows it. Two places need it:
+
+- An atomic block (`batch`, a Safe's block, a proposal, `connect`), which sends nothing until it is over.
+- A canonical withdrawal to Ethereum, which takes days.
+
+To act on a transfer from the script that sends it, name it with `> $transfer`: [@bridges:status](../helpers/status.md) and [bridges:claim](./claim.md) take it. Where a text is asked for it is its transaction hash. To send several at once and go on when all are there:
 
 ```evml
 load bridges
-load std
+
+switch mainnet
+bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using Across --async true > $a
+bridges:bridge 50e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to optimism --using Across --async true > $b
+wait for $a $b
+```
+
+To look at it later, the transfer id is the **source-chain transaction hash**:
+
+```evml
+load bridges
 
 set $transferId 0x1234567890123456789012345678901234567890123456789012345678901234
 print @bridges:status($transferId)
@@ -87,10 +115,9 @@ print @bridges:status($transferId)
 
 ## Simulating a cross-chain script
 
-Inside `sim:fork`, `switch` moves between per-chain forks, and each transfer arrives the way the real one does:
+Inside `sim:fork`, `switch` moves between per-chain forks. The command makes the transfer go as it should before the next line, as it waits for it live: Across, LayerZero, CCIP and canonical deposits arrive. CCTP and canonical withdrawals to Ethereum become claimable, and the script claims them with `bridges:claim`. The simulation makes the attestation or stands in for the proof.
 
-- **One that has to be claimed** (CCTP, or a canonical withdrawal to Ethereum) waits for `bridges:claim` on the destination chain. The simulation makes the attestation or stands in for the proof.
-- **The others** (Across, LayerZero, CCIP, and canonical deposits) are delivered when the script switches to the destination chain.
+With `--async true` it stays on its way until the script makes something of it: changing chain, reading or letting time pass do not deliver it. `wait for $transfer` does, and so do `sim:trigger $transfer deliver` for one that arrives by itself and `sim:trigger $transfer ready` for one that has to be claimed.
 
 The whole trip is verifiable with `sim:expect`:
 
@@ -100,16 +127,16 @@ load sim
 
 switch mainnet
 sim:fork --using anvil (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 $> $tx
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
   switch base
   sim:set-balance @me 1e18
-  bridges:claim $tx
+  bridges:claim $transfer
   set $balance @get(0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 "balanceOf(address)(uint256)" @me)
   sim:expect @bool($balance > 0)
 )
 ```
 
-What is left to claim is said when the fork ends. A transfer that needs no claim, and whose destination chain the script never switches to, is reported as never delivered, so a forgotten `switch` doesn't pass silently. The one exception is the chain the fork started on: the fork returns to it when its block ends, like any block does, so such a transfer bridged back to it is delivered then.
+What is still on its way or left to claim is said when the fork ends. That is no failure.
 
 ## See Also
 

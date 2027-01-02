@@ -18,17 +18,12 @@ export default defineCommand({
   },
   name: "clone",
   description:
-    "Deploy an ERC-1167 minimal proxy (clone) of an implementation contract. Binds the predicted clone address to <variable>. Pass --salt for a deterministic CREATE2 deployment.",
+    "Deploy an ERC-1167 minimal proxy (clone) of an implementation contract. Pass --salt for a deterministic CREATE2 deployment.",
   batchable: (_args, opts) =>
     opts.salt !== undefined
       ? true
       : "plain CREATE clones cannot be batched (use --salt for CREATE2)",
   args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the clone address to",
-    },
     {
       name: "implementation",
       type: "address",
@@ -55,10 +50,17 @@ export default defineCommand({
       deprecated: "Wrap the command in `switch --as <address> ( … )` instead.",
     },
   ],
+  outputs: [
+    {
+      name: "clone",
+      type: "address",
+      description: "The address the clone gets",
+    },
+  ],
   async run(
     module: Proxies,
-    { variable, implementation: { value: implementation } },
-    { opts, report },
+    { implementation: { value: implementation } },
+    { opts, report, output },
   ) {
     if (opts.via !== undefined && opts.salt === undefined)
       throw new ErrorException("proxies:clone --via requires --salt");
@@ -85,7 +87,7 @@ export default defineCommand({
       action = { data: initCode, from, expectedContractAddress: predicted };
     }
 
-    module.setVariable(variable, address(predicted));
+    output("clone", address(predicted));
 
     return report
       .task(

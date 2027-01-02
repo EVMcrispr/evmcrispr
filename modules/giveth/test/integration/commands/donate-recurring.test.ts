@@ -53,6 +53,14 @@ const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ]);
 
+// These tokens have `increaseAllowance`, so that is what is sent.
+const allowanceAbi = [
+  ...erc20Abi,
+  ...parseAbi([
+    "function increaseAllowance(address spender, uint256 addedValue) returns (bool)",
+  ]),
+];
+
 /** 100e18/mo floored to wei/second. */
 const RATE_100_MO = 38580246913580n;
 
@@ -563,10 +571,11 @@ describe("Giveth > commands > donate-recurring > with wallet", () => {
 
       expect(executed).to.have.length(3);
       const approve = decodeFunctionData({
-        abi: erc20Abi,
+        abi: allowanceAbi,
         data: executed[0]!.data as `0x${string}`,
       });
       expect(executed[0]!.to).to.eq(USDC);
+      expect(approve.functionName).to.eq("increaseAllowance");
       expect(approve.args).to.eql([USDCX, 100n * 10n ** 6n]);
 
       const upgrade = decodeFunctionData({

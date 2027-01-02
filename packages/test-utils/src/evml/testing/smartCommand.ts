@@ -3,6 +3,7 @@ import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 
 import { parseScript } from "@evmcrispr/core";
 import {
+  type ArrayExpressionNode,
   BindingsSpace,
   defineHelper,
   isTagged,
@@ -10,7 +11,7 @@ import {
   NodeType,
   Num,
 } from "@evmcrispr/sdk";
-import { resolveCommand } from "@evmcrispr/sdk/host";
+import { outputAtEnd, resolveCommand } from "@evmcrispr/sdk/host";
 import {
   CORE_ADDRESS,
   compileOperand,
@@ -115,7 +116,7 @@ export async function checkSmartCommandFields(
     );
   const nodes = parseScript(`${config.preamble ?? ""}\n${c.script}`).ast.body;
   const position = nodes.findIndex((n) => !!find([n]));
-  const original = find([nodes[position]]);
+  const written = find([nodes[position]]);
   const salt = `0x${"b1".repeat(32)}` as const;
   const initialize = async () => {
     if (c.setup) await c.setup(client);
@@ -123,7 +124,7 @@ export async function checkSmartCommandFields(
     await test.interpret();
     await test.evm.interpretNodes(nodes.slice(0, position), true);
     const mod = test.evm.getModule(
-      original.module ?? config.module?.split(/[\s[]/)[0] ?? "std",
+      written.module ?? config.module?.split(/[\s[]/)[0] ?? "std",
     )!;
     return {
       test,
@@ -132,6 +133,7 @@ export async function checkSmartCommandFields(
     };
   };
   const { command } = await initialize();
+  const original = outputAtEnd(written, command).line;
   const fields: {
     name: string;
     type: unknown;
@@ -153,6 +155,12 @@ export async function checkSmartCommandFields(
       (o: { name: string }) => o.name === def.name,
     );
     if (!def.runtime || i < 0) return;
+    // A word such as `keep` is the command's own: it is never read on-chain.
+    if (
+      original.opts[i].value.type === NodeType.Bareword &&
+      [def.type].flat().includes("command")
+    )
+      return;
     fields.push({
       name: `--${def.name}`,
       type: def.type,
@@ -215,11 +223,24 @@ export async function checkSmartCommandFields(
             throw new Error("fixture must compile");
           },
         });
-        replacements.push({
-          type: NodeType.HelperFunctionExpression,
-          name: "smart-fixture!",
-          args: [field.nodes[i]],
-        } as Node);
+        const fixture = (node: Node) =>
+          ({
+            type: NodeType.HelperFunctionExpression,
+            name: "smart-fixture!",
+            args: [node],
+          }) as Node;
+        const given = field.nodes[i];
+        replacements.push(
+          // A condition in brackets: its values are live, not its operators.
+          commandName === "assert" && given.type === NodeType.ArrayExpression
+            ? ({
+                ...given,
+                elements: (given as ArrayExpressionNode).elements.map((node) =>
+                  node.type === NodeType.Bareword ? node : fixture(node),
+                ),
+              } as Node)
+            : fixture(given),
+        );
         continue;
       }
       const value = await test.evm.interpretNode(field.nodes[i]);

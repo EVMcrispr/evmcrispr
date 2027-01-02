@@ -1,11 +1,12 @@
 import "../../setup";
-import { expect } from "@evmcrispr/test-utils";
+import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import { decodeFunctionData, parseAbi } from "viem";
 import {
   CFA_FORWARDER,
   RATE_1000_PER_MONTH,
   RECEIVER,
+  SOME_ADDRESS,
   XDAIX,
 } from "../../fixtures";
 
@@ -56,6 +57,65 @@ describeCommand("stream", {
         expect(args[3]).to.eq(RATE_1000_PER_MONTH);
         expect(args[4]).to.eq("0x1234");
       },
+    },
+    {
+      name: "sets another account's stream with the forwarder's own setter",
+      script: `superfluid:stream 1000e18/mo ${XDAIX} to ${RECEIVER} --from ${SOME_ADDRESS}`,
+      validate: (actions) => {
+        const { functionName, args } = decodeFunctionData({
+          abi: parseAbi([
+            "function setFlowrateFrom(address token, address sender, address receiver, int96 flowrate)",
+          ]),
+          data: (actions[0] as any).data,
+        });
+        expect(functionName).to.eq("setFlowrateFrom");
+        expect(args[1]).to.eq(SOME_ADDRESS);
+        expect(args[3]).to.eq(RATE_1000_PER_MONTH);
+      },
+    },
+    {
+      name: "creates a stream with user data, then updates it in the same batch",
+      setup: (client) =>
+        client.request({
+          method: "anvil_setBalance" as never,
+          params: [TEST_ACCOUNT_ADDRESS, "0x21e19e0c9bab2400000"] as never,
+        }),
+      script: `batch (
+  exec ${XDAIX} "upgradeByETH()" --value 5000e18
+  superfluid:stream 1000e18/mo ${XDAIX} to ${RECEIVER} --user-data 0x1234
+  superfluid:stream 2000e18/mo ${XDAIX} to ${RECEIVER} --user-data 0x5678
+)`,
+      validate: (actions) => {
+        const calls = (actions[0] as any).actions;
+        const names = calls.slice(1).map(
+          ({ data }: any) =>
+            decodeFunctionData({
+              abi: parseAbi([
+                "function createFlow(address,address,address,int96,bytes)",
+                "function updateFlow(address,address,address,int96,bytes)",
+              ]),
+              data,
+            }).functionName,
+        );
+        expect(names).to.eql(["createFlow", "updateFlow"]);
+      },
+    },
+    {
+      name: "opens and retargets a stream as its operator on a fork",
+      script: `load sim
+sim:fork --using revm (
+  sim:set-balance @me 20000e18
+  sim:set-balance ${SOME_ADDRESS} 1e18
+  superfluid:wrap 10000e18 into xDAIx
+  superfluid:grant-flow-operator xDAIx to ${SOME_ADDRESS}
+  set $owner @me
+  switch --as ${SOME_ADDRESS} (
+    superfluid:stream 1000e18/mo xDAIx to ${RECEIVER} --from $owner
+    superfluid:stream 2000e18/mo xDAIx to ${RECEIVER} --from $owner
+  )
+  sim:expect @bool(@superfluid:flow(xDAIx @me ${RECEIVER}) == ${RATE_2000_PER_MONTH})
+)`,
+      validate: () => {},
     },
     {
       name: "streams, retargets and stops on a fork, checking flow rates",

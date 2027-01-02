@@ -69,7 +69,7 @@ general smart contract interaction. Scripts run in a web terminal
   the line and the sentence together, and ends a line that holds base
   units with the comment that says so, `  # base units of $weth`; `nativeCurrency(env)` is the token of
   a native amount), used
-  in both `` line`assert @acl:owner!(${target}) == ${owner}` `` and
+  in both `` line`assert [@acl:owner!(${target}) == ${owner}]` `` and
   `` say`${target} is owned by ${owner}` ``. The engine turns them into the
   `$variables` and `@token:amount(...)` of the line and into the mentions of
   the sentence; `description` is derived from the sentence. A line holds no
@@ -107,23 +107,39 @@ general smart contract interaction. Scripts run in a web terminal
     reverted"), `leaves` what stays on chain if a later one fails.
   - `plan` declares the steps when the first one starts before the last is
     known. `listed: true` draws them as a list (what is saved on Giveth).
-  - In the [proposed task design](docs/superpowers/specs/2027-01-01-execution-state-design.md#protocol-calculations),
-    pass `read(...)` expressions and task-owned references directly to
-    `task.compute`. Keep `task.work` for immediate work. A deferred
-    calculation must be deterministic. Use only resolved inputs and fixed
-    constants. Return data only. Local mock signatures are fine. Keep
-    wallet requests, RPC, service calls, logging, shared state changes and
-    the construction of task steps outside the calculation.
-    Use `when` to select a value. In the proposed API, `task.when` selects
-    effects and `task.forEach` repeats them. Their callbacks declare steps.
-    Never perform immediate work while declaring them. Group internal
-    iterations under the user-facing step they advance. Show a count when
-    useful and identify a failed item in that step's detail.
+  - What others would have done on the chain (an attester, a manager) is
+    done on the fork with `task.prepare(does, declare)`, in a simulation
+    only. `declare` says what it is made of and reads nothing: `capture`
+    keeps a value, `onFork` gives actions, `when` and `forEach` choose and
+    repeat them. All of it is done or nothing. Its values are `read(...)`
+    expressions and `task.compute`, whose callback only calculates: no RPC,
+    wallet, service, log or shared state, and it gives data. Keep
+    `task.work` for immediate work. A `forEach` names its items, so a
+    failure says which one. See `modules/bridges/src/adapters/cctp.ts`.
   - A reading of `wait` or `until` says where it stands as a `Stage`: the
     steps that are `over`, the `eta` of the next one, how much of what it
     needs it has (`amount`), its `end`. Read through the `client` it is
     given: the script may be on another chain by then. A date more than an
     hour away ends the box with that date.
+  - What a signature depends on and time can change (a deadline, a nonce) is
+    checked by `still` of `task.ask`, before the request and after its answer.
+  - A read after an action sees it in every kind of run, also in one that only
+    prepares, and inside a batch or a proposal that is being built: never add
+    to it what earlier commands did. A ledger of that is for blocks whose
+    route is not known. A command that makes its block's actions into something
+    else, without a `batchContext`, interprets it with `carried: {}`, and a
+    module keys what its commands did by `unseenBy(interpreters)`. Interpret a
+    block that is sent as one transaction with `collectBlock`, and one whose
+    actions are passed on with `passedOnContext`, which give it its route (the account its calls are made by). The view has the calls and
+    not what carries them: a Safe's nonce in its own block is the old one.
+  - An order that spends an allowance later says so with `reserveAllowance`
+    once it is prepared, also with `--allowance keep`, and `releaseAllowance` when
+    it is cancelled or filled. `--allowance exact` adds what is reserved.
+    A command that only proposes its block builds it `withoutReservations`.
+  - A command that spends an allowance has `--allowance increase|exact|unlimited|keep|<amount>` and
+    takes its approvals from `approvalsFor`. The default adds what it spends, so
+    an allowance given for something else is never used up; any other allowance
+    that spending lowers follows the same rule with `increasedAllowance`.
   - A command that proposes or schedules its block's calls says so with
     `carry(inner, "Proposed, not executed")`, or what follows them is told
     they were made.
@@ -138,6 +154,11 @@ general smart contract interaction. Scripts run in a web terminal
 - A command returns a task, nothing, or `passOn(actions)`: the actions of
   its block (`batch`, `if`, `loop`) or ones that send nothing. A bare
   `Action[]` does not compile, so nothing is sent without a title.
+- What a command makes is one of its `outputs`, given with `output(name, value)`
+  and named by the script at the end of the line (`> $name`), never by an
+  argument. `outputWasFirst` is for the commands that took the name first. One
+  that a smart batch computes on-chain is given as a live value: the script names
+  it `> $name!`, and it is kept as it was before the command's calls.
 - **There is one kind of text**, the same in the comment above a `def` in EVML
   and in TypeScript: written whole, with `$names` where values go. Without
   values it is a literal, with them

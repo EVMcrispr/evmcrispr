@@ -39,7 +39,7 @@ describe("proxies events", () => {
   it("an upgrade is confirmed where the emitter exposes implementation()", async () => {
     expect(
       await lines([upgraded], { [viewKey(PROXY, "implementation")]: IMPL }),
-    ).toEqual([`assert @proxies:implementation!(${PROXY}) == ${IMPL}`]);
+    ).toEqual([`assert [@proxies:implementation!(${PROXY}) == ${IMPL}]`]);
   });
 
   it("and dropped where it does not, or says otherwise", async () => {
@@ -74,7 +74,7 @@ describe("proxies events", () => {
         ...opProxy,
         [viewKey(ADMIN, "getProxyImplementation", PROXY)]: IMPL,
       }),
-    ).toEqual([`assert @proxies:implementation!(${PROXY}) == ${IMPL}`]);
+    ).toEqual([`assert [@proxies:implementation!(${PROXY}) == ${IMPL}]`]);
     // A ProxyAdmin that says otherwise is no route.
     expect(
       await lines([upgraded], {
@@ -107,7 +107,7 @@ describe("proxies events", () => {
           [viewKey(PROXY, "admin")]: IMPL,
         },
       ),
-    ).toEqual([`assert @proxies:admin!(${PROXY}) == ${IMPL}`]);
+    ).toEqual([`assert [@proxies:admin!(${PROXY}) == ${IMPL}]`]);
     expect(
       await lines(
         [
@@ -117,7 +117,7 @@ describe("proxies events", () => {
         ],
         { [viewKey(PROXY, "beacon")]: IMPL },
       ),
-    ).toEqual([`assert @proxies:beacon!(${PROXY}) == ${IMPL}`]);
+    ).toEqual([`assert [@proxies:beacon!(${PROXY}) == ${IMPL}]`]);
   });
 
   it("every declared event is exercised by this file", async () => {

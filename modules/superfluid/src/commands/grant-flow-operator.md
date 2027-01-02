@@ -27,7 +27,7 @@ superfluid:grant-flow-operator <token> <to> <operator>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `--permissions` | `string` | Build time | `full` (default) or a quoted comma-separated set like "create,delete" |
-| `--allowance` | `number` | Runtime in smart blocks | Flow-rate allowance in wei per second (e.g. 5000e18/mo); defaults to unlimited |
+| `--allowance` | `command \| number` | Runtime in smart blocks | Flow rate the operator may open streams with, in wei per second (e.g. 5000e18/mo): `unlimited` (default), or `keep` to leave what there is of it |
 
 ## Examples
 

@@ -190,11 +190,6 @@ export async function isDeployed(
   return !!code && code !== "0x";
 }
 
-/** `sim`'s hook for what is read of another chain inside `sim:fork`
- *  (`visitFork`), found structurally: the packages do not depend on each
- *  other. Null outside a simulation. */
-type VisitFork = <T>(chainId: number, fn: () => Promise<T>) => Promise<T>;
-
 /**
  * Run `fn` with the script's client on `chainId`, then put the previous one
  * back, whatever happens. Inside `sim:fork` that is the fork of `chainId`,
@@ -215,10 +210,10 @@ export async function onChain<T>(
         `${chainLabel(chainId)} is not configured — no RPC is known for it in this environment`,
       );
     }
-    const visit = module.context.modules
-      .map((m) => (m as { visitFork?: VisitFork | null }).visitFork)
-      .find((hook) => typeof hook === "function");
-    const result = visit ? await visit(chainId, fn) : await fn();
+    const { simulation } = module.context;
+    const result = simulation
+      ? await simulation.visitFork(chainId, fn)
+      : await fn();
     // Something evaluated beside `fn` moved the script to another chain:
     // what either of them read cannot be trusted.
     if ((await module.getChainId()) !== chainId)
@@ -551,6 +546,7 @@ export async function interpretRemoteBlock(
     const actions = await withSender(module, remoteSender, () =>
       interpreters.interpretNode(block, {
         batchContext: interpreters.batchContext,
+        carried: interpreters.carried ?? {},
       }),
     );
     const calls = assertCrossChainCalls(actions ?? [], commandName);

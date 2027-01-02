@@ -28,7 +28,7 @@ export const ownerCheck =
             args: [who.address],
             expect: isOwner,
           },
-          line`assert @safe:isOwner!(${who} ${target}) == ${isOwner}`,
+          line`assert [@safe:isOwner!(${who} ${target}) == ${isOwner}]`,
           say`${who} is ${isOwner ? "" : "no longer "}an owner of ${target}`,
         )),
       );
@@ -52,7 +52,7 @@ export const moduleCheck =
             args: [module.address],
             expect: enabled,
           },
-          line`assert ${target}::!{isModuleEnabled(address)(bool) ${module}} == ${enabled}`,
+          line`assert [${target}::!{isModuleEnabled(address)(bool) ${module}} == ${enabled}]`,
           say`The module ${module} is ${enabled ? "enabled" : "disabled"} on ${target}`,
         )),
       );
@@ -82,7 +82,7 @@ export const guardCheck = async (
   const target = await contract(env, emitter, "contract");
   return [
     {
-      line: line`assert @safe:guard!(${target}) == ${guard}`,
+      line: line`assert [@safe:guard!(${target}) == ${guard}]`,
       sentence: say`${target} is guarded by ${guard}`,
       kind: "state",
     },

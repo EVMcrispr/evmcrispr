@@ -9,21 +9,28 @@ Smart blocks: build-time inputs only. DAO name registration and deterministic co
 ## Syntax
 
 ```evml
-aragonos:new-dao <variable> <daoName>
+aragonos:new-dao <daoName> [> $dao]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable name |
 | `daoName` | `string` | Build time | ENS name for the DAO |
+
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `dao` | `address` | The address the DAO gets |
 
 ## Examples
 
 ```evml
 # Create a new DAO
-aragonos:new-dao $dao "my-dao"
+aragonos:new-dao "my-dao" > $dao
 ```
 
 <!-- HAND-WRITTEN -->

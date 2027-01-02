@@ -24,6 +24,7 @@ loader.config({ paths: { vs: VS_BASE } });
 
 import type { editor, IPosition, languages } from "monaco-editor";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ShownRun } from "../console/TaskHover";
 import { useEvmlTag } from "../context/EvmcrisprProvider";
 import { findHeredocRanges, heredocKindClass } from "../heredocRanges";
 import { lineRuns } from "../lineRuns";
@@ -41,6 +42,7 @@ import { useLoadedMonaco } from "./load-monaco";
 import { registerNoirLanguage } from "./noir-language";
 import { patchEmbeddedSolidity } from "./solidity-patch";
 import { theme, themeWithBackground } from "./theme";
+import { useTaskHover } from "./useTaskHover";
 
 const SCRIPT_DEBOUNCE_MS = 300;
 /** The title line is a heading: larger and bold. The line height is a
@@ -100,6 +102,9 @@ export interface EditorProps {
    *  exact text being analysed, and nothing is fetched if it throws.
    *  Default true. */
   remoteModules?: boolean | ((script: string) => boolean);
+  /** The run whose task boxes are shown over the commands that made them,
+   *  and over the variables that name them. */
+  run?: ShownRun;
   /** Fired when the user clicks the "Open in docs" link in a hover
    *  card over a command or `@helper` name. */
   onOpenDocs?: (ref: HoverRef) => void;
@@ -136,6 +141,7 @@ function Editor({
   onOpenDocs,
   onMount,
   onDidPaste,
+  run,
   options,
   background,
   readOnly,
@@ -1058,6 +1064,7 @@ function Editor({
       ...options,
     };
   }, [options, readOnly]);
+  const taskHover = useTaskHover(editorInstance, run);
 
   return (
     <div className="relative w-full h-full">
@@ -1070,6 +1077,7 @@ function Editor({
         onMount={handleOnMountEditor}
         options={editorOptions}
       />
+      {taskHover}
     </div>
   );
 }

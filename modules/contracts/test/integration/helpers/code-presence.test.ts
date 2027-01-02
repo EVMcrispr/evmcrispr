@@ -32,7 +32,7 @@ const preamble = "load lang\nload contracts";
  *  fails, so a successful eth_call IS the assertion passing. */
 async function holds(expression: string): Promise<boolean> {
   const [action] = (await createInterpreter(
-    `${preamble}\nassert ${expression}`,
+    `${preamble}\nassert [${expression}]`,
     getPublicClient(),
   ).interpret()) as any[];
   try {

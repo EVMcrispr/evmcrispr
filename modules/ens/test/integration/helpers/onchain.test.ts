@@ -67,7 +67,7 @@ describeCommand("assert (ens registry faces)", {
   cases: [
     {
       name: "reads the resolver off the ENSv2 registry, or the v1 registry for a v1 name",
-      script: `assert @ens:resolver!(${NAME}) != 0x0000000000000000000000000000000000000000`,
+      script: `assert [@ens:resolver!(${NAME}) != 0x0000000000000000000000000000000000000000]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { a } = d.expectOpJudge(param, "ne(uint256,uint256)");
@@ -90,7 +90,7 @@ describeCommand("assert (ens registry faces)", {
     },
     {
       name: "reads the owner on ENSv2, or unwraps a wrapped v1 owner through a cond",
-      script: `assert @ens:owner!(${NAME}) == 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045`,
+      script: `assert [@ens:owner!(${NAME}) == 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const v1 = expectV2OrV1(
@@ -122,7 +122,7 @@ describeCommand("assert (ens registry faces)", {
     },
     {
       name: "reads the expiry on ENSv2, or off the base registrar by labelhash",
-      script: `assert @ens:expiry!(${NAME}) > 1700000000`,
+      script: `assert [@ens:expiry!(${NAME}) > 1700000000]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const v1 = expectV2OrV1(
@@ -139,7 +139,7 @@ describeCommand("assert (ens registry faces)", {
     },
     {
       name: "asks the ETHRegistrar whether a label is available",
-      script: `assert @ens:available!(${NAME}) == false`,
+      script: `assert [@ens:available!(${NAME}) == false]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -162,7 +162,7 @@ describeCommand("assert (ens off mainnet)", {
   errorCases: [
     {
       name: "refuses @ens:owner! on a chain ENS cannot be read from",
-      script: `assert @ens:owner!(${NAME}) != 0x0000000000000000000000000000000000000000`,
+      script: `assert [@ens:owner!(${NAME}) != 0x0000000000000000000000000000000000000000]`,
       error: /reads Ethereum.*use @owner, which reads it when/is,
     },
   ],

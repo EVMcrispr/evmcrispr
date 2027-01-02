@@ -138,7 +138,7 @@ assert @reverts!(0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d::!{transferFrom(addr
 assert @reverts!(0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d::!{transferFrom(address,address,uint256)(bool) 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d 1000000000000000000000000000000} -!> InsufficientBalance(uint256,uint256))
 
 # An error argument as a value: the shortfall the revert reports
-assert @reverts!(0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d::!{withdraw(uint256)() 100} -!> InsufficientBalance(uint256,uint256) [_ $]) >= 100
+assert [@reverts!(0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d::!{withdraw(uint256)() 100} -!> InsufficientBalance(uint256,uint256) [_ $]) >= 100]
 
 # The other direction: guard a batch on a view still resolving
 assert @bool!(not @reverts!(0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d::!{decimals()(uint8)}))

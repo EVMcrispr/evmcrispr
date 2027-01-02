@@ -2,7 +2,7 @@
 title: "safe:confirm-offline"
 ---
 
-Sign a Safe transaction or Safe message as an owner, or through an owner Safe, and bind the signed JSON to a variable without posting it to the Safe Transaction Service.
+Sign a Safe transaction or Safe message as an owner, or through an owner Safe, without posting it to the Safe Transaction Service.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,14 +11,13 @@ Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, 
 ## Syntax
 
 ```evml
-safe:confirm-offline <variable> <safe> <signable>
+safe:confirm-offline <safe> <signable> [> $signed]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable that receives the signed JSON |
 | `safe` | `address` | Build time | Safe address |
 | `signable` | `bytes32 \| string` | Build time | Safe transaction or Safe message JSON, or the hash of one queued on the service (exported with its confirmations) |
 
@@ -41,10 +40,18 @@ safe:confirm-offline <variable> <safe> <signable>
 | `--allow-gas-refund` | `bool` | Build time | Sign or execute despite a gas refund (gasPrice, gasToken or refundReceiver set) |
 | `--allow-competing` | `bool` | Build time | Sign or execute although other transactions are queued at the same nonce |
 
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `signed` | `any` | The signed JSON |
+
 <!-- HAND-WRITTEN -->
 
 Adds the connected owner's signature to a Safe transaction or Safe message and
-binds the signed JSON to the variable, without posting anything. Pass the JSON
+gives the signed JSON, which `> $tx` names, without posting anything. Pass the JSON
 on to the next owner, merge parallel signatures with
 [@safe:merge](../helpers/merge.md), and finally
 [execute](execute.md) it, or post it to the queue with
@@ -93,14 +100,14 @@ the hash for Safe >=1.5.0, the EIP-712 preimage below it.
 ## Examples
 
 ```evml novalidate
-safe:confirm-offline $tx $mySafe $tx
+safe:confirm-offline $mySafe $tx > $tx
 ```
 
 ```evml
 load safe
 
 set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
-safe:confirm-offline $tx $mySafe 0x2c9c1f8f2a816f9ffe3ee902e08c02e01e9060e353fa892ee7d1cf27454935cb
+safe:confirm-offline $mySafe 0x2c9c1f8f2a816f9ffe3ee902e08c02e01e9060e353fa892ee7d1cf27454935cb > $tx
 ```
 
 This follows the prepare/sign/execute separation in the

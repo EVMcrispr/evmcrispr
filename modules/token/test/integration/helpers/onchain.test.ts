@@ -31,7 +31,7 @@ describeCommand("assert (token on-chain faces)", {
   cases: [
     {
       name: "compiles @decimals! of a symbol to a direct decimals() staticcall",
-      script: `assert @decimals!(DAI) == 18`,
+      script: `assert [@decimals!(DAI) == 18]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -42,7 +42,7 @@ describeCommand("assert (token on-chain faces)", {
     },
     {
       name: "folds native @decimals! to the chain constant",
-      script: `assert @totalSupply!(DAI) > @calc!(10 ^ @decimals!(XDAI))`,
+      script: `assert [@totalSupply!(DAI) > @calc!(10 ^ @decimals!(XDAI))]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         // exp folds at build time: 10^18 becomes the GTE bound.
@@ -52,19 +52,19 @@ describeCommand("assert (token on-chain faces)", {
     },
     {
       name: "compiles @totalSupply! to a direct totalSupply() staticcall",
-      script: `assert @totalSupply!(DAI) >= 1e18 "supply drained"`,
+      script: `assert [@totalSupply!(DAI) >= 1e18] --because "nobody uses a token without supply"`,
       validate: (actions) => {
         const { param, message } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
         expect(call.target).to.equal(DAI);
         expect(call.data).to.equal(selectorOf("totalSupply()"));
         d.expectConstraint(param, "Gte", 10n ** 18n);
-        expect(message).to.equal("supply drained");
+        expect(message).to.equal("nobody uses a token without supply");
       },
     },
     {
       name: "compiles @allowance! with literal owner/spender to plain calldata",
-      script: `assert @allowance!(DAI ${OWNER} ${SPENDER}) == 0 "unexpected approval"`,
+      script: `assert [@allowance!(DAI ${OWNER} ${SPENDER}) == 0] --because "the spender could take the tokens"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -77,7 +77,7 @@ describeCommand("assert (token on-chain faces)", {
     },
     {
       name: "folds a live @allowance! owner into a core read splice",
-      script: `assert @allowance!(DAI ${OWNER}::!{treasury()(address)} ${SPENDER}) == 0`,
+      script: `assert [@allowance!(DAI ${OWNER}::!{treasury()(address)} ${SPENDER}) == 0]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { target, selector, segments } = d.readOf(param);
@@ -92,7 +92,7 @@ describeCommand("assert (token on-chain faces)", {
     },
     {
       name: "compiles @amount! against the live decimals read",
-      script: `assert @allowance!(DAI ${OWNER} ${SPENDER}) >= @amount!(DAI 25)`,
+      script: `assert [@allowance!(DAI ${OWNER} ${SPENDER}) >= @amount!(DAI 25)]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { a, b } = d.expectOpJudge(param, "ge(uint256,uint256)");
@@ -109,7 +109,7 @@ describeCommand("assert (token on-chain faces)", {
     },
     {
       name: "scales a fractional @amount! with one exact mulDiv",
-      script: `assert @totalSupply!(DAI) >= @amount!(DAI 1.5)`,
+      script: `assert [@totalSupply!(DAI) >= @amount!(DAI 1.5)]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { b } = d.expectOpJudge(param, "ge(uint256,uint256)");
@@ -125,7 +125,7 @@ describeCommand("assert (token on-chain faces)", {
     },
     {
       name: "folds a native @amount! to base units at build time",
-      script: `assert @totalSupply!(DAI) >= @amount!(XDAI 2.5)`,
+      script: `assert [@totalSupply!(DAI) >= @amount!(XDAI 2.5)]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         expect(d.staticCallOf(param).target).to.equal(DAI);
@@ -136,7 +136,7 @@ describeCommand("assert (token on-chain faces)", {
   errorCases: [
     {
       name: "rejects @totalSupply! of the native token",
-      script: `assert @totalSupply!(XDAI) > 0`,
+      script: `assert [@totalSupply!(XDAI) > 0]`,
       error: "native token has no total supply",
     },
     ...[
@@ -145,12 +145,12 @@ describeCommand("assert (token on-chain faces)", {
       "@num(2 ^ 256 + 1)",
     ].map((bound) => ({
       name: `rejects ${bound}, which takes more than 256 bits`,
-      script: `assert @totalSupply!(DAI) >= ${bound}`,
+      script: `assert [@totalSupply!(DAI) >= ${bound}]`,
       error: "does not fit uint256",
     })),
     {
       name: "rejects a negative @amount!",
-      script: `assert @totalSupply!(DAI) >= @amount!(DAI -1)`,
+      script: `assert [@totalSupply!(DAI) >= @amount!(DAI -1)]`,
       error: "non-negative decimal",
     },
   ],
@@ -167,7 +167,7 @@ describeCommand("assert (token string faces)", {
   cases: [
     {
       name: "compiles @symbol! to a digest-judged symbol() staticcall",
-      script: `assert @token:symbol!(DAI) == "DAI" "symbol changed"`,
+      script: `assert [@token:symbol!(DAI) == "DAI"] --because "the amounts are in DAI"`,
       validate: (actions) => {
         const { param, message } = d.decodeAssert(actions);
         // Top-level string equality judges the keccak digest of the
@@ -178,12 +178,12 @@ describeCommand("assert (token string faces)", {
         expect(call.target).to.equal(DAI);
         expect(call.data).to.equal(selectorOf("symbol()"));
         d.expectConstraint(param, "Eq", BigInt(stringDigest("DAI")));
-        expect(message).to.equal("symbol changed");
+        expect(message).to.equal("the amounts are in DAI");
       },
     },
     {
       name: "composes @symbol! with @str.lower! as a nested string face",
-      script: `assert @str.lower!(@token:symbol!(DAI)) == "dai"`,
+      script: `assert [@str.lower!(@token:symbol!(DAI)) == "dai"]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const hashArgs = d.opReadOf(param, "hash(bytes)");

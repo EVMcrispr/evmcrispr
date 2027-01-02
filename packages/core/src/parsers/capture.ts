@@ -37,13 +37,6 @@ export const CAPTURE_PARSER_ERROR = "CaptureParserError";
 const captureArrowParser = str("->");
 
 /**
- * Look-ahead that checks for `->` without consuming it.
- */
-export const captureArrowLookahead = lookAhead(
-  sequenceOf([str("->"), whitespace]),
-);
-
-/**
  * Matches an event name: a PascalCase/camelCase identifier.
  */
 const eventNameParser = regex(/^[a-zA-Z_][a-zA-Z0-9_]*/);
@@ -102,7 +95,7 @@ const knownNames = (run: (parser: any) => any, slots: DestructureSlot[]) => {
     const { line, index, offset } = run(currentContexDataParser)!;
     run(
       addNewError(
-        `${CAPTURE_PARSER_ERROR}(${line}:${index - offset}): $${live[0]}! is not live here: only \`-> [...]\` captures live values, so write $${live[0]}`,
+        `${CAPTURE_PARSER_ERROR}(${line}:${index - offset}): $${live[0]}! is not live here: only \`>\` names live values, so write $${live[0]}`,
       ),
     );
   }
@@ -336,16 +329,40 @@ export const eventCaptureParser: NodeParser<EventCaptureNode> = recursiveParser(
     ),
 );
 
+// ── Output capture parser ────────────────────────────────────────────
+
+/** What a name after `>` starts with. `$>` is an older arrow, not a name. */
+const outputSlotAhead = possibly(
+  lookAhead(sequenceOf([whitespace, regex(/^(?:\$[a-zA-Z_]|_|\[)/)])),
+);
+
+/**
+ * Matches `> $name _ [$first $second]`: a name for each value the command
+ * gives, or that its call returns in a smart block. `_` skips one and `[...]`
+ * takes a list apart.
+ */
+export const outputCaptureParser: NodeParser<DestructureSlot[]> = coroutine(
+  (run) => {
+    run(char(">"));
+    const slots: DestructureSlot[] = [];
+    while (run(outputSlotAhead)) {
+      run(whitespace);
+      slots.push(run(captureSlotParser));
+    }
+    return slots;
+  },
+) as never;
+
 // ── Error capture parsers ────────────────────────────────────────────
 
 /**
  * The four error-capture arrow tokens, longest first so the parser choice
  * doesn't stop on a shorter prefix of a longer token.
  *
- *   `-?/>` optional refusal   `-/>` required refusal
+ *   `?!>` optional refusal   `!>` required refusal
  *   `-?!>` optional revert    `-!>` required revert
  */
-export const ERROR_CAPTURE_ARROWS = ["-?/>", "-/>", "-?!>", "-!>"] as const;
+export const ERROR_CAPTURE_ARROWS = ["-?!>", "-!>", "?!>", "!>"] as const;
 
 /**
  * Matches one of the four error-capture arrows and maps it to its timing
@@ -353,28 +370,17 @@ export const ERROR_CAPTURE_ARROWS = ["-?/>", "-/>", "-?!>", "-!>"] as const;
  * failure of its transaction) and whether it's optional.
  */
 const errorCaptureArrowParser = choice([
-  str("-?/>").map(() => ({ timing: "refusal", optional: true }) as const),
-  str("-/>").map(() => ({ timing: "refusal", optional: false }) as const),
+  str("?!>").map(() => ({ timing: "refusal", optional: true }) as const),
+  str("!>").map(() => ({ timing: "refusal", optional: false }) as const),
   str("-?!>").map(() => ({ timing: "revert", optional: true }) as const),
   str("-!>").map(() => ({ timing: "revert", optional: false }) as const),
 ]);
 
 /**
- * Look-ahead that checks for any of the four error-capture arrows without
- * consuming.
- */
-export const errorCaptureArrowLookahead = lookAhead(
-  sequenceOf([
-    choice(ERROR_CAPTURE_ARROWS.map((arrow) => str(arrow))),
-    whitespace,
-  ]),
-);
-
-/**
  * Matches a complete error capture clause:
- *   `(-/> | -?/> | -!> | -?!>) ErrorName(params)? ([captures] | $boolVar)?`
- *   `(-/> | -?/> | -!> | -?!>) [captures]`  (generic catch-all + destructure)
- *   `(-/> | -?/> | -!> | -?!>) $boolVar`    (generic catch-all + bool var)
+ *   `(!> | ?!> | -!> | -?!>) ErrorName(params)? ([captures] | $boolVar)?`
+ *   `(!> | ?!> | -!> | -?!>) [captures]`  (generic catch-all + destructure)
+ *   `(!> | ?!> | -!> | -?!>) $boolVar`    (generic catch-all + bool var)
  *
  * Examples:
  *   `-!> InsufficientBalance(uint256,uint256) [$balance $required]`
@@ -385,8 +391,8 @@ export const errorCaptureArrowLookahead = lookAhead(
  *   `-!> $e`
  *   `-?!> Unauthorized() $e`
  *   `-?!> CustomError(address) [$addr]`
- *   `-/> SameToken`
- *   `-?/> NoExplorer [$chain]`
+ *   `!> SameToken`
+ *   `?!> NoExplorer [$chain]`
  */
 export const errorCaptureParser: NodeParser<ErrorCaptureNode> = recursiveParser(
   () =>
@@ -447,7 +453,7 @@ export const errorCaptureParser: NodeParser<ErrorCaptureNode> = recursiveParser(
         buildParserError(
           err,
           CAPTURE_PARSER_ERROR,
-          "Invalid error capture. Syntax: (-/> | -?/> | -!> | -?!>) ErrorName(types)? ([$var …] | $boolVar)?",
+          "Invalid error capture. Syntax: (!> | ?!> | -!> | -?!>) ErrorName(types)? ([$var …] | $boolVar)?",
         ),
       ),
       ({
@@ -487,29 +493,33 @@ export const errorCaptureParser: NodeParser<ErrorCaptureNode> = recursiveParser(
 
 // ── Transaction-hash capture parsers ─────────────────────────────────
 
-/**
- * Look-ahead that checks for a tx-capture arrow (`$>` or `$*>`) followed
- * by whitespace, without consuming. The `$` prefix keeps every other use
- * of `>` intact: the no-whitespace import rename (`@addr>@myAddr`) and
- * infix comparison args like `assert @balance!(ETH @me) > 1e18`.
- */
-export const txCaptureArrowLookahead = lookAhead(
-  sequenceOf([choice([str("$*>"), str("$>")]), whitespace]),
+/** The arrows of a transaction's hash, `$>` and `$*>` being the older ones. */
+export const TX_CAPTURE_ARROWS = ["-*>", "$*>", "$>"] as const;
+
+/** Whether `-> $name` comes, and not an event with its emitter: `-> $c:Paid`. */
+export const txNameAhead = lookAhead(
+  sequenceOf([
+    str("->"),
+    whitespace,
+    regex(/^\$[a-zA-Z_][a-zA-Z0-9_-]*!?(?![a-zA-Z0-9_:!-])/),
+  ]),
 );
 
 /**
  * Matches a complete transaction-hash capture clause:
- *   `$> $var`  — bind the LAST transaction's hash (the command's primary tx)
- *   `$*> $var` — bind EVERY transaction hash as an array
+ *   `-> $var`  — bind the LAST transaction's hash (the command's primary tx)
+ *   `-*> $var` — bind EVERY transaction hash as an array
  *
  * Examples:
- *   `exec @token(DAI) transfer(@me 1e18) $> $tx`
- *   `ens:register myname.eth @me 1y $*> $txs`
+ *   `exec @token(DAI) transfer(@me 1e18) -> $tx`
+ *   `ens:register myname.eth @me 1y -*> $txs`
+ *
+ * They were `$>` and `$*>` in 0.11.
  */
 export const txCaptureParser: NodeParser<TxCaptureNode> = locate<TxCaptureNode>(
   coroutine((run) => {
-    const all: boolean = run(
-      choice([str("$*>").map(() => true), str("$>").map(() => false)]),
+    const arrow: string = run(
+      choice([str("->"), ...TX_CAPTURE_ARROWS.map((a) => str(a))]),
     );
     run(whitespace);
 
@@ -518,23 +528,25 @@ export const txCaptureParser: NodeParser<TxCaptureNode> = locate<TxCaptureNode>(
         buildParserError(
           err,
           CAPTURE_PARSER_ERROR,
-          "Expected a variable after the tx-capture arrow (e.g. $> $tx or $*> $txs)",
+          "Expected a variable for the transaction's hash (e.g. -> $tx, or -*> $txs for all of them)",
         ),
       ),
     );
+    const [name] = knownNames(run, [variable]) as string[];
 
-    return [all, variable];
+    return [arrow, name];
   }).errorMap((err) =>
     buildParserError(
       err,
       CAPTURE_PARSER_ERROR,
-      "Invalid tx capture. Syntax: $> $var (last tx hash) or $*> $var (all tx hashes)",
+      "Invalid transaction capture. Syntax: -> $var (the last hash) or -*> $var (all the hashes)",
     ),
   ),
-  ({ data, index, result: [initialContext, [all, variable]] }) => ({
+  ({ data, index, result: [initialContext, [arrow, variable]] }) => ({
     type: NodeType.TxCapture,
     variable: variable as string,
-    all: all as boolean,
+    all: (arrow as string).includes("*"),
+    ...((arrow as string).startsWith("$") ? { older: true as const } : {}),
     loc: createNodeLocation(initialContext, {
       line: data.line,
       index,

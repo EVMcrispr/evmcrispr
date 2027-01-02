@@ -2,24 +2,23 @@
 title: "cow:twap"
 ---
 
-Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min or --price-protection. Live preflight is required unless --offline is explicit.
+Sell tokens in equal timed parts through CoW, from a Safe, which owns the order and keeps what it sells until each part fills: run it inside safe:execute. Requires --parts, --every and exactly one of --min, --min-price or --price-protection. Live preflight is required unless --offline is explicit.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
-Smart blocks: build-time inputs only. Order scheduling, hashing and signed/offline order artifacts require concrete amounts and bounds.
+Smart blocks: build-time inputs only. Only `max` is decided when the block runs: the schedule, the price and the tokens are set before.
 
 ## Syntax
 
 ```evml
-cow:twap <variable> <amount> <tokenIn> <to> <tokenOut>
+cow:twap <amount> <tokenIn> <to> <tokenOut> [> $order]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the order hash to |
-| `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the Safe's whole balance; rounded down to a multiple of --parts, the remainder stays in the Safe |
+| `amount` | `command \| number` | Build time | Total sell amount in base units, or the keyword `max` for the Safe's whole balance (in a smart block, what it holds at that line); rounded down to a multiple of --parts, the remainder stays in the Safe |
 | `tokenIn` | `address` | Build time | Token to sell; the zero address sells the native token, which the Safe wraps in the same transaction |
 | `to` | `keyword` | Build time | Keyword `to` |
 | `tokenOut` | `address` | Build time | ERC-20 token to buy |
@@ -30,18 +29,28 @@ cow:twap <variable> <amount> <tokenIn> <to> <tokenOut>
 |------|------|------------|-------------|
 | `--parts` | `number` | Build time | Required number of equal parts (at least 2) |
 | `--every` | `number` | Build time | Required seconds between parts (1 to 31536000) |
-| `--min` | `number` | Build time | Total minimum output if all parts fill; rounded up per part (exclusive with --price-protection) |
+| `--min` | `number` | Build time | Total minimum output if all parts fill; rounded up per part |
+| `--min-price` | `number` | Build time | Minimum output in base units for each whole unit of the token sold; rounded up per part. The only limit for `max` in a smart block |
 | `--price-protection` | `number` | Build time | Maximum decrease from a fresh per-part quote, in percent (0 to 99.99, exact basis points); freezes a fixed price limit |
-| `--offline` | `bool` | Build time | Skip external quote, valuation and service checks; requires --min and is mandatory inside sim:fork |
+| `--offline` | `bool` | Build time | Skip external quote, valuation and service checks; requires --min or --min-price and is mandatory inside sim:fork and for `max` in a smart block |
 | `--allow-small-parts` | `bool` | Build time | Create the order even when a part is worth less than the network minimum order value; every other live check still runs |
 | `--start` | `number` | Build time | Unix start timestamp; omitted or 0 starts when the registration transaction is mined |
 | `--window` | `number` | Build time | Validity of each part in seconds; omitted or 0 uses the full interval |
 | `--to` | `address` | Build time | Recipient of bought tokens (default: the Safe) |
 | `--salt` | `bytes32` | Build time | Order salt (default: fresh random bytes32) |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
+
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `bytes32` | The hash of the order |
 
 ## Errors
 
-Failures this command declares. Capture them by name with the refusal arrows `-?/>` or `-/>` — see [Refusal captures](/language/captures/#refusal-captures).
+Failures this command declares. Capture them by name with the refusal arrows `?!>` or `!>` — see [Refusal captures](/language/captures/#refusal-captures).
 
 | Error | Description |
 |-------|-------------|
@@ -76,7 +85,7 @@ set $safe 0x1111111111111111111111111111111111111111
 # Sell 12 WXDAI of the Safe in three hourly parts; each filled part buys at
 # least 0.01 GNO.
 safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 > $order
 )
 
 print @cow:twapStatus($order)
@@ -100,7 +109,7 @@ safe:new @me --salt $salt
 exec @token(WXDAI) "transfer(address,uint256)" $safe 12e18
 
 safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 > $order
 )
 ```
 
@@ -112,14 +121,12 @@ ComposableCoW; a Safe that already delegates that domain to another verifier is
 refused. Replacing a Safe's fallback handler is reviewed before signing, so
 the first TWAP of a Safe needs
 `--allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5` on `safe:execute` or `safe:propose`. The
-transaction then approves CoW's vault relayer for exactly the order's total
-(the total of every order the script gives the Safe for that token), unless
-the allowance already covers it, and registers the order. As in CoW Swap, the
-approve sets the allowance rather than adding to it: when it replaces an
-allowance the script's orders did not account for, the run logs it, since
-another CoW order of the Safe may have relied on it. An approve of zero comes
-first only for a token that refuses to replace an allowance, like USDT. Bought
-tokens go to `--to` or the Safe.
+transaction then adds the order's total to the allowance of CoW's vault relayer
+and registers the order: what was allowed before may be for another CoW order
+of the Safe. `--allowance exact` makes the allowance what the open orders of this
+script sell, and `--allowance keep` leaves it as it is. Where the token has no
+`increaseAllowance` and refuses to replace an allowance, like USDT, an approve
+of zero comes first. Bought tokens go to `--to` or the Safe.
 
 The order sells and buys ERC-20s. The native token (the zero address) is sold
 as its wrapped token: the Safe deposits the amount in the same transaction
@@ -140,6 +147,41 @@ amount is rounded **down** to a multiple of the part count; the few base units
 left over stay in the Safe, and the order's box says how many. The keyword `max`
 sells the Safe's whole balance, read when the script builds: the balance
 before the Safe transaction executes, so keep one `max` order per token.
+
+`--min-price` is the least that **each whole unit sold** buys, in base units of
+the bought token: `--min-price 3e15` asks for 0.003 GNO for each WXDAI. A part's
+minimum is rounded upward, and never less than one base unit.
+
+## All the Safe holds when it runs
+
+In a smart block, `max` is what the Safe holds when the block reaches the line,
+not when the script was written. Tokens that arrive before a proposal is
+executed are sold too, and so is what an earlier line of the block brings:
+
+```evml
+load safe
+load cow
+set $safe 0x1111111111111111111111111111111111111111
+safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 !(
+  cow:twap max @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min-price 3e15 --offline true > $order!
+  assert [0xfdaFc9d1902f4e0b84f65F49f244b32b31013b74::!{singleOrders(address,bytes32)(bool) $safe $order!} == true]
+)
+```
+
+The parts, the approval and the amount wrapped for the native token all follow
+from that balance. The rest of the division stays in the Safe, and the whole
+transaction reverts when there is not one base unit for each part.
+
+- **Only `--min-price` can protect it.** A total minimum would ask for a worse
+  price the more the Safe holds, and no quote is for an amount that is not
+  known yet. So it requires `--offline true`, and nothing is checked with CoW.
+- **The hash is live:** it is named `> $order!`, for the lines after it in
+  the block. Once the transaction is mined the order's box says it, read from
+  its registration, for `@cow:twapStatus` and `cow:twap-cancel`.
+- **It is the last order of its token until its transaction is mined.** An
+  earlier order of a fixed amount keeps what it sells. A later one of the same
+  Safe is refused, in this block or in another one that is prepared before
+  the run has the receipt.
 
 An order the command deliberately will not create fails before any action
 exists, under one of the names in **Errors** above: `SameToken` for the buy
@@ -162,7 +204,7 @@ set $tokens @token:holdings($safe)
 
 safe:execute $safe (
   loop $token of $tokens (
-    cow:twap $order max $token to $usdc --parts 4 --every 1800 --price-protection 1 -?/> SameToken -?/> BelowMinimum -?/> NoBalance -?/> Unfunded -?/> NoQuote
+    cow:twap max $token to $usdc --parts 4 --every 1800 --price-protection 1 > $order ?!> SameToken ?!> BelowMinimum ?!> NoBalance ?!> Unfunded ?!> NoQuote
   )
 )
 ```
@@ -173,7 +215,7 @@ A refusal carries its fields, so a script can read the limit it missed:
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 -?/> BelowMinimum [$minimum]
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 > $order ?!> BelowMinimum [$minimum]
 )
 ```
 
@@ -184,7 +226,7 @@ every part executes.
 
 ## Live validation and price protection
 
-Specify exactly one of `--min` or `--price-protection`. Online creation requires
+Specify exactly one of `--min`, `--min-price` or `--price-protection`. Online creation requires
 a fresh, unexpired, verified CoW quote for **one part**, with the Safe as its
 ERC-1271 owner and the selected recipient. Invalid quotes, unsupported
 tokens, insufficient fee coverage, missing liquidity, unavailable valuations,
@@ -198,13 +240,13 @@ declines to quote a token or an order — `NoLiquidity`, `InsufficientLiquidity`
 An unknown code, a server error, a timeout, a malformed response, an
 unavailable valuation, a temporarily suspended token and a quote that does not
 verify or does not match the requested order are **not** declared: they stop
-the script even under a `-?/> NoQuote` capture.
+the script even under a `?!> NoQuote` capture.
 
 ```evml
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap $order 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 0.50
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 0.50 > $order
 )
 ```
 
@@ -229,11 +271,11 @@ separate matter, most of all on Ethereum, where gas can outweigh it.
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap $order 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true
+  cow:twap 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true > $order
 )
 ```
 
-For deliberate offline encoding, use **`--offline true --min <amount>`**.
+For deliberate offline encoding, use **`--offline true`** with `--min` or `--min-price`.
 Boolean options in this DSL take an explicit value. This mode skips external
 quote, valuation, and service checks and prints that fact. Contract, schedule,
 network allowlist, and Safe checks still run against the selected chain.
@@ -251,7 +293,7 @@ sim:fork --using anvil (
   safe:new @me --salt 1
   send $safe --value 12e18
   safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-    cow:twap $order 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true
+    cow:twap 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true > $order
   )
 )
 ```

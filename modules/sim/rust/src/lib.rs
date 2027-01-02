@@ -1,5 +1,6 @@
 mod db;
 mod exec;
+mod transaction;
 
 pub use exec::Fork;
 
@@ -20,6 +21,14 @@ impl RevmFork {
     pub fn new(chain_id: u64, block_number: u64, base_timestamp: u64, base_fee: u64) -> RevmFork {
         RevmFork {
             inner: Fork::new(chain_id, block_number, base_timestamp, base_fee),
+        }
+    }
+
+    /// A copy of the fork as it is now. A snapshot is restored by going on
+    /// with the copy in the fork's place.
+    pub fn copy(&self) -> RevmFork {
+        RevmFork {
+            inner: self.inner.clone(),
         }
     }
 
@@ -76,45 +85,92 @@ impl RevmFork {
         self.inner.set_storage(addr, slot, value)
     }
 
-    pub fn mine(&mut self, blocks: u64) {
-        self.inner.mine(blocks)
+    /// The block every run from now on is in.
+    #[wasm_bindgen(js_name = setBlock)]
+    pub fn set_block(&mut self, number: u64, timestamp: u64) {
+        self.inner.set_block(number, timestamp)
     }
 
-    #[wasm_bindgen(js_name = increaseTime)]
-    pub fn increase_time(&mut self, seconds: u64) {
-        self.inner.increase_time(seconds)
-    }
-
-    #[wasm_bindgen(js_name = blockNumber)]
-    pub fn block_number(&self) -> u64 {
-        self.inner.block_number()
+    #[wasm_bindgen(js_name = setNonce)]
+    pub fn set_nonce(&mut self, addr: &str, nonce: u64) -> String {
+        self.inner.set_nonce(addr, nonce)
     }
 
     #[wasm_bindgen(js_name = getBalance)]
     pub fn get_balance(&mut self, addr: &str) -> String {
-        self.inner.get_balance(addr)
+        self.inner.with_pending(|f| f.get_balance(addr))
     }
 
     #[wasm_bindgen(js_name = getNonce)]
     pub fn get_nonce(&mut self, addr: &str) -> String {
-        self.inner.get_nonce(addr)
+        self.inner.with_pending(|f| f.get_nonce(addr))
     }
 
     #[wasm_bindgen(js_name = getCode)]
     pub fn get_code(&mut self, addr: &str) -> String {
-        self.inner.get_code(addr)
+        self.inner.with_pending(|f| f.get_code(addr))
     }
 
     #[wasm_bindgen(js_name = getStorage)]
     pub fn get_storage(&mut self, addr: &str, slot: &str) -> String {
-        self.inner.get_storage(addr, slot)
+        self.inner.with_pending(|f| f.get_storage(addr, slot))
     }
 
     pub fn call(&mut self, tx_json: &str) -> String {
-        self.inner.call(tx_json)
+        self.inner.with_pending(|f| f.call(tx_json))
     }
 
     pub fn transact(&mut self, tx_json: &str) -> String {
         self.inner.transact(tx_json)
+    }
+
+    // ── one transaction, call by call (`transaction.rs`) ──
+
+    #[wasm_bindgen(js_name = beginTransaction)]
+    pub fn begin_transaction(&mut self, origin: &str, to: Option<String>) -> String {
+        self.inner.begin_transaction(origin, to.as_deref())
+    }
+
+    #[wasm_bindgen(js_name = finishTransaction)]
+    pub fn finish_transaction(&mut self) -> String {
+        self.inner.finish_transaction()
+    }
+
+    #[wasm_bindgen(js_name = discardTransaction)]
+    pub fn discard_transaction(&mut self) {
+        self.inner.discard_transaction()
+    }
+
+    pub fn checkpoint(&mut self) -> String {
+        self.inner.checkpoint()
+    }
+
+    #[wasm_bindgen(js_name = closeCheckpoint)]
+    pub fn close_checkpoint(&mut self, commit: bool) -> String {
+        self.inner.close_checkpoint(commit)
+    }
+
+    #[wasm_bindgen(js_name = transactionCall)]
+    pub fn transaction_call(&mut self, call_json: &str) -> String {
+        self.inner.transaction_call(call_json)
+    }
+
+    #[wasm_bindgen(js_name = setInTransaction)]
+    pub fn set_in_transaction(
+        &mut self,
+        addr: &str,
+        nonce: Option<u64>,
+        balance: Option<String>,
+    ) -> String {
+        self.inner.set_in_transaction(addr, nonce, balance.as_deref())
+    }
+
+    #[wasm_bindgen(js_name = isWarm)]
+    pub fn is_warm(&self, addr: &str) -> bool {
+        self.inner.is_warm(addr)
+    }
+
+    pub fn warm(&mut self, addr: &str) -> String {
+        self.inner.warm(addr)
     }
 }

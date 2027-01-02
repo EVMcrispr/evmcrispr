@@ -1,4 +1,5 @@
 import { defineCommand, unwrap } from "@evmcrispr/sdk";
+import { allowanceCompletions } from "@evmcrispr/sdk/onchain";
 import type Swaps from "..";
 import { runSwap } from "../utils/swap";
 
@@ -68,11 +69,14 @@ export default defineCommand({
         "Unix timestamp after which the swap reverts (default: 20 minutes after the latest block)",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic allowance check and approve action",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
   ],
+  completions: allowanceCompletions(),
   async run(
     module: Swaps,
     { amountOut, tokenOut: { value: tokenOut }, tokenIn: { value: tokenIn } },

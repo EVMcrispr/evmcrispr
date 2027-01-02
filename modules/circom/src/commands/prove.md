@@ -2,7 +2,7 @@
 title: "circom:prove"
 ---
 
-Generate a proof with snarkjs (groth16, plonk or fflonk) and bind the result (proof + public signals, as JSON) to <variable>. Prove from pre-built artifacts (--wasm/--zkey, system auto-detected from the zkey) or compile a circuit in-place (--circom; groth16 setups are DEV-ONLY, plonk/fflonk are deterministic). Read the verifier-call arguments back with @circom:proof.
+Generate a proof with snarkjs (groth16, plonk or fflonk). Prove from pre-built artifacts (--wasm/--zkey, system auto-detected from the zkey) or compile a circuit in-place (--circom; groth16 setups are DEV-ONLY, plonk/fflonk are deterministic). Read the verifier-call arguments back with @circom:proof.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,14 +11,8 @@ Smart blocks: build-time inputs only. Witness generation and proving artifacts a
 ## Syntax
 
 ```evml
-circom:prove <variable>
+circom:prove [> $proof]
 ```
-
-## Arguments
-
-| Name | Type | Evaluation | Description |
-|------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the proof JSON string to |
 
 ## Options
 
@@ -31,6 +25,14 @@ circom:prove <variable>
 | `--system` | `string` | Build time | Proof system for the in-place setup: groth16 (default, DEV-ONLY), plonk or fflonk (deterministic); only valid with --circom (pre-built zkeys carry their system) |
 | `--inputs` | `record \| string` | Build time | Circuit input signals: a record like [a:3 b:11] (equivalently [[a 3] [b 11]]; nest values for array signals), or a JSON object string |
 
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `proof` | `string` | The proof and its public signals, as JSON |
+
 <!-- HAND-WRITTEN -->
 
 ## Examples
@@ -39,7 +41,7 @@ circom:prove <variable>
 load circom
 
 # From pre-built artifacts (production workflow — zkey from a real ceremony)
-circom:prove $proof --wasm ipfs://<wasm-cid> --zkey ipfs://<zkey-cid> --inputs [a:3 b:11]
+circom:prove --wasm ipfs://<wasm-cid> --zkey ipfs://<zkey-cid> --inputs [a:3 b:11] > $proof
 
 # From circom source, DEV-ONLY in-place setup
 set $src <<<CIRCOM
@@ -52,13 +54,13 @@ template Multiplier2() {
 }
 component main = Multiplier2();
 CIRCOM
-circom:prove $proof --circom $src --ptau dev --inputs [a:3 b:11]
+circom:prove --circom $src --ptau dev --inputs [a:3 b:11] > $proof
 
 set [$a $b $c $signals] @circom:proof($proof)
 exec $verifier "verifyProof(uint256[2],uint256[2][2],uint256[2],uint256[1])" $a $b $c $signals
 
 # plonk: deterministic setup, production-grade with a real ptau
-circom:prove $proof --circom $src --system plonk --inputs [a:3 b:11]
+circom:prove --circom $src --system plonk --inputs [a:3 b:11] > $proof
 set [$p $signals] @circom:proof($proof)
 exec $verifier "verifyProof(uint256[24],uint256[1])" $p $signals
 ```

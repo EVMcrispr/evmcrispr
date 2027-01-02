@@ -19,8 +19,8 @@ import {
   snapshotSmartValue,
 } from "@evmcrispr/sdk/onchain";
 import {
+  assignInScope,
   hasSmartCondition,
-  smartBranchScope,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
@@ -111,15 +111,6 @@ export default defineCommand({
     const live = marked || hasRuntimeValue(value) || holdsLive(variable);
     if (hasRuntimeValue(value)) value = await snapshotSmartValue(module, value);
 
-    // A known variable belongs to the script and a live one to its smart
-    // block, wherever they are assigned. What a definition of a module sets
-    // ends with its call, and what a live branch sets, with the branch.
-    const branch = smartState && smartBranchScope(smartState);
-    const scope = Math.max(
-      bindings.callDepth ?? 0,
-      live ? (smartState?.scope ?? bindings.depth) : 0,
-      branch ?? 0,
-    );
     const pending: [string, Value][] = [];
     const configs: [string, Value][] = [];
     applyDestructure(module, [variable], [value], (name, item) => {
@@ -148,15 +139,10 @@ export default defineCommand({
         configs.push([name, item as Value]);
         return;
       }
-      const held = bindings.depthOf(name, USER);
-      if (branch !== undefined && held !== undefined && held < branch)
-        throw new ErrorException(
-          `${name} is assigned outside this block, which may not run: that is decided on-chain. Use another name, or choose the value with @ifElse!`,
-        );
       pending.push([name, item as Value]);
     });
     // Validate every slot before publishing either kind of binding.
-    bindings.assignManyAt(Math.min(scope, bindings.depth), pending, USER);
+    assignInScope(bindings, smartState, pending, live);
     for (const [name, value] of configs) module.setVariable(name, value);
   },
 });

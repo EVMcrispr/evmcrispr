@@ -12,6 +12,7 @@ import {
   ExitSignal,
   extractRevertData,
   isCrossChainProxy,
+  isForkAction,
   isTransactionAction,
   phrase,
   RevertError,
@@ -1386,6 +1387,10 @@ export async function executeScript(
   });
 
   const runDefault = (action: Action, ctx: ActionHandlerCtx) => {
+    if (isForkAction(action))
+      throw new Error(
+        "only a simulation can change what a chain holds without a transaction",
+      );
     checkRunning(ctx.signal);
     if (isTransactionAction(action)) return defaults.transaction(action, ctx);
     switch (action.type) {
@@ -1455,6 +1460,7 @@ export async function executeScript(
     } else if (
       handlers &&
       !isTransactionAction(action) &&
+      !isForkAction(action) &&
       handlers[action.type]
     ) {
       result = await (handlers[action.type] as any)(action, ctx);

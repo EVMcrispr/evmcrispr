@@ -31,13 +31,7 @@ export default defineHelper({
       functionName: "claimableNow",
       args: [owner],
     });
-    const claimed = virtualOf(
-      module,
-      interpreters.batchContext,
-      chainId,
-      owner,
-      "claimed",
-    );
+    const claimed = virtualOf(module, interpreters, chainId, owner, "claimed");
     return Num.fromBigInt(claimable > claimed ? claimable - claimed : 0n);
   },
 });

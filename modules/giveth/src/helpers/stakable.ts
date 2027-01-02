@@ -22,13 +22,7 @@ export default defineHelper({
     const { chainId, giv } = await requireGivpower(module);
     const owner = account ?? (await module.getConnectedAccount(true));
     return Num.fromBigInt(
-      await stakableBalance(
-        module,
-        interpreters.batchContext,
-        chainId,
-        giv,
-        owner,
-      ),
+      await stakableBalance(module, interpreters, chainId, giv, owner),
     );
   },
 });

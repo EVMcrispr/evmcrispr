@@ -63,5 +63,5 @@ load acl
 
 set $token 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 
-assert @acl:hasRole!($token MINTER_ROLE @me) "minter role revoked"
+assert @acl:hasRole!($token MINTER_ROLE @me) --because "the next calls mint tokens"
 ```

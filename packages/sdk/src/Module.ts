@@ -82,6 +82,7 @@ export abstract class Module {
   readonly helperSwitchesChain: Record<string, boolean>;
   /** On-chain faces that check the number of their arguments themselves. */
   readonly helperCountsOwnArgs: Record<string, boolean>;
+  readonly helperFacesDiffer: Record<string, boolean>;
   /** The `def @name!` of a module defined in EVML, by `name!`. */
   readonly onchainDefs: ReadonlyMap<string, DefValue> = new Map();
 
@@ -108,6 +109,7 @@ export abstract class Module {
     this.helperBatchable = names(data.helperBatchable);
     this.helperSwitchesChain = names(data.helperSwitchesChain);
     this.helperCountsOwnArgs = names(data.helperCountsOwnArgs);
+    this.helperFacesDiffer = names(data.helperFacesDiffer);
   }
 
   // --- Convenience accessors delegating to context ---
@@ -153,6 +155,7 @@ export abstract class Module {
       helperBatchable: this.helperBatchable,
       helperSwitchesChain: this.helperSwitchesChain,
       helperCountsOwnArgs: this.helperCountsOwnArgs,
+      helperFacesDiffer: this.helperFacesDiffer,
     };
   }
 
@@ -226,12 +229,11 @@ export abstract class Module {
     const key = `${chainId}:${address.toLowerCase()}`;
     const client = await clientFor(this, chainId);
     const count = checkedNonce(await client.getTransactionCount({ address }));
-    return checkedNonce(
-      Math.max(
-        count + (this.nonces[`queued:${key}`] ?? 0),
-        this.nonces[key] ?? 0,
-      ),
-    );
+    // The state read may have them already.
+    const queued = this.context.prepared?.covers(chainId)
+      ? 0
+      : (this.nonces[`queued:${key}`] ?? 0);
+    return checkedNonce(Math.max(count + queued, this.nonces[key] ?? 0));
   }
 
   /**
@@ -279,8 +281,8 @@ export abstract class Module {
     });
   }
 
-  /** Set a variable of the script, as `set $name value` does: for a command
-   *  that stores what it made in a `variable` argument. */
+  /** Set a variable of the script, as `set $name value` does. What a command
+   *  makes is one of its `outputs` instead. */
   setVariable(name: string, value: Value): void {
     this.bindingsManager.setBinding(
       name,

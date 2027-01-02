@@ -27,7 +27,7 @@ load giveth
 | [@giveth:boostedBy](src/helpers/boostedBy.md) | `array` | Projects an account boosts with its GIVpower, as a pair of same-length arrays [slugs percentages] sorted by percentage descending. Empty arrays when the account has no boosts. |
 | [@giveth:claimable](src/helpers/claimable.md) | `number` | GIV an account can claim from the GIVstream right now (see giveth:claim). Counts a pending giveth:claim earlier in the script as already claimed. |
 | [@giveth:givpower](src/helpers/givpower.md) | `number` | GIVpower balance of an account: staked GIV plus the extra power gained from locking. |
-| [@giveth:lockable](src/helpers/lockable.md) | `number` | Staked GIV an account can lock (or unstake) right now: staked GIV minus everything the GIVpower contract counts as locked, including ended locks that were never unlocked (see @giveth:unlockable). Counts pending stake/lock actions earlier in the script, so it is what `lock max` resolves to. |
+| [@giveth:lockable](src/helpers/lockable.md) | `number` | Staked GIV an account can lock or unstake now: what it staked minus its locks, ended ones not yet unlocked included (see @giveth:unlockable). It is what `lock max` locks. |
 | [@giveth:project](src/helpers/project.md) | `address` | Resolve a Giveth project slug to its donation recipient address on the current chain. |
 | [@giveth:round](src/helpers/round.md) | `number` | The current GIVpower round number (rounds last 2 weeks; locks unlock when their round is over). |
 | [@giveth:stakable](src/helpers/stakable.md) | `number` | GIV in an account's wallet that giveth:stake can stake for GIVpower. Counts pending claim/stake/unstake actions earlier in the script, so it is what `stake max` resolves to. |

@@ -5,6 +5,7 @@ import {
   encodeAction,
   WRAPPED_NATIVE,
 } from "@evmcrispr/sdk";
+import type { SmartAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
 
@@ -21,5 +22,5 @@ export function wrappedNative(chainId: number): Address {
 }
 
 /** Deposits `amount` of the native token into its wrapped token. */
-export const wrapAction = (chainId: number, amount: bigint): Action =>
+export const wrapAction = (chainId: number, amount: SmartAmount): Action =>
   encodeAction(wrappedNative(chainId), "deposit()", [], { value: amount });

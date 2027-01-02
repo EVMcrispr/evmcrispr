@@ -363,9 +363,9 @@ for (const kind of ["nexus", "kernel"] as const)
       } as never);
       const receipt = await submit(`
 exec ${target} "setAddress(address)" ${holder}
-exec ${target} "getAddress() returns (address)" -> [$who!]
-assert @balance!(ETH $who!) == 42
-assert @balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) == 42`);
+exec ${target} "getAddress() returns (address)" > $who!
+assert [@balance!(ETH $who!) == 42]
+assert [@balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) == 42]`);
       expect(receipt.status).toBe("success");
     });
     it("checks narrow words before comparing captured values", async () => {
@@ -373,7 +373,7 @@ assert @balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) == 
       const check = (word: bigint, type: string, comparison: string) =>
         submit(`
 exec ${target} "setValue(uint256)" ${word}
-exec ${target} "getValue() returns (${type})" -> [$v!]
+exec ${target} "getValue() returns (${type})" > $v!
 assert $v! ${comparison}`);
       expect((await check(prefix, "bytes4", "== 0x11223344")).status).toBe(
         "success",
@@ -390,8 +390,8 @@ exec ${target} "setValue(uint256)" 7
 set $row [1 [${target}::!{getValue()(uint256)} 3]]
 set $expected [1 [7 3]]
 exec ${target} "setValue(uint256)" 9
-assert $row == $expected
-assert $row != [1 [${target}::!{getValue()(uint256)} 3]]`);
+assert [$row == $expected]
+assert [$row != [1 [${target}::!{getValue()(uint256)} 3]]]`);
       expect(receipt.status).toBe("success");
     });
     it("compares a captured fixed array and a dynamic view at each step", async () => {
@@ -400,11 +400,11 @@ assert $row != [1 [${target}::!{getValue()(uint256)} 3]]`);
 exec ${protocol} "reset()"
 set $pair ${protocol}::!{outputs()(uint256,(uint256,address),bool,bytes4,uint256[2])}[_ _ _ _ $]
 set $first ${protocol}::!{quotedBalance()(uint256)}
-assert ${protocol}::!{values(uint256)(uint256[]) 4} == [$first 8 9 10]
-assert ${values} == [7 8]
-assert ${values} == $pair
+assert [${protocol}::!{values(uint256)(uint256[]) 4} == [$first 8 9 10]]
+assert [${values} == [7 8]]
+assert [${values} == $pair]
 exec ${protocol} "transfer(address,uint256)" @sender 0
-assert $pair == [7 8]
+assert [$pair == [7 8]]
 assert @bool!($pair != ${values})
 assert @bool!([99 100] == ${values})
 exec ${protocol} "reset()"`);
@@ -414,7 +414,7 @@ exec ${protocol} "reset()"`);
       const guarded = (n: number) => `
 exec ${target} "setValue(uint256)" 7
 if @bool!(${target}::!{getValue()(uint256)} == ${n}) (
-  assert [1 [2]] == [1 [3]]
+  assert [[1 [2]] == [1 [3]]]
 )`;
       expect((await submit(guarded(0))).status).toBe("success");
       await expect(submit(guarded(7))).rejects.toThrow();
@@ -443,15 +443,15 @@ if @bool!(${target}::!{getValue()(uint256)} == 0) (
       await submit(`
 exec ${target} "setValue(uint256)" 7
 send ${target} --data @abi.encodeCall!("setValue(uint256)" @calc!(${target}::!{getValue()(uint256)} + 2))
-assert ${target}::!{getValue()(uint256)} ~= @calc!(${target}::!{getValue()(uint256)} + 3) --delta @calc!(${target}::!{getValue()(uint256)} - 6)
-assert @calc!(-1 * ${target}::!{getValue()(uint256)}) ~= -10 --delta @calc!(${target}::!{getValue()(uint256)} - 8)
-exec ${target} "getValue() returns (uint256)" -> [$tolerance!]
-assert ${target}::!{getValue()(uint256)} ~= 18 --delta $tolerance!
+assert @near!(${target}::!{getValue()(uint256)} @calc!(${target}::!{getValue()(uint256)} + 3) @calc!(${target}::!{getValue()(uint256)} - 6))
+assert @near!(@calc!(-1 * ${target}::!{getValue()(uint256)}) -10 @calc!(${target}::!{getValue()(uint256)} - 8))
+exec ${target} "getValue() returns (uint256)" > $tolerance!
+assert @near!(${target}::!{getValue()(uint256)} 18 $tolerance!)
 `);
       expect(await readValue()).toBe(9n);
       await expect(
         submit(
-          `assert ${target}::!{getValue()(uint256)} ~= 0 --delta @calc!(${target}::!{getValue()(uint256)} - 1)`,
+          `assert @near!(${target}::!{getValue()(uint256)} 0 @calc!(${target}::!{getValue()(uint256)} - 1))`,
         ),
       ).rejects.toThrow();
     });
@@ -460,16 +460,16 @@ assert ${target}::!{getValue()(uint256)} ~= 18 --delta $tolerance!
 exec ${target} "setValue(uint256)" 0
 set $rate! @math:exp!(${target}::!{getValue()(uint256)})
 exec ${target} "setValue(uint256)" 7
-assert $rate! == 1
-assert $rate! ~= 0 --delta $rate!
-assert 2 ~= $rate! --delta $rate!
+assert [$rate! == 1]
+assert @near!($rate! 0 $rate!)
+assert @near!(2 $rate! $rate!)
 `);
       expect(await readValue()).toBe(7n);
       await expect(
         submit(`
 exec ${target} "setValue(uint256)" 0
 set $rate! @math:exp!(${target}::!{getValue()(uint256)})
-assert $rate! ~= 2.000000000000000001 --delta $rate!
+assert @near!($rate! 2.000000000000000001 $rate!)
 `),
       ).rejects.toThrow();
       expect(await readValue()).toBe(7n);
@@ -503,7 +503,7 @@ loop $i of [1 2 3 4] (
   )
   exec ${target} "setValue(uint256)" @calc!(${target}::!{getValue()(uint256)} + 10)
 )
-assert ${target}::!{getValue()(uint256)} == 34
+assert [${target}::!{getValue()(uint256)} == 34]
 exec ${protocol} "reset()"
 loop $amount of ${protocol}::!{values(uint256)(uint256[]) 3} --max-iterations 3 (
   exec ${target} "setValue(uint256)" $amount
@@ -513,7 +513,7 @@ loop $amount of ${protocol}::!{values(uint256)(uint256[]) 3} --max-iterations 3 
   )
   exec ${target} "setAddress(address)" @sender
 )
-assert ${target}::!{getValue()(uint256)} == 8
+assert [${target}::!{getValue()(uint256)} == 8]
 exec ${target} "setValue(uint256)" 99
 `);
       expect(await readValue()).toBe(99n);
@@ -548,7 +548,7 @@ loop until @bool!(${target}::!{getValue()(uint256)} >= 100) --max-iterations 4 (
   loop break
   exec ${target} "revertingFunction()"
 )
-assert ${target}::!{getValue()(uint256)} == 3
+assert [${target}::!{getValue()(uint256)} == 3]
 loop until false --max-iterations 2 (
   if @bool!(${target}::!{getValue()(uint256)} == 3) (
     loop break
@@ -583,13 +583,13 @@ loop $amount of ${protocol}::!{values(uint256)(uint256[]) 3} --max-iterations 3 
   )
   once
 )
-assert ${target}::!{getValue()(uint256)} == 2
+assert [${target}::!{getValue()(uint256)} == 2]
 exec ${target} "setValue(uint256)" 1
 loop until @bool!(@calc!(10 // ${target}::!{getValue()(uint256)}) == 0) --max-iterations 3 (
   exec ${target} "setValue(uint256)" 0
   loop break
 )
-assert ${target}::!{getValue()(uint256)} == 0
+assert [${target}::!{getValue()(uint256)} == 0]
 `);
       expect(await readValue()).toBe(0n);
     });
@@ -706,7 +706,7 @@ exec ${target} "setValue(uint256)" 17
 loop $x of ${protocol}::!{values(uint256)(uint256[]) 0} --max-iterations 1 (
   exec ${target} "revertingFunction()"
 )
-assert ${target}::!{getValue()(uint256)} == 17
+assert [${target}::!{getValue()(uint256)} == 17]
 set [$first $second] ${protocol}::!{outputs()(uint256,(uint256,address),bool,bytes4,uint256[2])}[_ _ _ _ $]
 loop $x of [$first $second] (
   exec ${target} "setValue(uint256)" $x
@@ -738,14 +738,14 @@ token:disperse ${protocol} ${protocol}::!{recipients()(address[])} [3 4] --max-r
       it(`deploys CREATE3 with live bytecode, value and the constructor signature ${signature}`, async () => {
         await submit(`
 exec ${target} "setValue(uint256)" 7
-contracts:deploy $child ${protocol}::!{creationCode()(bytes)} --via ${protocol} --create3 0x${"00".repeat(31)}${salt} --constructor "${signature}" --constructor-args [${target}::!{getValue()(uint256)}] --value ${target}::!{getValue()(uint256)}
-assert $child::!{amount()(uint256)} == 7
-assert @balance!(ETH $child) == 7
+contracts:deploy ${protocol}::!{creationCode()(bytes)} --via ${protocol} --create3 0x${"00".repeat(31)}${salt} --constructor "${signature}" --constructor-args [${target}::!{getValue()(uint256)}] --value ${target}::!{getValue()(uint256)} > $child
+assert [$child::!{amount()(uint256)} == 7]
+assert [@balance!(ETH $child) == 7]
 `);
       });
     it("preserves caller identity, capture namespaces and account ownership", async () => {
       await submit(
-        `exec ${target} "setValue(uint256)" 82\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" @calc!($x + 1)\nexec ${target} "caller() returns (address)" -> [$caller]\nexec ${target} "setAddress(address)" $caller`,
+        `exec ${target} "setValue(uint256)" 82\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" @calc!($x + 1)\nexec ${target} "caller() returns (address)" > $caller\nexec ${target} "setAddress(address)" $caller`,
       );
       expect(await readValue()).toBe(83n);
       expect(
@@ -767,7 +767,7 @@ assert @balance!(ETH $child) == 7
         address: account.address,
       });
       await submit(
-        `exec ${target} "setValue(uint256)" 41\nsend ${fixtureOwner.address} --value 123\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" @calc!($x + 1)`,
+        `exec ${target} "setValue(uint256)" 41\nsend ${fixtureOwner.address} --value 123\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" @calc!($x + 1)`,
       );
       expect(await readValue()).toBe(42n);
       expect(
@@ -800,7 +800,8 @@ assert @balance!(ETH $child) == 7
             data: encodeFunctionData({
               abi: protocolArtifact.abi,
               functionName: "approve",
-              args: [protocol, 50n],
+              // The token takes no more than it deposits: 7 replaces it.
+              args: [protocol, 5n],
             }),
           },
         ]),
@@ -815,7 +816,7 @@ assert @balance!(ETH $child) == 7
         }),
       });
       await submit(
-        `vault:deposit @balance!(${protocol} @sender) into ${protocol} -> [$shares]\nexec ${target} "setValue(uint256)" $shares`,
+        `vault:deposit @balance!(${protocol} @sender) into ${protocol} --allowance exact > $shares\nexec ${target} "setValue(uint256)" $shares`,
       );
       expect(
         await client.readContract({
@@ -843,7 +844,7 @@ assert @balance!(ETH $child) == 7
     it("snapshots the live vault receiver before its approval", async () => {
       const receiver = `@ifElse!(@bool!(${protocol}::!{quotedBalance()(uint256)} == 7) ? ${target} : ${protocol})`;
       await submit(
-        `exec ${protocol} "reset()"\nvault:deposit 23 into ${protocol} --to ${receiver}`,
+        `exec ${protocol} "reset()"\nvault:deposit 23 into ${protocol} --to ${receiver} --allowance exact`,
       );
       expect(
         String(
@@ -857,7 +858,7 @@ assert @balance!(ETH $child) == 7
     });
     it("executes nested ABI inputs and destructures static tuples, arrays and ignored outputs", async () => {
       await submit(
-        `exec ${protocol} "outputs() returns (uint256,(uint256,address),bool,bytes4,uint256[2])" -> [$a [$b _] $ok $tag [$c $d]]\nexec ${protocol} "nested((uint256,address)[],string,bytes)" [[@calc!($a + $b + $c + $d) @sender]] "hello" 0x1234`,
+        `exec ${protocol} "outputs() returns (uint256,(uint256,address),bool,bytes4,uint256[2])" > $a [$b _] $ok $tag [$c $d]\nexec ${protocol} "nested((uint256,address)[],string,bytes)" [[@calc!($a + $b + $c + $d) @sender]] "hello" 0x1234`,
       );
       expect(
         await client.readContract({
@@ -942,7 +943,7 @@ assert @balance!(ETH $child) == 7
       };
       const action = await compile(
         account.address,
-        `exec ${target} "setValue(uint256)" 93\nsend ${fixtureOwner.address} --value 1\nexec ${target} "getValue() returns (uint256)" -> [$x]`,
+        `exec ${target} "setValue(uint256)" 93\nsend ${fixtureOwner.address} --value 1\nexec ${target} "getValue() returns (uint256)" > $x`,
       );
       await handlers.smartBatch(action, ctx);
       expect(submitted).toBe(1);
@@ -984,7 +985,7 @@ assert @balance!(ETH $child) == 7
       const before = await readValue();
       const action = await compile(
         account.address,
-        `exec ${target} "setValue(uint256)" 987\nassert @balance!(ETH @sender) > 1000000000000000000000000000000000`,
+        `exec ${target} "setValue(uint256)" 987\nassert [@balance!(ETH @sender) > 1000000000000000000000000000000000]`,
       );
       const tx = await prepareSmartAccountTransaction(client, action.plan);
       const receipt = await client.waitForTransactionReceipt({
@@ -1005,7 +1006,7 @@ assert @balance!(ETH $child) == 7
         transports: { 1: transport },
       });
       await interpreter.interpret(
-        `load sim\nsim:fork --using ethereumjs (\nbatch !(\nexec ${target} "setValue(uint256)" 615\nexec ${target} "caller() returns (address)" -> [$caller]\nexec ${target} "setAddress(address)" $caller\n)\nsim:expect @bool(@get(${target} "getValue()(uint256)") == 615)\nsim:expect @bool(@get(${target} "getAddress()(address)") == @sender)\n)`,
+        `load sim\nsim:fork --using ethereumjs (\nbatch !(\nexec ${target} "setValue(uint256)" 615\nexec ${target} "caller() returns (address)" > $caller\nexec ${target} "setAddress(address)" $caller\n)\nsim:expect @bool(@get(${target} "getValue()(uint256)") == 615)\nsim:expect @bool(@get(${target} "getAddress()(address)") == @sender)\n)`,
       );
       expect(await readValue()).toBe(before);
     }, 30_000);

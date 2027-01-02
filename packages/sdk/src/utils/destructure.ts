@@ -10,6 +10,12 @@ export function applyDestructure(
   args: readonly Data[],
   contextName: string,
   bindingsManager: BindingsManager,
+  assign = (assignments: [string, Data][]) =>
+    bindingsManager.assignManyAt(
+      bindingsManager.callDepth ?? 0,
+      assignments,
+      BindingsSpace.USER,
+    ),
 ): void {
   const pending: [string, Data][] = [];
   function collect(pattern: DestructureSlot[], items: readonly Data[]) {
@@ -32,9 +38,5 @@ export function applyDestructure(
     });
   }
   collect(slots, args);
-  bindingsManager.assignManyAt(
-    bindingsManager.callDepth ?? 0,
-    pending,
-    BindingsSpace.USER,
-  );
+  assign(pending);
 }

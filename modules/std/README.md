@@ -15,7 +15,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 
 | Command | Description |
 |---------|-------------|
-| [assert](src/commands/assert.md) | Check value equality or an on-chain condition. |
+| [assert](src/commands/assert.md) | Check a condition, written in brackets: `assert [$a == $b]`. It is known now or read on-chain. |
 | [batch](src/commands/batch.md) | Group multiple commands into a single transaction. |
 | [def](src/commands/def.md) | Define a user command, helper, on-chain helper (`def @name!`), or module (`def module <name> ( ...defs )`), or return early from a command body (`def return`). |
 | [exec](src/commands/exec.md) | Call a contract function, encoding the arguments from its signature. |
@@ -28,7 +28,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [set](src/commands/set.md) | Assign a value to a variable for use later in the script. |
 | [sign](src/commands/sign.md) | Sign a message or typed data with the connected wallet. |
 | [switch](src/commands/switch.md) | Change the acting context: the chain, the account (--as), or both. With a block, for that block; without one, until the end of the block it is written in. |
-| [wait](src/commands/wait.md) | Wait for a duration before executing the next action (fork simulations advance the chain's clock instead). |
+| [wait](src/commands/wait.md) | Wait for a duration, or with `for` until the tasks that commands gave (an order, a transfer) have all ended well. In a fork simulation a duration moves the chain's clock, and a task that is pending is made to end well. |
 
 ## Helpers
 
@@ -60,6 +60,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [@ipfs](src/helpers/ipfs.md) | `string` | Upload text content to IPFS and return the CID. |
 | [@ipfs.get](src/helpers/ipfs.get.md) | `string` | Fetch content from IPFS, verified against its CID, and return it as text. |
 | [@me](src/helpers/me.md) | `address` | Connected wallet address. |
+| [@near](src/helpers/near.md) | `bool` | Whether two numbers differ by at most a given amount: |a - b| <= delta. |
 | [@nonce](src/helpers/nonce.md) | `number` | Number of transactions sent from an address (its account nonce), read over plain RPC. For contracts it counts the CREATEs they performed. There is no on-chain form: the EVM has no nonce opcode. |
 | [@num](src/helpers/num.md) | `number` | Evaluate arithmetic exactly, as a rational number: nothing is rounded. |
 | [@orElse](src/helpers/orElse.md) | `any` | The value of the first read, or the second one when the first reverts. |

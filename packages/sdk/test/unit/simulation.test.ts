@@ -1,29 +1,31 @@
 import { expect, it } from "bun:test";
 import type { Module } from "../../src/Module";
+import { createOffchainOverlay } from "../../src/utils/offchain";
 import {
   activeSimMode,
-  type RelayHandler,
-  registerRelayHandler,
+  type SimulationSession,
 } from "../../src/utils/simulation";
 
-const handler = { id: "bridge" } as RelayHandler;
-const withSim = (sim?: object) =>
-  ({
-    context: { modules: sim ? [{ name: "sim", ...sim }] : [] },
-  }) as unknown as Module;
+const within = (simulation?: Partial<SimulationSession>) =>
+  ({ context: { modules: [], simulation } }) as unknown as Module;
 
-it("gives a relay handler to the simulation that is running, and only then", () => {
-  const given: RelayHandler[] = [];
-  const sim = { registerRelayHandler: (h: RelayHandler) => given.push(h) };
+it("says what a simulation runs on, and only inside one", () => {
+  expect(activeSimMode(within())).toBeNull();
+  expect(activeSimMode(within({ mode: "revm" }))).toBe("revm");
+});
 
-  for (const outside of [withSim(), withSim({ ...sim, mode: null })]) {
-    expect(activeSimMode(outside)).toBeNull();
-    registerRelayHandler(outside, handler);
-  }
-  expect(given).toEqual([]);
-
-  const inside = withSim({ ...sim, mode: "revm" });
-  expect(activeSimMode(inside)).toBe("revm");
-  registerRelayHandler(inside, handler);
-  expect(given).toEqual([handler]);
+it("puts the recorded off-chain effects back, also those added to a map in place", () => {
+  const overlay = createOffchainOverlay();
+  overlay.set("queue", new Map([["a", { by: ["x"] }]]));
+  const restore = overlay.checkpoint();
+  overlay.update<Map<string, { by: string[] }>>("queue", (queue) => {
+    queue!.get("a")!.by.push("y");
+    return queue!.set("b", { by: [] });
+  });
+  overlay.set("other", 1);
+  restore();
+  expect(overlay.get<unknown>("queue")).toEqual(
+    new Map([["a", { by: ["x"] }]]),
+  );
+  expect(overlay.get("other")).toBeUndefined();
 });

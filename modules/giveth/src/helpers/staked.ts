@@ -23,13 +23,7 @@ export default defineHelper({
     const { chainId, deployment } = await requireGivpower(module);
     const owner = account ?? (await module.getConnectedAccount(true));
     const staked = await stakedBalance(module, deployment, owner);
-    const vStaked = virtualOf(
-      module,
-      interpreters.batchContext,
-      chainId,
-      owner,
-      "staked",
-    );
+    const vStaked = virtualOf(module, interpreters, chainId, owner, "staked");
     const total = staked + vStaked;
     return Num.fromBigInt(total > 0n ? total : 0n);
   },

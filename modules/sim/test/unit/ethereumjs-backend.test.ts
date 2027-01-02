@@ -59,7 +59,7 @@ for (const mode of ["estimate", "send"] as const) {
       const operation =
         mode === "estimate"
           ? client.estimateGas({ account: from, to })
-          : backend.handleAction({ from, to, nonce: 11 });
+          : backend.handleAction({ from, to, nonce: 0 });
       await expect(operation).rejects.toThrow(/missing slot/);
       expect(await observed).toBe(0n);
       expect(await client.getTransactionCount({ address: from })).toBe(0);

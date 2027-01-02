@@ -16,6 +16,7 @@ import type {
   CustomArgTypes,
   ModuleChainDef,
 } from "./schema";
+import type { Relay } from "./simulation";
 import type { EventImportMap } from "./suggestions";
 
 /** A name to the function that fetches its code. */
@@ -33,6 +34,9 @@ export interface ModuleDefinition {
   types?: CustomArgTypes;
   /** `@NAME` values. */
   constants?: Record<string, string>;
+  /** What works outside the chain for its protocols, for a simulation to
+   *  stand in for (`defineRelay`). Fetched when a simulation first asks. */
+  relays?: () => Promise<readonly Relay<any>[]>;
   /** Chains the module ships, which viem does not know. */
   chains?: ModuleChainDef[];
 }
@@ -68,6 +72,7 @@ export function defineModule({
   configs,
   types,
   constants,
+  relays,
   chains,
 }: ModuleDefinition): IModuleConstructor {
   // Chains a module ships become usable (`switch <id>`) as soon as the
@@ -95,6 +100,7 @@ export function defineModule({
     helperBatchable: Object.create(null) as Record<string, boolean>,
     helperSwitchesChain: Object.create(null) as Record<string, boolean>,
     helperCountsOwnArgs: Object.create(null) as Record<string, boolean>,
+    helperFacesDiffer: Object.create(null) as Record<string, boolean>,
   };
 
   for (const [k, entry] of Object.entries(commandImports)) {
@@ -118,6 +124,7 @@ export function defineModule({
     // One written in EVML has a scope that the others would be read in.
     if (entry.switchesChain || entry.evml) data.helperSwitchesChain[k] = true;
     if (entry.countsOwnArgs) data.helperCountsOwnArgs[k] = true;
+    if (entry.facesDiffer) data.helperFacesDiffer[k] = true;
     if (entry.returnType) data.helperReturnTypes[k] = entry.returnType;
     if (entry.hasArgs !== undefined) data.helperHasArgs[k] = entry.hasArgs;
     if (entry.argDefs) data.helperArgDefs[k] = entry.argDefs;
@@ -127,6 +134,7 @@ export function defineModule({
   return class extends Module {
     static readonly moduleName = name;
     static readonly events = events;
+    static readonly relays = relays;
     static readonly commandLoaders = commands as LoaderMap;
     static readonly helperLoaders = helpers as LoaderMap;
 

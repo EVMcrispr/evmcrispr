@@ -30,7 +30,7 @@ const lines = async (allowed: boolean, answers: Record<string, unknown>) =>
 describe("aragonos events", () => {
   it("a set permission is confirmed by the ACL", async () => {
     const line = (v: boolean) =>
-      `assert ${ACL}::!{hasPermission(address,address,bytes32)(bool) ${ENTITY} ${APP} ${ROLE}} == ${v}`;
+      `assert [${ACL}::!{hasPermission(address,address,bytes32)(bool) ${ENTITY} ${APP} ${ROLE}} == ${v}]`;
     expect(
       await lines(true, {
         [viewKey(ACL, "hasPermission", ENTITY, APP, ROLE)]: true,

@@ -18,7 +18,12 @@ import type {
   ComposeFork,
   ComposeTx,
 } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException, isChainFailure } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  defineRelay,
+  ErrorException,
+  isChainFailure,
+} from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import {
   encodeAbiParameters,
@@ -241,7 +246,7 @@ async function farCall(
     : { success: true, returnData: trace.output ?? "0x" };
 }
 
-export const eezForkComposer = {
+export const eezRelay = defineRelay({
   id: "eez",
   explain: (revertData: Hex, chainId: number): string | undefined =>
     EEZ_CHAINS[chainId] && isGate(revertData) ? NEEDS_ANVIL : undefined,
@@ -418,4 +423,4 @@ export const eezForkComposer = {
       }
     }
   },
-};
+});

@@ -561,7 +561,7 @@ describe("Parsers - error capture", () => {
     });
 
     it("should parse a required refusal capture with named error", () => {
-      const result = runParser(errorCaptureParser, "-/> SameToken");
+      const result = runParser(errorCaptureParser, "!> SameToken");
       expect(result).to.deep.include({
         type: "ErrorCapture",
         timing: "refusal",
@@ -571,7 +571,7 @@ describe("Parsers - error capture", () => {
     });
 
     it("should parse an optional refusal capture with named error and destructure", () => {
-      const result = runParser(errorCaptureParser, "-?/> NoExplorer [$chain]");
+      const result = runParser(errorCaptureParser, "?!> NoExplorer [$chain]");
       expect(result).to.deep.include({
         type: "ErrorCapture",
         timing: "refusal",
@@ -581,7 +581,7 @@ describe("Parsers - error capture", () => {
     });
 
     it("should parse an optional generic refusal capture with bool var", () => {
-      const result = runParser(errorCaptureParser, "-?/> $refused");
+      const result = runParser(errorCaptureParser, "?!> $refused");
       expect(result).to.deep.include({
         type: "ErrorCapture",
         timing: "refusal",
@@ -593,7 +593,7 @@ describe("Parsers - error capture", () => {
     });
 
     it("should parse a required generic refusal capture with destructure", () => {
-      const result = runParser(errorCaptureParser, "-/> [$reason]");
+      const result = runParser(errorCaptureParser, "!> [$reason]");
       expect(result).to.deep.include({
         type: "ErrorCapture",
         timing: "refusal",
@@ -768,7 +768,7 @@ describe("Parsers - error capture", () => {
     it("should parse mixed refusal and revert captures in source order", () => {
       const result = runParser(
         commandExpressionParser,
-        'exec $c "f()" -?/> A -?!> B()',
+        'exec $c "f()" ?!> A -?!> B()',
       );
       expect(result.errorCaptures).to.have.lengthOf(2);
       expect(result.errorCaptures[0]).to.deep.include({
@@ -786,16 +786,16 @@ describe("Parsers - error capture", () => {
       });
     });
 
-    it("should not lex a -/> glued to a preceding token as an arrow", () => {
+    it("should not lex a !> glued to a preceding token as an arrow", () => {
       const result = runParser(
         commandExpressionParser,
-        "exec $c foo-/> SameToken",
+        "exec $c foo!> SameToken",
       );
       expect(result.errorCaptures).to.be.undefined;
       expect(result.args).to.have.lengthOf(3);
       expect(result.args[1]).to.deep.include({
         type: "Bareword",
-        value: "foo-/>",
+        value: "foo!>",
       });
       expect(result.args[2]).to.deep.include({
         type: "Bareword",
@@ -808,7 +808,7 @@ describe("Parsers - error capture", () => {
 describe("Parsers - tx capture", () => {
   describe("txCaptureParser", () => {
     it("should parse a last-hash capture", () => {
-      const result = runParser(txCaptureParser, "$> $tx");
+      const result = runParser(txCaptureParser, "-> $tx");
       expect(result).to.deep.include({
         type: "TxCapture",
         variable: "tx",
@@ -817,7 +817,7 @@ describe("Parsers - tx capture", () => {
     });
 
     it("should parse an all-hashes capture", () => {
-      const result = runParser(txCaptureParser, "$*> $txs");
+      const result = runParser(txCaptureParser, "-*> $txs");
       expect(result).to.deep.include({
         type: "TxCapture",
         variable: "txs",
@@ -826,13 +826,13 @@ describe("Parsers - tx capture", () => {
     });
 
     it("should allow dashes and underscores in the variable", () => {
-      const result = runParser(txCaptureParser, "$> $my-tx_hash");
+      const result = runParser(txCaptureParser, "-> $my-tx_hash");
       expect(result).to.deep.include({ variable: "my-tx_hash", all: false });
     });
 
     it("should fail without a variable", () => {
-      const result = runParser(txCaptureParser, "$> 5");
-      expect(String(result)).to.include("Invalid tx capture");
+      const result = runParser(txCaptureParser, "-> 5");
+      expect(String(result)).to.include("Invalid transaction capture");
     });
   });
 
@@ -840,7 +840,7 @@ describe("Parsers - tx capture", () => {
     it("should attach a tx capture to a command", () => {
       const command = runParser(
         commandExpressionParser,
-        "exec 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d deposit() $> $tx",
+        "exec 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d deposit() -> $tx",
       ) as CommandExpressionNode;
       expect(command.txCaptures).to.have.length(1);
       expect(command.txCaptures?.[0]).to.deep.include({
@@ -852,8 +852,8 @@ describe("Parsers - tx capture", () => {
 
     it("should parse tx and event captures in either order", () => {
       for (const tail of [
-        "$> $tx -> Transfer(address) [$to]",
-        "-> Transfer(address) [$to] $> $tx",
+        "-> $tx -> Transfer(address) [$to]",
+        "-> Transfer(address) [$to] -> $tx",
       ]) {
         const command = runParser(
           commandExpressionParser,
@@ -870,7 +870,7 @@ describe("Parsers - tx capture", () => {
     it("should parse both capture forms on one command", () => {
       const command = runParser(
         commandExpressionParser,
-        "exec 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d deposit() $> $tx $*> $txs",
+        "exec 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d deposit() -> $tx -*> $txs",
       ) as CommandExpressionNode;
       expect(command.txCaptures).to.have.length(2);
       expect(command.txCaptures?.map((t) => t.all)).to.deep.equal([
@@ -886,16 +886,35 @@ describe("Parsers - tx capture", () => {
       expect(load.txCaptures).to.be.undefined;
     });
 
-    it("should keep comparison operators as command arguments", () => {
-      // assertions-style infix comparison: the operand after `>` is a
-      // value, not a `$variable`, so it must stay an argument.
+    it("sends a comparison of assert to its brackets", () => {
+      for (const line of [
+        "assert @balance!(ETH @me) > 1e18",
+        "std:assert $a > $b",
+      ])
+        expect(parseScript(line).errors[0]).to.contain(
+          "a comparison goes in brackets: assert [$a > $b]",
+        );
+      const { ast, errors } = parseScript("assert [$a > $b]");
+      expect(errors).to.have.length(0);
+      expect((ast.body[0] as CommandExpressionNode).args).to.have.length(1);
+    });
+
+    it("tells a hash from an event with its emitter", () => {
       const { ast, errors } = parseScript(
-        'assert @balance!(ETH @me) > 1e18 "needs ETH"',
+        "send @me -> $c:Paid [$a] -> $tx -*> $txs",
       );
       expect(errors).to.have.length(0);
       const cmd = ast.body[0] as CommandExpressionNode;
-      expect(cmd.txCaptures).to.be.undefined;
-      expect(cmd.args).to.have.length(4);
+      expect(cmd.eventCaptures).to.have.length(1);
+      expect(cmd.txCaptures).to.have.length(2);
+    });
+
+    it("still reads the arrows of 0.11, and says so", () => {
+      const { ast, errors } = parseScript("send @me $> $tx $*> $txs");
+      expect(errors).to.have.length(0);
+      const [one, all] = (ast.body[0] as CommandExpressionNode).txCaptures!;
+      expect(one).to.include({ variable: "tx", all: false, older: true });
+      expect(all).to.include({ variable: "txs", all: true, older: true });
     });
 
     it("should keep > inside helper parens as expression content", () => {
@@ -909,16 +928,16 @@ describe("Parsers - tx capture", () => {
 });
 
 describe("Parsers - return capture", () => {
-  it("distinguishes return slots from an event name after the same arrow", () => {
+  it("goes with an event capture, in any order", () => {
     for (const suffix of [
-      "-> [$result] -> Transfer(address,uint256) [_ $amount]",
-      "-> Transfer(address,uint256) [_ $amount] -> [$result]",
+      "> $result -> Transfer(address,uint256) [_ $amount]",
+      "-> Transfer(address,uint256) [_ $amount] > $result",
     ]) {
       const result = runParser(
         commandExpressionParser,
         `exec $c "f() returns (uint256)" ${suffix}`,
       );
-      expect(result.returnCapture).to.deep.equal(["result"]);
+      expect(result.outputCapture).to.deep.equal(["result"]);
       expect(result.eventCaptures[0]).to.deep.include({
         eventName: "Transfer",
         captures: [null, "amount"],
@@ -927,8 +946,7 @@ describe("Parsers - return capture", () => {
   });
   it("rejects duplicate return captures", () => {
     expect(
-      parseScript('exec $c "f() returns (uint256)" -> [$a] -> [$b]').errors
-        .length,
+      parseScript('exec $c "f() returns (uint256)" > $a > $b').errors.length,
     ).to.be.greaterThan(0);
   });
 });

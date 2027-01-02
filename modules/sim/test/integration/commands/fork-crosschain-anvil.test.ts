@@ -86,13 +86,14 @@ sim:fork --using anvil (${env("first")}
     expect(said("third limit")).to.equal(said("first limit"));
   });
 
-  it("auto-relays bridge transfers across the network swap", async () => {
+  it("delivers bridge transfers across the network swap", async () => {
     const { evm, logs } = createRunner();
     await evm.interpret(`load sim
 load testbridge
 sim:fork --using anvil (
   sim:set-code ${EMITTER} ${EMITTER_BYTECODE}
   testbridge:send 1 ${ADDR} 4242
+  testbridge:deliver
   switch 1 (
     testbridge:assert-balance ${ADDR} 4242
   )

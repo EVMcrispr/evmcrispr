@@ -120,7 +120,7 @@ describeCommand("assert (@merkle.verify!)", {
       // thing entirely, and is not expressible: the reduction halves the
       // array each round, and mapWords is one-to-one.)
       name: "folds a plain @merkle.root into the expression as a constant",
-      script: `assert ${DIST}::!{merkleRoot()(bytes32)} == @crypto:merkle.root([${LEAF} ${ROOT}])`,
+      script: `assert [${DIST}::!{merkleRoot()(bytes32)} == @crypto:merkle.root([${LEAF} ${ROOT}])]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);

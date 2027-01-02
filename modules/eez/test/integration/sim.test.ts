@@ -147,7 +147,7 @@ sim:fork --using anvil (
 load eez
 sim:fork --using anvil (
   ${SETUP}
-  assert @eez:on!(chiadoX ${VALUE_L2}::!{value()(uint256)}) == 99
+  assert [@eez:on!(chiadoX ${VALUE_L2}::!{value()(uint256)}) == 99]
 )`);
   }, 300_000);
 
@@ -157,7 +157,7 @@ sim:fork --using anvil (
 load eez
 sim:fork --using anvil (
   ${SETUP}
-  assert @eez:on!(chiadoX ${VALUE_L2}::!{value()(uint256)}) == 98
+  assert [@eez:on!(chiadoX ${VALUE_L2}::!{value()(uint256)}) == 98]
 )`),
     );
     // Not any failure: the assertion's own, as the core reverts with it.

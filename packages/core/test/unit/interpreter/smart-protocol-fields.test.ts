@@ -117,14 +117,14 @@ const cases: Record<string, string[]> = {
   ],
   governor: [`vote ${other} 7 1 --reason Treasury`],
   superfluid: [
-    `schedule-flow 1 ${other} to ${account} --start 2000000000 --start-window 300 --no-approve true`,
-    `vest 1000000000 ${other} to ${account} over 1000 --cliff 100 --claimable-for 300 --no-approve true`,
+    `schedule-flow 1 ${other} to ${account} --start 2000000000 --start-window 300 --allowance keep`,
+    `vest 1000000000 ${other} to ${account} over 1000 --cliff 100 --claimable-for 300 --allowance keep`,
     `stop-stream ${other} to ${account}`,
     `unschedule-flow ${other} to ${account}`,
     `distribute 1 ${other} to ${account}`,
   ],
   contracts: [
-    `deploy $deployed 0x6000 --create3 0x${"00".repeat(32)} --constructor "constructor(uint256)" --constructor-args [7] --value 1`,
+    `deploy 0x6000 --create3 0x${"00".repeat(32)} --constructor "constructor(uint256)" --constructor-args [7] --value 1 > $deployed`,
   ],
   ens: [
     `set-text alice.eth url "https://example.com"`,
@@ -147,7 +147,7 @@ const cases: Record<string, string[]> = {
     `set-fallback-handler ${third}`,
   ],
   semaphore: [
-    `create-group $group --admin ${other}`,
+    `create-group --admin ${other} > $group`,
     `add-member [123 456] to 7`,
     `validate '${proof}' for 7`,
   ],

@@ -34,7 +34,7 @@ describe("safe events", () => {
       const log = eventLog(sig, SAFE, { [arg]: WHO });
       expect(
         await lines([log], { [viewKey(SAFE, "isOwner", WHO)]: true }),
-      ).toEqual([`assert @safe:isOwner!(${WHO} ${SAFE}) == true`]);
+      ).toEqual([`assert [@safe:isOwner!(${WHO} ${SAFE}) == true]`]);
       expect(
         await lines([log], { [viewKey(SAFE, "isOwner", WHO)]: false }),
       ).toEqual([]);
@@ -50,7 +50,7 @@ describe("safe events", () => {
         await lines([eventLog(sig, SAFE, { owner: WHO })], {
           [viewKey(SAFE, "isOwner", WHO)]: false,
         }),
-      ).toEqual([`assert @safe:isOwner!(${WHO} ${SAFE}) == false`]);
+      ).toEqual([`assert [@safe:isOwner!(${WHO} ${SAFE}) == false]`]);
     });
   }
 
@@ -64,7 +64,7 @@ describe("safe events", () => {
         ],
         { [viewKey(SAFE, "getThreshold")]: 2n },
       ),
-    ).toEqual([`assert @safe:threshold!(${SAFE}) == 2`]);
+    ).toEqual([`assert [@safe:threshold!(${SAFE}) == 2]`]);
   });
 
   for (const [sig, enabled] of [
@@ -79,7 +79,7 @@ describe("safe events", () => {
           [viewKey(SAFE, "isModuleEnabled", WHO)]: enabled,
         }),
       ).toEqual([
-        `assert ${SAFE}::!{isModuleEnabled(address)(bool) ${WHO}} == ${enabled}`,
+        `assert [${SAFE}::!{isModuleEnabled(address)(bool) ${WHO}} == ${enabled}]`,
       ]);
     });
   }
@@ -94,7 +94,7 @@ describe("safe events", () => {
         await lines([eventLog(sig, SAFE, { guard: WHO })], {
           [viewKey(SAFE, "getStorageAt", GUARD_SLOT, 1n)]: slotValue,
         }),
-      ).toEqual([`assert @safe:guard!(${SAFE}) == ${WHO}`]);
+      ).toEqual([`assert [@safe:guard!(${SAFE}) == ${WHO}]`]);
     });
   }
 
@@ -132,14 +132,14 @@ describe("safe events", () => {
       [viewKey(SAFE, "VERSION")]: "1.3.0",
     };
     expect(await lines([log], answers)).toEqual([
-      `assert @safe:threshold!(${SAFE}) == 1`,
-      `assert @lang:len!(@safe:owners!(${SAFE})) == 1`,
-      `assert @safe:isOwner!(${WHO} ${SAFE}) == true`,
-      `assert @lang:len!(@safe:modules!(${SAFE})) == 1`,
-      `assert ${SAFE}::!{isModuleEnabled(address)(bool) ${MODULE}} == true`,
-      `assert @safe:guard!(${SAFE}) == 0x0000000000000000000000000000000000000000`,
-      `assert @safe:singleton!(${SAFE}) == ${SINGLETON}`,
-      `assert @safe:fallbackHandler!(${SAFE}) == ${HANDLER}`,
+      `assert [@safe:threshold!(${SAFE}) == 1]`,
+      `assert [@lang:len!(@safe:owners!(${SAFE})) == 1]`,
+      `assert [@safe:isOwner!(${WHO} ${SAFE}) == true]`,
+      `assert [@lang:len!(@safe:modules!(${SAFE})) == 1]`,
+      `assert [${SAFE}::!{isModuleEnabled(address)(bool) ${MODULE}} == true]`,
+      `assert [@safe:guard!(${SAFE}) == 0x0000000000000000000000000000000000000000]`,
+      `assert [@safe:singleton!(${SAFE}) == ${SINGLETON}]`,
+      `assert [@safe:fallbackHandler!(${SAFE}) == ${HANDLER}]`,
     ]);
     // An account that answers no Safe view is no Safe.
     expect(await lines([log], {})).toEqual([]);

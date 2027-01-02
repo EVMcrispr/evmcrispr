@@ -460,7 +460,7 @@ const FORK_FAILED = box(
   "fork-failed",
   "failed",
   "Simulate on Ethereum and Base",
-  "1 bridge transfer was never delivered: the script did not switch to Base",
+  "An assertion failed",
   {
     simulated: true,
     steps: [{ state: "done" }, { state: "pending" }],

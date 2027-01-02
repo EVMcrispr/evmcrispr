@@ -161,7 +161,9 @@ export interface TwapNote {
 export async function watchTwap(
   entry: EntryHandle,
   client: PublicClient,
-  ref: TwapReference,
+  order:
+    | TwapReference
+    | ((receipt: unknown) => Promise<TwapReference | undefined>),
   { outcome, simulated }: WatchContext,
   options: {
     every?: number;
@@ -177,7 +179,7 @@ export async function watchTwap(
     note?: (text: Phrase) => void;
   } = {},
 ): Promise<void> {
-  const notes = options.notes ?? [];
+  const notes = [...(options.notes ?? [])];
   const noted = (detail: string, filled = 0) =>
     [
       detail,
@@ -198,6 +200,19 @@ export async function watchTwap(
     return entry.done(`${outcome.reason}; check it later with @cow:twapStatus`);
   if (outcome.kind !== "confirmed")
     return entry.fail(`Not registered: ${outcome.reason}`);
+  // What an order sells may be known only from its registration.
+  const given = typeof order === "function";
+  if (given && outcome.receipt === undefined)
+    return entry.done(
+      "Confirmed, without a receipt to read the order from; its hash is in the ConditionalOrderCreated event",
+    );
+  const ref = given ? await order(outcome.receipt) : order;
+  if (!ref)
+    return entry.fail("Not registered: its transaction has no such order");
+  if (given) {
+    notes.unshift({ text: `Order ${ref.orderHash}` });
+    entry.update({ detail: noted("Registered") });
+  }
   if (simulated)
     return entry.done(
       noted("Registered (simulated; nothing settles in a fork)"),

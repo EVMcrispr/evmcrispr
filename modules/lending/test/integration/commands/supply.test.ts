@@ -35,7 +35,7 @@ sim:fork --using revm --on mainnet (
   set $comet 0xA17581A9E3356d9A858b789D68B4d866e593aE94
   set $weth 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2
   sim:set-balance @me 100e18
-  lending:supply ${maxUint256} $weth --using CompoundV3 -?/> $refused
+  lending:supply ${maxUint256} $weth --using CompoundV3 ?!> $refused
   sim:expect @bool(@get($weth "allowance(address,address)(uint256)" @me $comet) == 0)
   sim:expect $refused
 )`,
@@ -68,8 +68,8 @@ sim:fork --using revm --on mainnet (
       },
     },
     {
-      name: "skips the approve action with --no-approve true",
-      script: `lending:supply 100e18 ${WXDAI} --no-approve true`,
+      name: "skips the approve action with --allowance keep",
+      script: `lending:supply 100e18 ${WXDAI} --allowance keep`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
         expect((actions[0] as any).to).to.eq(AAVE_POOL);

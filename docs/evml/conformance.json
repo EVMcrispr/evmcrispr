@@ -72,7 +72,7 @@
       ]
     },
     {
-      "source": "go --x @h(k:1) -?/> Bad $b -!> Panic(uint256) [$code]",
+      "source": "go --x @h(k:1) ?!> Bad $b -!> Panic(uint256) [$code]",
       "body": [
         {
           "type": "CommandExpression",
@@ -144,7 +144,7 @@
       ]
     },
     {
-      "source": "batch !(\n  exec $c \"f() returns (uint256)\" -> [$x]\n) $> $id",
+      "source": "batch !(\n  exec $c \"f() returns (uint256)\" > $x\n) -> $id",
       "body": [
         {
           "type": "CommandExpression",
@@ -168,7 +168,7 @@
                     }
                   ],
                   "opts": [],
-                  "returnCapture": ["x"]
+                  "outputCapture": ["x"]
                 }
               ]
             }
@@ -334,7 +334,7 @@
     "print @me::!foo()",
     "print <<<RAW\nraw",
     "print \"unclosed",
-    "go -> [$x] -> [$y]",
+    "go > $x > $y",
     "print 0x1",
     "set $x [1 _]",
     "set $x\u200b 1",
@@ -422,11 +422,11 @@
       "output": ["| a | b |\n| --- | --- |\n| 1 | 3 |\n| 2 | 4 |"]
     },
     {
-      "source": "send -/> $bad\nprint $bad",
+      "source": "send !> $bad\nprint $bad",
       "output": ["true"]
     },
     {
-      "source": "set $n 2 -?/> $bad\nprint $bad",
+      "source": "set $n 2 ?!> $bad\nprint $bad",
       "output": ["false"]
     },
     {
@@ -462,7 +462,7 @@
       "error": "fractional"
     },
     {
-      "source": "print @num(1 / 0) -/> $bad",
+      "source": "print @num(1 / 0) !> $bad",
       "error": "Division by zero"
     },
     {
@@ -474,7 +474,7 @@
       "error": "on-chain"
     },
     {
-      "source": "assert 1 == 1"
+      "source": "assert [1 == 1]"
     },
     {
       "source": "exec @me \"f(uint256)\" 2.5",
@@ -485,11 +485,11 @@
       "error": "does not fit"
     },
     {
-      "source": "send @me $> $tx -?!> $bad",
+      "source": "send @me -> $tx -?!> $bad",
       "error": "cannot be combined"
     },
     {
-      "source": "send @me -/> $bad",
+      "source": "send @me !> $bad",
       "error": "expected the line to refuse"
     },
     {
@@ -501,11 +501,11 @@
       "error": "cannot observe"
     },
     {
-      "source": "exec @me \"f() returns (uint256)\" -> [$x]",
-      "error": "only valid inside"
+      "source": "exec @me \"f() returns (uint256)\" > $x",
+      "error": "only inside a smart block"
     },
     {
-      "source": "batch !(\n exec @me \"f() returns (string)\" -> [$x]\n)",
+      "source": "batch !(\n exec @me \"f() returns (string)\" > $x\n)",
       "error": "static ABI"
     },
     {
@@ -541,7 +541,7 @@
       ]
     },
     {
-      "source": "assert @me::!{a()(uint256)} ~= @me::!{b()(uint256)} --delta 1",
+      "source": "assert @near!(@me::!{a()(uint256)} @me::!{b()(uint256)} 1)",
       "actions": [
         {
           "type": "assert",
@@ -550,7 +550,7 @@
       ]
     },
     {
-      "source": "batch !(\n exec @me \"f() returns (uint256)\" -> [$x]\n exec @me \"g(uint256)\" $x\n)",
+      "source": "batch !(\n exec @me \"f() returns (uint256)\" > $x\n exec @me \"g(uint256)\" $x\n)",
       "actions": [
         {
           "type": "smartBatch",
@@ -567,7 +567,7 @@
       ]
     },
     {
-      "source": "if true (\n send @me\n) $> $tx\nprint $tx",
+      "source": "if true (\n send @me\n) -> $tx\nprint $tx",
       "receipts": [
         {
           "transactionHash": "0xabababababababababababababababababababababababababababababababab"
@@ -691,7 +691,7 @@
       "output": ["17/false"]
     },
     {
-      "source": "loop $i of [1 2] (\n send @me\n) $*> $ids\nset [$first $second] $ids\nprint $first $second",
+      "source": "loop $i of [1 2] (\n send @me\n) -*> $ids\nset [$first $second] $ids\nprint $first $second",
       "receipts": [
         {
           "transactionHash": "0xabababababababababababababababababababababababababababababababab"
@@ -747,10 +747,10 @@
       "output": ["-1"]
     },
     {
-      "source": "assert [1 [2 3]] == [1 [2 3]]"
+      "source": "assert [[1 [2 3]] == [1 [2 3]]]"
     },
     {
-      "source": "assert [1 [2 3]] != [1 [2 3]]",
+      "source": "assert [[1 [2 3]] != [1 [2 3]]]",
       "error": "Assertion failed"
     },
     {
@@ -758,7 +758,7 @@
       "output": ["truefalse"]
     },
     {
-      "source": "set $five @abi.decode(\"int8\" @abi.encode(\"int8\" 5) [$])\nassert [$five [1]] == [5 [1]]\nprint @bool($five == 5)",
+      "source": "set $five @abi.decode(\"int8\" @abi.encode(\"int8\" 5) [$])\nassert [[$five [1]] == [5 [1]]]\nprint @bool($five == 5)",
       "output": ["true"]
     },
     {
@@ -782,10 +782,10 @@
       "error": "cannot compare"
     },
     {
-      "source": "assert @abi.decode(\"string\" @abi.encode(\"string\" \"0xAA\") [$]) != @abi.decode(\"string\" @abi.encode(\"string\" \"0xaa\") [$])"
+      "source": "assert [@abi.decode(\"string\" @abi.encode(\"string\" \"0xAA\") [$]) != @abi.decode(\"string\" @abi.encode(\"string\" \"0xaa\") [$])]"
     },
     {
-      "source": "assert 0x2222222222222222222222222222222222222222::!{row()((int8,string,uint256[]))} == [5 \"ok\" [1 2]]",
+      "source": "assert [0x2222222222222222222222222222222222222222::!{row()((int8,string,uint256[]))} == [5 \"ok\" [1 2]]]",
       "liveReads": [
         {
           "to": "0x2222222222222222222222222222222222222222",
@@ -801,7 +801,7 @@
       ]
     },
     {
-      "source": "assert 0x2222222222222222222222222222222222222222::!{pair()(int256,uint256)} == [-1 5]",
+      "source": "assert [0x2222222222222222222222222222222222222222::!{pair()(int256,uint256)} == [-1 5]]",
       "liveReads": [
         {
           "to": "0x2222222222222222222222222222222222222222",
@@ -851,7 +851,7 @@
       "error": "cannot compare"
     },
     {
-      "source": "assert @hash!(0x2222222222222222222222222222222222222222::!{b()(bytes20)} sha256) == 0x7c854a55ff3b6a65ccb68b366a6b39756d8f2994aa41c45f94627209da86806f",
+      "source": "assert [@hash!(0x2222222222222222222222222222222222222222::!{b()(bytes20)} sha256) == 0x7c854a55ff3b6a65ccb68b366a6b39756d8f2994aa41c45f94627209da86806f]",
       "liveReads": [
         {
           "to": "0x2222222222222222222222222222222222222222",
@@ -915,7 +915,7 @@
       ]
     },
     {
-      "source": "assert [0xded166f3222bef8621b6cbce21b6ef95bed16442 [0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442]] == [0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442 [0xDED166F3222BEF8621B6CBCE21B6EF95BED16442]]\nprint @bool(0xded166f3222bef8621b6cbce21b6ef95bed16442 == 0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442)\nprint @bool(@hash(0xded166f3222bef8621b6cbce21b6ef95bed16442) == @hash(0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442))",
+      "source": "assert [[0xded166f3222bef8621b6cbce21b6ef95bed16442 [0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442]] == [0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442 [0xDED166F3222BEF8621B6CBCE21B6EF95BED16442]]]\nprint @bool(0xded166f3222bef8621b6cbce21b6ef95bed16442 == 0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442)\nprint @bool(@hash(0xded166f3222bef8621b6cbce21b6ef95bed16442) == @hash(0xDEd166f3222bEf8621B6CBce21b6Ef95BeD16442))",
       "output": ["true", "true"]
     },
     {
@@ -948,7 +948,7 @@
       "errorRule": "V2"
     },
     {
-      "source": "assert [1 [false 0x2222222222222222222222222222222222222222::!{count()(uint8)}]] == [1 [false 7]]",
+      "source": "assert [[1 [false 0x2222222222222222222222222222222222222222::!{count()(uint8)}]] == [1 [false 7]]]",
       "liveReads": [
         {
           "to": "0x2222222222222222222222222222222222222222",
@@ -964,7 +964,7 @@
       ]
     },
     {
-      "source": "assert [true [1 2]] == [true [1 2]]"
+      "source": "assert [[true [1 2]] == [true [1 2]]]"
     }
   ]
 }

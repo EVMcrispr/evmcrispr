@@ -13,31 +13,31 @@ import type { WalletClient } from "viem";
 import { gnosis } from "viem/chains";
 
 describeCommand("sign", {
-  describeName: "Std > commands > sign <$variable> <message> [--typed <json>]",
+  describeName: "Std > commands > sign <message> [--typed <json>]",
   errorCases: [
     {
-      name: "should fail when the first argument is not a variable identifier",
+      name: "should fail when it gets more than the message",
       script: 'sign notavar "hello"',
-      error: "<variable> must be a $variable",
+      error: "invalid number of arguments",
     },
     {
       name: "should fail when sign receives wrong argument count (no message)",
-      script: "sign $sig",
-      error: "sign expects exactly 2 arguments",
+      script: "sign > $sig",
+      error: "sign takes a message, or --typed",
     },
     {
       name: "should fail when --typed receives extra arguments",
-      script: `sign $sig "extra" --typed '{"types":{}}'`,
-      error: "sign --typed expects exactly 1 argument",
+      script: `sign "extra" --typed '{"types":{}}' > $sig`,
+      error: "sign takes a message, or --typed",
     },
     {
       name: "should fail when no execution context is available for personal_sign",
-      script: 'sign $sig "hello"',
+      script: 'sign "hello" > $sig',
       error: "sign requires an execution context with wallet access",
     },
     {
       name: "should fail when no execution context is available for typed sign",
-      script: `sign $sig --typed '{"types":{}}'`,
+      script: `sign --typed '{"types":{}}' > $sig`,
       error: "sign requires an execution context with wallet access",
     },
   ],
@@ -50,35 +50,40 @@ describe("Std > commands > sign > with wallet", () => {
     walletClient = getWalletClients()[0];
   });
 
-  it("should sign a personal message and store the signature", async () => {
-    const script = 'sign $sig "hello world"';
-    const account = walletClient.account!;
-    const evm = new Interpreter(evml.registry, {
-      account: account.address,
-      transports: getTransports(),
+  for (const script of [
+    'sign "hello world" > $sig',
+    // As it was released, with the name first.
+    'sign $sig "hello world"',
+    'set $text "hello world"\nsign $text > $sig',
+  ])
+    it(`signs and names the signature: ${script}`, async () => {
+      const account = walletClient.account!;
+      const evm = new Interpreter(evml.registry, {
+        account: account.address,
+        transports: getTransports(),
+      });
+      evm.switchChainId(gnosis.id);
+
+      const actionCallback = async (action: Action) => {
+        if (isWalletAction(action) && action.method === "personal_sign") {
+          return walletClient.signMessage({
+            account,
+            message: { raw: action.params[0] },
+          });
+        }
+        throw new Error("Unexpected action type");
+      };
+
+      await evm.interpret(script, actionCallback);
+
+      const sig = evm.getBinding("$sig", BindingsSpace.USER);
+      expect(sig).to.be.a("string");
+      expect((sig as string).startsWith("0x")).to.be.true;
+      expect((sig as string).length).to.equal(132);
     });
-    evm.switchChainId(gnosis.id);
-
-    const actionCallback = async (action: Action) => {
-      if (isWalletAction(action) && action.method === "personal_sign") {
-        return walletClient.signMessage({
-          account,
-          message: { raw: action.params[0] },
-        });
-      }
-      throw new Error("Unexpected action type");
-    };
-
-    await evm.interpret(script, actionCallback);
-
-    const sig = evm.getBinding("$sig", BindingsSpace.USER);
-    expect(sig).to.be.a("string");
-    expect((sig as string).startsWith("0x")).to.be.true;
-    expect((sig as string).length).to.equal(132);
-  });
 
   it("should produce a personal-message signature that @sigValid accepts", async () => {
-    const script = `sign $sig "hello world"
+    const script = `sign "hello world" > $sig
 set $ok @sigValid(@me "hello world" $sig)`;
     const account = walletClient.account!;
     const evm = new Interpreter(evml.registry, {
@@ -113,7 +118,7 @@ set $ok @sigValid(@me "hello world" $sig)`;
       message: { value: 42 },
     });
 
-    const script = `sign $sig --typed '${typedData}'`;
+    const script = `sign --typed '${typedData}' > $sig`;
     const account = walletClient.account!;
     const evm = new Interpreter(evml.registry, {
       account: account.address,
@@ -150,7 +155,7 @@ set $ok @sigValid(@me "hello world" $sig)`;
       message: { value: 42 },
     });
 
-    const script = `sign $sig --typed '${typedData}'
+    const script = `sign --typed '${typedData}' > $sig
 set $ok @sigValid(@me '${typedData}' $sig)`;
     const account = walletClient.account!;
     const evm = new Interpreter(evml.registry, {
@@ -194,7 +199,7 @@ describe("Std > commands > sign > its box", () => {
   };
 
   it("shows a message while the wallet is asked", async () => {
-    expect(await run('sign $sig "hello"')).to.eql([
+    expect(await run('sign "hello" > $sig')).to.eql([
       ["Sign a message", "active", "Waiting for wallet…"],
       ["Sign a message", "done", "Signed"],
     ]);
@@ -207,7 +212,7 @@ describe("Std > commands > sign > its box", () => {
       domain: { name: "Test" },
       message: { value: "1" },
     });
-    const boxes = await run(`sign $sig --typed '${typed}'`);
+    const boxes = await run(`sign --typed '${typed}' > $sig`);
     expect(boxes[0][0]).to.eq("Sign Test");
     expect(boxes[0][2]).to.match(
       /^Waiting for wallet…\n\nDomain hash `0x[0-9a-f]{64}`\n\nMessage hash `0x[0-9a-f]{64}`$/,
@@ -237,7 +242,7 @@ describe("Std > commands > sign > under switch --as", () => {
 
   it("with no account connected, asks the --as account for a personal signature", async () => {
     const asked = await run(
-      `switch --as ${WHO} (\n  sign $sig "hello"\n)`,
+      `switch --as ${WHO} (\n  sign "hello" > $sig\n)`,
       undefined,
     );
     expect(asked).to.eql([
@@ -257,7 +262,7 @@ describe("Std > commands > sign > under switch --as", () => {
       message: { value: "1" },
     });
     const asked = await run(
-      `switch --as ${WHO}\nsign $sig --typed '${typed}'`,
+      `switch --as ${WHO}\nsign --typed '${typed}' > $sig`,
       undefined,
     );
     expect(asked).to.have.length(1);
@@ -275,7 +280,7 @@ describe("Std > commands > sign > under switch --as", () => {
     let error: Error | undefined;
     try {
       await evm.interpret(
-        `switch --as ${WHO} (\n  sign $sig "hello"\n)`,
+        `switch --as ${WHO} (\n  sign "hello" > $sig\n)`,
         async (action) => {
           asked.push(action);
           return `0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111`;
@@ -294,7 +299,7 @@ describe("Std > commands > sign > under switch --as", () => {
     let error: Error | undefined;
     try {
       await run(
-        `load sim\nsim:fork --using ethereumjs --as ${WHO} (\n  sign $sig "hello"\n)`,
+        `load sim\nsim:fork --using ethereumjs --as ${WHO} (\n  sign "hello" > $sig\n)`,
         CONNECTED,
       );
     } catch (err) {

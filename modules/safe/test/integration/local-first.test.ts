@@ -369,7 +369,7 @@ safe:execute ${outer} (
       try {
         const output = join(directory, "signed.json");
         const outputFile = await open(output, "w");
-        const source = `load safe\nload http\nsafe:propose-offline $tx ${approvalsSafe} (\n  send ${approvalsSafe} --value 0\n) --nonce 2\nset $review @safe:verify(${approvalsSafe} $tx)\nsign $sig --typed @http:json($review typedData)\nset $signed @safe:merge($tx $sig)\nprint $signed\nsafe:execute ${approvalsSafe} $signed\n`;
+        const source = `load safe\nload http\nsafe:propose-offline ${approvalsSafe} (\n  send ${approvalsSafe} --value 0\n) --nonce 2 > $tx\nset $review @safe:verify(${approvalsSafe} $tx)\nsign --typed @http:json($review typedData) > $sig\nset $signed @safe:merge($tx $sig)\nprint $signed\nsafe:execute ${approvalsSafe} $signed\n`;
         const result = await new Promise<{
           code: number | null;
           stderr: string;

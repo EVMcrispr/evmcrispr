@@ -84,7 +84,7 @@ export default defineHelper({
   // The face reads the raw multicodec bytes the resolver holds; the
   // decoded `codec://hash` form is an off-chain rendering. The plain
   // @ens:contenthash encoder produces the same raw bytes from a URI, so
-  // the two compose: assert @ens:contenthash.of!(x) == @ens:contenthash(u).
+  // the two compose: assert [@ens:contenthash.of!(x) == @ens:contenthash(u).]
   compile: async (ctx, node) => {
     const name = String(await ctx.interpreters.interpretNode(node.args[0]));
     return universalResolverRead(

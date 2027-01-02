@@ -151,12 +151,12 @@ print @abi.encodePacked("bytes20" $x)`),
 it("hashes by ABI kind, including folded text and byte values", async () => {
   const script = `set $t ${text("0x01")}
 set $b ${bytes("bytes20")}
-assert @hash($t) == @hash(@str(0x01))
-assert @hash($t) != @hash(0x01)
-assert @hash($b) == @hash(${one})
-assert @hash!($t) == @hash($t)
-assert @hash!($b) == @hash($b)
-assert @hash!(@hash!(0x01)) == @hash(@hash(0x01))`;
+assert [@hash($t) == @hash(@str(0x01))]
+assert [@hash($t) != @hash(0x01)]
+assert [@hash($b) == @hash(${one})]
+assert [@hash!($t) == @hash($t)]
+assert [@hash!($b) == @hash($b)]
+assert [@hash!(@hash!(0x01)) == @hash(@hash(0x01))]`;
   expect(await run(script)).toEqual([]);
 });
 
@@ -169,32 +169,34 @@ it("refuses half a byte at the ABI boundary", async () => {
 describe("structural comparisons", () => {
   it("checks nested lists without an on-chain read", async () => {
     expect(
-      await run(`assert [1 [2 3]] == [1 [2 3]]
+      await run(`assert [[1 [2 3]] == [1 [2 3]]]
 set $xs [1 [2 3]]
-assert $xs != [1 [3 2]]
-assert $xs != [1 [2]]
-assert $xs != [[1 2] 3]
-assert 0x01 == 1
-assert [] == []
-assert [x:1 y:[2 3]] == [x:1 y:[2 3]]
+assert [$xs != [1 [3 2]]]
+assert [$xs != [1 [2]]]
+assert [$xs != [[1 2] 3]]
+assert [0x01 == 1]
+assert [[] == []]
+assert [[x:1 y:[2 3]] == [x:1 y:[2 3]]]
 set $five @abi.decode("int8" @abi.encode("int8" 5) [$])
-assert $five == 5
-assert [3 $five] == [3 5]
+assert [$five == 5]
+assert [[3 $five] == [3 5]]
 print @bool($xs == [1 [2 3]])
 print @bool([1 [2]] != [1 [2]])`),
     ).toEqual(["true", "false"]);
   });
   it("keeps the plain read guard inside nested lists", async () => {
     await expect(
-      run(`assert [1 [${one}::{v()(uint256)}]] == [1 [5]]`),
+      run(`assert [[1 [${one}::{v()(uint256)}]] == [1 [5]]]`),
     ).rejects.toThrow("build-time `::` call");
   });
   it("fails a local assertion with its message and checks leaf types", async () => {
-    await expect(run('assert [1 [2]] == [1 [3]] "wrong list"')).rejects.toThrow(
-      "wrong list",
-    );
-    await expect(run("assert [1 [2]] != [1 [2]]")).rejects.toThrow(/failed/i);
-    await expect(run('assert [1 ["2"]] == [1 [2]]')).rejects.toThrow(
+    await expect(
+      run(
+        'assert [[1 [2]] == [1 [3]]] --because "both lists must be the same"',
+      ),
+    ).rejects.toThrow("both lists must be the same");
+    await expect(run("assert [[1 [2]] != [1 [2]]]")).rejects.toThrow(/failed/i);
+    await expect(run('assert [[1 ["2"]] == [1 [2]]]')).rejects.toThrow(
       "cannot compare",
     );
   });
@@ -203,7 +205,7 @@ print @bool([1 [2]] != [1 [2]])`),
 it("keeps list elements typed as bytes even beside a live read", async () => {
   for (const sibling of ["1", `${one}::!{v()(uint256)}`]) {
     const comparison = `[0x05 ${sibling}] == [5 1]`;
-    for (const expr of [comparison, `@bool!(${comparison})`])
+    for (const expr of [`[${comparison}]`, `@bool!(${comparison})`])
       await expect(run(`assert ${expr}`)).rejects.toThrow(
         "cannot compare bytes",
       );
@@ -222,8 +224,10 @@ batch !(
 
 it("checksums read targets independently of address equality", async () => {
   const mixed = "0xAbCdEf0000000000000000000000000000000000";
-  expect(await run(`assert ${one}::!{who()(address)} == ${mixed}`)).toEqual([]);
-  await expect(run(`assert ${mixed}::!{v()(uint256)} == 1`)).rejects.toThrow(
+  expect(await run(`assert [${one}::!{who()(address)} == ${mixed}]`)).toEqual(
+    [],
+  );
+  await expect(run(`assert [${mixed}::!{v()(uint256)} == 1]`)).rejects.toThrow(
     "read target must resolve to an address",
   );
 });
@@ -233,7 +237,7 @@ it("preserves captured ABI arrays and tuples across a live fallback", async () =
     await expect(
       run(`batch !(
   set $row! ${one}::!{values()(${type})}
-  assert @orElse!($row! $row!) == 0x1234
+  assert [@orElse!($row! $row!) == 0x1234]
 )`),
     ).rejects.toThrow(
       type === "uint256[2]" ? "requires bytes operands" : "compare with a list",
@@ -256,7 +260,7 @@ it("keeps a named tuple in its outer return slot when selecting a call result", 
   expect(
     await run(
       `set $row ${call}[$]
-assert $row == @abi.decode("(uint8 a,uint8 b)" ${reply} [$])
+assert [$row == @abi.decode("(uint8 a,uint8 b)" ${reply} [$])]
 print ${call}[[_ $]]`,
       reply,
     ),
@@ -306,7 +310,7 @@ it("requires actual booleans in packed scalars and arrays on both faces", async 
       /boolean/,
     );
     await expect(
-      run(`assert @abi.encodePacked!(${args}) == 0x02`),
+      run(`assert [@abi.encodePacked!(${args}) == 0x02]`),
     ).rejects.toThrow(/boolean/);
   }
   expect(await run('print @abi.encodePacked("bool,bool" false true)')).toEqual([

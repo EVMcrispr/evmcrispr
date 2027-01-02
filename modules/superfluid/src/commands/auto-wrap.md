@@ -27,8 +27,7 @@ superfluid:auto-wrap <token>
 | `--lower` | `number` | Runtime in smart blocks | Runway threshold that triggers a wrap, in time units (default 7d; protocol minimum 2d) |
 | `--upper` | `number` | Runtime in smart blocks | Runway to top up to when triggered, in time units (default 14d; protocol minimum 7d) |
 | `--expiry` | `number` | Runtime in smart blocks | Unix timestamp when the schedule expires (default: never) |
-| `--allowance` | `number` | Runtime in smart blocks | Set the strategy's allowance, lowering an existing one if needed. Defaults to unlimited outside smart blocks. Smart blocks require a finite amount or --no-approve true. |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance action |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What the strategy may take of the underlying token: an amount, `unlimited` (default, written out in a smart batch), or `keep` to leave it as it is |
 
 ## Examples
 

@@ -35,7 +35,7 @@ export default defineEvent({
               [account, id],
             ),
           (who, op, value) => ({
-            line: line`assert ${collection}::!{balanceOf(address,uint256)(uint256) ${who} ${id}} ${op} ${value}`,
+            line: line`assert [${collection}::!{balanceOf(address,uint256)(uint256) ${who} ${id}} ${op} ${value}]`,
             amount: say`${value} of token #${id} in ${collection}`,
           }),
         )),

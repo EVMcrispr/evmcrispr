@@ -19,12 +19,11 @@ export default defineCommand({
     const distro = await requireDistro(module);
     const chainId = await module.getChainId();
     const account = await module.getSender();
-    const { batchContext } = interpreters;
     // Both getReward and claim sweep the same released balance. A second
     // read in a batch still sees the balance before the first transaction.
     if (
-      virtualOf(module, batchContext, chainId, account, "claimed") > 0n ||
-      virtualOf(module, batchContext, chainId, account, "harvested") > 0n
+      virtualOf(module, interpreters, chainId, account, "claimed") > 0n ||
+      virtualOf(module, interpreters, chainId, account, "harvested") > 0n
     )
       return;
     const client = await module.getClient();

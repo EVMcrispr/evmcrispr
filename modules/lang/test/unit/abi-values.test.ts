@@ -117,7 +117,7 @@ it("requires a selection when a call returns two arrays", async () => {
   const read = `${source}::!{items()(uint256[],uint256[])}`;
   await expect(
     evm.interpret(`load lang
-assert @lang:at!(${read} 0) == 1`),
+assert [@lang:at!(${read} 0) == 1]`),
   ).rejects.toThrow("lens");
 });
 
@@ -133,7 +133,7 @@ for (const [call, expected] of [
     await expect(
       evm.interpret(`load lang
 def @read! "$x!: bytes -> any" ${source}::!{${call}}
-assert @lang:len!(@lang:map!([0x1234] @read!)) == 1`),
+assert [@lang:len!(@lang:map!([0x1234] @read!)) == 1]`),
     ).rejects.toThrow(expected);
   });
 }
@@ -149,7 +149,7 @@ for (const [signature, call] of [
     await expect(
       evm.interpret(`load lang
 def @read! "${signature}" ${source}::!{${call}}
-assert @lang:len!(@lang:map!([0x1234] @read!)) == 1`),
+assert [@lang:len!(@lang:map!([0x1234] @read!)) == 1]`),
     ).rejects.toThrow("number");
   });
 }
@@ -170,7 +170,7 @@ for (const [definition, callback, reason] of [
     await expect(
       evm.interpret(`load lang
 ${definition}
-assert @lang:len!(@lang:map!([0x1234] ${callback})) == 1`),
+assert [@lang:len!(@lang:map!([0x1234] ${callback})) == 1]`),
     ).rejects.toThrow(reason);
   });
 }
@@ -178,7 +178,7 @@ assert @lang:len!(@lang:map!([0x1234] ${callback})) == 1`),
 it("refuses an empty delimiter for plain and live string splits", async () => {
   for (const script of [
     'print @lang:str.split("abc" "")',
-    `assert @lang:len!(@lang:str.split!(${source}::!{name()(string)} "")) == 1`,
+    `assert [@lang:len!(@lang:str.split!(${source}::!{name()(string)} "")) == 1]`,
   ]) {
     const evm = new Interpreter(createEvml().use(Lang).registry, {
       account: source,
@@ -196,7 +196,7 @@ it("checks a direct callback's parameter type before optimizing a word map", asy
   await expect(
     evm.interpret(`load lang
 def @read! "$x!: uint256 -> uint256" ${source}::!{lookup(int256)(uint256) $x!}
-assert @lang:len!(@lang:map!([1 2] @read!)) == 2`),
+assert [@lang:len!(@lang:map!([1 2] @read!)) == 2]`),
   ).rejects.toThrow("must have ABI type uint256");
 });
 
@@ -227,8 +227,8 @@ it("uses the same nested equality in includes, unique and assert", async () => {
   }).interpret(`load lang
 set $five @abi.decode("int8" @abi.encode("int8" 5) [$])
 set $rows [[1 [2 $five]] [[1 2] 5] [1 [2 5]]]
-assert @lang:includes($rows [1 [2 5]]) == true
-assert @lang:unique($rows) == [[1 [2 5]] [[1 2] 5]]`);
+assert [@lang:includes($rows [1 [2 5]]) == true]
+assert [@lang:unique($rows) == [[1 [2 5]] [[1 2] 5]]]`);
   expect(actions).toHaveLength(0);
 });
 
@@ -269,7 +269,7 @@ it("cannot use a byte fallback to disguise a list", async () => {
   const account = "0x1111111111111111111111111111111111111111";
   await expect(
     new Interpreter(registry, { account }).interpret(`load lang
-assert @orElse!(@str.split!(${account}::!{s()(string)} " ") ${account}::!{b()(bytes)}) == 0x1234`),
+assert [@orElse!(@str.split!(${account}::!{s()(string)} " ") ${account}::!{b()(bytes)}) == 0x1234]`),
   ).rejects.toThrow("same collection type");
 });
 
@@ -279,9 +279,9 @@ it("hashes hex-looking split segments as text through both result forms", async 
     account: "0x1111111111111111111111111111111111111111",
   }).interpret(`load lang
 set $parts @lang:str.split("0xAA,0xaa" ",")
-assert @lang:len(@lang:unique($parts)) == 2
-assert @hash(@lang:at($parts 0)) == @hash(@str(0xAA))
-assert @hash(@lang:str.split("0xAA,0xaa" "," 1)) == @hash(@str(0xaa))`);
+assert [@lang:len(@lang:unique($parts)) == 2]
+assert [@hash(@lang:at($parts 0)) == @hash(@str(0xAA))]
+assert [@hash(@lang:str.split("0xAA,0xaa" "," 1)) == @hash(@str(0xaa))]`);
 });
 
 it("preserves nested ABI fields across a callback, a binding and host projection", async () => {
@@ -332,7 +332,7 @@ it("refuses a numeric live operand in a byte complement", async () => {
   });
   await expect(
     evm.interpret(`load lang
-assert @lang:bytes.not!(${account}::!{value()(uint256)}) == 0x${"00".repeat(32)}`),
+assert [@lang:bytes.not!(${account}::!{value()(uint256)}) == 0x${"00".repeat(32)}]`),
   ).rejects.toThrow("expects a hex bytes value");
 });
 
@@ -345,6 +345,6 @@ it("refuses a second collection instead of silently dropping it from a live sum"
   const read = `${account}::!{values()(uint256[])}`;
   await expect(
     evm.interpret(`load lang
-assert @lang:sum!(${read} ${read}) == 0`),
+assert [@lang:sum!(${read} ${read}) == 0]`),
   ).rejects.toThrow("Expected 1 argument, but got 2");
 });

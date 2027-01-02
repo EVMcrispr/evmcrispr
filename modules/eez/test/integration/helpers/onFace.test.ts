@@ -143,7 +143,7 @@ describe("@eez:on! (on-chain face)", () => {
 
   it("turns a standalone assert into a cross-chain transaction", async () => {
     const [crossChain] = await createInterpreter(
-      `load eez\nassert @eez:on!(chiadoX @balance!(ETH ${FUNDED})) > 0`,
+      `load eez\nassert [@eez:on!(chiadoX @balance!(ETH ${FUNDED})) > 0]`,
       undefined as never,
       { chainId: L1_ID },
     ).interpret();
@@ -153,7 +153,7 @@ describe("@eez:on! (on-chain face)", () => {
     expect((crossChain as { crossChain?: boolean }).crossChain).to.be.true;
 
     const [local] = await createInterpreter(
-      `load eez\nassert @balance!(XDAI ${FUNDED}) > 0`,
+      `load eez\nassert [@balance!(XDAI ${FUNDED}) > 0]`,
       undefined as never,
       { chainId: L1_ID },
     ).interpret();
@@ -173,11 +173,11 @@ describe("@eez:on! (on-chain face)", () => {
         }).interpret(`load eez\nbatch !(\n${body}\n)`)
       )[0] as { type: string; plan: { crossChain?: boolean } };
     const crossing = await compile(
-      `assert @eez:on!(chiadoX @balance!(ETH ${FUNDED})) > 0`,
+      `assert [@eez:on!(chiadoX @balance!(ETH ${FUNDED})) > 0]`,
     );
     expect(crossing.type).to.equal("smartBatch");
     expect(crossing.plan.crossChain).to.be.true;
-    const local = await compile(`assert @balance!(XDAI ${FUNDED}) > 0`);
+    const local = await compile(`assert [@balance!(XDAI ${FUNDED}) > 0]`);
     expect(local.type).to.equal("smartBatch");
     expect(local.plan.crossChain).to.be.undefined;
   });

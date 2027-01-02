@@ -396,4 +396,25 @@ describe("What a transaction does", () => {
       all.filter((e) => !e.describes).map(({ id: _, ...rest }) => rest);
     expect(boxes(on)).toEqual(boxes(off));
   });
+
+  it("says of a call in a branch that it may not run", async () => {
+    const run = runTasks(
+      {},
+      `batch !(
+        exec ${A} "approve(address,uint256)" ${B} 1
+        if @bool!(@me::!{f()(uint256)} > 0) (
+          exec ${A} "approve(address,uint256)" ${B} 2
+        )
+      )`,
+    );
+    await run.done;
+    const calls = sentCalls(run.sent[0]);
+    expect(calls.map((call) => call.onlyIf)).toEqual([
+      undefined,
+      "if its condition holds",
+    ]);
+    expect(calls[1].data).toBe(
+      encodeAction(A, "approve(address,uint256)", [B, 2n]).data,
+    );
+  });
 });

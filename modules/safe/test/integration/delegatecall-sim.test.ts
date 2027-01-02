@@ -39,6 +39,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const predicted = await deploySafe();
       const block = [
         "load safe",
+        "load sim",
         `safe:delegate-exec ${SIGN_MESSAGE_LIB} "signMessage(bytes)" 0x1234`,
         `sim:expect @bool(@get(${predicted} "signedMessages(bytes32)(uint256)" @get(${predicted} "getMessageHash(bytes)(bytes32)" 0x1234)) == 1)`,
       ].join("\n");
@@ -49,25 +50,25 @@ for (const using of ["ethereumjs", "rpc"] as const)
         blockNumber: Number(await getPublicClient().getBlockNumber()),
       });
       expect(result.error).toBeUndefined();
-      const lines = result
+      const lines = result.chains[gnosis.id]
         .suggestions!.filter((s) => s.event === "simulatedDelegatecall")
         .map((s) => s.line);
-      expect(lines).toContain("assert @safe:threshold!($executor) == 1");
+      expect(lines).toContain("assert [@safe:threshold!($executor) == 1]");
       expect(lines).toContain(
-        "assert @lang:len!(@safe:owners!($executor)) == 1",
+        "assert [@lang:len!(@safe:owners!($executor)) == 1]",
       );
       expect(lines).toContain(
-        "assert @safe:isOwner!($owner $executor) == true",
+        "assert [@safe:isOwner!($owner $executor) == true]",
       );
-      expect(lines).toContain("assert @safe:guard!($executor) == $none");
+      expect(lines).toContain("assert [@safe:guard!($executor) == $none]");
       expect(
         lines.some((l) =>
-          l.startsWith("assert @safe:singleton!($executor) == $"),
+          l.startsWith("assert [@safe:singleton!($executor) == $"),
         ),
       ).toBe(true);
       expect(
         lines.some((l) =>
-          l.startsWith("assert @safe:fallbackHandler!($executor) == $"),
+          l.startsWith("assert [@safe:fallbackHandler!($executor) == $"),
         ),
       ).toBe(true);
 
@@ -75,7 +76,7 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const checked = await tag
         .script(
           `${block}\n${suggestionScript(
-            result.suggestions!.filter(
+            result.chains[gnosis.id].suggestions!.filter(
               (s) => s.event === "simulatedDelegatecall",
             ),
           )

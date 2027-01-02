@@ -48,10 +48,10 @@ test("what granted and revoked permissions suggest runs as a script and holds ag
   );
   expect(shown([...granted, ...revoked])).toMatchInlineSnapshot(`
     "granted
-      assert $contract::!{isGranted(address,address,bytes32,bytes)(bool) $target $holder 0xbf04b4486c9663d805744005c3da000eda93de6e3308a4a7a812eb565327b78d 0x} == true
+      assert [$contract::!{isGranted(address,address,bytes32,bytes)(bool) $target $holder 0xbf04b4486c9663d805744005c3da000eda93de6e3308a4a7a812eb565327b78d 0x} == true]
       0x0000...5C03 has the permission on 0x0000...5c02
     revoked
-      assert $contract::!{isGranted(address,address,bytes32,bytes)(bool) $target $holder 0xbf04b4486c9663d805744005c3da000eda93de6e3308a4a7a812eb565327b78d 0x} == false
+      assert [$contract::!{isGranted(address,address,bytes32,bytes)(bool) $target $holder 0xbf04b4486c9663d805744005c3da000eda93de6e3308a4a7a812eb565327b78d 0x} == false]
       0x0000...5C03 no longer has the permission on 0x0000...5c02"
   `);
 }, 180000);

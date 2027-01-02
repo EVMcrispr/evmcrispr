@@ -33,12 +33,12 @@ describeCommand("wait", {
     {
       name: "should fail with too many arguments",
       script: "wait 60 extra",
-      error: "invalid number of arguments",
+      error: "<duration>",
     },
     {
       name: "should fail with too few arguments",
       script: "wait",
-      error: "invalid number of arguments",
+      error: "takes one duration",
     },
   ],
 });

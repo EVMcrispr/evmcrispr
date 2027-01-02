@@ -135,7 +135,7 @@ print "Health factor:" @lending:healthFactor(@me)
 **Helpers**: `@lending:healthFactor(account)`, `@lending:apy(token supply|borrow)`,
 `@lending:maxBorrow(account token)`, `@lending:debt(account token)`.
 
-**Composes with**: `assertions` (`assert @lending:healthFactor(@me) >= 1.5e18` after a
+**Composes with**: `assertions` (`assert [@lending:healthFactor(@me) >= 1.5e18]` after a
 borrow — atomic safety rails no wallet UI offers), `safe` (DAO treasury management
 proposals that supply/borrow in one reviewed batch).
 

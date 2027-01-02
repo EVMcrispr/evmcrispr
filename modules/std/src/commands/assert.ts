@@ -1,13 +1,17 @@
 import type { Node } from "@evmcrispr/sdk";
 import {
+  assertionBrackets,
+  assertionForm,
   asWritten,
   defineCommand,
   ErrorException,
+  isComparison,
   phrase,
 } from "@evmcrispr/sdk";
 
 import {
   ASSERT_WRAP_HINT,
+  type AssertionCheck,
   assertionAction,
   defaultCompileCtx,
   prepareAssertion,
@@ -33,33 +37,36 @@ function assertionText(
 export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "assert",
-  description: "Check value equality or an on-chain condition.",
+  description:
+    "Check a condition, written in brackets: `assert [$a == $b]`. It is known now or read on-chain.",
   args: [
     {
       name: "call",
       runtime: true,
       type: "expression",
       description:
-        "A value, list, `::!` read or on-chain helper, e.g. `@token(WETH)::!{balanceOf(address)(uint256) @me}` or `@calc!(@balance!(ETH @me) + 1e18)`",
+        "The condition, in brackets: `[$a == $b]`, with `==`, `!=`, `>`, `<`, `>=`, `<=`, `and`, `or`, `xor` and `not`. Or a boolean by itself",
     },
     {
       name: "operator",
       type: "string",
       optional: true,
-      description: "Comparison operator: ==, !=, >, <, >=, <=, ~=",
+      description:
+        "Without brackets, the comparison operator. After a condition, its message, now `--because`",
     },
     {
       name: "expected",
       runtime: true,
       type: "expression",
       optional: true,
-      description: "A value, list, `::!` read or on-chain helper",
+      description: "Without brackets, the other side of the comparison",
     },
     {
       name: "message",
       type: "string",
       optional: true,
-      description: "Message when the assertion fails",
+      description:
+        "Without brackets, the message when it fails, now `--because`",
     },
     {
       name: "extra",
@@ -72,10 +79,17 @@ export default defineCommand({
   ],
   opts: [
     {
+      name: "because",
+      type: "string",
+      description:
+        "Why it must hold, said after the condition when it does not",
+    },
+    {
       name: "delta",
       type: "expression",
       runtime: true,
-      description: "Allowed delta for the ~= (approximate) operator",
+      description:
+        "With `~=`, without brackets: now `assert @near!($a $b <delta>)`",
     },
   ],
   async run(
@@ -83,35 +97,54 @@ export default defineCommand({
     { call, operator: operatorArg, expected, message: messageArg, extra },
     { opts, interpreters, report },
   ) {
-    const operator = operatorArg?.value;
-    const message = messageArg?.value;
-
-    if (Array.isArray(extra) && extra.length > 0) {
+    // A comparison without brackets has its operator here, and a condition
+    // had its message, before `--because`.
+    const second = operatorArg?.value;
+    const compares = isComparison(second);
+    if ((Array.isArray(extra) && extra.length > 0) || (expected && !compares))
       throw new ErrorException(ASSERT_WRAP_HINT);
-    }
+
+    const delta = opts.delta as Node | undefined;
+    const message = compares ? messageArg?.value : second;
+    const because = opts.because as string | undefined;
+    if (because !== undefined && message !== undefined)
+      throw new ErrorException(
+        "the reason is given twice: keep the one after --because",
+      );
+    const held = assertionBrackets(call as Node, second);
+    const form = held
+      ? assertionForm(held)
+      : compares && expected
+        ? { left: call as Node, operator: second, right: expected as Node }
+        : undefined;
+    const check: AssertionCheck = {
+      ...(!form
+        ? { call: call as Node, operator: compares ? second : undefined }
+        : "tokens" in form
+          ? form
+          : { call: form.left, operator: form.operator, expected: form.right }),
+      message: because ?? (message as string | undefined),
+      delta,
+    };
     // The SDK decides whether this check needs an action.
     const ctx = defaultCompileCtx(module, interpreters);
-    const compiled = await prepareAssertion(ctx, {
-      call: call as Node,
-      operator: operator as string | undefined,
-      expected: expected as Node | undefined,
-      message: message as string | undefined,
-      delta: opts.delta as Node | undefined,
-    });
+    const compiled = await prepareAssertion(ctx, check);
 
     const text = assertionText(module, [
-      call as Node,
-      operator as string | undefined,
-      expected as Node | undefined,
-      opts.delta ? "--delta" : undefined,
-      opts.delta as Node | undefined,
+      ...(held ?? [call as Node, second && compares ? second : undefined]),
+      held ? undefined : (expected as Node | undefined),
+      delta ? "--delta" : undefined,
+      delta,
     ]);
+    const failure = because && text ? `${text}, because ${because}` : undefined;
     if (typeof compiled === "boolean") {
       const label = text ?? "Assertion";
       const check = async () => {
         if (!compiled)
           throw new ErrorException(
-            message ? String(message) : `Assertion failed: ${label}`,
+            message
+              ? String(message)
+              : `Assertion failed: ${failure ?? because ?? label}`,
           );
       };
       if (module.context.checkAssertion)
@@ -119,7 +152,7 @@ export default defineCommand({
       else await check();
       return;
     }
-    const action = assertionAction(compiled);
+    const action = assertionAction(compiled, failure);
     // Checked by itself it has a line, with these words, in the entry of the
     // run's assertions; one that needs a transaction is a task like any other.
     return report

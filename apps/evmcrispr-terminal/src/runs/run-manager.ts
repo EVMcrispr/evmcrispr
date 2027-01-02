@@ -57,6 +57,8 @@ export type Run = RunRecord<ConsoleState>;
 export interface LiveRun {
   spaceId: string;
   record: Run;
+  /** The text that runs. */
+  text: string;
   /** 1-based line being executed, while the script runs. */
   line: number | null;
   phase: RunPhase | null;
@@ -382,6 +384,7 @@ export function createRunManager(deps: RunDeps): RunManager {
       ...runs,
       [runId]: {
         spaceId,
+        text,
         line: null,
         phase: "preparing",
         busy: null,

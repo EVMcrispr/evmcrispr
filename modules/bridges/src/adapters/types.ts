@@ -2,7 +2,7 @@ import type {
   Action,
   NodesInterpreters,
   ReceiptLog,
-  RelayHandler,
+  Relay,
   Report,
   Stage,
 } from "@evmcrispr/sdk";
@@ -127,6 +127,8 @@ export interface BridgeAdapter {
   supports(srcChainId: number, dstChainId: number, token?: Address): boolean;
   /** True when the destination leg needs an explicit `bridges:claim`. */
   requiresClaim(srcChainId: number, dstChainId: number): boolean;
+  /** True when it can only be claimed days after it is sent. */
+  takesDays?(srcChainId: number, dstChainId: number): boolean;
   quote(
     module: Bridges,
     req: BridgeRequest,
@@ -162,6 +164,6 @@ export interface BridgeAdapter {
     src: SourceTx,
     sent: SentTransfer,
   ): Promise<TransferStage>;
-  /** Sim auto-relay hooks; absent ⇒ sim cannot relay this adapter. */
-  relayHandler?: RelayHandler;
+  /** What a simulation delivers its transfers with. */
+  relay: Required<Pick<Relay, "events" | "recognize" | "deliver">> & Relay;
 }

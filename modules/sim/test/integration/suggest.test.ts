@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { type Suggestion, truncateAddress } from "@evmcrispr/sdk";
 import { suggestionScript, suggestionSource } from "@evmcrispr/sdk/host";
 import {
@@ -36,6 +36,14 @@ const floorOf = (suggestion: Suggestion): bigint => {
 };
 
 describe("Sim > suggested assertions", () => {
+  beforeAll(async () => {
+    // The forks are of this node: what the account sends, it has to have.
+    await getPublicClient().request({
+      method: "anvil_setBalance" as never,
+      params: [TEST_ACCOUNT_ADDRESS, "0x56bc75e2d63100000"] as never, // 100
+    });
+  });
+
   it("suggests a native floor for an executor that does not pay gas", async () => {
     const result = await tag.script(script).simulate({
       using: "ethereumjs",
@@ -43,14 +51,16 @@ describe("Sim > suggested assertions", () => {
       suggest: { executor: SAFE },
     });
     expect(result.error).toBeUndefined();
-    const native = result.suggestions!.filter((s) => s.event === "native");
+    const native = result.chains[gnosis.id].suggestions!.filter(
+      (s) => s.event === "native",
+    );
     expect(native).toHaveLength(1);
     expect(native[0].module).toBe("std");
     expect(native[0].kind).toBe("amount");
     // Received 1e18; 1% of the gain may be missing.
     wellFormed(native[0]);
     expect(native[0].line).toMatch(
-      /^assert @balance!\(XDAI \$executor\) >= @token:amount\(XDAI \d+\.99\)$/,
+      /^assert \[@balance!\(XDAI \$executor\) >= @token:amount\(XDAI \d+\.99\)\]$/,
     );
     expect(native[0].vars).toEqual([{ name: "executor", value: SAFE }]);
     const floor = floorOf(native[0]);
@@ -73,7 +83,9 @@ describe("Sim > suggested assertions", () => {
       suggest: true,
     });
     expect(result.error).toBeUndefined();
-    const native = result.suggestions!.filter((s) => s.event === "native");
+    const native = result.chains[gnosis.id].suggestions!.filter(
+      (s) => s.event === "native",
+    );
     expect(native).toHaveLength(1);
     wellFormed(native[0]);
     expect(
@@ -85,7 +97,7 @@ describe("Sim > suggested assertions", () => {
       / keeps at least [\d.]+ XDAI, after up to [\d.]+ XDAI for gas$/,
     );
     expect(native[0].line).toMatch(
-      /^assert @balance!\(XDAI \$executor\) >= @token:amount\(XDAI \d+\.\d+\)$/,
+      /^assert \[@balance!\(XDAI \$executor\) >= @token:amount\(XDAI \d+\.\d+\)\]$/,
     );
     expect(native[0].vars).toEqual([{ name: "executor", value: payer }]);
     // It sent 1 xDAI: the floor sits below what is left by the tolerance on
@@ -93,7 +105,7 @@ describe("Sim > suggested assertions", () => {
     const floor = floorOf(native[0]);
     // The line says that number, to the last wei.
     expect(native[0].line).toBe(
-      `assert @balance!(XDAI $executor) >= @token:amount(XDAI ${formatUnits(floor, 18)})`,
+      `assert [@balance!(XDAI $executor) >= @token:amount(XDAI ${formatUnits(floor, 18)})]`,
     );
     const left = before - 10n ** 18n;
     expect(floor < left - 10n ** 16n).toBe(true);
@@ -125,11 +137,13 @@ describe("Sim > suggested assertions", () => {
           ...(more ? {} : { suggest: { executor: SAFE } }),
         });
       const first = await receiving(10n ** 18n);
-      const native = first.suggestions!.filter((s) => s.event === "native");
+      const native = first.chains[gnosis.id].suggestions!.filter(
+        (s) => s.event === "native",
+      );
       // Received 1, and 1% of that may be missing: 0.990000000123456789.
       // The floor is asserted at the precision it is said, rounded down.
       expect(native[0].line).toBe(
-        "assert @balance!(XDAI $executor) >= @token:amount(XDAI 0.99)",
+        "assert [@balance!(XDAI $executor) >= @token:amount(XDAI 0.99)]",
       );
       expect(native[0].description).toBe(
         `${truncateAddress(SAFE)} keeps at least 0.99 XDAI`,
@@ -175,7 +189,7 @@ describe("Sim > suggested assertions", () => {
         from: TEST_ACCOUNT_ADDRESS,
         suggest: { executor: SAFE, exact },
       });
-    const floors = (await run(false)).suggestions!.filter(
+    const floors = (await run(false)).chains[gnosis.id].suggestions!.filter(
       (s) => s.event === "nativeBalance",
     );
     expect(floors.map((s) => s.module)).toEqual(["std", "std"]);
@@ -183,9 +197,9 @@ describe("Sim > suggested assertions", () => {
     expect(floors.map((s) => s.vars.at(-1)!.value)).toEqual([BOB, CAROL]);
     // BOB: 3 received, 1% of it may be missing.
     expect(floors[0].line).toMatch(
-      /^assert @balance!\(XDAI \$recipient\) >= @token:amount\(XDAI \d*2\.97\)$/,
+      /^assert \[@balance!\(XDAI \$recipient\) >= @token:amount\(XDAI \d*2\.97\)\]$/,
     );
-    const exact = (await run(true)).suggestions!.filter(
+    const exact = (await run(true)).chains[gnosis.id].suggestions!.filter(
       (s) => s.event === "nativeBalance",
     );
     expect(exact.map((s) => s.line.includes(" == "))).toEqual([true, true]);
@@ -213,6 +227,7 @@ describe("Sim > suggested assertions", () => {
       // its code: no action names him and no event is emitted.
       const forwards = [
         // A node charges for gas and value: the sender needs funds.
+        "load sim",
         `sim:set-balance ${TEST_ACCOUNT_ADDRESS} 10e18`,
         `sim:set-code ${FORWARDER} 0x60006000600060003473${PAYEE.slice(2)}5af100`,
         `exec ${FORWARDER} "ping()" --value 1e18`,
@@ -223,12 +238,12 @@ describe("Sim > suggested assertions", () => {
         suggest: { executor: SAFE },
       });
       expect(result.error).toBeUndefined();
-      const native = result.suggestions!.filter(
+      const native = result.chains[gnosis.id].suggestions!.filter(
         (s) => s.event === "nativeBalance",
       );
       expect(native.map((s) => s.vars.at(-1)!.value)).toEqual([PAYEE]);
       expect(native[0].line).toMatch(
-        /^assert @balance!\(XDAI \$recipient\) >= @token:amount\(XDAI \d*0\.99\)$/,
+        /^assert \[@balance!\(XDAI \$recipient\) >= @token:amount\(XDAI \d*0\.99\)\]$/,
       );
     }, 180000);
   }
@@ -251,7 +266,9 @@ describe("Sim > suggested assertions", () => {
     );
     try {
       const result = await tag
-        .script(`sim:set-balance ${TEST_ACCOUNT_ADDRESS} 10e18\n${script}`)
+        .script(
+          `load sim\nsim:set-balance ${TEST_ACCOUNT_ADDRESS} 10e18\n${script}`,
+        )
         .simulate({
           using: "anvil",
           from: TEST_ACCOUNT_ADDRESS,
@@ -259,8 +276,10 @@ describe("Sim > suggested assertions", () => {
         });
       // The run succeeded; only its suggestions are withheld.
       expect(result.error).toBeUndefined();
-      expect(result.suggestions).toEqual([]);
-      expect(result.suggestionsError).toContain("debug_traceTransaction");
+      expect(result.chains[gnosis.id].suggestions).toEqual([]);
+      expect(result.chains[gnosis.id].suggestionsError).toContain(
+        "debug_traceTransaction",
+      );
     } finally {
       server.resetHandlers();
     }
@@ -276,20 +295,20 @@ describe("Sim > suggested assertions", () => {
     });
     expect(result.error).toBeUndefined();
     expect(
-      result.suggestions!.filter((s) => s.event === "native"),
+      result.chains[gnosis.id].suggestions!.filter((s) => s.event === "native"),
     ).toHaveLength(1);
   }, 120000);
 
   it("returns none when the run fails", async () => {
     const result = await tag
-      .script(`exec ${SAFE} "nope()"\nassert @balance!(XDAI ${SAFE}) >= 1e30`)
+      .script(`exec ${SAFE} "nope()"\nassert [@balance!(XDAI ${SAFE}) >= 1e30]`)
       .simulate({
         using: "ethereumjs",
         from: TEST_ACCOUNT_ADDRESS,
         suggest: true,
       });
     expect(result.success).toBe(false);
-    expect(result.suggestions).toBeUndefined();
+    expect(result.chains[gnosis.id].suggestions).toBeUndefined();
   }, 120000);
   it("a real transfer on the fork yields floors that hold when added", async () => {
     const WXDAI = getAddress("0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d");
@@ -311,14 +330,15 @@ describe("Sim > suggested assertions", () => {
       suggest: true,
     });
     expect(first.error).toBeUndefined();
-    const token = first.suggestions!.filter(
+    const token = first.chains[gnosis.id].suggestions!.filter(
       (s) => s.module === "token" && s.emitter === WXDAI,
     );
     expect(token.map((s) => s.event)).toEqual([
       "erc20Transfer",
       "erc20Transfer",
     ]);
-    for (const suggestion of first.suggestions!) wellFormed(suggestion);
+    for (const suggestion of first.chains[gnosis.id].suggestions!)
+      wellFormed(suggestion);
     // The source a host shows: the token by its own symbol, the event by
     // its name, and no trailing attribution in the sentence.
     expect(token[0].eventName).toBe("Transfer");
@@ -330,14 +350,14 @@ describe("Sim > suggested assertions", () => {
     // its variable. The lines hold its address, never the symbol, and
     // amounts are in its own units.
     expect(token[0].line).toMatch(
-      /^assert @balance!\(\$wxdai \$executor\) >= @token:amount\(\$wxdai \d+(\.\d+)?\)$/,
+      /^assert \[@balance!\(\$wxdai \$executor\) >= @token:amount\(\$wxdai \d+(\.\d+)?\)\]$/,
     );
     expect(token[0].vars).toEqual([
       { name: "wxdai", value: WXDAI },
       { name: "executor", value: sender },
     ]);
     expect(token[1].line).toMatch(
-      /^assert @balance!\(\$wxdai \$recipient\) >= @token:amount\(\$wxdai \d+(\.\d+)?\)$/,
+      /^assert \[@balance!\(\$wxdai \$recipient\) >= @token:amount\(\$wxdai \d+(\.\d+)?\)\]$/,
     );
     expect(token[1].vars).toEqual([
       { name: "wxdai", value: WXDAI },
@@ -368,11 +388,13 @@ describe("Sim > suggested assertions", () => {
     ).toBe(true);
     // The executor is one variable in every line of the run, the native
     // floor included.
-    const native = first.suggestions!.find((s) => s.event === "native")!;
+    const native = first.chains[gnosis.id].suggestions!.find(
+      (s) => s.event === "native",
+    )!;
     expect(native.vars).toEqual([{ name: "executor", value: sender }]);
     // Every suggestion of the run, added to it as one script, holds: its
     // loads, each variable once, then the lines.
-    const added = suggestionScript(first.suggestions!);
+    const added = suggestionScript(first.chains[gnosis.id].suggestions!);
     expect(added.split("\n").filter((l) => l.startsWith("set "))).toEqual([
       `set $wxdai ${WXDAI}`,
       `set $executor ${sender}`,
@@ -389,7 +411,7 @@ describe("Sim > suggested assertions", () => {
     const floor = floorOf(token[0]);
     expect(floor).toBe(9_899n * 10n ** 14n);
     expect(token[0].line).toBe(
-      "assert @balance!($wxdai $executor) >= @token:amount($wxdai 0.9899)",
+      "assert [@balance!($wxdai $executor) >= @token:amount($wxdai 0.9899)]",
     );
     expect(token[0].sentence.at(-1)).toMatchObject({
       value: "989900000000000000",
@@ -415,7 +437,7 @@ describe("Sim > suggested assertions", () => {
     // token list says then. A symbol written in a line follows the list:
     const bySymbol = () =>
       tag
-        .script(`${transfer}\nassert @balance!(WXDAI ${sender}) >= 1`)
+        .script(`${transfer}\nassert [@balance!(WXDAI ${sender}) >= 1]`)
         .simulate({ using: "ethereumjs", from: sender });
     expect((await bySymbol()).error).toBeUndefined();
     const elsewhere = getAddress("0x00000000000000000000000000000000000e15e0");
@@ -470,19 +492,20 @@ describe("Sim > suggested assertions", () => {
         suggest: true,
       });
       expect(first.error).toBeUndefined();
-      for (const suggestion of first.suggestions!) wellFormed(suggestion);
-      const lines = first.suggestions!.map((s) => s.line);
+      for (const suggestion of first.chains[gnosis.id].suggestions!)
+        wellFormed(suggestion);
+      const lines = first.chains[gnosis.id].suggestions!.map((s) => s.line);
       expect(lines.filter((l) => l.includes("allowance"))).toEqual([
-        "assert @token:allowance!($wxdai $executor $account) == 5  # base units of $wxdai",
-        "assert @token:allowance!($wxdai $executor $contract) == 5  # base units of $wxdai",
+        "assert [@token:allowance!($wxdai $executor $account) == 5]  # base units of $wxdai",
+        "assert [@token:allowance!($wxdai $executor $contract) == 5]  # base units of $wxdai",
       ]);
       expect(lines).toContain(
-        "assert @balance!($wxdai $account) >= @token:amount($wxdai 0.495)",
+        "assert [@balance!($wxdai $account) >= @token:amount($wxdai 0.495)]",
       );
       expect(lines).toContain(
-        "assert @balance!($wxdai $contract) >= @token:amount($wxdai 0.495)",
+        "assert [@balance!($wxdai $contract) >= @token:amount($wxdai 0.495)]",
       );
-      const added = suggestionScript(first.suggestions!);
+      const added = suggestionScript(first.chains[gnosis.id].suggestions!);
       expect(added.split("\n")).toContain(`set $account ${BOB}`);
       expect(added.split("\n")).toContain(`set $contract ${VAULT}`);
       // The lines, comments and all, are a script: nothing to report, and
@@ -496,7 +519,7 @@ describe("Sim > suggested assertions", () => {
       // The comment changes nothing of what is asserted: one base unit off
       // and the line fails.
       const off = await tag
-        .script(whole.replace("$account) == 5 ", "$account) == 4 "))
+        .script(whole.replace("$account) == 5]", "$account) == 4]"))
         .simulate({ using: "ethereumjs", from: sender });
       expect(off.success).toBe(false);
     } finally {
@@ -528,6 +551,7 @@ describe("Sim > suggested assertions", () => {
       .script("print hi")
       .simulate({ using: "ethereumjs", suggest: true });
     expect(result.error).toBeUndefined();
-    expect(result.suggestions).toEqual([]);
+    // Nothing was sent on any chain.
+    expect(result.chains).toEqual({});
   }, 120000);
 });

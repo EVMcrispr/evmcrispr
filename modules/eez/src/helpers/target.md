@@ -38,6 +38,6 @@ print @eez:target(gnosisChiado 0xD79015E2d143a8770dD5eF15A70F2F24232259c0)
 `authorizedProxies(proxy)` on the registry, keeping the original address (word 1 of the triple). Two differences from the off-chain face:
 
 - An assertion runs on one chain, so only that chain's registry can be read: `@eez:target!(chiadoX …)` from L1 refuses at composition time.
-- The registry answers a non-proxy with zeroes, so an address that is not a proxy resolves to the zero address instead of failing. `assert @eez:target!(gnosisChiado $x) == $expected` still fails for it; forcing a revert would take a contrived `cond` onto a failing param.
+- The registry answers a non-proxy with zeroes, so an address that is not a proxy resolves to the zero address instead of failing. `assert [@eez:target!(gnosisChiado $x) == $expected]` still fails for it; forcing a revert would take a contrived `cond` onto a failing param.
 
 ## See Also

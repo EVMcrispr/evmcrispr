@@ -1,5 +1,6 @@
-import type { Address } from "viem";
+import { type Address, type Hex, numberToHex } from "viem";
 import type {
+  Live,
   PlannedCall,
   SmartBatchAction,
   SmartBatchPlan,
@@ -27,11 +28,20 @@ export interface TransactionAction {
   executionPlan?: SmartBatchPlan;
   /** Review-only: the signature it was written with. No part of what is sent. */
   written?: string;
+  /** An assertion with a reason: what to say when it does not hold, its
+   *  condition and why. The call carries the reason alone. */
+  failure?: string;
   /** Compiler-only call descriptor. Executors must reject unlowered calls. */
   plannedCall?: PlannedCall;
+  /** Compiler-only: a smart batch makes this call only when `holds` is true
+   *  at its turn. `says` is that in words: "if the allowance is too low". */
+  onlyIf?: { holds: Live; says: string };
   /** Plain CREATE address bound in the script. Check the mined address
    *  before later commands use it. Never a field of the signed request. */
   expectedContractAddress?: Address;
+  /** It stands, in a simulation, for work that costs nothing live (a
+   *  signature written as a call): no part of an estimated cost. */
+  noGas?: true;
   /** Receipt event outcome required by the command that built this action. */
   receiptCheck?: ReceiptCheck;
   /**
@@ -148,6 +158,45 @@ export interface RpcAction {
 }
 
 /**
+ * What only a fork can do, for a module that stands in for what happens
+ * outside the chain. It is done when its turn comes: a credit adds to what
+ * the account holds by then. A real run refuses it.
+ */
+export type ForkAction = { type: "fork" } & (
+  | { does: "addNative"; account: Address; amount: bigint }
+  | { does: "addToken"; token: Address; account: Address; amount: bigint }
+  | { does: "writeStorage"; address: Address; slot: Hex; value: Hex }
+);
+
+/** Credits `account` with native currency on the fork. */
+export const addNative = (account: Address, amount: bigint): ForkAction => ({
+  type: "fork",
+  does: "addNative",
+  account,
+  amount,
+});
+
+/** Credits `account` with `amount` of an ERC-20 on the fork. */
+export const addToken = (
+  token: Address,
+  account: Address,
+  amount: bigint,
+): ForkAction => ({ type: "fork", does: "addToken", token, account, amount });
+
+/** Writes one storage slot of a contract on the fork. */
+export const writeStorage = (
+  address: Address,
+  slot: Hex,
+  value: Hex | bigint,
+): ForkAction => ({
+  type: "fork",
+  does: "writeStorage",
+  address,
+  slot,
+  value: typeof value === "bigint" ? numberToHex(value, { size: 32 }) : value,
+});
+
+/**
  * A client-side terminal action (e.g. real-time wait, display message).
  */
 export interface TerminalAction {
@@ -162,6 +211,7 @@ export type Action =
   | BatchedAction
   | WalletAction
   | RpcAction
+  | ForkAction
   | TerminalAction;
 
 export function isTransactionAction(
@@ -184,6 +234,10 @@ export function isWalletAction(action: Action): action is WalletAction {
 
 export function isRpcAction(action: Action): action is RpcAction {
   return "type" in action && action.type === "rpc";
+}
+
+export function isForkAction(action: Action): action is ForkAction {
+  return "type" in action && action.type === "fork";
 }
 
 export function isTerminalAction(action: Action): action is TerminalAction {

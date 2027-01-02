@@ -23,6 +23,8 @@ const command = (
 
 function setup() {
   const wrote: string[] = [];
+  const latest: bigint[] = [];
+  let head = 1;
   const asked: string[] = [];
   const evml = createEvml({
     account: ACCOUNT,
@@ -32,7 +34,11 @@ function setup() {
         request: async ({ method }: { method: string }) => {
           asked.push(method);
           return method === "eth_getBlockByNumber"
-            ? { number: "0x1", hash: `0x${"11".repeat(32)}`, timestamp: "0x1" }
+            ? {
+                number: `0x${head.toString(16)}`,
+                hash: `0x${"11".repeat(32)}`,
+                timestamp: "0x1",
+              }
             : "0x1";
         },
       }),
@@ -55,6 +61,22 @@ function setup() {
           async run(module: Module) {
             module.context.setClient(await module.getClient());
           },
+        } as never),
+        // What a follower does: it reads where the chain is by then.
+        follow: command("follow", {
+          args: [],
+          async run(module: Module) {
+            await (await module.getClient()).getBlock();
+            for (head of [5, 6])
+              latest.push(
+                (await (await module.getLiveClient()).getBlock()).number!,
+              );
+          },
+        } as never),
+        send: command("send", {
+          args: [],
+          batchable: true,
+          run: async () => [{ to: ACCOUNT, data: "0x" }],
         } as never),
         read: command("read", {
           args: [],
@@ -87,7 +109,7 @@ function setup() {
     evml
       .script(`load stub\n${script}`)
       .interpret({ onAction: async () => ({ status: "success" }) });
-  return { run, wrote, asked };
+  return { run, wrote, asked, latest };
 }
 
 describe("a live run", () => {
@@ -96,6 +118,17 @@ describe("a live run", () => {
     await run("stub:visit\nstub:write");
     expect(wrote).toHaveLength(1);
   });
+
+  for (const script of [
+    "stub:visit",
+    "batch (\n stub:send\n stub:visit\n)",
+    "switch 1\nbatch (\n stub:send\n stub:visit\n)",
+  ])
+    it(`still follows the chain as it moves after ${JSON.stringify(script)}`, async () => {
+      const { run, latest } = setup();
+      await run(`${script}\nstub:follow`);
+      expect(latest).toEqual([5n, 6n]);
+    });
 
   it("still reads at one block after that", async () => {
     const { run, asked } = setup();

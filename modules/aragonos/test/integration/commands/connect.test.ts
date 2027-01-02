@@ -29,6 +29,7 @@ import {
   FEE_AMOUNT,
   FEE_FORWARDER,
   FEE_TOKEN_ADDRESS,
+  FORWARDER,
 } from "../../fixtures/mock-forwarders";
 import { server } from "../../setup";
 import {
@@ -38,6 +39,7 @@ import {
   toCallScriptAction,
 } from "../../test-helpers/actions";
 import { findAragonOSCommandNode } from "../../test-helpers/aragonos";
+import { giveRole, makeManager } from "../../test-helpers/roles";
 
 describeCommand("connect", {
   describeName:
@@ -98,7 +100,18 @@ describeCommand("connect", {
   cases: [
     {
       name: "should return the correct actions when defining a complete forwarding path via forward command",
-      script: `load aragonos [forward grant revoke new-token install act @app @nextApp]\naragonos:connect ${DAO3.kernel} (\n  forward ${COMPLETE_FORWARDER_PATH.map((f) => `@app(${f})`).join(" ")} (\n    grant TRANSFER_ROLE on @app(agent) to @me\n    grant ISSUE_ROLE on @app(token-manager) to @app(dandelion-voting.1hive) @app(dandelion-voting.1hive)\n    revoke CHANGE_AMOUNT_ROLE on @app(tollgate.1hive) from @app(dandelion-voting.1hive) true\n    new-token $token "Other Token" OT @nextApp\n    install $tm token-manager $token true 0\n    act @app(agent) @app(agent 1) "transfer(address,address,uint256)" @token(DAI) @me 10.50e18\n  )\n)`,
+      setup: async (client) => {
+        // What the block does as the last forwarder takes these.
+        const from = DAO3[FORWARDER];
+        for (const [app, role] of [
+          ["agent", "TRANSFER_ROLE"],
+          ["token-manager", "ISSUE_ROLE"],
+          ["tollgate.1hive", "CHANGE_AMOUNT_ROLE"],
+        ])
+          await makeManager(client, DAO3.acl, from, DAO3[app], role);
+        await giveRole(client, DAO3.acl, from, DAO3.kernel, "APP_MANAGER_ROLE");
+      },
+      script: `load aragonos [forward grant revoke new-token install act @app @nextApp]\naragonos:connect ${DAO3.kernel} (\n  forward ${COMPLETE_FORWARDER_PATH.map((f) => `@app(${f})`).join(" ")} (\n    grant TRANSFER_ROLE on @app(agent) to @me\n    grant ISSUE_ROLE on @app(token-manager) to @app(dandelion-voting.1hive) @app(dandelion-voting.1hive)\n    revoke CHANGE_AMOUNT_ROLE on @app(tollgate.1hive) from @app(dandelion-voting.1hive) true\n    new-token "Other Token" OT @nextApp > $token\n    install token-manager $token true 0 > $tm\n    act @app(agent) @app(agent 1) "transfer(address,address,uint256)" @token(DAI) @me 10.50e18\n  )\n)`,
       validate: async (forwardingAction) => {
         const client = getPublicClient();
         const me = TEST_ACCOUNT_ADDRESS;

@@ -27,7 +27,7 @@ Verify a proof off-chain against a verification key (groth16, plonk or fflonk au
 
 ```evml novalidate
 load circom
-circom:prove $proof --circom $src --ptau dev --system plonk --inputs [a:3 b:11]
+circom:prove --circom $src --ptau dev --system plonk --inputs [a:3 b:11] > $proof
 set $vkey @circom:vkey($src ptau:dev system:plonk)
 print "Valid:" @circom:verify($proof $vkey)
 ```

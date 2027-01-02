@@ -227,7 +227,7 @@ and inclusion evidence. Show the actionable cause first.
 | Sent with unknown outcome | Preserve the identifier. Block dependent work and reconcile before resubmission |
 | Declared task refusal, timeout or run cancellation | Match declared refusals on the command. Timeout ends this wait only. Run cancellation bypasses captures |
 
-Use `=!>` and `=?!>` for declared command failures and `-!>` and `-?!>`
+Use `!>` and `?!>` for declared command failures and `-!>` and `-?!>`
 for the relevant contract revert. An earlier transaction's revert cannot
 be caught by a later helper. Handle the original action's matching capture
 once. A pending transfer at scope exit remains pending. A recorded failure
@@ -321,7 +321,7 @@ and `defineRelay` below are design targets.
    nonces, approvals, owners and thresholds against executed fixtures.
    Switch the read and retire its delta together. Keep queued proposals
    separate from executed transactions. Verify deferred allowance
-   reservations with CoW, including `--no-approve`. Exercise [Superfluid](../../modules/superfluid/src/commands/stream.ts)
+   reservations with CoW, including `--allowance keep`. Exercise [Superfluid](../../modules/superfluid/src/commands/stream.ts)
    with and without user data and [Lending](../../modules/lending/src/adapters/registry.ts)
    with an unsupported adapter. Document shared patterns in AGENTS.md
    and the module guide as each API lands.

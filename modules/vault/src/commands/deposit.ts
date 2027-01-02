@@ -6,7 +6,11 @@ import {
   tokenAmount,
   unwrap,
 } from "@evmcrispr/sdk";
-import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
+import {
+  allowanceCompletions,
+  approvalsFor,
+  parseAmount,
+} from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
 import { vaultAsset } from "../erc4626";
 import { isAsyncDepositVault } from "../erc7540";
@@ -44,11 +48,14 @@ export default defineCommand({
         "Receiver of the minted shares (defaults to the connected account)",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic allowance check and approve action",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
   ],
+  completions: allowanceCompletions(),
   async run(
     module: Vault,
     { assets, vault: { value: vault } },

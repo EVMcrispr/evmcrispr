@@ -64,7 +64,7 @@ describeCommand("assert (superfluid on-chain faces)", {
   cases: [
     {
       name: "compiles @underlying! to a direct getUnderlyingToken() staticcall",
-      script: `assert @underlying!(${USDCX}) == ${USDC} "underlying changed"`,
+      script: `assert [@underlying!(${USDCX}) == ${USDC}] --because "the stream is paid in USDC"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -75,7 +75,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "folds a nested @token to the composition-time list resolution",
-      script: `assert @underlying!(@superfluid:token(USDCx)) == ${USDC}`,
+      script: `assert [@underlying!(@superfluid:token(USDCx)) == ${USDC}]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         // @token folded to the SuperToken address at composition time;
@@ -87,7 +87,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "compiles @flow! to a CFA forwarder getFlowrate() staticcall",
-      script: `assert @flow!(${USDCX} ${SOME_ADDRESS} ${RECEIVER}) > 0 "stream stopped"`,
+      script: `assert [@flow!(${USDCX} ${SOME_ADDRESS} ${RECEIVER}) > 0] --because "the receiver lives on this stream"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         // The int96 rate is typed before the int256 compare takes it.
@@ -106,7 +106,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "resolves a @flow! SuperToken symbol at composition time",
-      script: `assert @flow!(USDCx ${SOME_ADDRESS} ${RECEIVER}) > 0`,
+      script: `assert [@flow!(USDCx ${SOME_ADDRESS} ${RECEIVER}) > 0]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(signedCmp(param, "gt", 0n));
@@ -115,7 +115,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "sums the CFA and GDA halves of @netFlow! on-chain",
-      script: `assert @netFlow!(${USDCX} ${SOME_ADDRESS}) >= 0 "account is draining"`,
+      script: `assert [@netFlow!(${USDCX} ${SOME_ADDRESS}) >= 0] --because "an account that drains is liquidated"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         // int96 rates go signed: the add picks its int256 overload.
@@ -144,7 +144,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "floors the @buffer! rate literal at composition time",
-      script: `assert @buffer!(${USDCX} 1000e18/mo) < 1e18 "buffer too large"`,
+      script: `assert [@buffer!(${USDCX} 1000e18/mo) < 1e18] --because "the buffer is locked while the stream lasts"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -159,7 +159,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "picks the available balance word of @balance!",
-      script: `assert @balance!(${USDCX} ${SOME_ADDRESS}) > 0 "account is critical"`,
+      script: `assert [@balance!(${USDCX} ${SOME_ADDRESS}) > 0] --because "an account without balance is liquidated"`,
       validate: (actions) => {
         // realtimeBalanceOfNow returns four words; word 0 is the
         // available balance, so the operand stays one word.
@@ -175,7 +175,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "picks the claimable word of @claimable!",
-      script: `assert @claimable!(${POOL} ${RECEIVER}) > 0 "nothing to claim"`,
+      script: `assert [@claimable!(${POOL} ${RECEIVER}) > 0] --because "claiming nothing wastes gas"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = pickedCall(signedCmp(param, "gt", 0n), 0n);
@@ -203,7 +203,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "compiles the pool-targeted unit reads",
-      script: `assert @units!(${POOL} ${RECEIVER}) > 0`,
+      script: `assert [@units!(${POOL} ${RECEIVER}) > 0]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -215,7 +215,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "compiles @totalUnits! to a no-argument pool read",
-      script: `assert @totalUnits!(${POOL}) > 0`,
+      script: `assert [@totalUnits!(${POOL}) > 0]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -225,7 +225,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "compiles @memberFlowrate! as a signed pool read",
-      script: `assert @memberFlowrate!(${POOL} ${RECEIVER}) >= 0`,
+      script: `assert [@memberFlowrate!(${POOL} ${RECEIVER}) >= 0]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(
@@ -239,7 +239,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "compiles @distributionFlowrate! on the GDA forwarder",
-      script: `assert @distributionFlowrate!(${USDCX} ${SOME_ADDRESS} ${POOL}) > 0`,
+      script: `assert [@distributionFlowrate!(${USDCX} ${SOME_ADDRESS} ${POOL}) > 0]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(
@@ -274,7 +274,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "splices a live SuperToken into the forwarder call",
-      script: `assert @flow!(${USDCX}::!{getUnderlyingToken()(address)} ${SOME_ADDRESS} ${RECEIVER}) > 0`,
+      script: `assert [@flow!(${USDCX}::!{getUnderlyingToken()(address)} ${SOME_ADDRESS} ${RECEIVER}) > 0]`,
       validate: (actions) => {
         // The SuperToken is an argument of the forwarder's getFlowrate, so
         // a call that returns it is resolved when the assertion runs.

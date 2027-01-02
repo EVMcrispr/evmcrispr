@@ -69,7 +69,7 @@ describe("a block whose calls its command sends", () => {
     for (const hasActions of [true, false])
       expect(
         (await run([call], { name: "batch", hasActions })).seen.batch,
-      ).toEqual({ name: "propose", hasActions });
+      ).toMatchObject({ name: "propose", hasActions });
     expect((await run([call])).seen.batch.hasActions).toBe(false);
   });
 

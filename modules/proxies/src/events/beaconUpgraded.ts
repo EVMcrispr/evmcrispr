@@ -21,7 +21,7 @@ export default defineEvent({
         signature: "function beacon() view returns (address)",
         expect: beacon.address,
       },
-      line`assert @proxies:beacon!(${target}) == ${beacon}`,
+      line`assert [@proxies:beacon!(${target}) == ${beacon}]`,
       say`${target} reports the beacon ${beacon}`,
     );
   },

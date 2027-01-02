@@ -18,7 +18,7 @@ import { WASM_URL, ZKEY_URL } from "../../fixtures";
 import { MULTIPLIER2_VERIFIER_BYTECODE } from "../../fixtures/multiplier2-verifier";
 
 const PROVE = (inputs: string) =>
-  `circom:prove $proof --wasm ${WASM_URL} --zkey ${ZKEY_URL} --inputs ${inputs}`;
+  `circom:prove --wasm ${WASM_URL} --zkey ${ZKEY_URL} --inputs ${inputs} > $proof`;
 
 const MULTIPLIER_HEREDOC = `set $src <<<CIRCOM
 pragma circom 2.0.0;
@@ -52,7 +52,7 @@ describeCommand("prove", {
   module: "circom",
   preamble: "load circom",
   describeName:
-    "Circom > commands > prove <$variable> --wasm/--zkey | --circom [--ptau] --inputs <entries|json>",
+    "Circom > commands > prove --wasm/--zkey | --circom [--ptau] --inputs <entries|json>",
   cases: [
     {
       name: "generates a groth16 proof from entries inputs and binds it as JSON",
@@ -105,7 +105,7 @@ describeCommand("prove", {
     {
       name: "proves with a deterministic plonk setup (--system plonk)",
       script: `${MULTIPLIER_HEREDOC}
-circom:prove $proof --circom $src --ptau dev --system plonk --inputs [[a 6] [b 7]]`,
+circom:prove --circom $src --ptau dev --system plonk --inputs [[a 6] [b 7]] > $proof`,
       timeout: 60000,
       validate: (_actions, interpreter) => {
         const { proof, publicSignals } = boundProof(interpreter);
@@ -115,7 +115,7 @@ circom:prove $proof --circom $src --ptau dev --system plonk --inputs [[a 6] [b 7
     },
     {
       name: "auto-detects the proof system from a pre-built plonk zkey",
-      script: `circom:prove $proof --wasm ${WASM_URL} --zkey https://zk.test/multiplier2/plonk.zkey --inputs [[a 6] [b 7]]`,
+      script: `circom:prove --wasm ${WASM_URL} --zkey https://zk.test/multiplier2/plonk.zkey --inputs [[a 6] [b 7]] > $proof`,
       timeout: 60000,
       validate: (_actions, interpreter) => {
         const { proof, publicSignals } = boundProof(interpreter);
@@ -131,8 +131,8 @@ load lang
 ${MULTIPLIER_HEREDOC}
 sim:fork --using anvil (
   sim:set-balance @me 1000e18
-  contracts:deploy $verifier @contracts:solidity(@circom:verifier($src ptau:dev system:plonk) version:0.8.26)
-  circom:prove $proof --circom $src --ptau dev --system plonk --inputs [[a 3] [b 11]]
+  contracts:deploy @contracts:solidity(@circom:verifier($src ptau:dev system:plonk) version:0.8.26) > $verifier
+  circom:prove --circom $src --ptau dev --system plonk --inputs [[a 3] [b 11]] > $proof
   set [$p $signals] @circom:proof($proof)
   sim:expect @bool(@lang:at($signals 0) == 33)
   sim:expect @bool(@get($verifier "verifyProof(uint256[24],uint256[1])(bool)" $p $signals) == true)
@@ -146,7 +146,7 @@ sim:fork --using anvil (
     {
       name: "compiles and sets up a circuit in-place with --circom --ptau dev",
       script: `${MULTIPLIER_HEREDOC}
-circom:prove $proof --circom $src --ptau dev --inputs [[a 3] [b 11]]`,
+circom:prove --circom $src --ptau dev --inputs [[a 3] [b 11]] > $proof`,
       timeout: 60000,
       validate: (_actions, interpreter) => {
         expect(boundProof(interpreter).publicSignals).to.deep.equal(["33"]);
@@ -160,7 +160,7 @@ load lang
 ${MULTIPLIER_HEREDOC}
 sim:fork --using anvil (
   sim:set-balance @me 1000e18
-  contracts:deploy $verifier ${MULTIPLIER2_VERIFIER_BYTECODE}
+  contracts:deploy ${MULTIPLIER2_VERIFIER_BYTECODE} > $verifier
   ${PROVE("[[a 3] [b 11]]")}
   set [$a $b $c $signals] @circom:proof($proof)
   sim:expect @bool(@lang:at($signals 0) == 33)
@@ -180,8 +180,8 @@ load lang
 ${MULTIPLIER_HEREDOC}
 sim:fork --using anvil (
   sim:set-balance @me 1000e18
-  contracts:deploy $verifier @contracts:solidity(@circom:verifier($src ptau:dev) version:0.8.26)
-  circom:prove $proof --circom $src --ptau dev --inputs [[a 3] [b 11]]
+  contracts:deploy @contracts:solidity(@circom:verifier($src ptau:dev) version:0.8.26) > $verifier
+  circom:prove --circom $src --ptau dev --inputs [[a 3] [b 11]] > $proof
   set [$a $b $c $signals] @circom:proof($proof)
   sim:expect @bool(@lang:at($signals 0) == 33)
   sim:expect @bool(@get($verifier "verifyProof(uint256[2],uint256[2][2],uint256[2],uint256[1])(bool)" $a $b $c $signals) == true)
@@ -197,39 +197,39 @@ sim:fork --using anvil (
     {
       name: "should fail when artifact options are missing",
       script:
-        "circom:prove $proof --wasm https://zk.test/multiplier2/circuit.wasm --inputs [[a 1] [b 2]]",
+        "circom:prove --wasm https://zk.test/multiplier2/circuit.wasm --inputs [[a 1] [b 2]] > $proof",
       error: "circom:prove: --zkey is required (or use --circom)",
     },
     {
       name: "should reject --circom combined with --wasm/--zkey",
-      script: `circom:prove $proof --circom "src" --wasm ${WASM_URL} --inputs [[a 1] [b 2]]`,
+      script: `circom:prove --circom "src" --wasm ${WASM_URL} --inputs [[a 1] [b 2]] > $proof`,
       error: "--circom is mutually exclusive with --wasm/--zkey",
     },
     {
       name: "should reject --system without --circom",
-      script: `${PROVE("[[a 1] [b 2]]")} --system plonk`,
+      script: `${PROVE("[[a 1] [b 2]] --system plonk")}`,
       error: "circom:prove: --system requires --circom",
     },
     {
       name: "should reject an unknown --system value",
       script: `${MULTIPLIER_HEREDOC}
-circom:prove $proof --circom $src --system stark --inputs [[a 1] [b 2]]`,
+circom:prove --circom $src --system stark --inputs [[a 1] [b 2]] > $proof`,
       error: 'unknown proof system "stark"',
     },
     {
       name: "should reject --ptau without --circom",
-      script: `${PROVE("[[a 1] [b 2]]")} --ptau dev`,
+      script: `${PROVE("[[a 1] [b 2]] --ptau dev")}`,
       error: "circom:prove: --ptau requires --circom",
     },
     {
       name: "should reject an invalid --ptau value",
       script: `${MULTIPLIER_HEREDOC}
-circom:prove $proof --circom $src --ptau turbo --inputs [[a 1] [b 2]]`,
+circom:prove --circom $src --ptau turbo --inputs [[a 1] [b 2]] > $proof`,
       error: 'circom:prove: --ptau must be "dev" or a http(s)/ipfs URL',
     },
     {
       name: "should surface circom diagnostics from --circom",
-      script: `circom:prove $proof --circom "template Broken() {" --inputs [[a 1] [b 2]]`,
+      script: `circom:prove --circom "template Broken() {" --inputs [[a 1] [b 2]] > $proof`,
       error: "@circom:circom: compilation failed",
     },
     {
@@ -244,12 +244,12 @@ circom:prove $proof --circom $src --ptau turbo --inputs [[a 1] [b 2]]`,
     },
     {
       name: "should fail on a non-URL artifact",
-      script: `circom:prove $proof --wasm ./circuit.wasm --zkey ${ZKEY_URL} --inputs [[a 1] [b 2]]`,
+      script: `circom:prove --wasm ./circuit.wasm --zkey ${ZKEY_URL} --inputs [[a 1] [b 2]] > $proof`,
       error: "<wasm> must be an http(s):// or ipfs:// URL",
     },
     {
       name: "should fail when an artifact is missing",
-      script: `circom:prove $proof --wasm ${WASM_URL} --zkey https://zk.test/missing/final.zkey --inputs [[a 1] [b 2]]`,
+      script: `circom:prove --wasm ${WASM_URL} --zkey https://zk.test/missing/final.zkey --inputs [[a 1] [b 2]] > $proof`,
       error: "404",
     },
     {
@@ -276,7 +276,7 @@ describe("Circom > commands > prove > box", () => {
 
   it("shows one box, named after the circuit", async () => {
     const { last, ids, error } = await prove(
-      `${MULTIPLIER_HEREDOC}\ncircom:prove $proof --circom $src --ptau dev --system plonk --inputs [a:3 b:11]`,
+      `${MULTIPLIER_HEREDOC}\ncircom:prove --circom $src --ptau dev --system plonk --inputs [a:3 b:11] > $proof`,
     );
     expect(error).to.equal(undefined);
     expect(ids.size).to.equal(1);
@@ -293,7 +293,7 @@ describe("Circom > commands > prove > box", () => {
 
   it("fails in it, in plain words when the inputs do not fit", async () => {
     const wrong = await prove(
-      `${MULTIPLIER_HEREDOC.replace("c <== a * b;", "c <== a * b;\n    a === 3;")}\ncircom:prove $proof --circom $src --ptau dev --system plonk --inputs [a:4 b:11]`,
+      `${MULTIPLIER_HEREDOC.replace("c <== a * b;", "c <== a * b;\n    a === 3;")}\ncircom:prove --circom $src --ptau dev --system plonk --inputs [a:4 b:11] > $proof`,
     );
     expect(wrong.error?.message).to.contain("proving failed");
     expect(wrong.last).to.include({
@@ -301,7 +301,7 @@ describe("Circom > commands > prove > box", () => {
       detail: "The inputs do not satisfy the circuit",
     });
     const missing = await prove(
-      `circom:prove $proof --wasm ${WASM_URL} --zkey https://zk.test/missing/final.zkey --inputs [a:1 b:2]`,
+      `circom:prove --wasm ${WASM_URL} --zkey https://zk.test/missing/final.zkey --inputs [a:1 b:2] > $proof`,
     );
     expect(missing.last).to.include({
       state: "failed",

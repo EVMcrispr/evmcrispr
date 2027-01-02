@@ -49,6 +49,9 @@ export interface ReadHints {
    *  own error (e.g. revertData's UnexpectedRevertData) rather than a
    *  flat ConstraintFailed. */
   validOf?: InputParam;
+  /** When this param is `|left - right| <= delta` (`@near!`), its values:
+   *  asserted by itself it is judged as a range. */
+  nearOf?: { left: Scalar; right: Scalar; delta: Scalar };
   /** When this param is `mul(a, b)` over unsigned operands, the
    *  operand params — lets a following division fuse into one 512-bit
    *  `mulDiv(a, b, d)` read instead of div(mul(a, b), d), which would

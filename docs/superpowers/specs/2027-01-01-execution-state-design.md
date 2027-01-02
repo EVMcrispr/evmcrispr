@@ -98,7 +98,7 @@ disabled. In a local test with a mock vault issuing one share per unit,
 the following script exposed a difference between preparation and Revm.
 
 ```evml
-vault:deposit 80 into $vault --no-approve true
+vault:deposit 80 into $vault --allowance keep
 vault:redeem max of $vault
 ```
 
@@ -906,7 +906,7 @@ that box and any existing observer in the same scope. There is no separate
 Hovering over a variable that holds a task reference shows its plain
 value when available and the task's box. Hovering over the command that
 started the task shows the box alongside its documentation, even when
-the script omitted `=>`. Before execution, keep the usual documentation.
+the script omitted `>`. Before execution, keep the usual documentation.
 Reuse the console's [EntryCard](../../../packages/editor/src/console/EntryCard.tsx)
 so progress, failures and simulation labels agree across both views.
 
@@ -983,9 +983,9 @@ waits for settlement. The reference stays usable for subsequent reads.
 
 ```evml
 load cow [@order]
-cow:sell 100e18 $dai to $weth --min 0.04e18 => [$order]
+cow:sell 100e18 $dai to $weth --min 0.04e18 > $order
 set [$status $result] @order($order)
-wait for $order => [$spent $received]
+wait for $order > $spent $received
 ```
 
 Proposed result shape for spot orders: `[spent received]` in base units
@@ -998,17 +998,17 @@ before unpacking the result.
 
 | Source | Success | Required failure | Optional failure |
 | --- | --- | --- | --- |
-| Command | `=> [slots]` | `=!>` | `=?!>` |
-| Contract call | `-> [slots]` | `-!>` | `-?!>` |
+| Command | `> slots` | `!>` | `?!>` |
+| Contract call | `-> Event [slots]` | `-!>` | `-?!>` |
 
 Replace the unreleased refusal arrows `-/>` and `-?/>` directly with
-`=!>` and `=?!>`. Preserve refusal matching and the existing event and
+`!>` and `?!>`. Preserve refusal matching and the existing event and
 transaction hash captures. The command declares its outputs independently
 of any underlying contract's ABI.
 
 Report a background failure in the original task and run summary. Allow
 independent work to continue. A strict `wait for` stops the script on failure.
-Use `=>` to bind the successful result without a separate status check.
+Use `>` to bind the successful result without a separate status check.
 Keep `set` unchanged. Allow ordinary result captures for task waits
 outside smart blocks. Duration waits still produce no result.
 
@@ -1019,9 +1019,9 @@ and `Timeout` on `wait for` and use the command refusal captures. Keep
 
 ```evml
 sim:fork (
-  cow:sell 100e18 $dai to $weth --min 0.04e18 => [$order]
+  cow:sell 100e18 $dai to $weth --min 0.04e18 > $order
   sim:trigger $order expire
-  wait for $order => [_ $received] =?!> Expired $expired
+  wait for $order > _ $received ?!> Expired $expired
   if $expired (
     print "Order expired"
   ) else (
@@ -1033,7 +1033,7 @@ sim:fork (
 On success, bind the result and set `$expired` to false. On expiry, set
 it to true and make the success slots unavailable, even if a name held
 a value from a previous iteration. Other failures propagate. To assert
-expiry in a test, write `wait for $order =!> Expired`. This fails if the
+expiry in a test, write `wait for $order !> Expired`. This fails if the
 order succeeds or the refusal has a different cause.
 
 A timeout ends one wait. The task can still succeed later. An
@@ -1156,18 +1156,21 @@ can execute immediately. Use receipt evidence for conditional execution.
 Apply the following rules in the [SDK approval helper](../../../packages/sdk/src/onchain/approvals.ts)
 when a call consumes an ERC-20 allowance as it executes.
 
-| Context | How to approve a spend |
-| --- | --- |
-| Standalone command | Read the allowance through `module.getClient()`. During preparation this includes earlier complete transactions. Skip approval when sufficient, otherwise approve the amount required. |
-| Ordinary atomic batch | Use the same allowance check against the projected state after earlier calls. Skip approval when sufficient, otherwise approve the amount required. |
-| Smart batch | Capture the required amount once. Test the allowance on-chain at the spending step. Approve only when insufficient and use the same amount for the spend. |
+The owner decided on 2027-01-01 that a command adds what it spends to the
+allowance, also when there is enough: what was there may be for something
+else, and after the spend it is as it was. `--allowance` says so:
 
-Keep explicit exact-allowance requests and `--no-approve` intact. Use the
+| `--allowance` | What the command does |
+| --- | --- |
+| `increase` (default) | Adds the amount spent. Calls `increaseAllowance` when the token has it, else approves the sum, which an ordinary batch or a proposal fixes at preparation and a smart batch computes at the spending step. Leaves an unlimited allowance alone. |
+| `exact` | Makes the allowance the amount spent plus what open orders of the script reserve. |
+| An amount | Makes the allowance that amount. Refused when it is less than the amount spent. |
+| `unlimited` | Makes the allowance unlimited, and sends nothing when it is. |
+| `keep` | Sends no approval and no reset. |
+
+Use the
 allowance at the spending step to decide whether a token needs a zero
 reset before replacement. Show the approvals in transaction review.
-In an ordinary batch this decision is fixed at preparation. A subsequent
-external spend can still exhaust the allowance before execution. Use
-a smart batch when the decision must reflect the allowance at execution.
 
 ### Allowance reservations for deferred spending
 
@@ -1183,19 +1186,16 @@ on the task. It neither changes the value returned by `allowance` nor
 predicts a token transfer.
 
 For example, two open CoW orders selling 100 and 200 DAI through the
-same relayer require 300 DAI of allowance. If the relayer already has
-250, the automatic approval targets 300. If it has 400, a standalone
-command needs no approval. Do not add the existing allowance to the
-required amount. For an immediate spend sharing this key, include the
-outstanding reservations when calculating how much the spend needs
-to leave available.
+same relayer require 300 DAI of allowance. By default each adds its own
+amount, so nothing has to be reserved. With `--allowance exact` the second
+one includes the outstanding reservation and approves 300.
 
-`--no-approve` skips the current command's approval and any related
+`--allowance keep` skips the current command's approval and any related
 zero reset. A successfully registered task still reserves its full
 outstanding amount. For example, with 100 DAI already approved, a
-100 DAI order using `--no-approve true` sends no approval. If that order
-remains open, a subsequent 200 DAI order with automatic approvals
-enabled requests 300 DAI for the shared relayer. Show that full amount
+100 DAI order using `--allowance keep` sends no approval. If that order
+remains open, a subsequent 200 DAI order with `--allowance exact`
+requests 300 DAI for the shared relayer, and one without adds 200. Show that full amount
 in the second command's review.
 
 Use the [Safe TWAP accounting](../../../modules/cow/src/twap/safe.ts)
@@ -1272,11 +1272,11 @@ batch, and a fully locked position.
 ### Live command outputs
 
 A command can bind a value it computes on-chain directly to a
-`=> [$variable!]`. Apply the same snapshot and scope rules as
+`> $variable!`. Apply the same snapshot and scope rules as
 `set $variable! …`. Subsequent steps see the assigned value even if the
 inputs later change. The binding ends with its smart block or narrower
 scope. A live output must never become a guessed preparation-time value.
-Keep ordinary bindings for fixed results and `-> [$result!]` for values
+Keep ordinary bindings for fixed results and `> $result!` for values
 returned by contract calls.
 
 Share assignment logic with `set` in the SDK. Preserve the output
@@ -1302,7 +1302,7 @@ amount path. Verify the registration event against the expected contract,
 Safe, handler, salt and schedule before publishing the actual order hash
 and starting the watcher. A proposal alone has no registration receipt.
 
-In `cow:twap max … => [$order!]`, compute the live hash from the same parameters
+In `cow:twap max … > $order!`, compute the live hash from the same parameters
 used to register the order. The smart block can use `$order!` immediately.
 Afterward the verified event provides the confirmed reference. Keep the
 ordinary `$order` output for fixed orders. Test a balance change between
@@ -1312,19 +1312,19 @@ escape its scope.
 
 ## Command output migration
 
-Move the positional output variable to `=> [slots]` after the arguments,
+Move the positional output variable to `> slots` after the arguments,
 options and block. Preserve each output's type, availability and meaning.
 Keep `set`, loop variables, event captures, transaction hashes and contract
 return captures unchanged. Examples show the new spelling.
 
 ```evml
-sign "hello" => [$signature]
-contracts:deploy $bytecode => [$contract]
-ens:create-resolver => [$resolver]
+sign "hello" > $signature
+contracts:deploy $bytecode > $contract
+ens:create-resolver > $resolver
 safe:propose-offline $safe (
   token:transfer 100 $token to $recipient
-) => [$unsigned]
-safe:confirm-offline $safe $unsigned => [$signed]
+) > $unsigned
+safe:confirm-offline $safe $unsigned > $signed
 ```
 
 ### Existing outputs
@@ -1630,21 +1630,19 @@ tasks and performance shortcuts are outside this work.
   80 in the one-to-one vault fixture and redeem `max`. Check the encoded
   redemption for both initial balances above. Repeat with a direct
   `exec` credit and verify the source chain remains unchanged.
-- Spend 80 twice with initial allowance 100. Check one approval for 80
-  before the second spend in standalone, ordinary and smart execution.
-  Start with 160 and check neither spend issues an approval. Repeat with
-  a reset-required token and `--no-approve`. Count resets separately.
-  Reduce the allowance from 160 to 100 after preparing the batch. Check
-  the ordinary calls remain fixed and the smart batch adapts.
-- Register two deferred spends of 100 and 200 against allowance 250.
+- Spend 80 twice from several initial allowances. Check two approvals and
+  an unchanged allowance at the end, in ordinary and smart execution.
+  Repeat with a reset-required token, one with `increaseAllowance`, an
+  unlimited allowance, `--allowance exact` and `--allowance keep`.
+- Register two deferred spends of 100 and 200 with `--allowance exact`.
   Check an approval for 300, unchanged allowance reads before execution
   and no double counting on repeated lookup. Change each key field in
   turn to verify isolation. Settle the first order in a child and cancel
   the second. Check that the parent still reserves 300. Repeat with a
   failed registration, an unexecuted proposal and a timed-out wait.
-- Start with allowance 100. Place the 100 order with `--no-approve true`
+- Start with allowance 100. Place the 100 order with `--allowance keep`
   and check it emits neither a reset nor an approval. Check that the
-  automatic 200 order then approves 300. Reverse the order of the
+  `--allowance exact` 200 order then approves 300. Reverse the order of the
   commands and check that the opted-out command still emits neither
   call, even when the remaining allowance cannot cover both orders.
   If the opted-out registration fails, retain no reservation for it.

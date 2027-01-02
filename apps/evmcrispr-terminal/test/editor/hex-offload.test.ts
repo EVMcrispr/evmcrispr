@@ -29,7 +29,7 @@ describe("isOffloadableHex", () => {
 
   test("rejects non-hex and embedded hex", () => {
     expect(isOffloadableHex("hello")).toBe(false);
-    expect(isOffloadableHex(`contracts:deploy $c ${hexOfBytes(100)}`)).toBe(
+    expect(isOffloadableHex(`contracts:deploy ${hexOfBytes(100)} > $c`)).toBe(
       false,
     );
     expect(isOffloadableHex(`0x${"zz".repeat(100)}`)).toBe(false);

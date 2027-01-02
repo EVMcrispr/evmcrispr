@@ -58,7 +58,7 @@ load safe
 
 set $safe 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 
-assert @safe:fallbackHandler!($safe) == @safe:fallbackHandler($safe) "fallback handler changed"
+assert [@safe:fallbackHandler!($safe) == @safe:fallbackHandler($safe)] --because "the handler answers in the name of the Safe"
 ```
 
 ## See Also

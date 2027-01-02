@@ -80,9 +80,11 @@ fn revert_returns_revert_data() {
     assert!(data.ends_with("42"), "revert data carries memory: {data}");
     assert_eq!(data.len(), 2 + 64);
 
-    let overridden = format!(r#"{{"from":"{ALICE}","to":"{CONTRACT}","nonce":"0x7"}}"#);
-    assert_eq!(parse(f.transact(&overridden))["kind"], "revert");
-    assert_eq!(parse(f.get_nonce(ALICE))["value"], "0x0");
+    // It is in its block all the same, and a call is not.
+    assert!(env["gasUsed"].as_u64().unwrap() > 21_000);
+    assert_eq!(parse(f.get_nonce(ALICE))["value"], "0x1");
+    assert_eq!(parse(f.call(&tx(ALICE, CONTRACT, "0x")))["kind"], "revert");
+    assert_eq!(parse(f.get_nonce(ALICE))["value"], "0x1");
 }
 
 #[test]
@@ -101,20 +103,20 @@ fn create_deploys_at_account_nonce() {
 }
 
 #[test]
-fn create_honors_explicit_nonce_override() {
+fn create_deploys_at_a_nonce_set_before() {
     let mut f = fork();
     seed_eoa(&mut f, ALICE, ONE_ETH); // account nonce 0
     let alice = ALICE.parse::<Address>().unwrap();
     let created = alice.create(9);
     seed_eoa(&mut f, &format!("{created:?}"), "0x0");
 
-    let tx_json = format!(r#"{{"from":"{ALICE}","data":"{INITCODE}","nonce":"0x9"}}"#);
+    assert_eq!(parse(f.set_nonce(ALICE, 9))["kind"], "ok");
+    let tx_json = format!(r#"{{"from":"{ALICE}","data":"{INITCODE}"}}"#);
     let env = parse(f.transact(&tx_json));
     assert_eq!(env["kind"], "success", "{env}");
     assert_eq!(parse(f.get_code(&format!("{created:?}")))["value"], RUNTIME);
 
-    // The override becomes the account nonce: the next CREATE without an
-    // override continues from 10.
+    // The next one continues from 10.
     let next = alice.create(10);
     seed_eoa(&mut f, &format!("{next:?}"), "0x0");
     let tx_json = format!(r#"{{"from":"{ALICE}","data":"{INITCODE}"}}"#);
@@ -242,16 +244,13 @@ fn cheatcodes_mutate_cached_state() {
 }
 
 #[test]
-fn mine_and_increase_time_shift_block_context() {
+fn set_block_moves_the_block_context() {
     let mut f = fork();
     seed_eoa(&mut f, ALICE, ONE_ETH);
     // TIMESTAMP PUSH1 0 MSTORE NUMBER PUSH1 32 MSTORE PUSH1 64 PUSH1 0 RETURN
     seed_contract(&mut f, CONTRACT, "0x426000524360205260406000f3");
 
-    assert_eq!(f.block_number(), BLOCK);
-    f.mine(3);
-    f.increase_time(3600);
-    assert_eq!(f.block_number(), BLOCK + 3);
+    f.set_block(BLOCK + 3, TS + 3600);
 
     let env = parse(f.call(&tx(ALICE, CONTRACT, "0x")));
     assert_eq!(env["kind"], "success", "{env}");

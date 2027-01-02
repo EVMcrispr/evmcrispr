@@ -11,8 +11,8 @@ These observations can differ.
 | `@get(…)`, `$c::{f()(uint256)}` | While interpreting the command | Concrete decoded value |
 | `$c::!{f()(uint256)}`, `@balance!(…)` | When the compiled operand is resolved | Typed live read |
 | `set $x <live value>` in a smart block | At the assignment step | Snapshot usable later in that plan |
-| `exec … -> [$x]` | When that smart call returns | Typed output reference |
-| `exec … -> Event [$x]`, `$> $tx` | After dispatch and receipt collection | User binding for later script commands |
+| `exec … > $x` | When that smart call returns | Typed output reference |
+| `exec … -> Event [$x]`, `-> $tx` | After dispatch and receipt collection | User binding for later script commands |
 
 ## 1. Run protocol
 
@@ -133,7 +133,7 @@ retains its text kind even if it looks like hex. Hash both as UTF-8.
 | --- | --- |
 | `exec target "f(inputs)" args…` | Typed call with `to`, selector and ABI data. A human-readable signature can include `function` and `returns (…)` |
 | `send [to] [--data bytes] [--value wei]` | Raw call. Require a target or data. No target denotes creation. Omit empty data |
-| `sign $v message` or `sign $v --typed json` | Require wallet dispatch, exactly one message form and no simulation. Request `personal_sign` or `eth_signTypedData_v4` and bind the returned signature |
+| `sign message > $v` or `sign --typed json > $v` | Require wallet dispatch, exactly one message form and no simulation. Request `personal_sign` or `eth_signTypedData_v4` and bind the returned signature |
 | `wait duration` | Terminal wait action in seconds. A fork can advance its clock |
 
 Both `exec` and `send` accept `--value`, `--gas`, `--max-fee-per-gas`,
@@ -183,7 +183,7 @@ set $token 0x1111111111111111111111111111111111111111
 batch (
   set $before $token::{balanceOf(address)(uint256) @me}
   exec $token "mint(address,uint256)" @me 1
-  assert $token::!{balanceOf(address)(uint256) @me} > $before
+  assert [$token::!{balanceOf(address)(uint256) @me} > $before]
 )
 ```
 
@@ -202,7 +202,7 @@ plan produces one `smartBatch` action. The standard batch route is
 
 ```evml
 batch !(
-  exec @me "f() returns (uint256)" -> [$x]
+  exec @me "f() returns (uint256)" > $x
   exec @me "g(uint256)" $x
 )
 ```
@@ -237,7 +237,7 @@ number when constructing the plan.
    read expression at a later step can see different state. For smart ABI
    arguments an all-named array literal builds a field object for tuple
    encoding. Ordinary off-chain records use ordered pairs.
-5. `-> [slots]` selects the command's designated primary typed call, or
+5. `> slots` selects the command's designated primary typed call, or
    its sole call if unambiguous. Require declared, nonempty, entirely
    static ABI outputs. Reject raw calls, delegatecalls, conditional
    output capture and excess slots. Nested slots require a static tuple
@@ -270,9 +270,12 @@ from 1 through 256. Exceeding it reverts the plan.
 
 ## 5. Assertions
 
-`assert predicate` requires a live boolean. The comparison form is
-`assert left op right [message] [--delta tolerance]`. Wrap additional
-infix operations in `@calc!` or `@bool!`.
+`assert predicate` requires a live boolean. A condition is written in
+brackets: `assert [left op right] [--because reason]`, or
+comparisons joined with `and`, `or`, `xor` and prefix `not`. Values and
+operators take turns, so the place of a word says what it is, with quotes
+or without. A list inside the brackets is a list, never a condition. The
+comparison without brackets is deprecated. Write arithmetic in `@calc!`.
 Reject a plain `::` read in the compiled expression. To freeze an earlier
 read, use an ordinary `set` first.
 
@@ -280,15 +283,14 @@ read, use an ordinary `set` first.
   recursively. Check known values immediately without producing an action.
   Inside a live branch, enforce the check only if that branch runs. Lists
   can contain live scalar reads. Compare corresponding elements and require
-  all to match, negating the combined result for `!=`. Other operators
-  require a live operand.
+  all to match, negating the combined result for `!=`.
 - A fixed or dynamic ABI array can be compared with a list whose length
   is known when the script is built. The list can contain live values.
   Validate the array and compare lengths before indexing. A missing
   element makes the lists unequal. A malformed return fails the read,
   even for `!=`. Apply the same rules to nested arrays.
 - Compare a tuple or multiple return values as a list in ABI order.
-  For example, `assert $vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]`
+  For example, `assert [$vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]]`
   checks all three fields, including the nested array. A different field
   count makes the lists unequal. Validate the entire return even when
   the lengths differ. Use a lens to compare just one field.
@@ -322,7 +324,7 @@ read, use an ordinary `set` first.
   at runtime, both branches must agree on element types and encoding.
 - Mirror a comparison with a constant on the left so the live operand is
   the subject. Reverse ordering operators when swapping. Numbers support
-  `== != > >= < <= ~=`. Booleans, addresses, bytes32, strings and dynamic
+  `== != > >= < <=`. Booleans, addresses, bytes32, strings and dynamic
   bytes support `== !=`. Check the expected category. Compare dynamic
   strings and bytes by the digest of their decoded payload. Two live
   operands use a typed comparison whose result must be true.
@@ -335,7 +337,8 @@ read, use an ordinary `set` first.
   A negative signed value is below every unsigned value. An unsigned
   value above `int256.max` exceeds every signed value. Even when a bound
   determines the result, resolve and validate the live operand.
-- `~=` means inclusive absolute difference at most `--delta`. Require a
+- `@near!(a b delta)` means inclusive absolute difference at most `delta`. The
+  older `a ~= b --delta d` is the same, and deprecated. Require a
   nonnegative whole tolerance in base units after scaling. The compiler
   also accepts two live numeric sides or a live tolerance, compiling an
   absolute difference and a comparison with a guarded tolerance.
@@ -374,10 +377,10 @@ parenthesis. Textual order across families does not change phase order.
 
 | Clause | Observation |
 | --- | --- |
-| `-> [$x _]` | Smart return words, described above |
+| `> $x _` | Smart return words, described above |
 | `-> [emitter:]Event[(types)][#n] [slots]` | Decoded log at zero-based occurrence `n`, default first |
-| `$> $id`, `$*> $ids` | Last available transaction hash, or all in dispatch order |
-| `-/> failure`, `-?/> failure` | Required or optional refusal while composing the line |
+| `-> $id`, `-*> $ids` | Last available transaction hash, or all in dispatch order |
+| `!> failure`, `?!> failure` | Required or optional refusal while composing the line |
 | `-!> failure`, `-?!> failure` | Required or optional on-chain revert during dispatch |
 
 ### Structural checks

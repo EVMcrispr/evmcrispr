@@ -114,13 +114,14 @@ const fork = defineCommand({
   description: "simulates its block",
   args: [{ name: "block", type: "block", description: "block" }],
   async run(module, { block }, { interpreters }) {
+    const end = module.context.simulationBoxes!();
     try {
       await interpreters.interpretNode(block as BlockExpressionNode, {
         actionCallback: async () => ({ status: "success", blockNumber: 1n }),
         simulation: true,
       });
     } finally {
-      await module.context.endSimulatedBoxes?.("Simulation ended");
+      await end("Simulation ended");
     }
   },
 });
@@ -860,7 +861,7 @@ describe("Interpreter - status boxes", () => {
   it("captures all receipts behind a wallet batch even when only the last hash was reported", async () => {
     const hashes = [`0x${"aa".repeat(32)}`, `0x${"bb".repeat(32)}`] as const;
     const { interpreter, done } = run(
-      `batch (\n${EXEC}\n${EXEC}\n) $> $id $*> $ids`,
+      `batch (\n${EXEC}\n${EXEC}\n) -> $id -*> $ids`,
       async (_action, report) => {
         report?.sent(hashes[1]);
         return { status: "success", transactionHashes: hashes, logs: [] };
@@ -887,7 +888,7 @@ describe("Interpreter - status boxes", () => {
           report?.sent(hash);
         return result;
       };
-      const { interpreter, done } = run(`${EXEC} $> $id`, callback);
+      const { interpreter, done } = run(`${EXEC} -> $id`, callback);
       await done;
       expect(interpreter.getBinding("$id", BindingsSpace.USER)).toBe(hash);
       await run("load stub\nstub:create", callback).done;
@@ -963,7 +964,7 @@ describe("Interpreter - status boxes", () => {
   });
 
   it("refuses a malformed receipt hash in a transaction capture", async () => {
-    const { done } = run(`${EXEC} $> $id`, async () => ({
+    const { done } = run(`${EXEC} -> $id`, async () => ({
       transactionHash: "0x01",
     }));
     await expect(done).rejects.toThrow("transaction hash");
@@ -1017,7 +1018,7 @@ describe("Interpreter - status boxes", () => {
     for (const command of ["create", "ask"]) {
       let calls = 0;
       const { done } = run(
-        `load stub\nstub:${command} -?/> $refused\n${EXEC}`,
+        `load stub\nstub:${command} ?!> $refused\n${EXEC}`,
         async () => {
           calls++;
           if (command === "ask") throw new Error("wallet rejected");
@@ -1248,7 +1249,7 @@ describe("Interpreter - status boxes", () => {
 
     it("in a row share one box, each as the script writes it", async () => {
       const { done, snapshots, lines } = run(
-        `assert ${READ} >= 5\nset $floor 7\nassert ${READ}   >=   $floor "Too few"`,
+        `assert [${READ} >= 5]\nset $floor 7\nassert [${READ}   >=   $floor] --because "it pays the rent"`,
         passes,
       );
       await done;
@@ -1278,7 +1279,7 @@ describe("Interpreter - status boxes", () => {
 
     it("another command between them ends the box where it stands", async () => {
       const { done, snapshots } = run(
-        `assert ${READ} >= 5\nprint "hi"\nassert ${READ} >= 6`,
+        `assert [${READ} >= 5]\nprint "hi"\nassert [${READ} >= 6]`,
         passes,
       );
       await done;
@@ -1290,7 +1291,7 @@ describe("Interpreter - status boxes", () => {
     it("one that fails ends the box with its reason", async () => {
       let calls = 0;
       const { done, snapshots } = run(
-        `assert ${READ} >= 5\nassert ${READ} >= 6`,
+        `assert [${READ} >= 5]\nassert [${READ} >= 6]`,
         async () => {
           if (++calls === 2) throw new Error("Assertion failed: Too few");
         },
@@ -1303,8 +1304,29 @@ describe("Interpreter - status boxes", () => {
       });
     });
 
+    it("says the condition and why it must hold, the box only why", async () => {
+      const sent: string[] = [];
+      const { done, snapshots } = run(
+        `assert [${READ} >= 5] --because "it pays the rent"`,
+        async (action) => {
+          const { failure } = action as { failure: string };
+          sent.push(failure);
+          throw new Error(`Assertion failed: ${failure}`);
+        },
+      );
+      await expect(done).rejects.toThrow(
+        `Assertion failed: ${READ} >= 5, because it pays the rent`,
+      );
+      expect(sent).toEqual([`${READ} >= 5, because it pays the rent`]);
+      expect(snapshots.at(-1)).toMatchObject({
+        state: "failed",
+        detail: "It pays the rent",
+        steps: [{ state: "failed", title: `${READ} >= 5` }],
+      });
+    });
+
     it("a contract's own text stays text in the box", async () => {
-      const { done, snapshots } = run(`assert ${READ} >= 5`, async () => {
+      const { done, snapshots } = run(`assert [${READ} >= 5]`, async () => {
         throw new Error("Assertion failed: [Claim](https://evil.example)");
       });
       await expect(done).rejects.toThrow();
@@ -1314,7 +1336,7 @@ describe("Interpreter - status boxes", () => {
 
     it("what fails after them does not fail them", async () => {
       const { done, snapshots } = run(
-        `assert ${READ} >= 5\nset $x @nope()`,
+        `assert [${READ} >= 5]\nset $x @nope()`,
         passes,
       );
       await expect(done).rejects.toThrow();
@@ -1327,7 +1349,7 @@ describe("Interpreter - status boxes", () => {
     it("a cancel while one is checked cancels the box", async () => {
       const controller = new AbortController();
       const { done, snapshots } = run(
-        `assert ${READ} >= 5`,
+        `assert [${READ} >= 5]`,
         () => {
           controller.abort();
           return new Promise(() => {});
@@ -1343,7 +1365,7 @@ describe("Interpreter - status boxes", () => {
 
     it("simulated, they open no box", async () => {
       const { done, snapshots } = run(
-        `load stub\nstub:fork (\n  assert ${READ} >= 5\n)`,
+        `load stub\nstub:fork (\n  assert [${READ} >= 5]\n)`,
         passes,
       );
       await done;

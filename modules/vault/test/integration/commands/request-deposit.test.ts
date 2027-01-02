@@ -24,6 +24,14 @@ const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ]);
 
+// These tokens have `increaseAllowance`, so that is what is sent.
+const allowanceAbi = [
+  ...erc20Abi,
+  ...parseAbi([
+    "function increaseAllowance(address spender, uint256 addedValue) returns (bool)",
+  ]),
+];
+
 const AMOUNT = 1000n * 10n ** 6n;
 
 function decodeRequestDeposit(action: any) {
@@ -55,10 +63,9 @@ vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT}`,
         expect((approve.to as string).toLowerCase()).to.eq(
           USDC_MAINNET.toLowerCase(),
         );
-        const { args: approvalArgs = [] } = decodeFunctionData({
-          abi: erc20Abi,
-          data: approve.data,
-        });
+        const { functionName: approval, args: approvalArgs = [] } =
+          decodeFunctionData({ abi: allowanceAbi, data: approve.data });
+        expect(approval).to.eq("increaseAllowance");
         expect((approvalArgs[0] as string).toLowerCase()).to.eq(
           CENTRIFUGE_JTRSY_VAULT.toLowerCase(),
         );
@@ -93,9 +100,9 @@ vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT} --controller ${SOME_
       },
     },
     {
-      name: "skips the approve action with --no-approve true",
+      name: "skips the approve action with --allowance keep",
       script: `switch mainnet
-vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT} --no-approve true`,
+vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT} --allowance keep`,
       validate: (actions) => {
         const acts = txs(actions);
         expect(acts).to.have.length(1);
@@ -110,8 +117,8 @@ vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT} --no-approve true`,
 load contracts
 sim:fork --using anvil (
   sim:set-balance @me 20000e18
-  contracts:deploy $share ${MOCK_SHARE_BYTECODE}
-  contracts:deploy $vault ${MOCK_ERC7540_BYTECODE} --constructor constructor(address,address) --constructor-args [${WXDAI} $share]
+  contracts:deploy ${MOCK_SHARE_BYTECODE} > $share
+  contracts:deploy ${MOCK_ERC7540_BYTECODE} --constructor constructor(address,address) --constructor-args [${WXDAI} $share] > $vault
   exec ${WXDAI} deposit() --value 10000e18
   vault:request-deposit 5000e18 into $vault
   sim:expect @bool(@vault:pendingDeposit($vault) == 5000e18)

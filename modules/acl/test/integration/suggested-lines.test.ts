@@ -81,25 +81,25 @@ test("what acl events suggest runs as a script and holds against the views read"
   );
   expect(shown(out)).toMatchInlineSnapshot(`
     "defaultAdminDelayChangeScheduled
-      assert $contract::!{pendingDefaultAdminDelay()(uint48,uint48)}[$ _] == 600
+      assert [$contract::!{pendingDefaultAdminDelay()(uint48,uint48)}[$ _] == 600]
       The pending default admin delay of 0x0000...C101 is 600 seconds
     defaultAdminTransferScheduled
-      assert @acl:pendingDefaultAdmin!($contract) == $pendingAdmin
+      assert [@acl:pendingDefaultAdmin!($contract) == $pendingAdmin]
       0x0000...c104 is the pending default admin of 0x0000...C101
     managerRoleGranted
-      assert @acl:hasRole!($contract 7 $account) == true
+      assert [@acl:hasRole!($contract 7 $account) == true]
       0x0000...11cE is a member of role 7 on 0x0000...C101
     ownershipTransferStarted
-      assert @acl:pendingOwner!($contract) == $pendingOwner
+      assert [@acl:pendingOwner!($contract) == $pendingOwner]
       0x0000...c103 is the pending owner of 0x0000...C101
     ownershipTransferred
-      assert @acl:owner!($contract) == $owner
+      assert [@acl:owner!($contract) == $owner]
       0x0000...C101 is owned by 0x0000...C102
     roleAdminChanged
-      assert @acl:roleAdmin!($contract 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6) == 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6
+      assert [@acl:roleAdmin!($contract 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6) == 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6]
       The admin role of a role on 0x0000...C101 is the one that was set
     roleGranted
-      assert @acl:hasRole!($contract 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6 $account) == true
+      assert [@acl:hasRole!($contract 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6 $account) == true]
       0x0000...11cE holds the role it was granted on 0x0000...C101"
   `);
   const revoked = await suggestionsHold(
@@ -118,10 +118,10 @@ test("what acl events suggest runs as a script and holds against the views read"
   );
   expect(shown(revoked)).toMatchInlineSnapshot(`
     "managerRoleRevoked
-      assert @acl:hasRole!($contract 7 $account) == false
+      assert [@acl:hasRole!($contract 7 $account) == false]
       0x0000...11cE is no longer a member of role 7 on 0x0000...C101
     roleRevoked
-      assert @acl:hasRole!($contract 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6 $account) == false
+      assert [@acl:hasRole!($contract 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6 $account) == false]
       0x0000...11cE no longer holds the role revoked on 0x0000...C101"
   `);
   expect(new Set([...out, ...revoked].map((s) => s.event))).toEqual(

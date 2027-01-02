@@ -40,7 +40,7 @@ batch (
 
 ## Revert Captures on Batches
 
-Revert captures on a batch catch the combined transaction revert. They belong on the batch command: the transaction is sent after the block is composed, so `-!>` / `-?!>` inside the block are refused. A line inside the block captures its own build-time refusal with `-/>` / `-?/>`.
+Revert captures on a batch catch the combined transaction revert. They belong on the batch command: the transaction is sent after the block is composed, so `-!>` / `-?!>` inside the block are refused. A line inside the block captures its own build-time refusal with `!>` / `?!>`.
 
 ```evml
 set $token 0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb

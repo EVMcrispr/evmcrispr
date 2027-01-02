@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, it } from "bun:test";
 import {
   type Action,
   type BatchedAction,
+  BindingsSpace,
   isTransactionAction,
   isWalletAction,
 } from "@evmcrispr/sdk";
@@ -29,6 +30,7 @@ import {
   encodePacked,
   hashTypedData,
   keccak256,
+  maxUint256,
   parseAbi,
   toFunctionSelector,
   toHex,
@@ -163,7 +165,7 @@ describeCommand("sell (no wallet)", {
     {
       name: "should be rejected inside a batch",
       script: `batch (
-  cow:sell 100e18 ${WXDAI} to ${GNO} --min 1
+  cow:sell 100e18 ${WXDAI} to ${GNO} --min 1 --async true
 )`,
       error: "cannot run inside a batch",
     },
@@ -271,12 +273,67 @@ describe("Cow > commands > sell > with wallet", () => {
     });
   }
 
+  it("gives what the orderbook says was traded", async () => {
+    cowOrderWatchTiming.every = 10;
+    try {
+      const { evm, actionCallback } = createRunner();
+      await evm.interpret(
+        `load cow
+cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 > $order $spent $received
+set [$status [$sold $bought]] @cow:order($order)`,
+        actionCallback,
+      );
+      const value = (name: string) =>
+        String(evm.getBinding(name, BindingsSpace.USER));
+      expect(value("$spent")).to.eq(String(AMOUNT));
+      expect(value("$received")).to.eq(String(5n * 10n ** 17n));
+      expect(value("$status")).to.eq("filled");
+      expect(value("$bought")).to.eq(String(5n * 10n ** 17n));
+    } finally {
+      cowOrderWatchTiming.every = 15_000;
+    }
+  });
+
+  it("stops the script when nobody fills it in time, unless the line captures it", async () => {
+    cowOrderWatchTiming.every = 10;
+    server.use(
+      http.get("https://api.cow.fi/xdai/api/v1/orders/:uid", () =>
+        HttpResponse.json({
+          status: "expired",
+          executedSellAmount: "0",
+          executedBuyAmount: "0",
+        }),
+      ),
+    );
+    const order = `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`;
+    try {
+      const stopped = createRunner();
+      const message = await stopped.evm
+        .interpret(`${order}\nset $after 1`, stopped.actionCallback)
+        .then(
+          () => "",
+          (e: Error) => e.message,
+        );
+      expect(message).to.match(/expired/i);
+      const captured = createRunner();
+      await captured.evm.interpret(
+        `${order} ?!> Expired $expired`,
+        captured.actionCallback,
+      );
+      expect(
+        String(captured.evm.getBinding("$expired", BindingsSpace.USER)),
+      ).to.eq("true");
+    } finally {
+      cowOrderWatchTiming.every = 15_000;
+    }
+  });
+
   it("refuses to follow another order after a wallet signature", async () => {
     server.resetHandlers(); // The shared mock always returns an unrelated uid.
     const { evm, actionCallback } = createRunner();
     const error = await evm
       .interpret(
-        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --no-approve true`,
+        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --allowance keep`,
         actionCallback,
       )
       .then(
@@ -291,7 +348,10 @@ describe("Cow > commands > sell > with wallet", () => {
     it(`stops when the deadline expires during the ${delay}`, async () => {
       const { evm, actionCallback, events, account } = createRunner();
       const client = getPublicClient();
-      await revokeRelayer(account.address, delay === "approval" ? 0n : AMOUNT);
+      await revokeRelayer(
+        account.address,
+        delay === "approval" ? 0n : maxUint256,
+      );
       const deadline = (await client.getBlock()).timestamp + 120n;
       const error = await evm
         .interpret(
@@ -340,7 +400,7 @@ describe("Cow > commands > sell > with wallet", () => {
     const { evm, actionCallback, events } = createRunner();
     const error = await evm
       .interpret(
-        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --no-approve true`,
+        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --allowance keep`,
         actionCallback,
       )
       .then(
@@ -510,9 +570,9 @@ cow:sell 100e18 ${WXDAI} to ${GNO}`,
     expect(cowState.orders[0].buyAmount).to.eq(COW_MOCK_BUY_AMOUNT.toString());
   });
 
-  it("posts at once when the relayer's allowance already covers the order", async () => {
+  it("posts at once when the relayer's allowance is unlimited", async () => {
     const { account, evm, actionCallback, events } = createRunner();
-    await revokeRelayer(account.address, AMOUNT);
+    await revokeRelayer(account.address, maxUint256);
 
     await evm.interpret(
       `load swaps\nload cow
@@ -641,7 +701,7 @@ describe("Cow > commands > sell > from a contract", () => {
     const actions = await evm.interpret(
       `load swaps\nload cow
 batch (
-  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17
+  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true
 )`,
       actionCallback,
     );
@@ -678,11 +738,40 @@ batch (
     expect(presign.args).to.eql([orderUid(order, CONTRACT_OWNER), true]);
   });
 
+  it("approves for every order that is still open", async () => {
+    const { evm } = contractRunner();
+    const order = (amount: number, extra = "") =>
+      `  cow:sell ${amount}e18 ${WXDAI} to ${GNO} --min 5e17 ${extra} --async true`;
+    const approved = async (...lines: string[]) =>
+      (
+        (await evm.interpret(
+          ["load cow", "batch (", ...lines, ")"].join("\n"),
+        )) as BatchedAction[]
+      )[0].actions
+        .filter(({ to }) => to === WXDAI)
+        .map(
+          ({ data }) =>
+            decodeFunctionData({ abi: erc20Abi, data: data! }).args[1] /
+            10n ** 18n,
+        );
+    const exact = "--allowance exact";
+    const keep = "--allowance keep";
+    // Each adds its own, or sets one that is enough for all of them.
+    expect(await approved(order(100), order(200))).to.eql([100n, 300n]);
+    expect(await approved(order(100, exact), order(200, exact))).to.eql([
+      100n,
+      300n,
+    ]);
+    expect(await approved(order(100, keep), order(200))).to.eql([200n]);
+    expect(await approved(order(100, keep), order(200, exact))).to.eql([300n]);
+    expect(await approved(order(200), order(100, keep))).to.eql([200n]);
+  });
+
   it("keeps a contract order local when a host simulates outside a fork", async () => {
     answerTrueUids();
     const { evm } = contractRunner();
     const actions = await evm.interpret(
-      `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`,
+      `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true`,
       undefined,
       { simulation: true },
     );
@@ -694,7 +783,7 @@ batch (
     answerTrueUids();
     const { evm } = contractRunner();
     const actions = await evm.interpret(
-      `load cow\nbatch (\n cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17\n)`,
+      `load cow\nbatch (\n cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true\n)`,
     );
     expect(cowState.orders).to.have.length(0);
     expect((actions[0] as BatchedAction).actions.at(-1)?.to).to.eq(SETTLEMENT);
@@ -706,7 +795,7 @@ batch (
     const actions = await evm.interpret(
       `load swaps\nload cow
 batch (
-  cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17
+  cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17 --async true
 )`,
       actionCallback,
     );
@@ -732,7 +821,7 @@ batch (
       .interpret(
         `load swaps\nload cow
 batch (
-  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17
+  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true
 )`,
         actionCallback,
       )
@@ -802,7 +891,7 @@ describe("Cow > commands > sell > inside safe:execute", () => {
 load swaps\nload cow
 safe:execute ${safe} (
   set $quote @cow:quote(100e18 ${WXDAI} ${GNO})
-  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17
+  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true
 )`,
         actionCallback,
       );
@@ -868,7 +957,9 @@ sim:fork --using anvil (
   swaps:wrap 200e18
   set $gno @balance(${GNO} @me)
   set $wxdai @balance(${WXDAI} @me)
-  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17
+  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 > $order $spent $received
+  sim:expect @bool($spent == 100e18)
+  sim:expect @bool($received == 5e17)
   sim:expect @bool(@balance(${GNO} @me) == @num($gno + 5e17))
   sim:expect @bool(@balance(${WXDAI} @me) == @num($wxdai - 100e18))
 )`);
@@ -876,11 +967,11 @@ sim:fork --using anvil (
     expect(walletRequests).to.have.length(0);
     expect(cowState.orders).to.have.length(0);
     expect(cowState.quoteRequests).to.have.length(1);
-    const box = boxes.find((b) => b.title.startsWith("CoWSwap"));
+    const box = boxes.findLast((b) => b.title.startsWith("CoWSwap"));
     expect(box?.title).to.eq("CoWSwap 100 WXDAI → GNO");
     expect(box?.state).to.eq("done");
     expect(box?.detail).to.eq(
-      "Filled at its limit (simulated): 100 WXDAI → 0.5 GNO",
+      "Filled: 100 WXDAI → 0.5 GNO (200 WXDAI/GNO) (simulated)",
     );
   });
 
@@ -896,7 +987,7 @@ sim:fork --using anvil (
 
     expect(walletRequests).to.have.length(0);
     expect(cowState.orders).to.have.length(0);
-    const box = boxes.find((b) => b.title.startsWith("CoWSwap"));
+    const box = boxes.findLast((b) => b.title.startsWith("CoWSwap"));
     expect(box?.title).to.eq("CoWSwap 1 XDAI → GNO");
     expect(box?.state).to.eq("done");
   });
@@ -914,8 +1005,9 @@ sim:fork --using anvil (
   exec ${WXDAI} "transfer(address,uint256)" $safe 100e18
   set $gno @balance(${GNO} $safe)
   safe:execute $safe (
-    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17
+    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true > $order
   )
+  wait for $order
   sim:expect @bool(@balance(${GNO} $safe) == @num($gno + 5e17))
   sim:expect @bool(@balance(${WXDAI} $safe) == 0)
 )`);
@@ -926,11 +1018,34 @@ sim:fork --using anvil (
         (a) => isWalletAction(a) && a.method === "eth_signTypedData_v4",
       ),
     ).to.have.length(0);
-    const box = boxes.find((b) => b.title.startsWith("CoWSwap"));
+    const box = boxes.findLast((b) => b.title.startsWith("CoWSwap"));
     expect(box?.state).to.eq("done");
     expect(box?.detail).to.eq(
-      "Filled at its limit (simulated): 100 WXDAI → 0.5 GNO",
+      "Filled: 100 WXDAI → 0.5 GNO (200 WXDAI/GNO) (simulated)",
     );
+  });
+
+  it("leaves no room for an order that was already filled on the fork", async () => {
+    await simulate(`load sim
+load swaps\nload cow
+load safe
+sim:fork --using anvil (
+  sim:set-balance @me 1000e18
+  swaps:wrap 300e18
+  set $salt ${Date.now() + 1}
+  set $safe @safe:address(@me $salt)
+  safe:new @me --salt $salt
+  exec ${WXDAI} "transfer(address,uint256)" $safe 300e18
+  safe:execute $safe (
+    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true > $order
+  )
+  wait for $order
+  safe:execute $safe (
+    cow:sell 200e18 ${WXDAI} to ${GNO} --min 5e17 --async true > $order
+  )
+  wait for $order
+  sim:expect @bool(@get(${WXDAI} "allowance(address,address)(uint256)" $safe ${VAULT_RELAYER}) == 0)
+)`);
   });
 
   it("fills a Safe's native sell through EthFlow on the fork", async () => {
@@ -944,15 +1059,194 @@ sim:fork --using anvil (
   sim:set-balance $safe 100e18
   set $gno @balance(${GNO} $safe)
   safe:execute $safe (
-    cow:sell 100e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17
+    cow:sell 100e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17 --async true > $order
   )
+  wait for $order
   sim:expect @bool(@balance(${GNO} $safe) == @num($gno + 5e17))
   sim:expect @bool(@balance(${ZERO_ADDRESS} $safe) == 0)
   sim:expect @bool(@balance(${WXDAI} $safe) == 0)
 )`);
 
-    const box = boxes.find((b) => b.title.startsWith("CoWSwap"));
+    const box = boxes.findLast((b) => b.title.startsWith("CoWSwap"));
     expect(box?.state).to.eq("done");
+  });
+
+  /** 1000 xDAI, 200 of them wrapped, and `lines` after that. */
+  const fork = (...lines: string[]) =>
+    simulate(
+      [
+        "load sim",
+        "load swaps",
+        "load cow",
+        "sim:fork --using anvil (",
+        "  sim:set-balance @me 1000e18",
+        "  swaps:wrap 200e18",
+        `  set $gno @balance(${GNO} @me)`,
+        `  set $wxdai @balance(${WXDAI} @me)`,
+        ...lines.map((line) => `  ${line}`),
+        ")",
+      ].join("\n"),
+    );
+  const SELL = `cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`;
+  const BUY = `cow:buy 1e18 ${GNO} from ${WXDAI} --max 150e18`;
+  /** Left open, for the script to say what becomes of them. */
+  const OPEN_SELL = `${SELL} --async true > $order`;
+  const OPEN_BUY = `${BUY} --async true > $order`;
+  const failure = (run: Promise<unknown>) =>
+    run.then(
+      () => undefined,
+      (err: Error) => err.message,
+    );
+
+  it("fills an order before the script goes on, and says what it gave", async () => {
+    const { boxes } = await fork(
+      `${SELL} > $order $spent $received`,
+      "sim:expect @bool($spent == 100e18)",
+      "sim:expect @bool($received == 5e17)",
+      `sim:expect @bool(@balance(${GNO} @me) == @num($gno + 5e17))`,
+    );
+    await fork(`${BUY} > _ _ $bought`, "sim:expect @bool($bought == 1e18)");
+    const orders = boxes.filter((b) => b.title.startsWith("CoWSwap"));
+    expect(orders).to.have.length(1);
+    expect(orders.every((b) => b.state === "done")).to.be.true;
+  });
+
+  it("does not wait for an order that is valid for long", async () => {
+    const long = `${SELL} --deadline @date(now +2h)`;
+    await fork(`${long} --async true`);
+    expect(await failure(fork(long))).to.contain("--async true");
+  });
+
+  it("leaves an order open until something is made of it", async () => {
+    const { boxes } = await fork(
+      OPEN_SELL,
+      `sim:expect @bool(@balance(${GNO} @me) == $gno)`,
+      `sim:expect @bool(@balance(${WXDAI} @me) == $wxdai)`,
+    );
+    const box = boxes.find((b) => b.title.startsWith("CoWSwap"));
+    expect(box?.detail).to.eq("Open, waiting for a solver (simulated)");
+    expect(boxes[0].detail).to.contain(
+      "Still pending: CoWSwap 100 WXDAI → GNO",
+    );
+  });
+
+  it("fills a sell for more than its limit, once", async () => {
+    await fork(
+      OPEN_SELL,
+      "sim:trigger $order fill --received 6e17",
+      `sim:expect @bool(@balance(${GNO} @me) == @num($gno + 6e17))`,
+      "wait for $order > $spent $received",
+      "wait for $order",
+      "sim:expect @bool($received == 6e17)",
+      "sim:expect @bool($spent == 100e18)",
+      `sim:expect @bool(@balance(${GNO} @me) == @num($gno + 6e17))`,
+    );
+  });
+
+  it("fills a buy for less than its limit", async () => {
+    await fork(
+      OPEN_BUY,
+      "sim:trigger $order fill --spent 120e18",
+      "wait for $order > $spent $received",
+      "sim:expect @bool($spent == 120e18)",
+      "sim:expect @bool($received == 1e18)",
+      `sim:expect @bool(@balance(${WXDAI} @me) == @num($wxdai - 120e18))`,
+    );
+  });
+
+  it("refuses a fill outside the limit, or by the side the order fixes", async () => {
+    for (const [order, options, why] of [
+      [OPEN_SELL, "--received 4e17", "at least"],
+      [OPEN_SELL, "--spent 90e18", "--received"],
+      [OPEN_BUY, "--spent 151e18", "at most"],
+      [OPEN_BUY, "--received 2e18", "--spent"],
+    ])
+      expect(
+        await failure(fork(order, `sim:trigger $order fill ${options}`)),
+      ).to.contain(why);
+  });
+
+  it("is no fill when the settlement fails", async () => {
+    // Its owner no longer has what it sells.
+    const gone = `exec ${WXDAI} "transfer(address,uint256)" ${GNO} $wxdai`;
+    expect(await failure(fork(OPEN_SELL, gone, "wait for $order"))).to.contain(
+      "Transaction failed",
+    );
+  });
+
+  it("expires when its time is over", async () => {
+    await fork(
+      OPEN_SELL,
+      "sim:trigger $order expire",
+      "wait for $order > $spent $received ?!> Expired $expired",
+      "sim:expect $expired",
+      `sim:expect @bool(@balance(${WXDAI} @me) == $wxdai)`,
+      // And by itself when the script lets it pass.
+      OPEN_SELL,
+      "wait 1h",
+      "wait for $order !> Expired",
+      `sim:expect @bool(@balance(${GNO} @me) == $gno)`,
+    );
+  });
+
+  it("gives the native token back when a native sell expires or is cancelled", async () => {
+    for (const [event, refusal] of [
+      ["expire", "Expired"],
+      ["cancel", "Cancelled"],
+    ])
+      await fork(
+        `set $native @balance(${ZERO_ADDRESS} @me)`,
+        `cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17 --async true > $order`,
+        `sim:trigger $order ${event}`,
+        `wait for $order !> ${refusal}`,
+        // All but the gas.
+        `sim:expect @bool(@balance(${ZERO_ADDRESS} @me) > @num($native - 1e17))`,
+      );
+  });
+
+  it("is filled in the fork where it was, and open outside it", async () => {
+    await fork(
+      OPEN_SELL,
+      "sim:fork --using anvil (",
+      "  wait for $order",
+      `  sim:expect @bool(@balance(${GNO} @me) == @num($gno + 5e17))`,
+      ")",
+      `sim:expect @bool(@balance(${GNO} @me) == $gno)`,
+      "sim:trigger $order fill --received 7e17",
+      `sim:expect @bool(@balance(${GNO} @me) == @num($gno + 7e17))`,
+    );
+  });
+
+  it("is told by @cow:order as it was when read", async () => {
+    await fork(
+      OPEN_SELL,
+      "set [$before $nothing] @cow:order($order)",
+      "sim:trigger $order fill --received 6e17",
+      "set [$after [$spent $received]] @cow:order($order)",
+      'sim:expect @bool($before == "open")',
+      'sim:expect @bool($after == "filled")',
+      "sim:expect @bool($spent == 100e18)",
+      "sim:expect @bool($received == 6e17)",
+      OPEN_SELL,
+      "sim:trigger $order cancel",
+      "set [$last $none] @cow:order($order)",
+      'sim:expect @bool($last == "cancelled")',
+    );
+  });
+
+  it("cannot be filled before its owner has pre-signed it", async () => {
+    expect(
+      await failure(
+        simulate(`load sim
+load cow
+sim:fork --using anvil --as ${CONTRACT_OWNER} (
+  batch (
+    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true > $order
+    sim:trigger $order fill
+  )
+)`),
+      ),
+    ).to.contain("batch");
   });
 });
 
@@ -1051,7 +1345,7 @@ describe("Cow > commands > sell > proposed by one owner, executed by another", (
         `load safe
 load swaps\nload cow
 safe:propose ${safe} (
-  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17
+  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true
 )`,
         ownerA,
       );

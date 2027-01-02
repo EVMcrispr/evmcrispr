@@ -256,12 +256,13 @@ export const createLanguage: (
       // Before the plain `::` rule, so a read hop colours as one token.
       { regex: /::!|!::/, action: { token: "operator" } },
       { regex: /::/, action: { token: "operator" } },
-      // Longest first: `-?/>` must not tokenize as `-?` plus `/>`.
-      { regex: /-\?\/>/, action: { token: "operator" } },
-      { regex: /-\/>/, action: { token: "operator" } },
+      // The captures, longest first. `$>` and `$*>` are of 0.11.
       { regex: /-\?!>/, action: { token: "operator" } },
       { regex: /-!>/, action: { token: "operator" } },
-      { regex: /->/, action: { token: "operator" } },
+      { regex: /\?!>/, action: { token: "operator" } },
+      { regex: /!>/, action: { token: "operator" } },
+      { regex: /-\*?>/, action: { token: "operator" } },
+      { regex: />(?=\s|$)/, action: { token: "operator" } },
       { regex: /\$\*?>(?=\s|$)/, action: { token: "operator" } },
     ],
   },

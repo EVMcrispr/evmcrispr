@@ -26,7 +26,7 @@ export default defineEvent({
             args: [node],
             expect: resolver.address,
           },
-          line`assert ${registry}::!{resolver(bytes32)(address) ${node}} == ${resolver}`,
+          line`assert [${registry}::!{resolver(bytes32)(address) ${node}} == ${resolver}]`,
           say`The resolver of the node set on ${registry} is ${resolver}`,
         )),
       );

@@ -46,7 +46,7 @@ impl DBErrorMarker for Miss {}
 /// always finds at least what failing fast would. The empty answers are
 /// wrong, so the run's result is discarded and `Fork` removes what they put
 /// in the cache (see `Fork::forget`).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MissDb {
     recording: Cell<bool>,
     misses: RefCell<Vec<Miss>>,

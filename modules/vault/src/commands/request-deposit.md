@@ -27,7 +27,7 @@ vault:request-deposit <assets> <into> <vault>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `--controller` | `address` | Runtime in smart blocks | Controller of the request, entitled to claim it (defaults to the connected account) |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 
 ## Examples
 
@@ -37,7 +37,9 @@ load vault
 
 switch mainnet
 vault:request-deposit 1000e6 into 0xFE6920eB6C421f1179cA8c8d4170530CDBdfd77A
+```
 
+```evml
 # Request a deposit for another controller, who will claim the shares
 load vault
 
@@ -55,7 +57,6 @@ Wait for fulfillment and claim in one long-running script:
 
 ```evml
 load vault
-load std
 
 switch mainnet
 vault:request-deposit 1000e6 into 0xFE6920eB6C421f1179cA8c8d4170530CDBdfd77A

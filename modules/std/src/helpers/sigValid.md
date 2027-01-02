@@ -74,14 +74,14 @@ malformed signatures rather than throwing, so it can safely drive `if` / `switch
 
 ```evml
 # Round-trip: verify a message I just signed
-sign $sig "hello world"
+sign "hello world" > $sig
 if @sigValid(@me "hello world" $sig) (
   print "signature ok"
 )
 
 # Round-trip an EIP-712 typed-data signature
 set $payload '{"types":{"Mail":[{"name":"to","type":"address"}]},"primaryType":"Mail","domain":{"name":"App"},"message":{"to":"0x1234567890abcdef1234567890abcdef12345678"}}'
-sign $sig --typed $payload
+sign --typed $payload > $sig
 set $ok @sigValid(@me $payload $sig)
 print $ok
 ```

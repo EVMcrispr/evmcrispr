@@ -3,10 +3,14 @@ import {
   type Action,
   BindingsSpace,
   type BlockExpressionNode,
+  defineCommand,
+  defineModule,
+  isForkAction,
   isTransactionAction,
   isWalletAction,
   type NodesInterpreters,
 } from "@evmcrispr/sdk";
+import { failureDiagnostic } from "@evmcrispr/sdk/host";
 import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import SafeProxy from "@safe-global/safe-smart-account/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json";
 import {
@@ -40,6 +44,30 @@ import { parseSafeSignable, signingBytes } from "../../src/utils/signables";
 
 evml.use({ name: "safe", load: () => import("../../src/index") });
 evml.use({ name: "http", load: () => import("../../../http/src") });
+/** A command that turns its block's calls into another chain's. */
+evml.use({
+  name: "carrier",
+  load: async () => ({
+    default: defineModule({
+      name: "carrier",
+      commands: {
+        on: {
+          load: async () => ({
+            default: defineCommand({
+              name: "on",
+              description: "Carries its block",
+              args: [{ name: "block", type: "block" }],
+              async run(_module, { block }, { interpreters }) {
+                await interpreters.interpretNode(block, { carried: {} });
+              },
+            }),
+          }),
+        },
+      },
+      helpers: {},
+    }),
+  }),
+} as never);
 const safe = "0x1111111111111111111111111111111111111111";
 const accounts = [1n, 2n, 3n].map((key) =>
   privateKeyToAccount(toHex(key, { size: 32 })),
@@ -162,14 +190,14 @@ const target = "0x3333333333333333333333333333333333333333";
 const block = `(\n  exec ${target} ping()\n)`;
 /** Flow 3, step 1: anyone prepares, no wallet. */
 const prepare = async () =>
-  (await run(`safe:propose-offline $tx ${safe} ${block}`, 0, false)).binding(
+  (await run(`safe:propose-offline ${safe} ${block} > $tx`, 0, false)).binding(
     "$tx",
   );
 /** Flow 3, step 2: one owner adds a signature. */
 const confirmOffline = async (json: string, signer: number) =>
   (
     await run(
-      `safe:confirm-offline $out ${safe} ${JSON.stringify(json)}`,
+      `safe:confirm-offline ${safe} ${JSON.stringify(json)} > $out`,
       signer,
     )
   ).binding("$out");
@@ -209,7 +237,7 @@ safe:propose ${safe} (
     await interpreter.interpret(
       script,
       async (action) => {
-        if (!("method" in action) || action.method !== "sim_setStorageAt")
+        if (!isForkAction(action) || action.does !== "writeStorage")
           throw new Error("Unexpected request during simulation");
         approvals.add(sender.toLowerCase());
       },
@@ -249,14 +277,14 @@ safe:propose ${safe} (
     let writes = 0;
     await interpreter.interpret(
       `load safe
-safe:propose-offline $tx ${safe} (
+safe:propose-offline ${safe} (
   send ${target} --value 12
-) --nonce 7
-safe:confirm-offline $signed ${safe} $tx
+) --nonce 7 > $tx
+safe:confirm-offline ${safe} $tx > $signed
 safe:propose ${safe} $signed
 safe:propose ${safe} $tx`,
       async (action) => {
-        if (!("method" in action) || action.method !== "sim_setStorageAt")
+        if (!isForkAction(action) || action.does !== "writeStorage")
           throw new Error("Unexpected request during simulation");
         writes++;
         approvals.add(sender.toLowerCase());
@@ -291,7 +319,7 @@ safe:propose ${safe} $tx`,
 
   it("takes the new Safe owner from an earlier smart call", async () => {
     const { actions } = await run(`batch !(
-  exec ${target} "read() returns (address)" -> [$owner]
+  exec ${target} "read() returns (address)" > $owner
   safe:add-owner $owner --threshold 1
 )`);
     expect(actions).toMatchObject([
@@ -349,12 +377,45 @@ safe:propose ${safe} $tx`,
     const json = exportSafeTransaction(chainId, safe, tx, []);
     await expect(
       run(
-        `safe:execute ${safe} ${JSON.stringify(json)} --allow-delegate-call-to ${target}
-safe:propose-offline $next ${safe} ${block}`,
+        `load carrier
+carrier:on (
+safe:execute ${safe} ${JSON.stringify(json)} --allow-delegate-call-to ${target}
+safe:propose-offline ${safe} ${block} > $next
+)`,
         0,
         false,
       ),
     ).rejects.toThrow("cannot be told before it runs");
+  });
+
+  it("follows its own executions in a block made into something else", async () => {
+    threshold = 1n;
+    const { binding, actions } = await run(
+      `load carrier
+carrier:on (
+  safe:execute ${safe} ${block}
+  safe:propose-offline ${safe} ${block} > $next
+)`,
+      0,
+      false,
+    );
+    expect(actions).toEqual([]);
+    expect(JSON.parse(binding("$next")).tx.nonce).toBe("8");
+  });
+
+  it("will not prepare a proposal after an execution it cannot run", async () => {
+    threshold = 1n;
+    const error = await run(
+      `safe:execute ${safe} ${block}
+safe:propose-offline ${safe} ${block} > $next`,
+      0,
+      false,
+    ).then(
+      () => undefined,
+      (err) => err,
+    );
+    // These Safes answer requests, and no fork can be made of them.
+    expect(failureDiagnostic(error)?.reason).toBe("missing-backend");
   });
 
   it("does not use a configured Safe service key while editing", async () => {
@@ -540,12 +601,12 @@ set $delegates @safe:delegates(${safe})`);
     });
     // Anyone prepares `safe`'s transaction and owner Safe B's approval of it.
     const { binding } = await run(
-      `safe:propose-offline $inner ${safe} (
+      `safe:propose-offline ${safe} (
   safe:add-owner ${newOwner}
-)
-safe:propose-offline $approval ${ownerSafe} (
+) > $inner
+safe:propose-offline ${ownerSafe} (
   safe:confirm-onchain ${safe} $inner --allow-new-owners ${newOwner}
-)`,
+) > $approval`,
       0,
       false,
     );
@@ -603,7 +664,7 @@ safe:propose-offline $approval ${ownerSafe} (
     expect(
       (
         await run(
-          `safe:propose-offline $tx ${safe} ${block} --hash ${safeTxHash}`,
+          `safe:propose-offline ${safe} ${block} --hash ${safeTxHash} > $tx`,
           0,
           false,
         )
@@ -617,11 +678,11 @@ safe:propose-offline $approval ${ownerSafe} (
     // before the wallet is asked for anything.
     threshold = 1n;
     for (const script of [
-      `safe:propose-offline $tx ${safe} ${block} --hash ${other}`,
-      `safe:propose-offline $tx ${safe} ${block} --nonce 8 --hash ${safeTxHash}`,
-      `safe:propose-offline $tx ${safe} cancel --nonce 7 --hash ${safeTxHash}`,
-      `safe:propose-offline $tx ${safe} "hello" --hash ${safeTxHash}`,
-      `safe:confirm-offline $out ${safe} ${json} --hash ${other}`,
+      `safe:propose-offline ${safe} ${block} --hash ${other} > $tx`,
+      `safe:propose-offline ${safe} ${block} --nonce 8 --hash ${safeTxHash} > $tx`,
+      `safe:propose-offline ${safe} cancel --nonce 7 --hash ${safeTxHash} > $tx`,
+      `safe:propose-offline ${safe} "hello" --hash ${safeTxHash} > $tx`,
+      `safe:confirm-offline ${safe} ${json} --hash ${other} > $out`,
       `safe:confirm-onchain ${safe} ${json} --hash ${other}`,
       `safe:confirm-onchain ${safe} ${block} --hash ${other}`,
       `safe:execute ${safe} ${block} --hash ${other}`,
@@ -658,7 +719,7 @@ safe:propose-offline $approval ${ownerSafe} (
     const later = JSON.parse(
       (
         await run(
-          `safe:propose-offline $tx ${safe} ${block} --nonce 9`,
+          `safe:propose-offline ${safe} ${block} --nonce 9 > $tx`,
           0,
           false,
         )
@@ -717,10 +778,10 @@ safe:propose-offline $approval ${ownerSafe} (
     const fake = "0x7777777777777777777777777777777777777777";
     notSafes.add(fake);
     const { binding } = await run(
-      `safe:propose-offline $inner ${fake} ${block}
-safe:propose-offline $approval ${safe} (
+      `safe:propose-offline ${fake} ${block} > $inner
+safe:propose-offline ${safe} (
   exec ${fake} "approveHash(bytes32)" @http:json($inner "safeTxHash")
-)`,
+) > $approval`,
       0,
       false,
     );
@@ -759,12 +820,12 @@ safe:propose-offline $approval ${safe} (
     });
     // The long way: both transactions rebuilt offline to read their hashes.
     const long = await run(
-      `safe:propose-offline $inner ${safe} (
+      `safe:propose-offline ${safe} (
   safe:add-owner ${newOwner}
-) --nonce 9
-safe:propose-offline $approval ${ownerSafe} (
+) --nonce 9 > $inner
+safe:propose-offline ${ownerSafe} (
   safe:confirm-onchain ${safe} $inner --allow-new-owners ${newOwner}
-) --nonce 61`,
+) --nonce 61 > $approval`,
       0,
       false,
     );
@@ -775,11 +836,11 @@ safe:propose-offline $approval ${ownerSafe} (
     // approved, and neither Safe's transaction may be another.
     const short = (innerHash: string, outerHash: string) =>
       run(
-        `safe:propose-offline $approval ${ownerSafe} (
+        `safe:propose-offline ${ownerSafe} (
   safe:confirm-onchain ${safe} (
     safe:add-owner ${newOwner}
   ) --nonce 9 --hash ${innerHash} --allow-new-owners ${newOwner}
-) --nonce 61 --hash ${outerHash}`,
+) --nonce 61 --hash ${outerHash} > $approval`,
         0,
         false,
       );
@@ -833,7 +894,7 @@ safe:propose-offline $approval ${ownerSafe} (
     const viaE = JSON.parse(
       (
         await run(
-          `safe:confirm-offline $out ${safe} ${JSON.stringify(prepared)} --via ${e}`,
+          `safe:confirm-offline ${safe} ${JSON.stringify(prepared)} --via ${e} > $out`,
           2,
         )
       ).binding("$out"),
@@ -870,7 +931,7 @@ safe:propose-offline $approval ${ownerSafe} (
       "several owner Safes",
     );
     const via = await run(
-      `safe:confirm-offline $out ${safe} ${JSON.stringify(prepared)} --via ${c}`,
+      `safe:confirm-offline ${safe} ${JSON.stringify(prepared)} --via ${c} > $out`,
       2,
     );
     expect(JSON.parse(via.binding("$out")).signatures[0]).toMatchObject({
@@ -894,7 +955,7 @@ safe:propose-offline $approval ${ownerSafe} (
 
   it("flow 7: owners sign a text message and read the dapp signature", async () => {
     const { binding } = await run(
-      `safe:propose-offline $msg ${safe} "I agree to the terms"`,
+      `safe:propose-offline ${safe} "I agree to the terms" > $msg`,
       0,
       false,
     );
@@ -911,10 +972,10 @@ safe:propose-offline $approval ${ownerSafe} (
     expect(signature).toHaveLength(2 + 130 * 2);
     await expect(
       run(
-        `safe:propose-offline $p ${safe} (
+        `safe:propose-offline ${safe} (
   exec ${target} ping()
   set $sig @safe:signature(${safe} ${JSON.stringify(signed)})
-)`,
+) > $p`,
         0,
         false,
       ),
@@ -941,7 +1002,7 @@ safe:propose-offline $approval ${ownerSafe} (
   it("does not round a fractional rejection nonce or threshold approval", async () => {
     await expect(
       run(
-        `safe:propose-offline $r ${safe} cancel --nonce @num(15 / 2)`,
+        `safe:propose-offline ${safe} cancel --nonce @num(15 / 2) > $r`,
         0,
         false,
       ),
@@ -956,7 +1017,11 @@ safe:propose-offline $approval ${ownerSafe} (
   it("flow 9: prepares a rejection at a pending nonce", async () => {
     const rejection = JSON.parse(
       (
-        await run(`safe:propose-offline $r ${safe} cancel --nonce 7`, 0, false)
+        await run(
+          `safe:propose-offline ${safe} cancel --nonce 7 > $r`,
+          0,
+          false,
+        )
       ).binding("$r"),
     );
     expect(rejection.tx).toMatchObject({
@@ -970,15 +1035,15 @@ safe:propose-offline $approval ${ownerSafe} (
     expect(
       JSON.parse(
         (
-          await run(`safe:propose-offline $m ${safe} "cancel"`, 0, false)
+          await run(`safe:propose-offline ${safe} "cancel" > $m`, 0, false)
         ).binding("$m"),
       ).content,
     ).toBe("cancel");
     await expect(
-      run(`safe:propose-offline $r ${safe} cancel`, 0, false),
+      run(`safe:propose-offline ${safe} cancel > $r`, 0, false),
     ).rejects.toThrow("cancel needs --nonce");
     await expect(
-      run(`safe:propose-offline $r ${safe} cancel --nonce 6`, 0, false),
+      run(`safe:propose-offline ${safe} cancel --nonce 6 > $r`, 0, false),
     ).rejects.toThrow("already consumed");
   });
 
@@ -1004,13 +1069,13 @@ safe:propose-offline $approval ${ownerSafe} (
     const text = `I agree to [these](terms): ${"lorem ipsum ".repeat(40)}and to pay`;
     const prepared = (
       await run(
-        `safe:propose-offline $tx ${safe} ${JSON.stringify(text)}`,
+        `safe:propose-offline ${safe} ${JSON.stringify(text)} > $tx`,
         0,
         false,
       )
     ).binding("$tx");
     const { logs } = await run(
-      `safe:confirm-offline $out ${safe} ${JSON.stringify(prepared)}`,
+      `safe:confirm-offline ${safe} ${JSON.stringify(prepared)} > $out`,
     );
     const said = logs.findIndex((line) => line.includes(JSON.stringify(text)));
     const asked = logs.findIndex((line) => line.includes("Waiting for wallet"));
@@ -1030,16 +1095,16 @@ safe:propose-offline $approval ${ownerSafe} (
     const hash = toHex(1n, { size: 32 });
     for (const [script, message] of [
       [
-        `safe:propose-offline $x ${safe} ${hash}`,
+        `safe:propose-offline ${safe} ${hash} > $x`,
         "safe:propose-offline accepts",
       ],
       [
-        `safe:propose-offline $x ${safe} ${prepared} --nonce 3`,
+        `safe:propose-offline ${safe} ${prepared} --nonce 3 > $x`,
         "safe:propose-offline accepts",
       ],
-      [`safe:confirm-offline $x ${safe} ${block}`, "must be one of"],
+      [`safe:confirm-offline ${safe} ${block} > $x`, "must be one of"],
       [
-        `safe:confirm-offline $x ${safe} ${prepared} --message true`,
+        `safe:confirm-offline ${safe} ${prepared} --message true > $x`,
         "--message only applies",
       ],
       [`safe:confirm-onchain ${safe} 7`, "safe:confirm-onchain accepts"],
@@ -1051,10 +1116,10 @@ safe:propose-offline $approval ${ownerSafe} (
       ],
       [`set $r @safe:verify(${safe} ${hash} no-rpc:true)`, "no-rpc:true needs"],
       [
-        `safe:propose-offline $x ${safe} ${block} --nonce 1.5`,
+        `safe:propose-offline ${safe} ${block} --nonce 1.5 > $x`,
         "--nonce takes a whole number",
       ],
-      [`safe:propose-offline $x ${safe} '{"a":1}'`, "unrecognized JSON"],
+      [`safe:propose-offline ${safe} '{"a":1}' > $x`, "unrecognized JSON"],
     ])
       await expect(run(script)).rejects.toThrow(message);
   });
@@ -1065,7 +1130,7 @@ safe:propose-offline $approval ${ownerSafe} (
     const risky = JSON.parse(
       (
         await run(
-          `safe:propose-offline $tx ${safe} (\n  exec ${safe} addOwnerWithThreshold(address,uint256) ${newOwner} 3\n  exec ${target} ping()\n)`,
+          `safe:propose-offline ${safe} (\n  exec ${safe} addOwnerWithThreshold(address,uint256) ${newOwner} 3\n  exec ${target} ping()\n) > $tx`,
           0,
           false,
         )
@@ -1075,20 +1140,20 @@ safe:propose-offline $approval ${ownerSafe} (
     const needed = `--allow-new-owners ${newOwner} --allow-change-threshold-to 3`;
     // Reviewing someone else's transaction is gated.
     for (const command of [
-      `safe:confirm-offline $out ${safe} ${json}`,
+      `safe:confirm-offline ${safe} ${json} > $out`,
       `safe:confirm-onchain ${safe} ${json}`,
       `safe:execute ${safe} ${json}`,
       // Allowing other values than the transaction's is no allowance.
-      `safe:confirm-offline $out ${safe} ${json} --allow-new-owners ${target} --allow-change-threshold-to 3`,
+      `safe:confirm-offline ${safe} ${json} --allow-new-owners ${target} --allow-change-threshold-to 3 > $out`,
     ])
       await expect(run(command)).rejects.toThrow(
         `calls[0].calls[0]: adds owner ${newOwner}`,
       );
     await expect(
-      run(`safe:confirm-offline $out ${safe} ${json}`),
+      run(`safe:confirm-offline ${safe} ${json} > $out`),
     ).rejects.toThrow(`if intended, pass ${needed}`);
     const signed = await run(
-      `safe:confirm-offline $out ${safe} ${json} --allow-new-owners [${newOwner}] --allow-change-threshold-to 3`,
+      `safe:confirm-offline ${safe} ${json} --allow-new-owners [${newOwner}] --allow-change-threshold-to 3 > $out`,
     );
     // Allowed findings are not echoed: only a refusal is reported.
     expect(signed.logs.join("\n")).not.toContain("ALLOWED");
@@ -1129,7 +1194,7 @@ safe:propose-offline $approval ${ownerSafe} (
       ),
     ).rejects.toThrow("safeTxHash mismatch");
     const message = JSON.parse(
-      (await run(`safe:propose-offline $m ${safe} "hi"`, 0, false)).binding(
+      (await run(`safe:propose-offline ${safe} "hi" > $m`, 0, false)).binding(
         "$m",
       ),
     );

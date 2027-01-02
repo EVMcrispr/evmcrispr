@@ -25,6 +25,8 @@ describe("expressions that fail whatever their values are", () => {
   it("reports a tolerance that the assertion cannot use", async () => {
     const price = `${target}::!{price()(uint256)}`;
     for (const comparison of [
+      `[${price} >= 5]`,
+      `[${price} "==" 5]`,
       `${price} >= 5`,
       `${price} "==" 5`,
       `${target}::!{ready()(bool)}`,
@@ -33,7 +35,7 @@ describe("expressions that fail whatever their values are", () => {
         "--delta requires the ~= operator",
       );
     }
-    expect(await messages(`assert ${price} ~= 5 --delta 1`)).toEqual([]);
+    expect(await messages(`assert @near!(${price} 5 1)`)).toEqual([]);
     expect(
       await messages(`set $op "~="\nassert ${price} $op 5 --delta 1`),
     ).toEqual([]);
@@ -69,7 +71,7 @@ describe("expressions that fail whatever their values are", () => {
       ["address", "5"],
     ])
       expect(
-        await messages(`assert ${target}::!{f()(${type})} == ${value}`),
+        await messages(`assert [${target}::!{f()(${type})} == ${value}]`),
         type,
       ).toHaveLength(1);
     for (const [type, value] of [
@@ -81,7 +83,7 @@ describe("expressions that fail whatever their values are", () => {
       ["uint256,bool", "true"],
     ])
       expect(
-        await messages(`assert ${target}::!{f()(${type})} == ${value}`),
+        await messages(`assert [${target}::!{f()(${type})} == ${value}]`),
         type,
       ).toEqual([]);
   });

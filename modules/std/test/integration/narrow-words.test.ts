@@ -92,8 +92,8 @@ const read = (name: keyof typeof SOURCES, sig = "number()(uint8)") =>
 
 describe("a narrow word out of its declared range", () => {
   it("fails an interval comparison, which stays a direct read", async () => {
-    const line = `assert ${read("dirty8")} >= 10 "m"`;
-    expect(await holds(`assert ${read("valid8")} >= 10 "m"`)).toBe(true);
+    const line = `assert [${read("dirty8")} >= 10]`;
+    expect(await holds(`assert [${read("valid8")} >= 10]`)).toBe(true);
     expect(await holds(line)).toBe(false);
     // The interval is cut to 0..255 on the raw read: no `nav` hop.
     const { target } = judgedCall(await compile(line));
@@ -101,29 +101,29 @@ describe("a narrow word out of its declared range", () => {
   });
 
   it("refuses at build time a comparison no valid value meets", async () => {
-    await expect(
-      compile(`assert ${read("valid8")} >= 256 "m"`),
-    ).rejects.toThrow(/at most 255/);
-    await expect(compile(`assert ${read("valid8")} > 255 "m"`)).rejects.toThrow(
+    await expect(compile(`assert [${read("valid8")} >= 256]`)).rejects.toThrow(
+      /at most 255/,
+    );
+    await expect(compile(`assert [${read("valid8")} > 255]`)).rejects.toThrow(
       /at most 255/,
     );
   });
 
   it("fails != and arithmetic, which read it through nav", async () => {
-    expect(await holds(`assert ${read("valid8")} != 5 "m"`)).toBe(true);
-    expect(await holds(`assert ${read("dirty8")} != 5 "m"`)).toBe(false);
+    expect(await holds(`assert [${read("valid8")} != 5]`)).toBe(true);
+    expect(await holds(`assert [${read("dirty8")} != 5]`)).toBe(false);
     // 255 * 2 = 510 cannot exceed 510; the malformed 0x100 would give 512.
-    expect(await holds(`assert @calc!(${read("valid8")} * 2) > 510 "m"`)).toBe(
+    expect(await holds(`assert [@calc!(${read("valid8")} * 2) > 510]`)).toBe(
       false,
     );
-    expect(await holds(`assert @calc!(${read("dirty8")} * 2) > 510 "m"`)).toBe(
+    expect(await holds(`assert [@calc!(${read("dirty8")} * 2) > 510]`)).toBe(
       false,
     );
-    expect(await holds(`assert @calc!(${read("valid8")} * 2) == 510 "m"`)).toBe(
+    expect(await holds(`assert [@calc!(${read("valid8")} * 2) == 510]`)).toBe(
       true,
     );
     const { target } = judgedCall(
-      await compile(`assert ${read("dirty8")} != 5 "m"`),
+      await compile(`assert [${read("dirty8")} != 5]`),
     );
     expect(target).toBe(CORE_ADDRESS);
   });
@@ -138,24 +138,24 @@ describe("a narrow word out of its declared range", () => {
         `< ${1n << 255n}`,
       ],
     ]) {
-      expect(await holds(`assert ${valid} ${bound}`)).toBe(true);
-      expect(await holds(`assert ${dirty} ${bound}`)).toBe(false);
+      expect(await holds(`assert [${valid} ${bound}]`)).toBe(true);
+      expect(await holds(`assert [${dirty} ${bound}]`)).toBe(false);
     }
   });
 
   it("fails a signed comparison over an intN that is not sign-extended", async () => {
     const i8 = "number()(int8)";
     // 0x80 is +128 as an int256; no int8 is above 127.
-    expect(await holds(`assert ${read("dirtyI8", i8)} > 127 "m"`)).toBe(false);
-    expect(await holds(`assert ${read("dirtyI8", i8)} != 0 "m"`)).toBe(false);
-    expect(await holds(`assert ${read("validI8", i8)} < -127 "m"`)).toBe(true);
+    expect(await holds(`assert [${read("dirtyI8", i8)} > 127]`)).toBe(false);
+    expect(await holds(`assert [${read("dirtyI8", i8)} != 0]`)).toBe(false);
+    expect(await holds(`assert [${read("validI8", i8)} < -127]`)).toBe(true);
   });
 
   it("fails through a definition too, for its result and its argument", async () => {
     const result = (name: keyof typeof SOURCES) =>
-      `def @f! [c!: address] uint8 $c!::{number()(uint8)}\nassert @calc!(@f!(${at(name)}) * 2) >= 510 "m"`;
+      `def @f! [c!: address] uint8 $c!::{number()(uint8)}\nassert [@calc!(@f!(${at(name)}) * 2) >= 510]`;
     const argument = (name: keyof typeof SOURCES) =>
-      `def @f! [n!: uint8] number @calc!($n! * 2)\nassert @f!(${read(name)}) >= 510 "m"`;
+      `def @f! [n!: uint8] number @calc!($n! * 2)\nassert [@f!(${read(name)}) >= 510]`;
     for (const line of [result, argument]) {
       expect(await holds(line("valid8"))).toBe(true);
       // The malformed 0x100 would give 512.
@@ -165,27 +165,27 @@ describe("a narrow word out of its declared range", () => {
 
   it("fails a bool or address comparison", async () => {
     expect(
-      await holds(`assert ${read("dirtyBool", "flag()(bool)")} == true "m"`),
+      await holds(`assert [${read("dirtyBool", "flag()(bool)")} == true]`),
     ).toBe(false);
     expect(
-      await holds(`assert ${read("dirtyBool", "flag()(bool)")} == false "m"`),
+      await holds(`assert [${read("dirtyBool", "flag()(bool)")} == false]`),
     ).toBe(false);
     const sig = "owner()(address)";
     expect(
       await holds(
-        `assert ${read("dirtyAddress", sig)} != 0x000000000000000000000000000000000000beef "m"`,
+        `assert [${read("dirtyAddress", sig)} != 0x000000000000000000000000000000000000beef]`,
       ),
     ).toBe(false);
     expect(
       await holds(
-        `assert ${read("dirtyAddress", sig)} == 0x000000000000000000000000000000000000beef "m"`,
+        `assert [${read("dirtyAddress", sig)} == 0x000000000000000000000000000000000000beef]`,
       ),
     ).toBe(false);
   });
 
   it("fails as a call target, read raw because the core checks targets", async () => {
     const balance = (name: keyof typeof SOURCES) =>
-      `assert @balance!(${read(name, "token()(address)")} ${at("valid8")}) == 255 "m"`;
+      `assert [@balance!(${read(name, "token()(address)")} ${at("valid8")}) == 255]`;
     expect(await holds(balance("validTarget"))).toBe(true);
     expect(await holds(balance("dirtyTarget"))).toBe(false);
     const { target, data } = judgedCall(await compile(balance("dirtyTarget")));
@@ -211,7 +211,7 @@ describe("a narrow word out of its declared range", () => {
   it("is checked as an argument of a wider type, cut as one of its own type", async () => {
     // valid8 ignores its arguments and answers 255.
     const call = (name: keyof typeof SOURCES, type: string) =>
-      `assert ${at("valid8")}::!{f(${type})(uint256) ${read(name)}} == 255 "m"`;
+      `assert [${at("valid8")}::!{f(${type})(uint256) ${read(name)}} == 255]`;
     expect(await holds(call("valid8", "uint256"))).toBe(true);
     expect(await holds(call("dirty8", "uint256"))).toBe(false);
     // A uint8 parameter is decoded by the callee, which refuses or cleans
@@ -240,14 +240,14 @@ describe("a narrow word out of its declared range", () => {
 
   it("fails a cond whose condition is out of range, on either branch", async () => {
     const pick = (name: keyof typeof SOURCES, expected: number) =>
-      `assert @ifElse!(${read(name, "flag()(bool)")} ? 100 : 200) == ${expected} "m"`;
+      `assert [@ifElse!(${read(name, "flag()(bool)")} ? 100 : 200) == ${expected}]`;
     // 2 is no bool: neither branch's outcome may pass.
     expect(await holds(pick("dirtyBool", 100))).toBe(false);
     expect(await holds(pick("dirtyBool", 200))).toBe(false);
     // A valid condition still chooses its branch.
     expect(
       await holds(
-        `assert @ifElse!(${read("valid8")} > 0 ? 100 : 200) == 100 "m"`,
+        `assert [@ifElse!(${read("valid8")} > 0 ? 100 : 200) == 100]`,
       ),
     ).toBe(true);
     const { data } = judgedCall(await compile(pick("dirtyBool", 100)));
@@ -267,12 +267,12 @@ describe("a narrow word out of its declared range", () => {
   it("fails a lens selection that would otherwise be a raw pick", async () => {
     const sig = "getReserves()(uint112,uint112,uint32)";
     const lens = (name: keyof typeof SOURCES) => `${read(name, sig)}[_ _ $]`;
-    expect(await holds(`assert ${lens("validTuple")} != 1 "m"`)).toBe(true);
-    expect(await holds(`assert ${lens("dirtyTuple")} != 1 "m"`)).toBe(false);
-    expect(await holds(`assert ${lens("validTuple")} >= 1 "m"`)).toBe(true);
-    expect(await holds(`assert ${lens("dirtyTuple")} >= 1 "m"`)).toBe(false);
+    expect(await holds(`assert [${lens("validTuple")} != 1]`)).toBe(true);
+    expect(await holds(`assert [${lens("dirtyTuple")} != 1]`)).toBe(false);
+    expect(await holds(`assert [${lens("validTuple")} >= 1]`)).toBe(true);
+    expect(await holds(`assert [${lens("dirtyTuple")} >= 1]`)).toBe(false);
     await expect(
-      compile(`assert ${lens("validTuple")} >= 4294967296 "m"`),
+      compile(`assert [${lens("validTuple")} >= 4294967296]`),
     ).rejects.toThrow(/at most 4294967295/);
   });
 });

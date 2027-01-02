@@ -1,4 +1,6 @@
+import type { ShownRun } from "@evmcrispr/editor";
 import { toast } from "@repo/ui";
+import { useMemo } from "react";
 import { useStore } from "zustand";
 import { useApp } from "../app/AppContext";
 import { useSpace, useTimeline } from "../app/SpaceContext";
@@ -65,6 +67,53 @@ export function useLatestRun(): LiveRun | null {
         .filter((run) => run.spaceId === space.id && run.record.mode === "real")
         .sort((a, b) => b.record.startedAt - a.record.startedAt)[0] ?? null,
   );
+}
+
+/** A run as the hovers of the script show it, or undefined when its text is
+ *  not known. A console that came from outside is left out: what its boxes
+ *  are of is the sender's word. */
+export function shownRun(
+  record: Run | undefined,
+  script: string | undefined,
+): ShownRun | undefined {
+  if (!record || record.unverified || script === undefined) return undefined;
+  const { items, entries } = record.console;
+  return {
+    script,
+    entries: items.flatMap((item) =>
+      item.kind === "entry" && entries[item.id] ? [entries[item.id]] : [],
+    ),
+    mode: record.mode,
+    markdown: true,
+    ...(isUnfinished(record)
+      ? {}
+      : { endedAt: record.endedAt ?? record.updatedAt }),
+  };
+}
+
+/** The last run of the space on screen, of either kind and in any tab. */
+export function useShownRun(): ShownRun | undefined {
+  const { runs } = useApp();
+  const space = useSpace();
+  const live = useStore(runs.store);
+  const timeline = useTimeline((t) => t);
+  return useMemo(() => {
+    const all = new Map(timeline.runs as Map<string, Run>);
+    for (const [id, run] of Object.entries(live))
+      if (run.spaceId === space.id) all.set(id, run.record);
+    const last = [...all.values()].reduce<Run | undefined>(
+      (latest, run) =>
+        latest && latest.startedAt >= run.startedAt ? latest : run,
+      undefined,
+    );
+    const revision = last && timeline.entries.get(last.revisionId);
+    return shownRun(
+      last,
+      last &&
+        (live[last.id]?.text ??
+          (revision?.kind === "revision" ? revision.text : undefined)),
+    );
+  }, [live, timeline, space]);
 }
 
 const REFUSED = {

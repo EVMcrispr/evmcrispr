@@ -44,6 +44,7 @@ export {
   ProgressLine,
   ProgressSummary,
 } from "./console/ProgressLine";
+export type { ShownRun } from "./console/TaskHover";
 export {
   conf as evmlLanguageConfiguration,
   contribution as evmlLanguageContribution,

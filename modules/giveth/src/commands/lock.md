@@ -17,7 +17,7 @@ giveth:lock <amount> <rounds>
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `amount` | `command \| number` | Runtime in smart blocks | Amount of staked GIV to lock in base units (wei), or the keyword `max` for all staked GIV not already locked (see @giveth:lockable) |
-| `rounds` | `number` | Runtime in smart blocks | 1 to 26 rounds of 2 weeks each |
+| `rounds` | `number` | Runtime in smart blocks | Number of rounds to lock for (each round lasts 2 weeks) |
 
 ## Examples
 
@@ -30,6 +30,21 @@ giveth:lock max 26
 ```
 
 <!-- HAND-WRITTEN -->
+
+## In a smart block
+
+`max` is what is staked and not locked when the block reaches the line, so it
+counts what an earlier line staked. When there is nothing to lock then, the call
+is skipped.
+
+```evml
+load safe
+load giveth
+safe:execute 0x1111111111111111111111111111111111111111 !(
+  giveth:stake max
+  giveth:lock max 26
+)
+```
 
 ## Power multiplier
 

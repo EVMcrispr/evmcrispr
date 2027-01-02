@@ -67,13 +67,13 @@ test("what governor events suggest runs as a script and holds against the views 
   );
   expect(shown(out)).toMatchInlineSnapshot(`
     "callScheduled
-      assert $contract::!{isOperationPending(bytes32)(bool) 0x1f1cfe8670c20aaace011af83ca6696c433437a1fe08af3412db149a98fdc6c1} == true
+      assert [$contract::!{isOperationPending(bytes32)(bool) 0x1f1cfe8670c20aaace011af83ca6696c433437a1fe08af3412db149a98fdc6c1} == true]
       The operation scheduled on 0x0000...60F1 is pending
     minDelayChange
-      assert @governor:timelockMinDelay!($contract) == 3600
+      assert [@governor:timelockMinDelay!($contract) == 3600]
       0x0000...60F1 waits at least 3600 seconds
     proposalCreated
-      assert $contract::!{state(uint256)(uint8) 42} == 0
+      assert [$contract::!{state(uint256)(uint8) 42} == 0]
       The proposal created on 0x0000...60F1 is pending"
   `);
 }, 180000);

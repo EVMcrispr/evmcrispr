@@ -1,27 +1,18 @@
-import { defineModule } from "@evmcrispr/sdk";
+import { defineModule, type TaskReference } from "@evmcrispr/sdk";
 import { commands, helpers } from "./_generated";
-import type { SimCowOrder } from "./order/sim";
+import type { PlacedOrder } from "./order/sim";
 import type { TwapReference } from "./twap/types";
 
 export default class Cow extends defineModule({
   name: "cow",
   commands,
   helpers,
+  relays: async () => [(await import("./order/sim")).cowSolver],
 }) {
-  /** Separate reservations for live clients and each simulation fork. Module
-   * instances are recreated by the interpreter for every run. */
-  readonly twapReservations = new WeakMap<object, Set<string>>();
-  /** By `safe:allowance:token`, the vault relayer allowance a Safe's own
-   * TWAPs leave in this run and what those orders sell, so a second order
-   * approves for both instead of replacing the first one's. */
-  readonly twapAllowances = new WeakMap<
-    object,
-    Map<string, { allowance: bigint; needed: bigint }>
-  >();
   /** Orders created in this run, by `chainId:orderHash` and owner, so they resolve
    * before their registration is mined. */
   readonly twapOrders = new Map<string, Map<string, TwapReference>>();
-  /** Orders simulated in this run, by lowercased uid, until the fork's
-   * stand-in solver fills them. */
-  readonly simCowOrders = new Map<string, SimCowOrder>();
+  /** Orders placed in this run, by lowercased uid. Which of them are open is
+   * kept with each fork. */
+  readonly placedOrders = new Map<string, TaskReference<PlacedOrder>>();
 }

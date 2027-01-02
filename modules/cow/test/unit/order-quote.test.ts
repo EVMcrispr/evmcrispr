@@ -18,6 +18,7 @@ const request: OrderRequest = {
   limit: 1n,
   recipient: OWNER,
   deadline: 2_000_000_000n,
+  allowance: "increase",
 };
 
 const quote = (over: Partial<CowQuote> = {}): CowQuote =>

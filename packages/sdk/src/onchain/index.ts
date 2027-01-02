@@ -6,11 +6,20 @@
 export { guardAbiInteger } from "./abi-guards";
 export { CORE_ADDRESS } from "./addresses";
 export {
+  ALLOWANCE_LIMITS,
+  type Allowance,
+  type AllowanceChoice,
   type Approval,
+  allowanceCompletions,
+  allowanceOption,
   approvalNeedsReset,
   approvalsFor,
   buildApprovalActions,
-  skipsApproval,
+  increasedAllowance,
+  releaseAllowance,
+  reserveAllowance,
+  reservedAllowance,
+  withoutReservations,
 } from "./approvals";
 export { assertParamAction, checkReadOnlyAssertion } from "./assert";
 export { markCrossChain } from "./assertion";
@@ -156,6 +165,7 @@ export {
   plainOnly,
   pow,
   read,
+  type StepValue,
   sub,
   targetValue,
   type ValueHelperConfig,

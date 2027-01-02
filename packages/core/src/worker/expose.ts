@@ -1,4 +1,4 @@
-import type { Action } from "@evmcrispr/sdk";
+import type { Action, SimulationScope } from "@evmcrispr/sdk";
 import { ErrorException } from "@evmcrispr/sdk";
 import type { ActionReport } from "@evmcrispr/sdk/host";
 import type { Transport } from "viem";
@@ -33,6 +33,13 @@ interface PendingAction {
   /** The interpreter's send report: `action-progress` feeds it. */
   report?: ActionReport;
 }
+
+/** A scope of a simulation as it crosses to the host, its forks too. */
+const withScopeSignatures = (scope: SimulationScope): SimulationScope => ({
+  ...scope,
+  actions: scope.actions.map(withSignatures),
+  forks: scope.forks.map(withScopeSignatures),
+});
 
 /**
  * Serve EVML runs over the worker message protocol. Call this from a
@@ -94,10 +101,7 @@ export function exposeEvmlWorker(tag: EvmlTag): void {
           configuredTag(msg.id, msg.config)
             .script(msg.source)
             .simulate({ ...msg.options, signal: controller.signal })
-            .then((result) => ({
-              ...result,
-              actions: result.actions.map(withSignatures),
-            })),
+            .then((result) => ({ ...result, ...withScopeSignatures(result) })),
         );
         break;
       }

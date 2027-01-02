@@ -1,5 +1,5 @@
 import type { BatchContext, NodesInterpreters } from "@evmcrispr/sdk";
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, unseenBy } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
@@ -9,9 +9,8 @@ import { getOwners, getThreshold } from "./reads";
 /**
  * What the Safe commands of a run have collected and not yet sent, per Safe.
  *
- * A batch is built before any of it runs, and a run without an executor
- * sends nothing at all: the chain still answers the state a Safe had before
- * the actions already collected. Reading it again for the next command
+ * A batch is built before any of it runs: the chain still answers the state
+ * a Safe had before the actions already collected. Reading it again for the next command
  * would build that command on a nonce, owners and a threshold the earlier
  * ones have moved. The ledger carries them forward instead (as giveth's
  * does for its balances): each execution is reviewed against what the
@@ -28,25 +27,22 @@ export interface PendingSafe {
   approvals: Set<string>;
 }
 
-/** Bucket of what is recorded outside any batch, in a run with no executor. */
-const GLOBAL: object = {};
-
 /** Per module instance: instances are recreated on every `interpret()` run,
  *  which scopes the ledger to one run without a reset hook. */
 const ledgers = new WeakMap<Safe, Map<object, Map<string, PendingSafe>>>();
 
 /** A block inside a batch runs in the same transaction, so it records with
  *  the batch around it. */
-const outerOf = new WeakMap<BatchContext, BatchContext>();
+const outerOf = new WeakMap<object, object>();
 
 export const joinBatch = (
-  outer: BatchContext | undefined,
+  outer: object | undefined,
   inner: BatchContext,
 ): void => {
   if (outer) outerOf.set(inner, outer);
 };
 
-const rootOf = (context: BatchContext): BatchContext => {
+const rootOf = (context: object): object => {
   let root = context;
   for (let outer = outerOf.get(root); outer; outer = outerOf.get(root))
     root = outer;
@@ -59,19 +55,16 @@ const keyOf = (chainId: number, safe: Address) =>
 const approvalKey = (owner: Address, hash: string) =>
   `${owner.toLowerCase()}:${hash.toLowerCase()}`;
 
-/** Where a command records: its batch, or the run when nothing sends its
- *  actions. With an executor outside a batch they are sent as soon as the
- *  command returns, and the chain is right again. */
+/** Where a command records: its batch, or the block for another chain that
+ *  it is in. Anywhere else a later read sees what the command did: it was
+ *  sent, or the read is of the state that the prepared actions leave. */
 const recordingBucket = (
   module: Safe,
   interpreters: NodesInterpreters,
 ): Map<string, PendingSafe> | undefined => {
-  const id = interpreters.batchContext
-    ? rootOf(interpreters.batchContext)
-    : interpreters.actionCallback
-      ? undefined
-      : GLOBAL;
-  if (!id) return;
+  const unseen = unseenBy(interpreters);
+  if (!unseen) return;
+  const id = rootOf(unseen);
   let ledger = ledgers.get(module);
   if (!ledger) {
     ledger = new Map();
@@ -99,30 +92,28 @@ const entryOf = (
   return entry;
 };
 
-/** What is pending for `safe` as seen from a command: what the run recorded
- *  outside batches, then what its own batch did. */
+/** What is pending for `safe` in the blocks a command is in: a block for
+ *  another chain, then the batch inside it. */
 export const pendingOf = (
   module: Safe,
   interpreters: NodesInterpreters,
   chainId: number,
   safe: Address,
 ): PendingSafe => {
-  const ledger = ledgers.get(module);
-  const key = keyOf(chainId, safe);
-  const run = ledger?.get(GLOBAL)?.get(key);
-  const batch = interpreters.batchContext
-    ? ledger?.get(rootOf(interpreters.batchContext))?.get(key)
-    : undefined;
-  return {
-    executions: (run?.executions ?? 0n) + (batch?.executions ?? 0n),
-    // The batch built on what the run had recorded: its state is the later.
-    state: batch?.state ?? run?.state,
-    unknown: batch?.unknown ?? run?.unknown,
-    approvals: new Set([
-      ...(run?.approvals ?? []),
-      ...(batch?.approvals ?? []),
-    ]),
-  };
+  const { batchContext, carried } = interpreters;
+  const ids = new Set(
+    [carried, batchContext].filter((id) => !!id).map((id) => rootOf(id!)),
+  );
+  const pending: PendingSafe = { executions: 0n, approvals: new Set() };
+  for (const id of ids) {
+    const entry = ledgers.get(module)?.get(id)?.get(keyOf(chainId, safe));
+    if (!entry) continue;
+    pending.executions += entry.executions;
+    pending.state = entry.state ?? pending.state;
+    pending.unknown ??= entry.unknown;
+    for (const approval of entry.approvals) pending.approvals.add(approval);
+  }
+  return pending;
 };
 
 export const isApproved = (
@@ -188,11 +179,12 @@ export const pendingForRead = async (
   );
   const refusal = pendingRefusal(pending, safe);
   if (refusal) throw new ErrorException(refusal);
+  const unseen = unseenBy(interpreters);
   const batch = interpreters.batchContext;
   const recorded = pending.executions > 0n || pending.state !== undefined;
   const ownBlock =
     !!module.currentSafe && isAddressEqual(module.currentSafe, safe);
-  if (batch?.hasActions && (!recorded || ownBlock))
+  if (batch?.hasActions && ((unseen && !recorded) || ownBlock))
     throw new ErrorException(
       `helper @${helper} reads on-chain state at batch-build time and cannot observe the effects of earlier actions in the same ${batch.name}; read it into a variable with \`set\` at the beginning of the ${batch.name} and use the variable instead`,
     );

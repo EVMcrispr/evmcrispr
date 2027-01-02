@@ -42,7 +42,7 @@ The registry's `computeCrossChainProxyAddress(target, rollupId)` read at asserti
 
 ```evml
 switch gnosisChiado
-assert @eez:proxy!(chiadoX 0x000000000000000000000000000000000000dEaD) == @eez:proxy(chiadoX 0x000000000000000000000000000000000000dEaD)
+assert [@eez:proxy!(chiadoX 0x000000000000000000000000000000000000dEaD) == @eez:proxy(chiadoX 0x000000000000000000000000000000000000dEaD)]
 ```
 
 ## See Also

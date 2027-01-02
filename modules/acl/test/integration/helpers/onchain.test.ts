@@ -41,7 +41,7 @@ describeCommand("assert (acl on-chain faces)", {
   cases: [
     {
       name: "compiles @owner! to a direct owner() staticcall",
-      script: `assert @owner!(${TARGET}) == ${ACCOUNT} "owner rotated"`,
+      script: `assert [@owner!(${TARGET}) == ${ACCOUNT}] --because "only the owner can make the next calls"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -52,7 +52,7 @@ describeCommand("assert (acl on-chain faces)", {
     },
     {
       name: "compiles @pendingOwner! to a direct pendingOwner() staticcall",
-      script: `assert @pendingOwner!(${TARGET}) == 0x0000000000000000000000000000000000000000`,
+      script: `assert [@pendingOwner!(${TARGET}) == 0x0000000000000000000000000000000000000000]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         expect(d.staticCallOf(param).data).to.equal(
@@ -80,7 +80,7 @@ describeCommand("assert (acl on-chain faces)", {
     },
     {
       name: "unwraps the @pendingDefaultAdmin! pair through pick word 0",
-      script: `assert @pendingDefaultAdmin!(${TARGET}) == 0x0000000000000000000000000000000000000000 "transfer pending"`,
+      script: `assert [@pendingDefaultAdmin!(${TARGET}) == 0x0000000000000000000000000000000000000000] --because "a pending transfer could change who controls it"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = pickedCall(param, 0n);
@@ -104,7 +104,7 @@ describeCommand("assert (acl on-chain faces)", {
     },
     {
       name: "routes numeric roles through the AccessManager overload with pick 0",
-      script: `assert @hasRole!(${MANAGER} 1 ${ACCOUNT}) == true`,
+      script: `assert [@hasRole!(${MANAGER} 1 ${ACCOUNT}) == true]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = pickedCall(param, 0n);
@@ -117,7 +117,7 @@ describeCommand("assert (acl on-chain faces)", {
     },
     {
       name: "compiles @roleAdmin! for AccessControl roles as a bytes32 read",
-      script: `assert @roleAdmin!(${TARGET} MINTER_ROLE) == 0x0000000000000000000000000000000000000000000000000000000000000000`,
+      script: `assert [@roleAdmin!(${TARGET} MINTER_ROLE) == 0x0000000000000000000000000000000000000000000000000000000000000000]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -129,7 +129,7 @@ describeCommand("assert (acl on-chain faces)", {
     },
     {
       name: "compiles @roleAdmin! for AccessManager role ids as a uint read",
-      script: `assert @roleAdmin!(${MANAGER} 7) == 0`,
+      script: `assert [@roleAdmin!(${MANAGER} 7) == 0]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -154,7 +154,7 @@ describeCommand("assert (acl on-chain faces)", {
     },
     {
       name: "compiles @operationSchedule! of an @operationId! read",
-      script: `assert @operationSchedule!(${MANAGER} ${OP_ID}) == 0 "still scheduled"`,
+      script: `assert [@operationSchedule!(${MANAGER} ${OP_ID}) == 0] --because "the operation must have run or been cancelled"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -167,7 +167,7 @@ describeCommand("assert (acl on-chain faces)", {
     },
     {
       name: "compiles @operationId! to a hashOperation read",
-      script: `assert @operationId!(${MANAGER} ${ACCOUNT} ${TARGET} "pause()") != 0x0000000000000000000000000000000000000000000000000000000000000000`,
+      script: `assert [@operationId!(${MANAGER} ${ACCOUNT} ${TARGET} "pause()") != 0x0000000000000000000000000000000000000000000000000000000000000000]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { a, b } = d.expectOpJudge(param, "ne(uint256,uint256)");

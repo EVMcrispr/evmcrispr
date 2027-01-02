@@ -2,7 +2,7 @@
 title: "governor:propose"
 ---
 
-Create a Governor proposal from a block of commands: each action in the block becomes one of the proposal calls. Optionally binds the proposal id to a variable.
+Create a Governor proposal from a block of commands: each action in the block becomes one of the proposal calls.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,17 +11,24 @@ Smart blocks: cannot be nested. This command opens a separate atomic execution c
 ## Syntax
 
 ```evml
-governor:propose [variable] <governor> <description> <actions>
+governor:propose <governor> <description> <actions> [> $proposal]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `[variable]` | `variable` | Build time | Variable to bind the proposal id to |
 | `governor` | `address` | Build time | Governor address |
 | `description` | `string` | Build time | Proposal description (markdown) |
 | `actions` | `block` | Build time | Block of commands making up the proposal |
+
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `proposal` | `number` | The id of the proposal |
 
 <!-- HAND-WRITTEN -->
 
@@ -35,10 +42,10 @@ set $governor 0x323A76393544d5ecca80cd6ef2A560C6a395b7E3
 set $token 0xC18360217D8F7Ab5e7c516566761Ea12Ce7F9D72
 
 # Bind the proposal id for voting later in the same script
-governor:propose $proposalId $governor "Fund the grants program" (
+governor:propose $governor "Fund the grants program" (
   exec $token transfer(address,uint256) 0x4F2083f5fBede34C2714aFfb3105539775f7FE64 100e18
   acl:grant MINTER_ROLE on $token to 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
-)
+) > $proposalId
 ```
 
 ## Notes

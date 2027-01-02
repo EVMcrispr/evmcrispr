@@ -49,10 +49,10 @@ setup is deterministic and only needs a real ptau:
 
 ```evml novalidate
 # Production groth16: artifacts from a ceremony, pinned by content
-circom:prove $proof --wasm ipfs://<wasm-cid> --zkey ipfs://<zkey-cid> --inputs [secret:$secret commitment:$commitment]
+circom:prove --wasm ipfs://<wasm-cid> --zkey ipfs://<zkey-cid> --inputs [secret:$secret commitment:$commitment] > $proof
 
 # plonk: no ceremony, deterministic setup from a real ptau
-circom:prove $proof --circom $circuit --system plonk --inputs [secret:$secret commitment:$commitment]
+circom:prove --circom $circuit --system plonk --inputs [secret:$secret commitment:$commitment] > $proof
 ```
 
 The rest of this guide uses the dev setup so that everything runs from one
@@ -84,7 +84,7 @@ CIRCOM
 
 set $secret @circom:field.rand()
 set $commitment @circom:poseidon($secret)
-circom:prove $proof --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment]
+circom:prove --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment] > $proof
 set [$a $b $c $signals] @circom:proof($proof)
 
 print "valid off-chain:" @circom:verify($proof @circom:vkey($circuit ptau:dev))
@@ -114,11 +114,11 @@ template Member() {
 component main {public [commitment]} = Member();
 CIRCOM
 
-contracts:deploy $verifier @contracts:solidity(@circom:verifier($circuit ptau:dev))
+contracts:deploy @contracts:solidity(@circom:verifier($circuit ptau:dev)) > $verifier
 
 set $secret @circom:field.rand()
 set $commitment @circom:poseidon($secret)
-circom:prove $proof --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment]
+circom:prove --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment] > $proof
 set [$a $b $c $signals] @circom:proof($proof)
 print "valid on-chain:" @get($verifier "verifyProof(uint256[2],uint256[2][2],uint256[2],uint256[1])(bool)" $a $b $c $signals)
 ```
@@ -147,7 +147,7 @@ template Member() {
 component main {public [commitment]} = Member();
 CIRCOM
 
-contracts:deploy $verifier @contracts:solidity(@circom:verifier($circuit ptau:dev))
+contracts:deploy @contracts:solidity(@circom:verifier($circuit ptau:dev)) > $verifier
 
 set $gateSrc <<<SOL
 // SPDX-License-Identifier: MIT
@@ -172,12 +172,12 @@ SOL
 
 set $secret @circom:field.rand()
 set $commitment @circom:poseidon($secret)
-contracts:deploy $gate @contracts:solidity($gateSrc contract:Gate) --constructor "constructor(address,uint256)" --constructor-args [$verifier $commitment]
+contracts:deploy @contracts:solidity($gateSrc contract:Gate) --constructor "constructor(address,uint256)" --constructor-args [$verifier $commitment] > $gate
 
-circom:prove $proof --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment]
+circom:prove --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment] > $proof
 set [$a $b $c $signals] @circom:proof($proof)
 exec $gate "admit(uint256[2],uint256[2][2],uint256[2],uint256[1])" $a $b $c $signals
-assert $gate::!{admitted(address)(bool) @me} == true "admission failed"
+assert [$gate::!{admitted(address)(bool) @me} == true] --because "only an admitted account may go on"
 
 # Publish the source on the chain's explorer, from the same heredoc
 contracts:verify $gate --source $gateSrc --contract-name Gate --constructor "constructor(address,uint256)" --constructor-args [$verifier $commitment]
@@ -194,12 +194,12 @@ load circom
 load contracts
 
 sim:fork (
-  contracts:deploy $verifier @contracts:solidity(@circom:verifier($circuit ptau:dev))
-  contracts:deploy $gate @contracts:solidity($gateSrc contract:Gate) --constructor "constructor(address,uint256)" --constructor-args [$verifier $commitment]
-  circom:prove $proof --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment]
+  contracts:deploy @contracts:solidity(@circom:verifier($circuit ptau:dev)) > $verifier
+  contracts:deploy @contracts:solidity($gateSrc contract:Gate) --constructor "constructor(address,uint256)" --constructor-args [$verifier $commitment] > $gate
+  circom:prove --circom $circuit --ptau dev --inputs [secret:$secret commitment:$commitment] > $proof
   set [$a $b $c $signals] @circom:proof($proof)
   exec $gate "admit(uint256[2],uint256[2][2],uint256[2],uint256[1])" $a $b $c $signals
-  assert $gate::!{admitted(address)(bool) @me} == true "admission failed"
+  assert [$gate::!{admitted(address)(bool) @me} == true] --because "only an admitted account may go on"
 )
 ```
 

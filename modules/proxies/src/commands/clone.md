@@ -2,7 +2,7 @@
 title: "proxies:clone"
 ---
 
-Deploy an ERC-1167 minimal proxy (clone) of an implementation contract. Binds the predicted clone address to <variable>. Pass --salt for a deterministic CREATE2 deployment.
+Deploy an ERC-1167 minimal proxy (clone) of an implementation contract. Pass --salt for a deterministic CREATE2 deployment.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,14 +11,13 @@ Smart blocks: build-time inputs only. Implementation, factory and salt determine
 ## Syntax
 
 ```evml
-proxies:clone <variable> <implementation>
+proxies:clone <implementation> [> $clone]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the clone address to |
 | `implementation` | `address` | Build time | Implementation contract the clone delegates to |
 
 ## Options
@@ -28,6 +27,14 @@ proxies:clone <variable> <implementation>
 | `--salt` | `bytes32` | Build time | Salt for deterministic CREATE2 deployment through the Arachnid deployer (override with --via) |
 | `--via` | `address` | Build time | Override the CREATE2 factory address used with --salt |
 | `--from` | `address` | Build time | Deprecated: run the command inside `switch --as <address> ( … )`. Sender address. Defaults to the acting account. For plain CREATE this is also the prediction deployer. |
+
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `clone` | `address` | The address the clone gets |
 
 <!-- HAND-WRITTEN -->
 
@@ -39,11 +46,11 @@ load proxies
 set $vestingImplementation 0xf8D1677c8a0c961938bf2f9aDc3F3CFDA759A9d9
 
 # Plain CREATE clone
-proxies:clone $vesting $vestingImplementation
+proxies:clone $vestingImplementation > $vesting
 exec $vesting initialize(address,uint64) @me 1767225600
 
 # Deterministic CREATE2 clone (batchable, predictable address)
-proxies:clone $vesting $vestingImplementation --salt 0x0000000000000000000000000000000000000000000000000000000000000001
+proxies:clone $vestingImplementation --salt 0x0000000000000000000000000000000000000000000000000000000000000001 > $vesting
 ```
 
 ## Notes

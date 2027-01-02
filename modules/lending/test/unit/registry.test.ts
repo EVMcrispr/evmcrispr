@@ -25,10 +25,10 @@ async function expectRejection(
 
 /** Minimal Module stand-in: just what resolveAdapter touches. */
 function stubModule(chainId: number, simMode: string | null = null): Module {
-  const modules: any[] = simMode ? [{ name: "sim", mode: simMode }] : [];
+  const simulation = simMode ? { mode: simMode } : undefined;
   return {
     getChainId: async () => chainId,
-    context: { modules },
+    context: { modules: [], simulation },
   } as unknown as Module;
 }
 

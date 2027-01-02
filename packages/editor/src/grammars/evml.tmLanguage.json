@@ -197,14 +197,6 @@
           "name": "keyword.operator.namespace.evml"
         },
         {
-          "match": "-\\?/>",
-          "name": "keyword.operator.refusal-capture-optional.evml"
-        },
-        {
-          "match": "-/>",
-          "name": "keyword.operator.refusal-capture.evml"
-        },
-        {
           "match": "-\\?!>",
           "name": "keyword.operator.error-capture-optional.evml"
         },
@@ -213,7 +205,15 @@
           "name": "keyword.operator.error-capture.evml"
         },
         {
-          "match": "->",
+          "match": "\\?!>",
+          "name": "keyword.operator.refusal-capture-optional.evml"
+        },
+        {
+          "match": "!>",
+          "name": "keyword.operator.refusal-capture.evml"
+        },
+        {
+          "match": "-\\*?>|(?<=\\s)>(?=\\s)",
           "name": "keyword.operator.arrow.evml"
         },
         {

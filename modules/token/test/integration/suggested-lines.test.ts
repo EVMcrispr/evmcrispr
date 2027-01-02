@@ -99,34 +99,34 @@ test("what token events suggest runs as a script and holds against the views rea
   );
   expect(shown(out)).toMatchInlineSnapshot(`
     "approvalForAll
-      assert $token::!{isApprovedForAll(address,address)(bool) $executor $account} == true
+      assert [$token::!{isApprovedForAll(address,address)(bool) $executor $account} == true]
       0x0000...0bE7 may move every token of 0x0000...0ec0 in 0x0000...00e2
     erc1155TransferBatch
-      assert $token::!{balanceOf(address,uint256)(uint256) $executor 4} >= 899
+      assert [$token::!{balanceOf(address,uint256)(uint256) $executor 4} >= 899]
       0x0000...0ec0 keeps at least 899 of token #4 in 0x0000...00e2
     erc1155TransferBatch
-      assert $token::!{balanceOf(address,uint256)(uint256) $recipient 4} >= 899
+      assert [$token::!{balanceOf(address,uint256)(uint256) $recipient 4} >= 899]
       0x0000...0B0b holds at least 899 of token #4 in 0x0000...00e2
     erc1155TransferSingle
-      assert $token::!{balanceOf(address,uint256)(uint256) $executor 3} >= 899
+      assert [$token::!{balanceOf(address,uint256)(uint256) $executor 3} >= 899]
       0x0000...0ec0 keeps at least 899 of token #3 in 0x0000...00e2
     erc1155TransferSingle
-      assert $token::!{balanceOf(address,uint256)(uint256) $recipient 3} >= 899
+      assert [$token::!{balanceOf(address,uint256)(uint256) $recipient 3} >= 899]
       0x0000...0B0b holds at least 899 of token #3 in 0x0000...00e2
     erc20Approval
-      assert @token:allowance!($usdc $executor $spender) == @token:amount($usdc 500.5)
+      assert [@token:allowance!($usdc $executor $spender) == @token:amount($usdc 500.5)]
       0x0000...05BE is left with an allowance of 500.5 USDC (0x0000...00e1) from 0x0000...0ec0
     erc20Transfer
-      assert @balance!($usdc $executor) >= @token:amount($usdc 899)
+      assert [@balance!($usdc $executor) >= @token:amount($usdc 899)]
       0x0000...0ec0 keeps at least 899 USDC (0x0000...00e1)
     erc20Transfer
-      assert @balance!($usdc $recipient) >= @token:amount($usdc 899)
+      assert [@balance!($usdc $recipient) >= @token:amount($usdc 899)]
       0x0000...0B0b holds at least 899 USDC (0x0000...00e1)
     erc721Approval
-      assert $token::!{getApproved(uint256)(address) 7} == $account
+      assert [$token::!{getApproved(uint256)(address) 7} == $account]
       Token #7 in 0x0000...00e2 may be moved by 0x0000...0bE7
     erc721Transfer
-      assert $token::!{ownerOf(uint256)(address) 7} == $owner
+      assert [$token::!{ownerOf(uint256)(address) 7} == $owner]
       Token #7 in 0x0000...00e2 is owned by 0x0000...0de7"
   `);
 }, 180000);
@@ -167,25 +167,25 @@ test("floors hold at the precision they are said, with and without decimals", as
   );
   expect(shown(out)).toMatchInlineSnapshot(`
     "erc20Transfer
-      assert @balance!($token $executor) >= @token:amount($token 1.2345)
+      assert [@balance!($token $executor) >= @token:amount($token 1.2345)]
       0x0000...0ec0 keeps at least 1.2345 USDC (0x0000...00e1)
     erc20Transfer
-      assert @balance!($token $recipient) >= @token:amount($token 1.2345)
+      assert [@balance!($token $recipient) >= @token:amount($token 1.2345)]
       0x0000...0B0b holds at least 1.2345 USDC (0x0000...00e1)
     erc20Transfer
-      assert @balance!($token2 $executor) >= @token:amount($token2 899)
+      assert [@balance!($token2 $executor) >= @token:amount($token2 899)]
       0x0000...0ec0 keeps at least 899 of 0x0000...00e2
     erc20Transfer
-      assert @balance!($token2 $recipient) >= @token:amount($token2 899)
+      assert [@balance!($token2 $recipient) >= @token:amount($token2 899)]
       0x0000...0B0b holds at least 899 of 0x0000...00e2
     erc20Transfer
-      assert @balance!($token3 $executor) >= 4  # base units of $token3
+      assert [@balance!($token3 $executor) >= 4]  # base units of $token3
       0x0000...0ec0 keeps at least 4 base units of 0x0000...00e3
     erc20Transfer
-      assert @balance!($token4 $executor) >= 999999999998  # base units of $token4
+      assert [@balance!($token4 $executor) >= 999999999998]  # base units of $token4
       0x0000...0ec0 keeps at least 999999999998 base units of WETH (0x0000...00e4)
     erc20Transfer
-      assert @balance!($token4 $recipient) >= 999999999998  # base units of $token4
+      assert [@balance!($token4 $recipient) >= 999999999998]  # base units of $token4
       0x0000...0B0b holds at least 999999999998 base units of WETH (0x0000...00e4)"
   `);
   // The base units asserted for the executor: the balance, less the one
@@ -231,7 +231,7 @@ test("a floor holds down to exactly the number it says, and not a base unit belo
   expect(asserted).toBe(899_000_000n);
   expect(part.text).toBe("899 USDC");
   expect(floor.line).toBe(
-    "assert @balance!($token $executor) >= @token:amount($token 899)",
+    "assert [@balance!($token $executor) >= @token:amount($token 899)]",
   );
   await scriptHolds(suggestionScript([floor]), answering(900_000_001n));
   await scriptHolds(suggestionScript([floor]), answering(asserted));
@@ -251,7 +251,7 @@ test("an emptied sender's zero, and exact amounts, hold as scripts", async () =>
   );
   expect(shown(emptied)).toMatchInlineSnapshot(`
     "erc20Transfer
-      assert @balance!($token $sender) == 0
+      assert [@balance!($token $sender) == 0]
       0x0000...05BE is left with 0 USDC (0x0000...00e1)"
   `);
   const exact = await suggestionsHold(
@@ -263,10 +263,10 @@ test("an emptied sender's zero, and exact amounts, hold as scripts", async () =>
   );
   expect(shown(exact)).toMatchInlineSnapshot(`
     "erc20Transfer
-      assert @balance!($token $executor) == @token:amount($token 900.000001)
+      assert [@balance!($token $executor) == @token:amount($token 900.000001)]
       0x0000...0ec0 keeps exactly 900.000001 USDC (0x0000...00e1)
     erc20Transfer
-      assert @balance!($token $recipient) == @token:amount($token 900.000001)
+      assert [@balance!($token $recipient) == @token:amount($token 900.000001)]
       0x0000...0B0b holds exactly 900.000001 USDC (0x0000...00e1)"
   `);
 }, 180000);

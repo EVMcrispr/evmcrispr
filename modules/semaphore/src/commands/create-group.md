@@ -2,7 +2,7 @@
 title: "semaphore:create-group"
 ---
 
-Create a Semaphore group on the canonical contract and bind the predicted group id to <variable>. Without --admin the transaction sender becomes the admin (correct through Safes and forwarders).
+Create a Semaphore group on the canonical contract. Without --admin the transaction sender becomes the admin (correct through Safes and forwarders).
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -11,20 +11,22 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-semaphore:create-group <variable>
+semaphore:create-group [> $group]
 ```
-
-## Arguments
-
-| Name | Type | Evaluation | Description |
-|------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the new group id to |
 
 ## Options
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `--admin` | `address` | Runtime in smart blocks | Group admin (default: the transaction sender) |
+
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `group` | `number` | The id of the group |
 
 <!-- HAND-WRITTEN -->
 
@@ -40,7 +42,7 @@ semaphore:create-group <variable>
 
 ```evml novalidate
 load semaphore
-semaphore:create-group $group
+semaphore:create-group > $group
 semaphore:add-member $membercommitment to $group
 print "Created group" $group "with root" @semaphore:root($group)
 ```

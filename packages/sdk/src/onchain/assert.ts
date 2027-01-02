@@ -36,10 +36,12 @@ export async function checkReadOnlyAssertion(
     });
   } catch (err: any) {
     const data = extractRevertData(err);
+    const said = failedAssertion(data);
     const reason =
-      // The message the script gave it, or what a value it reads
+      // The reason the script gave it, or what a value it reads
       // reverted with.
-      failedAssertion(data) ??
+      (said && action.failure) ??
+      said ??
       describeRevertData(data) ??
       err?.shortMessage ??
       err?.details ??
@@ -116,7 +118,7 @@ export function boundWord(
     );
   }
   throw new ErrorException(
-    `~= needs a whole-number centre, got ${display} — round it and widen --delta, or bound the value with >= and <=`,
+    `@near! needs a whole number to compare with, got ${display} — round it and widen the delta, or bound the value with >= and <=`,
   );
 }
 
@@ -125,7 +127,7 @@ export function boundWord(
 export function wholeDelta(value: Num, display: Num = value): bigint {
   if (!value.isInteger()) {
     throw new ErrorException(
-      `--delta must be a whole number of base units, got ${display}`,
+      `the delta must be a whole number of base units, got ${display}`,
     );
   }
   return value.toBigInt();

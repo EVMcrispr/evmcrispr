@@ -11,14 +11,15 @@ Smart blocks: build-time inputs only. Source receipts and external attestations/
 ## Syntax
 
 ```evml
-bridges:claim <transferId>
+bridges:claim <transferId> [index]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `transferId` | `string` | Build time | Transaction hash of the bridge on the source chain |
+| `transferId` | `string \| task` | Build time | The transfer, as bridges:bridge gave it with > $transfer, or the transaction hash of the bridge on the source chain |
+| `[index]` | `number` | Build time | Which transfer of the transaction, counted from 0, when it holds several with the same adapter |
 
 ## Options
 
@@ -40,11 +41,21 @@ switch base
 bridges:claim 0x1111111111111111111111111111111111111111111111111111111111111111 --from-chain mainnet
 ```
 
-Wait for the attestation, then claim, in one long-running script:
+Send, wait for the attestation and claim, in one long-running script:
 
 ```evml
 load bridges
-load std
+
+switch mainnet
+bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
+switch base
+bridges:claim $transfer
+```
+
+Claim one of an earlier script once it is attested:
+
+```evml
+load bridges
 
 set $transferId 0x1111111111111111111111111111111111111111111111111111111111111111
 loop until @bool(@bridges:status($transferId) == "claimable") (
@@ -71,7 +82,7 @@ A withdrawal that can be proven or finalized within the hour is waited for: `cla
 
 ## In a simulation
 
-For a transfer made inside `sim:fork`, the simulation supplies Circle's attestation or the proof of a withdrawal. The transfer becomes `claimable` immediately. As with a real receipt, specify `--using` if one transaction used several bridges. Send separate transactions for separate CCTP transfers so that each claim has a unique source hash.
+For a transfer made inside `sim:fork`, the simulation supplies Circle's attestation or the proof of a withdrawal. `bridges:bridge` goes on once it can be claimed. One sent with `--async true` is `pending` until the script says `wait for $transfer` (or `sim:trigger $transfer ready`), or claims it, as a live claim waits for it too. As with a real receipt, specify `--using` if one transaction used several bridges. If it holds several transfers of the same bridge, claim each by its `$transfer` or by its index, counted from 0: `bridges:claim $tx 1`.
 
 ```evml
 load bridges
@@ -79,10 +90,10 @@ load sim
 
 switch mainnet
 sim:fork --using anvil (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 $> $tx
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
   switch base
   sim:set-balance @me 1e18
-  bridges:claim $tx
+  bridges:claim $transfer
 )
 ```
 

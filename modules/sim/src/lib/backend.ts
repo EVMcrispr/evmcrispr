@@ -12,6 +12,7 @@ import {
   parseTransaction,
   recoverTransactionAddress,
   toHex,
+  zeroAddress,
 } from "viem";
 
 export interface ForkCall {
@@ -27,6 +28,8 @@ export interface SimBackendOpts {
   upstreamRpcUrl: string;
   blockNumber?: number;
   chainId: number;
+  /** Milliseconds between the chain's blocks, where viem knows them. */
+  blockTime?: number;
   /** Aborts in-flight upstream RPC fetches when the run is cancelled. */
   signal?: AbortSignal;
 }
@@ -36,17 +39,23 @@ export interface SimBackendOpts {
  * for event captures and the fork's cross-chain relay scanner.
  */
 export interface SyntheticReceipt {
-  status: "success";
+  status: "success" | "reverted";
   blockNumber: bigint;
-  /** Deterministic pseudo-hash of the simulated transaction. Nothing is
-   * broadcast in-process, so this is an opaque identifier for tx captures
-   * (`> $var`) — it does not resolve on any RPC. */
+  blockHash: `0x${string}`;
+  transactionIndex: number;
+  /** Who sent it, and pays for it. */
+  from: Address;
+  /** A pseudo-hash of the simulated transaction, the same each time it is
+   *  simulated, or the real one of a signed transaction. The fork's client
+   *  resolves it, and no other RPC. */
   transactionHash: `0x${string}`;
   /** The contract a deployment created. */
   contractAddress?: `0x${string}`;
   /** Gas the transaction used, as far as the backend can tell: what a
    * transaction that gives fees pays for, and what a fee is estimated from. */
   gasUsed?: bigint;
+  /** What it paid per gas: 0 for one that gives no fee. */
+  effectiveGasPrice?: bigint;
   logs: {
     address: `0x${string}`;
     topics: `0x${string}`[];
@@ -72,7 +81,190 @@ export interface BalanceChange {
  */
 export interface SimBackend {
   transport: Transport;
+  /** Something to tell the user of this fork, once. */
+  note?: string;
   handleAction(action: Action): Promise<SyntheticReceipt | undefined>;
+  /**
+   * Records the whole simulated state (accounts, clock, blocks, rules) and
+   * returns what puts it back. Taken between transactions. They nest:
+   * restoring one discards those taken after it, and restoring one that is
+   * gone does nothing, so it can run in a `finally`, also after a call that
+   * failed or was cancelled.
+   */
+  snapshot(): Promise<() => Promise<void>>;
+  /** One transaction whose calls are made one at a time, in the backends
+   *  that run them in process. `to` is what the transaction itself calls. */
+  simContext?(transaction: { from?: Address; to?: Address }): SimContext;
+}
+
+export interface SimCall {
+  caller: Address;
+  to: Address;
+  /** The contract whose code runs as `to`'s own, when that is not its: what
+   *  an account does when it delegatecalls. It sends no value. */
+  codeAddress?: Address;
+  data: Hex;
+  value: bigint;
+  gas: bigint;
+  isStatic: boolean;
+}
+
+export interface SimCallResult {
+  /** False: reverted or halted. */
+  success: boolean;
+  returnData: Hex;
+  /** Execution gas, without the intrinsic gas of a transaction. From
+   *  Amsterdam it leaves out the state gas (EIP-8037) a call gets back by
+   *  clearing a slot an earlier call filled, which a contract making both
+   *  calls would have to spend again. */
+  gasUsed: bigint;
+  /** What the call added to the transaction's refund counter, uncapped.
+   *  Negative when it took back the refund of an earlier call. */
+  gasRefund: bigint;
+  logs: { address: Hex; topics: Hex[]; data: Hex }[];
+  /** The revert or halt, when not a success. */
+  error?: string;
+}
+
+/**
+ * A transaction being run call by call. It begins with the first
+ * `checkpoint()` and ends when that one closes. In between, its calls share
+ * what the calls of one transaction do: the origin (its sender, whoever
+ * calls), transient storage, warm addresses and slots, the slots' original
+ * values, the refund counter and the contracts it created. `revert` puts all
+ * of it back to the checkpoint.
+ *
+ * An error that is no result of a call (the node failed, the run was
+ * cancelled) ends the transaction with nothing kept. `revert` is then
+ * harmless, and anything else raises that error again. The sender's nonce
+ * and the fee are the caller's to set.
+ */
+export interface SimContext {
+  checkpoint(): Promise<void>;
+  commit(): Promise<void>;
+  revert(): Promise<void>;
+  /** One call: no nonce change, no intrinsic gas, no fee. */
+  call(call: SimCall): Promise<SimCallResult>;
+  setNonce(address: Address, nonce: bigint): Promise<void>;
+  setBalance(address: Address, balance: bigint): Promise<void>;
+  /** Whether the transaction has `address` warm (EIP-2929). */
+  isWarm(address: Address): boolean;
+  /** Marks `address` warm for the later calls. */
+  warm(address: Address): Promise<void>;
+}
+
+/** What a backend gives `transactions`: one open transaction at most. */
+export interface TransactionEngine
+  extends Omit<SimContext, "commit" | "revert"> {
+  begin(sender: Address, to: Address | undefined): Promise<void>;
+  /** Closes the innermost checkpoint. */
+  close(how: "commit" | "revert"): Promise<void>;
+  /** The transaction's end, with what it changed. */
+  finish(): Promise<void>;
+  /** The transaction's end, with nothing kept. Asks the node nothing. */
+  discard(): Promise<void>;
+}
+
+/** The rules of `SimContext`, the same for every backend: when a transaction
+ *  begins and ends, and that nothing else runs while one is open. */
+export function transactions(engine: TransactionEngine, signal?: AbortSignal) {
+  let current: symbol | undefined;
+  const assertNone = () => {
+    if (current)
+      throw new ErrorException("Another transaction of this fork is open");
+  };
+  function context({
+    from = zeroAddress,
+    to,
+  }: {
+    from?: Address;
+    to?: Address;
+  }): SimContext {
+    const id = Symbol();
+    let depth = 0;
+    let failure: { error: unknown } | undefined;
+    const end = () => {
+      depth = 0;
+      current = undefined;
+    };
+    /** Runs a part of the transaction, which an error ends. */
+    async function part<T>(run: () => Promise<T>): Promise<T> {
+      if (failure) throw failure.error;
+      if (!depth) throw new ErrorException("No open checkpoint");
+      try {
+        if (signal?.aborted) throw new ErrorException("Execution cancelled");
+        return await run();
+      } catch (error) {
+        // Parts run together can fail together: the first one ends it.
+        if (!failure) {
+          failure = { error };
+          await engine.discard();
+          end();
+        }
+        throw error;
+      }
+    }
+    return {
+      async checkpoint() {
+        if (failure) throw failure.error;
+        if (!depth) {
+          assertNone();
+          current = id;
+          depth = 1;
+          await part(async () => {
+            await engine.begin(from, to);
+            await engine.checkpoint();
+          });
+        } else {
+          await part(() => engine.checkpoint());
+          depth++;
+        }
+      },
+      commit: () =>
+        part(async () => {
+          await engine.close("commit");
+          if (depth > 1) depth--;
+          else {
+            await engine.finish();
+            end();
+          }
+        }),
+      async revert() {
+        if (failure) return;
+        if (!depth) throw new ErrorException("No open checkpoint");
+        if (depth > 1) {
+          await engine.close("revert");
+          depth--;
+        } else {
+          await engine.discard();
+          end();
+        }
+      },
+      call: (call) => part(() => engine.call(call)),
+      setNonce: (address, nonce) => part(() => engine.setNonce(address, nonce)),
+      setBalance: (address, balance) =>
+        part(() => engine.setBalance(address, balance)),
+      isWarm: (address) => current === id && engine.isWarm(address),
+      warm: (address) => part(() => engine.warm(address)),
+    };
+  }
+  return { assertNone, context };
+}
+
+/** The order of a backend's open snapshots: `restore` runs at most once,
+ *  and not at all once an earlier snapshot was restored. */
+export function snapshotStack() {
+  const open: symbol[] = [];
+  return (restore: () => Promise<void> | void): (() => Promise<void>) => {
+    const id = Symbol();
+    open.push(id);
+    return async () => {
+      const at = open.indexOf(id);
+      if (at < 0) return;
+      open.length = at;
+      await restore();
+    };
+  };
 }
 
 /** A stalled upstream (rate limiter that never responds, dead connection)
@@ -274,64 +466,6 @@ export interface ForkBlock {
   /** The gas a transaction that gives none runs with: what the chain would
    *  let it have under those rules. */
   defaultGas: bigint;
-}
-
-/** Block reads share the clock the engine uses. Above the pin the node's
- * blocks belong to a different history, even when their heights match. */
-export function forkBlocks(base: ForkBlock, url: string, signal?: AbortSignal) {
-  const mined = new Map<bigint, bigint>();
-  const upstream = (params: unknown[]) =>
-    rpcFetch(url, "eth_getBlockByNumber", params, signal);
-  return {
-    remember(number: bigint, timestamp: bigint) {
-      mined.set(number, timestamp);
-    },
-    async read(params: unknown[], head: bigint, now: bigint) {
-      const [tag, full] = params;
-      if (tag === "safe" || tag === "finalized") {
-        const block = await upstream(params);
-        return block && BigInt(block.number) <= base.number ? block : null;
-      }
-      const number =
-        tag === "latest" || tag === "pending"
-          ? head
-          : tag === "earliest"
-            ? 0n
-            : BigInt(String(tag));
-      if (number < base.number) return upstream(params);
-      const timestamp = number === head ? now : mined.get(number);
-      if (
-        number === base.number &&
-        (timestamp ?? base.timestamp) === base.timestamp
-      )
-        return full
-          ? upstream([numberToHex(number), true])
-          : structuredClone(base.header);
-      if (timestamp === undefined || number > head) return null;
-      // Only environment fields are known. A simulated block has no
-      // canonical hash, roots or list of mined transaction hashes.
-      const {
-        miner,
-        mixHash,
-        gasLimit,
-        baseFeePerGas,
-        excessBlobGas,
-        slotNumber,
-      } = base.header;
-      return {
-        number: numberToHex(number),
-        timestamp: numberToHex(timestamp),
-        miner,
-        mixHash,
-        gasLimit,
-        baseFeePerGas,
-        excessBlobGas,
-        slotNumber,
-        hash: null,
-        transactions: [],
-      };
-    },
-  };
 }
 
 /** Init code that runs CLZ (EIP-7939, Osaka) on 1 and returns the result,
@@ -556,24 +690,34 @@ export function syntheticTxHash(
 
 /**
  * A signed transaction an `eth_sendRawTransaction` action carries, as the
- * transaction its signer sends: an in-process backend runs it impersonated,
- * at the nonce it was signed with. Its fees are not charged.
+ * transaction its signer sends, and its hash: an in-process backend runs it
+ * impersonated.
  */
 export async function rawTransactionAction(
   raw: unknown,
-): Promise<TransactionAction> {
+): Promise<{ action: TransactionAction; hash: Hex }> {
   if (typeof raw !== "string" || !/^0x[0-9a-fA-F]*$/.test(raw))
     throw new ErrorException("eth_sendRawTransaction takes signed bytes");
   const tx = parseTransaction(raw as Hex);
   const from = await recoverTransactionAddress({
     serializedTransaction: raw as never,
   });
+  // Before EIP-1559 a transaction gives one price, all of which it pays.
+  const maxFeePerGas = tx.maxFeePerGas ?? tx.gasPrice;
   return {
-    from,
-    to: tx.to ?? undefined,
-    data: tx.data ?? "0x",
-    value: tx.value,
-    gas: tx.gas,
-    nonce: tx.nonce ?? 0,
-  } as TransactionAction;
+    action: {
+      from,
+      to: tx.to ?? undefined,
+      data: tx.data ?? "0x",
+      value: tx.value,
+      gas: tx.gas,
+      nonce: tx.nonce ?? 0,
+      // Signed at a price of 0, it gives none.
+      ...(maxFeePerGas && {
+        maxFeePerGas,
+        maxPriorityFeePerGas: tx.maxPriorityFeePerGas ?? maxFeePerGas,
+      }),
+    } as TransactionAction,
+    hash: keccak256(raw as Hex),
+  };
 }

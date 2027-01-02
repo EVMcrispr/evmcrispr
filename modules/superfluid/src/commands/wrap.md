@@ -26,7 +26,7 @@ superfluid:wrap <amount> <into> <token>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 
 ## Examples
 

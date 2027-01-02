@@ -1,10 +1,13 @@
 import type { Action } from "@evmcrispr/sdk";
 import {
+  addToken,
   chainLabel,
   clientFor,
+  defineRelay,
   ErrorException,
   encodeAction,
   fetchJson,
+  isChainFailure,
   phrase,
   rethrowUnanswered,
   WebRequestError,
@@ -19,6 +22,7 @@ import {
   decodeEventLog,
   encodeAbiParameters,
   encodeFunctionData,
+  isAddressEqual,
   parseAbi,
   toEventSelector,
   zeroAddress,
@@ -31,7 +35,6 @@ import {
 } from "../addresses";
 import { received } from "../utils/phrases";
 import { type SourceTx, statusReading } from "../utils/receipts";
-import { creditToken } from "../utils/sim";
 import { decodeCcipMessageSent } from "./lib/ccipMessage";
 import type {
   BridgeAdapter,
@@ -46,6 +49,7 @@ const routerAbi = parseAbi([
   "function getFee(uint64 destinationChainSelector, EVM2AnyMessage message) view returns (uint256 fee)",
   "function ccipSend(uint64 destinationChainSelector, EVM2AnyMessage message) payable returns (bytes32)",
   "function isChainSupported(uint64 chainSelector) view returns (bool)",
+  "function getOnRamp(uint64 destChainSelector) view returns (address)",
 ]);
 
 /** Client.EVMExtraArgsV1 tag + abi.encode(gasLimit). */
@@ -281,24 +285,40 @@ const ccip: BridgeAdapter = {
     );
   },
 
-  relayHandler: {
+  relay: defineRelay({
     id: "ccip",
     name: "CCIP",
-    sourceEvents() {
-      // The OnRamp address is lane-specific, so match on topic alone.
+    events() {
+      // Each lane has its OnRamp: `recognize` asks the router for it.
       return [
         { topic: CCIP_SEND_REQUESTED_TOPIC },
         { topic: CCIP_MESSAGE_SENT_TOPIC },
       ];
     },
 
-    async parse(log, ctx) {
+    async recognize(module, log, ctx) {
       const dstChainId = findDestinationChain({
         chainId: ctx.srcChainId,
         hash: "0x",
         logs: [log as any],
       });
-      if (dstChainId === undefined) return null;
+      const router = CCIP_ROUTER[ctx.srcChainId];
+      if (dstChainId === undefined || dstChainId === ctx.srcChainId || !router)
+        return undefined;
+      // Any contract can log the same event, and its delivery credits tokens.
+      const client = await module.getClient();
+      const onRamp = await client
+        .readContract({
+          address: router,
+          abi: routerAbi,
+          functionName: "getOnRamp",
+          args: [CCIP_SELECTORS[dstChainId]],
+        })
+        .catch((err) => {
+          if (isChainFailure(err)) return undefined;
+          throw err;
+        });
+      if (!onRamp || !isAddressEqual(onRamp, log.address)) return undefined;
       return { dstChainId, note: "simplified effect relay" };
     },
 
@@ -308,7 +328,7 @@ const ccip: BridgeAdapter = {
      * user-visible effect instead: credit the recipient with the
      * destination token.
      */
-    async buildDelivery(module, log, ctx): Promise<Action[]> {
+    async deliver(module, log, ctx): Promise<Action[]> {
       const transfer = decodeCcipTransfer(log);
       if (!transfer) {
         ctx.report.warn(
@@ -327,16 +347,9 @@ const ccip: BridgeAdapter = {
       ctx.report.warn(
         "CCIP delivery is simulated by crediting the recipient — the OffRamp is not executed",
       );
-      return [
-        await creditToken(
-          module,
-          destToken,
-          transfer.recipient,
-          transfer.amount,
-        ),
-      ];
+      return [addToken(destToken, transfer.recipient, transfer.amount)];
     },
-  },
+  }),
 };
 
 // ── Log decoding helpers ─────────────────────────────────────────────────

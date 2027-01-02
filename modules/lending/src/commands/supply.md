@@ -27,7 +27,7 @@ lending:supply <amount> <token>
 |------|------|------------|-------------|
 | `--using` | `lending-adapter` | Build time | Lending protocol: AaveV3, Spark or CompoundV3 (default: the best available on the chain) |
 | `--on-behalf-of` | `address` | Runtime in smart blocks | Account credited with the supplied position (defaults to the connected account) |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 
 ## Examples
 

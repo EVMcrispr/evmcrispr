@@ -1,5 +1,6 @@
 import {
   type Action,
+  chainLabel,
   chargedFees,
   describeRevertData,
   ErrorException,
@@ -28,14 +29,15 @@ import {
   createBatchFetcher,
   estimateForkGas,
   fetchForkBlock,
-  forkBlocks,
   rawTransactionAction,
   rpcFetch,
   type SimBackend,
   type SimBackendOpts,
   type SyntheticReceipt,
+  snapshotStack,
   syntheticTxHash,
 } from "./backend";
+import { checkSender, forkHistory, IncludedRevert } from "./history";
 
 /**
  * The `rpc` engine: the chain's own node runs the simulation, through
@@ -128,56 +130,45 @@ export async function createRpcBackend(
     signal,
   );
   const baseBlockNumber = forkBlock.number;
-  const { timestamp: baseTimestamp, baseFee } = forkBlock;
-  const headers = forkBlocks(forkBlock, upstreamRpcUrl, signal);
+  const { baseFee } = forkBlock;
+  // The node takes no two blocks of the same time.
+  const chain = forkHistory(forkBlock, {
+    url: upstreamRpcUrl,
+    chainId,
+    blockTime: opts.blockTime,
+    signal,
+    increasing: true,
+  });
   const blockTag = numberToHex(baseBlockNumber);
 
-  // Mirrors the in-process engines: blocks advance only when mined, time
-  // only when warped. Blocks opened for overrides step by one each, as the
-  // node requires them to increase.
-  let clock = baseTimestamp;
+  /** The blocks of `chain`, as they are sent again with each request. None
+   *  changes once it is here. */
   const history: SimBlock[] = [];
-  const head = () => {
-    const last = history.at(-1);
-    return {
-      number: last?.number ?? baseBlockNumber,
-      time: last && last.time > clock ? last.time : clock,
+  /** What the next block starts with: a cheat opens no block, and a read
+   *  sees it all the same. */
+  let staged: SimBlock["overrides"] = {};
+  const stage = (address: Address, override: Override) => {
+    const at = getAddress(address);
+    staged = {
+      ...staged,
+      [at]: {
+        ...staged[at],
+        ...override,
+        ...(override.stateDiff && {
+          stateDiff: { ...staged[at]?.stateDiff, ...override.stateDiff },
+        }),
+      },
     };
   };
-  const nextBlock = (last?: SimBlock) => {
-    const previous = last?.time ?? baseTimestamp;
-    const time = !last && clock === baseTimestamp ? clock + 12n : clock;
-    return {
-      number: (last?.number ?? baseBlockNumber) + 1n,
-      time: time > previous ? time : previous + 1n,
-    };
-  };
-  const openBlock = (): SimBlock => {
-    const block: SimBlock = {
-      ...nextBlock(history.at(-1)),
-      overrides: {},
-      calls: [],
-    };
-    const last = history.at(-1);
-    if (last) headers.remember(last.number, last.time);
-    history.push(block);
-    return block;
-  };
-  /** The block a call joins: the last one, unless time moved since. */
-  let fresh = true;
-  const callBlock = (): SimBlock => {
-    if (fresh || history.length === 0) {
-      fresh = false;
-      return openBlock();
-    }
-    return history.at(-1)!;
-  };
-  /** The block an override joins: a new one once the last has calls. */
-  const overrideBlock = (): SimBlock => {
-    const last = history.at(-1);
-    if (!fresh && last && last.calls.length === 0) return last;
-    fresh = false;
-    return openBlock();
+  /** `extra` on top of what is staged. */
+  const onStaged = (extra: SimBlock["overrides"]): SimBlock["overrides"] => {
+    const merged = { ...staged };
+    for (const [address, override] of Object.entries(extra))
+      merged[address as Address] = {
+        ...merged[address as Address],
+        ...override,
+      };
+    return merged;
   };
 
   // Not every node takes a blob base fee among a block's overrides (anvil
@@ -212,7 +203,7 @@ export async function createRpcBackend(
   function simulateParams(blocks: SimBlock[], field: RandaoField): unknown[] {
     if (blocks.length > MAX_BLOCKS) {
       throw new ErrorException(
-        `the rpc engine can send at most ${MAX_BLOCKS} simulated blocks; this run needs ${blocks.length} (each time warp, mine, or cheat after a transaction opens one)`,
+        `the rpc engine can send at most ${MAX_BLOCKS} simulated blocks; this run needs ${blocks.length} (each transaction, wait and mined block is one)`,
       );
     }
     // Anvil reinstates a native precompile at each block boundary. Repeat
@@ -322,19 +313,29 @@ export async function createRpcBackend(
   }
 
   /** The history with `extras` appended as blocks of their own, which are
-   *  not kept. They come after a time warp or a mine since the last block,
-   *  as a transaction would: a read after `wait` sees the later time. */
+   *  not kept. The node places them after the last block, so what they read
+   *  of their block is one later than the head, and of the time it is now
+   *  where that is later. */
   const afterHistory = (
     extras: Omit<SimBlock, "number" | "time">[],
   ): SimBlock[] => {
-    const blocks = [...history];
-    for (const extra of extras) {
-      blocks.push({
-        ...nextBlock(blocks.at(-1)),
-        ...extra,
-      });
-    }
-    return blocks;
+    // Not the head: a transaction is sent before its block is made.
+    const last = history.at(-1);
+    let number = last?.number ?? chain.head.number;
+    let time = last?.time ?? chain.head.timestamp;
+    return [
+      ...history,
+      ...extras.map(({ overrides, calls }, i) => {
+        number++;
+        time = time < chain.now ? chain.now : time + 1n;
+        return {
+          number,
+          time,
+          calls,
+          overrides: i === 0 ? onStaged(overrides) : overrides,
+        };
+      }),
+    ];
   };
 
   /** Run calls placed in a block of their own after the history. */
@@ -403,14 +404,12 @@ export async function createRpcBackend(
   // transfers, fees and overrides move a balance.
   let known = new Map<Address, bigint>();
 
-  // What each sender's nonce is at the end of the history: the one it had
-  // (at the pinned block, unless an explicit nonce set it), plus every
-  // transaction of its in the history since. What a deployment's address
-  // is derived from.
-  const nonces = new Map<Address, { base?: bigint; since: bigint }>();
+  // What each sender's nonce is at the end of the history: the one it had at
+  // the pinned block, and one more for each transaction of its since.
+  const nonces = new Map<Address, bigint>();
   async function nonceOf(address: Address): Promise<bigint> {
-    const entry = nonces.get(address);
-    if (entry?.base !== undefined) return entry.base + entry.since;
+    const at = nonces.get(address);
+    if (at !== undefined) return at;
     const base = BigInt(
       await rpcFetch(
         upstreamRpcUrl,
@@ -419,10 +418,8 @@ export async function createRpcBackend(
         signal,
       ),
     );
-    const now = nonces.get(address) ?? { since: 0n };
-    now.base ??= base;
-    nonces.set(address, now);
-    return now.base + now.since;
+    if (!nonces.has(address)) nonces.set(address, base);
+    return nonces.get(address)!;
   }
 
   // ── reads ──
@@ -504,18 +501,13 @@ export async function createRpcBackend(
       }
       case "eth_blobBaseFee":
         return numberToHex(forkBlock.blobBaseFee);
-      case "eth_getBlockByNumber": {
-        const { number, time } = head();
-        return headers.read(p, number, time);
-      }
-      case "eth_blockNumber":
-        return numberToHex(head().number);
       case "eth_chainId":
         return numberToHex(chainId);
       case "eth_getTransactionCount":
         return numberToHex(await nonceOf(getAddress(p[0])));
       default:
-        return await rpcFetch(upstreamRpcUrl, method, p, signal);
+        return await (chain.read(method, p) ??
+          rpcFetch(upstreamRpcUrl, method, p, signal));
     }
   }
 
@@ -743,8 +735,7 @@ export async function createRpcBackend(
   ): Promise<void> {
     changed();
     if (method === "evm_increaseTime") {
-      clock = head().time + BigInt(params[0] as string);
-      fresh = true;
+      chain.advance(BigInt(params[0] as string));
       return;
     }
     if (method.endsWith("_mine") || method === "evm_increaseBlocks") {
@@ -756,39 +747,34 @@ export async function createRpcBackend(
         throw new ErrorException(
           `the rpc engine can send at most ${MAX_BLOCKS} simulated blocks`,
         );
-      for (let i = 0n; i < count; i++) openBlock();
-      fresh = false;
+      for (let i = 0n; i < count; i++) {
+        chain.mine(1n);
+        const { number, timestamp: time } = chain.head;
+        history.push({ number, time, overrides: staged, calls: [] });
+        staged = {};
+      }
       return;
     }
     if (method.endsWith("_setBalance")) {
       const [address, balance] = params as [Address, Hex];
-      const block = overrideBlock();
-      const at = getAddress(address);
-      block.overrides[at] = {
-        ...block.overrides[at],
-        balance: numberToHex(BigInt(balance)),
-      };
-      known.set(at, BigInt(balance));
+      stage(address, { balance: numberToHex(BigInt(balance)) });
+      known.set(getAddress(address), BigInt(balance));
+      return;
+    }
+    if (method.endsWith("_setNonce")) {
+      const [address, nonce] = params as [Address, Hex];
+      stage(address, { nonce: numberToHex(BigInt(nonce)) });
+      nonces.set(getAddress(address), BigInt(nonce));
       return;
     }
     if (method.endsWith("_setCode")) {
       const [address, code] = params as [Address, Hex];
-      const block = overrideBlock();
-      const at = getAddress(address);
-      block.overrides[at] = { ...block.overrides[at], code };
+      stage(address, { code });
       return;
     }
     if (method.endsWith("_setStorageAt")) {
       const [address, slot, value] = params as [Address, Hex, Hex];
-      const block = overrideBlock();
-      const at = getAddress(address);
-      block.overrides[at] = {
-        ...block.overrides[at],
-        stateDiff: {
-          ...block.overrides[at]?.stateDiff,
-          [pad(slot)]: pad(value),
-        },
-      };
+      stage(address, { stateDiff: { [pad(slot)]: pad(value) } });
       return;
     }
     throw new ErrorException(`Unsupported RPC method in rpc mode: ${method}`);
@@ -797,41 +783,10 @@ export async function createRpcBackend(
   let txCounter = 0;
 
   async function handleTransactionAction(
-    action: Action,
-  ): Promise<SyntheticReceipt | undefined> {
-    if (!isTransactionAction(action)) return undefined;
-    // A call can append to the current block or open new blocks. Keep
-    // the previous tail until the receipt (including balance reads) exists.
-    const length = history.length;
-    const tail = history.at(-1);
-    const calls = tail?.calls.length ?? 0;
-    const sender = getAddress(action.from ?? zeroAddress);
-    const previous = tail?.overrides[sender];
-    const balances = known;
-    const balance = balances.get(sender);
-    const wasFresh = fresh;
-    try {
-      return await runTransaction(action, sender);
-    } catch (error) {
-      history.length = length;
-      fresh = wasFresh;
-      if (tail) {
-        tail.calls.length = calls;
-        if (previous) tail.overrides[sender] = previous;
-        else delete tail.overrides[sender];
-      }
-      known = balances;
-      if (balance === undefined) known.delete(sender);
-      else known.set(sender, balance);
-      changed();
-      throw error;
-    }
-  }
-
-  async function runTransaction(
     action: TransactionAction,
-    sender: Address,
+    hash?: Hex,
   ): Promise<SyntheticReceipt> {
+    const sender = getAddress(action.from ?? zeroAddress);
     // Checked first, so every engine refuses a fee the same way.
     const fees = chargedFees(action, baseFee);
     const call = toCall({
@@ -841,37 +796,17 @@ export async function createRpcBackend(
       value: action.value,
       gas: action.gas,
     });
-    const explicit =
-      action.nonce !== undefined ? BigInt(action.nonce) : undefined;
-    // A deployment's address: the sender's nonce before it.
-    const nonce = explicit ?? (action.to ? undefined : await nonceOf(sender));
-    // Like the in-process engines (EthereumJS's skipBalance), a sender
-    // short of the value it sends is topped up to it: what a run shows is
-    // where the value goes, not whether the account was funded first.
-    let balance =
+    const [nonce, balance] = await Promise.all([
+      nonceOf(sender),
       action.value || fees
-        ? (known.get(sender) ?? (await balanceOf([sender]))[0])
-        : undefined;
-    // An explicit nonce (--nonce) is what a CREATE address is derived
-    // from: the node takes it from the sender's state, so it is set there.
-    if (explicit !== undefined) {
-      const at = overrideBlock();
-      at.overrides[sender] = {
-        ...at.overrides[sender],
-        nonce: numberToHex(explicit),
-      };
-    }
-    if (balance !== undefined) {
-      if (action.value && balance < action.value) {
-        const at = overrideBlock();
-        at.overrides[sender] = {
-          ...at.overrides[sender],
-          balance: numberToHex(action.value),
-        };
-        balance = action.value;
-      }
-      known.set(sender, balance);
-    }
+        ? (known.get(sender) ??
+          balanceOf([sender]).then(([value]) => {
+            known.set(sender, value);
+            return value;
+          }))
+        : undefined,
+    ]);
+    checkSender(chainId, sender, action, { nonce, balance });
     // A transaction that gives fees runs at the price it pays, so GASPRICE
     // reads it. What it pays is settled here, as the in-process engines
     // settle it: its gas used at that price, from the sender, to nobody.
@@ -879,17 +814,16 @@ export async function createRpcBackend(
     // the sender holds that much more while it runs (`cushion`), and its
     // balance and the fee recipient's are set right after it.
     let cushion = 0n;
+    let overrides = staged;
     if (fees) {
       call.gasPrice = numberToHex(fees.gasPrice);
       cushion = (action.gas ?? forkBlock.gasLimit) * fees.gasPrice;
-      const at = overrideBlock();
-      at.overrides[sender] = {
-        ...at.overrides[sender],
-        balance: numberToHex(balance! + cushion),
-      };
+      overrides = onStaged({
+        [sender]: { balance: numberToHex(balance! + cushion) },
+      });
     }
-    const block = callBlock();
-    block.calls.push(call);
+    const { number, timestamp: time } = chain.next();
+    const block: SimBlock = { number, time, overrides, calls: [call] };
     // The sender's and recipient's balances after it, read in the same
     // request when not known yet: the accounts a transfer moves most. With
     // fees, the sender's and the fee recipient's are read before it too.
@@ -903,25 +837,22 @@ export async function createRpcBackend(
     ];
     const starts = fees ? [sender, zeroAddress] : [];
     const reader = { [READER]: { code: BALANCE_READER } };
-    const request: SimBlock[] =
+    const results = await simulate([
+      ...history,
       ends.length === 0
-        ? history
-        : [
-            ...history.slice(0, -1),
-            {
-              ...block,
-              overrides: { ...block.overrides, ...reader },
-              calls: [
-                ...block.calls.slice(0, -1),
-                ...starts.map((a) => ({ to: READER, data: pad(a) })),
-                call,
-                ...ends.map((a) => ({ to: READER, data: pad(a) })),
-              ],
-            },
-          ];
-    const results = await simulate(request);
+        ? block
+        : {
+            ...block,
+            overrides: { ...overrides, ...reader },
+            calls: [
+              ...starts.map((a) => ({ to: READER, data: pad(a) })),
+              call,
+              ...ends.map((a) => ({ to: READER, data: pad(a) })),
+            ],
+          },
+    ]);
     const lastCalls = results.at(-1)!.calls;
-    const at = block.calls.length - 1 + starts.length;
+    const at = starts.length;
     const result = lastCalls[at];
     const word = (r: CallResult | undefined) =>
       r?.status === "0x1" && r.returnData.length === 66
@@ -933,15 +864,18 @@ export async function createRpcBackend(
       const value = word(lastCalls[at + 1 + i]);
       if (value !== undefined) endBalances.set(a, value);
     });
-    if (result.status !== "0x1") {
-      // A failed transaction changes nothing a run looks at again.
-      throw failure(result, "Transaction reverted");
-    }
+    // One that fails is in its block all the same: what is left of it is its
+    // sender's nonce and the fee.
+    const failed =
+      result.status === "0x1"
+        ? undefined
+        : failure(result, "Transaction reverted");
+    const emitted = failed ? [] : result.logs;
 
     // Native transfers, from traceTransfers' logs, else from the chain's own
     // EIP-7708 logs: a node that reported both ways would count each twice.
     const transfersFrom = (emitter: Address) =>
-      result.logs.filter(
+      emitted.filter(
         (l) =>
           getAddress(l.address) === emitter && l.topics[0] === TRANSFER_TOPIC,
       );
@@ -950,9 +884,16 @@ export async function createRpcBackend(
       traced.length > 0 ? traced : transfersFrom(EIP7708_TRANSFERS);
     // Value sent with no transfer reported: this node does not trace them,
     // so balances can no longer be followed from its logs.
-    if (action.value && transfers.length === 0) known = new Map();
+    const untraced = !failed && !!action.value && transfers.length === 0;
 
     const gasUsed = hexToBigInt(result.gasUsed);
+    const before = { staged, known: new Map(known) };
+    const joins = () => {
+      history.push(block);
+      nonces.set(sender, nonce + 1n);
+      changed();
+    };
+    let settle: SimBlock["overrides"] = {};
     let feePaid = 0n;
     if (fees) {
       // What the transfers leave the sender and the fee recipient with,
@@ -980,23 +921,18 @@ export async function createRpcBackend(
       if (left < feePaid) {
         throw unpaidFeeError(chainId, sender, feePaid, left);
       }
-      const settle = overrideBlock();
       const recipientAfter = recipientBefore + net(zeroAddress);
-      settle.overrides[sender] = {
-        ...settle.overrides[sender],
-        balance: numberToHex(left - feePaid),
-      };
-      settle.overrides[zeroAddress] = {
-        ...settle.overrides[zeroAddress],
-        balance: numberToHex(recipientAfter),
+      settle = {
+        [sender]: { balance: numberToHex(left - feePaid) },
+        [zeroAddress]: { balance: numberToHex(recipientAfter) },
       };
       endBalances.set(sender, left - feePaid);
       endBalances.set(zeroAddress, recipientAfter);
-      known.set(sender, balance!);
     }
+    if (untraced) known = new Map();
     // traceTransfers' logs are the tracer's; EIP-7708's are the chain's own
     // and stay in the receipt, as a node mines them.
-    const logs = result.logs
+    const logs = emitted
       .filter((l) => getAddress(l.address) !== TRANSFERS)
       // The node's simulation has its own hashes and block numbers.
       // Return the same log shape as the other synthetic backends.
@@ -1007,37 +943,46 @@ export async function createRpcBackend(
         logIndex,
       }));
 
-    const receipt: SyntheticReceipt = {
-      status: "success",
-      blockNumber: block.number,
-      transactionHash: syntheticTxHash(action, chainId, txCounter),
-      ...(action.to
-        ? {}
-        : {
-            contractAddress: getContractAddress({
-              from: sender,
-              nonce: nonce!,
-            }),
-          }),
-      gasUsed,
-      logs,
-      balanceChanges: await balanceChanges(
+    joins();
+    staged = settle;
+    let changes: BalanceChange[];
+    try {
+      changes = await balanceChanges(
         transfers,
         endBalances,
         feePaid ? new Map([[sender, -feePaid]]) : undefined,
-      ),
-    };
-    changed();
-    // It used a nonce: the explicit one, which the sender's then follows,
-    // or the next.
-    if (explicit !== undefined)
-      nonces.set(sender, { base: explicit + 1n, since: 0n });
-    else {
-      const entry = nonces.get(sender) ?? { since: 0n };
-      entry.since += 1n;
-      nonces.set(sender, entry);
+      );
+    } catch (error) {
+      // It is in no block until all there is to say of it is known.
+      history.pop();
+      nonces.set(sender, nonce);
+      ({ staged, known } = before);
+      changed();
+      throw error;
     }
-    txCounter++;
+    const [receipt] = chain.include([
+      {
+        action,
+        from: sender,
+        nonce,
+        gasLimit: action.gas ?? forkBlock.gasLimit,
+        receipt: {
+          status: failed ? "reverted" : "success",
+          transactionHash:
+            hash ?? syntheticTxHash(action, chainId, txCounter++),
+          contractAddress:
+            action.to || failed
+              ? undefined
+              : getContractAddress({ from: sender, nonce }),
+          gasUsed,
+          effectiveGasPrice: fees?.gasPrice ?? 0n,
+          logs,
+          balanceChanges: changes,
+        },
+      },
+    ]);
+    if (failed)
+      throw new IncludedRevert(failed.message, failed.revertData, receipt);
     return receipt;
   }
 
@@ -1083,10 +1028,10 @@ export async function createRpcBackend(
     action: Action,
   ): Promise<SyntheticReceipt | undefined> {
     if (isRpcAction(action)) {
-      if (action.method === "eth_sendRawTransaction")
-        return handleTransactionAction(
-          await rawTransactionAction(action.params[0]),
-        );
+      if (action.method === "eth_sendRawTransaction") {
+        const signed = await rawTransactionAction(action.params[0]);
+        return handleTransactionAction(signed.action, signed.hash);
+      }
       await handleRpcAction(action.method, action.params);
       return undefined;
     }
@@ -1094,5 +1039,32 @@ export async function createRpcBackend(
     return undefined;
   }
 
-  return { transport, handleAction };
+  const snapshots = snapshotStack();
+  /** The whole state is the history sent with each request, and what is
+   *  known of its end. */
+  async function snapshot() {
+    const blocks = [...history];
+    const saved = { staged, txCounter };
+    const balances = new Map(known);
+    const counts = new Map(nonces);
+    const restoreChain = chain.snapshot();
+    return snapshots(() => {
+      history.splice(0, history.length, ...blocks);
+      ({ staged, txCounter } = saved);
+      known = balances;
+      nonces.clear();
+      for (const [address, count] of counts) nonces.set(address, count);
+      restoreChain();
+      changed();
+    });
+  }
+
+  return {
+    note: chain.slowed
+      ? `The blocks of ${chainLabel(chainId)} are less than a second apart. On this fork they are one second apart: its node takes no shorter time.`
+      : undefined,
+    transport,
+    handleAction,
+    snapshot,
+  };
 }

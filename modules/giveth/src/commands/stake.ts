@@ -6,6 +6,7 @@ import {
   tokenAmount,
 } from "@evmcrispr/sdk";
 import {
+  allowanceCompletions,
   approvalsFor,
   getSmartCompileContext,
   isRuntimeValue,
@@ -34,12 +35,21 @@ export default defineCommand({
   ],
   opts: [
     {
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
+    },
+    {
       name: "no-approve",
       type: "bool",
       description: "Skip the automatic allowance check and approve action",
+      deprecated: "Write `--allowance keep` instead.",
     },
   ],
   completions: {
+    ...allowanceCompletions(),
     amount: () => [fieldItem("max")],
   },
   async run(module: Giveth, { amount }, { opts, interpreters, report }) {
@@ -54,13 +64,7 @@ export default defineCommand({
           ? smartRead(module, giv, "balanceOf(address) returns (uint256)", [
               owner,
             ])
-          : await stakableBalance(
-              module,
-              interpreters.batchContext,
-              chainId,
-              giv,
-              owner,
-            )
+          : await stakableBalance(module, interpreters, chainId, giv, owner)
         : parsed,
     );
     if (staked === 0n) {

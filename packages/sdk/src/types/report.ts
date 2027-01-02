@@ -32,6 +32,9 @@ export interface CommandReport extends Report {
   /** An entry the command draws and ends by itself, for the few that no
    *  task can say (a TWAP's parts). */
   entry(options: EntryOptions): EntryHandle;
+  /** Time passed while the command waited outside its tasks: what the
+   *  script reads from here on is of a new block. */
+  passed(): void;
   /** Inside a fork or a host simulation. Skip real off-chain writes. */
   readonly simulation: boolean;
 }

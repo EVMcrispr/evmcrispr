@@ -1,4 +1,8 @@
-import type { CommandExpressionNode, Node } from "@evmcrispr/sdk";
+import type {
+  CommandExpressionNode,
+  DestructureSlot,
+  Node,
+} from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
 import type {
   CommandArgExpressionNode,
@@ -17,17 +21,21 @@ import {
   endOfInput,
   fail,
   lookAhead,
+  type Parser,
   possibly,
   recursiveParser,
   sequenceOf,
   str,
 } from "arcsecond";
 import {
-  captureSlotsParser,
+  CAPTURE_PARSER_ERROR,
   ERROR_CAPTURE_ARROWS,
   errorCaptureParser,
   eventCaptureParser,
+  outputCaptureParser,
+  TX_CAPTURE_ARROWS,
   txCaptureParser,
+  txNameAhead,
 } from "./capture";
 import { commentParser } from "./comment";
 
@@ -36,6 +44,7 @@ import {
   addNewError,
   camelAndKebabCase,
   createNodeLocation,
+  currentContexDataParser,
   enclose,
   endLine,
   endOfLine,
@@ -100,24 +109,29 @@ export const commandOptParser: NodeParser<CommandOptNode> = recursiveParser(
     ),
 );
 
-const captureArrowLookahead = lookAhead(
-  sequenceOf([whitespace, str("->"), whitespace]),
-);
+const arrowAhead = (arrows: readonly string[], ...after: Parser<any>[]) =>
+  possibly(
+    lookAhead(
+      sequenceOf([
+        whitespace,
+        choice(arrows.map((arrow) => str(arrow))),
+        ...after,
+      ]),
+    ),
+  );
 
-const returnCaptureArrowLookahead = lookAhead(
-  sequenceOf([whitespace, str("->"), whitespace, str("[")]),
+/** The captures begin at the first arrow with a blank on each side. */
+const captureAhead = arrowAhead(
+  [">", "->", ...ERROR_CAPTURE_ARROWS, ...TX_CAPTURE_ARROWS],
+  whitespace,
 );
-
-const errorCaptureArrowLookahead = lookAhead(
-  sequenceOf([
-    whitespace,
-    choice(ERROR_CAPTURE_ARROWS.map((arrow) => str(arrow))),
-    whitespace,
-  ]),
-);
-
-const txCaptureArrowLookahead = lookAhead(
-  sequenceOf([whitespace, choice([str("$*>"), str("$>")]), whitespace]),
+const outputArrowAhead = arrowAhead([">"], whitespace);
+const eventArrowAhead = arrowAhead(["->"]);
+const errorArrowAhead = arrowAhead(ERROR_CAPTURE_ARROWS);
+const txArrowAhead = arrowAhead(TX_CAPTURE_ARROWS, whitespace);
+const txNameNext = possibly(lookAhead(sequenceOf([whitespace, txNameAhead])));
+const optionAhead = possibly(
+  lookAhead(sequenceOf([whitespace, optOperatorParser])),
 );
 
 const isLastParameter = possibly(
@@ -256,20 +270,8 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
               break;
             }
 
-            /**
-             * Check if there's a capture arrow (->, -!>, -?!>, $>, $*>)
-             * ahead. If so, stop parsing args and move to capture parsing.
-             */
-            if (run(possibly(returnCaptureArrowLookahead))) break;
-            if (run(possibly(captureArrowLookahead))) {
-              break;
-            }
-            if (run(possibly(errorCaptureArrowLookahead))) {
-              break;
-            }
-            if (run(possibly(txCaptureArrowLookahead))) {
-              break;
-            }
+            // The captures come after the arguments and the options.
+            if (run(captureAhead)) break;
 
             run(whitespace);
 
@@ -292,69 +294,53 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
             }
           } while (!run(isLastParameter));
 
-          // Parse capture clauses in any textual order:
-          //   -> [...]           (return capture in smart blocks)
-          //   -> EventName ...   (event captures)
-          //   -!> / -?!> ...     (error captures)
-          //   $> $var / $*> $var (tx-hash captures)
-          let returnCapture:
-            | import("@evmcrispr/sdk").DestructureSlot[]
-            | undefined;
+          // The captures, in any order:
+          //   > $name _ [$a $b]     what the command gives, or its call returns
+          //   !> / ?!> Name         what it refuses
+          //   -> $tx / -*> $txs     the hash of its transaction, or of all
+          //   -> Event [...]        what its transaction emits
+          //   -!> / -?!> Name       how its transaction reverts
+          let outputCapture: DestructureSlot[] | undefined;
           const eventCaptures: EventCaptureNode[] = [];
           const errorCaptures: ErrorCaptureNode[] = [];
           const txCaptures: TxCaptureNode[] = [];
+          const refuse = (message: string) => {
+            const { line, index, offset } = run(currentContexDataParser)!;
+            return run(
+              fail(
+                `${CAPTURE_PARSER_ERROR}(${line}:${index - offset}): ${message}`,
+              ),
+            );
+          };
           for (;;) {
-            if (run(possibly(returnCaptureArrowLookahead))) {
-              if (returnCapture)
-                return run(
-                  fail("only one return capture is allowed per command"),
+            if (run(outputArrowAhead)) {
+              run(whitespace);
+              if (name === "assert" && (module ?? "std") === "std")
+                return refuse(
+                  "a comparison goes in brackets: assert [$a > $b]",
                 );
-              run(whitespace);
-              run(str("->"));
-              run(whitespace);
-              returnCapture = run(captureSlotsParser);
-              continue;
-            }
-            if (run(possibly(lookAhead(sequenceOf([whitespace, str("->")]))))) {
-              run(whitespace);
-              eventCaptures.push(run(eventCaptureParser));
-              continue;
-            }
-            if (
-              run(
-                possibly(
-                  lookAhead(
-                    sequenceOf([
-                      whitespace,
-                      choice(ERROR_CAPTURE_ARROWS.map((arrow) => str(arrow))),
-                    ]),
-                  ),
-                ),
-              )
-            ) {
-              run(whitespace);
-              errorCaptures.push(run(errorCaptureParser));
-              continue;
-            }
-            if (
-              run(
-                possibly(
-                  lookAhead(
-                    sequenceOf([
-                      whitespace,
-                      choice([str("$*>"), str("$>")]),
-                      whitespace,
-                    ]),
-                  ),
-                ),
-              )
-            ) {
+              if (outputCapture)
+                return refuse(
+                  "one `>` names all that the command gives: `> $first $second`",
+                );
+              outputCapture = run(outputCaptureParser);
+              if (!outputCapture!.length)
+                return refuse(
+                  "after `>` come the names of what the command gives: `> $name`",
+                );
+            } else if (run(txNameNext) || run(txArrowAhead)) {
               run(whitespace);
               txCaptures.push(run(txCaptureParser));
-              continue;
-            }
-            break;
+            } else if (run(eventArrowAhead)) {
+              run(whitespace);
+              eventCaptures.push(run(eventCaptureParser));
+            } else if (run(errorArrowAhead)) {
+              run(whitespace);
+              errorCaptures.push(run(errorCaptureParser));
+            } else break;
           }
+          if (run(optionAhead))
+            return refuse("the captures come after the options");
 
           const written = commandArgsAndOpts.filter(
             (cArg) => cArg.type !== NodeType.CommandOpt,
@@ -381,7 +367,7 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
             eventCaptures,
             errorCaptures,
             txCaptures,
-            returnCapture,
+            outputCapture,
           ];
         }),
         ({
@@ -397,7 +383,7 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
               eventCaptures,
               errorCaptures,
               txCaptures,
-              returnCapture,
+              outputCapture,
             ],
           ],
         }) => {
@@ -413,12 +399,12 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
               offset: data.offset,
             }),
           };
-          if (returnCapture) {
+          if (outputCapture) {
             const { slots, live } = withoutMarks(
-              returnCapture as import("@evmcrispr/sdk").DestructureSlot[],
+              outputCapture as DestructureSlot[],
             );
-            node.returnCapture = slots;
-            if (live.length) node.returnLive = live;
+            node.outputCapture = slots;
+            if (live.length) node.outputLive = live;
           }
           const evtCaptures = eventCaptures as EventCaptureNode[];
           if (evtCaptures && evtCaptures.length > 0) {

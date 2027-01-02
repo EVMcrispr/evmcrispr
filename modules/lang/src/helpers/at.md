@@ -46,10 +46,10 @@ load lang
 set $safe 0x44fA8E6f47987339850636F88629646662444217
 
 # The second owner
-assert @lang:at!($safe::!{getOwners()(address[])} 1) == @me
+assert [@lang:at!($safe::!{getOwners()(address[])} 1) == @me]
 
 # The last owner, resolved against the live length
-assert @lang:at!($safe::!{getOwners()(address[])} -1) == @me
+assert [@lang:at!($safe::!{getOwners()(address[])} -1) == @me]
 ```
 
 ### Notes

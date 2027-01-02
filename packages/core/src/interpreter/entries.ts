@@ -133,6 +133,7 @@ export class EntryRegistry {
       entry: {
         id,
         ...(parent ? { parent } : {}),
+        ...(options.of ? { of: options.of } : {}),
         title: options.title,
         ...(options.detail ? { detail: options.detail } : {}),
         state: "active",
@@ -307,12 +308,17 @@ export class EntryRegistry {
     }
   }
 
-  /** Ends the simulated entries going on once their simulation is over,
-   *  after a tick so watches see the outcomes that just settled. */
-  async endSimulated(detail: string): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    for (const open of this.#live())
-      if (open.entry.simulated) this.#end(open, "done", detail);
+  /** A simulation starts: gives what ends the simulated entries opened in
+   *  it once it is over, after a tick so watches see the outcomes that just
+   *  settled. Those of a simulation around it go on. */
+  simulationBoxes(): (detail: string) => Promise<void> {
+    const around = new Set(this.#live());
+    return async (detail) => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const open of this.#live())
+        if (open.entry.simulated && !around.has(open))
+          this.#end(open, "done", detail);
+    };
   }
 
   #id(): string {
@@ -357,6 +363,11 @@ export class EntryRegistry {
         outsideText(err instanceof Error ? err.message : String(err), 500),
       );
     }
+  }
+
+  /** The script waited: what it reads next is of a new block. */
+  passed(): void {
+    this.#input.onPoll?.(false);
   }
 
   async #poll(

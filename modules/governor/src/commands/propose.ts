@@ -23,15 +23,9 @@ export default defineCommand({
   },
   name: "propose",
   description:
-    "Create a Governor proposal from a block of commands: each action in the block becomes one of the proposal calls. Optionally binds the proposal id to a variable.",
+    "Create a Governor proposal from a block of commands: each action in the block becomes one of the proposal calls.",
   createsBatchContext: true,
   args: [
-    {
-      name: "variable",
-      type: "variable",
-      optional: true,
-      description: "Variable to bind the proposal id to",
-    },
     { name: "governor", type: "address", description: "Governor address" },
     {
       name: "description",
@@ -44,15 +38,17 @@ export default defineCommand({
       description: "Block of commands making up the proposal",
     },
   ],
+  outputs: [
+    { name: "proposal", type: "number", description: "The id of the proposal" },
+  ],
   async run(
     module: Governor,
     {
-      variable,
       governor: { value: governor },
       description: { value: description },
       actions,
     },
-    { interpreters, report },
+    { interpreters, node, report, output },
   ) {
     const executor = await governorExecutor(module, governor);
     const { inner, targets, values, calldatas } = await collectBlockActions(
@@ -72,10 +68,10 @@ export default defineCommand({
       );
 
     let known: bigint | undefined;
-    if (variable) {
+    if (node.outputCapture) {
       const proposalId = await resolveId(await module.getClient());
       known = proposalId;
-      module.setVariable(variable, Num.fromBigInt(proposalId));
+      output("proposal", Num.fromBigInt(proposalId));
     }
 
     // Only a governor with a timelock queues what passed.

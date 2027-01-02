@@ -23,7 +23,7 @@ describe("Sim > analysis of the acting account", () => {
       other:switch base
     )`);
     const block = ast.body[0].args[0] as BlockExpressionNode;
-    expect(collectSwitchTargets(block)).toEqual([100, 10]);
+    expect(collectSwitchTargets(block.body)).toEqual([100, 10]);
   });
 
   it("warns on sim:fork --from and says to write --as", async () => {

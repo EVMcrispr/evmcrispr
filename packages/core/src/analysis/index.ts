@@ -6,6 +6,7 @@ import {
 import type {
   ArgDef,
   ArrayExpressionNode,
+  BatchableSpec,
   BindingsManager,
   BlockExpressionNode,
   CallExpressionNode,
@@ -17,6 +18,10 @@ import type {
   Node,
 } from "@evmcrispr/sdk";
 import {
+  assertionBrackets,
+  assertionForm,
+  checkOutputs,
+  isComparison,
   NodeType,
   Num,
   parseConfigVarName,
@@ -25,6 +30,7 @@ import {
   signatureNodes,
   signatureOf,
   validateArgType,
+  wordOf,
 } from "@evmcrispr/sdk";
 import type { ArgType, NamedArgNode } from "@evmcrispr/sdk/host";
 import {
@@ -35,17 +41,18 @@ import {
   experimentalDisabledMessage,
   facesDifferMessage,
   findAbiArgForRest,
+  givesNothing,
   isExperimentalEnabled,
   isSpecialArgType,
   nodeMatchesSpecialType,
   noPlainFormMessage,
+  outputAtEnd,
   resolveArgDefIndex,
   selectCaptureErrorAbis,
   unsupportedSmartBlockMessage,
   wrongKeyword,
 } from "@evmcrispr/sdk/host";
 import { mapNodes } from "@evmcrispr/sdk/onchain/compiler";
-
 import type { AbiParameter } from "viem";
 import {
   collectHelpers,
@@ -70,8 +77,10 @@ import {
 } from "../errors/captureStructure";
 import type { DeclarationLookup } from "../errors/declarations";
 import { collectLineDeclaredErrors } from "../errors/declarations";
+import { unmarkedLiveMessage } from "../parsers/outputs";
 import { parseScript } from "../parsers/script";
 import { titleHelper } from "../parsers/title";
+import { slotNames } from "../slots";
 import { closeAtCursor } from "./cursor";
 import type { StaticImportRef } from "./declarations";
 import { staticDeclarationLookup } from "./declarations";
@@ -101,6 +110,41 @@ import {
  *  stack. `smart` marks a smart batch: its compile-faced reads evaluate
  *  on-chain, so the non-batchable-helper gate is lifted for helpers with
  *  a `name!` sibling. */
+/** What a command that looks at its options says of a batch, when those it
+ *  looks at are written in the line. */
+function batchableAsWritten(
+  c: CommandExpressionNode,
+  batchable: Extract<BatchableSpec, (...given: any[]) => unknown>,
+): boolean | string | undefined {
+  let unknown = false;
+  const opts = new Proxy(Object.create(null), {
+    get(_, name) {
+      const value = c.opts.find((opt) => opt.name === name)?.value;
+      if (!value) return undefined;
+      if (value.type === NodeType.BoolLiteral) return value.value;
+      if (
+        value.type === NodeType.Bareword ||
+        value.type === NodeType.StringLiteral
+      )
+        return value.value;
+      unknown = true;
+      return undefined;
+    },
+  });
+  const args = new Proxy(Object.create(null), {
+    get() {
+      unknown = true;
+      return undefined;
+    },
+  });
+  try {
+    const verdict = batchable(args, opts);
+    return unknown ? undefined : verdict;
+  } catch {
+    return undefined;
+  }
+}
+
 interface BatchFrame {
   name: string;
   smart?: boolean;
@@ -116,7 +160,15 @@ const CHECKABLE_LITERAL_TYPES = new Set(["address", "number", "bool"]);
 
 /** The numbers of the next version that are not numbers yet: with a `_`
  *  between digits, or a negative scale. */
-const ERROR_ARROW_RE = /^-\??[/!]>$/;
+/** Arrows that never were in a release, and what they are now. */
+const FORMER_ARROWS: Record<string, string | undefined> = {
+  "=>": "`> $name`, without brackets",
+  "=!>": "`!>`",
+  "=?!>": "`?!>`",
+};
+const ERROR_ARROW_RE = /^-?\??[/!]>$/;
+/** The arrows that names follow. */
+const NAME_ARROW_RE = /^(?:>|->|-\*>)$/;
 const NEW_NUMBER_RE =
   /^(?=.*(?:_|e-))-?\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?(?:e-?\d+|eth|gwei|wei)?(?:\/?(?:mo|[smhdwy]))?$/;
 
@@ -128,6 +180,14 @@ const LITERAL_NODE_TYPES = new Set<NodeType>([
   NodeType.BytesLiteral,
   NodeType.Bareword,
 ]);
+
+/** Turns the message of an older `assert` into its reason. */
+const becauseEdit = ({ line, col }: { line: number; col: number }) => ({
+  line,
+  col,
+  endCol: col,
+  text: "--because ",
+});
 
 function diag(
   node: Node,
@@ -300,13 +360,6 @@ function collectBarewords(node: Node, out: Node[]): void {
   }
 }
 
-function slotNames(slots: DestructureSlot[], out: string[]): void {
-  for (const s of slots) {
-    if (typeof s === "string") out.push(s);
-    else if (Array.isArray(s)) slotNames(s, out);
-  }
-}
-
 /** The `$` markers of a return destructure, its inner lists included. */
 function captureMarkers(slots: DestructureSlot[]): number {
   return slots.reduce(
@@ -387,6 +440,8 @@ interface AnalyzerMeta {
 export class SemanticAnalyzer {
   #schemas: ModuleSchemaProvider;
   #diagnostics: ParseDiagnostic[] = [];
+  /** The blocks around that are no batch and send their calls as one. */
+  #together: BatchFrame[] = [];
   /** Variables defined earlier in document order (monotonic — never popped,
    *  so cross-scope references stay lenient). */
   #definedSoFar = new Set<string>();
@@ -436,7 +491,8 @@ export class SemanticAnalyzer {
   // --- Pass 1: metadata (imports, def names, all variable definitions) -----
 
   async #collectMeta(body: CommandExpressionNode[]): Promise<void> {
-    for (const c of body) {
+    for (const written of body) {
+      let c = written;
       // Inline `def module` blocks: synthesize a schema under the module
       // name so qualified calls validate; don't descend (their defs are
       // module-scoped, not script-level).
@@ -515,11 +571,12 @@ export class SemanticAnalyzer {
         continue; // don't descend into def bodies
       }
 
+      const cmd = await this.#resolveCommand(written);
+      c = this.#outputAtEnd(written, cmd);
       // Variable definitions from capture clauses.
       this.#collectCaptureDefs(c, this.#meta.everDefined);
 
       // Variable definitions from variable-typed argDefs.
-      const cmd = await this.#resolveCommand(c);
       if (cmd) this.#collectVariableDefs(c, cmd, this.#meta.everDefined);
 
       this.#collectAssignments(c, cmd);
@@ -583,6 +640,7 @@ export class SemanticAnalyzer {
     }
     const returned: string[] = [];
     slotNames(c.returnCapture ?? [], returned);
+    slotNames(c.outputCapture ?? [], returned);
     for (const name of returned) into.add(`$${name}`);
     for (const cap of c.txCaptures ?? []) {
       into.add(`$${cap.variable}`);
@@ -690,6 +748,7 @@ export class SemanticAnalyzer {
     const cmd = await this.#resolveCommand(c);
     if (cmd) {
       this.#checkArity(c, cmd);
+      this.#checkOutputs(c, cmd);
       this.#checkOptions(c, cmd);
     }
 
@@ -941,9 +1000,10 @@ export class SemanticAnalyzer {
   }
 
   async #checkCommand(
-    c: CommandExpressionNode,
+    written: CommandExpressionNode,
     batchStack: BatchFrame[],
   ): Promise<void> {
+    let c = written;
     const isDef = !c.module && this.#meta.defCommands.has(c.name);
     const imported = c.module
       ? undefined
@@ -1064,7 +1124,8 @@ export class SemanticAnalyzer {
       return;
     }
 
-    const cmd = await this.#resolveCommand(c);
+    const cmd = await this.#resolveCommand(written);
+    c = this.#outputAtEnd(written, cmd, true);
 
     // 2. Unknown command (only when the owning module is loaded and not an
     //    opaque external placeholder).
@@ -1103,10 +1164,14 @@ export class SemanticAnalyzer {
     // 3-6. Schema-driven checks for resolved commands.
     if (cmd) {
       this.#checkArity(c, cmd);
+      this.#checkOutputs(c, cmd);
+      if (batchStack.some(({ smart }) => smart)) this.#checkLiveOutputs(c, cmd);
       this.#checkOptions(c, cmd);
       this.#checkKeywords(c, cmd);
       this.#checkLiteralTypes(c, cmd);
       if (batchStack.length > 0) this.#checkBatchable(c, cmd, batchStack);
+      else if (cmd.waits && this.#together.length)
+        this.#checkBatchable(c, cmd, this.#together);
       this.#checkVariableUses(c, cmd);
       this.#checkOnchainReadHops(c, cmd);
       this.#checkConfigDefPositions(c, cmd);
@@ -1201,11 +1266,7 @@ export class SemanticAnalyzer {
     this.#checkReturnCaptures(c);
     if (c.returnCapture && !batchStack.some((frame) => frame.smart)) {
       this.#diagnostics.push(
-        diag(
-          c,
-          "-> [...] return capture is only valid inside a smart batch",
-          "return-capture-context",
-        ),
+        diag(c, givesNothing(this.#displayName(c)), "return-capture-context"),
       );
     }
 
@@ -1226,6 +1287,7 @@ export class SemanticAnalyzer {
     }
     const captured: string[] = [];
     slotNames(c.returnCapture ?? [], captured);
+    captured.push(...(c.outputLive ?? []));
     for (const name of captured) this.#runtimeNames.add(`$${name}`);
 
     // The payload selects smart compilation; plain nested blocks inherit.
@@ -1250,7 +1312,9 @@ export class SemanticAnalyzer {
           : batchStack;
       const beforeRuntime = new Set(this.#runtimeNames);
       const beforeDefined = new Set(this.#definedSoFar);
+      if (cmd?.sendsTogether) this.#together.push({ name: c.name });
       await this.#check(blk.body, nextStack);
+      if (cmd?.sendsTogether) this.#together.pop();
       if (c.name === "if" && this.#containsRuntime(c.args[0])) {
         this.#runtimeNames = beforeRuntime;
         this.#definedSoFar = beforeDefined;
@@ -1314,6 +1378,61 @@ export class SemanticAnalyzer {
         ),
       );
     }
+  }
+
+  /** The line as it is written now: see `outputAtEnd` of the SDK. */
+  #outputAtEnd(
+    c: CommandExpressionNode,
+    cmd: ICommand | undefined,
+    report = false,
+  ): CommandExpressionNode {
+    if (!cmd) return c;
+    try {
+      const { line, former } = outputAtEnd(c, cmd);
+      if (report && former)
+        this.#diagnostics.push(
+          diag(
+            c,
+            `What ${this.#displayName(c)} gives is named after the line now: write \`> ${former}\` at its end`,
+            "deprecated-output",
+            "warning",
+          ),
+        );
+      return line;
+    } catch (err) {
+      if (report)
+        this.#diagnostics.push(diag(c, (err as Error).message, "outputs"));
+      // Read as it was meant: nothing else of it is wrong.
+      return {
+        ...c,
+        args: c.args.slice(1),
+        outputCapture: c.outputCapture ?? [
+          String((c.args[0] as { value?: unknown }).value).replace(/^\$/, ""),
+        ],
+      };
+    }
+  }
+
+  #checkOutputs(c: CommandExpressionNode, cmd: ICommand): void {
+    try {
+      checkOutputs(c, c.name, cmd.outputs);
+    } catch (err) {
+      this.#diagnostics.push(diag(c, (err as Error).message, "outputs"));
+    }
+  }
+
+  /** One that an argument makes live is named with a `!`. */
+  #checkLiveOutputs(c: CommandExpressionNode, cmd: ICommand): void {
+    cmd.outputs?.forEach(({ live }, i) => {
+      const name = c.outputCapture?.[i];
+      if (!live || typeof name !== "string" || c.outputLive?.includes(name))
+        return;
+      const given = c.args[cmd.argDefs.findIndex((d) => d.name === live.arg)];
+      if (given?.value === live.is)
+        this.#diagnostics.push(
+          diag(c, unmarkedLiveMessage(`$${name}`), "outputs"),
+        );
+    });
   }
 
   #checkArity(c: CommandExpressionNode, cmd: ICommand): void {
@@ -1551,15 +1670,44 @@ export class SemanticAnalyzer {
     }
 
     if (this.#isStd(c, "assert")) {
-      const [left, operator, right] = c.args;
+      const [first, second, third] = c.args;
+      const held = assertionBrackets(first, wordOf(second));
+      let nodes: readonly Node[] = [first, second, third].filter(Boolean);
+      let operator: string | undefined = second && (wordOf(second) ?? "~=");
+      if (held)
+        try {
+          const form = assertionForm(held);
+          nodes =
+            "tokens" in form
+              ? form.tokens
+              : [
+                  form.left,
+                  { type: NodeType.Bareword, value: form.operator } as Node,
+                  form.right,
+                ];
+          operator = "operator" in form ? form.operator : undefined;
+        } catch (error) {
+          this.#diagnostics.push(
+            diag(
+              first,
+              capitalize((error as Error).message),
+              "assertion-condition",
+            ),
+          );
+          return;
+        }
+      else if (first && isComparison(wordOf(second)) && third)
+        this.#bareAssertion(
+          first,
+          second,
+          third,
+          c.opts.find((opt) => opt.name === "delta")?.value,
+          c.args[3],
+        );
+      if (second && !third && !isComparison(wordOf(second)))
+        this.#messageByPlace(second);
       const delta = c.opts.find((opt) => opt.name === "delta");
-      if (
-        delta &&
-        (!operator ||
-          ((operator.type === NodeType.Bareword ||
-            operator.type === NodeType.StringLiteral) &&
-            operator.value !== "~="))
-      )
+      if (delta && operator !== "~=")
         report([
           {
             from: delta.value,
@@ -1567,8 +1715,8 @@ export class SemanticAnalyzer {
             message: "--delta requires the ~= operator",
           },
         ]);
-      if (left && operator && right)
-        report(booleanIssues([left, operator, right], this.#kindsOf, ""));
+      if (held || isComparison(wordOf(second)))
+        report(booleanIssues(nodes, this.#kindsOf, "the condition"));
     }
     if (this.#isStd(c, "loop") && loopConnector(c) === "until" && c.args[1])
       report([condition(c.args[1], "<condition>")]);
@@ -1584,6 +1732,78 @@ export class SemanticAnalyzer {
       const def = cmd.optDefs.find((o) => o.name === opt.name);
       if (def?.type === "bool") report([condition(opt.value, `--${def.name}`)]);
     }
+  }
+
+  /** `assert [$a == $b]`, as it was written before the brackets. */
+  #bareAssertion(
+    left: Node,
+    operator: Node,
+    right: Node,
+    delta: Node | undefined,
+    message: Node | undefined,
+  ): void {
+    const near = wordOf(operator) === "~=";
+    const found = diag(
+      left,
+      near
+        ? "Write assert @near!($a $b <delta>)"
+        : "Write the condition in brackets: assert [$a == $b]",
+      "assertion-without-brackets",
+      "warning",
+    );
+    const start = left.loc?.start;
+    const end = right.loc?.end;
+    if (start && end) {
+      found.endLine = end.line;
+      found.endCol = end.col;
+      const put = (at: typeof start, text: string, endCol = at.col) => ({
+        line: at.line,
+        col: at.col,
+        endCol,
+        text,
+      });
+      const op = operator.loc;
+      const by = delta?.loc;
+      if (!near)
+        found.fix = {
+          title: "Put the condition in brackets",
+          edits: [put(start, "["), put(end, "]")],
+        };
+      // The delta is right after the two values, on their line.
+      else if (
+        op?.start.line === end.line &&
+        by?.start.line === end.line &&
+        by.start.col === end.col + " --delta ".length
+      )
+        found.fix = {
+          title: "Write it with @near!",
+          edits: [
+            put(start, "@near!("),
+            put(op.start, "", op.end.col + 1),
+            put(end, " ", by.start.col),
+            put(by.end, ")"),
+          ],
+        };
+    }
+    if (found.fix && message?.loc)
+      found.fix.edits = [...found.fix.edits, becauseEdit(message.loc.start)];
+    this.#diagnostics.push(found);
+  }
+
+  /** `assert [$a == $b] "low assets"`, as it was written before `--because`. */
+  #messageByPlace(message: Node): void {
+    const found = diag(
+      message,
+      'Write why it must hold: assert [$a == $b] --because "..."',
+      "assertion-message",
+      "warning",
+    );
+    if (message.loc)
+      found.fix = {
+        title: "Put --because before it",
+        edits: [becauseEdit(message.loc.start)],
+      };
+    this.#diagnostics.push(found);
   }
 
   /** Array literals passed where a `record` is declared must be records
@@ -1632,12 +1852,19 @@ export class SemanticAnalyzer {
     }
   }
 
-  /** `1e-3` and `1_000` are text today and will be numbers. */
-  /** An error arrow with nothing to capture is a word like any other to the
+  /** An arrow with nothing to capture is a word like any other to the
    *  grammar. Inside a helper it may be one: `@reverts(... -!> Error(string))`. */
   #checkEmptyCaptures(c: CommandExpressionNode): void {
     for (const node of c.args)
-      if (
+      if (node.type === NodeType.Bareword && FORMER_ARROWS[String(node.value)])
+        this.#diagnostics.push(
+          diag(
+            node,
+            `\`${node.value}\` is written ${FORMER_ARROWS[String(node.value)]}`,
+            "former-arrow",
+          ),
+        );
+      else if (
         node.type === NodeType.Bareword &&
         ERROR_ARROW_RE.test(String(node.value))
       )
@@ -1648,8 +1875,20 @@ export class SemanticAnalyzer {
             "empty-capture",
           ),
         );
+      else if (
+        node.type === NodeType.Bareword &&
+        NAME_ARROW_RE.test(String(node.value))
+      )
+        this.#diagnostics.push(
+          diag(
+            node,
+            `Nothing follows ${node.value}: write a $variable after it, or quote it if it is a text.`,
+            "empty-capture",
+          ),
+        );
   }
 
+  /** `1e-3` and `1_000` are text today and will be numbers. */
   #checkNumberForms(c: CommandExpressionNode): void {
     const barewords: Node[] = [];
     for (const arg of c.args) collectBarewords(arg, barewords);
@@ -1746,11 +1985,16 @@ export class SemanticAnalyzer {
     cmd: ICommand,
     batchStack: BatchFrame[],
   ): void {
-    if (cmd.batchable === false) {
+    const verdict =
+      typeof cmd.batchable === "function"
+        ? batchableAsWritten(c, cmd.batchable)
+        : cmd.batchable;
+    if (verdict === false || typeof verdict === "string") {
+      const why = verdict ? `: ${verdict}` : ".";
       this.#diagnostics.push(
         diag(
           c,
-          `"${c.name}" cannot be used inside ${batchStack[batchStack.length - 1].name}.`,
+          `"${c.name}" cannot be used inside ${batchStack[batchStack.length - 1].name}${why}`,
           "not-batchable",
         ),
       );
@@ -2559,6 +2803,7 @@ export class SemanticAnalyzer {
     const checker = new NameChecker({
       isStd: (c, name) => this.#isStd(c, name),
       resolve: (c) => this.#resolveCommand(c),
+      outputAtEnd: (c, cmd) => this.#outputAtEnd(c, cmd),
       variables: (c, cmd) => {
         const names = new Set<string>();
         this.#collectVariableDefs(c, cmd, names);
@@ -2683,7 +2928,8 @@ export class SemanticAnalyzer {
     body: CommandExpressionNode[],
     scope: WrittenScope,
   ): Promise<void> {
-    for (const c of body) {
+    for (const written of body) {
+      let c = written;
       const definition = isDefCommand(c);
       const lineScope = definition ? new WrittenScope() : scope;
       const own = !c.module && this.#meta.defCommands.has(c.name);
@@ -2691,7 +2937,8 @@ export class SemanticAnalyzer {
       const cmd =
         definition || own || synthetic
           ? undefined
-          : await this.#resolveCommand(c);
+          : await this.#resolveCommand(written);
+      c = this.#outputAtEnd(written, cmd);
 
       for (const h of lineHelpers(c)) {
         const owner = this.#helperOwner(h);
@@ -2834,7 +3081,7 @@ export class SemanticAnalyzer {
 
   // --- Shared helpers ------------------------------------------------------
 
-  /** Structural validation shared by all capture kinds (`->`, `-!>`, `$>`, `$*>`). */
+  /** Structural validation shared by all capture kinds (`-> Event`, `-!>`, `-> $tx`, `-*>`). */
   #checkCaptures(
     c: CommandExpressionNode,
     owningModule: string,
@@ -2848,6 +3095,29 @@ export class SemanticAnalyzer {
     const blockCommand =
       runsBlockInline(owningModule, c.name, c) ||
       (!c.module && this.#meta.defCommands.has(c.name));
+    for (const tx of c.txCaptures ?? []) {
+      if (!tx.older) continue;
+      const found = diag(
+        tx,
+        `A transaction's hash is captured with \`${tx.all ? "-*>" : "->"} $${tx.variable}\` now`,
+        "older-tx-capture",
+        "warning",
+      );
+      const start = tx.loc?.start;
+      if (start)
+        found.fix = {
+          title: `Write ${tx.all ? "-*>" : "->"}`,
+          edits: [
+            {
+              line: start.line,
+              col: start.col,
+              endCol: start.col + 1,
+              text: "-",
+            },
+          ],
+        };
+      this.#diagnostics.push(found);
+    }
     for (const issue of captureStructureIssues(c, {
       blockCommand,
       context: batchStack.some((frame) => frame.smart)
@@ -2867,7 +3137,7 @@ export class SemanticAnalyzer {
   }
 
   /**
-   * Error-capture checks by timing. A refusal clause (`-/>`, `-?/>`) names
+   * Error-capture checks by timing. A refusal clause (`!>`, `?!>`) names
    * an error the line itself declares: the command's declarations plus
    * those of every helper reachable in its arguments and options — the
    * same union the interpreter resolves against, gathered offline.
@@ -2903,7 +3173,7 @@ export class SemanticAnalyzer {
       const refusal = capture.timing === "refusal";
 
       // Cross-family hints. An inline signature never triggers one: it
-      // carries its own decoding, and `-/> Error(string)` is a legal
+      // carries its own decoding, and `!> Error(string)` is a legal
       // refusal clause — a read that reverted while the line's arguments
       // were evaluated fails before any send.
       if (capture.errorParams == null) {
@@ -2911,7 +3181,7 @@ export class SemanticAnalyzer {
           this.#diagnostics.push(
             diag(
               capture,
-              `"${errorName}" is a refusal declared by this line; capture it with -/> or -?/>`,
+              `"${errorName}" is a refusal declared by this line; capture it with !> or ?!>`,
               "refusal-under-revert-arrow",
             ),
           );

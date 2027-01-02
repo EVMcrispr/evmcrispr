@@ -88,4 +88,16 @@ describe("Vault > boxes", () => {
       detail: "No longer pending: claimed or cancelled",
     });
   });
+
+  it("says in the box of a smart batch that the allowance is increased", async () => {
+    const { last } = await runBoxes(
+      `load vault\nbatch !(\n  vault:deposit 80e18 into ${VAULT} --to @me\n)`,
+      {
+        reads: reads({
+          "supportsInterface(bytes4) view returns (bool)": false,
+        }),
+      },
+    );
+    expect(JSON.stringify(last)).toContain("ncrease the allowance by 80 WXDAI");
+  });
 });

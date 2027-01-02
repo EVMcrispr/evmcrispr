@@ -200,6 +200,33 @@ sim:fork (
 )
 ```
 
+`wait for $task` is another thing: it goes on once a task ended.
+
+## Orders, Transfers and Other Tasks
+
+An order or a bridge transfer is not over when its transaction is. The command
+waits for it, live and in a simulation, so the next line has the funds. No
+solver or relayer is in a simulation: it does what they would have done.
+
+```evml
+load sim
+load bridges
+
+sim:fork --on mainnet (
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
+  # Attested here, as it would be after some minutes
+  switch base
+  sim:set-balance @me 1e18
+  bridges:claim $transfer
+)
+```
+
+With `--async true` the script goes on at once, and the task is left open.
+`wait for` makes one or several end well, and
+[`sim:trigger`](/reference/sim/commands/trigger) says something else: an order
+that expires, or that fills for more. What is
+still pending when the fork ends is listed, and is no failure.
+
 ## Suggested Assertions
 
 A host can ask a simulation which checks would pin down what the run did:
@@ -208,12 +235,15 @@ A host can ask a simulation which checks would pin down what the run did:
 import { suggestionScript, suggestionSource } from "@evmcrispr/sdk/host";
 
 const result = await evml.script(script).simulate({ suggest: true });
-for (const suggestion of result.suggestions ?? []) {
-  console.log(suggestion.description);
-  console.log(" ", suggestionSource(suggestion) ?? "");
+// By chain: each one's suggestions are checked against its own state.
+for (const { suggestions = [] } of Object.values(result.chains)) {
+  for (const suggestion of suggestions) {
+    console.log(suggestion.description);
+    console.log(" ", suggestionSource(suggestion) ?? "");
+  }
+  // Everything needed to run them: loads, variables, then the lines.
+  console.log(suggestionScript(suggestions));
 }
-// Everything needed to run them: loads, variables, then the lines.
-console.log(suggestionScript(result.suggestions ?? []));
 ```
 
 Each suggestion comes from an event the run emitted and is only returned when
@@ -272,7 +302,7 @@ address (`USDC (0xA0b8...eB48)`).
 
 ```ts
 {
-  line: "assert @balance!($usdc $executor) >= @token:amount($usdc 51950.2982)",
+  line: "assert [@balance!($usdc $executor) >= @token:amount($usdc 51950.2982)]",
   vars: [
     { name: "usdc", value: "0xA0b8…eB48" },
     { name: "executor", value: "0x28C6…1d60" },
@@ -306,7 +336,7 @@ address (`USDC (0xA0b8...eB48)`).
   say its decimals, and a native currency whose decimals are not known to be
   18. A bare integer does not say what it counts, so such a line ends with a
   comment that does, naming the token as the line does:
-  `assert @token:allowance!($weth $executor $spender) == 5  # base units of $weth`.
+  `assert [@token:allowance!($weth $executor $spender) == 5]  # base units of $weth`.
   A comment runs to the end of the line and changes nothing of what is
   asserted; a host that compares lines by what they mean ignores it. Zero is
   `0`, with no comment.
@@ -385,7 +415,7 @@ sim:fork (
   aragonos:connect my-dao.aragonid.eth (
     # Test a governance action
     grant CREATE_VOTES_ROLE on @app(voting) to @me
-    install $agent agent
+    install agent > $agent
   )
 )
 ```

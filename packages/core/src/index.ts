@@ -195,6 +195,7 @@ export type { EvmlTag } from "./evml/tag";
 export { createEvml, evml } from "./evml/tag";
 export type { EvmlConfig, ModuleInput, ModuleLoader } from "./evml/types";
 export type { HoverInfo, HoverRef } from "./hover";
+export { taskCommandAt } from "./hover/task";
 export { classifyError } from "./interpreter/classify";
 export { Interpreter } from "./interpreter/Interpreter";
 export { parseScript, scriptParser } from "./parsers/script";

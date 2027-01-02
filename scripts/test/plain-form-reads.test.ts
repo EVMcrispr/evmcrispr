@@ -56,7 +56,7 @@ describe("the requests of", () => {
     ],
     [
       "an assertion that is only compiled",
-      `load acl\nbatch !(\n  exec ${C} "f()"\n  assert @acl:owner!(${C}) == @me\n)`,
+      `load acl\nbatch !(\n  exec ${C} "f()"\n  assert [@acl:owner!(${C}) == @me]\n)`,
       [],
     ],
     ["a read", `load acl\nprint @acl:owner(${C})`, READ],

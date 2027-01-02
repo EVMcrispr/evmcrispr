@@ -12,6 +12,14 @@ const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ]);
 
+// These tokens have `increaseAllowance`, so that is what is sent.
+const allowanceAbi = [
+  ...erc20Abi,
+  ...parseAbi([
+    "function increaseAllowance(address spender, uint256 addedValue) returns (bool)",
+  ]),
+];
+
 describeCommand("wrap", {
   describeName: "Superfluid > commands > wrap <amount> into <supertoken>",
   module: "superfluid",
@@ -40,10 +48,9 @@ describeCommand("wrap", {
         const [approve, upgrade] = actions as any[];
 
         expect((approve.to as string).toLowerCase()).to.eq(USDC.toLowerCase());
-        const { args: approvalArgs = [] } = decodeFunctionData({
-          abi: erc20Abi,
-          data: approve.data,
-        });
+        const { functionName: approval, args: approvalArgs = [] } =
+          decodeFunctionData({ abi: allowanceAbi, data: approve.data });
+        expect(approval).to.eq("increaseAllowance");
         expect((approvalArgs[0] as string).toLowerCase()).to.eq(
           USDCX.toLowerCase(),
         );
@@ -61,8 +68,8 @@ describeCommand("wrap", {
       },
     },
     {
-      name: "skips the approve action with --no-approve true",
-      script: `superfluid:wrap 100e6 into ${USDCX} --no-approve true`,
+      name: "skips the approve action with --allowance keep",
+      script: `superfluid:wrap 100e6 into ${USDCX} --allowance keep`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
       },

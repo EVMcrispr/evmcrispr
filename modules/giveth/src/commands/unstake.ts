@@ -1,16 +1,15 @@
-import type { Action } from "@evmcrispr/sdk";
+import type { TransactionAction } from "@evmcrispr/sdk";
 import {
   defineCommand,
-  ErrorException,
   encodeAction,
   fieldItem,
   phrase,
   tokenAmount,
 } from "@evmcrispr/sdk";
-import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
 import { parseAmountOrMax } from "../utils/amounts";
-import { lockableBalance, requireGivpower } from "../utils/givpower";
+import { maxLockable, requireGivpower, unlessZero } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
 export default defineCommand({
@@ -32,10 +31,6 @@ export default defineCommand({
   },
   async run(module: Giveth, { amount }, { interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
-    if (parsed === "max" && getSmartCompileContext(module))
-      throw new ErrorException(
-        "max requires GIVpower lock storage that has no on-chain view; provide an explicit amount or a supported runtime expression",
-      );
     const { chainId, giv, deployment } = await requireGivpower(module);
     const account = await module.getSender();
 
@@ -43,21 +38,17 @@ export default defineCommand({
     // bound it applies to lock — hence lockableBalance.
     const unstaked =
       parsed === "max"
-        ? await lockableBalance(
-            module,
-            interpreters.batchContext,
-            chainId,
-            deployment,
-            account,
-          )
+        ? await maxLockable(module, interpreters, chainId, deployment, account)
         : parsed;
     if (unstaked === 0n) {
       return;
     }
-    const send = (actions: Action | Action[]) =>
+    const send = (action: TransactionAction) =>
       report
         .task(phrase("Unstake $amount", { amount: tokenAmount(giv, unstaked) }))
-        .send("unstake", actions, { noun: "unstake" });
+        .send("unstake", unlessZero(module, action, unstaked), {
+          noun: "unstake",
+        });
 
     if (!isRuntimeValue(unstaked))
       recordVirtual(module, interpreters, chainId, account, {

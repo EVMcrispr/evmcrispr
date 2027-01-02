@@ -33,4 +33,20 @@ describe("Giveth > boxes", () => {
     const said = Date.parse(last.detail!.split("from ")[1]) / 1000;
     expect(Math.abs(said - Date.now() / 1000 - 44 * day)).toBeLessThan(90);
   });
+
+  it("says when a smart block found nothing to lock", async () => {
+    const { last, details } = await runBoxes(
+      "load giveth\nbatch !(\n  giveth:lock max 3\n)",
+      {
+        logs: [],
+        reads: {
+          "currentRound() view returns (uint256)": 129n,
+          "roundEndsIn() view returns (uint256)": 86_400n,
+        },
+      },
+    );
+    expect(JSON.stringify([last, details])).toContain(
+      "There was nothing to lock",
+    );
+  });
 });

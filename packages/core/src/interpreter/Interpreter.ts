@@ -2,13 +2,15 @@ import Std from "@evmcrispr/module-std";
 import type {
   Action,
   ActionOutcome,
+  BatchContext,
   Binding,
   CommandExpressionNode,
   EntryHandle,
+  IModuleConstructor,
   Module,
   ModuleContext,
   Report,
-  Suggestion,
+  SimulationScope,
   TransactionAction,
 } from "@evmcrispr/sdk";
 import {
@@ -88,6 +90,7 @@ import {
   sendsTransaction,
   waitOf,
 } from "./names";
+import { OpenBatch } from "./open-batch";
 import {
   blockOf,
   checkReceiptOutcome,
@@ -97,8 +100,14 @@ import {
 } from "./outcomes";
 import { Places } from "./places";
 import { prefetchScript, scriptNeeds } from "./prefetch";
+import { Projection, type ProjectionFork } from "./projection";
 import { createReport } from "./report";
 import { runsAlone } from "./resolution";
+import {
+  emptyScope,
+  openRootSimulation,
+  type RootSimulationOptions,
+} from "./root-simulation";
 import { SourceRegistry } from "./sources";
 import { failuresTo, ReadWindow } from "./window";
 
@@ -125,6 +134,14 @@ export class Interpreter {
   #nonces: Record<string, number>;
   #dispatchCount = 0;
   #offchain: OffchainOverlay;
+  /** Per run, when it sends nothing: the state its actions leave. */
+  #projection?: Projection;
+  /** The batch that the line under way is of. */
+  #batch?: BatchContext;
+  /** What reads inside a batch that is being built. */
+  #openBatch!: OpenBatch;
+  /** The fork of it in a run that sends: of the chain as it is by then. */
+  #batchFork?: Projection;
   #suggest?: ModuleContext["suggest"];
   #account: Address | undefined;
   #source: string | undefined;
@@ -211,6 +228,7 @@ export class Interpreter {
       chain: this.#chain,
       transport: this.#transportFor(this.#chainId),
     }) as PublicClient;
+    this.#ownClients.add(this.#client);
     this.#account = config.account;
     this.#sender = config.sender;
     this.#logListeners = config.onLog ? [config.onLog] : [];
@@ -226,6 +244,18 @@ export class Interpreter {
     this.#ipfsResolver = new IPFSResolver();
 
     this.#initStd();
+    this.#openBatch = new OpenBatch({
+      current: () => this.#batch,
+      watch: (transport) => this.#watchReads(transport),
+      open: async (chainId, account, to) => {
+        const sender = this.#account ?? account;
+        const { simulation } = this.#std.context;
+        if (simulation) return simulation.openCalls(sender, to);
+        const fork =
+          this.#projection ?? (this.#batchFork ??= this.#newProjection());
+        return fork.openCalls(chainId, sender, to);
+      },
+    });
 
     // Wire the unified interpreter. The ctx closes over `this`, so live
     // state (modules, client, ...) is read at call time — no rebuild
@@ -310,23 +340,49 @@ export class Interpreter {
       modules: () => this.#modules,
       getClient: () => this.#getClient(),
       dispatchCount: () => this.#dispatchCount,
+      onPrepared: (action) =>
+        this.#projection?.add(action, this.#chainId, this.#account),
       previewWallet: (action) => {
-        for (const observer of this.#actionObservers) observer(action);
+        this.#observe(action);
       },
       executeWithCaptures: (...args) => this.#executeWithCaptures(...args),
       outcomes: () => this.#outcomes,
       entries: () => this.#entries,
       names: () => this.#names,
+      placeOf: (node) => this.#sources.placeOf(node),
       realRun: () => this.#realRun,
     });
     ctx.resolveCommand = (c, interpreters, options) =>
       this.#places.line(
         () =>
           this.#inFork(options?.simulation === true, () =>
-            this.#projected(c, () => runCommand!(c, interpreters, options)),
+            this.#projected(c, () =>
+              this.#inBatch(options?.batchContext, () =>
+                runCommand!(c, interpreters, options),
+              ),
+            ),
           ),
         this.#sources.placeOf(c),
       );
+  }
+
+  async #inBatch<T>(
+    batch: BatchContext | undefined,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const around = this.#batch;
+    this.#batch = batch;
+    try {
+      return await run();
+    } finally {
+      this.#batch = around;
+      if (!around && !batch) {
+        await this.#openBatch.close().catch(() => {});
+        const fork = this.#batchFork;
+        this.#batchFork = undefined;
+        await fork?.close().catch(() => {});
+      }
+    }
   }
 
   /** Counts the lines under way that are of a fork. The client says nothing
@@ -409,11 +465,17 @@ export class Interpreter {
         this.#places.made(action);
         if (sendsTransaction(action))
           this.#lastSends.set(this.#stateKey(), action);
-        for (const observer of this.#actionObservers) observer(action);
+        this.#observe(action);
       },
       aroundSend: (action, send, simulated) =>
         this.#aroundSend(action, send, simulated),
     });
+  }
+
+  /** An action is given to its run for the first time. */
+  #observe(action: Action): void {
+    this.#std.context.simulation?.scope.actions.push(action);
+    for (const observer of this.#actionObservers) observer(action);
   }
 
   #newEntries(): EntryRegistry {
@@ -498,7 +560,15 @@ export class Interpreter {
       const outcome = classifyError(err);
       const reason = outcome.kind === "confirmed" ? "Failed" : outcome.reason;
       // It may be the text of a contract the assertion reads.
-      const why = outsideText(reason.replace(/^Assertion failed: /, ""));
+      // Its line already says the condition: here, why it must hold.
+      const said = err instanceof Error ? err.message : "";
+      const before = `${label}, because `;
+      const at = said.indexOf(before);
+      const why = outsideText(
+        at < 0
+          ? reason.replace(/^Assertion failed: /, "")
+          : said.slice(at + before.length),
+      );
       this.#assertions.failed(why.charAt(0).toUpperCase() + why.slice(1));
       if (action) this.#outcomes.settle(action, outcome);
       throw err;
@@ -824,6 +894,12 @@ export class Interpreter {
    *  one when omitted): it reads the latest block, not the window's. */
   async #clientFor(chainId = this.#chainId): Promise<PublicClient> {
     if (this.#simulated) return this.#getClient();
+    // There is nothing newer than the state its own actions leave.
+    if (this.#projection?.covers(chainId))
+      return createPublicClient({
+        chain: this.#chainFor(chainId),
+        transport: this.#transportFor(chainId),
+      }) as PublicClient;
     const transport = this.#liveTransport(chainId);
     const chain = resolveChain(chainId, transport);
     return createPublicClient({
@@ -903,6 +979,9 @@ export class Interpreter {
       nonces: this.#nonces,
       offchain: this.#offchain,
       ipfsResolver: this.#ipfsResolver,
+      get prepared() {
+        return self.#forkLines > 0 ? undefined : self.#projection;
+      },
       modules: this.#modules,
       getClient: () => this.getClient(),
       getLiveClient: () => this.#clientFor(),
@@ -942,7 +1021,7 @@ export class Interpreter {
       textOf: (node) => this.#sources.textOf(node),
       checkAssertion: (label, check) => this.#checkAssertion(label, check),
       commentAbove: (node) => this.#sources.commentAbove(node),
-      endSimulatedBoxes: (detail) => this.#entries.endSimulated(detail),
+      simulationBoxes: () => this.#entries.simulationBoxes(),
       get suggest() {
         return self.#suggest;
       },
@@ -1025,10 +1104,49 @@ export class Interpreter {
     }
   }
 
+  /** Runs the script in a simulation of its own: nothing it does leaves it.
+   *  A script that fails gives what it did until then, and the error. */
+  async simulate(
+    script: string,
+    options: { signal?: AbortSignal } & RootSimulationOptions = {},
+  ): Promise<{ scope: SimulationScope; error?: unknown }> {
+    if (this.#running)
+      throw new ErrorException("This interpreter is already running a script");
+    this.#running = true;
+    const { signal, ...root } = options;
+    let scope: SimulationScope | undefined;
+    try {
+      await this.#run(script, undefined, {
+        signal,
+        simulation: true,
+        root,
+        ended: (ended) => {
+          scope = ended;
+        },
+      });
+      return { scope: scope ?? emptyScope() };
+    } catch (error) {
+      // `exit` ends a script well.
+      if (error instanceof ExitSignal && scope) return { scope };
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        scope: { ...(scope ?? emptyScope()), success: false, error: message },
+        error,
+      };
+    } finally {
+      this.#running = false;
+    }
+  }
+
   async #run(
     script: string,
     actionCallback?: ActionCallback,
-    options: { signal?: AbortSignal; simulation?: boolean } = {},
+    options: {
+      signal?: AbortSignal;
+      simulation?: boolean;
+      root?: RootSimulationOptions;
+      ended?: (scope: SimulationScope) => void;
+    } = {},
   ): Promise<Action[]> {
     this.#signal = options.signal;
     this.#scriptOver = false;
@@ -1065,6 +1183,8 @@ export class Interpreter {
     this.#sources = new SourceRegistry();
     this.#realRun = actionCallback !== undefined;
     this.#simulation = options.simulation === true;
+    this.#projection =
+      this.#realRun || this.#simulation ? undefined : this.#newProjection();
     this.#initStd();
     this.bindingsManager.setBindings(this.#buildStdBinding());
     try {
@@ -1083,10 +1203,28 @@ export class Interpreter {
       });
 
       await this.#checkRules(ast.body);
-      const results = await this.interpretNodes(ast.body, true, {
-        actionCallback,
-        simulation: options.simulation,
-      });
+      const root =
+        options.root &&
+        (await openRootSimulation({
+          context: this.#std.context,
+          load: this.#moduleLoader("sim"),
+          entries: this.#entries,
+          body: ast.body,
+          options: options.root,
+        }));
+      let results: any[];
+      try {
+        results = await this.interpretNodes(ast.body, true, {
+          actionCallback: root
+            ? (action) => root.execute(action)
+            : actionCallback,
+          simulation: options.simulation,
+        });
+      } catch (error) {
+        if (root) options.ended?.(await root.close({ error }));
+        throw error;
+      }
+      if (root) options.ended?.(await root.close());
       const actions = results
         .flat()
         .filter((result) => typeof result !== "undefined");
@@ -1120,6 +1258,10 @@ export class Interpreter {
       }
       throw err;
     } finally {
+      const projection = this.#projection;
+      // What a host reads of a run that is over is the chain.
+      this.#projection = undefined;
+      await projection?.close().catch(() => {});
       // A cancel leaves calls behind that are still busy.
       this.#entries.close();
       this.#notifyLine(null);
@@ -1167,7 +1309,8 @@ export class Interpreter {
     return this.#chainId;
   }
 
-  setClient(client: PublicClient): void {
+  setClient(given: PublicClient): void {
+    const client = this.#openBatch.behind(given);
     this.#client = client;
     // A fork has no window: only the script changes its state. One made here
     // is being put back.
@@ -1185,7 +1328,7 @@ export class Interpreter {
   }
 
   async getClient(): Promise<PublicClient> {
-    return this.#getClient();
+    return this.#openBatch.client(await this.#getClient());
   }
 
   setConnectedAccount(account: Address | undefined) {
@@ -1231,9 +1374,101 @@ export class Interpreter {
 
   /** The window also covers viem's default RPC for a known chain. */
   #transportFor(chainId: number): Transport {
-    return this.#watchReads(
-      this.#window.transport(chainId, this.#liveTransport(chainId) ?? http()),
+    const live = this.#window.transport(
+      chainId,
+      this.#liveTransport(chainId) ?? http(),
     );
+    return this.#watchReads(((options) => {
+      const built = live(options);
+      // The client may be older than the run.
+      return {
+        ...built,
+        request: (args: never) =>
+          (this.#projection
+            ? this.#projection.transport(chainId, () => built)(options)
+            : built
+          ).request(args),
+      };
+    }) as Transport);
+  }
+
+  #newProjection(): Projection {
+    const base = (chainId: number) =>
+      this.#window.at(chainId, ((options) =>
+        (this.#liveTransport(chainId) ?? http())({
+          ...options,
+          chain: this.#chainFor(chainId),
+        })) as Transport);
+    return new Projection({ base, open: () => this.#projectionFork(base) });
+  }
+
+  /** A fork of its own, which the script's modules, entries and client know
+   *  nothing of: what it runs is not part of the run. */
+  async #projectionFork(
+    base: (chainId: number) => Promise<number>,
+  ): Promise<ProjectionFork> {
+    const load = this.#moduleLoader("sim");
+    if (!load)
+      throw new ErrorException("the host has not registered the sim module");
+    const inner = new Interpreter(this.registry, {
+      account: this.#account,
+      chainId: this.#chainId,
+      transports: this.#transports,
+      follow: false,
+    });
+    inner.#signal = this.#signal;
+    inner.#simulation = true;
+    inner.#initStd();
+    const { context } = inner.#std;
+    // What prepares a transaction of a cross-chain protocol.
+    for (const module of this.#modules)
+      if ((module.constructor as IModuleConstructor).relays)
+        inner.#modules.push(
+          new (module.constructor as new (context: ModuleContext) => Module)(
+            context,
+          ),
+        );
+    const root = await openRootSimulation({
+      context,
+      load,
+      entries: inner.#entries,
+      body: [],
+      options: {
+        using: "revm",
+        established: true,
+        base,
+      },
+    });
+    const goTo = async (chainId: number) => {
+      if (inner.#chainId !== chainId)
+        await root.execute({
+          type: "wallet",
+          method: "wallet_switchEthereumChain",
+          params: [{ chainId: `0x${chainId.toString(16)}` }],
+        });
+    };
+    return {
+      execute: async ({ action, chainId, account }) => {
+        inner.#account = account;
+        await goTo(chainId);
+        return root.execute(action);
+      },
+      openCalls: async (chainId, sender, to) => {
+        await goTo(chainId);
+        return context.simulation!.openCalls(sender, to);
+      },
+      read: async (chainId, args) => {
+        const client = await inner.getClient();
+        try {
+          return await context.simulation!.visitFork(chainId, async () =>
+            (await inner.getClient()).request(args as never),
+          );
+        } finally {
+          inner.setClient(client);
+        }
+      },
+      close: () => root.close(),
+    };
   }
 
   /** The host's transport or a module's declared RPC, without the window. */
@@ -1304,14 +1539,10 @@ export class Interpreter {
   }
 
   /** Ask simulations run by this interpreter for suggested assertions. */
-  registerSuggestionSink(
-    options: { tolerance: number; executor?: Address; exact?: boolean },
-    sink: (
-      suggestions: Suggestion[],
-      info?: { truncated?: boolean; error?: string },
-    ) => void,
+  suggestAssertions(
+    options: NonNullable<ModuleContext["suggest"]>,
   ): Interpreter {
-    this.#suggest = { ...options, report: sink };
+    this.#suggest = options;
     return this;
   }
 

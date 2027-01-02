@@ -21,16 +21,20 @@ export function isSpecialArgType(type: ArgType): boolean {
  * Whether a raw AST node structurally matches a special arg type, without
  * interpreting it. Mirrors the extraction rules used by `defineCommand`.
  */
-export function nodeMatchesSpecialType(type: ArgType, node: Node): boolean {
+export function nodeMatchesSpecialType(
+  type: ArgType,
+  node: Node,
+  name?: string,
+): boolean {
   const types = Array.isArray(type) ? type : [type];
   if (types.includes("expression")) return true;
   if (types.includes("block") && node.type === NodeType.BlockExpression) {
     return true;
   }
-  if (
-    (types.includes("command") || types.includes("keyword")) &&
-    node.type === NodeType.Bareword
-  ) {
+  // An optional keyword is there only when it is that word.
+  if (types.includes("keyword") && node.type === NodeType.Bareword)
+    return name === undefined || node.value === name;
+  if (types.includes("command") && node.type === NodeType.Bareword) {
     return true;
   }
   if (
@@ -71,7 +75,7 @@ export function resolveArgDefIndex(
       def.optional &&
       isSpecialArgType(def.type) &&
       node !== undefined &&
-      !nodeMatchesSpecialType(def.type, node)
+      !nodeMatchesSpecialType(def.type, node, def.name)
     ) {
       continue;
     }

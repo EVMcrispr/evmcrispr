@@ -55,10 +55,10 @@ describe("Sim > commands > fork > cross-chain (ethereumjs)", () => {
       await evm.interpret(`load sim
 sim:fork --using ${mode} (
   sim:set-balance @me 1e18
-  send ${ADDR_A} --value 1 $> $first
+  send ${ADDR_A} --value 1 -> $first
   switch mainnet
   sim:set-balance @me 1e18
-  send ${ADDR_A} --value 1 $> $other
+  send ${ADDR_A} --value 1 -> $other
   sim:expect @bool($first != $other)
 )`);
     });
@@ -80,13 +80,17 @@ sim:fork (
 )`);
   });
 
-  it("auto-relays a bridge transfer when switching to the destination chain", async () => {
+  it("delivers a bridge transfer when asked to, and not by a switch", async () => {
     const { evm, logs, boxes } = createRunner();
     await evm.interpret(`load sim
 load testbridge
 sim:fork (
   sim:set-code ${EMITTER} ${EMITTER_BYTECODE}
   testbridge:send 1 ${ADDR_A} 5000000
+  switch 1
+  testbridge:assert-balance ${ADDR_A} 0
+  switch 100
+  testbridge:deliver
   switch 1
   testbridge:assert-balance ${ADDR_A} 5000000
 )`);
@@ -99,15 +103,6 @@ sim:fork (
     expect(last.simulated).to.be.true;
     expect(last.detail).to.eq("All transactions succeeded on the Revm fork");
     expect(progressOf(last)).to.eql([2, 2]);
-    expect(
-      boxes.some(
-        (box) =>
-          box.detail?.startsWith("Delivering") &&
-          box.steps?.[0].state === "done" &&
-          box.steps[1].state === "active",
-      ),
-    ).to.be.true;
-
     expect(
       logs.some((l) =>
         l.includes(
@@ -131,10 +126,12 @@ load testbridge
 sim:fork (
   sim:set-code ${EMITTER} ${EMITTER_BYTECODE}
   testbridge:send 1 ${ADDR_A} 5000000
+  testbridge:deliver
   switch 1 (
     testbridge:assert-balance ${ADDR_A} 5000000
     sim:set-code ${EMITTER} ${EMITTER_BYTECODE}
     testbridge:send 100 ${ADDR_B} 777
+    testbridge:deliver
   )
   testbridge:assert-balance ${ADDR_B} 777
 )`);
@@ -168,7 +165,7 @@ sim:fork --as ${ADDR_B} (
     expect(await evm.getConnectedAccount()).to.eq(SENDER);
   });
 
-  it("delivers a transfer bridged back to the starting chain when the block ends, and still warns for a chain it never returns to", async () => {
+  it("leaves a transfer bridged back to the starting chain on its way too when the block ends", async () => {
     const { evm, logs } = createRunner();
     await evm.interpret(`load sim
 load testbridge
@@ -178,16 +175,9 @@ sim:fork (
   testbridge:send 100 ${ADDR_B} 777
   testbridge:send 10 ${ADDR_A} 5
 )`);
-    expect(
-      logs.some((l) =>
-        l.includes(
-          "Delivering the test-bridge transfer from Ethereum to Gnosis",
-        ),
-      ),
-    ).to.be.true;
-    const warning = logs.find((l) => l.includes("never delivered"));
-    expect(warning).to.include("1 bridge transfer was");
-    expect(warning).to.include("OP Mainnet");
+    expect(logs.find((l) => l.includes("on their way"))).to.include(
+      "2 bridge transfers are on their way to Gnosis and OP Mainnet",
+    );
   });
 
   it("asks for no change of chain when its block stays on one", async () => {
@@ -222,8 +212,8 @@ sim:fork --as ${ADDR_B} (
     expect(await evm.getConnectedAccount()).to.eq(SENDER);
   });
 
-  it("warns about transfers whose destination chain was never activated", async () => {
-    const { evm, logs, boxes } = createRunner();
+  it("says which transfers are pending, without failing", async () => {
+    const { evm, boxes } = createRunner();
     await evm.interpret(`load sim
 load testbridge
 sim:fork (
@@ -232,17 +222,13 @@ sim:fork (
 )`);
 
     expect(boxes.at(-1)).to.include({
-      state: "failed",
+      state: "done",
       detail:
-        "1 bridge transfer was never delivered: the script did not switch to Ethereum",
+        "All transactions succeeded on the Revm fork. 1 bridge transfer is on its way to Ethereum",
     });
     expect(boxes.at(-1)!.steps?.map((step) => step.state)).to.eql([
       "done",
       "pending",
     ]);
-
-    expect(
-      logs.some((l) => l.includes("never delivered") && l.includes("Ethereum")),
-    ).to.be.true;
   });
 });

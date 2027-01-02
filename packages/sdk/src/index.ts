@@ -27,8 +27,12 @@ export {
 export { Module } from "./Module";
 export {
   type Action,
+  addNative,
+  addToken,
   type BatchedAction,
+  type ForkAction,
   isBatchedAction,
+  isForkAction,
   isRpcAction,
   isSmartBatchAction,
   isTerminalAction,
@@ -38,6 +42,7 @@ export {
   type TerminalAction,
   type TransactionAction,
   type WalletAction,
+  writeStorage,
 } from "./types/actions";
 export {
   type ArrayExpressionNode,
@@ -85,8 +90,11 @@ export type {
   IModuleConstructor,
   ModuleContext,
   NodesInterpreters,
+  PreparedAction,
+  PreparedActions,
 } from "./types/modules";
 export type { ActionOutcome, WatchContext } from "./types/outcomes";
+export type { OutputDef } from "./types/outputs";
 export type { CommandReport, Report } from "./types/report";
 export type { Reading, Stage, Task } from "./types/task";
 export {
@@ -118,10 +126,18 @@ export {
   fetchFile,
 } from "./utils/artifacts";
 export {
+  assertionBrackets,
+  assertionForm,
+  isComparison,
+  wordOf,
+} from "./utils/assertionForm";
+export {
   asCalls,
   type BlockOptions,
   collectBlock,
   type PlainCall,
+  passedOnContext,
+  unseenBy,
 } from "./utils/block";
 export {
   chainArgType,
@@ -178,6 +194,7 @@ export { defineErrors } from "./utils/declaredErrors";
 export {
   type CommandConfig,
   type CommandContext,
+  checkOutputs,
   defineCommand,
 } from "./utils/defineCommand";
 export {
@@ -297,13 +314,19 @@ export {
   type ComposeCtx,
   type ComposeFork,
   type ComposeTx,
-  type ForkComposer,
+  type DeliveryContext,
+  defineRelay,
+  type OpenCalls,
+  type PendingTask,
   type ReceiptLog,
-  type RelayHandler,
+  type Relay,
   type RelaySourceEvent,
-  registerRelayHandler,
+  type RootSimulation,
   type SimulatedTransfer,
-  simulatedTransfer,
+  type SimulationProvider,
+  type SimulationScope,
+  type SimulationSession,
+  simulatedTransfers,
 } from "./utils/simulation";
 export {
   collectSources,
@@ -360,6 +383,28 @@ export {
   type TokenRef,
   token,
 } from "./utils/suggestions";
+export {
+  asTask,
+  checkReal,
+  complete,
+  defineTaskKind,
+  detailOf,
+  endLive,
+  happen,
+  hasStarted,
+  openTask,
+  reference,
+  simulatedOutcome,
+  simulatedTasks,
+  type TaskEnd,
+  type TaskEvent,
+  type TaskEventContext,
+  type TaskKind,
+  type TaskOutcome,
+  TaskReference,
+  taskOf,
+  taskValues,
+} from "./utils/taskReference";
 export { timeText, timeUnits } from "./utils/time";
 export { fetchTokenHoldings } from "./utils/token-holdings";
 export {

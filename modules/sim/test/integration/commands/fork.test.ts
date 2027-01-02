@@ -253,7 +253,8 @@ describe("Sim > simulate({ from })", () => {
   it("runs the script as that account, top-level switches included", async () => {
     const result = await tag
       .script(
-        `switch gnosis
+        `load sim
+switch gnosis
 print @me
 sim:set-balance @me 50e18
 exec ${WXDAI} "deposit()" --value 1e18
@@ -306,4 +307,74 @@ exec ${OTHER_ACCOUNT} "ping()"`,
         .map((action) => (action as { chainId?: number }).chainId),
     ).to.eql([1]);
   }, 120000);
+});
+
+// Each backend takes its state back in its own way: a copy, a checkpoint,
+// the node's own snapshot, or the history that is sent again.
+describe("Sim > a fork inside a simulation", () => {
+  const PAYEE = "0x00000000000000000000000000000000000a11ce";
+  for (const using of ["revm", "ethereumjs", "anvil", "rpc"] as const)
+    it(`starts from what was done before it and undoes only its own (${using})`, async () => {
+      const result = await evml
+        .with({
+          account: TEST_ACCOUNT_ADDRESS,
+          chainId: gnosis.id,
+          transports: getTransports(),
+        })
+        .script(
+          `load sim
+sim:set-balance @me 10e18
+sim:set-balance ${PAYEE} 0
+send ${PAYEE} --value 1
+sim:fork (
+  send ${PAYEE} --value 2
+  exec ${WXDAI} "deposit()" --value 1e18
+  wait 1d
+  print inside: @balance(XDAI ${PAYEE})
+)
+send ${PAYEE} --value 4
+print outside: @balance(XDAI ${PAYEE})`,
+        )
+        .simulate({ using, blockNumber: BLOCK });
+      expect(result.error).to.eq(undefined);
+      expect(result.logs.filter((l) => l.includes("side"))).to.eql([
+        "inside:3",
+        "outside:5",
+      ]);
+      expect(result.chains[gnosis.id].transactions).to.have.length(2);
+      expect(result.forks[0].chains[gnosis.id].transactions).to.have.length(2);
+    }, 120000);
+
+  for (const using of ["revm", "ethereumjs"] as const)
+    it(`keeps the storage of a contract that both write apart (${using})`, async () => {
+      const result = await evml
+        .with({
+          account: TEST_ACCOUNT_ADDRESS,
+          chainId: gnosis.id,
+          transports: getTransports(),
+        })
+        .script(
+          `load sim
+sim:set-balance @me 10e18
+set $held @get(${WXDAI} "balanceOf(address)(uint256)" @me)
+exec ${WXDAI} "deposit()" --value 5
+sim:fork (
+  exec ${WXDAI} "approve(address,uint256)" ${PAYEE} 7
+  sim:fork (
+    exec ${WXDAI} "deposit()" --value 3
+    exec ${WXDAI} "approve(address,uint256)" ${PAYEE} 9
+    print innermost: @num(@get(${WXDAI} "balanceOf(address)(uint256)" @me) - $held) @get(${WXDAI} "allowance(address,address)(uint256)" @me ${PAYEE})
+  )
+  print inside: @num(@get(${WXDAI} "balanceOf(address)(uint256)" @me) - $held) @get(${WXDAI} "allowance(address,address)(uint256)" @me ${PAYEE})
+)
+print outside: @num(@get(${WXDAI} "balanceOf(address)(uint256)" @me) - $held) @get(${WXDAI} "allowance(address,address)(uint256)" @me ${PAYEE})`,
+        )
+        .simulate({ using, blockNumber: BLOCK });
+      expect(result.error).to.eq(undefined);
+      expect(result.logs.filter((l) => /^(inner|in|out)/.test(l))).to.eql([
+        "innermost:89",
+        "inside:57",
+        "outside:50",
+      ]);
+    }, 120000);
 });

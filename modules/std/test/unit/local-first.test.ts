@@ -64,7 +64,7 @@ describe("generic local-first helpers", () => {
     for (const message of ["0x4142", "café ☕", ""]) {
       await evml
         .with({ transports: { 1: transport } })
-        .script(`sign $sig ${JSON.stringify(message)}`)
+        .script(`sign ${JSON.stringify(message)} > $sig`)
         .execute(wallet);
       expect(asked.pop()).toEqual([stringToHex(message), account.address]);
     }
@@ -74,7 +74,7 @@ describe("generic local-first helpers", () => {
     const data =
       '{"domain":{},"types":{"Test":[{"name":"amount","type":"uint256"}]},"primaryType":"Test","message":{"amount":9007199254740993}}';
     for (const [args, reason] of [
-      ['"hello" --typed ""', "sign --typed expects exactly 1 argument"],
+      ['"hello" --typed ""', "sign takes a message, or --typed"],
       [`--typed '${data}'`, "decimal string"],
       [
         `--typed '${data.replace("9007199254740993", "42.00000000000000001")}'`,
@@ -84,7 +84,7 @@ describe("generic local-first helpers", () => {
       let asked = false;
       const run = evml
         .with({ account: account.address, transports: { 1: transport } })
-        .script(`sign $sig ${args}`)
+        .script(`sign ${args} > $sig`)
         .execute(undefined, {
           handlers: {
             wallet: async () => {
@@ -126,7 +126,7 @@ describe("generic local-first helpers", () => {
         transports: { 1: transport },
         onLog: (s) => logs.push(s),
       })
-      .script(`sign $sig --typed ${JSON.stringify(JSON.stringify(typed))}`)
+      .script(`sign --typed ${JSON.stringify(JSON.stringify(typed))} > $sig`)
       .execute(undefined, {
         handlers: {
           wallet: async (action) => {

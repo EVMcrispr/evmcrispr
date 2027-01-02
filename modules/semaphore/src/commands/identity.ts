@@ -11,16 +11,17 @@ export default defineCommand({
   },
   name: "identity",
   description:
-    "Derive a Semaphore v4 identity and bind its public commitment to <variable>. The connected wallet signs a fixed message and the signature seeds the identity - deterministic per wallet, recoverable anywhere by re-signing. The secret never leaves module memory.",
+    "Derive a Semaphore v4 identity from a signature. The connected wallet signs a fixed message and the signature seeds the identity - deterministic per wallet, recoverable anywhere by re-signing. The secret never leaves module memory.",
   batchable: false,
-  args: [
+  args: [],
+  outputs: [
     {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the identity commitment to",
+      name: "commitment",
+      type: "number",
+      description: "The public commitment of the identity",
     },
   ],
-  async run(module: Semaphore, { variable }, { interpreters, report }) {
+  async run(module: Semaphore, _, { interpreters, report, output }) {
     const { actionCallback, dispatch } = interpreters;
     if (!actionCallback || !dispatch) {
       throw new ErrorException(
@@ -41,7 +42,7 @@ export default defineCommand({
     }
     const identity = await deriveIdentity(seed);
     module.storeIdentity(identity);
-    module.setVariable(variable, Num.fromBigInt(identity.commitment));
+    output("commitment", Num.fromBigInt(identity.commitment));
     task.done(
       phrase("Ready, commitment `$commitment`", {
         commitment: identity.commitment,

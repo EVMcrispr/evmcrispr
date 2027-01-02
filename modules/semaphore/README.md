@@ -22,9 +22,9 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | Command | Description |
 |---------|-------------|
 | [semaphore:add-member](src/commands/add-member.md) | Add an identity commitment (or an array of them) to a Semaphore group. Only the group admin can execute the resulting transaction. |
-| [semaphore:create-group](src/commands/create-group.md) | Create a Semaphore group on the canonical contract and bind the predicted group id to <variable>. Without --admin the transaction sender becomes the admin (correct through Safes and forwarders). |
-| [semaphore:identity](src/commands/identity.md) | Derive a Semaphore v4 identity and bind its public commitment to <variable>. The connected wallet signs a fixed message and the signature seeds the identity - deterministic per wallet, recoverable anywhere by re-signing. The secret never leaves module memory. |
-| [semaphore:prove](src/commands/prove.md) | Prove membership in a Semaphore group anonymously, signaling a message nullified per scope, and bind the proof JSON to <variable>. Uses the production ceremony artifacts for the group's tree depth. Requires an identity derived this session (semaphore:identity). |
+| [semaphore:create-group](src/commands/create-group.md) | Create a Semaphore group on the canonical contract. Without --admin the transaction sender becomes the admin (correct through Safes and forwarders). |
+| [semaphore:identity](src/commands/identity.md) | Derive a Semaphore v4 identity from a signature. The connected wallet signs a fixed message and the signature seeds the identity - deterministic per wallet, recoverable anywhere by re-signing. The secret never leaves module memory. |
+| [semaphore:prove](src/commands/prove.md) | Prove membership in a Semaphore group anonymously, signaling a message nullified per scope. Uses the production ceremony artifacts for the group's tree depth. Requires an identity derived this session (semaphore:identity). |
 | [semaphore:remove-member](src/commands/remove-member.md) | Remove an identity commitment from a Semaphore group (the leaf becomes 0; the tree keeps its size). Computes the required Merkle siblings from the reconstructed member set — they go stale if the group changes before execution. |
 | [semaphore:validate](src/commands/validate.md) | Validate a Semaphore membership proof on-chain. The contract records the nullifier, so a second proof with the same identity and scope reverts. |
 

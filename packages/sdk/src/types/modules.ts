@@ -2,10 +2,12 @@ import type { Address, Chain, PublicClient, Transport } from "viem";
 import type { BindingsManager } from "../BindingsManager";
 import type { IPFSResolver } from "../IPFSResolver";
 import type { Module } from "../Module";
+import type { OutputWasFirst } from "../utils/formerOutput";
 import type { ArgDef, ArgType, OptDef } from "../utils/schema";
-import type { EventImportMap, Suggestion } from "../utils/suggestions";
+import type { Relay, SimulationSession } from "../utils/simulation";
+import type { EventImportMap } from "../utils/suggestions";
 import type { Value } from "../utils/value";
-import type { Action } from "./actions";
+import type { Action, TransactionAction } from "./actions";
 import type {
   AST,
   CommandExpressionNode,
@@ -19,6 +21,7 @@ import type {
   NormalizedDeclaredErrorsOf,
 } from "./declaredErrors";
 import type { ActionReport } from "./outcomes";
+import type { OutputDef } from "./outputs";
 import type { CommandReport } from "./report";
 
 /**
@@ -31,15 +34,33 @@ import type { CommandReport } from "./report";
  *  consult the store before the network, so later commands and helpers in
  *  the simulation observe it. Keys follow `<module>:<resource>:<id>`
  *  (`giveth:boostings:<userId>`). The store
- *  lives for one run and `sim:fork` clears it when its block ends, so a
- *  simulated effect never reaches a live command. */
+ *  lives for one run and `sim:fork` puts it back when its block ends, so a
+ *  simulated effect never leaves it. */
 export interface OffchainOverlay {
   get<T>(key: string): T | undefined;
   set<T>(key: string, value: T): void;
   update<T>(key: string, fn: (prev: T | undefined) => T): T;
   delete(key: string): void;
-  /** Drop every entry (`sim:fork` calls this when its block finishes). */
-  clear(): void;
+  /** What puts every entry back to what it is now: a fork takes it when it
+   *  starts, and uses it when it ends. */
+  checkpoint(): () => void;
+}
+
+/** An action that a run prepared, with where it stands in the script. */
+export interface PreparedAction {
+  action: Action;
+  chainId: number;
+  /** The connected account at that point. */
+  account?: Address;
+}
+
+/** The actions of a run that sends none, in order. */
+export interface PreparedActions {
+  readonly steps: readonly PreparedAction[];
+  /** Whether what is read of the chain is the state they leave. */
+  covers(chainId: number): boolean;
+  /** The block they are prepared on. */
+  base(chainId: number): Promise<number>;
 }
 
 export interface ModuleContext {
@@ -51,6 +72,9 @@ export interface ModuleContext {
   readonly dryRun?: boolean;
   /** What is read and sent now is of a fork, not of the real chain. */
   readonly simulated?: boolean;
+  /** The simulation the commands run in: the innermost `sim:fork`, or the
+   *  one a host runs the whole script in. Supplied by the `sim` module. */
+  simulation?: SimulationSession;
   /** Text explicitly supplied by the host; never opens files or streams. */
   readonly stdin?: string;
   readonly bindingsManager: BindingsManager;
@@ -58,6 +82,9 @@ export interface ModuleContext {
   readonly ipfsResolver: IPFSResolver;
   /** Simulated off-chain state recorded inside `sim:fork`. */
   readonly offchain: OffchainOverlay;
+
+  /** What the run has prepared and not sent, when it only prepares. */
+  readonly prepared?: PreparedActions;
 
   /** Shared mutable array of loaded non-std modules. */
   readonly modules: Module[];
@@ -136,27 +163,18 @@ export interface ModuleContext {
    *  interpreter's unqualified-helper resolution does. */
   getStd?(): Module | undefined;
 
-  /** Ends the live status boxes opened inside a simulation (`done` with
-   *  `detail`). `sim:fork` calls it when its block returns, after the
-   *  boxes' watches have seen the outcomes that just settled. */
-  endSimulatedBoxes?(detail: string): Promise<void>;
+  /** A simulation starts: gives what ends (`done` with `detail`) the live
+   *  boxes opened inside it, once it is over and their watches have seen the
+   *  outcomes that just settled. */
+  simulationBoxes?(): (detail: string) => Promise<void>;
 
-  /** Set when the host asked a simulation for suggested assertions.
-   *  `sim:fork` reads the options and reports what it found. */
+  /** Set when the host asked a simulation for suggested assertions: each
+   *  scope gives them by chain. */
   readonly suggest?: {
     tolerance: number;
     executor?: Address;
     /** Amounts are asserted exactly (`SuggestEnv.exact`). */
     exact?: boolean;
-    /** `truncated`: the run emitted more than was looked at, so the list
-     *  may be missing suggestions. */
-    /** `error`: the run succeeded but its suggestions could not be given
-     *  with their guarantees (a node that does not report where a
-     *  transaction's currency went); `suggestions` is then empty. */
-    report(
-      suggestions: Suggestion[],
-      info?: { truncated?: boolean; error?: string },
-    ): void;
   };
 }
 
@@ -186,6 +204,16 @@ export interface BatchContext {
   /** An ordinary batch got past the `set` commands it opens with. It stays
    *  so, also in the blocks inside it. */
   openingOver?: boolean;
+  /** The calls it has so far, where one account makes them one after the
+   *  other in one transaction: what reads inside it are made after. Absent
+   *  where that is not known. */
+  route?: {
+    chainId: number;
+    account: Address;
+    calls: TransactionAction[];
+  };
+  /** The batch around it, whose calls come first. */
+  outer?: BatchContext;
   /** Smart batch: the block compiles to a single on-chain composable
    *  execution instead of a build-time action list, so compile-faced
    *  helpers evaluate on-chain, in sequence — the non-batchable gate does
@@ -228,6 +256,11 @@ export interface InterpretOptions {
   actionCallback?(action: Action, report?: ActionReport): Promise<unknown>;
   /** The enclosing atomic batch context, if any. */
   batchContext?: BatchContext;
+  /** What the block makes is not sent as it is, but made into something else
+   *  by its command: no state has it. A `batchContext` says so already.
+   *  One object for each such block, which what its commands did is kept by
+   *  (see `unseenBy`). */
+  carried?: object;
   /** Execution origin of the nodes being interpreted (defaults to user). */
   origin?: ExecutionOrigin;
   /** True in a simulation, including lines outside an explicit fork in
@@ -243,6 +276,8 @@ export interface InterpretOptions {
   provenance?: ProvenanceFrame;
   /** The box of the command written in EVML whose body these nodes are. */
   box?: DefinitionBox;
+  /** A task is asked for: one that has no plain value yet will do. */
+  task?: boolean;
 }
 
 export type NodeInterpreter<T extends Node = Node> = (
@@ -266,6 +301,8 @@ export type NodesInterpreters = {
   actionCallback?(action: Action, report?: ActionReport): Promise<unknown>;
   /** The enclosing atomic batch context, if any. */
   batchContext?: BatchContext;
+  /** The block around it that is made into something else, if any. */
+  carried?: object;
   /** Execution origin of the running command/helper (defaults to user). */
   origin?: ExecutionOrigin;
   /** True during simulation, including inside `sim:fork`. Skip real-world side
@@ -285,6 +322,12 @@ export type NodesInterpreters = {
   /** Where this call says what it does: commands and helpers are given it
    *  beside their options. Absent where no script runs. */
   report?: CommandReport;
+  /** Where the command leaves what it gives, in the order it declares. */
+  outputs?: {
+    values: Value[];
+    /** What the line still waits for once its actions were sent. */
+    after?(report: CommandReport): Promise<void>;
+  };
 };
 
 export type CommandFunction<T extends Module = Module> = (
@@ -360,6 +403,9 @@ export interface ICommand<
   run: CommandFunction<M>;
   argDefs: ArgDef[];
   optDefs: OptDef[];
+  /** What `> ...` names of it. */
+  outputs?: OutputDef[];
+  outputWasFirst?: OutputWasFirst;
   /** The command's declared errors, normalized and deeply frozen (an empty
    *  block when it declares none). Absent only on commands built by hand
    *  rather than by `defineCommand` (EVML-defined modules). */
@@ -370,6 +416,10 @@ export interface ICommand<
   description?: string;
   /** Whether this command may run inside an atomic batch context. */
   batchable?: BatchableSpec;
+  /** When the script goes on after it, if that is once its task ended. */
+  waits?: string;
+  /** Its block is no batch, but its calls go out as one transaction. */
+  sendsTogether?: boolean;
   /** Whether this command opens an atomic batch context around its block
    *  body (`batch`, `connect`, `forward`). */
   createsBatchContext?: boolean;
@@ -463,6 +513,8 @@ export type HelperImportEntry = {
   /** The definition's `countsOwnArgs` flag (only on the on-chain face, and
    *  only recorded when true). */
   countsOwnArgs?: boolean;
+  /** Whether this `!` face answers something else than the plain one. */
+  facesDiffer?: boolean;
 };
 
 /** Map of name -> helper import entry (loader + return type). */
@@ -483,6 +535,8 @@ export interface IModuleConstructor {
   /** Events this module turns into suggested assertions after a
    *  simulation (codegen'd from `src/events`). */
   readonly events?: EventImportMap;
+  /** Fetches the relays a simulation stands in for it with. */
+  readonly relays?: () => Promise<readonly Relay<any>[]>;
   /** Each command's and helper's code loader, the same ones an instance
    *  calls: a host can fetch a script's commands before it runs them. */
   readonly commandLoaders?: Readonly<Record<string, () => Promise<unknown>>>;

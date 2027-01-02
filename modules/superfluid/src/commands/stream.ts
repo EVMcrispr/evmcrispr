@@ -83,24 +83,26 @@ export default defineCommand({
     const account = await module.getSender();
     const sender = unwrap(opts.from) ?? account;
 
-    // setFlowrate only acts for msg.sender and takes no user data; the
-    // explicit create/update pair covers the operator and user-data cases.
-    if (
-      unwrap(opts.from) === undefined &&
-      unwrap(opts["user-data"]) === undefined
-    ) {
+    // The setters create or update as the stream stands when they run. They
+    // take no user data, which the explicit create/update pair carries.
+    if (unwrap(opts["user-data"]) === undefined)
       return send(
-        encodeAction(forwarder, "setFlowrate(address,address,int96)", [
-          superToken,
-          receiver,
-          flowRate,
-        ]),
+        unwrap(opts.from) === undefined
+          ? encodeAction(forwarder, "setFlowrate(address,address,int96)", [
+              superToken,
+              receiver,
+              flowRate,
+            ])
+          : encodeAction(
+              forwarder,
+              "setFlowrateFrom(address,address,address,int96)",
+              [superToken, sender, receiver, flowRate],
+            ),
       );
-    }
 
     if (getSmartCompileContext(module))
       throw new ErrorException(
-        "stream with --from or --user-data chooses create/update from build-time state; use exec with an explicit createFlow or updateFlow ABI inside a smart batch",
+        "stream with --user-data chooses create/update from build-time state; use exec with an explicit createFlow or updateFlow ABI inside a smart batch",
       );
     const client = await module.getClient();
     const current = (await client.readContract({

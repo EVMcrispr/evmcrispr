@@ -283,6 +283,22 @@ writes and `module.offchain` to record their effects for subsequent reads.
 
 ## Shared Pieces
 
+`module.getClient()` also sees what the script did before: the earlier
+transactions and, inside a `batch`, a Safe's block or a proposal, the calls
+before yours in the same transaction. Read the value you need and use it; do
+not correct it for what earlier commands did. Inside such a block the calls
+are made by the account that will execute it, without what the wrapper does
+itself: a Safe's own nonce does not move in its own block. When the state
+cannot be had, the read throws a `ProjectionError` that names both lines.
+
+An order or a schedule that spends an allowance later calls
+`reserveAllowance(module, { token, owner, spender }, id, amount)` from
+`@evmcrispr/sdk/onchain` once it is prepared, and `releaseAllowance` when it is
+cancelled or filled. A later `--allowance exact` then leaves room for it.
+It reserves too with `--allowance keep`. A command that only proposes its block
+builds it inside `withoutReservations(module, ...)`: its orders do not exist
+until someone executes the proposal.
+
 Use `module.getClient()` for values going into one transaction, which share
 a block. To check a deadline or nonce after a wallet prompt, use
 `module.getLiveClient()`. An action callback can be missing inside a batch
@@ -294,13 +310,61 @@ It throws in an editor preview, a simulation, a dry run and a cancelled run.
 Call it again after anything slow, such as filling the transaction, and
 before signing. What a simulation does instead comes before that call.
 
+What a command makes (an address, a signature, an id) is declared in `outputs`
+and given with `output(name, value)`. A script names it at the end of the line:
+`contracts:deploy $code > $contract`. Never take the name as an argument.
+In a smart batch the value can be live: it is kept as it was before the command's
+calls, and the script names it `> $name!`. When one word of an argument makes
+it live, declare it on the output (`live: { arg: "amount", is: "max" }`), and the
+editor asks for the `!` too.
+
+A command whose work goes on after its transaction (an order, a transfer) gives
+a task that the script can name with `>`. Describe its kind once with
+`defineTaskKind`: how to read where it stands (`reading`), what can happen to
+it in a simulation (`events`) and which of those is a good end (`completes`).
+The command declares it in `outputs`, makes it with `reference`, gives it with
+`output(name, task)`, and passes it as `of` to `task.wait`. Call `openTask` once
+what starts it was done. A stage that ends its box while the task goes on says
+so with `next`: `"yours"` when the script has the next step (claim it), `"later"`
+when it is too far to wait for, which `wait for` does not take for a good end. 
+
+A command that starts such a task should end when the task does, so that the
+next line can use what it gave. Declare `waits: "until the order is filled"`
+and the option `async` (`bool`), pass the `waits` that `run` is given as
+`holds` to `task.wait`, and list what the task gives in `outputs` after the
+task, each with `waited: true`. Its `errors` are the refusals of its task. The
+framework waits, in a run and in a simulation, refuses the command in an atomic
+block without `--async true`, and names the values. Refuse what can take more
+than an hour (`LONGEST_WAIT_SECONDS`) before anything is signed. A command that
+waits by other means calls `report.passed()` after it, so that the script's next
+reads are of a new block. One whose block is no batch but goes out as one
+transaction declares `sendsTogether: true`.
+
+What somebody outside does for a transaction, found
+by its events, is a `defineRelay` in the module's `relays`.
+
+What others would have done on the chain is done on the fork with
+`task.prepare(does, declare)`. `declare` only says what it is made of, and all
+of it is done or nothing:
+
+```ts
+await task.prepare("prepare the attestation", () => {
+  const manager = task.capture(read(transmitter, abi, "attesterManager"));
+  task.onFork([manager], (who) => addNative(who, 10n ** 18n));
+});
+```
+
+`capture` keeps a value as it is at that point; any other is read again after a
+write. `when` chooses and `forEach` repeats, up to its `max`. `task.compute`
+works a value out in TypeScript: it only calculates.
+
 Use these instead of writing them again, so that every module behaves the
 same way:
 
 | Name | From | What it does |
 |------|------|--------------|
 | `requireLive(module, does, instead?)` | `@evmcrispr/sdk` | Stops what the real world would see in a run that is not live or was cancelled |
-| `module.setVariable(name, value)` | the module | Stores what a command made in its `variable` argument |
+| `output(name, value)` | the third argument of `run` | Gives what the command made, one of its `outputs`, for `> $name` |
 | `collectBlock(module, block, interpreters, { name, sender })` | `@evmcrispr/sdk` | Runs the block of a command that sends its calls itself, and returns its transactions |
 | `asCalls(actions, name)` | `@evmcrispr/sdk` | Those transactions as `(to, value, data)`, refusing deployments and delegatecalls |
 | `chainArgType` | `@evmcrispr/sdk` | Argument type for a chain, by name or id |
@@ -315,7 +379,9 @@ same way:
 | `parseAmountOrMax(value, module)` | `@evmcrispr/sdk/onchain` | The same, or the word `max` |
 | `defineReadHelper({ …, read })` | `@evmcrispr/sdk/onchain` | A helper that returns what one function of a contract answers, with both its faces |
 | `defineValueHelper({ …, value })` | `@evmcrispr/sdk/onchain` | A helper that returns a value made of a few reads, written once for both its faces with `read`, `add`, `sub`, `div`, `pow`, `mulDiv`, `gt`, `eq`, `ne`, `when` and `orElse` |
-| `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first; none with `--no-approve` |
+| `approvalsFor(module, { token, owner, spender, amount }, opts)` | `@evmcrispr/sdk/onchain` | The approvals a command needs first, as its `--allowance` option says: `increase` adds `amount` to the allowance (with `increaseAllowance` when the token has it), `exact` makes it `amount`, a written amount or `unlimited` makes it that, `keep` adds no approval. Declare the option as `vault:deposit` does, with `allowanceCompletions()` |
+| `allowanceOption(opts, module, { words, amount })` | `@evmcrispr/sdk/onchain` | What `--allowance` says, for a command that gives an allowance and spends nothing of it (`words: ALLOWANCE_LIMITS`), or one that is not of tokens (`amount`) |
+| `increasedAllowance(module, held, amount, most)` | `@evmcrispr/sdk/onchain` | The same sum for an allowance that is not an ERC-20's, up to the most its contract takes: a Superfluid operator's flow rate |
 | `tokenSymbolCompletions(ctx, { cacheKey, url })` | `@evmcrispr/sdk` | The symbols of a token list, for an argument that takes one |
 | `pctToBps`, `applySlippageDown`, `applySlippageUp`, `defaultDeadline` | `@evmcrispr/sdk` | What `--slippage` and a missing `--deadline` mean for a trade |
 | `isContract(client, address)` | `@evmcrispr/sdk` | Whether an address is a contract; an account that delegates (EIP-7702) is not |
@@ -359,7 +425,7 @@ number, boolean or address string. Use the executing account from
 `module.getSender()` for sender-dependent defaults.
 
 When a command sends several transactions, `primaryCall` is the index of the
-protocol call whose declared ABI outputs can be captured with `-> [$result]`;
+protocol call whose declared ABI outputs can be captured with `> $result`;
 approvals must not be selected implicitly. AST nodes, module instances and SDK
 clients must not be included in the final execution action.
 

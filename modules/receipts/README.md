@@ -13,7 +13,7 @@ load receipts
 | Helper | Returns | Description |
 |--------|---------|-------------|
 | [@receipts:block.baseFee](src/helpers/block.baseFee.md) | `number` | Base fee in wei of a sealed block, addressed by number or tag (default: latest). |
-| [@receipts:block.blobBaseFee](src/helpers/block.blobBaseFee.md) | `number` | Blob base fee in wei: the live value with no arguments, or the EIP-4844 value of a sealed block computed from its excess blob gas (blocks predating EIP-4844 error). |
+| [@receipts:block.blobBaseFee](src/helpers/block.blobBaseFee.md) | `number` | Blob base fee in wei for the current or a specified block. Blocks predating EIP-4844 have no blob fee. |
 | [@receipts:block.coinbase](src/helpers/block.coinbase.md) | `address` | Fee recipient address of a sealed block, addressed by number or tag (default: latest). |
 | [@receipts:block.gasLimit](src/helpers/block.gasLimit.md) | `number` | Gas limit of a sealed block, addressed by number or tag (default: latest). |
 | [@receipts:block.hash](src/helpers/block.hash.md) | `bytes32` | Hash of a sealed block, addressed by number or tag (default: latest). |

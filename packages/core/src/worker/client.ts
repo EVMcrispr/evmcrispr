@@ -41,7 +41,7 @@ export interface WorkerEvmlClientConfig extends WorkerEvmlConfig {
 }
 
 export interface WorkerEvmlScript {
-  /** Run the script inside `sim:fork` — entirely in the worker. */
+  /** Run the script in a simulation — entirely in the worker. */
   simulate(options?: SimulateOptions): Promise<SimulationResult>;
   /** Interpret in the worker, execute every action on this thread with
    *  `walletClient` (signing and custom handlers never leave it). */

@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import type { ShownRun } from "../console/TaskHover";
 import { useScriptAnalysis } from "../hooks/useScriptAnalysis";
 import { useShiki } from "../hooks/useShiki";
 import { evmlBracketColorizationTransformer } from "./bracketColorization";
@@ -43,6 +44,9 @@ export interface ViewerProps {
   /** Forwarded to the hover popover's "Open in docs" button. Omit to
    *  hide the button. */
   onOpenDocs?: (ref: HoverRef) => void;
+  /** The run whose boxes the popovers show. They show none unless it is a
+   *  run of this very script. */
+  run?: ShownRun;
 }
 
 /**
@@ -60,6 +64,7 @@ export function Viewer({
   remoteModules = true,
   onActivateEdit,
   onOpenDocs,
+  run,
 }: ViewerProps) {
   const highlighter = useShiki();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -200,6 +205,8 @@ export function Viewer({
         containerRef={containerRef}
         getHoverInfo={getHoverInfo}
         onOpenDocs={onOpenDocs}
+        script={script}
+        run={run}
       />
     </div>
   );

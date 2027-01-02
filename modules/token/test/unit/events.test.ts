@@ -56,8 +56,8 @@ describe("token events", () => {
       },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert @balance!(${TOKEN} ${EXECUTOR}) >= 899  # base units of ${TOKEN}`,
-      `assert @balance!(${TOKEN} ${BOB}) >= 99  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${EXECUTOR}) >= 899]  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${BOB}) >= 99]  # base units of ${TOKEN}`,
     ]);
     expect(out.every((s) => s.kind === "amount")).toBe(true);
     // The sentence says what is checked and nothing more: what can make
@@ -89,10 +89,10 @@ describe("token events", () => {
     );
     // In the order the accounts first appear in the transfers.
     expect(out.map(literalLine)).toEqual([
-      `assert @balance!(${TOKEN} ${DAO}) == 0`,
+      `assert [@balance!(${TOKEN} ${DAO}) == 0]`,
       // One floor for the sum, 296 + 38768, less 1% of it.
-      `assert @balance!(${TOKEN} ${BOB}) >= 38673  # base units of ${TOKEN}`,
-      `assert @balance!(${TOKEN} ${MULTISIG}) == 0`,
+      `assert [@balance!(${TOKEN} ${BOB}) >= 38673]  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${MULTISIG}) == 0]`,
     ]);
     expect(out[0].description).toBe(
       `${truncateAddress(DAO)} is left with 0 base units of ${truncateAddress(TOKEN)}`,
@@ -109,7 +109,7 @@ describe("token events", () => {
       },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert @balance!(${TOKEN} ${BOB}) >= 4  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${BOB}) >= 4]  # base units of ${TOKEN}`,
     ]);
   });
 
@@ -143,9 +143,9 @@ describe("token events", () => {
       ),
     });
     expect(out.map(literalLine)).toEqual([
-      `assert @balance!(${TOKEN} ${EXECUTOR}) == 900  # base units of ${TOKEN}`,
-      `assert @balance!(${TOKEN} ${BOB}) == 105  # base units of ${TOKEN}`,
-      `assert @balance!(${TOKEN} ${SPENDER}) == 0`,
+      `assert [@balance!(${TOKEN} ${EXECUTOR}) == 900]  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${BOB}) == 105]  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${SPENDER}) == 0]`,
     ]);
   });
 
@@ -158,7 +158,7 @@ describe("token events", () => {
       },
     );
     expect(out.map(literalLine)).toContain(
-      `assert @balance!(${TOKEN} ${EXECUTOR}) >= 40  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${EXECUTOR}) >= 40]  # base units of ${TOKEN}`,
     );
   });
 
@@ -188,7 +188,7 @@ describe("token events", () => {
       { [viewKey(NFT, "ownerOf", 7n)]: BOB },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert ${NFT}::!{ownerOf(uint256)(address) 7} == ${BOB}`,
+      `assert [${NFT}::!{ownerOf(uint256)(address) 7} == ${BOB}]`,
     ]);
     expect(out[0].event).toBe("erc721Transfer");
   });
@@ -205,7 +205,7 @@ describe("token events", () => {
       { [viewKey(TOKEN, "allowance", EXECUTOR, SPENDER)]: 0n },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert @token:allowance!(${TOKEN} ${EXECUTOR} ${SPENDER}) == 0`,
+      `assert [@token:allowance!(${TOKEN} ${EXECUTOR} ${SPENDER}) == 0]`,
     ]);
   });
 
@@ -217,7 +217,7 @@ describe("token events", () => {
       operator: SPENDER,
       approved: true,
     });
-    const line = `assert ${NFT}::!{isApprovedForAll(address,address)(bool) ${EXECUTOR} ${SPENDER}} == true`;
+    const line = `assert [${NFT}::!{isApprovedForAll(address,address)(bool) ${EXECUTOR} ${SPENDER}} == true]`;
     expect(
       (
         await run([log], {
@@ -251,8 +251,8 @@ describe("token events", () => {
       },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert ${NFT}::!{balanceOf(address,uint256)(uint256) ${EXECUTOR} 3} >= 89`,
-      `assert ${NFT}::!{balanceOf(address,uint256)(uint256) ${BOB} 3} >= 9`,
+      `assert [${NFT}::!{balanceOf(address,uint256)(uint256) ${EXECUTOR} 3} >= 89]`,
+      `assert [${NFT}::!{balanceOf(address,uint256)(uint256) ${BOB} 3} >= 9]`,
     ]);
   });
 
@@ -275,8 +275,8 @@ describe("token events", () => {
       },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert ${NFT}::!{balanceOf(address,uint256)(uint256) ${EXECUTOR} 3} >= 89`,
-      `assert ${NFT}::!{balanceOf(address,uint256)(uint256) ${EXECUTOR} 4} >= 79`,
+      `assert [${NFT}::!{balanceOf(address,uint256)(uint256) ${EXECUTOR} 3} >= 89]`,
+      `assert [${NFT}::!{balanceOf(address,uint256)(uint256) ${EXECUTOR} 4} >= 79]`,
     ]);
   });
 
@@ -290,7 +290,7 @@ describe("token events", () => {
       },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert ${NFT}::!{getApproved(uint256)(address) 7} == ${SPENDER}`,
+      `assert [${NFT}::!{getApproved(uint256)(address) 7} == ${SPENDER}]`,
     ]);
     expect(out[0].event).toBe("erc721Approval");
   });
@@ -318,7 +318,7 @@ describe("token events", () => {
       },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert @balance!(${TOKEN} ${EXECUTOR}) >= 899  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${EXECUTOR}) >= 899]  # base units of ${TOKEN}`,
     ]);
   });
 
@@ -331,7 +331,7 @@ describe("token events", () => {
       },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert @balance!(${TOKEN} ${SPENDER}) >= 4  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${SPENDER}) >= 4]  # base units of ${TOKEN}`,
     ]);
   });
 
@@ -347,7 +347,7 @@ describe("token events", () => {
       { [viewKey(TOKEN, "balanceOf", EXECUTOR)]: 100n },
     );
     expect(out.map(literalLine)).toEqual([
-      `assert @balance!(${TOKEN} ${EXECUTOR}) >= 99  # base units of ${TOKEN}`,
+      `assert [@balance!(${TOKEN} ${EXECUTOR}) >= 99]  # base units of ${TOKEN}`,
     ]);
   });
 });
@@ -388,14 +388,14 @@ describe("token suggestions, as a host reads them", () => {
       [
         // 51,960.29822 less 1% of the 1,000 sent is 51,950.29822: the
         // floor is asserted at the precision it is said, rounded down.
-        "assert @balance!($usdc $executor) >= @token:amount($usdc 51950.2982)",
+        "assert [@balance!($usdc $executor) >= @token:amount($usdc 51950.2982)]",
         [
           { name: "usdc", value: TOKEN },
           { name: "executor", value: EXECUTOR },
         ],
       ],
       [
-        "assert @balance!($usdc $recipient) >= @token:amount($usdc 990)",
+        "assert [@balance!($usdc $recipient) >= @token:amount($usdc 990)]",
         [
           { name: "usdc", value: TOKEN },
           { name: "recipient", value: BOB },
@@ -425,8 +425,8 @@ describe("token suggestions, as a host reads them", () => {
   it("one that only calls itself USDC is $token: its own word names nothing", async () => {
     const out = await known({ symbol: "USDC", decimals: 6 }, sent, balances);
     expect(out.map((s) => s.line)).toEqual([
-      "assert @balance!($token $executor) >= @token:amount($token 51950.2982)",
-      "assert @balance!($token $recipient) >= @token:amount($token 990)",
+      "assert [@balance!($token $executor) >= @token:amount($token 51950.2982)]",
+      "assert [@balance!($token $recipient) >= @token:amount($token 990)]",
     ]);
     expect(out[0].vars).toEqual([
       { name: "token", value: TOKEN },
@@ -439,7 +439,7 @@ describe("token suggestions, as a host reads them", () => {
     expect(out[0].sentence.at(-1)).not.toHaveProperty("listed");
     // What is asserted is the same number either way.
     expect(literalLine(out[0])).toBe(
-      `assert @balance!(${TOKEN} ${EXECUTOR}) >= @token:amount(${TOKEN} 51950.2982)`,
+      `assert [@balance!(${TOKEN} ${EXECUTOR}) >= @token:amount(${TOKEN} 51950.2982)]`,
     );
   });
 
@@ -474,14 +474,14 @@ describe("token suggestions, as a host reads them", () => {
       });
     const [some] = await left(12_500_000n);
     expect(some.line).toBe(
-      "assert @token:allowance!($token $executor $spender) == @token:amount($token 12.5)",
+      "assert [@token:allowance!($token $executor $spender) == @token:amount($token 12.5)]",
     );
     expect(some.description).toBe(
       "0x0000...05BE is left with an allowance of 12.5 USDC (0x0000...00e1) from 0x0000...0ec0",
     );
     const [none] = await left(0n);
     expect(none.line).toBe(
-      "assert @token:allowance!($token $executor $spender) == 0",
+      "assert [@token:allowance!($token $executor $spender) == 0]",
     );
     expect(none.description).toBe(
       "0x0000...05BE is left with no USDC (0x0000...00e1) allowance from 0x0000...0ec0",
@@ -500,7 +500,7 @@ describe("token suggestions, as a host reads them", () => {
       { [viewKey(TOKEN, "balanceOf", EXECUTOR)]: 899_999_960n },
     );
     expect(floor.line).toBe(
-      "assert @balance!($token $executor) >= @token:amount($token 899.9999)",
+      "assert [@balance!($token $executor) >= @token:amount($token 899.9999)]",
     );
     expect(floor.description).toBe(
       "0x0000...0ec0 keeps at least 899.9999 USDC (0x0000...00e1)",
@@ -521,7 +521,7 @@ describe("token suggestions, as a host reads them", () => {
     );
     // An equality keeps every digit, in the line as in the sentence.
     expect(left.line).toBe(
-      "assert @token:allowance!($token $executor $spender) == @token:amount($token 899.99996)",
+      "assert [@token:allowance!($token $executor $spender) == @token:amount($token 899.99996)]",
     );
     expect(left.sentence.find((p) => p.type === "amount")).toMatchObject({
       value: "899999960",
@@ -555,7 +555,7 @@ describe("token suggestions, as a host reads them", () => {
       "0x0000...05BE is left with an unlimited allowance of USDC (0x0000...00e1) from 0x0000...0ec0",
     );
     expect(unlimited.line).toBe(
-      "assert @token:allowance!($token $executor $spender) == @token:amount($token 115792089237316195423570985008687907853269984665640564039457584007913129.639935)",
+      "assert [@token:allowance!($token $executor $spender) == @token:amount($token 115792089237316195423570985008687907853269984665640564039457584007913129.639935)]",
     );
     // One less is a number like any other.
     expect((await left(max - 1n)).description).toContain(
@@ -577,7 +577,7 @@ describe("a line in base units", () => {
       { [viewKey(TOKEN, "allowance", EXECUTOR, SPENDER)]: 5n },
     );
     expect(out.map((s) => s.line)).toEqual([
-      "assert @token:allowance!($token $executor $spender) == 5  # base units of $token",
+      "assert [@token:allowance!($token $executor $spender) == 5]  # base units of $token",
     ]);
     const script = suggestionScript(out);
     const lines = script.split("\n");

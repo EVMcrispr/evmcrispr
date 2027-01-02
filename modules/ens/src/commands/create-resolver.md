@@ -2,21 +2,15 @@
 title: "ens:create-resolver"
 ---
 
-Deploy an ENSv2 resolver (PermissionedResolver) through ENS's VerifiableFactory and bind its predicted address to <variable>. Its admin (the sender by default) gets every role, so it can set records of any name that uses it.
+Deploy an ENSv2 resolver (PermissionedResolver) through ENS's VerifiableFactory. Its admin (the sender by default) gets every role, so it can set records of any name that uses it.
 
 Smart blocks: build-time inputs only. The resolver's address is predicted from its salt and deployer when the script is built.
 
 ## Syntax
 
 ```evml
-ens:create-resolver <variable>
+ens:create-resolver [> $resolver]
 ```
-
-## Arguments
-
-| Name | Type | Evaluation | Description |
-|------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable to bind the new resolver's address to |
 
 ## Options
 
@@ -24,6 +18,14 @@ ens:create-resolver <variable>
 |------|------|------------|-------------|
 | `--admin` | `address` | Build time | Account given every role on the resolver (default: the transaction sender) |
 | `--salt` | `bytes32` | Build time | Salt of the resolver's address, with the sender (default: random) |
+
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `resolver` | `address` | The address the resolver gets |
 
 <!-- HAND-WRITTEN -->
 
@@ -33,12 +35,12 @@ ens:create-resolver <variable>
 load ens
 
 # A resolver of your own, then a name that uses it
-ens:create-resolver $resolver
+ens:create-resolver > $resolver
 ens:set-resolver mydao.eth $resolver
 ens:set-text mydao.eth url "https://mydao.example"
 
 # Or register a name with it from the start
-ens:create-resolver $resolver --salt @hash("mydao resolver")
+ens:create-resolver --salt @hash("mydao resolver") > $resolver
 ens:register mydao @me 1y --secret @hash("my registration secret") --resolver $resolver
 ```
 

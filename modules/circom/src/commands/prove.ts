@@ -20,14 +20,8 @@ export default defineCommand({
   },
   name: "prove",
   description:
-    "Generate a proof with snarkjs (groth16, plonk or fflonk) and bind the result (proof + public signals, as JSON) to <variable>. Prove from pre-built artifacts (--wasm/--zkey, system auto-detected from the zkey) or compile a circuit in-place (--circom; groth16 setups are DEV-ONLY, plonk/fflonk are deterministic). Read the verifier-call arguments back with @circom:proof.",
-  args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable to bind the proof JSON string to",
-    },
-  ],
+    "Generate a proof with snarkjs (groth16, plonk or fflonk). Prove from pre-built artifacts (--wasm/--zkey, system auto-detected from the zkey) or compile a circuit in-place (--circom; groth16 setups are DEV-ONLY, plonk/fflonk are deterministic). Read the verifier-call arguments back with @circom:proof.",
+  args: [],
   opts: [
     {
       name: "wasm",
@@ -65,7 +59,14 @@ export default defineCommand({
         "Circuit input signals: a record like [a:3 b:11] (equivalently [[a 3] [b 11]]; nest values for array signals), or a JSON object string",
     },
   ],
-  async run(module: Circom, { variable }, { opts, report }) {
+  outputs: [
+    {
+      name: "proof",
+      type: "string",
+      description: "The proof and its public signals, as JSON",
+    },
+  ],
+  async run(module: Circom, _, { opts, report, output }) {
     if (opts.circom?.value !== undefined) {
       if (opts.wasm?.value !== undefined || opts.zkey?.value !== undefined) {
         throw new ErrorException(
@@ -173,10 +174,7 @@ export default defineCommand({
       },
     );
 
-    module.setVariable(
-      variable,
-      text(JSON.stringify({ proof, publicSignals })),
-    );
+    output("proof", text(JSON.stringify({ proof, publicSignals })));
     const count = publicSignals.length;
     task.done(
       phrase("Proof generated with $count public signal$plural", {

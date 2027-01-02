@@ -7,6 +7,8 @@ import type {
   BlockExpressionNode,
   CallExpressionNode,
   CommandExpressionNode,
+  CommandReport,
+  Data,
   DestructurePatternNode,
   DestructureSlot,
   HelperFunctionNode,
@@ -21,6 +23,7 @@ import type {
 import {
   abiBindingKey,
   abiResult,
+  asTask,
   type BindingsManager,
   BindingsSpace,
   bytes,
@@ -39,6 +42,7 @@ import {
   Num,
   parseConfigVarName,
   readConfigValue,
+  taskOf,
   tupleNames,
 } from "@evmcrispr/sdk";
 import type {
@@ -55,10 +59,12 @@ import type {
   NodesInterpreter,
   NumericLiteralNode,
   ProvenanceFrame,
+  SourcePlace,
   TxCaptureNode,
   VariableIdentifierNode,
 } from "@evmcrispr/sdk/host";
 import {
+  applyDestructure,
   CommandError,
   captureListRequiresFailure,
   ExpressionError,
@@ -67,6 +73,7 @@ import {
   NodeError,
   noPlainFormMessage,
   notePreparedTransaction,
+  outputAtEnd,
   resolveCommand,
   resolveErrorCaptures,
   resolveEventCaptures,
@@ -82,6 +89,7 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import {
   applyValueLens,
+  assignInScope,
   type SmartLoopFrame,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { Abi, AbiFunction, Address, Log, PublicClient } from "viem";
@@ -97,6 +105,8 @@ import {
   collectLineDeclaredErrors,
 } from "../errors/declarations";
 import { literalNumber, literalString } from "../literals";
+import { unmarkedLiveMessage } from "../parsers/outputs";
+import { slotNames } from "../slots";
 import { runtimeDeclarationLookup } from "./declarations";
 import { CommandBox } from "./definition-box";
 import type { EntryRegistry } from "./entries";
@@ -552,6 +562,16 @@ function interpretVariableIdentifier(
       n,
       "runtime return values require a supported smart-command argument or an on-chain helper (!)",
     );
+  const task = taskOf(binding);
+  if (task) {
+    const plain = task.plain();
+    if (plain !== undefined) return asTask(plain, task);
+    if (!options?.task)
+      panic(
+        n,
+        `${n.value} has no value yet: the ${task.kind.noun} is known by a receipt, and it was not sent`,
+      );
+  }
   if (binding !== undefined) return binding;
   panic(n, `${n.value} not defined`);
 }
@@ -663,22 +683,36 @@ function withInheritedOptions(
   options:
     | Pick<
         InterpretOptions,
-        "batchContext" | "origin" | "simulation" | "provenance" | "box"
+        | "batchContext"
+        | "carried"
+        | "origin"
+        | "simulation"
+        | "provenance"
+        | "box"
       >
     | undefined,
 ): NodesInterpreters {
   const batchContext = options?.batchContext;
+  const carried = options?.carried;
   const origin = options?.origin;
   const simulation = options?.simulation;
   const provenance = options?.provenance;
   const box = options?.box;
-  if (!batchContext && !origin && !simulation && !provenance && !box)
+  if (
+    !batchContext &&
+    !carried &&
+    !origin &&
+    !simulation &&
+    !provenance &&
+    !box
+  )
     return interpreters;
   const inherited: Pick<
     InterpretOptions,
-    "batchContext" | "origin" | "simulation" | "provenance" | "box"
+    "batchContext" | "carried" | "origin" | "simulation" | "provenance" | "box"
   > = {};
   if (batchContext) inherited.batchContext = batchContext;
+  if (carried) inherited.carried = carried;
   if (origin) inherited.origin = origin;
   if (simulation) inherited.simulation = simulation;
   if (provenance) inherited.provenance = provenance;
@@ -705,6 +739,8 @@ export interface ExecutionResolversInput extends ResolutionInput {
   getClient: () => Promise<PublicClient>;
   /** A line that already asked a wallet or sent a transaction cannot refuse. */
   dispatchCount: () => number;
+  /** A complete action of a run that sends none. */
+  onPrepared: (action: Action) => void;
   /** Captures wrapper, fired after a command produces actions. `revert`
    *  is the line's revert-capture family (`-!>`, `-?!>`): the only error
    *  captures that observe the send itself. */
@@ -717,13 +753,17 @@ export interface ExecutionResolversInput extends ResolutionInput {
     /** A definition's earlier failure, or where an inline dispatch collects
      *  the settled results of its actions. */
     sent?: { failed?: FailedSend; results?: unknown[] },
-    onFirstRevert?: () => void,
+    /** The line reverted and captured it; `first` when nothing of it was
+     *  sent before. */
+    onRevert?: (first: boolean) => void,
   ) => Promise<Action[] | void>;
   /** Getters: the registries are replaced at the start of every run. */
   outcomes: () => OutcomeRegistry;
   entries: () => EntryRegistry;
   /** What commands said of their actions. */
   names: () => NameRegistry;
+  /** Where the script says a node: undefined for one of a module's file. */
+  placeOf: (node: Node) => SourcePlace | undefined;
   /** True when sends reach a host (an action callback exists at top level). */
   realRun: () => boolean;
   previewWallet?: NodesInterpreters["previewWallet"];
@@ -820,12 +860,26 @@ export function makeExecutionResolveCommand(
   const observed = new WeakSet<DeclaredError>();
   const prepared = new WeakSet<Action>();
 
-  return async (c, rawInterpreters, options) => {
+  return async (written, rawInterpreters, options) => {
+    const target = locateCommand(written, input);
+    if (target.kind === "missing") panic(written, target.message);
+    const schema =
+      target.kind === "module"
+        ? await resolveCommand(target.module.commands[target.localName])
+        : undefined;
+    let c = written;
+    if (schema) {
+      try {
+        c = outputAtEnd(written, schema).line;
+      } catch (err) {
+        panic(written, (err as Error).message, err);
+      }
+    }
     const actionCallback: ActionCallback | undefined = options?.actionCallback;
     const simulated = options?.simulation === true;
     const batchContext: BatchContext | undefined = options?.batchContext;
     // The two capture families observe different phases of the line:
-    // refusals (`-/>`, `-?/>`) the failure of the line before anything is
+    // refusals (`!>`, `?!>`) the failure of the line before anything is
     // sent, reverts (`-!>`, `-?!>`) the outcome of its own transaction.
     const { refusal, revert } = splitByTiming(
       (c.errorCaptures ?? []) as ErrorCaptureNode[],
@@ -851,6 +905,7 @@ export function makeExecutionResolveCommand(
             captures: smart?.plan.captures.length ?? 0,
             crossChain: smart?.plan.crossChain,
             hasActions: batchContext?.hasActions ?? false,
+            calls: batchContext?.route?.calls.length ?? 0,
             restoreBindings: input.bindings.checkpointUserBindings(),
           }
         : undefined;
@@ -880,12 +935,16 @@ export function makeExecutionResolveCommand(
     const trackBatchActions = (res: Action[] | void): Action[] | void => {
       if (batchContext && Array.isArray(res) && res.length > 0) {
         batchContext.hasActions = true;
+        // A block passes on the very actions of its lines. What is carried is
+        // called some other way.
+        const { route } = batchContext;
+        if (route && !options?.carried)
+          for (const action of res)
+            if (isTransactionAction(action) && !route.calls.includes(action))
+              route.calls.push(action);
       }
       return res;
     };
-
-    const target = locateCommand(c, input);
-    if (target.kind === "missing") panic(c, target.message);
 
     // Before its arguments are evaluated, and for good: also when the line
     // turns out to make no action, or is refused.
@@ -908,10 +967,7 @@ export function makeExecutionResolveCommand(
     );
     // One of a bundled module written in EVML: a definition, that a script
     // uses as any other command.
-    const ofModule =
-      target.kind === "module" &&
-      !!(await resolveCommand(target.module.commands[target.localName]))
-        .definition;
+    const ofModule = target.kind === "module" && !!schema?.definition;
     const defines =
       ofModule || target.kind === "def" || target.module instanceof EvmlModule;
     const box = defines
@@ -979,14 +1035,20 @@ export function makeExecutionResolveCommand(
      * matches. Revert clauses never see any of this: a line carrying only
      * `-!>` / `-?!>` propagates its pre-send failure untouched.
      */
-    const captureCommandFailure = async (err: unknown): Promise<boolean> => {
+    const captureCommandFailure = async (
+      err: unknown,
+      /** It was sent, and then did not end well: nothing is undone. */
+      sent = false,
+    ): Promise<boolean> => {
       // A refused composition leaves no calls, predicted addresses or
       // assignments behind. An actual dispatch cannot be rolled back.
-      if (checkpoint) {
+      if (checkpoint && !sent) {
         if (input.dispatchCount() !== dispatchCount) return false;
         checkpoint.restoreBindings();
         restoreReservations();
         if (batchContext) batchContext.hasActions = checkpoint.hasActions;
+        if (batchContext?.route)
+          batchContext.route.calls.length = checkpoint.calls;
         if (smart) {
           smart.rollbackSnapshots(checkpoint.steps);
           smart.plan.steps.length = checkpoint.steps;
@@ -1026,6 +1088,54 @@ export function makeExecutionResolveCommand(
     // itself through `carry`).
     const frame: ProvenanceFrame = { collected: [], carried: false };
     let res: Action[] | void;
+    /** Runs a part of the command with a report of its own. */
+    let reported:
+      | ((run: (report: CommandReport) => Promise<unknown>) => Promise<unknown>)
+      | undefined;
+    const outputs: NonNullable<NodesInterpreters["outputs"]> = { values: [] };
+    /** Names what the command gave. One that failed gave nothing, whatever
+     *  the names had before. */
+    const nameOutputs = (given: readonly Value[] | undefined) => {
+      if (!c.outputCapture) return;
+      if (given)
+        return applyDestructure(
+          c.outputCapture,
+          given as Data[],
+          c.name,
+          input.bindings,
+          (assignments) => {
+            const state = batchContext?.smartState;
+            const marked = new Set(c.outputLive?.map((name) => `$${name}`));
+            const [first] = marked;
+            if (first && !state)
+              throw new ErrorException(
+                `${first}! is live, so it exists only in a smart block: write \`!(\`, or ${first} for a value known now`,
+              );
+            const known = assignments.filter(([name]) => !marked.has(name));
+            const unmarked = known.find(([, value]) => hasRuntimeValue(value));
+            if (unmarked)
+              throw new ErrorException(unmarkedLiveMessage(unmarked[0]));
+            assignInScope(input.bindings, state, known, false);
+            assignInScope(
+              input.bindings,
+              state,
+              assignments.filter(([name]) => marked.has(name)),
+              true,
+            );
+          },
+        );
+      const names: string[] = [];
+      slotNames(c.outputCapture, names);
+      for (const live of [false, true])
+        assignInScope(
+          input.bindings,
+          batchContext?.smartState,
+          names
+            .filter((name) => !!c.outputLive?.includes(name) === live)
+            .map((name) => [`$${name}`, null]),
+          live,
+        );
+    };
     const carry = (
       inner: Action[],
       outcome: Promise<ActionOutcome>,
@@ -1042,6 +1152,7 @@ export function makeExecutionResolveCommand(
           provenance: frame,
         }),
         box,
+        outputs,
         actionCallback,
         previewWallet: simulated ? input.previewWallet : undefined,
         dispatch: async (actions: Action[]) => {
@@ -1068,30 +1179,35 @@ export function makeExecutionResolveCommand(
           target.localName === c.name ? c : { ...c, name: target.localName };
         const { module } = target;
         const entries = input.entries();
-        res = await entries.during(async (busy) => {
-          const tasks = createCommandReport({
-            entries,
-            module,
-            busy,
-            simulation: simulated,
-            names: input.names(),
-            interpreters: commandInterpreters,
-            realRun: input.realRun,
-            carry,
-            box: defines ? undefined : box,
-          });
-          try {
-            const actions = await module.interpretCommand(localNode, {
-              ...commandInterpreters,
-              report: tasks.report,
+        reported = (run) =>
+          entries.during(async (busy) => {
+            const tasks = createCommandReport({
+              entries,
+              module,
+              busy,
+              simulation: simulated,
+              names: input.names(),
+              interpreters: commandInterpreters,
+              realRun: input.realRun,
+              of: input.placeOf(written),
+              carry,
+              box: defines ? undefined : box,
             });
-            await tasks.end();
-            return actions;
-          } catch (err) {
-            await tasks.fail(err);
-            throw err;
-          }
-        });
+            try {
+              const given = await run(tasks.report);
+              await tasks.end();
+              return given;
+            } catch (err) {
+              await tasks.fail(err);
+              throw err;
+            }
+          });
+        res = (await reported((report) =>
+          module.interpretCommand(localNode, {
+            ...commandInterpreters,
+            report,
+          }),
+        )) as Action[] | void;
       }
       if (defines) box?.close();
     } catch (err) {
@@ -1109,10 +1225,13 @@ export function makeExecutionResolveCommand(
           { failed },
         );
         setBoolVarsFalse(refusal, input.bindings);
+        nameOutputs(undefined);
         return trackBatchActions([]);
       }
-      if (!failed && (await captureCommandFailure(err)))
+      if (!failed && (await captureCommandFailure(err))) {
+        nameOutputs(undefined);
         return trackBatchActions([]);
+      }
       if (err instanceof NodeError) throw err;
       panic(c, (err as Error).message, err);
     }
@@ -1123,15 +1242,19 @@ export function makeExecutionResolveCommand(
     options?.provenance?.collected.push(...produced);
     try {
       // The line composed: a required refusal is an assertion failure
-      // before anything is sent, an optional one reads `false`.
-      if (refusal.length > 0) {
-        if (captureListRequiresFailure(refusal)) {
+      // before anything is sent, an optional one reads `false`. One that
+      // waits for its task can still be refused by how that ends.
+      const notRefused = (over: boolean) => {
+        if (refusal.length === 0) return;
+        if (over && captureListRequiresFailure(refusal))
           throw new ErrorException(
             "expected the line to refuse, but it succeeded",
           );
-        }
         setBoolVarsFalse(refusal, input.bindings);
-      }
+      };
+      notRefused(!outputs.after);
+      let reverted = false;
+      const nothingSent = input.dispatchCount() === dispatchCount;
       const actions = await input.executeWithCaptures(
         c,
         res,
@@ -1139,22 +1262,38 @@ export function makeExecutionResolveCommand(
         revert,
         simulated,
         ofModule && actionCallback ? {} : undefined,
-        input.dispatchCount() === dispatchCount
-          ? restoreReservations
-          : undefined,
+        (first) => {
+          reverted = true;
+          if (first && nothingSent) restoreReservations();
+        },
       );
+      const { after } = outputs;
+      if (after) {
+        try {
+          if (!reverted) await reported!(after);
+        } catch (err) {
+          if (!(await captureCommandFailure(err, true))) throw err;
+          nameOutputs(undefined);
+          return trackBatchActions(actions);
+        }
+        notRefused(true);
+      }
+      nameOutputs(reverted ? undefined : outputs.values);
       if (
         actions &&
         !batchContext &&
+        !options?.carried &&
         !simulated &&
         !actionCallback &&
         !input.realRun()
       ) {
         // Inline blocks return the very actions already seen on inner lines.
         for (const action of actions) {
-          if (!isTransactionAction(action) || prepared.has(action)) continue;
+          if (prepared.has(action)) continue;
           prepared.add(action);
-          await notePreparedTransaction(input.std(), action);
+          if (isTransactionAction(action))
+            await notePreparedTransaction(input.std(), action);
+          input.onPrepared(action);
         }
       }
       return trackBatchActions(actions);
@@ -1532,7 +1671,7 @@ export function makeExecuteWithCaptures(
     revert,
     simulated = false,
     sent,
-    onFirstRevert,
+    onRevert,
   ) => {
     const hasEventCaptures =
       c.eventCaptures != null && c.eventCaptures.length > 0;
@@ -1670,7 +1809,7 @@ export function makeExecuteWithCaptures(
           );
         }
         for (const capture of c.txCaptures as TxCaptureNode[]) {
-          // `$> $var` binds the last (primary) tx's hash; `$*> $var`
+          // `-> $var` binds the last (primary) tx's hash; `-*> $var`
           // binds every hash as an array.
           bindings.assignAt(
             bindings.callDepth ?? 0,
@@ -1731,7 +1870,7 @@ export function makeExecuteWithCaptures(
     // A reverted first transaction created nothing. Drop this line's
     // predictions and let the next lookup read the actual account nonce.
     // Once an earlier transaction succeeded its creations must stay counted.
-    if (!sent?.failed && failure.action === res[0]) onFirstRevert?.();
+    onRevert?.(!sent?.failed && failure.action === res[0]);
     return [];
   };
 }

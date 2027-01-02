@@ -67,7 +67,10 @@ const stepsOf = (
   });
 
 export interface ReadStages<R = unknown>
-  extends Pick<Reading, "unread" | "every" | "atMost" | "stillThere"> {
+  extends Pick<
+    Reading,
+    "unread" | "every" | "atMost" | "deadline" | "stillThere"
+  > {
   /** Where it stands now. Throws when that could not be read. */
   read(): Promise<ReadStage<R> | undefined>;
   /** Steps of the entry before those of the wait. */
@@ -99,6 +102,7 @@ export async function readStages<R>(
     onStage,
     unread,
     atMost,
+    deadline = Number.POSITIVE_INFINITY,
     stillThere,
     timing = stageTiming,
     every = timing.every,
@@ -132,6 +136,13 @@ export async function readStages<R>(
 
   await entry.poll(
     async () => {
+      if (Date.now() >= deadline) {
+        ended = {
+          end: "stopped",
+          detail: `Stopped following${stillThere ? `. ${stillThere}` : ""}`,
+        };
+        return "stop";
+      }
       if (Date.now() < nextRead) return "continue";
       let stage: ReadStage<R> | undefined;
       try {
@@ -195,7 +206,7 @@ export async function readStages<R>(
       });
       return ended ? "stop" : "continue";
     },
-    { every },
+    { every: Math.min(every, Math.max(deadline - Date.now(), 1)) },
   );
   return ended;
 }

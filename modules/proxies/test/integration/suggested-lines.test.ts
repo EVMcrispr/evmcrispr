@@ -45,13 +45,13 @@ test("what proxies events suggest runs as a script and holds against the views r
   );
   expect(shown(out)).toMatchInlineSnapshot(`
     "adminChanged
-      assert @proxies:admin!($proxy) == $admin
+      assert [@proxies:admin!($proxy) == $admin]
       0x0000...9801 reports the admin 0x0000...9803
     beaconUpgraded
-      assert @proxies:beacon!($proxy) == $beacon
+      assert [@proxies:beacon!($proxy) == $beacon]
       0x0000...9801 reports the beacon 0x0000...9804
     upgraded
-      assert @proxies:implementation!($proxy) == $implementation
+      assert [@proxies:implementation!($proxy) == $implementation]
       0x0000...9801 reports the implementation 0x0000...9802"
   `);
 }, 180000);

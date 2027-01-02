@@ -5,10 +5,10 @@ import {
   type EntryHandle,
   failureText,
   type Module,
+  type PendingTask,
   type Step,
 } from "@evmcrispr/sdk";
 import type { SimMode } from "..";
-import type { PendingDelivery } from "./relay";
 
 const RAN_ON: Record<SimMode, string> = {
   anvil: "on the Anvil fork",
@@ -41,7 +41,7 @@ export class ForkEntry {
 
   constructor(
     module: Module,
-    report: CommandReport,
+    report: Pick<CommandReport, "entry">,
     mode: SimMode,
     chainId: number,
     targets: number[],
@@ -83,38 +83,40 @@ export class ForkEntry {
     this.#entry.update({ detail });
   }
 
-  /** The block ended well. A transfer whose chain it never was on is what
-   *  the script forgot. */
-  ended(pending: PendingDelivery[]): void {
-    // One that is claimed often is in a later script, days after.
-    const unclaimed = pending.filter((d) => d.claim);
-    const undelivered = pending.filter((d) => !d.claim);
-    const missing = [...new Set(undelivered.map((d) => d.dstChainId))];
+  /** The block ended well. What is still on its way is no failure: it is
+   *  for somebody else to do, or for a later script. */
+  ended(transfers: PendingTask[], open: PendingTask[] = []): void {
+    const left = (state: PendingTask["state"]) =>
+      transfers.filter((t) => t.state === state);
+    const pending = left("pending");
+    const waits = (some: PendingTask[], one: string, many: string) => {
+      const n = some.length;
+      const on = [...new Set(some.map((t) => chainLabel(t.chainId)))];
+      return n
+        ? [
+            `${n} bridge transfer${n === 1 ? ` is ${one}` : `s are ${many}`} ${list(on, "and")}`,
+          ]
+        : [];
+    };
     // Chains only a branch not taken would have gone to leave no step.
-    this.#chains = [...this.#visited, ...missing];
+    this.#chains = [
+      ...new Set([...this.#visited, ...pending.map((t) => t.chainId)]),
+    ];
     this.#draw(true);
-    if (!missing.length) {
-      const n = unclaimed.length;
-      const on = [...new Set(unclaimed.map((d) => chainLabel(d.dstChainId)))];
-      this.#entry.done(
-        `All transactions succeeded ${RAN_ON[this.#mode]}` +
-          (n
-            ? `. ${n} bridge transfer${n === 1 ? " is" : "s are"} left to claim on ${list(on, "and")}`
-            : ""),
-      );
-      return;
-    }
-    const n = undelivered.length;
-    this.#entry.fail(
-      `${n} bridge transfer${n === 1 ? " was" : "s were"} never delivered: ` +
-        `the script did not switch to ${list(missing.map(chainLabel), "or")}`,
+    this.#entry.done(
+      [
+        `All transactions succeeded ${RAN_ON[this.#mode]}`,
+        ...waits(pending, "on its way to", "on their way to"),
+        ...waits(left("claimable"), "left to claim on", "left to claim on"),
+        ...open.map(({ title }) => `Still pending: ${title}`),
+      ].join(". "),
     );
   }
 
   /** The block stopped with `err`; `exit` and a loop's `break` are ways
    *  of ending well. */
-  stopped(err: unknown, undelivered: PendingDelivery[]): void {
-    if (err instanceof ControlFlowSignal) this.ended(undelivered);
+  stopped(err: unknown, transfers: PendingTask[]): void {
+    if (err instanceof ControlFlowSignal) this.ended(transfers);
     else if (this.#module.context.signal?.aborted)
       this.#entry.stop("Cancelled");
     else {

@@ -192,3 +192,103 @@ test("the list of spaces marks a space whose run is paused", async ({
     "run paused",
   );
 });
+
+test("hovering over a command shows the boxes of its run, and none once the script changed", async ({
+  context,
+  page,
+}) => {
+  await installWallet(context);
+  await page.goto("/");
+  await wallet(page).connected();
+  await setScript(
+    page,
+    `# Hover\nloop $i of [1 2] (\nexec ${TARGET} "ping()"\n)`,
+  );
+  await execute(page).click();
+  for (const _ of [1, 2]) {
+    await expect.poll(() => wallet(page).waiting()).toBe(1);
+    await wallet(page).confirm();
+  }
+  await expect(card(page)).toContainText("Done");
+
+  const line = page
+    .locator(".monaco-editor .view-line")
+    .filter({ hasText: "ping()" });
+  const point = () => line.hover({ position: { x: 12, y: 8 } });
+  const hover = page.locator("[widgetid='evmcrispr.taskHover']");
+  await point();
+  await expect(hover.locator("[data-entry-state=done]")).toBeVisible();
+  await expect(hover).toContainText("2 of 2");
+  await hover.getByRole("button", { name: "Previous" }).click();
+  await expect(hover).toContainText("1 of 2");
+  // It stays for as long as the pointer is on it.
+  await page.waitForTimeout(800);
+  // All of it is in sight, on the first lines too.
+  const [shown, area] = await Promise.all([
+    hover.boundingBox(),
+    page.locator(".monaco-editor").first().boundingBox(),
+  ]);
+  expect(shown!.y).toBeGreaterThanOrEqual(area!.y);
+  expect(shown!.x + shown!.width).toBeLessThanOrEqual(area!.x + area!.width);
+  await expect(hover).toContainText("1 of 2");
+  if (process.env.HOVER_SHOT)
+    await page.screenshot({ path: process.env.HOVER_SHOT });
+
+  // Another text than the one that ran: its lines are not the run's.
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" --value 1");
+  await page.mouse.move(0, 0);
+  await point();
+  // Its documentation is shown, in Monaco's own hover.
+  await expect(page.locator(".monaco-hover:visible").first()).toBeVisible();
+  await expect(hover).toHaveCount(0);
+});
+
+test("the read-only script, on a phone too, shows the boxes of its run with what a command does", async ({
+  context,
+  page,
+}) => {
+  await installWallet(context);
+  await page.goto("/");
+  await wallet(page).connected();
+  await setScript(
+    page,
+    `# Tap\nloop $i of [1 2] (\nexec ${TARGET} "ping()"\n)\nprint done`,
+  );
+  await execute(page).click();
+  for (const _ of [1, 2]) {
+    await expect.poll(() => wallet(page).waiting()).toBe(1);
+    await wallet(page).confirm();
+  }
+  await expect(card(page)).toContainText("Done");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open space" }).click();
+  await page.getByRole("button", { name: /Updated/ }).click();
+  const word = (text: string) =>
+    page
+      .locator(".evml-viewer .evml-hover-target")
+      .filter({ hasText: new RegExp(`^${text}$`) });
+  const hover = page.locator(".evml-hover-popover");
+
+  await word("exec").click();
+  await expect(hover.locator("[data-entry-state=done]")).toBeVisible();
+  await expect(hover).toContainText("2 of 2");
+  // Its documentation comes after it.
+  await expect(hover).toContainText("Open in docs");
+  await hover.getByRole("button", { name: "Previous" }).click();
+  await expect(hover).toContainText("1 of 2");
+  const shown = (await hover.boundingBox())!;
+  expect(shown.x).toBeGreaterThanOrEqual(0);
+  expect(shown.x + shown.width).toBeLessThanOrEqual(390);
+  if (process.env.HOVER_SHOT)
+    await page.screenshot({ path: process.env.HOVER_SHOT });
+
+  // A command that made no box has its documentation alone.
+  await page.keyboard.press("Escape");
+  await expect(hover).toHaveCount(0);
+  await word("loop").click();
+  await expect(hover).toContainText("Open in docs");
+  await expect(hover.locator("[data-entry-state]")).toHaveCount(0);
+});

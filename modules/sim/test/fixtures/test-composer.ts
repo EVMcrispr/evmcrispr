@@ -1,5 +1,5 @@
-import type { CommandImportMap, ForkComposer } from "@evmcrispr/sdk";
-import { defineModule, ErrorException } from "@evmcrispr/sdk";
+import type { CommandImportMap } from "@evmcrispr/sdk";
+import { defineModule, defineRelay, ErrorException } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { toHex } from "viem";
 
@@ -38,7 +38,7 @@ export const FAR_CHAIN = 1;
  *  each transaction's half of the latest, so one that gets it is refused. */
 export const nextBlock = { smaller: false };
 
-export const testComposer: ForkComposer = {
+export const testComposer = defineRelay({
   id: "test-composer",
   async compose(tx, ctx) {
     if (tx.to?.toLowerCase() !== BLOCK_GATED) return undefined;
@@ -69,13 +69,12 @@ export const testComposer: ForkComposer = {
       throw new ErrorException(`the composed call fails: ${together.error}`);
     return before;
   },
-};
+});
 
 const commands: CommandImportMap = {};
 
 export default class TestComposer extends defineModule({
   name: "testcomposer",
   commands,
-}) {
-  readonly forkComposer = testComposer;
-}
+  relays: async () => [testComposer],
+}) {}

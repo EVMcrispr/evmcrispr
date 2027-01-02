@@ -181,20 +181,20 @@ describe("Std > commands > exec > error capture", () => {
 
   describe("J — Command fails before sending", () => {
     // `mint(uint256)` without its argument: exec fails while encoding.
-    it("J1: -?/> $e is true when the command refuses to run", async () => {
+    it("J1: ?!> $e is true when the command refuses to run", async () => {
       const evm = newEvm();
       const actions = await evm.interpret(
-        `exec ${contractAddress} "mint(uint256)" -?/> $e`,
+        `exec ${contractAddress} "mint(uint256)" ?!> $e`,
         actionCallback,
       );
       expect(evm.getBinding("$e", USER)).to.equal(true);
       expect(actions).to.deep.equal([]);
     });
 
-    it("J2: -?/> [$reason] receives the command's message", async () => {
+    it("J2: ?!> [$reason] receives the command's message", async () => {
       const evm = newEvm();
       await evm.interpret(
-        `exec ${contractAddress} "mint(uint256)" -?/> [$reason]`,
+        `exec ${contractAddress} "mint(uint256)" ?!> [$reason]`,
         actionCallback,
       );
       expect(String(evm.getBinding("$reason", USER))).to.include(
@@ -209,7 +209,7 @@ describe("Std > commands > exec > error capture", () => {
       const evm = newEvm();
       try {
         await evm.interpret(
-          `exec ${contractAddress} "mint(uint256)" -?/> Unauthorized() $e`,
+          `exec ${contractAddress} "mint(uint256)" ?!> Unauthorized() $e`,
           actionCallback,
         );
         throw new Error("Expected to throw");
@@ -220,7 +220,7 @@ describe("Std > commands > exec > error capture", () => {
 
       try {
         await newEvm().interpret(
-          `exec ${contractAddress} "mint(uint256)" -/> Unauthorized()`,
+          `exec ${contractAddress} "mint(uint256)" !> Unauthorized()`,
           actionCallback,
         );
         throw new Error("Expected to throw");
@@ -249,7 +249,7 @@ describe("Std > commands > exec > error capture", () => {
       const evm = newEvm();
       try {
         await evm.interpret(
-          `exec ${contractAddress} "mint(uint256)" 42 -/> $e`,
+          `exec ${contractAddress} "mint(uint256)" 42 !> $e`,
           actionCallback,
         );
         throw new Error("Expected to throw");
@@ -263,7 +263,7 @@ describe("Std > commands > exec > error capture", () => {
     it("J6: an optional refusal flag clears when the line composes", async () => {
       const evm = newEvm();
       await evm.interpret(
-        `exec ${contractAddress} "mint(uint256)" 42 -?/> $e`,
+        `exec ${contractAddress} "mint(uint256)" 42 ?!> $e`,
         actionCallback,
       );
       expect(evm.getBinding("$e", USER)).to.equal(false);
@@ -274,7 +274,7 @@ describe("Std > commands > exec > error capture", () => {
     it("J7: a read that reverts during argument evaluation is a refusal", async () => {
       const evm = newEvm();
       await evm.interpret(
-        `exec ${contractAddress} "mint(uint256)" ${contractAddress}::{deny()(uint256)} -?/> $e`,
+        `exec ${contractAddress} "mint(uint256)" ${contractAddress}::{deny()(uint256)} ?!> $e`,
         actionCallback,
       );
       expect(evm.getBinding("$e", USER)).to.equal(true);

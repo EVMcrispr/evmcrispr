@@ -75,6 +75,36 @@ sim:fork --as $who --on gnosis (
 - The fork's block is a block like any other: when it ends, the fork is
   back on the chain it started on (nothing happens if it never left it).
 
+## A fork inside a simulation
+
+A script that is simulated as a whole, or a `sim:fork` inside another one,
+starts the block from what was done before it: the transfers, storage edits
+and clock changes made so far are there. When the block ends, also when it
+fails, all of what it did is undone. Variables it set keep their value.
+
+- Without `--using` the block runs on the backend of what is around it.
+- Another backend or `--block-number` is accepted while nothing has been
+  changed yet. After that the block is refused before it starts, since the
+  changes cannot be carried over.
+- A bridge transfer still on its way when the block ends is said in its box.
+  That is not a failure.
+
+## The chain a fork makes
+
+- Each transaction is in a block of its own, one block interval of its chain
+  after the last one (a second where that is not known). `wait` adds its time
+  and nothing more. Reading or estimating moves no clock.
+- The receipts, blocks and logs of the fork can be read by hash and number.
+  What the real chain did after the forked block is not in them.
+- A transaction needs its sender's next nonce and the value it sends. With
+  `--nonce`, the number given has to be that one: use
+  [`sim:set-nonce`](./set-nonce.md) to change it first. Nobody is funded
+  silently: use [`sim:set-balance`](./set-balance.md).
+- One that gives no fee is free. One that does pays for the gas it used, and
+  needs no more than that.
+- One that reverts is in its block: its nonce is used and its fee paid, and
+  the rest is undone.
+
 ## Notes
 
 - Supported backends: `anvil`, `hardhat`, `tenderly`, `tenderly-multichain`, `ethereumjs`, `revm` (default), `rpc`
@@ -158,16 +188,20 @@ load sim
 load bridges
 
 sim:fork --using anvil (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 $> $tx
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
   switch base
   sim:set-balance @me 1e18
-  bridges:claim $tx
+  bridges:claim $transfer
   set $balance @get(0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 "balanceOf(address)(uint256)" @me)
   sim:expect @bool($balance > 0)
 )
 ```
 
-Bridge transfers arrive the way the real ones do. When a bridge transaction executes, the fork scans its receipt for the source event. A transfer that has to be claimed waits for [`bridges:claim`](../../../bridges/src/commands/claim.md) on the destination chain, where the simulation stands in for what only the real chains can give: a mocked Circle attestation drives the real `receiveMessage` mint for CCTP, and a withdrawal to Ethereum is finalized as its portal does once it accepts the proof. The others are delivered when the script switches to the destination chain: an impersonated relayer fill for Across, an impersonated endpoint calling `lzReceive` for LayerZero, a replayed deposit for the canonical bridges. When the block ends on another chain than the one the fork started on, the fork returns to its starting chain, as any block puts its chain back, and transfers bound for it are delivered then. What is left to claim, and a transfer whose destination chain the fork is never on, are reported when the block ends.
+When a transaction sends a bridge transfer, the fork finds it in its receipt, whoever sent it. `bridges:bridge` makes it arrive before the next line runs, or makes it claimable if it has to be claimed with [`bridges:claim`](../../../bridges/src/commands/claim.md) on the destination chain. With `--async true`, or sent by another command, it stays on its way: changing chain, reading or letting time pass do not deliver it. `wait for $transfer` ([wait](../../../std/src/commands/wait.md)) does. [`sim:trigger`](./trigger.md) says something else of it.
+
+The simulation stands in for what only the real chains can give: a mocked Circle attestation drives the real `receiveMessage` mint for CCTP, a withdrawal to Ethereum is finalized as its portal does once it accepts the proof, and there is an impersonated relayer fill for Across, an impersonated endpoint calling `lzReceive` for LayerZero and a replayed deposit for the canonical bridges. What is still on its way or left to claim is reported when the block ends.
+
+An order of [`cow:sell`](../../../cow/src/commands/sell.md) is filled in the same way before the next line runs, and with `--async true` it is open until the script fills it, or lets it expire.
 
 On a fork of Arbitrum, `ArbSys` (`0x64`) is a stand-in: the real one is part of Arbitrum's node, not a contract that can be forked. It sends messages to Ethereum, which is what withdrawals use, and answers `arbBlockNumber`, `arbBlockHash` and `arbChainID`. Arbitrum's other built-in contracts (`ArbGasInfo`, `ArbRetryableTx`…) are not there. The `rpc` and Tenderly backends run on nodes of their own, and get no stand-in.
 

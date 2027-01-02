@@ -13,7 +13,7 @@ export default defineEvent({
     const target = await contract(env, emitter, "proxy");
     return [
       {
-        line: line`assert @proxies:admin!(${target}) == ${admin}`,
+        line: line`assert [@proxies:admin!(${target}) == ${admin}]`,
         sentence: say`${target} reports the admin ${admin}`,
         kind: "state",
       },

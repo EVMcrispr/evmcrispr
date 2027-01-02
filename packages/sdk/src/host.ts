@@ -159,12 +159,14 @@ export {
   findDeclaredError,
   MAX_CAUSE_DEPTH,
 } from "./utils/declaredErrors";
+export { givesNothing } from "./utils/defineCommand";
 export { facesDifferMessage, noPlainFormMessage } from "./utils/defineHelper";
 export {
   type BatchCall,
   delegatedBatch,
   walletBatchCalls,
 } from "./utils/delegated-batch";
+export { applyDestructure } from "./utils/destructure";
 export { endEntry } from "./utils/endEntry";
 export {
   captureListRequiresFailure,
@@ -186,6 +188,7 @@ export {
   transformExperimentalMd,
 } from "./utils/experimental";
 export { progressAmount } from "./utils/format";
+export { outputAtEnd } from "./utils/formerOutput";
 export {
   chainGateway,
   gatewayEstimateFailure,

@@ -9,7 +9,7 @@ describeCommand("new-dao", {
   docCases: [
     {
       description: "Create a new DAO",
-      code: `aragonos:new-dao $dao "my-dao"`,
+      code: `aragonos:new-dao "my-dao" > $dao`,
     },
   ],
 });
@@ -50,7 +50,7 @@ describe("AragonOS > commands > new-dao <daoName>", () => {
       `
       load aragonos
 
-      aragonos:new-dao $dao ${daoName}
+      aragonos:new-dao ${daoName} > $dao
     `,
       client,
     );
@@ -124,7 +124,7 @@ describe("AragonOS > commands > new-dao > event capture", () => {
 
     await evm.interpret(
       `load aragonos
-       aragonos:new-dao $dao "capture-test-dao" -> DeployDAO(address) [$daoAddr]`,
+       aragonos:new-dao "capture-test-dao" > $dao -> DeployDAO(address) [$daoAddr]`,
       actionCallback,
     );
 

@@ -94,10 +94,10 @@ describe("what is live is suggested only where it can be read", () => {
 
   it("offers on-chain helpers in an assertion, wherever it is", async () => {
     expect(await offered("assert |")).toEqual({ variables: [], helpers: true });
-    expect((await offered("batch (\n  assert @calc!(|) == 1\n)")).helpers).toBe(
-      true,
-    );
-    expect((await offered("assert @num(|) == 1")).helpers).toBe(false);
+    expect(
+      (await offered("batch (\n  assert [@calc!(|) == 1]\n)")).helpers,
+    ).toBe(true);
+    expect((await offered("assert [@num(|) == 1]")).helpers).toBe(false);
   });
 });
 
@@ -179,9 +179,9 @@ describe("a missing ! can be added", () => {
     );
     expect(loop.left).toEqual([]);
     const returned = await apply(
-      `batch !(\n  exec ${C} "f()(uint256)" -> [$r]\n  exec ${C} "g(uint256)" $r\n)`,
+      `batch !(\n  exec ${C} "f()(uint256)" > $r\n  exec ${C} "g(uint256)" $r\n)`,
     );
-    expect(returned.text).toContain("-> [$r!]\n");
+    expect(returned.text).toContain("> $r!\n");
     expect(returned.text).toContain('"g(uint256)" $r!');
     expect(returned.left).toEqual([]);
   });

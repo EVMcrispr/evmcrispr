@@ -1,7 +1,6 @@
 import { defineModule } from "@evmcrispr/sdk";
 import { chains, commands, configs, helpers } from "./_generated";
 import { types } from "./argTypes";
-import { eezForkComposer } from "./utils/forkComposer";
 
 export default class Eez extends defineModule({
   name: "eez",
@@ -10,7 +9,6 @@ export default class Eez extends defineModule({
   types,
   configs,
   chains,
-}) {
   /** Composes calls through EEZ proxies inside `sim:fork`. */
-  readonly forkComposer = eezForkComposer;
-}
+  relays: async () => [(await import("./utils/forkComposer")).eezRelay],
+}) {}

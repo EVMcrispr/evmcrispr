@@ -19,6 +19,7 @@ import {
   GIV_OPTIMISM,
   GIVPOWER_LM,
   GIVPOWER_LM_OPTIMISM,
+  holdGiv,
 } from "../../fixtures";
 
 const stakingAbi = parseAbi([
@@ -28,6 +29,14 @@ const stakingAbi = parseAbi([
 const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ]);
+
+// These tokens have `increaseAllowance`, so that is what is sent.
+const allowanceAbi = [
+  ...erc20Abi,
+  ...parseAbi([
+    "function increaseAllowance(address spender, uint256 addedValue) returns (bool)",
+  ]),
+];
 
 const AMOUNT = 100n * 10n ** 18n;
 
@@ -61,9 +70,10 @@ describeCommand("stake", {
 
         expect(approve.to).to.eq(GIV);
         const approval = decodeFunctionData({
-          abi: erc20Abi,
+          abi: allowanceAbi,
           data: approve.data,
         });
+        expect(approval.functionName).to.eq("increaseAllowance");
         expect(approval.args).to.eql([GARDEN, AMOUNT]);
 
         expect(wrap.to).to.eq(GARDEN);
@@ -76,8 +86,8 @@ describeCommand("stake", {
       },
     },
     {
-      name: "skips the approve action with --no-approve true",
-      script: "giveth:stake 100e18 --no-approve true",
+      name: "skips the approve action with --allowance keep",
+      script: "giveth:stake 100e18 --allowance keep",
       validate: (actions) => {
         expect(actions).to.have.length(1);
         expect((actions[0] as any).to).to.eq(GARDEN);
@@ -92,31 +102,37 @@ describeCommand("stake", {
     },
     {
       name: "resolves `max` against pending actions earlier in the script",
-      // The test account holds no GIV, but the unstake credits 100 GIV to
-      // its virtual wallet balance — `max` must pick that up.
-      script: "giveth:unstake 100e18\ngiveth:stake max",
+      // The 100 GIV are staked by then, and back in the wallet.
+      setup: (client) => holdGiv(client, AMOUNT),
+      script:
+        "giveth:stake 100e18 --allowance keep\ngiveth:unstake 100e18\ngiveth:stake max",
       validate: (actions) => {
-        expect(actions).to.have.length(3);
-        const [, approve, wrap] = actions as any[];
+        expect(actions).to.have.length(4);
+        const [, , approve, wrap] = actions as any[];
         expect(approve.to).to.eq(GIV);
         const approval = decodeFunctionData({
-          abi: erc20Abi,
+          abi: allowanceAbi,
           data: approve.data,
         });
-        expect(approval.args).to.eql([GARDEN, AMOUNT]);
+        expect(approval.functionName).to.eq("increaseAllowance");
+        // Unstaking also pays what was earned meanwhile.
+        const [spender, amount] = approval.args as [string, bigint];
+        expect(spender).to.eq(GARDEN);
+        expect(amount > AMOUNT && amount < AMOUNT + 10n ** 15n).to.eq(true);
         expect(wrap.to).to.eq(GARDEN);
         const { functionName, args } = decodeFunctionData({
           abi: stakingAbi,
           data: wrap.data,
         });
         expect(functionName).to.eq("wrap");
-        expect(args).to.eql([AMOUNT]);
+        expect(args).to.eql([amount]);
       },
     },
     {
       name: "counts pending actions of the same batch for `max`",
+      setup: (client) => holdGiv(client, 500n * 10n ** 18n),
       script: `batch (
-  giveth:stake 500e18 --no-approve true
+  giveth:stake 500e18 --allowance keep
   giveth:lock max 26
 )`,
       validate: (actions) => {
@@ -129,21 +145,6 @@ describeCommand("stake", {
           data: batched.actions[1].data,
         });
         expect(lock.args).to.eql([500n * 10n ** 18n, 26n]);
-      },
-    },
-    {
-      name: "keeps batch deltas scoped to their batch",
-      // In a live run the batch executes at its boundary, so commands after
-      // it must not double-count its deltas on top of fresh chain reads.
-      // The cost is that a plain (non-executing) interpretation like this
-      // one under-counts across the boundary — max resolves to zero here.
-      script: `batch (
-  giveth:stake 500e18 --no-approve true
-)
-giveth:lock max 26`,
-      validate: (actions) => {
-        expect(actions).to.have.length(1);
-        expect((actions[0] as any).type).to.eq("batched");
       },
     },
     {
@@ -199,7 +200,7 @@ sim:fork --using revm (
   giveth:stake 1000e18
   exec ${GIVPOWER_LM} lock(uint256,uint256) 100e18 27 -?!> $failed
   sim:expect $failed
-  giveth:lock 100e18 27 -?/> $refused
+  giveth:lock 100e18 27 ?!> $refused
   sim:expect $refused
   giveth:lock 100e18 26
 )`,
@@ -233,6 +234,14 @@ sim:fork --using anvil (
     },
   ],
   errorCases: [
+    {
+      name: "does not say what `max` is after a batch it cannot run",
+      script: `batch (
+  giveth:stake 500e18 --allowance keep
+)
+giveth:lock max 26`,
+      error: "has no delegation that sends this batch",
+    },
     {
       name: "should fail on chains without a GIVpower deployment",
       script: "switch mainnet\ngiveth:stake 100e18",
@@ -281,9 +290,10 @@ describeCommand("stake", {
 
         expect(approve.to).to.eq(GIV_OPTIMISM);
         const approval = decodeFunctionData({
-          abi: erc20Abi,
+          abi: allowanceAbi,
           data: approve.data,
         });
+        expect(approval.functionName).to.eq("increaseAllowance");
         expect(approval.args).to.eql([GIVPOWER_LM_OPTIMISM, AMOUNT]);
 
         expect(stake.to).to.eq(GIVPOWER_LM_OPTIMISM);

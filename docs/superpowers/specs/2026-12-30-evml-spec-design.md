@@ -263,27 +263,30 @@ bareword   = characters other than  " ' # , ( ) [ ] { } @ blank ;
 - **G22** A `!` ends a variable name and marks it live (T2). It is not part of
   the name. (new)
 - **G23** Variables in captures are narrower: `/\$[a-zA-Z_][a-zA-Z0-9_-]*/`, with
-  an optional `!` in a return capture only (T9).
+  an optional `!` after `>` only (T9).
 - **G24** `$module:key` is a setting of a module, not a variable (S9).
 
 ### 1.7 Captures
 
 ```
-capture    = "->" SP slots                          ; return
+capture    = ">" ( SP slot )+                        ; what the command gives
            | "->" SP emitter? Event types? index? SP slots   ; event
            | arrow ( SP Error types? )? ( SP ( slots | variable ) )?   ; error
-           | "$>" SP variable | "$*>" SP variable   ; transactions
+           | "->" SP variable | "-*>" SP variable   ; transactions
 slots      = "[" SP? ( slot ( SP slot )* )? SP? "]"
 slot       = variable | "_" | slots
 emitter    = ( variable | address | helper | bareword ) ":"
 index      = "#" /[0-9]+/                             ; counted from 0
-arrow      = "-/>" | "-?/>" | "-!>" | "-?!>"
+arrow      = "!>" | "?!>" | "-!>" | "-?!>"
 Event, Error = /[a-zA-Z_$][a-zA-Z0-9_$]*/
 ```
 
 - **G25** Captures come after all arguments, in any order. A line has at most
-  one return capture, one `$>` and one `$*>`.
+  one `>`, one `-> $tx` and one `-*>`. `$>` and `$*>` are the older forms of the
+  last two. `-> $c:Event` is an event, not a transaction.
 - **G26** A bareword emitter `SYM:` means `@token(SYM):`.
+- **G26a** A `>` between spaces starts a capture in every command, so a
+  comparison is written inside an expression: `assert [a > b]`.
 - **G27** An error arrow must be followed by a name, slots or a variable.
 
 ---
@@ -472,8 +475,9 @@ the script runs.
   outside any block they are rejected, with the advice to write `!(`.
 - **T8** `assert` accepts live expressions everywhere. Outside a smart block
   they cannot contain a live variable, since none exists there.
-- **T9** A return capture binds live variables, so each is written with `!`:
-  `-> [$assets!]`. Event, error and transaction captures bind known variables,
+- **T9** In a smart block, `>` after a call that gives nothing by itself is a
+  return capture: it names what the call returns. It binds live variables, so
+  each is written with `!`: `> $assets!`. Event, error and transaction captures bind known variables,
   and a `!` in them is an error. (new)
 - **T10** A live variable exists until the end of the smart block it was
   assigned in, also when that happened inside a known `if` or `loop`. In a
@@ -490,7 +494,7 @@ load vault
 set $old 0x1111111111111111111111111111111111111111
 set $new 0x2222222222222222222222222222222222222222
 batch !(
-  vault:redeem max of $old -> [$assets!]
+  vault:redeem max of $old > $assets!
   vault:deposit $assets! into $new
 )
 ```
@@ -800,17 +804,28 @@ one transaction.
 
 ### 4.8 Assertions
 
-- **A1** `assert a op b` compares with `==`, `!=`, `<`, `<=`, `>`, `>=`, or `~=`
-  with `--delta d`, which holds when the two differ by at most `d`. `assert a`
-  alone needs a Boolean.
+- **A1** `assert [a op b]` compares with `==`, `!=`, `<`, `<=`, `>` or `>=`. The brackets
+  take what `@bool` takes, without inner parentheses: comparisons joined with
+  `and`, `or`, `xor` and `not`. To the grammar they are a list.
+  `assert a` alone needs a Boolean. `assert a op b`, without brackets, is
+  accepted with a warning. `@near(a b d)` holds when two numbers differ by at
+  most `d`, and replaces `assert a ~= b --delta d`, accepted in the same way.
+- **A1b** In the brackets, values and operators take turns: the place of a word
+  says what it is, not its quotes, so `[== == "=="]` holds. `not` is the operator
+  wherever what follows it reads as a condition. A list in them is a list:
+  `[[1 == 1] == [1 == 1]]` compares two lists of three.
 - **A1a** A live side in token units is compared in base units, so a known bound
   is scaled first. If decimals remain, `>=` and `<` round the bound up, `>` and
   `<=` round it down, and the others are refused: the meaning never changes.
-  A `--delta` is a whole number of base units, not negative. An optional text
-  after the comparison is the reason given when it fails.
-- **A2** At least one side is live. With none, it is refused: it would check
-  nothing on chain. One whose known part already decides it, such as
-  `true or $c::!{ok()(bool)}`, may be refused for the same reason.
+  The `d` of `@near!` is a whole number of base units, not negative.
+- **A1c** `--because "<reason>"` says why the condition must hold. When it does
+  not, the error is the condition and the reason: `1 > 2, because …`. The call
+  on-chain carries the reason alone. A text after the condition, without the
+  option, is accepted with a warning, and is then the whole error.
+- **A2** A condition with no live side is decided while preparing: it holds, or
+  the script stops there. One with a live side whose known part already decides
+  it, such as `[true or $c::!{ok()(bool)}]`, may be refused: it would check
+  nothing on chain. `assert a` alone follows the same rule.
 - **A3** The live sides are read when the assertion executes. The known sides
   were fixed while preparing, by W1.
 - **A4** Alone, an assertion is checked against the newest block, sends no
@@ -868,8 +883,8 @@ one transaction.
 ### 4.10 Captures
 
 - **C1** A line fails either **before sending** (a refusal) or **by reverting**.
-  `-/>` and `-?/>` look at the first; `-!>` and `-?!>` at the second.
-- **C2** `-/>` and `-!>` require the failure: without it, the line fails. The
+  `!>` and `?!>` look at the first; `-!>` and `-?!>` at the second.
+- **C2** `!>` and `-!>` require the failure: without it, the line fails. The
   forms with `?` accept both outcomes. A line that was required to revert and did
   not has already been sent.
 - **C3** An error arrow with a name matches that error only. For a refusal it is
@@ -894,7 +909,7 @@ one transaction.
   types and emitter. If there is none, the script fails. It also fails if `#N`
   cannot be counted for certain, because an earlier log is of unknown type. An
   indexed `string`, `bytes`, list or tuple gives its hash, as 32 Bytes.
-- **C9** `$> $h` is the hash of the line's last transaction, and `$*> $h` the
+- **C9** `-> $h` is the hash of the line's last transaction, and `-*> $h` the
   list of all of them.
 - **C10** Captured values keep their kind: a `uint256` is a Number. (new)
   (call 10)
@@ -902,7 +917,7 @@ one transaction.
 
   | | direct | in a collecting block | in a smart block |
   |---|---|---|---|
-  | return `-> [...]` | no | no | yes, outside live branches |
+  | return `> ...` | no | no | yes, outside live branches |
   | event | yes | no | no |
   | refusal | yes | yes | yes |
   | revert | yes | no | no |
@@ -911,8 +926,8 @@ one transaction.
   A return capture reads one call, so the call of a definition has none.
   Error captures are not allowed on `if`, `loop`, `switch` with a block, or the
   call of a definition. Transaction captures and error captures do not go
-  together, and neither do `-/>` and `-!>`. An event capture does not go with a
-  revert capture or with `-/>`. (new) Today, with an event and `-!>` on one line,
+  together, and neither do `!>` and `-!>`. An event capture does not go with a
+  revert capture or with `!>`. (new) Today, with an event and `-!>` on one line,
   the required revert is not checked when the event is there. An event capture in a collecting
   block belongs on the command of the block. (call 11)
 - **C12** When a refusal is captured in a smart block, everything the line had
@@ -1003,7 +1018,7 @@ for one minor release, with a warning that says what to write.
 
 | | Rule | Today | From now on | How |
 |---|---|---|---|---|
-| D1 | T5, T9 | `set $x @balance!(...)`, `-> [$x]` | `$x!` | warn |
+| D1 | T5, T9 | `set $x @balance!(...)`, `> $x` | `$x!` | warn |
 | D2 | T4 | `$x` and `$x!` are two variables | one name | rejected at once |
 | D3 | M8, S24 | live loop variable and parameter unmarked | `$x!` | warn |
 | D4 | T10 | a live variable ends with the innermost block | with the `!( )` | at once; accepts more |
@@ -1097,7 +1112,7 @@ for one minor release, with a warning that says what to write.
   | Case | Because of |
   |---|---|
   | the parse of `print ... 0x1 1e-2 ... [$x _ [$y]]` | G21, G18, G14 |
-  | the two valid `batch !(` with `-> [$x]`, one parsed and one run | T9: a warning, then an error |
+  | the two valid `batch !(` with `> $x`, one parsed and one run | T9: a warning, then an error |
   | `set $x 1 --bogus 2` | X5 |
   | `send @me --value 1 --value 2` | G8 |
   | `exec @me "f(uint256)" 1 2` | V18a |

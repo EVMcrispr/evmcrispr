@@ -1,8 +1,9 @@
 import "../../setup";
-import { expect } from "@evmcrispr/test-utils";
+import { afterAll } from "bun:test";
+import { expect, resetAnvil } from "@evmcrispr/test-utils";
 import { describeCommand } from "@evmcrispr/test-utils/evml";
 import { decodeFunctionData, parseAbi } from "viem";
-import { GARDEN, GIVPOWER_LM_OPTIMISM } from "../../fixtures";
+import { GARDEN, GIVPOWER_LM_OPTIMISM, holdGiv } from "../../fixtures";
 
 const stakingAbi = parseAbi([
   "function unwrap(uint256 amount)",
@@ -10,6 +11,9 @@ const stakingAbi = parseAbi([
 ]);
 
 const AMOUNT = 100n * 10n ** 18n;
+
+// The GIV a case is given is on the node.
+afterAll(() => resetAnvil());
 
 describeCommand("unstake", {
   describeName: "Giveth > commands > unstake <amount|max>",
@@ -49,7 +53,8 @@ describeCommand("unstake", {
     },
     {
       name: "resolves `max` against pending stakes earlier in the script",
-      script: "giveth:stake 100e18 --no-approve true\ngiveth:unstake max",
+      setup: (client) => holdGiv(client, 500n * 10n ** 18n),
+      script: "giveth:stake 100e18 --allowance keep\ngiveth:unstake max",
       validate: (actions) => {
         expect(actions).to.have.length(2);
         const { functionName, args } = decodeFunctionData({

@@ -1,12 +1,17 @@
 import { defineHelper, Num } from "@evmcrispr/sdk";
+import { compileValue, readTarget, targetValue } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
-import { lockableBalance, requireGivpower } from "../utils/givpower";
+import {
+  lockableBalance,
+  lockableValue,
+  requireGivpower,
+} from "../utils/givpower";
 
 export default defineHelper({
   name: "lockable",
   batchable: false,
   description:
-    "Staked GIV an account can lock (or unstake) right now: staked GIV minus everything the GIVpower contract counts as locked, including ended locks that were never unlocked (see @giveth:unlockable). Counts pending stake/lock actions earlier in the script, so it is what `lock max` resolves to.",
+    "Staked GIV an account can lock or unstake now: what it staked minus its locks, ended ones not yet unlocked included (see @giveth:unlockable). It is what `lock max` locks.",
   returnType: "number",
   args: [
     {
@@ -16,19 +21,22 @@ export default defineHelper({
       description: "Account to inspect (defaults to the connected account)",
     },
   ],
+  compileDescription:
+    "Reads the stake and the locks on-chain when the block or the assertion runs, so it also counts what runs before it there. The account can be live.",
+  async compile(ctx, node) {
+    const { deployment } = await requireGivpower(ctx.module);
+    const account = node.args[0]
+      ? targetValue(await readTarget(ctx, "giveth:lockable!", node.args[0]))
+      : await ctx.module.getConnectedAccount(true);
+    return compileValue(ctx, lockableValue(deployment, account));
+  },
   async run(module: Giveth, { account: accountArg }, { interpreters }) {
     const account = accountArg?.value;
 
     const { chainId, deployment } = await requireGivpower(module);
     const owner = account ?? (await module.getConnectedAccount(true));
     return Num.fromBigInt(
-      await lockableBalance(
-        module,
-        interpreters.batchContext,
-        chainId,
-        deployment,
-        owner,
-      ),
+      await lockableBalance(module, interpreters, chainId, deployment, owner),
     );
   },
 });

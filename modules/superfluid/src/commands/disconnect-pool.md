@@ -24,7 +24,7 @@ superfluid:disconnect-pool <pool>
 
 ```evml
 # Disconnect from a pool (earnings keep accruing, claim later)
-superfluid:create-pool $rewards xDAIx
+superfluid:create-pool xDAIx > $rewards
 superfluid:connect-pool $rewards
 superfluid:disconnect-pool $rewards
 ```

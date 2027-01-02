@@ -3,6 +3,7 @@ import {
   defineCommand,
   ErrorException,
   ErrorNotFound,
+  passedOnContext,
   passOn,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
@@ -96,13 +97,7 @@ export default defineCommand({
         block as import("@evmcrispr/sdk").BlockExpressionNode,
         {
           blockInitializer: setDAOContext(module, dao),
-          // Inherit hasActions from any enclosing batch context: reads
-          // inside this block can't see the outer batch's actions either.
-          batchContext: {
-            ...interpreters.batchContext,
-            name: "connect",
-            hasActions: interpreters.batchContext?.hasActions ?? false,
-          },
+          batchContext: await passedOnContext(module, interpreters, "connect"),
         },
       )) as Action[];
     } finally {

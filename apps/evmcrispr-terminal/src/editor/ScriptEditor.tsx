@@ -11,7 +11,7 @@ import {
   useSpace,
 } from "../app/SpaceContext";
 import { setUi } from "../app/ui-store";
-import { useExecutingLine } from "../runs/useRun";
+import { useExecutingLine, useShownRun } from "../runs/useRun";
 import EditorDropZone from "./EditorDropZone";
 import { interceptImagePaste } from "./file-upload";
 import { offloadPastedHex, trackOffloadBypassKeys } from "./hex-offload";
@@ -34,6 +34,7 @@ function ScriptEditor() {
   const space = useSpace();
   const { text } = useScript();
   const executingLine = useExecutingLine();
+  const run = useShownRun();
   // While unreviewed: the lines that differ from the approved text.
   const changedLines = useChangedLines();
   // Showing a text nobody approved fetches nothing that text names:
@@ -103,6 +104,7 @@ function ScriptEditor() {
     <EditorDropZone getEditor={() => mounted?.editor ?? null}>
       <MonacoEditor
         executingLine={executingLine}
+        run={run}
         titleLine={titleLine(text)}
         changedLines={changedLines}
         remoteModules={isApproved}

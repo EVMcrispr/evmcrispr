@@ -6,6 +6,7 @@ import {
   BindingsManager,
   chainLabel,
   ErrorException,
+  ProjectionError,
   resolveChain,
   resolveChainNode,
   synthesizeChain,
@@ -26,6 +27,7 @@ import type Sim from "..";
 import type { SimMode } from "..";
 import { ARB_SYS, needsArbSys } from "./arb-sys";
 import type { SimBackend } from "./backend";
+import { intervalOf } from "./history";
 import { rpcPrefix } from "./modes";
 
 /** The anvil (or Hardhat node) a local fork swaps, unless the chain's own
@@ -107,6 +109,40 @@ async function answersAsAnvil(url: string): Promise<boolean> {
  *  default 10s request timeout — the node isn't dead, it's fetching. */
 const forkTransport = (url: string) => http(url, { timeout: 60_000 });
 
+/**
+ * A node asks the chain it forks for a hash it does not know, and that chain
+ * goes on after the fork was made: what it finds there is no part of the
+ * fork's. The block at that height says which it is.
+ */
+export const ownHistory =
+  (inner: Transport): Transport =>
+  (options) => {
+    const transport = inner(options);
+    const request = transport.request as (args: {
+      method: string;
+      params?: unknown;
+    }) => Promise<any>;
+    return {
+      ...transport,
+      async request(args: { method: string; params?: unknown }) {
+        const found = await request(args);
+        const [number, hash] =
+          args.method === "eth_getBlockByHash"
+            ? [found?.number, found?.hash]
+            : args.method === "eth_getTransactionByHash" ||
+                args.method === "eth_getTransactionReceipt"
+              ? [found?.blockNumber, found?.blockHash]
+              : [];
+        if (!number || !hash) return found;
+        const block = await request({
+          method: "eth_getBlockByNumber",
+          params: [number, false],
+        });
+        return block?.hash === hash ? found : null;
+      },
+    } as ReturnType<Transport>;
+  };
+
 /** How often to poll a local fork node (for a receipt, the block number).
  *  viem derives it from the chain's block time (2.5s on Gnosis), but a local
  *  node mines on demand. Anvil >= 1.8 answers `eth_sendTransaction` before
@@ -170,7 +206,9 @@ function chainForId(chainId: number): Chain {
  * block (recursing into nested blocks). Used by tenderly-multichain, whose
  * environments API requires every network at creation time.
  */
-export function collectSwitchTargets(block: BlockExpressionNode): number[] {
+export function collectSwitchTargets(
+  body: BlockExpressionNode["body"],
+): number[] {
   const targets = new Set<number>();
   const bindings = new BindingsManager();
 
@@ -188,7 +226,7 @@ export function collectSwitchTargets(block: BlockExpressionNode): number[] {
     }
   };
 
-  block.body.forEach(visitCommand);
+  body.forEach(visitCommand);
   return [...targets];
 }
 
@@ -246,6 +284,8 @@ export interface ForkHandle {
 export interface ForkManagerOptions {
   /** Block-number pin for the INITIAL chain; secondary forks use latest. */
   blockNumber?: number;
+  /** The block of each chain where no other is given. */
+  base?(chainId: number): Promise<number>;
   auth?: TenderlyAuth;
   /** tenderly-multichain: extra networks to attach at creation. */
   multichainTargets?: number[];
@@ -266,6 +306,10 @@ interface LocalNodeChainState {
   stateBlob?: `0x${string}`;
   /** A `wait` moved its clock. */
   warped: boolean;
+  /** Milliseconds the chain's clock is ahead of its last block. */
+  ahead: bigint;
+  /** The base fee of the forked block, which every fee is held to. */
+  baseFee: bigint;
 }
 
 /** A chain's state as `ForkManager.saved` keeps it. */
@@ -273,6 +317,7 @@ export interface SavedChain {
   stateBlob?: `0x${string}`;
   /** A `wait` moved its clock. */
   warped: boolean;
+  ahead?: bigint;
 }
 
 /**
@@ -301,6 +346,9 @@ export class ForkManager {
     this.mode = mode;
     this.#opts = opts;
   }
+
+  /** The chains whose fork was given what the real node has built in. */
+  prepared = new Set<number>();
 
   get active(): ForkHandle {
     return this.#active;
@@ -354,7 +402,19 @@ export class ForkManager {
     return this.#active;
   }
 
-  async activate(chainId: number): Promise<ForkHandle> {
+  /** Whether a scope can fork a chain at a block of its own, among the forks
+   *  it shares. */
+  get startsAnywhere(): boolean {
+    return ["ethereumjs", "revm", "rpc", "tenderly"].includes(this.mode);
+  }
+
+  /** Drops the fork of a chain: the next visit makes another. */
+  forget(chainId: number): void {
+    if (this.#active.chainId !== chainId) this.#handles.delete(chainId);
+  }
+
+  /** `blockNumber` is for a chain it has not been on. */
+  async activate(chainId: number, blockNumber?: number): Promise<ForkHandle> {
     if (this.#active.chainId === chainId) return this.#active;
 
     if (this.mode === "anvil" || this.mode === "hardhat") {
@@ -376,12 +436,131 @@ export class ForkManager {
         this.mode === "ethereumjs" ||
         this.mode === "revm" ||
         this.mode === "rpc"
-          ? await this.#createInProcess(chainId)
-          : await this.#createTenderlyVnet(chainId);
+          ? await this.#createInProcess(chainId, blockNumber)
+          : await this.#createTenderlyVnet(chainId, blockNumber);
+      await this.#born(handle);
       this.#handles.set(chainId, handle);
     }
     this.#active = handle;
     return handle;
+  }
+
+  /** The latest block of a fork, or undefined where it has not been. */
+  async headOf(chainId: number): Promise<number | undefined> {
+    if (this.#active.chainId !== chainId && !this.#handles.has(chainId))
+      return undefined;
+    const back = this.#active.chainId;
+    const { publicClient } = await this.activate(chainId);
+    try {
+      return Number(await publicClient.getBlockNumber({ cacheTime: 0 }));
+    } finally {
+      await this.activate(back);
+    }
+  }
+
+  /** What puts each fork back to where a snapshot found it, for every
+   *  snapshot still open. */
+  #snapshots: (() => Promise<void>)[][] = [];
+
+  /**
+   * Keeps every fork as it is now, and gives what puts them all back, and
+   * the chain they were on. A fork made later goes back to its base.
+   */
+  async snapshot(): Promise<() => Promise<void>> {
+    const back = this.#active.chainId;
+    const prepared = new Set(this.prepared);
+    const undo: (() => Promise<void>)[] = [];
+    if (this.mode === "anvil" || this.mode === "hardhat")
+      undo.push(await this.#localSnapshot());
+    else
+      for (const handle of this.#handles.values())
+        undo.push(await this.#handleSnapshot(handle));
+    const depth = this.#snapshots.push(undo) - 1;
+    return async () => {
+      this.#snapshots.length = depth;
+      this.prepared = prepared;
+      for (const one of undo.reverse()) await one();
+      if (this.mode !== "anvil" && this.mode !== "hardhat")
+        await this.activate(back);
+    };
+  }
+
+  /** A fork made while snapshots are open is part of each of them. */
+  async #born(handle: ForkHandle): Promise<ForkHandle> {
+    for (const undo of this.#snapshots)
+      undo.push(await this.#handleSnapshot(handle));
+    return handle;
+  }
+
+  async #handleSnapshot({
+    backend,
+    walletClient,
+    chainId,
+  }: ForkHandle): Promise<() => Promise<void>> {
+    if (backend) return backend.snapshot();
+    const rpc = (method: string, params: unknown[]) =>
+      walletClient!.request({ method: method as any, params: params as any });
+    const id = await rpc("evm_snapshot", []).catch((err: Error) => {
+      throw new ErrorException(
+        `a fork inside another needs the ${this.mode} node to take a snapshot of ${chainLabel(chainId)}: ${err.message}`,
+      );
+    });
+    return async () => {
+      if ((await rpc("evm_revert", [id])) !== true)
+        throw new ErrorException(
+          `Could not put the fork of ${chainLabel(chainId)} back`,
+        );
+    };
+  }
+
+  /** Counts the resets of the local node: each one drops its snapshots. */
+  #resets = 0;
+
+  /** The single node holds one chain at a time: its own snapshot is exact
+   *  while it stays there, and the dumped states bring the chains back
+   *  once it left. */
+  async #localSnapshot(): Promise<() => Promise<void>> {
+    const { chainId } = this.#active;
+    const undo = await this.#handleSnapshot(this.#active);
+    const resets = this.#resets;
+    // Only Anvil can go to another chain.
+    if (this.mode === "anvil") await this.#localNodeSaveActive();
+    const local = new Map(
+      [...this.#local].map(([id, state]) => [id, { ...state }]),
+    );
+    const replays: (() => Promise<void>)[] = [];
+    for (const [id, { replay }] of local)
+      if (replay?.backend && id !== chainId)
+        replays.push(await replay.backend.snapshot());
+    return async () => {
+      for (const one of replays) await one();
+      if (this.#resets === resets) {
+        await undo();
+        this.#local = local;
+        return;
+      }
+      // A chain first visited inside keeps the block it was forked at.
+      for (const [id, { forkBlockNumber, ...state }] of this.#local)
+        if (!local.has(id))
+          local.set(id, {
+            ...state,
+            forkBlockNumber,
+            stateBlob: undefined,
+            replay: undefined,
+            warped: false,
+            ahead: 0n,
+          });
+      this.#local = local;
+      if (local.get(chainId)?.replay) await undo();
+      this.#active = await this.#localNodeActivate(chainId);
+    };
+  }
+
+  /** Forks the local node again: another scope used it for its own. */
+  async reload(): Promise<void> {
+    if (this.mode !== "anvil" && this.mode !== "hardhat") return;
+    const { chainId } = this.#active;
+    this.#active = await this.#localNodeActivate(chainId);
   }
 
   /** Whether the simulation has been to `chainId`: before that, its state
@@ -398,7 +577,11 @@ export class ForkManager {
     const state = this.#local.get(chainId);
     // A chain not visited yet comes back as it is upstream.
     return state
-      ? { stateBlob: state.stateBlob, warped: state.warped }
+      ? {
+          stateBlob: state.stateBlob,
+          warped: state.warped,
+          ahead: state.ahead,
+        }
       : { warped: false };
   }
 
@@ -410,14 +593,79 @@ export class ForkManager {
     if (!state) return;
     state.stateBlob = saved.stateBlob;
     state.warped = saved.warped;
+    state.ahead = saved.ahead ?? 0n;
   }
 
-  /** Note that the active fork's clock was moved, for the anvil network
-   *  swap to keep it there. */
-  noteTimeWarp(): void {
-    if (this.mode !== "anvil" && this.mode !== "hardhat") return;
-    const state = this.#local.get(this.#active.chainId);
-    if (state) state.warped = true;
+  /** The state of the local node's chain, when its blocks are made here. */
+  get #localNow(): LocalNodeChainState | undefined {
+    return this.#active.backend
+      ? undefined
+      : this.#local.get(this.#active.chainId);
+  }
+
+  /** The base fee of the block a local fork is of. */
+  get baseFee(): bigint {
+    return this.#localNow?.baseFee ?? 0n;
+  }
+
+  /** Moves the clock of the local node's chain, for the blocks after this
+   *  one. False where the clock is not kept here. */
+  advance(seconds: bigint): boolean {
+    const state = this.#localNow;
+    if (!state) return false;
+    state.ahead += seconds * 1000n;
+    state.warped = true;
+    return true;
+  }
+
+  /**
+   * Dates the local node's next block: one chain interval on for a
+   * transaction's, and the time it is for one mined to show a wait. The node
+   * would take its own clock, which runs while the script does. Returns what
+   * to call once the block is there. Nothing moves before that.
+   */
+  async dateNextBlock(transaction: boolean): Promise<() => void> {
+    const state = this.#localNow;
+    if (!state) return () => {};
+    const { chain, publicClient, walletClient } = this.#active;
+    const { timestamp } = await publicClient.getBlock();
+    let at =
+      timestamp * 1000n +
+      state.ahead +
+      (transaction ? intervalOf(chain.blockTime) : 0n);
+    const date = () =>
+      walletClient!.request({
+        method: "evm_setNextBlockTimestamp" as any,
+        params: [numberToHex(at / 1000n)] as any,
+      });
+    try {
+      await date();
+    } catch (error) {
+      // Not every node takes two blocks of the same time.
+      if (at / 1000n > timestamp) throw error;
+      at = (timestamp + 1n) * 1000n;
+      await date();
+    }
+    return () => {
+      state.ahead = at % 1000n;
+    };
+  }
+
+  /** What runs calls one by one on the active fork's state. A node runs
+   *  whole transactions only, so it is one of its own, of the node. */
+  async inProcess(): Promise<SimBackend> {
+    const { backend, chain, chainId, publicClient, walletClient } =
+      this.#active;
+    if (backend) return backend;
+    const { createRevmBackend } = await import("./revm-backend");
+    return createRevmBackend({
+      upstreamRpcUrl: (walletClient!.transport as unknown as { url: string })
+        .url,
+      blockNumber: Number(await publicClient.getBlockNumber({ cacheTime: 0 })),
+      chainId,
+      blockTime: chain.blockTime,
+      signal: this.#module.context.signal,
+    });
   }
 
   #upstreamRpcUrl(chainId: number, chain: Chain): string | undefined {
@@ -444,10 +692,17 @@ export class ForkManager {
     const chain = chainForId(chainId);
     const upstreamRpcUrl = this.#upstreamRpcUrl(chainId, chain);
     if (!upstreamRpcUrl) {
-      throw new ErrorException(
+      const message =
         `The ${this.mode} backend requires an upstream RPC URL. Make sure a ` +
-          `transport is configured for ${chainLabel(chainId)}.`,
-      );
+        `transport is configured for ${chainLabel(chainId)}.`;
+      // For what a script prepared, it is no failure of its transactions.
+      throw this.#opts.base
+        ? new ProjectionError(message, {
+            reason: "missing-backend",
+            backend: this.mode,
+            chainId,
+          })
+        : new ErrorException(message);
     }
     // Dynamic imports keep each backend (and the revm wasm asset) in its own
     // lazy chunk — users who never fork download neither.
@@ -459,8 +714,9 @@ export class ForkManager {
           : (await import("./ethereumjs-backend")).createEthereumJSBackend;
     const backend = await createBackend({
       upstreamRpcUrl,
-      blockNumber,
+      blockNumber: blockNumber ?? (await this.#opts.base?.(chainId)),
       chainId,
+      blockTime: chain.blockTime,
       signal: this.#module.context.signal,
     });
     const publicClient = this.#reader({
@@ -635,7 +891,7 @@ export class ForkManager {
         chain,
         publicClient: this.#reader({
           chain,
-          transport: forkTransport(node),
+          transport: ownHistory(forkTransport(node)),
           pollingInterval: LOCAL_POLLING_MS,
         }),
         walletClient: createWalletClient({
@@ -686,6 +942,8 @@ export class ForkManager {
             ? await startedWith(handle.publicClient, chainId)
             : undefined,
         warped: false,
+        ahead: 0n,
+        baseFee: 0n,
       };
       this.#local.set(chainId, state);
     }
@@ -711,6 +969,7 @@ export class ForkManager {
       );
     }
 
+    this.#resets++;
     // Re-forking pulls fresh state from the upstream RPC; at `latest` on a
     // loaded machine the first attempt can outlive the transport timeout
     // while the node is still fetching. The reset is idempotent — retry
@@ -737,6 +996,7 @@ export class ForkManager {
     if (!state.ownFork && state.upstreamRpcUrl) this.#nodeOnOwnFork = false;
 
     if (prefix === "anvil") await followChain(handle, state.started);
+    state.baseFee = (await handle.publicClient.getBlock()).baseFeePerGas ?? 0n;
 
     // Pin the fork base on first visit so revisits re-fork the same block.
     if (state.forkBlockNumber === undefined) {

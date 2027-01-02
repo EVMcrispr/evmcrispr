@@ -1,4 +1,4 @@
-import type { BatchContext, NodesInterpreters } from "@evmcrispr/sdk";
+import { type NodesInterpreters, unseenBy } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import type Giveth from "..";
 
@@ -23,10 +23,7 @@ export type VirtualKind =
 /* Not to be confused with the sdk's `OffchainOverlay` (`module.offchain`):
  * that records simulated OFF-chain effects inside `sim:fork`, where this
  * ledger is inert (an actionCallback is present). This ledger only bridges
- * on-chain reads across still-pending actions in executor-less runs. */
-
-/** Bucket key for deltas recorded outside any batch context. */
-const GLOBAL: object = {};
+ * on-chain reads across the earlier calls of a batch that is being built. */
 
 /** Pending deltas per module instance. Module instances are recreated on
  *  every `interpret()` run, so keying the WeakMap by instance scopes the
@@ -49,17 +46,10 @@ function bucketKey(kind: VirtualKind, chainId: number, account: Address) {
 /**
  * Record what a command's pending actions will change once they execute.
  *
- * No-op when an `actionCallback` is present: the actions execute right after
- * the command returns (live run, sim:fork), so later on-chain reads already
- * include them. Without a callback the actions are only collected (plain
- * interpretation, `batch` bodies) and later reads would miss them — the
- * deltas bridge that gap.
- *
- * Deltas land in a bucket keyed by the enclosing batch context (or a global
- * one). Readers apply the global bucket plus their own batch's: in a live
- * run a batch executes at its boundary, so its bucket must not leak into
- * later reads, while everything recorded in the same still-pending batch —
- * or anywhere in a run with no executor at all — must.
+ * Only inside a batch or a block for another chain, whose calls no state has
+ * while it is being built.
+ * Everywhere else a later read sees them: they were sent, or the read is of
+ * the state that the prepared actions leave.
  */
 export function recordVirtual(
   module: Giveth,
@@ -68,9 +58,9 @@ export function recordVirtual(
   account: Address,
   deltas: Partial<Record<VirtualKind, bigint>>,
 ): void {
-  if (interpreters.actionCallback) return;
+  const bucketId = unseenBy(interpreters);
+  if (!bucketId) return;
   const ledger = ledgerOf(module);
-  const bucketId = interpreters.batchContext ?? GLOBAL;
   let bucket = ledger.get(bucketId);
   if (!bucket) {
     bucket = new Map();
@@ -83,20 +73,16 @@ export function recordVirtual(
   }
 }
 
-/** Sum of recorded deltas visible from the given batch context (the global
- *  bucket plus that batch's own). */
+/** Sum of the deltas recorded in the batch a command is in. */
 export function virtualOf(
   module: Giveth,
-  batchContext: BatchContext | undefined,
+  interpreters: Pick<NodesInterpreters, "batchContext" | "carried">,
   chainId: number,
   account: Address,
   kind: VirtualKind,
 ): bigint {
-  const ledger = ledgerOf(module);
+  const bucketId = unseenBy(interpreters);
+  if (!bucketId) return 0n;
   const key = bucketKey(kind, chainId, account);
-  let sum = ledger.get(GLOBAL)?.get(key) ?? 0n;
-  if (batchContext) {
-    sum += ledger.get(batchContext)?.get(key) ?? 0n;
-  }
-  return sum;
+  return ledgerOf(module).get(bucketId)?.get(key) ?? 0n;
 }

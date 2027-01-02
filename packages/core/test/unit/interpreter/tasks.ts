@@ -58,13 +58,14 @@ const chain = custom({
 
 /** Interprets its block as a simulation, as `sim:fork` does. */
 const fork: Run = async ({ interpreters }, module, block) => {
+  const end = module.context.simulationBoxes!();
   try {
     await interpreters.interpretNode(block!, {
       actionCallback: async () => ({ status: "success", blockNumber: 1n }),
       simulation: true,
     });
   } finally {
-    await module.context.endSimulatedBoxes?.("Simulation ended");
+    await end("Simulation ended");
   }
 };
 

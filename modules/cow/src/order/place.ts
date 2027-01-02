@@ -3,29 +3,39 @@ import type {
   CommandReport,
   NodesInterpreters,
   Task,
+  TaskReference,
   TransactionAction,
 } from "@evmcrispr/sdk";
 import {
   activeSimMode,
+  bytes,
   compactAmount,
+  descriptionOf,
   ErrorException,
   encodeAction,
   isContract,
+  LONGEST_WAIT_SECONDS,
   lowerFirst,
+  openTask,
   phrase,
+  reference,
   requireLive,
-  tokenAmount,
   tokenMeta,
+  utcLabel,
 } from "@evmcrispr/sdk";
-import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
-import type { Address, Hex } from "viem";
+import {
+  type AllowanceChoice,
+  buildApprovalActions,
+  reserveAllowance,
+  reservedAllowance,
+} from "@evmcrispr/sdk/onchain";
+import type { Address, Hex, PublicClient } from "viem";
 import {
   encodeFunctionData,
   formatUnits,
   isAddressEqual,
   keccak256,
   maxUint256,
-  parseAbi,
   stringToHex,
   zeroAddress,
 } from "viem";
@@ -41,13 +51,14 @@ import {
   cowOrderUid,
   ETH_FLOW,
   explorerLink,
-  fetchCowOrder,
   fetchCowQuote,
   orderbookAmount,
   postOrder,
 } from "./api";
-import { registerSimCowSolver, simCowFill } from "./sim";
-import { OPEN, orderReading, PRESIGNING } from "./watch";
+import type { EthFlowOrder, PlacedOrder } from "./sim";
+import { ethFlowAbi } from "./sim";
+import { cowOrder } from "./task";
+import { OPEN, PRESIGNING } from "./watch";
 
 /** An order to place: the amounts, bounds and recipient are all known when
  *  the script is built. */
@@ -68,8 +79,10 @@ export interface OrderRequest {
   deadline: bigint;
   /** Whether --deadline gave it, or the command's default did. */
   deadlineGiven?: boolean;
-  /** --no-approve: the owner has approved the relayer itself. */
-  skipApproval?: boolean;
+  /** `none`: the owner has approved the relayer itself. */
+  allowance: AllowanceChoice;
+  /** The script goes on once it is filled. */
+  waits?: boolean;
 }
 
 export interface OrderQuote {
@@ -91,8 +104,12 @@ export function toValidTo(deadline: bigint): number {
 }
 
 /** A quote or a wallet prompt can outlast the order. */
-export async function checkDeadline(module: Cow, validTo: number) {
-  const client = await module.getLiveClient();
+export async function checkDeadline(
+  module: Cow,
+  validTo: number,
+  live?: PublicClient,
+) {
+  const client = live ?? (await module.getLiveClient());
   if ((await client.getBlock()).timestamp > BigInt(validTo))
     throw new ErrorException(
       "The CoWSwap --deadline has already passed. The order was not posted.",
@@ -118,14 +135,9 @@ export async function signingSchemeFor(
     : "eip712";
 }
 
-/** The order's task, "CoWSwap 100 WXDAI → GNO", and how it goes on once the
- *  order is valid: on the orderbook, until the order ends. It is shown from
- *  the start, also when a batch or a proposal carries its transactions. */
-async function orderTask(
-  module: Cow,
-  report: CommandReport,
-  req: OrderRequest,
-) {
+/** The order's title, "CoWSwap 100 WXDAI → GNO", and its tokens if they say
+ *  what they are. */
+async function orderTitle(module: Cow, req: OrderRequest) {
   const [sell, buy] = await Promise.all([
     tokenMeta(module, req.tokenIn),
     tokenMeta(module, req.tokenOut),
@@ -146,40 +158,63 @@ async function orderTask(
           amount: amount(req.amount, tokens.buy.decimals),
           bought: tokens.buy.symbol,
         });
-  const task = report.task(title, { showWhenConfirmed: false });
+  return { title, tokens };
+}
 
-  const follow = (
-    order: CowOrder,
-    uid: Hex,
-    {
-      presign = false,
-      onchain = false,
-    }: { presign?: boolean; onchain?: boolean } = {},
-  ): Task => {
+/** Where a command says what it placed. */
+type Says = (name: "order", order: TaskReference) => void;
+
+/** The order's box, and how it goes on once the order is valid: on the
+ *  orderbook, until the order ends. It is shown from the start, also when a
+ *  batch or a proposal carries its transactions. */
+async function orderTask(
+  module: Cow,
+  report: CommandReport,
+  req: OrderRequest,
+  output: Says,
+) {
+  const { title, tokens } = await orderTitle(module, req);
+  const task = report.task(title, { showWhenConfirmed: false });
+  /** The order is known from here on: the script can name it. */
+  const placed = (order: Omit<PlacedOrder, "chainId" | "tokens">) => {
+    const made = reference(module, cowOrder, {
+      id: order.uid.toLowerCase(),
+      title,
+      chainId: req.chainId,
+      data: { ...order, chainId: req.chainId, tokens },
+      value: bytes(order.uid),
+    });
+    module.placedOrders.set(made.id, made);
+    output("order", made);
+    return made;
+  };
+  const follow = (made: TaskReference<PlacedOrder>): Task => {
+    const { uid, by } = made.data;
     // In a simulation the orderbook knows nothing of it.
     if (!report.simulation)
       task.link("CoW Explorer", explorerLink(req.chainId, uid));
-    task.note(presign ? PRESIGNING : OPEN);
-    return task.wait(
-      1,
-      orderReading({
-        read: () =>
-          fetchCowOrder(req.chainId, uid, {
-            onchain,
-            signal: module.context.signal,
-          }),
-        failure: onchain
-          ? "Not placed"
-          : presign
-            ? "Not pre-signed"
-            : "Approval failed",
-        validTo: order.validTo,
-        order,
-        tokens,
-      }),
-    );
+    task.note(by === "presigned" ? PRESIGNING : OPEN);
+    return task.wait(1, {
+      ...made.reading(),
+      of: made,
+      holds: req.waits,
+    });
   };
-  return { task, follow };
+  return { task, placed, follow };
+}
+
+/** An order that can stay open for long is not one to wait for. */
+async function checkWait(
+  module: Cow,
+  { waits }: Pick<OrderRequest, "waits">,
+  validTo: number,
+): Promise<void> {
+  if (!waits) return;
+  const { timestamp } = await (await module.getClient()).getBlock();
+  if (validTo - Number(timestamp) > LONGEST_WAIT_SECONDS)
+    throw new ErrorException(
+      `the order can stay open until ${utcLabel(validTo)}, too long to wait for: add --async true, or a --deadline within the hour`,
+    );
 }
 
 /** App data an order may carry: none, or the empty document the orderbook
@@ -270,13 +305,14 @@ export async function quoteOrder(
 /**
  * Place an order: an account signs it now and it is posted; a contract
  * owner pre-signs it with the actions returned. Inside sim:fork nothing is
- * posted, and the fork's stand-in solver fills the order at its limit.
+ * posted: the order is open there until the script makes something of it.
  */
 export async function placeOrder(
   module: Cow,
   req: OrderRequest,
   interpreters: NodesInterpreters,
   report: CommandReport,
+  output: Says,
 ): Promise<Task> {
   if (req.tokenIn === zeroAddress) {
     throw new ErrorException(NATIVE_SELL);
@@ -305,6 +341,7 @@ export async function placeOrder(
           PRESIGN_VALIDITY
       : req.deadline,
   );
+  await checkWait(module, req, validTo);
   const buyToken = req.tokenOut === zeroAddress ? COW_NATIVE_BUY : req.tokenOut;
   const quote = await fetchCowQuote(
     req.chainId,
@@ -341,16 +378,34 @@ export async function placeOrder(
     buyTokenBalance: "erc20",
   };
 
-  const { task, follow } = await orderTask(module, report, req);
-  const approvals = req.skipApproval
-    ? []
-    : await buildApprovalActions(
-        module,
-        req.tokenIn,
-        owner,
-        COW_VAULT_RELAYER,
-        order.sellAmount,
-      );
+  const { task, placed, follow } = await orderTask(module, report, req, output);
+  const spending = {
+    token: req.tokenIn,
+    owner,
+    spender: COW_VAULT_RELAYER,
+  };
+  /** The order leaves the allowance untouched until it is filled. */
+  const open = (uid: Hex) =>
+    reserveAllowance(
+      module,
+      spending,
+      uid,
+      order.sellAmount,
+      BigInt(order.validTo),
+    );
+  // Refuses it after an order that sells all there is, approved or not.
+  await reservedAllowance(module, spending);
+  const approvals =
+    req.allowance === "keep"
+      ? []
+      : await buildApprovalActions(
+          module,
+          req.tokenIn,
+          owner,
+          COW_VAULT_RELAYER,
+          order.sellAmount,
+          req.allowance,
+        );
 
   if (signingScheme === "presign") {
     // The order is only valid once the owner, sending the actions below,
@@ -371,15 +426,6 @@ export async function placeOrder(
             owner,
             module.context.signal,
           );
-    if (simulated) {
-      module.simCowOrders.set(uid.toLowerCase(), {
-        chainId: req.chainId,
-        uid,
-        owner,
-        order,
-      });
-      registerSimCowSolver(module);
-    }
     task
       .send("approve", approvals, { noun: "approval" })
       .send(
@@ -390,30 +436,22 @@ export async function placeOrder(
         ]),
         { noun: "order" },
       );
-    return follow(order, uid, { presign: true });
-  }
-
-  if (simulated) {
-    // Nothing is signed or posted: the fork's stand-in solver fills the
-    // order at its limit (see ./sim), after its approval, as the swap
-    // cannot be inside a batch.
-    const uid = cowOrderUid(req.chainId, order, owner);
-    const fill = await simCowFill(
-      module,
-      { chainId: req.chainId, uid, owner, order },
-      { standInSignature: true },
-    );
-    task
-      .send("approve", approvals, { noun: "approval" })
-      .send("place the order", fill, { noun: "order" });
-    return follow(order, uid);
+    await open(uid);
+    return follow(placed({ uid, owner, order, validTo, by: "presigned" }));
   }
 
   // CoW simulates a transfer of the sell token when the order is posted,
   // and rejects an account's order the relayer may not move: its approval
   // is mined before the order is signed.
   await approveNow(module, task, req, approvals, order);
-  await checkDeadline(module, validTo);
+  if (simulated) {
+    // Nothing is signed or posted: the order is valid from here on.
+    const uid = cowOrderUid(req.chainId, order, owner);
+    await open(uid);
+    const made = placed({ uid, owner, order, validTo, by: "signed" });
+    openTask(made);
+    return follow(made);
+  }
   const signature = await task.ask(
     "sign the order",
     {
@@ -424,9 +462,9 @@ export async function placeOrder(
     {
       uncounted: true,
       say: (status) => phrase("Signature of the order: $status", { status }),
+      still: (live) => checkDeadline(module, validTo, live),
     },
   );
-  await checkDeadline(module, validTo);
   requireLive(module, "Placing a CoWSwap order");
   const uid = await postOrder(
     req.chainId,
@@ -436,8 +474,9 @@ export async function placeOrder(
     signature as Hex,
     module.context.signal,
   );
+  await open(uid);
   // Nothing is left to send: the order settles off-chain.
-  return follow(order, uid);
+  return follow(placed({ uid, owner, order, validTo, by: "signed" }));
 }
 
 /** Sends the approvals an account's order needs and waits for them. The
@@ -450,18 +489,12 @@ async function approveNow(
   order: CowOrder,
 ): Promise<void> {
   const many = approvals.length;
-  const steps = approvals.map((_, i) =>
-    i < many - 1
-      ? phrase("clear the old allowance")
-      : phrase("approve $amount", {
-          amount: tokenAmount(req.tokenIn, order.sellAmount),
-        }),
-  );
+  const steps = approvals.map((approval) => descriptionOf(approval)!.does);
   task.plan([...steps, phrase("fill")].map((title) => ({ title })));
   for (const [i, approval] of approvals.entries()) {
-    await checkDeadline(module, order.validTo);
     (approval as TransactionAction).chainId = req.chainId;
     await task.ask(steps[i], approval, {
+      still: (live) => checkDeadline(module, order.validTo, live),
       failed: (reason) =>
         `The order was not placed. The approval: ${lowerFirst(reason)}`,
       say: (status) =>
@@ -477,23 +510,18 @@ async function approveNow(
   }
 }
 
-const ethFlowAbi = parseAbi([
-  "struct EthFlowOrder { address buyToken; address receiver; uint256 sellAmount; uint256 buyAmount; bytes32 appData; uint256 feeAmount; uint32 validTo; bool partiallyFillable; int64 quoteId; }",
-  "function createOrder(EthFlowOrder order) payable returns (bytes32)",
-]);
-
 /**
  * Sell the native token through CoW's EthFlow contract: one call that
  * carries the amount, from an account or a contract alike. EthFlow owns the
  * order, wraps the amount when a solver settles it, and refunds it to the
  * owner if it expires (`invalidateOrder`). Nothing is signed or posted: the
- * orderbook indexes the order from the transaction. Inside sim:fork the
- * stand-in solver fills it once the call has run.
+ * orderbook indexes the order from the transaction.
  */
 export async function placeEthFlowOrder(
   module: Cow,
   req: OrderRequest,
   report: CommandReport,
+  output: Says,
 ): Promise<Task> {
   if (req.kind !== "exactIn" || req.tokenIn !== zeroAddress)
     throw new ErrorException("EthFlow only sells the native token");
@@ -507,6 +535,7 @@ export async function placeEthFlowOrder(
           PRESIGN_VALIDITY
       : req.deadline,
   );
+  await checkWait(module, req, validTo);
   const quote = await fetchCowQuote(
     req.chainId,
     {
@@ -542,39 +571,37 @@ export async function placeEthFlowOrder(
     buyTokenBalance: "erc20",
   };
   const uid = cowOrderUid(req.chainId, order, ETH_FLOW);
+  const ethFlowOrder: EthFlowOrder = {
+    buyToken: req.tokenOut,
+    receiver: req.recipient,
+    sellAmount: req.amount,
+    buyAmount: req.limit,
+    appData: quote.appData as Hex,
+    feeAmount: 0n,
+    validTo,
+    partiallyFillable: false,
+    quoteId: quote.id ?? 0n,
+  };
   const action: TransactionAction = {
     to: ETH_FLOW,
     data: encodeFunctionData({
       abi: ethFlowAbi,
       functionName: "createOrder",
-      args: [
-        {
-          buyToken: req.tokenOut,
-          receiver: req.recipient,
-          sellAmount: req.amount,
-          buyAmount: req.limit,
-          appData: quote.appData as Hex,
-          feeAmount: 0n,
-          validTo,
-          partiallyFillable: false,
-          quoteId: quote.id ?? 0n,
-        },
-      ],
+      args: [ethFlowOrder],
     }),
     value: req.amount,
   };
 
-  if (activeSimMode(module) !== null) {
-    module.simCowOrders.set(uid.toLowerCase(), {
-      chainId: req.chainId,
+  const { task, placed, follow } = await orderTask(module, report, req, output);
+  task.send("place the order", action, { noun: "order" });
+  return follow(
+    placed({
       uid,
       owner: ETH_FLOW,
       order,
-      ethFlow: { owner: req.from },
-    });
-    registerSimCowSolver(module);
-  }
-  const { task, follow } = await orderTask(module, report, req);
-  task.send("place the order", action, { noun: "order" });
-  return follow({ ...order, validTo }, uid, { onchain: true });
+      validTo,
+      by: "ethFlow",
+      ethFlow: { owner: req.from, order: ethFlowOrder },
+    }),
+  );
 }

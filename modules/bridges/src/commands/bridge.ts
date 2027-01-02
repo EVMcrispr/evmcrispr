@@ -5,12 +5,12 @@ import {
   ErrorException,
   Num,
   phrase,
-  registerRelayHandler,
   resolveChainId,
   tokenAmountFormatter,
   unwrap,
 } from "@evmcrispr/sdk";
 import {
+  allowanceCompletions,
   approvalsFor,
   getSmartCompileContext,
   isRuntimeValue,
@@ -21,7 +21,8 @@ import { maxUint256, parseAbiItem, zeroAddress } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
 import type { BridgeFeeQuote } from "../adapters/types";
-import { transferReading, transferTitle } from "../utils/follow";
+import { transferTitle } from "../utils/follow";
+import { transferTask } from "../utils/transfer";
 
 const balanceOfAbi = parseAbiItem(
   "function balanceOf(address owner) view returns (uint256)",
@@ -32,7 +33,15 @@ export default defineCommand({
   name: "bridge",
   primaryCall: -1,
   description:
-    "Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet.",
+    "Send tokens from the current chain to another chain, approving the bridge automatically when needed. The adapter defaults to CCTPv2 for native USDC, Across for other tokens, and the canonical bridge between an L2 and mainnet. Goes on once the transfer arrives or can be claimed, or at once with --async true.",
+  outputs: [
+    {
+      name: "transfer",
+      type: "task",
+      description:
+        "The transfer, or its transaction hash where a text is asked for. With --async true, `wait for` waits until it arrives or can be claimed, and in a simulation it can `deliver`, or be `ready` when it has to be claimed",
+    },
+  ],
   args: [
     {
       name: "amount",
@@ -82,16 +91,25 @@ export default defineCommand({
         "Destination-chain address of <token> (NativeBridge ERC-20 transfers only)",
     },
     {
-      name: "no-approve",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
+    },
+    {
+      name: "async",
       type: "bool",
-      description: "Skip the automatic allowance check and approve action",
+      description:
+        "Go on once it is sent, and not when it arrives or can be claimed. An atomic block and a withdrawal that takes days need it",
     },
   ],
-  batchable: true,
+  waits: "until the transfer arrives or can be claimed",
+  completions: allowanceCompletions(),
   async run(
     module: Bridges,
     { amount, token: { value: token }, destChain },
-    { opts, interpreters, report },
+    { opts, interpreters, report, output, waits },
   ) {
     const srcChainId = await module.getChainId();
     const dstChainId = resolveChainId(destChain);
@@ -205,6 +223,11 @@ export default defineCommand({
       token,
     });
 
+    if (waits && adapter.takesDays?.(srcChainId, dstChainId))
+      throw new ErrorException(
+        `a withdrawal from ${chainLabel(srcChainId)} takes days, too long to wait for: add --async true`,
+      );
+
     const req = {
       srcChainId,
       dstChainId,
@@ -251,27 +274,32 @@ export default defineCommand({
       opts,
     );
 
-    // Inside a simulation, teach sim how to deliver this transfer's
-    // destination leg when the script switches to the destination chain.
-    if (adapter.relayHandler) {
-      registerRelayHandler(module, adapter.relayHandler);
-    }
-
     const format = await tokenAmountFormatter(module, token, { compact: true });
     const amountText = format(amountIn);
+    const title = transferTitle(
+      "Bridge",
+      adapter,
+      srcChainId,
+      dstChainId,
+      amountText,
+    );
+    const transfer = transferTask(module, title, {
+      adapter,
+      srcChainId,
+      dstChainId,
+      amount: amountText,
+      format,
+    });
+    output("transfer", transfer);
     return report
-      .task(
-        transferTitle("Bridge", adapter, srcChainId, dstChainId, amountText),
-      )
+      .task(title)
       .send("approve", approvals, { noun: "approval" })
       .send("send", plan.actions, { noun: "transfer" })
-      .wait(
-        adapter.stepsAfterSend(srcChainId, dstChainId),
-        transferReading(module, adapter, srcChainId, {
-          dstChainId,
-          amount: amountText,
-          format,
-        }),
-      );
+      .wait(adapter.stepsAfterSend(srcChainId, dstChainId), {
+        ...transfer.reading(),
+        simulated: () => phrase("Sent, on its way (simulated)"),
+        of: transfer,
+        holds: waits,
+      });
   },
 });

@@ -1,4 +1,9 @@
-import type { CommandReport, NodesInterpreters, Task } from "@evmcrispr/sdk";
+import type {
+  CommandReport,
+  NodesInterpreters,
+  Task,
+  TaskReference,
+} from "@evmcrispr/sdk";
 import {
   applySlippageDown,
   applySlippageUp,
@@ -9,6 +14,7 @@ import {
   pctToBps,
   sameAddress,
 } from "@evmcrispr/sdk";
+import type { AllowanceChoice } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Cow from "..";
 import { isNative, wrappedNative } from "../utils/wrap";
@@ -36,7 +42,9 @@ export interface OrderArgs {
   slippage?: Num;
   recipient?: Address;
   deadline?: unknown;
-  skipApproval: boolean;
+  allowance: AllowanceChoice;
+  /** The script goes on once it is filled. */
+  waits: boolean;
 }
 
 /** Place the order the command describes, with its approval first. */
@@ -45,6 +53,7 @@ export async function orderCommand(
   interpreters: NodesInterpreters,
   report: CommandReport,
   args: OrderArgs,
+  output: (name: "order", order: TaskReference) => void,
 ): Promise<Task> {
   const { kind, amount, tokenIn, tokenOut } = args;
   if (sameAddress(tokenIn, tokenOut)) {
@@ -101,9 +110,10 @@ export async function orderCommand(
     recipient,
     deadline,
     deadlineGiven: args.deadline !== undefined,
-    skipApproval: args.skipApproval,
+    allowance: args.allowance,
+    waits: args.waits,
   };
   return native
-    ? placeEthFlowOrder(module, request, report)
-    : placeOrder(module, request, interpreters, report);
+    ? placeEthFlowOrder(module, request, report, output)
+    : placeOrder(module, request, interpreters, report, output);
 }

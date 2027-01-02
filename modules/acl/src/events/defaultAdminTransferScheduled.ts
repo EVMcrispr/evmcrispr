@@ -17,7 +17,7 @@ export default defineEvent({
           "function pendingDefaultAdmin() view returns (address, uint48)",
         expect: admin.address,
       },
-      line`assert @acl:pendingDefaultAdmin!(${target}) == ${admin}`,
+      line`assert [@acl:pendingDefaultAdmin!(${target}) == ${admin}]`,
       say`${admin} is the pending default admin of ${target}`,
     );
   },

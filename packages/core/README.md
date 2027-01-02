@@ -23,6 +23,10 @@ const actions = await script.interpret();  // dry run: resolve Action[]
 await script.execute(walletClient);        // sign & send with a viem WalletClient
 ```
 
+A read after an action sees what that action leaves: it is answered by a
+private fork, started only when something reads. That needs the `sim` module
+registered, and an earlier action that fails stops the run at the read.
+
 Calling `interpret()` without an action callback collects actions. Built-in
 modules can still make RPC reads, fetch metadata and request quotes. They
 refuse HTTP writes through `@fetch`, IPFS uploads, explorer submissions and
@@ -92,13 +96,13 @@ confirmation of atomic execution. A partial failure stops the script, even
 when the script expects a revert. Check the wallet before retrying.
 
 A confirmed batch with several transactions returns `transactionHashes` in
-wallet order. In the script, `$*>` captures all hashes and `$>` captures
+wallet order. In the script, `-*>` captures all hashes and `->` captures
 the last. When using a worker, return structured-cloneable data from custom
 handlers. A result that cannot be sent back to the worker stops the run.
 
 ## Simulation
 
-With `@evmcrispr/module-sim` registered, `simulate()` runs the script inside a fork (`anvil`, `hardhat`, `tenderly` or the in-process `ethereumjs` backend) and never throws on script failure:
+With `@evmcrispr/module-sim` registered, `simulate()` runs the script in a simulation (`anvil`, `hardhat`, `tenderly` or the in-process `ethereumjs` backend) and never throws on script failure:
 
 ```ts
 import sim from "@evmcrispr/module-sim";

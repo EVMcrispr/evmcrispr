@@ -37,7 +37,7 @@ describeCommand("connect-pool", {
       script: `load sim
 sim:fork --using anvil (
   sim:set-balance @me 100e18
-  superfluid:create-pool $pool xDAIx
+  superfluid:create-pool xDAIx > $pool
   superfluid:connect-pool $pool
   sim:expect @superfluid:connected($pool @me)
 )`,
@@ -51,7 +51,7 @@ sim:fork --using anvil (
     {
       description:
         "Connect to a pool you were added to, so earnings stream straight into your balance",
-      code: `superfluid:create-pool $rewards xDAIx
+      code: `superfluid:create-pool xDAIx > $rewards
 superfluid:connect-pool $rewards`,
     },
   ],

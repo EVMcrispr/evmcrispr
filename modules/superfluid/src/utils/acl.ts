@@ -3,8 +3,10 @@ import { described, ErrorException, encodeAction, Num } from "@evmcrispr/sdk";
 
 import {
   getSmartCompileContext,
+  increasedAllowance,
+  isRuntimeValue,
+  type Live,
   type SmartAmount,
-  smartArithmetic,
   smartOperation,
   smartRead,
   smartReadOutput,
@@ -61,13 +63,36 @@ export async function getOperatorPermissions(
   return { permissions, flowrateAllowance };
 }
 
+const PERMISSIONS =
+  "getFlowOperatorPermissions(address,address,address) returns (uint8,int96)";
+
+/** The rate `operator` may still open streams with: in a smart batch, what
+ *  it is when the batch runs. */
+export async function operatorRate(
+  module: Module,
+  token: Address,
+  owner: Address,
+  operator: Address | Live,
+): Promise<SmartAmount> {
+  if (!isRuntimeValue(operator) && !getSmartCompileContext(module))
+    return (await getOperatorPermissions(module, token, owner, operator))
+      .flowrateAllowance;
+  return smartReadOutput(
+    module,
+    cfaForwarder(await module.getChainId()),
+    PERMISSIONS,
+    [token, owner, operator],
+    1,
+  );
+}
+
 /**
- * Actions needed so `operator` can manage `owner`'s flows of `token` with
- * at least `permissions` and `rateAllowance` of headroom: nothing when the
- * current grant already suffices, otherwise one updateFlowOperatorPermissions
- * that merges the missing bits on top of the existing grant. `flowrateAllowance`
- * is a decrementing budget for create/update, so headroom is added to what is
- * already left rather than replacing it.
+ * Actions needed so `operator` can manage `owner`'s flows of `token`: one
+ * updateFlowOperatorPermissions that merges the missing `permissions` into
+ * those there are. The rate it may open streams with is an allowance like an
+ * ERC-20's: `rateAllowance` is added to what is left of it
+ * (`increasedAllowance`), or replaces it with "exact". Nothing when that changes
+ * nothing.
  */
 export async function buildOperatorGrantActions(
   module: Module,
@@ -76,24 +101,23 @@ export async function buildOperatorGrantActions(
   operator: Address,
   permissions: number,
   rateAllowance: SmartAmount,
+  mode: "increase" | "exact" = "increase",
 ): Promise<Action[]> {
   const chainId = await module.getChainId();
   const ctx = getSmartCompileContext(module);
   if (ctx) {
-    const signature =
-      "getFlowOperatorPermissions(address,address,address) returns (uint8,int96)";
     const args = [token, owner, operator];
     const existingPermissions = smartReadOutput(
       module,
       cfaForwarder(chainId),
-      signature,
+      PERMISSIONS,
       args,
       0,
     );
     const existingRate = smartReadOutput(
       module,
       cfaForwarder(chainId),
-      signature,
+      PERMISSIONS,
       args,
       1,
     );
@@ -110,20 +134,14 @@ export async function buildOperatorGrantActions(
       ...currentRate,
       abiType: { type: "uint256" },
     };
-    // Match the plain grant. The comparison returns a canonical 0/1 word
-    // so only an insufficient allowance receives the additional budget.
     const required =
       typeof rateAllowance === "bigint"
         ? rateAllowance
         : smartValueAs(module, { type: "uint256" }, rateAllowance);
-    const needsMore = smartRead(
-      module,
-      ctx.operators,
-      "lt(uint256,uint256) returns (bool)",
-      [unsigned, required],
-    );
-    const increase = await smartArithmetic(module, "*", needsMore, required);
-    const wanted = await smartArithmetic(module, "+", unsigned, increase);
+    const wanted =
+      mode === "exact"
+        ? required
+        : await increasedAllowance(module, unsigned, required, INT96_MAX);
     return [
       encodeAction(
         cfaForwarder(chainId),
@@ -137,7 +155,7 @@ export async function buildOperatorGrantActions(
             existingPermissions,
             BigInt(permissions),
           ),
-          smartOperation(module, "min", wanted, INT96_MAX),
+          wanted,
         ],
       ),
     ];
@@ -146,16 +164,22 @@ export async function buildOperatorGrantActions(
     throw new ErrorException("runtime grant requires a smart batch");
   const current = await getOperatorPermissions(module, token, owner, operator);
 
-  const hasPermissions = (current.permissions & permissions) === permissions;
-  const hasAllowance = current.flowrateAllowance >= rateAllowance;
-  if (hasPermissions && hasAllowance) return [];
-
   const mergedPermissions = current.permissions | permissions;
-  const mergedAllowance = hasAllowance
-    ? current.flowrateAllowance
-    : current.flowrateAllowance + rateAllowance > INT96_MAX
-      ? INT96_MAX
-      : current.flowrateAllowance + rateAllowance;
+  const mergedAllowance = (
+    mode === "exact"
+      ? rateAllowance
+      : await increasedAllowance(
+          module,
+          current.flowrateAllowance,
+          rateAllowance,
+          INT96_MAX,
+        )
+  ) as bigint;
+  if (
+    mergedPermissions === current.permissions &&
+    mergedAllowance === current.flowrateAllowance
+  )
+    return [];
 
   return [
     described(

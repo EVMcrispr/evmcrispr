@@ -5,6 +5,7 @@ import {
   encodeAction,
   passOn,
 } from "@evmcrispr/sdk";
+import { outputAtEnd } from "@evmcrispr/sdk/host";
 import {
   COMPOSABLE_EXECUTOR_ADDRESS,
   COMPOSABLE_STORAGE_ADDRESS,
@@ -27,7 +28,9 @@ const account = "0x1111111111111111111111111111111111111111";
 function smartCommand() {
   const evm = new Interpreter(createEvml().registry, { account, chainId: 1 });
   const module = evm.getModule("std")!;
-  const node = parseScript("custom 1 -> [$amount]").ast.body[0];
+  const node = outputAtEnd(parseScript("custom 1 > $amount").ast.body[0], {
+    argDefs: [],
+  }).line;
   const plan: SmartBatchPlan = {
     version: 1,
     salt: `0x${"11".repeat(32)}`,

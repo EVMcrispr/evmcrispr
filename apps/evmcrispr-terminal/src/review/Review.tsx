@@ -22,7 +22,9 @@ function targets(actions: Action[], wallet?: string) {
   for (const action of actions) {
     if (
       "type" in action &&
-      (action.type === "rpc" || action.type === "terminal")
+      (action.type === "rpc" ||
+        action.type === "fork" ||
+        action.type === "terminal")
     )
       continue;
     const plan = "executionPlan" in action ? action.executionPlan : undefined;

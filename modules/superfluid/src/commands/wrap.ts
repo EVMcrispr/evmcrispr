@@ -6,7 +6,11 @@ import {
   tokenAmount,
   tokenSymbol,
 } from "@evmcrispr/sdk";
-import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
+import {
+  allowanceCompletions,
+  approvalsFor,
+  parseAmount,
+} from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Superfluid from "..";
 import { requireCore } from "../utils/protocol";
@@ -41,11 +45,14 @@ export default defineCommand({
   ],
   opts: [
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic allowance check and approve action",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
   ],
+  completions: allowanceCompletions(),
   async run(module: Superfluid, { amount, token: tokenArg }, { opts, report }) {
     const token = String(tokenArg);
 

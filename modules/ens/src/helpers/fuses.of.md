@@ -35,7 +35,7 @@ names. The plain `@ens:fuses` encoder maps names
 back to the bitmap, so the two compose into readable assertions:
 
 ```evml novalidate
-assert @ens:fuses.of!(myname.eth) == @ens:fuses([CANNOT_UNWRAP])
+assert [@ens:fuses.of!(myname.eth) == @ens:fuses([CANNOT_UNWRAP])]
 ```
 
 A name that is not wrapped when the assertion runs reads as 0, where the plain

@@ -33,7 +33,7 @@ superfluid:distribute <amount> <token> <to> <pool>
 
 ```evml
 # Distribute 400 xDAIx instantly to all pool members, pro-rata to units
-superfluid:create-pool $rewards xDAIx
+superfluid:create-pool xDAIx > $rewards
 superfluid:set-units 1 to 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71 in $rewards
 superfluid:distribute 400e18 xDAIx to $rewards
 ```

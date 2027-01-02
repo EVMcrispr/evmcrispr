@@ -9,25 +9,32 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-aragonos:new-token <variable> <name> <symbol> <controller> [decimals] [transferable]
+aragonos:new-token <name> <symbol> <controller> [decimals] [transferable] [> $token]
 ```
 
 ## Arguments
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `variable` | `variable` | Build time | Variable name |
 | `name` | `string` | Runtime in smart blocks | Token name |
 | `symbol` | `string` | Runtime in smart blocks | Token symbol |
 | `controller` | `address` | Runtime in smart blocks | Token controller address |
 | `[decimals]` | `number` | Runtime in smart blocks | Decimal places |
 | `[transferable]` | `bool` | Runtime in smart blocks | Whether the token is transferable |
 
+## Outputs
+
+Name them after the line with `> $name`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `token` | `address` | The address the token gets |
+
 ## Examples
 
 ```evml
 # Create a standard MiniMe token
-aragonos:new-token $token "My Token" "TKN" @me
+aragonos:new-token "My Token" "TKN" @me > $token
 ```
 
 <!-- HAND-WRITTEN -->

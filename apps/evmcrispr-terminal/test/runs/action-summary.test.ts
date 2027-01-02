@@ -89,16 +89,19 @@ describe("a transaction", () => {
     expect(call.wei).toBe("1000000000000000000");
   });
 
-  test("an operator approval and a raised allowance warn too", () => {
+  test("an operator approval and an unlimited increase warn too", () => {
     const word = (hex: string) => hex.padStart(64, "0");
     const all = `0xa22cb465${word(spender.slice(2))}${word("1")}`;
     const none = `0xa22cb465${word(spender.slice(2))}${word("0")}`;
-    const more = `0x39509351${word(spender.slice(2))}${word("5")}`;
+    const more = (amount: string) =>
+      `0x39509351${word(spender.slice(2))}${word(amount)}`;
     const warnings = (data: string) =>
       actionSummary({ to, data: data as `0x${string}` }).calls[0].warnings;
     expect(warnings(all)[0]).toContain("every token");
     expect(warnings(none)).toEqual([]);
-    expect(warnings(more)[0]).toContain("allowance");
+    // A command increases an allowance by what it spends: nothing to warn of.
+    expect(warnings(more("5"))).toEqual([]);
+    expect(warnings(more("f".repeat(64)))[0]).toContain("unlimited");
   });
 
   test("approval warnings inspect the allowance word and accept upper-case calldata", () => {
@@ -476,9 +479,9 @@ describe("a smart batch", () => {
     const conditional = review.steps?.find((step) =>
       step.label.includes("conditional exec"),
     );
-    expect(conditional?.note).toContain(UNLIMITED);
-    expect(conditional?.note).toContain("0.000000000000000012 ETH");
-    expect(conditional?.note).toContain("condition");
+    expect(conditional?.call?.data).toBe(UNLIMITED);
+    expect(conditional?.call?.value).toContain("0.000000000000000012 ETH");
+    expect(conditional?.note).toBe("Runs only if its condition holds.");
   });
 
   test("a live spender cannot hide a fixed allowance or a fixed transfer recipient", async () => {

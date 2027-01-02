@@ -18,12 +18,12 @@ set $oldVault 0x2222222222222222222222222222222222222222
 set $newVault 0x3333333333333333333333333333333333333333
 
 safe:execute $safe !(
-  vault:redeem max of $oldVault -> [$assets!]
+  vault:redeem max of $oldVault > $assets!
   vault:deposit $assets! into $newVault
 )
 ```
 
-`-> [$assets!]` captures the amount actually returned by the redemption. The `!` marks a **live** variable: its value exists only while the transaction runs. Write it everywhere the variable appears. The next command approves and deposits exactly that amount into the new vault. Any underlying tokens the Safe already held remain untouched, and the new vault shares belong to the Safe.
+`> $assets!` captures the amount actually returned by the redemption. The `!` marks a **live** variable: its value exists only while the transaction runs. Write it everywhere the variable appears. The next command approves and deposits exactly that amount into the new vault. Any underlying tokens the Safe already held remain untouched, and the new vault shares belong to the Safe.
 
 The amount is determined when the transaction executes, so the script still uses the redemption's actual result if the vault's share price changes after the proposal is signed.
 
@@ -45,26 +45,30 @@ For a Safe, connect an owner wallet. Smart batches cannot currently be submitted
 
 ## Capture returned values
 
-Write `-> [...]` after a command to name its return values:
+Write `> ...` after a command to name its return values:
 
 | Capture | Meaning |
 | --- | --- |
-| `-> [$result!]` | Save the first returned value |
-| `-> [$first! $second!]` | Save the first two values |
-| `-> [_ $second!]` | Skip the first value and save the second |
-| `-> [[$amount! $recipient!] _]` | Unpack the first returned tuple and ignore the second result |
+| `> $result!` | Save the first returned value |
+| `> $first! $second!` | Save the first two values |
+| `> _ $second!` | Skip the first value and save the second |
+| `> [$amount! $recipient!] _` | Unpack the first returned tuple and ignore the second result |
 
 Captured variables are available to later commands of the same smart block, also when they were captured inside an `if` or a `loop` of it, and end with the block. `set $copy! $result!` copies one. `$result` and `$result!` are one name, so a script uses one of the two.
 
+A command that makes something it computes on-chain names it the same way, at the end of its line: `cow:twap max … > $order!` is the hash of the order it registers.
+
 Older scripts write live variables without the `!`. They still work, with a warning that shows the new form.
 
-Use return capture when a state-changing command produces a value you need later. For a direct `exec` call, include the output types in the function signature: for example, `"deposit(uint256,address) returns (uint256)"` declares a returned share amount, which you can capture with `-> [$shares!]`. For read-only values, use an on-chain helper such as `@balance!(...)` or a `::!` call expression instead of `exec`.
+Use return capture when a state-changing command produces a value you need later. For a direct `exec` call, include the output types in the function signature: for example, `"deposit(uint256,address) returns (uint256)"` declares a returned share amount, which you can capture with `> $shares!`. For read-only values, use an on-chain helper such as `@balance!(...)` or a `::!` call expression instead of `exec`.
 
 You can capture integers, addresses, booleans, fixed-size bytes, and tuples or fixed-size arrays made from these types. Dynamic strings, bytes and arrays are not supported as captured results. Captures must match the declared output types. If a call returns too little data, the batch fails.
 
 Commands such as `vault:deposit` capture the protocol call's result, even when they also add approvals. A command without declared return types cannot provide a capture.
 
-Event capture keeps its existing spelling, `-> EventName(...) [...]`. The opening bracket directly after `->` selects a returned value instead. Put event and transaction-hash captures on the outer batch command. Refusal captures (`-/>`, `-?/>`) work inside the block: they catch a line that refuses while the script is being prepared, and a matched one rolls the plan back to that line's checkpoint so the rest of the batch continues. Revert captures (`-!>`, `-?!>`) are refused inside the block, since no inner line can observe the batch transaction's revert — assert it on-chain with `assert @reverts!(0xTarget::!{withdraw(uint256)() 100} -!> InsufficientBalance(uint256,uint256))`, or branch on it with `if @reverts!(0xTarget::!{withdraw(uint256)() 100} -!> InsufficientBalance(uint256,uint256)) ( … )`.
+The approval that a command adds is decided by the chain too. Right before it spends, the batch adds the amount to the allowance there is at that moment, so after the spend it is as it was: what was allowed before may be for something else. An unlimited allowance is left alone. `--allowance exact` makes the allowance the amount instead, `--allowance 500e6` or `--allowance unlimited` makes it what you write, and `--allowance keep` leaves the approval out.
+
+Event capture keeps its existing spelling, `-> EventName(...) [...]`. The opening bracket directly after `->` selects a returned value instead. Put event and transaction-hash captures on the outer batch command. Refusal captures (`!>`, `?!>`) work inside the block: they catch a line that refuses while the script is being prepared, and a matched one rolls the plan back to that line's checkpoint so the rest of the batch continues. Revert captures (`-!>`, `-?!>`) are refused inside the block, since no inner line can observe the batch transaction's revert — assert it on-chain with `assert @reverts!(0xTarget::!{withdraw(uint256)() 100} -!> InsufficientBalance(uint256,uint256))`, or branch on it with `if @reverts!(0xTarget::!{withdraw(uint256)() 100} -!> InsufficientBalance(uint256,uint256)) ( … )`.
 
 ## Read values during execution
 
@@ -92,7 +96,7 @@ batch !(
 
 The condition is evaluated once before either branch. Only the selected branch makes calls or resolves its runtime arguments. Both branches must compile. Variables set inside a runtime branch end with that branch. It cannot set a variable that exists outside it, since the branch may not run: choose the value with `@ifElse!` instead. Build-time operations such as `print`, configuration changes and deployment-address bindings are unavailable inside a runtime branch.
 
-The current executor cannot conditionally store call return data, so `-> [...]` captures inside runtime branches are rejected. Use a runtime read or branch-local `set` when a read-only result is sufficient.
+The current executor cannot conditionally store call return data, so `> ...` captures inside runtime branches are rejected. Use a runtime read or branch-local `set` when a read-only result is sufficient.
 
 ## Iterate runtime collections
 
@@ -125,7 +129,7 @@ The array length and selected elements are snapshotted before the first iteratio
 ## Other runtime inputs
 
 - `send --data @abi.encodeCall!("transfer(address,uint256)" $recipient $amount!)` supports runtime arguments with a fixed selector. Arbitrary runtime calldata and native transfers with a runtime recipient or value remain unsupported by the executor; ordinary native transfers still work.
-- Approximate assertions accept two live sides and a runtime nonnegative `--delta`: `assert @balance!($asset @sender) ~= $expected --delta $tolerance`.
+- Approximate assertions accept two live sides and a runtime nonnegative delta: `assert @near!(@balance!($asset @sender) $expected $tolerance)`.
 - `contracts:deploy --create3` accepts runtime bytecode, constructor arguments and value. CREATE2 initialization inputs remain static because they determine the predicted address.
 - Runtime Governor vote support must be a numeric value from 0 to 2. Runtime ACL roles must be integer AccessManager IDs or bytes32 AccessControl roles; aliases and role names are resolved at build time.
 

@@ -1,7 +1,9 @@
-import type { CommandImportMap, Module } from "@evmcrispr/sdk";
+import type { CommandImportMap } from "@evmcrispr/sdk";
 import {
+  addNative,
   defineCommand,
   defineModule,
+  defineRelay,
   ErrorException,
   passOn,
 } from "@evmcrispr/sdk";
@@ -9,9 +11,7 @@ import {
   decodeAbiParameters,
   encodeAbiParameters,
   toEventSelector,
-  toHex,
 } from "viem";
-import type Sim from "../../src";
 
 /**
  * Minimal fake bridge used to exercise the sim relay engine end to end
@@ -43,15 +43,18 @@ const TRANSFER_PARAMS = [
  */
 export const EMITTER_BYTECODE = `0x3660006000377f${FAKE_TOPIC.slice(2)}366000a100`;
 
-function findSim(module: Module): Sim {
-  const sim = module.context.modules.find((m) => m.name === "sim") as
-    | Sim
-    | undefined;
-  if (!sim || typeof (sim as any).registerRelayHandler !== "function") {
-    throw new ErrorException("testbridge requires the sim module");
-  }
-  return sim;
-}
+const relay = defineRelay({
+  id: "test-bridge",
+  events: () => [{ topic: FAKE_TOPIC, address: EMITTER }],
+  async recognize(_module, log) {
+    const [dst] = decodeAbiParameters(TRANSFER_PARAMS, log.data);
+    return { dstChainId: Number(dst) };
+  },
+  async deliver(_module, log) {
+    const [, recipient, value] = decodeAbiParameters(TRANSFER_PARAMS, log.data);
+    return [addNative(recipient, value)];
+  },
+});
 
 const send = defineCommand({
   name: "send",
@@ -62,30 +65,7 @@ const send = defineCommand({
     { name: "to", type: "address", description: "Recipient" },
     { name: "amount", type: "number", description: "Amount in wei" },
   ],
-  async run(module, { dstChainId, to, amount }) {
-    const sim = findSim(module);
-    sim.registerRelayHandler({
-      id: "test-bridge",
-      sourceEvents: () => [{ topic: FAKE_TOPIC, address: EMITTER }],
-      async parse(log) {
-        const [dst] = decodeAbiParameters(TRANSFER_PARAMS, log.data);
-        return { dstChainId: Number(dst) };
-      },
-      async buildDelivery(_module, log) {
-        const [, recipient, value] = decodeAbiParameters(
-          TRANSFER_PARAMS,
-          log.data,
-        );
-        return [
-          {
-            type: "rpc",
-            method: "sim_addNativeBalance",
-            params: [recipient, toHex(value)],
-          },
-        ];
-      },
-    });
-
+  async run(_module, { dstChainId, to, amount }) {
     return passOn([
       {
         to: EMITTER,
@@ -119,10 +99,26 @@ const assertBalance = defineCommand({
   },
 });
 
+/** What a real bridge does when a script waits for its transfer. */
+export const deliver = defineCommand({
+  name: "deliver",
+  description: "Deliver every transfer that is on its way.",
+  batchable: false,
+  args: [],
+  async run(module, _args, { report }) {
+    for (const transfer of module.context.simulation!.transfers())
+      if (transfer.state === "pending") await transfer.advance(report);
+  },
+});
+
 const commands: CommandImportMap = {
   send: {
     load: async () => ({ default: send }),
     description: send.description ?? "",
+  },
+  deliver: {
+    load: async () => ({ default: deliver }),
+    description: deliver.description ?? "",
   },
   "assert-balance": {
     load: async () => ({ default: assertBalance }),
@@ -133,4 +129,5 @@ const commands: CommandImportMap = {
 export default class TestBridge extends defineModule({
   name: "testbridge",
   commands,
+  relays: async () => [relay],
 }) {}

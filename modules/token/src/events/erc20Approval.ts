@@ -32,7 +32,7 @@ export default defineEvent({
       if (typeof allowance !== "bigint") continue;
       const left = exactly(erc20, allowance);
       out.push({
-        line: line`assert @token:allowance!(${erc20} ${owner} ${spender}) == ${left}`,
+        line: line`assert [@token:allowance!(${erc20} ${owner} ${spender}) == ${left}]`,
         sentence:
           allowance === 0n
             ? say`${spender} is left with no ${erc20} allowance from ${owner}`

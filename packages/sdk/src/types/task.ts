@@ -1,8 +1,10 @@
 import type { PublicClient } from "viem";
+import type { ExpressionInput, StepValue } from "../onchain/value";
 import type { Phrase, Said } from "../utils/phrase";
+import type { TaskEnd, TaskReference } from "../utils/taskReference";
 import type { Action } from "./actions";
 import type { ActionOutcome } from "./outcomes";
-import type { Report } from "./report";
+import type { CommandReport, Report } from "./report";
 
 /** What a command does, as steps. The runtime counts them, shows them in
  *  one entry and ends it, also when the command throws or the run is
@@ -44,6 +46,51 @@ export interface Task {
     reading: Reading<R, D>,
   ): Promise<R>;
 
+  /**
+   * What others would have done on the chain, done on the fork as one step: in
+   * a simulation only. `declare` says what it is made of (`capture`, `onFork`,
+   * `when`, `forEach`) and reads nothing. It is then done in that order,
+   * all of it or nothing: a failure or a cancellation puts the fork back.
+   * Gives what the value that `declare` returned came to.
+   */
+  prepare<R, T extends string>(
+    does: Phrase | Said<T>,
+    declare: () => StepValue<R> | void,
+  ): Promise<R>;
+
+  /** A value worked out in TypeScript from others, when a step needs it and
+   *  once for all its uses there. `compute` only calculates: it gives the
+   *  same for the same inputs, and asks, sends and logs nothing. */
+  compute<R>(
+    inputs: readonly ExpressionInput[],
+    compute: (...inputs: any[]) => R | Promise<R>,
+  ): StepValue<R>;
+
+  // What `declare` of `prepare` is made of.
+
+  /** Keeps what the value is at that point: any other is read again after
+   *  a write. */
+  capture<R>(value: StepValue<R> | ExpressionInput): StepValue<R>;
+  /** Actions on the fork, made from values. */
+  onFork(
+    inputs: readonly ExpressionInput[],
+    actions: (...inputs: any[]) => Action | Action[],
+  ): void;
+  /** What `declare` says, if the condition holds once it is reached. */
+  when(condition: ExpressionInput, declare: () => void): void;
+  /** What `declare` says for each item, in order. The list is read once, before
+   *  the first one. */
+  forEach<I>(
+    items: StepValue<readonly I[]> | readonly I[],
+    declare: (item: I) => void,
+    options: {
+      /** A longer list is refused whole. */
+      max: number;
+      /** What is done for the item, said when it fails. */
+      name?(item: I): string;
+    },
+  ): void;
+
   /** Transactions the command returns, which are sent after it. A text an
    *  action was given by itself (`described`) go before these. */
   send<T extends string, N extends string = never, L extends string = never>(
@@ -56,7 +103,13 @@ export interface Task {
    *  task, and last. The script does not wait for it, but the run does. */
   wait<T extends string = never, D extends string = never>(
     steps: number | (Phrase | Said<T>)[],
-    reading: Reading<unknown, D>,
+    reading: Reading<unknown, D> & {
+      /** The task it follows, which a script can wait for: the two share
+       *  this reading. */
+      of?: TaskReference;
+      /** The script goes on once it ended well: `waits` of the command. */
+      holds?: boolean;
+    },
   ): this;
 
   /** `inner` happens through this task, not by itself: it ends as the wait
@@ -123,6 +176,11 @@ export interface StepOptions {
 export interface AskOptions extends StepOptions {
   /** "Waiting for wallet…" with what must be seen beside it. */
   say?(status: Phrase): Phrase;
+  /** What the request depends on and time can change (a deadline, a nonce):
+   *  throws when it no longer holds. Called before the request is made, and
+   *  again once a wallet has `answered`, each time with a client that reads
+   *  the latest block of the chain the step began on. */
+  still?(live: PublicClient, answered: boolean): Promise<void>;
 }
 
 export interface WorkOptions extends StepOptions {
@@ -158,6 +216,9 @@ export interface Reading<R = unknown, D extends string = never> {
   every?: number;
   /** Stop following after this many seconds: for what has no date. */
   atMost?: number;
+  /** Stop following at this time (ms), whatever it says and also when it
+   *  cannot be read. */
+  deadline?: number;
   /** What it says then, after "Stopped following". */
   stillThere?: string;
 }
@@ -175,6 +236,10 @@ export interface Stage<R = unknown, D extends string = never> {
    *  step is the user's (`done`), it failed or needs fixing (`failed`), it
    *  will not happen (`stopped`). */
   end?: "done" | "failed" | "stopped";
+  /** What it waits for is not over though this ends well: the next step is
+   *  the script's (`yours`: claim it) and there may be more after it, or it
+   *  is too far to wait for (`later`). */
+  next?: "yours" | "later";
   /** A failure that needs no second reading, as what says it cannot lag
    *  behind (an orderbook's own answer, an event that proves it). Without
    *  it a failure counts once two readings agree. */
@@ -188,6 +253,8 @@ export interface Stage<R = unknown, D extends string = never> {
   amount?: [number, number];
   /** The next step's time passed without it. */
   skipped?: boolean;
+  /** Why a task a script waits for gives nothing, as it captures it. */
+  refusal?: "Expired" | "Cancelled";
   links?: Record<string, string>;
   /** How the carried actions ended, when that is known before the wait is
    *  over or is not how it ends. */
@@ -201,4 +268,8 @@ export const returned: unique symbol = Symbol("returned");
 export interface ReturnedTask extends Task {
   /** Its command returned it: gives the actions to send. */
   [returned](): Promise<Action[]>;
+  /** What the script waits for once its actions are sent, and how that
+   *  ended. Undefined when it goes on at once. */
+  held?(): TaskReference | undefined;
+  hold?(report: CommandReport): Promise<TaskEnd | undefined>;
 }

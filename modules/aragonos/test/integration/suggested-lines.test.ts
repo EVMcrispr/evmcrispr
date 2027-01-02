@@ -40,10 +40,10 @@ test("what a set permission suggests runs as a script and holds against the view
   }
   expect(shown(out)).toMatchInlineSnapshot(`
     "setPermission
-      assert $contract::!{hasPermission(address,address,bytes32)(bool) $entity $target 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c3686} == true
+      assert [$contract::!{hasPermission(address,address,bytes32)(bool) $entity $target 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c3686} == true]
       0x0000...4A02 has the permission on 0x0000...4A03
     setPermission
-      assert $contract::!{hasPermission(address,address,bytes32)(bool) $entity $target 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c3686} == false
+      assert [$contract::!{hasPermission(address,address,bytes32)(bool) $entity $target 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c3686} == false]
       0x0000...4A02 no longer has the permission on 0x0000...4A03"
   `);
 }, 180000);

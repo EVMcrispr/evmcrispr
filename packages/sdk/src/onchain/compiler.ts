@@ -28,11 +28,14 @@ export {
 export {
   ASSERT_WRAP_HINT,
   type AssertionAction,
+  type AssertionCheck,
   assertionAction,
   compileAssertion,
+  compileNear,
   defaultCompileCtx,
   isAssertionAction,
   prepareAssertion,
+  withinDelta,
 } from "./assertion";
 export { COLLECTION_SELECTORS, COLLECTIONS_ABI } from "./collection-abi";
 export {
@@ -163,8 +166,10 @@ export {
   serializeSmartBatchPlan,
 } from "./smart-serialization";
 export {
+  assignInScope,
   hasSmartCondition,
   isLiveInDefinition,
   type SmartLoopFrame,
   smartBranchScope,
 } from "./smart-types";
+export { captured, checkStepValue, computed, stepValues } from "./value";

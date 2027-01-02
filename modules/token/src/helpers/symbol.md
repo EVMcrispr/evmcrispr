@@ -58,11 +58,11 @@ load token
 set $token 0x44fA8E6f47987339850636F88629646662444217
 
 # The token at this address still reports the expected symbol
-assert @token:symbol!($token) == "DAI" "unexpected token"
+assert [@token:symbol!($token) == "DAI"] --because "the amounts are in DAI"
 
 # Composes with the lang string faces
 load lang
-assert @lang:str.lower!(@token:symbol!($token)) == "dai"
+assert [@lang:str.lower!(@token:symbol!($token)) == "dai"]
 ```
 
 ## See Also

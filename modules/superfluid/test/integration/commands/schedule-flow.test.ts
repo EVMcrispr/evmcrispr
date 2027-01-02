@@ -7,7 +7,7 @@ import {
   getWalletClients,
 } from "@evmcrispr/test-utils";
 import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
-import { decodeFunctionData, parseAbi } from "viem";
+import { decodeFunctionData, parseAbi, toFunctionSelector } from "viem";
 import { withNexus } from "../../../../../packages/test-utils/src/onchain/smart-account";
 import {
   CFA_FORWARDER,
@@ -98,14 +98,82 @@ sim:fork --using revm (
     },
     {
       name: "gives the keeper 3 days to start the stream, or --start-window",
-      script: `superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --no-approve true
-superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --start-window 1d --no-approve true`,
+      script: `superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --allowance keep
+superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER} --start ${START} --start-window 1d --allowance keep`,
       validate: (actions) => {
         const windows = (actions as any[]).map(
           ({ data }) =>
             decodeFunctionData({ abi: schedulerAbi, data }).args?.[3],
         );
         expect(windows).to.eql([3 * 86400, 86400]);
+      },
+    },
+    {
+      name: "sets an allowance for every schedule that is still open",
+      script: `batch (
+  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --allowance keep
+  superfluid:schedule-flow 100 ${XDAIX} to ${SOME_ADDRESS} --start ${START} --start-amount 200e18 --allowance exact
+  superfluid:unschedule-flow ${XDAIX} to ${RECEIVER}
+  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 400e18 --allowance exact
+)`,
+      validate: (actions) => {
+        const amounts = (actions[0] as any).actions
+          .filter(({ data }: any) => data.startsWith("0x095ea7b3"))
+          .map(({ data }: any) => BigInt(`0x${data.slice(74)}`) / 10n ** 18n);
+        expect(amounts).to.eql([300n, 600n]);
+      },
+    },
+    {
+      name: "adds the start amount and the rate to what the scheduler is allowed",
+      script: `batch (
+  superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18
+  superfluid:schedule-flow 100 ${XDAIX} to ${SOME_ADDRESS} --start ${START} --start-amount 200e18
+)`,
+      validate: (actions) => {
+        const calls = (actions[0] as any).actions.map(({ data }: any) => data);
+        // increaseAllowance: the token has it.
+        expect(
+          calls
+            .filter((data: string) => data.startsWith("0x39509351"))
+            .map((data: string) => BigInt(`0x${data.slice(74)}`) / 10n ** 18n),
+        ).to.eql([100n, 200n]);
+        const grants = decodeFunctionData({
+          abi: forwarderAbi,
+          data: calls.findLast((data: string) =>
+            data.startsWith(toFunctionSelector(forwarderAbi[0])),
+          ),
+        });
+        expect(grants.args[3]).to.eq(200n);
+      },
+    },
+    {
+      name: "a written allowance is of the tokens, and the rate is still added",
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --allowance 500e18`,
+      validate: (actions) => {
+        const calls = (actions as any[]).map(({ data }) => data as string);
+        expect(
+          calls
+            .filter((data) => data.startsWith("0x095ea7b3"))
+            .map((data) => BigInt(`0x${data.slice(74)}`) / 10n ** 18n),
+        ).to.eql([500n]);
+        const grant = decodeFunctionData({
+          abi: forwarderAbi,
+          data: calls.find((data) =>
+            data.startsWith(toFunctionSelector(forwarderAbi[0])),
+          ) as `0x${string}`,
+        });
+        expect(grant.args[3]).to.eq(100n);
+      },
+    },
+    {
+      name: "a schedule that replaces another frees its start amount",
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 100e18 --allowance exact
+superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --start-amount 200e18 --allowance exact`,
+      validate: (actions) => {
+        const amounts = (actions as any[])
+          .filter(({ data }) => data.startsWith("0x095ea7b3"))
+          .map(({ data }) => BigInt(`0x${data.slice(74)}`) / 10n ** 18n);
+        expect(amounts).to.eql([100n, 200n]);
       },
     },
     {
@@ -150,6 +218,12 @@ sim:fork --using revm (
       error: "<rate> must not round to zero",
     },
     {
+      name: "has no tokens to allow without a start amount",
+      script: `superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --allowance 500e18`,
+      error:
+        "--allowance takes an amount or unlimited only with --start-amount",
+    },
+    {
       name: "should require --start or --end",
       script: `superfluid:schedule-flow 1000e18/mo ${XDAIX} to ${RECEIVER}`,
       error: "at least one of --start or --end",
@@ -174,7 +248,7 @@ sim:fork --using revm (
   ],
 });
 
-it("preserves a sufficient operator allowance in a smart batch", async () => {
+it("adds to the operator allowance there is in a smart batch", async () => {
   await withNexus(getPublicClient(), getWalletClients()[0], async (address) => {
     const interpreter = new Interpreter(evml.registry, {
       account: address,
@@ -190,7 +264,7 @@ sim:fork --using revm (
     superfluid:schedule-flow 100 ${XDAIX} to ${RECEIVER} --start ${START} --end ${END}
   )
   set [_ $amount] @get(${CFA_FORWARDER} "getFlowOperatorPermissions(address,address,address)(uint8,int96)" ${XDAIX} @me ${FLOW_SCHEDULER})
-  sim:expect @bool($amount == 200)
+  sim:expect @bool($amount == 300)
   batch !(
     superfluid:grant-flow-operator ${XDAIX} to ${FLOW_SCHEDULER} --permissions "create" --allowance 10
     superfluid:schedule-flow ${XDAIX}::!{decimals()(uint8)} ${XDAIX} to ${SOME_ADDRESS} --start ${START} --end ${END}

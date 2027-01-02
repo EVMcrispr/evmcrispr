@@ -73,24 +73,24 @@ afterAll(() => anvil?.kill());
 
 describe("@reverts! over a call that returns nothing", () => {
   it("says whether it reverts", async () => {
-    expect(await holds(`assert @reverts!(${check(REVERTS)}) == true "m"`)).toBe(
+    expect(await holds(`assert [@reverts!(${check(REVERTS)}) == true]`)).toBe(
       true,
     );
-    expect(await holds(`assert @reverts!(${check(PASSES)}) == true "m"`)).toBe(
+    expect(await holds(`assert [@reverts!(${check(PASSES)}) == true]`)).toBe(
       false,
     );
   });
 
   it("asserts that it still goes through", async () => {
     const goesThrough = (target: Address) =>
-      `assert @bool!(not @reverts!(${check(target)})) == true "withdrawal blocked"`;
+      `assert [@bool!(not @reverts!(${check(target)})) == true] --because "the withdrawal must go through"`;
     expect(await holds(goesThrough(PASSES))).toBe(true);
     expect(await holds(goesThrough(REVERTS))).toBe(false);
   });
 
   it("takes live arguments, resolved before the call is probed", async () => {
     const live = (target: Address) =>
-      `assert @bool!(not @reverts!(${target}::!{check(uint256)() ${SEVEN}::!{n()(uint256)}})) == true "m"`;
+      `assert [@bool!(not @reverts!(${target}::!{check(uint256)() ${SEVEN}::!{n()(uint256)}})) == true]`;
     expect(await holds(live(PASSES))).toBe(true);
     expect(await holds(live(REVERTS))).toBe(false);
   });
@@ -98,7 +98,7 @@ describe("@reverts! over a call that returns nothing", () => {
   it("still refuses a void call anywhere but the end of a chain", async () => {
     await expect(
       compile(
-        `assert @reverts!(${PASSES}::!{owner()()}::!{checkWithdrawal(bytes32,address)() ${HASH} ${WHO}}) == true "m"`,
+        `assert [@reverts!(${PASSES}::!{owner()()}::!{checkWithdrawal(bytes32,address)() ${HASH} ${WHO}}) == true]`,
       ),
     ).rejects.toThrow(/no return value/);
   });

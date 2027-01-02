@@ -12,6 +12,7 @@ import { abiBindingKey, fetchAbi } from "./abis";
 import { isBoolean, isHexString, isNum, isString } from "./args";
 import { checkedRange, roundExactInteger } from "./checkedArithmetic";
 import { Num } from "./Num";
+import { taskOf } from "./taskReference";
 import {
   type Data,
   dataOf,
@@ -60,6 +61,7 @@ const BUILTIN_TYPES = new Set<string>([
   "command",
   "keyword",
   "expression",
+  "task",
 ]);
 
 export function isBuiltinType(type: ArgType): boolean {
@@ -410,6 +412,12 @@ export function validateArgType(
           `${name} must be a valid address, got ${value}`,
         );
       }
+      break;
+    case "task":
+      if (!taskOf(value))
+        throw new ErrorException(
+          `${name} needs a task, which a command gives with > $name, got ${value}`,
+        );
       break;
     case "array":
       if (!isPositionalArray(value)) {

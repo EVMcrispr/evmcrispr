@@ -45,7 +45,7 @@ load contracts
 sim:fork --using anvil (
   sim:set-balance @me 1e18
   sim:set-storage-at ${USDC} @contracts:slot.mapping(9 @me) @abi.encode("uint256" 1000e6)
-  ens:create-resolver $resolver --salt @hash("records fork test")
+  ens:create-resolver --salt @hash("records fork test") > $resolver
   sim:expect @bool(@contracts:codeAt($resolver) != 0x00)
   ens:register ${NAME}.eth @me 1y --secret @hash("records fork test") --resolver $resolver
   sim:expect @bool(@get(${ETH_REGISTRY} "getResolver(string)(address)" "${NAME}") == $resolver)
@@ -55,11 +55,16 @@ sim:fork --using anvil (
   sim:expect @bool(@ens:text(${NAME}.eth url) == "https://evmcrispr.com")
   sim:expect @bool(@lang:str.lower(@str(@ens:addr(${NAME}.eth))) == @lang:str.lower(@str(@me)))
   sim:expect @bool(@ens:contenthash.of(${NAME}.eth) == "${CONTENT}")
-  ens:create-resolver $other --salt @hash("records fork test, other")
+  ens:create-resolver --salt @hash("records fork test, other") > $other
   ens:set-resolver ${NAME}.eth $other
   sim:expect @bool(@get(${ETH_REGISTRY} "getResolver(string)(address)" "${NAME}") == $other)
   ens:set-text ${NAME}.eth url "https://other.example"
   sim:expect @bool(@ens:text(${NAME}.eth url) == "https://other.example")
+  batch (
+    ens:set-resolver ${NAME}.eth $resolver
+    ens:set-text ${NAME}.eth url "https://batched.example"
+  )
+  sim:expect @bool(@ens:text(${NAME}.eth url) == "https://batched.example")
 )`);
     // Reaching this point means every deployment, record write and read-back
     // succeeded on the fork.

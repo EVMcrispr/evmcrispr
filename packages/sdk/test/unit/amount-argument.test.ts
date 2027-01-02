@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import type { Module } from "../../src/Module";
-import { approvalsFor, skipsApproval } from "../../src/onchain/approvals";
+import { approvalsFor } from "../../src/onchain/approvals";
 import { parseAmount, parseAmountOrMax } from "../../src/onchain/smart-amounts";
 import { Num } from "../../src/utils/Num";
+import { createOffchainOverlay } from "../../src/utils/offchain";
 import { text } from "../../src/utils/value";
 
 describe("an amount argument", () => {
@@ -40,6 +41,8 @@ describe("the approvals a command adds", () => {
   const owner = "0x2222222222222222222222222222222222222222";
   const module = {
     getClient: async () => ({ readContract: async () => 0n }),
+    getChainId: async () => 1,
+    context: { offchain: createOffchainOverlay() },
   } as unknown as Module;
   const needed = { token, owner, spender: owner, amount: 5n } as const;
 
@@ -47,7 +50,7 @@ describe("the approvals a command adds", () => {
     expect(await approvalsFor(module, needed, {})).toHaveLength(1);
   });
 
-  it("adds none for the native token, without a spender, or with --no-approve", async () => {
+  it("adds none for the native token, without a spender, or with --allowance keep", async () => {
     const native = "0x0000000000000000000000000000000000000000";
     expect(
       await approvalsFor(module, { ...needed, token: native }, {}),
@@ -55,10 +58,9 @@ describe("the approvals a command adds", () => {
     expect(
       await approvalsFor(module, { ...needed, spender: undefined }, {}),
     ).toEqual([]);
-    expect(await approvalsFor(module, needed, { "no-approve": true })).toEqual(
-      [],
-    );
-    expect(skipsApproval({ "no-approve": "false" })).toBe(false);
+    expect(
+      await approvalsFor(module, needed, { allowance: text("keep") }),
+    ).toEqual([]);
   });
 });
 

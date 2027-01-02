@@ -48,7 +48,7 @@ load contracts
 sim:fork --using anvil (
   sim:set-balance @me 1e18
   sim:set-storage-at ${USDC} @contracts:slot.mapping(9 @me) @abi.encode("uint256" 1000e6)
-  ens:create-resolver $resolver --salt @hash("subnames fork test")
+  ens:create-resolver --salt @hash("subnames fork test") > $resolver
   ens:register ${NAME}.eth @me 1y --secret @hash("subnames fork test") --resolver $resolver
   sim:expect @bool(@get(${ETH_REGISTRY} "getSubregistry(string)(address)" "${NAME}") == 0x0000000000000000000000000000000000000000)
   ens:create-subname ${NAME}.eth vault @me
@@ -63,7 +63,7 @@ sim:fork --using anvil (
   sim:expect @bool(@ens:expiry(brief.${NAME}.eth) == $month)
   ens:transfer vault.${NAME}.eth to ${NEW_OWNER}
   sim:expect @bool(@str(@ens:owner(vault.${NAME}.eth)) == @str(${NEW_OWNER}))
-  assert @ens:owner!(vault.${NAME}.eth) == ${NEW_OWNER}
+  assert [@ens:owner!(vault.${NAME}.eth) == ${NEW_OWNER}]
 )`);
     // Reaching this point means the registry deployment, the subname, its
     // record, the transfer and every expectation held on the fork.

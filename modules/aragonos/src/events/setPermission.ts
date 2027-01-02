@@ -31,7 +31,7 @@ export default defineEvent({
             args: [who.address, where.address, role],
             expect: allowed,
           },
-          line`assert ${acl}::!{hasPermission(address,address,bytes32)(bool) ${who} ${where} ${role}} == ${allowed}`,
+          line`assert [${acl}::!{hasPermission(address,address,bytes32)(bool) ${who} ${where} ${role}} == ${allowed}]`,
           say`${who} ${allowed ? "has" : "no longer has"} the permission on ${where}`,
         )),
       );

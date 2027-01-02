@@ -8,12 +8,13 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
+  allowanceCompletions,
+  allowanceOption,
   assertSmartComparison,
   buildApprovalActions,
   isRuntimeValue,
   parseAmount,
   positiveRuntimeAmount,
-  skipsApproval,
   smartArithmetic,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
@@ -85,11 +86,14 @@ export default defineCommand({
         "Make the schedule claimable: the receiver must claim within this period after the start or it never begins",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic permission grant and allowance actions",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with what the scheduler is allowed: `increase` (default) adds the tokens and the flow rate it needs, `exact` makes it just that, `keep` leaves it and its permissions as they are. An amount or `unlimited` is of the tokens, and the rate is added",
     },
   ],
+  completions: allowanceCompletions(),
   async run(
     module: Superfluid,
     { amount, token: tokenArg, receiver: receiverArg, duration },
@@ -151,7 +155,8 @@ export default defineCommand({
     const account = await module.getSender();
     const actions: Action[] = [];
 
-    if (!skipsApproval(opts)) {
+    const allowance = allowanceOption(opts, module);
+    if (allowance !== "keep") {
       actions.push(
         ...(await buildOperatorGrantActions(
           module,
@@ -160,6 +165,7 @@ export default defineCommand({
           scheduler,
           PERM_FULL,
           flowRate,
+          allowance === "exact" ? "exact" : "increase",
         )),
       );
       // Upper bound on what the scheduler may transferFrom the sender:
@@ -178,7 +184,7 @@ export default defineCommand({
           functionName: "END_DATE_VALID_BEFORE",
         }),
       ])) as [number, number];
-      const allowance = await smartArithmetic(
+      const needed = await smartArithmetic(
         module,
         "+",
         total,
@@ -195,6 +201,7 @@ export default defineCommand({
           superToken,
           account,
           scheduler,
+          needed,
           allowance,
         )),
       );

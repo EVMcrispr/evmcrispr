@@ -11,7 +11,11 @@ import {
   tokenAmountFormatter,
   tokenSymbol,
 } from "@evmcrispr/sdk";
-import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
+import {
+  allowanceCompletions,
+  approvalsFor,
+  parseAmount,
+} from "@evmcrispr/sdk/onchain";
 import type { Abi, Address } from "viem";
 import type Giveth from "..";
 import { GIVETH_TIP_SLUG } from "../addresses";
@@ -112,12 +116,17 @@ export default defineCommand({
       description: "Hide your identity on the recorded donation",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic allowance check and approve action",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
   ],
-  completions: { mode: () => MODES.map((m) => fieldItem(m)) },
+  completions: {
+    ...allowanceCompletions(),
+    mode: () => MODES.map((m) => fieldItem(m)),
+  },
   async run(
     module: Giveth,
     { rate, token: { value: token }, mode, project: projectArg },

@@ -15,10 +15,10 @@ import { pendingOf, pendingRefusal } from "../utils/pending";
 import { isCancelKeyword, rejectionSignable } from "../utils/queue";
 import { logSafeSignable } from "../utils/sign";
 import {
-  bindSafeOutput,
   contentMessageSignable,
   expectHash,
   type SafeSignable,
+  safeOutput,
   transactionSignable,
   withApproved,
 } from "../utils/signables";
@@ -31,14 +31,9 @@ export default defineCommand({
   },
   name: "propose-offline",
   description:
-    "Create an unsigned Safe transaction, rejection or Safe message without the Safe Transaction Service and bind its JSON to a variable, for owners to sign with safe:confirm-offline.",
+    "Create an unsigned Safe transaction, rejection or Safe message without the Safe Transaction Service, for owners to sign with safe:confirm-offline.",
   createsBatchContext: true,
   args: [
-    {
-      name: "variable",
-      type: "variable",
-      description: "Variable that receives the unsigned JSON",
-    },
     { name: "safe", type: "address", description: "Safe address" },
     {
       name: "proposal",
@@ -64,25 +59,32 @@ export default defineCommand({
     },
     HASH_OPT,
   ],
+  outputs: [
+    {
+      name: "unsigned",
+      type: "any",
+      description: "The unsigned JSON, for safe:confirm-offline",
+    },
+  ],
   async run(
     module: Safe,
-    { variable, safe: { value: safe }, proposal },
-    { opts, interpreters, node, report },
+    { safe: { value: safe }, proposal },
+    { opts, interpreters, node, report, output },
   ) {
     const chainId = await module.getChainId();
-    if (isCancelKeyword(node.args[2])) {
+    if (isCancelKeyword(node.args[1])) {
       const rejection = await rejectionSignable(module, safe, opts.nonce);
       expectHash(rejection, opts.hash);
       logSafeSignable(report, rejection);
-      const output = stringifySafeTransaction(rejection);
-      bindSafeOutput(module, variable, output);
-      report.exact("Safe transaction to sign", output);
+      const json = stringifySafeTransaction(rejection);
+      output("unsigned", safeOutput(json));
+      report.exact("Safe transaction to sign", json);
       return;
     }
     const input = classifySafeInput(proposal, { chainId, safe });
     if (input.kind === "nested")
       throw new ErrorException(
-        `this JSON belongs to Safe ${input.parent.safe}: to approve it as its owner Safe, run safe:confirm-offline $tx ${input.parent.safe} $tx; the owner Safe is found automatically`,
+        `this JSON belongs to Safe ${input.parent.safe}: to approve it as its owner Safe, run \`safe:confirm-offline ${input.parent.safe} $tx > $tx\`; the owner Safe is found automatically`,
       );
     acceptSafeInput(input, ["block", "content"], "safe:propose-offline");
     if (
@@ -132,8 +134,8 @@ export default defineCommand({
     // reviews the JSON sees it.
     signable = withApproved(signable, (s, h) => module.approvedItem(s, h));
     logSafeSignable(report, signable);
-    const output = stringifySafeTransaction(signable);
-    bindSafeOutput(module, variable, output);
-    report.exact("Safe transaction to sign", output);
+    const json = stringifySafeTransaction(signable);
+    output("unsigned", safeOutput(json));
+    report.exact("Safe transaction to sign", json);
   },
 });

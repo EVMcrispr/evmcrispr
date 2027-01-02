@@ -1,5 +1,5 @@
-import type { NodesInterpreters } from "@evmcrispr/sdk";
-import { ErrorException, registerRelayHandler } from "@evmcrispr/sdk";
+import type { NodesInterpreters, Relay } from "@evmcrispr/sdk";
+import { defineRelay, ErrorException, writeStorage } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import {
   encodeAbiParameters,
@@ -47,32 +47,28 @@ export function recordSimulated(module: Safe, signable: SafeSignable): void {
   );
   const hash = itemHash(signable);
   if (!queue.has(hash)) queue.set(hash, { signable, executed: false });
-  if (signable.kind !== "transaction") return;
-  // Building an execution can itself be part of a proposal. Only the
-  // emitting Safe's event consumes the queued item, even inside a batch.
-  registerRelayHandler(module, {
-    id: "safe:service",
-    sourceEvents: () => [
-      { topic: EXECUTION_SUCCESS },
-      { topic: EXECUTION_FAILURE },
-    ],
-    async parse(log, { srcChainId }) {
-      const event = executionEvent(log);
-      const item = event && queue.get(event.hash);
-      if (
-        item?.signable.kind === "transaction" &&
-        item.signable.chainId === srcChainId &&
-        isAddressEqual(item.signable.safe, log.address)
-      )
-        item.executed = true;
-      // The service only observes the execution. No delivery is needed.
-      return null;
-    },
-    async buildDelivery() {
-      return [];
-    },
-  });
 }
+
+/** The Safe Transaction Service, as it notices what was executed. Building an
+ *  execution can itself be part of a proposal, so only the event of the Safe
+ *  consumes the queued item, even inside a batch. */
+export const safeService: Relay = defineRelay({
+  id: "safe:service",
+  name: "Safe Transaction Service",
+  events: () => [{ topic: EXECUTION_SUCCESS }, { topic: EXECUTION_FAILURE }],
+  async recognize(module: Safe, log, { srcChainId }) {
+    const event = executionEvent(log);
+    const item = event && queueOf(module)?.get(event.hash);
+    if (
+      item?.signable.kind === "transaction" &&
+      item.signable.chainId === srcChainId &&
+      isAddressEqual(item.signable.safe, log.address)
+    )
+      item.executed = true;
+    // It only observes the execution: there is nothing to deliver.
+    return undefined;
+  },
+});
 
 /** The item with `hash` queued on the simulated service, if any. */
 export const simulatedItem = (
@@ -224,15 +220,13 @@ export async function confirmInSimulation(
       `${commandName} needs a fork to simulate a confirmation on: run it inside sim:fork`,
     );
   const hash = signableHashes(signable).finalHash;
-  await interpreters.actionCallback({
-    type: "rpc",
-    method: "sim_setStorageAt",
-    params: [
+  await interpreters.actionCallback(
+    writeStorage(
       signable.safe,
       approvalSlot(owner, hash),
       numberToHex(1n, { size: 32 }),
-    ],
-  });
+    ),
+  );
   const client = await module.getClient();
   const approved = await client.readContract({
     address: signable.safe,

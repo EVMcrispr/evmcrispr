@@ -7,6 +7,7 @@ import {
   unwrap,
 } from "@evmcrispr/sdk";
 import {
+  allowanceCompletions,
   approvalsFor,
   getSmartCompileContext,
   isRuntimeValue,
@@ -50,11 +51,14 @@ export default defineCommand({
         "Controller of the request, entitled to claim it (defaults to the connected account)",
     },
     {
-      name: "no-approve",
-      type: "bool",
-      description: "Skip the automatic allowance check and approve action",
+      name: "allowance",
+      type: ["command", "number"],
+      runtime: true,
+      description:
+        "What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is",
     },
   ],
+  completions: allowanceCompletions(),
   async run(
     module: Vault,
     { assets, vault: { value: vault } },

@@ -18,7 +18,6 @@ export default defineCommand({
   name: "new-dao",
   description: "Create a new Aragon OSx DAO with an initial governance plugin.",
   args: [
-    { name: "variable", type: "variable", description: "Variable name" },
     {
       name: "plugin",
       type: "repo",
@@ -53,10 +52,13 @@ export default defineCommand({
       description: "Plugin version as <release>.<build> (default latest)",
     },
   ],
+  outputs: [
+    { name: "dao", type: "address", description: "The address the DAO gets" },
+  ],
   async run(
     module: AragonOSx,
-    { variable, plugin: repoArg, params = [] },
-    { opts, report },
+    { plugin: repoArg, params = [] },
+    { opts, report, output },
   ) {
     const repo = String(repoArg);
 
@@ -102,7 +104,7 @@ export default defineCommand({
       account: await module.getSender(),
     });
 
-    module.setVariable(variable, address(daoAddress));
+    output("dao", address(daoAddress));
 
     // Pre-cache the predicted DAO so a later `connect $variable` in the same
     // script works without waiting for indexing.

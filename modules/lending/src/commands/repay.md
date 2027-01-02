@@ -27,7 +27,7 @@ lending:repay <amount> <token>
 |------|------|------------|-------------|
 | `--using` | `lending-adapter` | Build time | Lending protocol: AaveV3, Spark or CompoundV3 (default: the best available on the chain) |
 | `--on-behalf-of` | `address` | Runtime in smart blocks | Account whose debt is repaid (defaults to the connected account; not combinable with `max`) |
-| `--no-approve` | `bool` | Build time | Skip the automatic allowance check and approve action |
+| `--allowance` | `command \| number` | Runtime in smart blocks | What to do with the token allowance: `increase` (default) adds what is spent to it, `exact` makes it just that, an amount makes it that amount, `unlimited` has no limit, `keep` leaves it as it is |
 
 ## Examples
 
@@ -53,7 +53,7 @@ what is actually owed at execution time. If the actions execute much later
 than they are built — for example a Safe proposal waiting days for
 signatures — the interest accrued in between can outgrow the buffer and the
 repay reverts on the allowance. For long-delayed executions pass an explicit
-amount, or pre-approve a larger allowance and use `--no-approve`.
+amount, or pre-approve a larger allowance and use `--allowance keep`.
 
 ## See Also
 

@@ -2,14 +2,15 @@ import { progressOf } from "@evmcrispr/test-utils/evml";
 import "../../setup";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
-import { phrase } from "@evmcrispr/sdk";
+import { BindingsSpace, phrase } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import type { Log } from "viem";
 import { base, mainnet } from "viem/chains";
 import native from "../../../src/adapters/native";
 import type { TransferStage } from "../../../src/adapters/types";
 import { claimTiming } from "../../../src/commands/claim";
-import { ambiguousTransfer, transferTiming } from "../../../src/utils/follow";
+import { ambiguousTransfer } from "../../../src/utils/detect";
+import { transferTiming } from "../../../src/utils/follow";
 import { NotClaimableYet } from "../../../src/utils/wait";
 import { USDC_MAINNET } from "../../fixtures";
 import {
@@ -62,6 +63,7 @@ function runOn(
   });
   return {
     snapshots,
+    value: (name: string) => String(evm.getBinding(name, BindingsSpace.USER)),
     done: evm.interpret(`load bridges\n${script}`, send, { signal }),
   };
 }
@@ -109,6 +111,45 @@ describe("Bridges > following a transfer", () => {
     expect(progressOf(last)).toEqual([3, 4]);
   });
 
+  it("is waited for in its own box, and then read and claimed by name", async () => {
+    irisState.messages = [pending()];
+    const sent: Action[] = [];
+    let used = 0n;
+    const { snapshots, value, done } = runOn(
+      mainnet.id,
+      `${BRIDGE} --async true > $transfer
+set $before @bridges:status($transfer)
+wait for $transfer
+set $after @bridges:status($transfer)
+set $hash $transfer
+switch base
+bridges:claim $transfer`,
+      {
+        usedNonce: () => used,
+        send: async (action) => {
+          sent.push(action);
+          if (sent.length === 4) used = 1n;
+          return mined;
+        },
+        onDetail: (detail) => {
+          if (detail.startsWith("Waiting for Circle"))
+            setTimeout(() => {
+              irisState.messages = [attested];
+            }, 20);
+        },
+      },
+    );
+    await done;
+    const titles = new Set(snapshots.map((s) => s.title));
+    expect([...titles].filter((t) => t.startsWith("Bridge"))).toHaveLength(1);
+    expect(["$before", "$after", "$hash"].map(value)).toEqual([
+      "pending",
+      "claimable",
+      BURN_HASH,
+    ]);
+    expect([...titles].some((t) => t.startsWith("Claim"))).toBe(true);
+  });
+
   it("says it was received when someone claimed it meanwhile", async () => {
     irisState.messages = [attested];
     const { snapshots, done } = runOn(mainnet.id, BRIDGE, { usedNonce: 1n });
@@ -122,7 +163,10 @@ describe("Bridges > following a transfer", () => {
 
   it("follows in a box of its own after a batch", async () => {
     irisState.messages = [attested];
-    const { snapshots, done } = runOn(mainnet.id, `batch (\n  ${BRIDGE}\n)`);
+    const { snapshots, done } = runOn(
+      mainnet.id,
+      `batch (\n  ${BRIDGE} --async true\n)`,
+    );
     await done;
     const [batch, own] = [...ids(snapshots)];
     expect(snapshots.at(-1)).toMatchObject({
@@ -136,7 +180,7 @@ describe("Bridges > following a transfer", () => {
   it("stops following when the run is cancelled, the transfer going on", async () => {
     irisState.messages = [pending()];
     const controller = new AbortController();
-    const { snapshots, done } = runOn(mainnet.id, BRIDGE, {
+    const { snapshots, done } = runOn(mainnet.id, `${BRIDGE} --async true`, {
       signal: controller.signal,
       onDetail: (detail) => {
         if (detail.startsWith("Waiting for Circle")) controller.abort();
@@ -148,6 +192,39 @@ describe("Bridges > following a transfer", () => {
       state: "stopped",
       detail: "Stopped following",
     });
+  });
+
+  it("goes on once it can be claimed, and not before", async () => {
+    irisState.messages = [pending()];
+    const seen: string[] = [];
+    const { value, done } = runOn(
+      mainnet.id,
+      `${BRIDGE} > $transfer\nset $after @bridges:status($transfer)`,
+      {
+        onDetail: (detail) => {
+          seen.push(detail);
+          if (detail.startsWith("Waiting for Circle"))
+            setTimeout(() => {
+              irisState.messages = [attested];
+            }, 20);
+        },
+      },
+    );
+    await done;
+    expect(value("$after")).toBe("claimable");
+    expect(seen.some((d) => d.startsWith("Waiting for Circle"))).toBe(true);
+  });
+
+  it("stops the script when the run is cancelled while it waits", async () => {
+    irisState.messages = [pending()];
+    const controller = new AbortController();
+    const { done } = runOn(mainnet.id, `${BRIDGE}\nset $after 1`, {
+      signal: controller.signal,
+      onDetail: (detail) => {
+        if (detail.startsWith("Waiting for Circle")) controller.abort();
+      },
+    });
+    await expect(done).rejects.toThrow("ancelled");
   });
 
   it("opens no box of its own when the actions are only collected", async () => {

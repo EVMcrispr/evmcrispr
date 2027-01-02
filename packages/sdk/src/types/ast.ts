@@ -167,7 +167,7 @@ export interface ErrorCaptureNode extends Node {
   type: NodeType.ErrorCapture;
   /**
    * When the failure this clause catches happens: "refusal" is a
-   * build-time failure of the line itself (`-/>` / `-?/>`, never reaches
+   * build-time failure of the line itself (`!>` / `?!>`, never reaches
    * the chain); "revert" is an on-chain failure of its transaction
    * (`-!>` / `-?!>`).
    */
@@ -188,9 +188,11 @@ export interface TxCaptureNode extends Node {
   type: NodeType.TxCapture;
   /** Variable name (without $) the hash(es) bind to. */
   variable: string;
-  /** `$*> $var` — capture every tx hash as an array. `$> $var` binds
+  /** `-*> $var` — capture every tx hash as an array. `-> $var` binds
    *  the last (primary) transaction's hash only. */
   all: boolean;
+  /** Written `$>` or `$*>`, as in 0.11. */
+  older?: true;
 }
 
 export interface CommandExpressionNode extends Node {
@@ -202,7 +204,12 @@ export interface CommandExpressionNode extends Node {
   eventCaptures?: EventCaptureNode[];
   errorCaptures?: ErrorCaptureNode[];
   txCaptures?: TxCaptureNode[];
-  /** On-chain write-call outputs; names have no leading $. */
+  /** What `> $name` names of what the command gives; without the $. */
+  outputCapture?: DestructureSlot[];
+  /** The names of `outputCapture` written with a `!`. */
+  outputLive?: string[];
+  /** `outputCapture`, when the command gives nothing by itself: what its
+   *  call returns in a smart block. See `lineAsWritten`. */
   returnCapture?: DestructureSlot[];
   /** The names of `returnCapture` written with a `!`. */
   returnLive?: string[];
